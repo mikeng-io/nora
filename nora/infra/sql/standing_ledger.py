@@ -10,6 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.lineage import ROW, Lineage, LineageEntry, RenderRoom, message, room_key
+from nora.domain.media import TranscriptKind
 from nora.domain.models import TranscriptRow
 from nora.domain.note_body import NoteBodyError, Shown, cited_ids_in, rollup_keys_in
 from nora.domain.standing_ledger import LedgerEntry, LedgerKind, LedgerOp, LedgerResult, ThreadSpan
@@ -233,9 +234,9 @@ class SqlStandingLedger:
         *,
         limit: int,
         before_ts: int | None = None,
-        as_of_ms: int | None = None,
+        as_of_ms: int | None = None, kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
-        stmt = transcript_select(edits_before=as_of_ms).where(
+        stmt = transcript_select(edits_before=as_of_ms, kind=kind).where(
             MESSAGES.c.platform == span.platform,
             MESSAGES.c.conversation_id == span.conversation_id,
             sa.tuple_(MESSAGES.c.ts, MESSAGES.c.id) >= (span.first_at, span.first_id),

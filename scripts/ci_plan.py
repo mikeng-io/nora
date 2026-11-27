@@ -23,6 +23,7 @@ JOBS = (
     "ory-journey",
     "portal",
     "portal-browser",
+    "whatsapp-bridge",
     "go",
     "dependency-review",
     "codeql-python",

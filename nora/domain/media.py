@@ -1,48 +1,13 @@
-"""What arrived that is not text — named by its REGISTERED MEDIA TYPE, and
-handled by the hash of its own bytes (DEC-43).
+"""Media labels describe registered media types, with custody keyed by hash.
 
-Two vocabularies live here because they answer two different questions and are
-produced at two different moments:
+`MediaRef` is transport metadata. `MediaBlob` is a copy held by Nora whose
+hash is computed from the bytes. A sender's filename stays in the record and
+never renders into the prompt.
 
-* `MediaRef` — what the PLATFORM said about one attachment (its id in the
-  platform's own store, the content type it declared, a filename, a size). It
-  comes off the envelope at parse time and is never trusted for anything but
-  labelling.
-* `MediaBlob` — what NORA HOLDS. It exists only after the bytes have been
-  copied into her custody, and its `sha256` is computed from those bytes. A row
-  carrying a `MediaBlob` is a row whose claim can be checked; a row carrying
-  only a `MediaRef` is a row pointing at somebody else's filesystem, which is
-  the A9 violation this module exists to prevent.
-
-**The taxonomy is driven off the media type, not off prefix matching.** A
-prefix test (`startswith("image/")`) with an `[attachment: <filename>]`
-fallback fails two ways:
-
-1. A voice note would be indistinguishable from any other file, so Nora could
-   not tell that a human had SPOKEN, nor a video from a spreadsheet.
-2. The fallback would render a **sender-supplied filename** into the body she
-   reasons over. A filename is unbounded text: it can hold a phone number, an
-   ACI, or an instruction, and telling the model to treat it as content is a
-   request, not a guarantee. Nothing here renders a filename; it is recorded
-   beside the hash and never shown.
-
-RFC 6838 is the standard that already answers "what kind of thing is this":
-`type/subtype`, a closed set of top-level types, optional `+suffix`, optional
-`;parameters`. `parse_media_type` implements exactly that much of it — enough
-to classify, not a parser of the whole grammar — and `mimetypes` (the stdlib's
-own registry, not a second hand-rolled extension table) is the fallback when
-the platform declared no type at all.
-
-`voice_note` is a SEPARATE axis from `audio/*` and stays that way: a shared song
-and somebody speaking are the same top-level type and different events, and
-calling a song a voice note would put words in a member's mouth. See
-`nora.platform.signal.parser` for the deployed signal-cli's own gap here — its
-JSON-RPC `voiceNote` field may not be emitted — and the filename heuristic
-that stands in for it. Either way, absence degrades to `[audio]`, never to a wrong claim.
-
-Standard library only, like every other module under `nora/domain` — this is
-imported by the platform parser, by the ingest stage, and by the infra blob
-store, so it may depend on none of them.
+`parse_media_type` uses RFC 6838's type and subtype; `mimetypes` supplies a
+fallback when the transport has no type. Voice note and sticker are transport
+flags independent of MIME type. Signal may supply voice-note evidence through
+its parser's filename heuristic; without evidence the label is audio.
 """
 
 from __future__ import annotations
@@ -52,7 +17,7 @@ import mimetypes
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -976,6 +941,25 @@ def blobs_from_media_json(text: str | None) -> tuple[MediaBlob, ...]:
             role=str(item.get("role") or ""),
         ))
     return tuple(out)
+
+
+TranscriptKind = Literal["all", "text", "media", "image", "video", "audio"]
+TRANSCRIPT_MARKER_PATTERN = (
+    r"\[(" + "|".join(sorted(LABELS)) + r")( [0-9a-f]{6})?\]"
+)
+
+
+def transcript_matches_kind(
+    body: str | None, attachments: str | None, kind: TranscriptKind,
+) -> bool:
+    if kind == "all":
+        return True
+    if kind == "text":
+        return bool(re.sub(TRANSCRIPT_MARKER_PATTERN, "", body or "").strip())
+    blobs = blobs_from_media_json(attachments)
+    if kind == "media":
+        return bool(blobs)
+    return any(parse_media_type(blob.media_type)[0] == kind for blob in blobs)
 
 
 def body_with_handles(

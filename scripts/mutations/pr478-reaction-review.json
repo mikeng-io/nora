@@ -58,8 +58,8 @@
   {
     "name": "the result note stops explaining the counts",
     "file": "nora/conversation/adapters/tools/record.py",
-    "old": "if any(\"reactions_source\" in m for m in c.out):\n        c.notes.append(_REACTIONS_NOTE)\n    if c.older:\n        c.notes.append(_older_note(c.rows))\n    if not c.out and c.before_ts is not None:",
-    "new": "        if c.older:\n            c.notes.append(_older_note(c.rows))\n        if not c.out and c.before_ts is not None:",
+    "old": "if any(\"reactions_source\" in m for m in c.out):\n        c.notes.append(_REACTIONS_NOTE)\n    if c.older:\n        c.notes.append(_older_note(c.rows, filtered=c.kind != \"all\"))\n    if not c.out and c.kind != \"all\":",
+    "new": "        if c.older:\n            c.notes.append(_older_note(c.rows, filtered=c.kind != \"all\"))\n        if not c.out and c.kind != \"all\":",
     "target": "tests/unit/test_reaction_annotations.py::test_the_tool_result_note_explains_the_counts_are_recorded_only"
   }
 ]

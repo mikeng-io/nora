@@ -266,3 +266,73 @@ async def test_a_tag_turn_load_carries_no_id(persons):
     store = await _store((_at(24, 21, 0), "dinner saturday?"))
     result = await _call(_load_transcript(persons, store))
     assert all("n" not in m for m in result["messages"])
+
+
+async def test_load_transcript_kind_filters_before_limit(persons):
+    from nora.domain.media import MediaBlob
+
+    ts = _at(24, 18, 0)
+    store = await _store(*[(ts + 100 + i, "newer text") for i in range(41)])
+    for offset, kind, caption in (
+        (1, "image", "Use this original "),
+        (2, "video", ""),
+        (3, "audio", ""),
+    ):
+        code = f"{offset:06x}"
+        await store.append(message=NormalizedMessage(
+            "signal", CONV, "group", "+852111", "Miles", ts + offset,
+            f"{caption}[{kind} {code}]", {},
+            media_blobs=(MediaBlob(sha256=code + "0" * 58, media_type=f"{kind}/test", size=4),),
+        ))
+    tool = _load_transcript(persons, store)
+    image = (await _call(tool, kind="image", limit=1))["messages"]
+    assert len(image) == 1 and image[0]["body"] == "Use this original [image 000001]"
+    assert image[0]["sender"] == "Miles"
+    assert "18:00" in image[0]["when"]
+    assert [m["body"] for m in (await _call(tool, kind="video"))["messages"]] == [
+        "[video 000002]",
+    ]
+    assert [m["body"] for m in (await _call(tool, kind="audio"))["messages"]] == [
+        "[audio 000003]",
+    ]
+    assert len((await _call(tool, kind="media"))["messages"]) == 3
+    bodies = [m["body"] for m in (await _call(tool, kind="text", limit=60))["messages"]]
+    assert bodies == ["Use this original [image 000001]"] + ["newer text"] * 41
+    assert await _call(tool, kind="all") == await _call(tool)
+
+
+async def test_load_transcript_kind_preserves_read_bounds(persons):
+    import re
+
+    from nora.domain.media import MediaBlob
+
+    ts = _at(24, 18, 0)
+    store = await _store((ts + 80, "recent text"))
+
+    async def photo(offset, room=CONV):
+        return await store.append(message=NormalizedMessage(
+            "signal", room, "group", "+852111", "Miles", ts + offset,
+            f"photo {offset}", {},
+            media_blobs=(MediaBlob(sha256="a1" * 32, media_type="image/jpeg", size=4),),
+        ))
+
+    for offset in (10, 20, 30):
+        await photo(offset)
+    hidden = await photo(40)
+    await store.hide_message(message_id=hidden, now_ms=ts + 50)
+    await photo(60, room="other")
+    await photo(_ms(NOW) - ts + 1)
+    tool = _load_transcript(persons, store)
+    first = await _call(tool, kind="image", limit=2)
+    assert [m["body"] for m in first["messages"]] == ["photo 20", "photo 30"]
+    assert "Older matching messages" in first["note"]
+    before = re.search(r'before="([^"]+)"', first["note"])[1]
+    second = await _call(tool, kind="image", limit=2, before=before)
+    assert [m["body"] for m in second["messages"]] == ["photo 10"]
+    assert "note" not in second
+    empty = await _call(tool, kind="audio")
+    assert empty["messages"] == [] and "status" not in empty
+    assert empty["note"] == "No matching messages are on record in the requested scope."
+    store.fail_on_recent = True
+    missing = await _call(tool, kind="image")
+    assert missing["status"] == "unavailable" and missing["messages"] == []

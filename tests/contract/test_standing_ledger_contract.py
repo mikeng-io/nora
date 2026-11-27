@@ -140,3 +140,38 @@ async def test_revise_an_unknown_entry_is_refused(ledger):
         target=_target(), shown=_shown(handle), now_ms=1000)
     assert got.refusal is not None and got.refusal.reason in (
         "unknown_entry", "missing_base")
+
+
+async def test_filtered_standing_span_pages_only_visible_matching_rows(ledger):
+    from nora.domain.media import MediaBlob
+    from nora.domain.models import NormalizedMessage
+    from nora.domain.standing_ledger import ThreadSpan
+    from nora.infra.sql.audit import SqlRecordStore
+
+    ledger, _ = ledger
+    store = ledger.record if isinstance(ledger, InMemoryStandingLedger) else SqlRecordStore(
+        ledger._engine,
+    )
+    room = "filtered-span"
+    image = (MediaBlob(sha256="c1" * 32, media_type="image/png", size=3),)
+
+    async def save(ts, *, blobs=image, room_id=room):
+        return await store.append(message=NormalizedMessage(
+            "signal", room_id, "group", "+852111", "Miles", ts, "caption", {},
+            media_blobs=blobs,
+        ))
+
+    first = await save(100)
+    await save(200)
+    await save(300)
+    await save(310, blobs=())
+    await save(320, room_id="another-room")
+    hidden = await save(330)
+    await store.hide_message(message_id=hidden, now_ms=360)
+    last = await save(400)
+    span = ThreadSpan("signal", room, first, last, 100, 400)
+    peek = await ledger.span_rows(span, limit=2, as_of_ms=350, kind="image")
+    assert [row.ts for row in peek] == [100, 200, 300]
+    page = peek[-2:]
+    older = await ledger.span_rows(span, limit=2, before_ts=page[0].ts, kind="image")
+    assert [row.ts for row in older] == [100]

@@ -193,8 +193,8 @@ def _make__media_search_room(deps):
             "found and never claim a photo this list does not hold. Do not name "
             "who sent one."
             if shown
-            else "No photo sent in this chat matched. Say so, and do not say a photo "
-            "exists that the search did not return."
+            else "No stored photo description matched. If you need a photo someone posted, "
+            "read this chat's image messages with load_transcript."
         )
         if unread:
             note += (

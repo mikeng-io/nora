@@ -20,12 +20,16 @@ def _explicit_event_environment(monkeypatch):
 @pytest.mark.parametrize(
     ("paths", "selected", "absent"),
     [
-        (["docs/runbook.md"], {"contracts"}, {"python", "codeql-python", "portal"}),
+        (["docs/operations/runbook.md"], {"contracts"}, {"python", "codeql-python", "portal"}),
         (["nora/doctrine/core.md"], {"python", "contracts"}, {"portal", "codeql-python"}),
         (["nora/app.py"], {"python", "codeql-python"}, {"portal", "go"}),
         (["app/src/page.tsx"], {"portal", "codeql-javascript"}, {"python"}),
         (["deploy/instagram-bridge/main.go"], {"go", "codeql-go"}, {"python"}),
         (["deploy/http-egress/main.go"], {"go", "codeql-go"}, {"python"}),
+        *[
+            ([f"deploy/whatsapp-bridge/{name}"], {"whatsapp-bridge", "codeql-javascript"}, set())
+            for name in ("bridge.js", "bridge_helpers.js", "bridge.test.mjs")
+        ],
         (["uv.lock"], {"python", "dependency-review", "codeql-python"}, {"portal"}),
         (["app/package-lock.json"], {"portal", "dependency-review"}, {"go"}),
         (
@@ -44,20 +48,25 @@ def test_components(paths, selected, absent):
     assert all(not plan[job] for job in absent)
 
 
+@pytest.mark.parametrize(("path", "job"), [
+    ("app/src/page.tsx", "portal"),
+    ("deploy/whatsapp-bridge/bridge.test.mjs", "whatsapp-bridge"),
+])
 @pytest.mark.parametrize(
     "damage", ["failure", "cancelled", "skipped", "missing", "selection-error"]
 )
-def test_selected_work_cannot_be_green_when_it_did_not_succeed(damage):
-    plan = ci_plan.classify(["app/src/page.tsx"])
+def test_selected_work_cannot_be_green_when_it_did_not_succeed(damage, path, job):
+    plan = ci_plan.classify([path], pull_request=True)
+    assert plan[job]
     needs = {job: {"result": "success" if chosen else "skipped"} for job, chosen in plan.items()}
     needs["classify"] = {"result": "success"}
     assert ci_plan.verify(plan, needs)  # positive control: the selected job really ran
     if damage == "missing":
-        del needs["portal"]
+        del needs[job]
     elif damage == "selection-error":
         needs["classify"]["result"] = "failure"
     else:
-        needs["portal"]["result"] = damage
+        needs[job]["result"] = damage
     assert not ci_plan.verify(plan, needs)
     assert not ci_plan.verify({}, needs)
 
@@ -109,6 +118,11 @@ def test_workflow_join_and_trust_boundary():
     assert jobs["checks"]["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify"
     for name in ci_plan.JOBS:
         assert "needs.classify.outputs.plan" in jobs[name]["if"]
+    bridge = jobs["whatsapp-bridge"]
+    assert "fromJSON(needs.classify.outputs.plan)['whatsapp-bridge']" in bridge["if"]
+    assert [step["run"] for step in bridge["steps"] if "run" in step] == [
+        "npm ci --prefix deploy/whatsapp-bridge", "npm test --prefix deploy/whatsapp-bridge",
+    ]
     scans = {"codeql-python", "codeql-javascript", "codeql-go", "codeql-actions"}
     assert {name for name, job in jobs.items()
             if job.get("permissions", {}).get("security-events") == "write"} == scans
@@ -162,7 +176,7 @@ def test_document_readers_come_from_the_existing_selector(tmp_path, monkeypatch,
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setattr("sys.argv", ["ci_plan"])
-    monkeypatch.setattr(ci_plan, "changed_paths", lambda event, repo: ["docs/runbook.md"])
+    monkeypatch.setattr(ci_plan, "changed_paths", lambda *_: ["docs/operations/runbook.md"])
     calls = []
 
     def readers(paths, repo, **_kwargs):
@@ -173,7 +187,7 @@ def test_document_readers_come_from_the_existing_selector(tmp_path, monkeypatch,
     assert ci_plan.main() == 0
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
     if "pull_request" in event_data:
-        assert calls == [["docs/runbook.md"]]
+        assert calls == [["docs/operations/runbook.md"]]
         assert json.loads(values["readers"]) == ["tests/test_docs.py"]
         assert not json.loads(values["plan"])["python"]
     else:
@@ -339,7 +353,7 @@ def test_hosted_go_jobs_cover_each_deployed_module():
     (["tests/conftest.py"], "ALL", False),
     (["uv.lock"], "ALL", False),
     (["unknown.xyz"], "NARROWED", False),
-    (["docs/runbook.md", "nora/app.py"], "NARROWED", True),
+    (["docs/operations/runbook.md", "nora/app.py"], "NARROWED", True),
     (["nora/renamed_away.py", "docs/new.md"], "NARROWED", True),
 ])
 def test_backend_acceptance_uses_the_complete_diff(
@@ -596,7 +610,7 @@ def test_non_pr_classifier_preserves_all_targets_for_manual_acceptance(
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_file))
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setattr("sys.argv", ["ci_plan"])
-    monkeypatch.setattr(ci_plan, "changed_paths", lambda e, r: ["docs/runbook.md"])
+    monkeypatch.setattr(ci_plan, "changed_paths", lambda e, r: ["docs/operations/runbook.md"])
     monkeypatch.setattr(
         ci_plan.affected_tests, "select", lambda p, r, **_k: ["tests/test_docs.py"],
     )
@@ -742,7 +756,7 @@ def test_pull_requests_always_run_the_ory_item1_gate(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setattr("sys.argv", ["ci_plan"])
-    monkeypatch.setattr(ci_plan, "changed_paths", lambda event, repo: ["docs/runbook.md"])
+    monkeypatch.setattr(ci_plan, "changed_paths", lambda *_: ["docs/operations/runbook.md"])
     monkeypatch.setattr(ci_plan.affected_tests, "select", lambda paths, repo, **_: [])
     assert ci_plan.main() == 0
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
@@ -769,12 +783,13 @@ def test_pull_requests_always_run_the_portal_browser_item5_gate(tmp_path, monkey
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setattr("sys.argv", ["ci_plan"])
-    monkeypatch.setattr(ci_plan, "changed_paths", lambda event, repo: ["docs/runbook.md"])
+    monkeypatch.setattr(ci_plan, "changed_paths", lambda *_: ["docs/operations/runbook.md"])
     monkeypatch.setattr(ci_plan.affected_tests, "select", lambda paths, repo, **_: [])
     assert ci_plan.main() == 0
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
     plan = json.loads(values["plan"])
     assert plan["portal-browser"]
+    assert not plan["whatsapp-bridge"]
     needs = {"classify": {"result": "success"}}
     needs.update({job: {"result": "success" if chosen else "skipped"}
                   for job, chosen in plan.items()})
