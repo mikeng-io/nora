@@ -195,6 +195,36 @@ def _bind_routing_measurement(args: Any, only: Any) -> None:
             "behavioral tool_selection refuses a gateway recording for an unselected case")
 
 
+def validate_routing_subject_model(
+    plans: dict[str, Any], selected: Any, config_path: Path,
+    subject_overrides: dict[str, Any] | None,
+) -> str:
+    """The `tag` alias composition will use, required on every bound gateway."""
+    from nora.subject.obtain import _load_config, validate_subject_overrides
+
+    cfg = _load_config(config_path, require_secrets=False)
+    cfg = validate_subject_overrides(
+        subject_overrides or {}, base=cfg, context_dir=config_path.parent) or cfg
+    _url, _key, alias = cfg.endpoint("tag")
+    missing = sorted(
+        name for name in selected
+        if (gateway := getattr(plans.get(name), "model_gateway", None)) is None
+        or alias not in gateway.models
+    )
+    if missing:
+        raise ValueError(
+            f"behavioral tool_selection gateway recordings omit the subject model alias "
+            f"{alias!r} for {missing}")
+    return alias
+
+
+def validate_routing_selection(
+    args: Any, config_path: Path, subject_overrides: dict[str, Any] | None, selected: Any,
+) -> str:
+    return validate_routing_subject_model(
+        args.service_inputs.corpora["tool_selection"], selected, config_path, subject_overrides)
+
+
 def bound_selection(
     args: Any, names: list[str], only: Any,
 ) -> JourneyCohort | None:
