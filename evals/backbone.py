@@ -60,7 +60,7 @@ from evals import pseudonyms
 from evals.measurement import PROTOCOL, Measurement
 from evals.outcome import ERROR, FAIL, PASS, REVIEW
 from evals.recall import recall_facts
-from evals.services import recording_for
+from evals.services import outcome_with_budget_error, recording_for
 from evals.situation import (
     deployment_handles,
     deployment_networks,
@@ -79,7 +79,6 @@ from nora.domain.note_body import (
     ShownMessage,
     parse_note_body,
 )
-from nora.domain.run_budget import active_run_budget
 from nora.subject import (
     SNAPSHOT_KEYS,
     IndexCache,
@@ -1921,8 +1920,7 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                     EnvironmentState(name=NORA_CHANGED_COUNT_2, state=len(repeat_outcome.changed)),
                     EnvironmentState(name=NORA_STAGED_COUNT_2, state=len(repeat_outcome.staged)),
                 ]
-            if outcome.error and (budget := active_run_budget.get()) and budget.spent:
-                outcome = dataclasses.replace(outcome, error=f"{outcome.error}; {budget.spent}")
+            outcome = outcome_with_budget_error(outcome, spec.measurement)
             await _close(subject)
             subject = None
             return {

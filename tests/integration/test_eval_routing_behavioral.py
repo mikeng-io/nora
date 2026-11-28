@@ -110,11 +110,15 @@ class GeneratedUpstream:
         if not tool_messages:
             tool, args = {
                 "pass": ("calculate", {"expression": "(3480 / 4)"}),
+                "continuation": ("calculate", {"expression": "(3480 / 4)"}),
                 "fail": ("where_is", {"person": "Miles"}),
                 "refuse": ("web_fetch", {"url": "https://example.invalid/generated"}),
             }[self.mode]
             return _completion(body, tool, args)
-        return _completion(body, "send_reply", {"text": "870蚊。"})
+        reply = {"text": "870蚊。"}
+        if self.mode == "continuation" and len(tool_messages) == 1:
+            reply["more"] = True
+        return _completion(body, "send_reply", reply)
 
     def close(self):
         self.server.shutdown()
@@ -364,8 +368,10 @@ async def test_tool_selection_behavioral_receipt_preserves_route_verdicts(
 
     for mode, label, budget, search in (
             ("pass", "pass", "5", False), ("fail", "fail", "5", False),
-            ("pass", "budget", "1", False), ("refuse", "refused", "5", True)):
+            ("pass", "budget", "1", False), ("continuation", "spent", "2", False),
+            ("refuse", "refused", "5", True)):
         upstream.mode = mode
+        before_actions = len(local_non_model_services)
         cli, retained = await _run_cli_draw(
             tmp_path, clean_pg_url, upstream, label,
             budget_text=budget, search=search)
@@ -378,8 +384,12 @@ async def test_tool_selection_behavioral_receipt_preserves_route_verdicts(
             assert verdict in cli and reason in cli
         else:
             assert verdict == "ERROR", (label, verdict, reason)
-            cause = ("run budget: model requests" if label == "budget"
+            cause = ("run budget: model requests" if label in {"budget", "spent"}
                      else "external_dependency_not_isolated")
             assert cause in reason
             assert cause in cli
+            if label == "spent":
+                assert any(
+                    "870蚊。" in json.dumps(action, ensure_ascii=False)
+                    for action in local_non_model_services[before_actions:])
         assert verdict in json.dumps(retained)
