@@ -576,15 +576,16 @@ def experiment_for(
     from evals.journey_cohort import bound_journey_services
     from evals.measurement import PROTOCOL
     from evals.reading import sampled
+    from evals.services import ROUTING_CORPUS
 
     validate_memory_surface(name, memory_surface)
     if measurement is None:
         measurement = PROTOCOL
-    if measurement.behavioral and name not in JOURNEY_CORPORA:
+    behavioral_corpora = JOURNEY_CORPORA | {ROUTING_CORPUS}
+    if measurement.behavioral and name not in behavioral_corpora:
         raise ValueError(
-            f"{name}: a behavioral measurement binds "
-            f"{sorted(JOURNEY_CORPORA)} only; every other corpus is a "
-            "protocol rehearsal")
+            f"{name}: a behavioral measurement binds {sorted(behavioral_corpora)} only; "
+            "every other corpus is a protocol rehearsal")
 
     if name in JOURNEY_CORPORA:
         if sample != 1:
@@ -618,6 +619,7 @@ def experiment_for(
         full_restore=name in FULL_RESTORE_CORPORA,
         overrides=dict(overrides) if overrides else None,
         memory_surface=memory_surface,
+        measurement=measurement,
     )
     grader = ToolRouteGrader() if name in ROUTED_CORPORA else MeetsGrader()
     experiment = Experiment(cases=cases, evaluators=[grader])
