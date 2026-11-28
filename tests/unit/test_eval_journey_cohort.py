@@ -253,14 +253,49 @@ def test_the_behavioral_experiment_binds_the_live_clock_pair(tmp_path):
     assert callable(task)
 
 
-def test_a_behavioral_measurement_refuses_an_ordinary_corpus():
-    """The off-default claim binds the journey corpus only — an ordinary
-    corpus can never carry a behavioral measurement."""
+def test_a_behavioral_measurement_refuses_an_ordinary_corpus(tmp_path, monkeypatch):
+    """Behavioral binding is exact: the declared journey and tool routing only."""
+    import evals.scenarios as scenarios
+    from evals.journey_cohort import load_cohort
     from evals.measurement import BEHAVIORAL
+    from evals.scenarios import CORPUS_ENTRY, JOURNEY_CORPORA
+    from nora.subject.journey_world import JourneyServices
+    from nora.subject.model_gateway import ModelGateway
+    from nora.subject.recorded_services import RecordedServices
 
-    with pytest.raises(ValueError, match="protocol rehearsal"):
-        experiment_for("no_trigger", source_url="postgresql://u@h/eval",
-                       measurement=BEHAVIORAL)
+    real_corpora = scenarios._CORPORA
+    for source in real_corpora.glob("*.yaml"):
+        (tmp_path / source.name).write_bytes(source.read_bytes())
+    (tmp_path / "tool_selection.yaml").write_text("""
+- name: route_control
+  entry: tag
+  expect: reply
+  input: generated arithmetic
+  metadata: {tools: [calculate]}
+  snapshot: {platform: signal, conversation_id: g1, before_ms: 1}
+""")
+    monkeypatch.setattr(scenarios, "_CORPORA", tmp_path)
+    cohort = load_cohort(_cohort_file(tmp_path), corpus="autonomous_journey")
+    gateway = ModelGateway(
+        upstream="http://127.0.0.1:9/v1", models=frozenset({"alpha", "beta", "nora"}))
+    journey_plan = JourneyServices(
+        policy="[rooms]\nallow = []", judge_models=("alpha", "beta"),
+        model_gateway=gateway)
+    recording = RecordedServices(
+        {"version": 1, "bindings": {"platforms.signal.base_url": "bridge"},
+         "services": {"bridge": []}}, model_gateway=gateway)
+    allowed = {"autonomous_journey", "tool_selection"}
+    for name in sorted(set(CORPUS_ENTRY) | JOURNEY_CORPORA):
+        kwargs = {"measurement": BEHAVIORAL}
+        if name == "autonomous_journey":
+            kwargs.update(cohort=cohort, services={"the_outing": journey_plan})
+        elif name == "tool_selection":
+            kwargs["services"] = {"route_control": recording}
+        if name in allowed:
+            experiment_for(name, source_url="postgresql://u@h/eval", **kwargs)
+        else:
+            with pytest.raises(ValueError, match="protocol rehearsal"):
+                experiment_for(name, source_url="postgresql://u@h/eval", **kwargs)
 
 
 def test_the_journey_experiment_refuses_without_the_cohort():

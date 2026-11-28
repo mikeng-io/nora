@@ -60,6 +60,7 @@ from evals import pseudonyms
 from evals.measurement import PROTOCOL, Measurement
 from evals.outcome import ERROR, FAIL, PASS, REVIEW
 from evals.recall import recall_facts
+from evals.services import outcome_with_budget_error, recording_for
 from evals.situation import (
     deployment_handles,
     deployment_networks,
@@ -1591,9 +1592,7 @@ async def _drive(case: Case, spec: Spec) -> dict[str, Any]:
 async def _drive_uncaptured(case: Case, spec: Spec) -> dict[str, Any]:
     """One isolated protocol draw, retaining the production subject assembly."""
     spec = dataclasses.replace(spec, entry=(case.metadata or {}).get("entry", spec.entry))
-    recording = (spec.services or {}).get(case.name or "unnamed")
-    if recording is None:
-        raise EvidenceError("external_responses_missing: " + (case.name or "unnamed"))
+    recording = recording_for(case, spec.services, spec.measurement)
     from nora.subject.eval_evidence import current
 
     if current() is None:
@@ -1909,7 +1908,6 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
 
             environment.check()
             _dump_judgement(judgement, case.name)
-
             repeat_state = []
             if spec.repeat > 1:
                 # SAME subject, SAME case, SAME now_ms — no re-`obtain()`.
@@ -1922,7 +1920,7 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                     EnvironmentState(name=NORA_CHANGED_COUNT_2, state=len(repeat_outcome.changed)),
                     EnvironmentState(name=NORA_STAGED_COUNT_2, state=len(repeat_outcome.staged)),
                 ]
-
+            outcome = outcome_with_budget_error(outcome, spec.measurement)
             await _close(subject)
             subject = None
             return {

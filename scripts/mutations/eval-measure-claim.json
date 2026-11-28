@@ -23,9 +23,16 @@
   {
     "name": "an ordinary corpus cannot carry a behavioral measurement",
     "file": "evals/scenarios.py",
-    "old": "    if measurement.behavioral and name not in JOURNEY_CORPORA:",
-    "new": "    if measurement.behavioral and name in JOURNEY_CORPORA:",
+    "old": "    if measurement.behavioral and name not in behavioral_corpora:",
+    "new": "    if measurement.behavioral and name in behavioral_corpora:",
     "target": "tests/unit/test_eval_journey_cohort.py::test_a_behavioral_measurement_refuses_an_ordinary_corpus"
+  },
+  {
+    "name": "a spent budget alone makes a behavioral draw erroneous",
+    "file": "evals/services.py",
+    "old": "    if not outcome.error and not measurement.behavioral:\n        return outcome",
+    "new": "    if not outcome.error:\n        return outcome",
+    "target": "tests/integration/test_eval_routing_behavioral.py::test_tool_selection_behavioral_receipt_preserves_route_verdicts"
   },
   {
     "name": "a protocol draw never claims behavior",
