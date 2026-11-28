@@ -374,6 +374,6 @@ async def test_tool_selection_behavioral_receipt_preserves_route_verdicts(
             assert verdict == "ERROR", (label, verdict, reason)
             cause = ("run budget: model requests" if label == "budget"
                      else "external_dependency_not_isolated")
-            assert cause in reason or cause in json.dumps(retained)
-            assert cause in cli or verdict in cli
+            assert cause in reason
+            assert cause in cli
         assert verdict in json.dumps(retained)
