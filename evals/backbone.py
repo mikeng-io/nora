@@ -79,7 +79,7 @@ from nora.domain.note_body import (
     ShownMessage,
     parse_note_body,
 )
-from nora.domain.run_budget import active_run_budget
+from nora.domain.run_budget import RunBudgetError, active_run_budget
 from nora.subject import (
     SNAPSHOT_KEYS,
     IndexCache,
@@ -1579,7 +1579,7 @@ async def _drive(case: Case, spec: Spec) -> dict[str, Any]:
             metadata={"case": case.model_dump(mode="json"), "entry": spec.entry}):
         try:
             result = _measured_result(await _drive_uncaptured(case, spec), spec.measurement)
-        except Exception as exc:  # noqa: BLE001 — the draw boundary serializes every task failure
+        except (EvidenceError, RunBudgetError) as exc:
             from evals.results import task_error
 
             result = _measured_result(task_error(exc, spec.source_url), spec.measurement)
