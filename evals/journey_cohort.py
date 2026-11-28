@@ -257,6 +257,8 @@ def bound_selection(
         isinstance(plan, RecordedServices) and plan.model_gateway is not None
         for plan in routing_plans.values()
     )
+    if measurement.behavioral and ROUTING_CORPUS in names and len(names) != 1:
+        raise ValueError("behavioral tool_selection refuses mixed corpora")
     if measurement.behavioral and names == [ROUTING_CORPUS]:
         _bind_routing_measurement(args, only)
         return None

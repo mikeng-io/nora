@@ -666,8 +666,13 @@ def test_tool_selection_behavioral_preflight_requires_bound_cases_and_budget(
            match="gateway recording")
     refuse(entries={case.name: entry(), "unselected": entry()},
            match="unselected")
-    refuse(names=["tool_selection", "no_trigger"], match="routing model gateways")
+    refuse(names=["tool_selection", "no_trigger"], match="mixed corpora")
     refuse({"measure": "protocol"}, match="routing model gateways")
+    mixed = _journey_inputs(tmp_path)
+    mixed.measure = "behavioral"
+    mixed.services, mixed.service_inputs = _gateway_manifest(tmp_path)
+    with pytest.raises(ValueError, match="mixed corpora"):
+        bound_selection(mixed, ["autonomous_journey", "tool_selection"], None)
     no_cases = inputs({case.name: entry()})
     with pytest.raises(ValueError, match="explicit --case"):
         bound_selection(no_cases, ["tool_selection"], None)

@@ -263,6 +263,9 @@ def test_a_behavioral_measurement_refuses_an_ordinary_corpus(tmp_path, monkeypat
     from nora.subject.model_gateway import ModelGateway
     from nora.subject.recorded_services import RecordedServices
 
+    real_corpora = scenarios._CORPORA
+    for source in real_corpora.glob("*.yaml"):
+        (tmp_path / source.name).write_bytes(source.read_bytes())
     (tmp_path / "tool_selection.yaml").write_text("""
 - name: route_control
   entry: tag

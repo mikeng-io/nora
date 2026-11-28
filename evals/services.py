@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -165,3 +165,16 @@ def recording_for(case: Any, plans: Any, measurement: Any) -> Any:
                 "routing gateway and behavioral measurement must be declared together"
             )
     return recording
+
+
+def outcome_with_budget_error(outcome: Any, measurement: Any) -> Any:
+    """A spent run budget makes a behavioral draw erroneous, preserving why."""
+    from nora.domain.run_budget import active_run_budget
+
+    budget = active_run_budget.get()
+    if budget is None or budget.spent is None:
+        return outcome
+    if not outcome.error and not measurement.behavioral:
+        return outcome
+    error = f"{outcome.error}; {budget.spent}" if outcome.error else budget.spent
+    return replace(outcome, error=error)
