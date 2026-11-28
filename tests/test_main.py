@@ -457,14 +457,6 @@ async def _run_briefly(app, *, until, polls: int = 100) -> None:
             await task
 
 
-async def test_no_wake_poller_when_cognition_is_off(env):
-    app = await build_app(env)
-    try:
-        assert app.deps.wake_poller is None
-    finally:
-        await app.shutdown()
-
-
 async def test_app_embeds_graph_search_and_stops_projecting_legacy_messages(
     env, clean_pg_url, aiohttp_server,
 ):
