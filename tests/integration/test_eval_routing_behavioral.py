@@ -29,6 +29,12 @@ from nora.subject.obtain import default_policy
 from nora.subject.recorded_services import Playback
 from nora.subject.sandbox import eval_host_lock
 
+
+@pytest.fixture(autouse=True)
+def no_private_pseudonym_map(monkeypatch):
+    """The generated deployment uses the corpus id literally, not through a host map."""
+    monkeypatch.delenv("NORA_EVAL_PSEUDONYM_MAP", raising=False)
+
 CASE = "route_calculate"
 MODEL = "nora"
 NOW = 1789909891000
