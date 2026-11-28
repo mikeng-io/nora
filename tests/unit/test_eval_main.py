@@ -461,8 +461,8 @@ def test_a_gateway_fixture_keeps_the_declared_protocol_measurement(
 
 
 def test_a_behavioral_measurement_binds_the_journey_only(tmp_path):
-    """The off-default choice names the journey corpus: a behavioral
-    claim on an ordinary corpus refuses rather than silently bind."""
+    """The off-default choice names journeys and tool_selection only; a
+    behavioral claim on any other corpus refuses rather than silently bind."""
     from evals.journey_cohort import bound_selection
 
     args = _journey_inputs(tmp_path)
@@ -541,3 +541,154 @@ def test_no_run_input_bytes_leaves_the_wire_bound_unset():
     assert _parsed_budget("tool_selection", "--run-budget", "10") \
         .max_input_bytes is None
     assert _parsed_budget("tool_selection") is None
+
+
+def test_tool_selection_behavioral_experiment_reaches_the_measured_draw(monkeypatch):
+    from evals import backbone
+    from evals.measurement import BEHAVIORAL
+    from evals.route_grader import ToolRouteGrader
+    from evals.scenarios import experiment_for
+    from evals.services import recording_for
+    from nora.subject.model_gateway import ModelGateway
+    from nora.subject.recorded_services import RecordedServices
+
+    name = "route_web_search_control"
+    recording = RecordedServices(
+        {"version": 1, "bindings": {"platforms.signal.base_url": "bridge"},
+         "services": {"bridge": []}},
+        model_gateway=ModelGateway("http://127.0.0.1:8000/v1", frozenset({"generated"})),
+    )
+    calls = []
+
+    async def capture_draw(case, spec):
+        calls.append((case.name, spec.entry, spec.measurement))
+        return {"recording": recording_for(case, spec.services, spec.measurement)}
+
+    monkeypatch.setattr(backbone, "_drive", capture_draw)
+    experiment, task = experiment_for(
+        "tool_selection", source_url="sqlite://", only=frozenset({name}),
+        services={name: recording}, measurement=BEHAVIORAL,
+    )
+    assert len(experiment.evaluators) == 1
+    assert isinstance(experiment.evaluators[0], ToolRouteGrader)
+    [case] = experiment.cases
+    assert task(case) == {"recording": recording}
+    assert calls == [(name, "tag", BEHAVIORAL)]
+
+
+def test_tool_selection_behavioral_preflight_requires_bound_cases_and_budget(
+        tmp_path, evaluation_config):
+    """Behavioral routing binds only its exact declared, bounded selection."""
+    import hashlib
+    import json
+
+    from evals import grading_contract as binding
+    from evals.journey_cohort import (
+        bound_selection,
+        grading_selection,
+        validate_routing_subject_model,
+    )
+    from evals.scenarios import selected_cases
+    from evals.services import load_services
+    from nora.subject.eval_evidence import EvidenceError
+
+    case = selected_cases("tool_selection")[0]
+    only = frozenset({case.name})
+    recording = {"version": 1,
+                 "bindings": {"platforms.signal.base_url": "bridge"},
+                 "services": {"bridge": []}}
+
+    def manifest(entries, name="services-routing.json"):
+        path = tmp_path / name
+        path.write_text(json.dumps({"version": 1, "corpora": {"tool_selection": entries}}))
+        return path, load_services(path)
+
+    def entry(models=("nora",), external=None):
+        return {"kind": "routing_recording",
+                "model_gateway": {"upstream": "http://127.0.0.1:9/v1",
+                                  "models": list(models)},
+                "external": external or dict(recording)}
+
+    def inputs(entries):
+        path, services = manifest(entries)
+        return argparse.Namespace(
+            journey_cohort=None, services=path, service_inputs=services,
+            run_budget="1", run_input_bytes=None, sample=1, subject_overrides=None,
+            judge=None, print_input=None, measure="behavioral", memory_surface="graph",
+            judge_samples=3, bound_cohort=None)
+
+    def contract_for(selection):
+        data = {"version": 1, "entrypoint": "eval", "purpose": "regression",
+                "judges": [], "selection": selection,
+                "implementation": {name: hashlib.sha256(
+                    (binding._ROOT / name).read_bytes()).hexdigest()
+                    for name in binding.IMPLEMENTATION_FILES},
+                "reference_doctrine": "", "instructions": {},
+                "cases": {f"tool_selection:{case.name}": {
+                    "input_sha256": binding.digest(binding.case_scenario(case)),
+                    "expected_output": "", "units": []}},
+                "sample_sha256": "a" * 64}
+        path = tmp_path / "grading-contract.json"
+        path.write_text(json.dumps(data))
+        return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+    args = inputs({case.name: entry()})
+    assert bound_selection(args, ["tool_selection"], only) is None
+    assert args.bound_measurement.behavioral
+    selection = grading_selection(args, ["tool_selection"], only)
+    assert selection["measurement"] == args.bound_measurement.mode
+    assert selection["routing_services_sha256"] == hashlib.sha256(
+        args.service_inputs.raw).hexdigest()
+    assert selection["routing_budget"] == "1"
+    assert selection["routing_input_bytes"] is None
+    path, sha = contract_for(selection)
+    contract = binding.load_contract(
+        path, sha, entrypoint="eval", judges=(), selection=selection)
+    contract.verify_cases({f"tool_selection:{case.name}": case})
+    receipt = {**contract.receipt(), "selection": selection}
+    assert receipt["sha256"] == sha and receipt["selection"] == selection
+    plans = args.service_inputs.corpora["tool_selection"]
+    assert validate_routing_subject_model(plans, only, evaluation_config, None) == "nora"
+
+    def refuse(change=None, *, entries=None, names=None, selected=only, match=""):
+        damaged = inputs(entries if entries is not None else {case.name: entry()})
+        for key, value in (change or {}).items():
+            setattr(damaged, key, value)
+        with pytest.raises((ValueError, EvidenceError), match=match):
+            bound_selection(damaged, names or ["tool_selection"], selected)
+
+    refuse({"run_budget": None}, match="run-budget")
+    refuse({"judge": "generated-judge"}, match="no judge")
+    refuse({"print_input": case.name}, match="render-only")
+    refuse({"sample": 2}, match="sample 1")
+    refuse(entries={case.name: {"version": 1, "bindings": recording["bindings"],
+                                "services": recording["services"]}},
+           match="gateway recording")
+    refuse(entries={case.name: entry(), "unselected": entry()},
+           match="unselected")
+    refuse(names=["tool_selection", "no_trigger"], match="mixed corpora")
+    refuse({"measure": "protocol"}, match="routing model gateways")
+    mixed = _journey_inputs(tmp_path)
+    mixed.measure = "behavioral"
+    mixed.services, mixed.service_inputs = _gateway_manifest(tmp_path)
+    with pytest.raises(ValueError, match="mixed corpora"):
+        bound_selection(mixed, ["autonomous_journey", "tool_selection"], None)
+    no_cases = inputs({case.name: entry()})
+    with pytest.raises(ValueError, match="explicit --case"):
+        bound_selection(no_cases, ["tool_selection"], None)
+    with pytest.raises(EvidenceError, match="requires --grading-contract"):
+        binding.load_contract(None, None, entrypoint="eval", judges=(), selection=selection)
+    with pytest.raises(EvidenceError, match="fingerprint mismatch"):
+        binding.load_contract(path, "0" * 64, entrypoint="eval", judges=(), selection=selection)
+    wrong_alias = inputs({case.name: entry(models=("other-model",))})
+    bound_selection(wrong_alias, ["tool_selection"], only)
+    with pytest.raises(ValueError, match="omit the subject model alias"):
+        validate_routing_subject_model(
+            wrong_alias.service_inputs.corpora["tool_selection"], only,
+            evaluation_config, None)
+    for shadow in ("llm.base_url", "providers.generated.base_url"):
+        shadowed = dict(recording)
+        shadowed["bindings"] = {shadow: "model"}
+        shadowed["services"] = {"model": []}
+        with pytest.raises(ValueError, match="cannot shadow"):
+            manifest({case.name: entry(external=shadowed)}, name=f"shadow-{shadow}.json")

@@ -169,6 +169,62 @@ def bound_journey_services(
     return bound
 
 
+def _bind_routing_measurement(args: Any, only: Any) -> None:
+    from evals.scenarios import selected_cases
+    from evals.services import ROUTING_CORPUS
+    from nora.subject.recorded_services import RecordedServices
+
+    if not only:
+        raise ValueError("behavioral tool_selection requires explicit --case selection")
+    if args.run_budget is None:
+        raise ValueError("behavioral tool_selection requires an explicit --run-budget")
+    if args.judge or args.print_input:
+        raise ValueError("behavioral tool_selection admits no judge or render-only mode")
+    if args.sample != 1:
+        raise ValueError("behavioral tool_selection requires --sample 1")
+    cases = selected_cases(ROUTING_CORPUS, only=only)
+    selected = {case.name for case in cases}
+    plans = args.service_inputs.corpora.get(ROUTING_CORPUS, {}) if args.service_inputs else {}
+    if any(not isinstance(plans.get(name), RecordedServices)
+           or plans[name].model_gateway is None for name in selected):
+        raise ValueError(
+            "behavioral tool_selection requires one gateway recording per selected case")
+    if any(isinstance(plan, RecordedServices) and plan.model_gateway is not None
+           for name, plan in plans.items() if name not in selected):
+        raise ValueError(
+            "behavioral tool_selection refuses a gateway recording for an unselected case")
+
+
+def validate_routing_subject_model(
+    plans: dict[str, Any], selected: Any, config_path: Path,
+    subject_overrides: dict[str, Any] | None,
+) -> str:
+    """The `tag` alias composition will use, required on every bound gateway."""
+    from nora.subject.obtain import _load_config, validate_subject_overrides
+
+    cfg = _load_config(config_path, require_secrets=False)
+    cfg = validate_subject_overrides(
+        subject_overrides or {}, base=cfg, context_dir=config_path.parent) or cfg
+    _url, _key, alias = cfg.endpoint("tag")
+    missing = sorted(
+        name for name in selected
+        if (gateway := getattr(plans.get(name), "model_gateway", None)) is None
+        or alias not in gateway.models
+    )
+    if missing:
+        raise ValueError(
+            f"behavioral tool_selection gateway recordings omit the subject model alias "
+            f"{alias!r} for {missing}")
+    return alias
+
+
+def validate_routing_selection(
+    args: Any, config_path: Path, subject_overrides: dict[str, Any] | None, selected: Any,
+) -> str:
+    return validate_routing_subject_model(
+        args.service_inputs.corpora["tool_selection"], selected, config_path, subject_overrides)
+
+
 def bound_selection(
     args: Any, names: list[str], only: Any,
 ) -> JourneyCohort | None:
@@ -186,17 +242,33 @@ def bound_selection(
     """
     from evals.measurement import for_measure
     from evals.scenarios import JOURNEY_CORPORA, selected_cases, validate_memory_surface
+    from evals.services import ROUTING_CORPUS
 
     measurement = args.bound_measurement = for_measure(
         getattr(args, "measure", "protocol"))
     journey = [n for n in names if n in JOURNEY_CORPORA]
     if args.journey_cohort and not journey:
         raise ValueError("--journey-cohort applies to no selected corpus")
+    routing_plans = (args.service_inputs.corpora.get(ROUTING_CORPUS, {})
+                     if args.service_inputs else {})
+    from nora.subject.recorded_services import RecordedServices
+
+    has_routing_gateway = any(
+        isinstance(plan, RecordedServices) and plan.model_gateway is not None
+        for plan in routing_plans.values()
+    )
+    if measurement.behavioral and ROUTING_CORPUS in names and len(names) != 1:
+        raise ValueError("behavioral tool_selection refuses mixed corpora")
+    if measurement.behavioral and names == [ROUTING_CORPUS]:
+        _bind_routing_measurement(args, only)
+        return None
+    if has_routing_gateway:
+        raise ValueError("routing model gateways require a behavioral tool_selection run")
     if not journey:
         if measurement.behavioral:
             raise ValueError(
-                f"--measure behavioral binds {sorted(JOURNEY_CORPORA)} "
-                "only; no journey corpus is selected")
+                "--measure behavioral requires a declared journey or tool_selection run; "
+                "no journey corpus is selected")
         return None
     for name in journey:
         validate_memory_surface(name, getattr(args, "memory_surface", "graph"))
@@ -230,3 +302,21 @@ def bound_selection(
     bound_journey_services(journey[0], cases, plans, judges=cohort.judges,
                            measurement=args.bound_measurement)
     return cohort
+
+
+def grading_selection(args: Any, names: list[str], only: Any) -> dict[str, Any]:
+    selection: dict[str, Any] = {
+        "corpora": names, "only": sorted(only or ()),
+        "sample": args.sample, "judge_samples": args.judge_samples,
+    }
+    if args.bound_cohort:
+        selection.update(journey_cohort=args.bound_cohort.sha256,
+                         measurement=args.bound_measurement.mode)
+    elif args.bound_measurement.behavioral:
+        selection.update(
+            measurement=args.bound_measurement.mode,
+            routing_services_sha256=hashlib.sha256(args.service_inputs.raw).hexdigest(),
+            routing_budget=args.run_budget,
+            routing_input_bytes=args.run_input_bytes,
+        )
+    return selection
