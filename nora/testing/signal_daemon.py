@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import time
 from typing import Any
 
 from aiohttp import web
@@ -60,6 +61,18 @@ class FakeSignalDaemon:
         app.router.add_get("/api/v1/events", self.events)
         app.router.add_post("/api/v1/rpc", self.rpc)
         return app
+
+    async def bridge_read(self, request: web.Request) -> web.Response:
+        """The bridge's `POST /v1/reads` (`deploy/signal-bridge/wrapper.py`
+        `post_read`) over this daemon's `listGroups` result."""
+        body = await request.json()
+        if body.get("op") != "roster":
+            return web.json_response({"error": "unknown read"}, status=404)
+        gid = (body.get("params") or {}).get("conversation_id")
+        members = next((g.get("members") or [] for g in self.groups
+                        if g.get("id") == gid or g.get("groupId") == gid), None)
+        return web.json_response({"available": members is not None, "members": members or [],
+                                  "observed_ms": int(time.time() * 1000)})
 
     # ---- the wire -----------------------------------------------------------
 
