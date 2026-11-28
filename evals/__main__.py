@@ -33,7 +33,7 @@ from evals.backbone import (
 )
 from evals.cli import BUDGET_MINUTES, eval_parser, run_budget_for
 from evals.grading_contract import GradingContract
-from evals.journey_cohort import bound_selection, grading_selection
+from evals.journey_cohort import bound_selection, grading_selection, validate_routing_selection
 from evals.measurement import PROTOCOL, Measurement
 from evals.reading import base_name, read, sample_read
 from evals.rebuilt.grading import DEFAULT_SAMPLES, Judge
@@ -418,10 +418,10 @@ def _run_one(
     reading = read(report)
     print(f"  passed={reading.passed} failed={reading.failed} "
           f"reviewed={reading.reviewed} errored={reading.errored}")
-    if not reading.accepted:
+    if not reading.accepted or measurement.behavioral:
         for case_row, outputs in zip(report.cases, report.detailed_results, strict=True):
             for out in outputs:
-                if getattr(out, "label", None) != PASS:
+                if getattr(out, "label", None) != PASS or measurement.behavioral:
                     print(f"  {case_row['name']:40} {out.label:6} {out.reason}")
     return (reading.accepted
             and context_complete and accepted(coverage, outcome))
@@ -591,7 +591,8 @@ def _main(*, lock_fd: int = -1) -> int:
     export = evaluation_export_for(Path(args.deployment_config))
     try:
         evidence = RunEvidence(run_id=RUN_ID, lock_fd=lock_fd, metadata={
-            "grading_contract": args.bound_contract.receipt(),
+            "grading_contract": {**args.bound_contract.receipt(),
+                                 "selection": grading_selection(args, names, only)},
             **revision(_REPO_ROOT), "corpora": names, "cases": sorted(only or ()),
             "sample": args.sample, "judge": args.judge, "judge_samples": args.judge_samples,
             "deployment_config_sha256": fingerprint(Path(args.deployment_config)),
@@ -749,9 +750,9 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
             if contract := getattr(args, "bound_contract", None):
                 contract.verify_cases({f"{n}:{c.name}": c for n in names
                     for c in selected_cases(n, only=only, cohort=cohort)})
-
+            if measurement.behavioral and names == ["tool_selection"]:
+                validate_routing_selection(args, Path(generated), subject_overrides or {}, only)
             judge = _eval_judge(args) if args.judge else None
-
             ok = True
             for name in names:
                 with exposure(args.context_arm, args.context_report) as receipts:

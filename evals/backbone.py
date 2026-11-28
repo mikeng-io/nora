@@ -79,6 +79,7 @@ from nora.domain.note_body import (
     ShownMessage,
     parse_note_body,
 )
+from nora.domain.run_budget import active_run_budget
 from nora.subject import (
     SNAPSHOT_KEYS,
     IndexCache,
@@ -1578,13 +1579,10 @@ async def _drive(case: Case, spec: Spec) -> dict[str, Any]:
             metadata={"case": case.model_dump(mode="json"), "entry": spec.entry}):
         try:
             result = _measured_result(await _drive_uncaptured(case, spec), spec.measurement)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — the draw boundary serializes every task failure
             from evals.results import task_error
 
-            if evidence.failure is None:
-                evidence.result(_measured_result(
-                    task_error(exc, spec.source_url), spec.measurement))
-            raise
+            result = _measured_result(task_error(exc, spec.source_url), spec.measurement)
         evidence.result(result)
         return result
 
@@ -1908,7 +1906,6 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
 
             environment.check()
             _dump_judgement(judgement, case.name)
-
             repeat_state = []
             if spec.repeat > 1:
                 # SAME subject, SAME case, SAME now_ms — no re-`obtain()`.
@@ -1921,7 +1918,8 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                     EnvironmentState(name=NORA_CHANGED_COUNT_2, state=len(repeat_outcome.changed)),
                     EnvironmentState(name=NORA_STAGED_COUNT_2, state=len(repeat_outcome.staged)),
                 ]
-
+            if outcome.error and (budget := active_run_budget.get()) and budget.spent:
+                outcome = dataclasses.replace(outcome, error=f"{outcome.error}; {budget.spent}")
             await _close(subject)
             subject = None
             return {

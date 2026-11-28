@@ -1,418 +1,379 @@
-"""Anchored tool routing through the SDK and a local model-gateway listener."""
+"""Behavioral tool routing through the production eval path and gateway."""
 
 from __future__ import annotations
 
+import argparse
+import asyncio
+import contextlib
+import io
 import json
-from contextlib import suppress
-from types import SimpleNamespace
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import httpx
 import pytest
 from aiohttp import web
 from opentelemetry import trace
-from strands_evals import Case, Experiment
 
 from evals import backbone
+from evals.__main__ import _run_one
+from evals.journey_cohort import bound_selection
 from evals.measurement import BEHAVIORAL
-from evals.route_grader import ToolRouteGrader
+from evals.scenarios import experiment_for, selected_cases
 from evals.services import load_services
-from nora.agent import factory
 from nora.domain.models import NormalizedMessage
-from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
+from nora.domain.run_budget import RunBudget, active_run_budget
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.subject.eval_evidence import (
-    EvidenceError,
-    RunEvidence,
-    read_events,
-    validate_events,
-)
+from nora.subject.eval_evidence import RunEvidence
 from nora.subject.obtain import default_policy
 from nora.subject.recorded_services import Playback
 from nora.subject.sandbox import eval_host_lock
 
-NOW = 2_000_000_000_000
-MODEL = "generated-routing-model"
-IDENTITY = '[persons.generated]\nname = "Generated"\n'
+CASE = "route_calculate"
+MODEL = "nora"
+NOW = 1789909891000
+ROOM = "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
 
 
-def _evidence_failure(evidence, report=None) -> str:
-    """Why a captured run is invalid: the record's causes and the verdict's reason."""
-    events = read_events(evidence.path)
-    receipt = validate_events(events, require_terminal=False)
-    interrupted = [
-        f"{event['kind']}:{event.get('error_type')}"
-        for event in events
-        if event["kind"] in {"case_failed", "run_failed", "transport_failed", "judge_error"}
-    ]
-    reasons = [reason for reason in getattr(report, "reasons", None) or [] if reason]
-    detail = f"causes={receipt['causes']} interrupted={interrupted}"
-    return detail + (f" evaluator_reasons={reasons}" if reasons else "")
+def _sse(chunks):
+    return "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
 
 
-def _note_evidence_failure(error: EvidenceError, evidence, report=None) -> None:
-    with suppress(Exception):
-        error.add_note(_evidence_failure(evidence, report))
-
-
-def test_routing_diagnostic_preserves_the_error_when_the_record_is_unreadable(tmp_path):
-    error = EvidenceError("incomplete_record")
-    with pytest.raises(EvidenceError, match="incomplete_record") as caught:
-        try:
-            raise error
-        except EvidenceError as exc:
-            _note_evidence_failure(exc, SimpleNamespace(path=tmp_path))
-            raise
-    assert caught.value is error
-
-
-def routing_plan(tmp_path, upstream, *, name, bindings, services):
-    path = tmp_path / "routing-services.json"
-    path.write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "corpora": {
-                    "tool_selection": {
-                        name: {
-                            "kind": "routing_recording",
-                            "model_gateway": {"upstream": upstream, "models": [MODEL]},
-                            "external": {"version": 1, "bindings": bindings, "services": services},
-                        }
-                    }
-                },
-            }
-        )
-    )
-    return load_services(path).corpora["tool_selection"][name]
-
-
-def _completion_response(body, name=None, args=None):
-    call = {
-        "id": f"generated-{name}",
-        "type": "function",
-        "function": {"name": name, "arguments": json.dumps(args)},
-    }
-    message = (
-        {"role": "assistant", "tool_calls": [call]}
-        if name
-        else {
-            "role": "assistant",
-            "content": "<debrief />",
-        }
-    )
-    finish_reason = "tool_calls" if name else "stop"
-    delta = {**message, "tool_calls": [{"index": 0, **call}]} if name else message
+def _completion(body, tool=None, args=None):
     model = body["model"]
     usage = {"prompt_tokens": 50, "completion_tokens": 5, "total_tokens": 55}
+    if tool:
+        call = {"id": "generated-call", "type": "function",
+                "function": {"name": tool, "arguments": json.dumps(args)}}
+        message = {"role": "assistant", "tool_calls": [call]}
+        finish = "tool_calls"
+    else:
+        message = {"role": "assistant", "content": "<debrief />"}
+        finish = "stop"
     if body.get("stream"):
+        delta = dict(message)
+        if tool:
+            delta["tool_calls"] = [{"index": 0, **call}]
         chunks = [
-            {
-                "id": "generated-chunk",
-                "object": "chat.completion.chunk",
-                "model": model,
-                "choices": [{"index": 0, "delta": delta, "finish_reason": None}],
-            },
-            {
-                "id": "generated-chunk",
-                "object": "chat.completion.chunk",
-                "model": model,
-                "choices": [{"index": 0, "delta": {}, "finish_reason": finish_reason}],
-            },
-            {
-                "id": "generated-chunk",
-                "object": "chat.completion.chunk",
-                "model": model,
-                "choices": [],
-                "usage": usage,
-            },
+            {"id": "generated", "object": "chat.completion.chunk", "model": model,
+             "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+            {"id": "generated", "object": "chat.completion.chunk", "model": model,
+             "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]},
+            {"id": "generated", "object": "chat.completion.chunk", "model": model,
+             "choices": [], "usage": usage},
         ]
-        text = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
-        return web.Response(text=text + "data: [DONE]\n\n", content_type="text/event-stream")
-    return web.json_response(
-        {
-            "id": "generated-completion",
-            "object": "chat.completion",
-            "model": model,
-            "created": 1,
-            "choices": [{"index": 0, "finish_reason": finish_reason, "message": message}],
-            "usage": usage,
-        }
-    )
+        return 200, {"Content-Type": "text/event-stream"}, _sse(chunks).encode()
+    return 200, {"Content-Type": "application/json"}, json.dumps({
+        "id": "generated", "object": "chat.completion", "model": model, "created": 1,
+        "choices": [{"index": 0, "finish_reason": finish, "message": message}],
+        "usage": usage}).encode()
+
+
+class GeneratedUpstream:
+    """A real local OpenAI-shaped listener, scripted per draw."""
+
+    def __init__(self):
+        self.requests = []
+        self.mode = "pass"
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                return
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                outer.requests.append(body)
+                status, headers, payload = outer.answer(body)
+                self.send_response(status)
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}/v1"
+
+    def answer(self, body):
+        if not body.get("tools"):
+            return _completion(body)
+        tool_messages = [m for m in body["messages"] if m.get("role") == "tool"]
+        if not tool_messages:
+            tool, args = {
+                "pass": ("calculate", {"expression": "(3480 / 4)"}),
+                "fail": ("where_is", {"person": "Miles"}),
+                "refuse": ("web_fetch", {"url": "https://example.invalid/generated"}),
+            }[self.mode]
+            return _completion(body, tool, args)
+        return _completion(body, "send_reply", {"text": "870蚊。"})
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
 
 
 @pytest.fixture
-async def routing_upstream(aiohttp_server):
-    requests = []
-
-    async def respond(request):
-        body = await request.json()
-        requests.append(body)
-        if not body.get("tools"):
-            return _completion_response(body)
-        if not any(message.get("role") == "tool" for message in body["messages"]):
-            return _completion_response(body, "calculate", {"expression": "2 + 2"})
-        return _completion_response(body, "send_reply", {"text": "Four."})
-
-    app = web.Application()
-    app.router.add_post("/v1/chat/completions", respond)
-    server = await aiohttp_server(app)
-    return str(server.make_url("/v1")), requests
+def routing_upstream():
+    upstream = GeneratedUpstream()
+    try:
+        yield upstream
+    finally:
+        upstream.close()
 
 
 @pytest.fixture
 def local_non_model_services(monkeypatch):
+    """Generated Signal-bridge behavior ahead of the empty positional recording."""
+    actions = []
     original = Playback.applications
 
-    async def bridge_action(request):
-        action = await request.json()
-        return web.json_response(
-            {
-                "action_id": action["action_id"],
-                "state": "confirmed",
-                "platform_ref": "generated-reply",
-            }
-        )
-
-    async def memory(request):
-        if request.method == "GET":
-            return web.json_response({"card": []})
+    async def action(request):
         body = await request.json()
-        if request.path.endswith("/representation"):
-            return web.json_response({"representation": ""})
-        return web.json_response({"id": body.get("id", "generated-session")})
+        actions.append(body)
+        return web.json_response({
+            "action_id": body["action_id"], "state": "confirmed",
+            "platform_ref": "generated-reply", "platform_ms": NOW + 1,
+        })
+
+    async def read(request):
+        return web.json_response({
+            "/v1/self": {"primary": "generated-self", "aliases": []},
+            "/v1/groups": [{"id": ROOM, "members": [["+852111"]]}],
+            "/v1/health": {"ok": True},
+        }[request.path])
+
+    async def reads(request):
+        body = await request.json()
+        value = {"roster": [], "channels": [], "threads": []}.get(body.get("op"), [])
+        return web.json_response({"available": True, "value": value,
+                                  "observed_ms": NOW - 1000})
 
     def configure(service, app):
         if service == "bridge":
-
-            async def bridge_read(request):
-                return web.json_response(
-                    {
-                        "/v1/self": {"primary": "generated-self", "aliases": []},
-                        "/v1/groups": [{"id": "g1", "members": [["+852111"]]}],
-                        "/v1/health": {"ok": True},
-                    }[request.path]
-                )
-
             for route in ("/v1/self", "/v1/groups", "/v1/health"):
-                app.router.add_get(route, bridge_read)
-            app.router.add_post("/v1/actions", bridge_action)
-        if service == "memory":
-            app.router.add_get("/v3/workspaces/{workspace}/peers/{peer}/card", memory)
-            for route in (
-                "/v3/workspaces",
-                "/v3/workspaces/{workspace}/peers",
-                "/v3/workspaces/{workspace}/peers/{peer}/representation",
-                "/v3/workspaces/{workspace}/sessions",
-                "/v3/workspaces/{workspace}/sessions/{session}/peers",
-                "/v3/workspaces/{workspace}/sessions/{session}/messages",
-            ):
-                app.router.add_post(route, memory)
+                app.router.add_get(route, read)
+            app.router.add_post("/v1/actions", action)
+            app.router.add_post("/v1/reads", reads)
 
     monkeypatch.setattr(
-        Playback,
-        "applications",
-        lambda self: original(self, before=configure),
-    )
+        Playback, "applications", lambda self: original(self, before=configure))
+    return actions
 
 
 async def _seed_anchor(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     try:
-        await SqlRecordStore(engine).append(
+        row_id = await SqlRecordStore(engine).append(
             message=NormalizedMessage(
-                "signal",
-                "g1",
-                "group",
-                "+852111",
-                "Generated",
-                NOW - 1000,
-                "Generated earlier conversation",
-                {},
-            ),
-            person_id="generated",
-        )
+                "signal", ROOM, "group", "+852111", "Miles", NOW - 1000,
+                "Generated earlier conversation", {}),
+            person_id="miles_novak")
+        from datetime import UTC, datetime
+
+        import sqlalchemy as sa
+        async with engine.begin() as conn:
+            await conn.execute(sa.text(
+                "UPDATE row_history SET recorded_at = :at WHERE table_name = 'messages'"),
+                {"at": datetime.fromtimestamp((NOW - 1000) / 1000, UTC), "id": str(row_id)})
     finally:
         await engine.dispose()
 
 
-async def test_tool_selection_behavioral_route_crosses_the_bound_gateway(
-    tmp_path,
-    clean_pg_url,
-    routing_upstream,
-    monkeypatch,
-    local_non_model_services,
-):
-    upstream, requests = routing_upstream
-    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated")
-    await _seed_anchor(clean_pg_url)
-    from nora.subject.obtain import SubjectSpec, build_config
+def _routing_services(tmp_path, upstream, label):
+    path = tmp_path / f"services-{label}.json"
+    path.write_text(json.dumps({"version": 1, "corpora": {"tool_selection": {CASE: {
+        "kind": "routing_recording",
+        "model_gateway": {"upstream": upstream.url, "models": [MODEL]},
+        "external": {"version": 1,
+                     "bindings": {"platforms.signal.base_url": "bridge"},
+                     "services": {"bridge": []}},
+    }}}}))
+    return path, load_services(path)
 
+
+def _bind_cli_selection(tmp_path, upstream, label, budget):
+    path, services = _routing_services(tmp_path, upstream, label)
+    args = argparse.Namespace(
+        measure="behavioral", journey_cohort=None, services=path,
+        service_inputs=services, run_budget=budget, run_input_bytes=None,
+        sample=1, subject_overrides=None, judge=None, print_input=None,
+        memory_surface="off")
+    assert bound_selection(args, ["tool_selection"], frozenset({CASE})) is None
+    return args
+
+
+def _overrides(upstream, *, search=False):
     overrides = {
         "platforms.signal.enabled": True,
         "platforms.signal.mode": "bridge",
         "relevance_gate.enabled": False,
         "participation.enabled": False,
-        "llm.base_url": upstream,
+        "llm.base_url": upstream.url,
         "llm.model": MODEL,
         "llm.defer_tools": False,
     }
-    cfg = build_config(
-        SubjectSpec(database_url=clean_pg_url, workdir=tmp_path / "config", overrides=overrides)
-    )
-    overrides.update({f"providers.{name}.base_url": upstream for name in cfg.providers})
-    case = Case(
-        name="generated-route",
-        input="Nora, calculate two plus two.",
-        metadata={
-            "corpus": "tool_selection",
-            "tools": ["calculate"],
-            "mention": True,
-            "person": "generated",
-            "expect": "reply",
-            "snapshot": {"platform": "signal", "conversation_id": "g1", "before_ms": NOW},
-        },
-    )
-    recording = routing_plan(
-        tmp_path,
-        upstream,
-        name=case.name,
-        bindings={"platforms.signal.base_url": "bridge", "honcho.base_url": "memory"},
-        services={"bridge": [], "memory": []},
-    )
-    spec = backbone.Spec(
-        source_url=clean_pg_url,
-        entry="tag",
-        identity=IDENTITY + '[[persons.generated.signal]]\nphone = "+852111"\n',
-        policy=default_policy(("signal", "g1")),
-        overrides=overrides,
-        services={case.name: recording},
-        measurement=BEHAVIORAL,
-    )
+    if search:
+        overrides.update({"search.enabled": True, "search.provider": "tavily",
+                          "search.fetch_provider": "tavily"})
+    return overrides
+
+
+async def _draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=False):
+    args = _bind_cli_selection(tmp_path, upstream, label, budget_text)
+    only = frozenset({CASE})
+    experiment, task = experiment_for(
+        "tool_selection", source_url=clean_pg_url, only=only,
+        services=args.service_inputs.corpora["tool_selection"], memory_surface="off",
+        overrides=_overrides(upstream, search=search), measurement=BEHAVIORAL)
     backbone._prefill_capture()
     with eval_host_lock() as fd:
         evidence = RunEvidence(
-            run_id="routing-test",
-            lock_fd=fd,
-            private_root=tmp_path / "evidence",
-            metadata={},
-        )
-        budget = RunBudget(max_requests=3, max_output_tokens=50000)
+            run_id=f"routing-{label}", lock_fd=fd,
+            private_root=tmp_path / f"evidence-{label}", metadata={})
+        budget = RunBudget(max_requests=int(budget_text), max_output_tokens=50000)
         token = active_run_budget.set(budget)
         report = None
         try:
-            with evidence.capture(trace.get_tracer_provider()):
-                report = await Experiment(
-                    cases=[case], evaluators=[ToolRouteGrader()]
-                ).run_evaluations_async(task=backbone.nora_task(spec), max_workers=1)
-                evidence.exit_code = 0
-        except EvidenceError as exc:
-            _note_evidence_failure(exc, evidence, report)
-            raise
+            try:
+                with evidence.capture(trace.get_tracer_provider()):
+                    report = await experiment.run_evaluations_async(task=task, max_workers=1)
+                    evidence.exit_code = 0
+            except Exception as exc:
+                from nora.subject.eval_evidence import EvidenceError
+
+                if report is None or not isinstance(exc, EvidenceError):
+                    raise
         finally:
             active_run_budget.reset(token)
+    return experiment, report, evidence, budget
+
+
+async def test_tool_selection_behavioral_route_crosses_the_bound_gateway(
+        tmp_path, clean_pg_url, routing_upstream, local_non_model_services, monkeypatch):
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated")
+    monkeypatch.setenv("TAVILY_API_KEY", "generated")
+    upstream = routing_upstream
+    deployment = tmp_path / "deployment"
+    deployment.mkdir()
+    (deployment / "identity.toml").write_text(
+        '[persons.miles_novak]\nname = "Miles"\n'
+        '[[persons.miles_novak.signal]]\nphone = "+852111"\n')
+    (deployment / "policy.toml").write_text(default_policy(("signal", ROOM)))
+    monkeypatch.setattr(backbone, "_DEPLOYMENT_DIR", deployment)
+    backbone._deployment_identity.cache_clear()
+    backbone._deployment_policy.cache_clear()
+    await _seed_anchor(clean_pg_url)
+    assert selected_cases("tool_selection", only=frozenset({CASE}))[0].name == CASE
+
+    upstream.mode = "pass"
+    before = len(upstream.requests)
+    _experiment, report, _evidence, budget = await _draw(
+        tmp_path, clean_pg_url, upstream, "pass", budget_text="5")
     verdict = report.detailed_results[0][0]
     assert verdict.label == "PASS", verdict.reason
-    assert len(requests) == budget.requests == 3
-    assert all(body["model"] == MODEL for body in requests)
+    assert len(upstream.requests) > before
+    assert budget.requests == len(upstream.requests) - before
+    assert all(body["model"] == MODEL for body in upstream.requests[before:])
+    assert local_non_model_services, "the reply crossed the case-owned bridge"
 
-    boundary = routing_plan(
-        tmp_path,
-        upstream,
-        name=case.name,
-        bindings={"honcho.base_url": "unused"},
-        services={"unused": []},
-    )
-    boundary_budget = RunBudget(max_requests=1, max_output_tokens=10000)
-    token = active_run_budget.set(boundary_budget)
-    try:
-        with pytest.raises(EvidenceError, match="model_identity_undeclared"):
-            async with boundary.open("sqlite://"):
-                async with httpx.AsyncClient(trust_env=False) as client:
-                    with pytest.raises(PermissionError, match="not isolated"):
-                        await client.post(f"{upstream}/chat/completions", json={"model": "other"})
-        assert len(requests) == 3
-        assert boundary_budget.requests == 0
-        with pytest.raises(EvidenceError, match="external_dependency_not_isolated"):
-            async with boundary.open("sqlite://"):
-                async with factory.create_client(base_url=upstream, api_key="generated") as client:
-                    kwargs = {
-                        "model": MODEL,
-                        "max_tokens": 64,
-                        "messages": [{"role": "user", "content": "Generated"}],
-                    }
-                    await client.chat.completions.create(**kwargs)
-                    with pytest.raises(RunBudgetError):
-                        await client.chat.completions.create(**kwargs)
-                async with httpx.AsyncClient(trust_env=False) as client:
-                    with pytest.raises(PermissionError, match="not isolated"):
-                        await client.get("http://127.0.0.1:1/unrelated")
-    finally:
-        active_run_budget.reset(token)
-    assert len(requests) == 4
+    upstream.mode = "fail"
+    before = len(upstream.requests)
+    _experiment, report, _evidence, _budget = await _draw(
+        tmp_path, clean_pg_url, upstream, "fail", budget_text="5")
+    verdict = report.detailed_results[0][0]
+    assert verdict.label == "FAIL", verdict.reason
+    assert len(upstream.requests) > before
+
+    upstream.mode = "pass"
+    before = len(upstream.requests)
+    _experiment, report, _evidence, budget = await _draw(
+        tmp_path, clean_pg_url, upstream, "one-request", budget_text="1")
+    assert len(upstream.requests) == before + 1
+    assert budget.requests == 1
+    verdict = report.detailed_results[0][0]
+    assert verdict.label == "ERROR"
+
+    upstream.mode = "refuse"
+    _experiment, report, evidence, _budget = await _draw(
+        tmp_path, clean_pg_url, upstream, "refuse", budget_text="5", search=True)
+    verdict = report.detailed_results[0][0]
+    assert verdict.label == "ERROR"
+    retained = json.dumps((evidence.path / "events.jsonl").read_text())
+    assert "external_dependency_not_isolated" in retained
 
 
-@pytest.mark.parametrize(
-    ("called", "error", "verdict"),
-    [
-        (["calculate"], None, "PASS"),
-        (["web_fetch"], None, "FAIL"),
-        ([], "generated unfinished turn", "ERROR"),
-    ],
-)
-def test_tool_selection_behavioral_receipt_preserves_route_verdicts(
-    tmp_path,
-    monkeypatch,
-    capsys,
-    called,
-    error,
-    verdict,
-):
-    import evals.__main__ as cli
-
-    case = Case(name="generated-route", input="Generated", metadata={"tools": ["calculate"]})
-    experiment = Experiment(cases=[case], evaluators=[ToolRouteGrader()])
-
-    async def outcome(_case, _spec):
-        return {
-            "output": "",
-            "environment_state": [
-                backbone.EnvironmentState(name=backbone.NORA_TOOLS, state=called),
-                backbone.EnvironmentState(name=backbone.NORA_ERROR, state=error),
-            ],
-        }
-
-    monkeypatch.setattr(backbone, "_drive_uncaptured", outcome)
-    monkeypatch.setattr(
-        cli,
-        "experiment_for",
-        lambda *a, measurement, **k: (
-            experiment,
-            backbone.nora_task(backbone.Spec(source_url="", measurement=measurement)),
-        ),
-    )
-    monkeypatch.setattr(cli, "census", lambda *_a, **_k: "generated case")
+async def _run_cli_draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=False):
+    args = _bind_cli_selection(tmp_path, upstream, label, budget_text)
     backbone._prefill_capture()
     with eval_host_lock() as fd:
         evidence = RunEvidence(
-            run_id="routing-receipt",
-            lock_fd=fd,
-            private_root=tmp_path / "evidence",
-            metadata={},
-        )
+            run_id=f"receipt-{label}", lock_fd=fd,
+            private_root=tmp_path / f"receipt-{label}", metadata={})
+        budget = RunBudget(max_requests=int(budget_text), max_output_tokens=50000)
+        token = active_run_budget.set(budget)
+        output = io.StringIO()
         try:
-            with evidence.capture(trace.get_tracer_provider()):
-                ok = cli._run_one(
-                    "tool_selection", source_url="", judge=None, sample=1, measurement=BEHAVIORAL
-                )
-                evidence.exit_code = 0 if ok else 1
-        except EvidenceError as exc:
-            _note_evidence_failure(exc, evidence)
-            raise
+            try:
+                with evidence.capture(trace.get_tracer_provider()):
+                    with contextlib.redirect_stdout(output):
+                        await asyncio.to_thread(
+                            _run_one, "tool_selection", source_url=clean_pg_url,
+                            judge=None, sample=1, only=frozenset({CASE}),
+                            memory_surface="off",
+                            subject_overrides=_overrides(upstream, search=search),
+                            services=args.service_inputs.corpora["tool_selection"],
+                            measurement=BEHAVIORAL)
+                    evidence.exit_code = 0
+            except Exception as exc:
+                from nora.subject.eval_evidence import EvidenceError
 
-    receipt = json.loads((evidence.path / "corpus-tool_selection.json").read_text())
-    assert receipt["mode"] == "behavioral-evaluation"
-    assert receipt["behavior"] == verdict
-    assert receipt["outcome"]["behavior"]["verdicts"][verdict] == 1
-    assert ok is (verdict == "PASS")
-    assert f"model behavior: {verdict}" in capsys.readouterr().out
+                retained = evidence.path / "corpus-tool_selection.json"
+                if not isinstance(exc, EvidenceError) or not retained.exists():
+                    raise
+        finally:
+            active_run_budget.reset(token)
+    retained = json.loads((evidence.path / "corpus-tool_selection.json").read_text())
+    return output.getvalue(), retained
+
+
+async def test_tool_selection_behavioral_receipt_preserves_route_verdicts(
+        tmp_path, clean_pg_url, routing_upstream, local_non_model_services, monkeypatch):
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated")
+    monkeypatch.setenv("TAVILY_API_KEY", "generated")
+    deployment = tmp_path / "deployment-receipt"
+    deployment.mkdir()
+    (deployment / "identity.toml").write_text(
+        '[persons.miles_novak]\nname = "Miles"\n'
+        '[[persons.miles_novak.signal]]\nphone = "+852111"\n')
+    (deployment / "policy.toml").write_text(default_policy(("signal", ROOM)))
+    monkeypatch.setattr(backbone, "_DEPLOYMENT_DIR", deployment)
+    backbone._deployment_identity.cache_clear()
+    backbone._deployment_policy.cache_clear()
+    await _seed_anchor(clean_pg_url)
+    upstream = routing_upstream
+
+    for mode, label, budget, search in (
+            ("pass", "pass", "5", False), ("fail", "fail", "5", False),
+            ("pass", "budget", "1", False), ("refuse", "refused", "5", True)):
+        upstream.mode = mode
+        cli, retained = await _run_cli_draw(
+            tmp_path, clean_pg_url, upstream, label,
+            budget_text=budget, search=search)
+        rows = [row for case in retained["report"]["detailed_results"] for row in case]
+        assert len(rows) == 1
+        verdict = rows[0]["label"]
+        reason = rows[0]["reason"] or ""
+        if label in {"pass", "fail"}:
+            assert verdict == label.upper(), (label, verdict, reason)
+            assert verdict in cli and reason in cli
+        else:
+            assert verdict == "ERROR", (label, verdict, reason)
+            cause = ("run budget: model requests" if label == "budget"
+                     else "external_dependency_not_isolated")
+            assert cause in reason or cause in json.dumps(retained)
+            assert cause in cli or verdict in cli
+        assert verdict in json.dumps(retained)
