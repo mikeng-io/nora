@@ -7,6 +7,7 @@ import json
 from aiohttp import web
 
 from nora.testing.causal_protocol import completion
+from nora.testing.signal_daemon import FakeSignalDaemon
 
 MODELS = ["generated-a", "generated-b"]
 
@@ -44,12 +45,14 @@ def services(cfg, requests):
     async def read(request):
         return web.json_response({
             "/v1/self": {"primary": "generated-self", "aliases": []},
-            "/v1/groups": [{"id": "g1", "members": [["+852111"]]}],
             "/v1/health": {"ok": True},
         }[request.path])
 
-    for path in ("/v1/self", "/v1/groups", "/v1/health"):
+    for path in ("/v1/self", "/v1/health"):
         bridge.router.add_get(path, read)
+    daemon = FakeSignalDaemon()
+    daemon.groups = [{"id": "g1", "members": [{"number": "+852111"}]}]
+    bridge.router.add_post("/v1/reads", daemon.bridge_read)
     apps = {"llm.base_url": model, "platforms.signal.base_url": bridge}
     apps.update({f"providers.{name}.base_url": model for name in cfg.providers})
     return apps

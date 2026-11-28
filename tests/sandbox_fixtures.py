@@ -90,9 +90,6 @@ class OfflineSubjectServices:
         async def identity(_request: web.Request) -> web.Response:
             return web.json_response({"primary": "generated-self", "aliases": []})
 
-        async def groups(_request: web.Request) -> web.Response:
-            return web.json_response(daemon.groups)
-
         async def health(_request: web.Request) -> web.Response:
             return web.json_response({"ok": True})
 
@@ -122,7 +119,7 @@ class OfflineSubjectServices:
 
         bridge.router.add_post("/api/v1/rpc", signal_rpc)
         bridge.router.add_get("/v1/self", identity)
-        bridge.router.add_get("/v1/groups", groups)
+        bridge.router.add_post("/v1/reads", daemon.bridge_read)
         bridge.router.add_get("/v1/health", health)
         bridge.router.add_post("/v1/actions", action)
         async with IsolatedServices(database_url=database_url, redis=redis, applications={

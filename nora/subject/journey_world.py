@@ -318,13 +318,16 @@ class JourneyServices:
         async def read(request):
             return web.json_response({
                 "/v1/self": {"primary": "generated-self", "aliases": []},
-                "/v1/groups": [{"id": "g1", "members": [["+852111"]]}],
                 "/v1/health": {"ok": True},
             }[request.path])
 
-        for path in ("/v1/self", "/v1/groups", "/v1/health"):
+        for path in ("/v1/self", "/v1/health"):
             application.router.add_get(path, read)
         self._action_routes(application)
+        if self.daemon is None:
+            raise RuntimeError("journey world bridge is unbound")
+        self.daemon.groups = [{"id": "g1", "members": [{"number": "+852111"}]}]
+        application.router.add_post("/v1/reads", self.daemon.bridge_read)
         return application
 
     def _declared_config(self, database_url: str, workdir: Path) -> Any:
