@@ -145,9 +145,7 @@ def configure() -> None:
 # file outside the repo (NORA_PII_KEEP_PHRASES).
 # The bare org stem is derived, not quoted: the scrub map rewrites a quoted
 # bare handle, and this set must survive the history rewrite unchanged.
-PROJECT_IDENTITY = frozenset({
-    "mikeng-io", "mikeng-io".removesuffix("-io"), "mikeng.io", "iam@mikeng.io",
-})
+PROJECT_IDENTITY = frozenset({"mikeng-io", "mikeng-io".removesuffix("-io"), "mikeng.io", "iam@mikeng.io"})
 PROJECT_EMAIL_DOMAINS = frozenset({"mikeng.io"})
 
 ACK_TRAILER = "PII-Ack"
@@ -352,7 +350,7 @@ def _unquote_plus(cur: str, meter=None) -> str:
     for part in parts[1:]:
         _decode_work(meter, len(part))
         valid = len(part) >= 2 and all(chr(ch) in "0123456789abcdefABCDEF" for ch in part[:2])
-        decoded.extend(bytes.fromhex(part[:2]) + part[2:] if valid else b"%" + part)
+        decoded.extend(bytes.fromhex(part[:2].decode("ascii")) + part[2:] if valid else b"%" + part)
     return bytes(decoded).decode("utf-8", errors="replace")
 
 
