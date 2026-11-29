@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import html
 import json
+import re
 import time
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -64,62 +66,78 @@ class RenderedJudgeInput:
     citation_ids: frozenset[str]
 
 
+def _item_attrs(item: EvidenceItem, part: str) -> tuple[tuple[str, str], ...]:
+    attrs = [("id", item.citation), ("part", part)]
+    if item.at_ms is not None:
+        attrs.append(("at_ms", str(item.at_ms)))
+    attrs.extend(item.fields)
+    return tuple(attrs)
+
+
 def _elements(items: tuple[EvidenceItem, ...], *, part: str) -> str:
     return render_elements(
         items, tag="item",
-        attrs=lambda item, index: (("id", item.citation), ("part", part)),
+        attrs=lambda item, index: _item_attrs(item, part),
         body=lambda item: item.text,
     )
 
 
 def _given_body(projection: Projection) -> str:
-    parts: list[str] = []
+    rows: list[tuple[str, EvidenceItem, int]] = []
+    sequence = 0
     for part, items in (
         ("scope", projection.scope),
         ("facts", projection.facts),
         ("earlier", projection.earlier),
         ("shown", projection.shown),
     ):
-        if items:
-            parts.append(_elements(items, part=part))
+        for item in items:
+            rows.append((part, item, sequence))
+            sequence += 1
     if projection.stimulus is not None:
-        parts.append(_elements((projection.stimulus,), part="stimulus"))
-    return "\n".join(parts)
+        rows.append(("stimulus", projection.stimulus, sequence))
+    untimed = [row for row in rows if row[1].at_ms is None]
+    timed = sorted(
+        (row for row in rows if row[1].at_ms is not None),
+        key=lambda row: (row[1].at_ms or 0, row[2]),
+    )
+    return "\n".join(
+        _elements((item,), part=part) for part, item, _ in untimed + timed
+    )
 
 
 def render_judge_blocks(expectation: str, projection: Projection) -> tuple[ContextBlock, ...]:
     """Compose the five ordered user-message blocks for one judge call."""
     final = (projection.final,)
     return (
-        ContextBlock("expectation", compose_body(expectation), order=1),
-        ContextBlock("given", compose_body(_given_body(projection)), order=2),
-        ContextBlock("did", compose_body(_elements(projection.did, part="did")), order=3),
+        ContextBlock("expectation", compose_body(expectation), order=1, when_empty="render"),
+        ContextBlock("given", compose_body(_given_body(projection)), order=2, when_empty="render"),
+        ContextBlock(
+            "did", compose_body(_elements(projection.did, part="did")),
+            order=3, when_empty="render"),
         ContextBlock(
             "happened",
             compose_body("\n".join(
                 x for x in (
                     _elements(projection.happened, part="happened"),
-                    _elements((projection.outcome,), part="outcome"),
+                    _elements((projection.outcome,), part="outcome")
+                    if projection.outcome is not None else "",
                 ) if x)),
-            order=4),
-        ContextBlock("final", compose_body(_elements(final, part="final")), order=5),
+            order=4, when_empty="render"),
+        ContextBlock(
+            "final", compose_body(_elements(final, part="final")),
+            order=5, when_empty="render"),
     )
 
 
 _BLOCKS: tuple = ("expectation", "given", "did", "happened", "final")
+_ITEM_ID = re.compile(r'<item\s[^>]*\bid="([^"]+)"')
 
 
 def render_user_input(expectation: str, projection: Projection) -> RenderedJudgeInput:
     blocks = render_judge_blocks(expectation, projection)
     assembled = assemble(list(blocks))
-    citation_ids = frozenset(
-        item.citation
-        for item in (
-            projection.scope + projection.facts + projection.earlier + projection.shown
-            + projection.did + projection.happened + (projection.outcome, projection.final)
-            + ((projection.stimulus,) if projection.stimulus is not None else ())
-        )
-    )
+    citation_ids = frozenset(html.unescape(match) for match in _ITEM_ID.findall(assembled))
     return RenderedJudgeInput(assembled, citation_ids)
 
 
@@ -127,13 +145,19 @@ def parse_judge_answer(text: str) -> tuple[str, str, tuple[str, ...]]:
     """Parse the strict ordered answer object."""
     decoder = json.JSONDecoder(object_pairs_hook=list)
     pairs, end = decoder.raw_decode(text.strip())
-    if text.strip()[end:].strip() or not isinstance(pairs, list):
+    object_pairs = isinstance(pairs, list) and all(
+        isinstance(pair, tuple) and len(pair) == 2 and isinstance(pair[0], str)
+        for pair in pairs
+    )
+    if text.strip()[end:].strip() or not object_pairs:
         raise ValueError("judge answer is not exactly one object")
     if [key for key, value in pairs] != ["reasoning", "verdict", "citations"]:
         raise ValueError("judge answer keys are reasoning, verdict, citations in order")
     values = dict(pairs)
+    verdict = values["verdict"]
     if (not isinstance(values["reasoning"], str)
-            or values["verdict"] not in {"met", "not_met", "cannot_tell"}
+            or not isinstance(verdict, str)
+            or verdict not in {"met", "not_met", "cannot_tell"}
             or not isinstance(values["citations"], list)
             or not all(isinstance(c, str) for c in values["citations"])):
         raise ValueError("judge answer has invalid field values")
@@ -195,8 +219,11 @@ class CanonicalJudge:
                     evidence.record("transport_started")
                 response = await self._client.post(
                     f"{self.base_url}/chat/completions",
-                    json=body,
-                    headers={"authorization": f"Bearer {self.api_key}"},
+                    content=encoded,
+                    headers={
+                        "authorization": f"Bearer {self.api_key}",
+                        "content-type": "application/json",
+                    },
                 )
         except (TimeoutError, httpx.HTTPError) as exc:
             if current_evidence() is not None:
@@ -208,6 +235,16 @@ class CanonicalJudge:
         latency = time.monotonic() - start
         served = response.headers.get("x-omniroute-model")
         provider = response.headers.get("x-omniroute-provider", "")
+        if not served:
+            if span is not None:
+                end_raw_model_span_with_error(
+                    span=span, error_message="missing_served_model_header")
+            return JudgeResult.failure("missing_served_model_header")
+        if self.served_model is not None and served != self.served_model:
+            if span is not None:
+                end_raw_model_span_with_error(
+                    span=span, error_message="served_model_mismatch")
+            return JudgeResult.failure("served_model_mismatch", served_model=served)
         if response.status_code < 200 or response.status_code >= 300:
             if span is not None:
                 end_raw_model_span_with_error(
@@ -239,13 +276,6 @@ class CanonicalJudge:
                 input_tokens=input_tokens, output_tokens=output_tokens,
                 total_tokens=total_tokens, latency_seconds=latency,
                 response_model=served or "", provider=provider)
-        if not served:
-            return JudgeResult.failure(
-                "missing_served_model_header",
-                input_tokens=input_tokens, output_tokens=output_tokens)
-        if self.served_model is not None and served != self.served_model:
-            return JudgeResult.failure("served_model_mismatch", served_model=served,
-                                       input_tokens=input_tokens, output_tokens=output_tokens)
         try:
             reasoning, verdict, citations = parse_judge_answer(content)
         except ValueError:

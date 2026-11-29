@@ -1,6 +1,8 @@
 import json
 import os
 import stat
+import uuid
+from pathlib import Path
 
 import pytest
 
@@ -50,7 +52,7 @@ def test_symlink_over_permissive_and_malformed_files_are_refused(tmp_path):
         read_approvals(p)
     p.unlink()
     p.write_text(json.dumps({"kind": "plan", "hash": DIGEST}) + "\n")
-    os.chmod(p, 0o644)
+    os.chmod(p, 0o640)
     with pytest.raises(ApprovalError):
         read_approvals(p)
     os.chmod(p, 0o600)
@@ -64,3 +66,56 @@ def test_actor_is_never_an_argument(tmp_path):
     entry = append_approval("calibration-set", DIGEST, path=p)
     assert entry["actor"] != "argument-supplied-operator"
     assert set(entry) == {"kind", "hash", "at", "actor"}
+
+
+
+def test_incomplete_or_invalid_records_grant_nothing(tmp_path):
+    p = path(tmp_path)
+    rows = [
+        {"kind": "plan", "hash": DIGEST},
+        {"kind": "plan", "hash": DIGEST, "at": "not-a-time", "actor": "nobody"},
+        {"kind": "plan", "hash": DIGEST, "at": "2026-01-01T00:00:00+00:00", "actor": "forged"},
+    ]
+    for row in rows:
+        p.write_text(json.dumps(row) + "\n")
+        os.chmod(p, 0o600)
+        with pytest.raises(ApprovalError):
+            read_approvals(p)
+        with pytest.raises(ApprovalError):
+            require_approval("plan", DIGEST, path=p)
+
+
+def test_checkout_local_state_is_refused_before_any_directory_is_created():
+    inside = Path.cwd() / f"generated-approval-state-{uuid.uuid4().hex}" / "approvals.jsonl"
+    try:
+        with pytest.raises(ApprovalError):
+            append_approval("plan", DIGEST, path=inside)
+    finally:
+        if inside.exists():
+            inside.unlink()
+        if inside.parent.exists():
+            inside.parent.rmdir()
+    assert not inside.parent.exists()
+
+
+def test_symlinked_state_directory_is_refused_before_the_file_is_modified(tmp_path):
+    target = tmp_path / "target-state"
+    target.mkdir()
+    os.chmod(target, 0o700)
+    linked = tmp_path / "linked-state"
+    linked.symlink_to(target, target_is_directory=True)
+    p = linked / "approvals.jsonl"
+    with pytest.raises(ApprovalError):
+        append_approval("plan", DIGEST, path=p)
+    assert not (target / "approvals.jsonl").exists()
+
+
+def test_existing_over_permissive_parent_is_refused_not_chmodded(tmp_path):
+    root = tmp_path / "loose"
+    root.mkdir()
+    os.chmod(root, 0o750)  # noqa: S103 -- deliberately over-permissive fixture
+    p = root / "approvals.jsonl"
+    with pytest.raises(ApprovalError):
+        append_approval("plan", DIGEST, path=p)
+    assert stat.S_IMODE(root.stat().st_mode) == 0o750
+    assert not p.exists()

@@ -54,3 +54,35 @@ def test_from_mapping_round_trips_and_refuses_missing_parts():
     del raw["did"]
     with pytest.raises(ValueError):
         Projection.from_mapping(raw)
+
+
+
+def test_delivery_and_silence_are_typed_fields_and_outcome_may_be_missing():
+    delivery = EvidenceItem(
+        "bnd:outcome", "", fields=(("type", "delivery"), ("state", "rejected")))
+    silence = EvidenceItem(
+        "bnd:silence", "", fields=(("type", "silence"), ("reason", "no_reply_needed")))
+    assert delivery.fields == (("type", "delivery"), ("state", "rejected"))
+    assert silence.fields == (("type", "silence"), ("reason", "no_reply_needed"))
+    p = projection(outcome=None)
+    assert "bnd:outcome" not in p.emitted_ids
+
+
+def test_mapping_carries_typed_fields_time_and_rejects_bad_field_names():
+    raw = {
+        "citation": "bnd:outcome", "text": "", "at_ms": 42,
+        "fields": {"type": "delivery", "state": "delivered"},
+    }
+    base = {
+        "scope": [], "stimulus": None, "shown": [], "facts": [], "did": [],
+        "happened": [], "outcome": raw, "final": {"citation": "sp:f", "text": "final"},
+        "earlier": [],
+    }
+    built = Projection.from_mapping(base)
+    assert built.outcome is not None and built.outcome.at_ms == 42
+    assert built.outcome.fields == (("type", "delivery"), ("state", "delivered"))
+    raw["fields"] = {"part": "outcome"}
+    with pytest.raises(ValueError):
+        Projection.from_mapping(base)
+    with pytest.raises(ValueError):
+        EvidenceItem("sp:trailing ", "not evidence")

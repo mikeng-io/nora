@@ -237,39 +237,47 @@ def calibrate_main(argv: list[str]) -> int:
     import asyncio
 
     from evals.approvals import ApprovalError, require_approval
-    from evals.calibrate import calibration_evidence_root, run_calibration
+    from evals.calibrate import (
+        CalibrationError,
+        calibration_evidence_root,
+        digest_bytes,
+        parse_calibration_set,
+        run_calibration,
+    )
     from evals.judge import CanonicalJudge
-    from evals.judge_lock import file_digest
-    from evals.rebuilt.grading import model_endpoint
     from nora.domain.run_budget import active_run_budget
+    from nora.subject.obtain import model_endpoint
     from nora.subject.run_budget_transport import bounded_http_client
     from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
 
     args = calibrate_parser().parse_args(argv)
     try:
-        digest = file_digest(args.calibration_set)
-        require_approval("calibration-set", digest)
+        set_bytes = args.calibration_set.read_bytes()
+        require_approval("calibration-set", digest_bytes(set_bytes))
+        calibration = parse_calibration_set(set_bytes)
         budget = run_budget_for(args.run_budget, input_bytes=args.run_input_bytes)
         if budget is None:
             raise ValueError("calibration requires --run-budget")
-        endpoint, effective = model_endpoint(args.config, "eval_judge", args.judge)
+        base_url, api_key, effective = model_endpoint(args.config, "eval_judge", args.judge)
         with eval_host_lock():
             token = active_run_budget.set(budget)
             try:
                 client = bounded_http_client()
                 judge = CanonicalJudge(
-                    base_url=endpoint.get("base_url", ""),
-                    api_key=endpoint.get("api_key", ""), model=effective,
-                    client=client)
-                try:
-                    receipt = asyncio.run(run_calibration(
-                        judge=judge, calibration_path=args.calibration_set,
-                        evidence_root=calibration_evidence_root()))
-                finally:
-                    asyncio.run(client.aclose())
+                    base_url=base_url, api_key=api_key, model=effective, client=client)
+
+                async def run() -> dict:
+                    try:
+                        return await run_calibration(
+                            judge=judge, calibration=calibration,
+                            evidence_root=calibration_evidence_root())
+                    finally:
+                        await client.aclose()
+
+                receipt = asyncio.run(run())
             finally:
                 active_run_budget.reset(token)
-    except (ApprovalError, EvalLockHeldError, ValueError, OSError) as exc:
+    except (ApprovalError, CalibrationError, EvalLockHeldError, ValueError, OSError) as exc:
         print(f"calibration refused: {exc}")
         return 2
     print(f"calibration receipt: {receipt['receipt_id']}")
