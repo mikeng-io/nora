@@ -29,6 +29,9 @@ delegate, reconcile evidence, triage, land and report.
 - One committing agent per isolated worktree; reviews run read-only in their
   own checkout of the exact head. Read back `pwd`, head and clean status rather
   than trusting a worker's report.
+- A builder may run its own sub-agents for independent sub-tasks of one slice.
+  Each owns a disjoint file set or its own worktree; the parent integrates,
+  runs every gate and writes the one receipt.
 
 ## The lifecycle
 
@@ -87,6 +90,13 @@ acceptance coverage and limits as well as findings; APPROVE alone is not one.
 Validation follows the same judgement: run the focused checks that prove what
 changed. Required hosted checks always apply, and an old exact-tree receipt is
 never relabelled as a run on a new tree.
+
+A hosted comparison runs by test ID over both phases against a run at the exact
+base; a missing or aborted phase makes it unavailable. A failure only at the
+head blocks when the diff causes it, or when it repeats: in a second run at the
+same head or a rerun of the failed job. A one-off that passes on rerun is
+noise and goes to the flake ledger, never a waiver. The orchestrator owns the
+comparison; a builder dispatches the run and hands back.
 
 ## Intent, evidence and completion
 
