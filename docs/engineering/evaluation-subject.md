@@ -65,13 +65,14 @@ canonical suite.
 
 A bridge stub serves the platform bridge boundary from the case world's
 transports and handles: identity at `/v1/self`, liveness at `/v1/health`, reads
-at `/v1/reads` and effects at `/v1/actions`. It replaces neither admission nor
-Nora's tools; it stands at the transport they already use. Ingress beyond the
-platforms a case needs is not built speculatively.
+at `/v1/reads` and effects at `/v1/actions`. It replaces no part of admission
+or Nora's tools; it stands at the transport they already use. Ingress beyond
+the platforms a case needs is not built speculatively.
 
-Evaluation settlement is positive and bound by owner. A message stimulus settles when its
-settled event and the actions owned by that event are observed. Participation
-settles on its watermark, its fire work and the actions that work owns. A wake
+Evaluation settlement is positive and bound by owner. A message stimulus
+settles when its settled event and the actions owned by that event are
+observed. Participation settles
+on its watermark, its fire work and the actions that work owns. A wake
 settles when that wake closes. Zero actions never settle any of them.
 Participation measurement requires the relevance gate to be enabled; dropping
 the gate reopens the participation corpus rather than weakening its claims.

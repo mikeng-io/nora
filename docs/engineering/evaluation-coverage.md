@@ -27,9 +27,10 @@ owns:
 Coverage follows user-visible risk and observed failure modes. The canonical
 suite admits cases expressed in the one case format and grounded in a real
 anchor, plus explicitly marked counterfactual cases. Unanchored or synthetic
-cases and local store-outage cases are outside the suite; a need they expose is
-re-authored from a real anchor or expressed through the declared world. No case
-is parked.
+cases and local store-outage cases are outside the suite. When such a case
+exposes a real need, that need is re-authored from a real anchor or expressed
+through the declared world. No case is
+parked.
 
 ## One case format
 
