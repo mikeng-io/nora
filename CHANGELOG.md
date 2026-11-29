@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.10](https://github.com/mikeng-io/nora/compare/v7.21.9...v7.21.10) (2026-11-29)
+
+
+### Maintenance
+
+* treat the interpreter pin as environment, not release scope ([95fb2f6](https://github.com/mikeng-io/nora/commit/95fb2f6693ddc23f11eaabe0791f21b9dc4f9727))
+
 ## [7.21.9](https://github.com/mikeng-io/nora/compare/v7.21.8...v7.21.9) (2026-11-27)
 
 
