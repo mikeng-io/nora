@@ -227,6 +227,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         # unrun phase would report nothing about its tests.
                         failed = 1
                         continue
+                    if rc == 5 and failed:
+                        return failed  # an empty later phase keeps the recorded failure
                     if rc != 0:
                         return rc if rc > 0 else 128 - rc
                 if failed:
