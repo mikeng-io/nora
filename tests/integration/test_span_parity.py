@@ -48,6 +48,7 @@ _FACT_ROWS_BY_CASE = {
     "normal_tool": {"F2", "F3", "F6", "F9", "F10", "F12"},
     "hook_veto": {"F7a"},
     "arg_validation_refusal": {"F6", "F7b"},
+    "domain_refusal": {"F6"},
     "predispatch_cancel": {"F4"},
     "length_truncation": {"F11", "F12"},
     "retry": {"F5", "F9", "F12"},
@@ -347,6 +348,14 @@ async def _invoke_with_responder(respond, *, tools=None, leading_hooks=(), trail
 
 async def _tool_round(case: str):
     handler_calls = []
+    selected_tools = []
+
+    class ToolProbe(HookProvider):
+        def register_hooks(self, registry, **kwargs):
+            registry.add_callback(BeforeToolCallEvent, self.probe)
+
+        def probe(self, event):
+            selected_tools.append(type(event.selected_tool).__name__)
 
     @tool
     def fallible(value: int) -> str:
@@ -356,6 +365,8 @@ async def _tool_round(case: str):
             value: Integer to increment.
         """
         handler_calls.append(value)
+        if case == "domain_refusal":
+            raise ValueError("generated_domain_refusal")
         return str(value + 1)
 
     class VetoTool(HookProvider):
@@ -383,8 +394,11 @@ async def _tool_round(case: str):
         return _completion("generated final")
 
     leading = (VetoTool(),) if case == "hook_veto" else ()
-    artifact = await _invoke_with_responder(respond, tools=[fallible], leading_hooks=leading)
+    artifact = await _invoke_with_responder(
+        respond, tools=[fallible], leading_hooks=leading, trailing_hooks=(ToolProbe(),)
+    )
     artifact["handler_calls"] = handler_calls
+    artifact["selected_tools"] = selected_tools
     return artifact
 
 
@@ -450,6 +464,20 @@ async def _raw_completion():
     return {"result": result, "requests": requests}
 
 
+async def _predispatch_cancel():
+    class DenyModel(HookProvider):
+        def register_hooks(self, registry, **kwargs):
+            registry.add_callback(BeforeModelCallEvent, self.deny)
+
+        def deny(self, event):
+            event.cancel = "generated_policy_denial"
+
+    async def respond(request, index):
+        raise AssertionError("a denied pass must never reach the transport")
+
+    return await _invoke_with_responder(respond, leading_hooks=(DenyModel(),))
+
+
 async def _run_case(case: str, evidence_root):
     async def work():
         if case in {"normal_tool", "request_custody"}:
@@ -462,21 +490,10 @@ async def _run_case(case: str, evidence_root):
             requests = []
             await model_round_trip(requests, sentinel="Generated reasoning", reasoning_prefill=True)
             return {"requests": requests}
-        if case in {"hook_veto", "arg_validation_refusal"}:
+        if case in {"hook_veto", "arg_validation_refusal", "domain_refusal"}:
             return await _tool_round(case)
         if case == "predispatch_cancel":
-
-            class DenyModel(HookProvider):
-                def register_hooks(self, registry, **kwargs):
-                    registry.add_callback(BeforeModelCallEvent, self.deny)
-
-                def deny(self, event):
-                    event.cancel = "generated_policy_denial"
-
-            async def respond(request, index):
-                raise AssertionError("a denied pass must never reach the transport")
-
-            return await _invoke_with_responder(respond, leading_hooks=(DenyModel(),))
+            return await _predispatch_cancel()
         if case == "retry":
 
             async def respond(request, index):
@@ -566,7 +583,10 @@ def _assert_normal_tool(events):
 
 
 def _assert_tool_refusal(case, events, artifact):
-    assert artifact["handler_calls"] == []
+    if case == "domain_refusal":
+        assert artifact["handler_calls"] == [5]
+    else:
+        assert artifact["handler_calls"] == []
     hook = next(row for row in events if row["kind"] == "tool_finished")
     if case == "hook_veto":
         started_hook = next(row for row in events if row["kind"] == "tool_started")
@@ -575,12 +595,26 @@ def _assert_tool_refusal(case, events, artifact):
         _same_fields(started_hook, native, ["invocation_id", "attempt_id", "tool", "cancelled"])
         assert not any(span["name"].startswith("execute_tool ") for span in _spans(events))
         return
+    if case == "domain_refusal":
+        assert hook["result"]["status"] == "error"
+        assert "generated_domain_refusal" in json.dumps(hook["result"])
+        span = next(span for span in _spans(events) if span["name"].startswith("execute_tool "))
+        output_event = next(event for event in span["events"] if event["name"] == "gen_ai.choice")
+        assert json.loads(output_event["attributes"]["message"]) == hook["result"]["content"]
+        return
     span, native = _native_for_attempt(events, "tool_finished", hook["attempt_id"])
     assert span["name"].startswith("execute_tool ")
-    _same_fields(hook, native, ["invocation_id", "attempt_id", "tool", "result", "retry",
-                                "error_type", "argument_validation"])
-    assert hook["argument_validation"] == "rejected_before_dispatch"
+    fields = ["invocation_id", "attempt_id", "tool", "result", "retry", "error_type"]
+    if case == "arg_validation_refusal":
+        fields.append("argument_validation")
+    _same_fields(hook, native, fields)
     assert hook["result"]["status"] == "error"
+    if case == "arg_validation_refusal":
+        assert hook["argument_validation"] == "rejected_before_dispatch"
+    else:
+        assert "generated_domain_refusal" in json.dumps(hook["result"])
+        output_event = next(event for event in span["events"] if event["name"] == "gen_ai.choice")
+        assert json.loads(output_event["attributes"]["message"]) == hook["result"]["content"]
 
 
 def _assert_predispatch(events, artifact):
@@ -633,7 +667,7 @@ async def test_span_parity(case, evidence_root):
 
     if case == "normal_tool":
         _assert_normal_tool(events)
-    elif case in {"hook_veto", "arg_validation_refusal"}:
+    elif case in {"hook_veto", "arg_validation_refusal", "domain_refusal"}:
         _assert_tool_refusal(case, events, artifact)
     elif case == "predispatch_cancel":
         _assert_predispatch(events, artifact)
@@ -695,28 +729,18 @@ def test_parity_matrix_covers_every_fact_row():
     }
 
 
-def test_eval_span_events_are_inert_outside_capture():
+@pytest.mark.asyncio
+async def test_eval_span_events_are_inert_outside_capture():
     import evals.backbone as backbone
-    from nora.agent.eval_span import add_eval_event
-    from nora.agent.telemetry import record_eval_model_request
 
     exporter = backbone._prefill_capture()
     exporter.clear()
-    with trace.get_tracer(__name__).start_as_current_span("ordinary-span"):
-        for name in (
-            "nora.model.request",
-            "call_started",
-            "call_finished",
-            "tool_started",
-            "tool_finished",
-            "transport_started",
-            "transport_response",
-            "transport_finished",
-            "model_response_choice",
-            "nora.tools.surface",
-        ):
-            add_eval_event(name, {"body": "GENERATED_OUTSIDE_CAPTURE"})
-        record_eval_model_request({"model": "generated", "tools": []})
+    requests = []
+    await model_round_trip(requests, sentinel="GENERATED_OUTSIDE_CAPTURE", reasoning_prefill=True)
+    await _tool_round("hook_veto")
+    validation = await _tool_round("arg_validation_refusal")
+    assert validation["selected_tools"] != ["_ValidationObserver"]
+    await _predispatch_cancel()
     spans = exporter.get_finished_spans()
     assert spans
     assert not any(
@@ -724,6 +748,7 @@ def test_eval_span_events_are_inert_outside_capture():
         in {
             "nora.model.request",
             "call_started",
+            "call_cancelled",
             "call_finished",
             "tool_started",
             "tool_finished",
@@ -731,6 +756,7 @@ def test_eval_span_events_are_inert_outside_capture():
             "transport_response",
             "transport_finished",
             "model_response_choice",
+            "reasoning_carry",
             "nora.tools.surface",
         }
         for span in spans
