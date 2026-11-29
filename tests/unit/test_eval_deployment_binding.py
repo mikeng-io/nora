@@ -92,7 +92,16 @@ async def test_a_draw_grades_against_the_policy_it_composed(monkeypatch, seams, 
 
     monkeypatch.setattr(backbone, "obtain", obtain)
     monkeypatch.setitem(ENTRY_POINTS, "tag", EntryPoint(drive=drive, delivers_input=True))
-    judge = _FakeJudge()
+    class BindingJudge(_FakeJudge):
+        def __init__(self):
+            super().__init__()
+            self.bound = []
+
+        def bind(self, config):
+            self.bound.append(config)
+            return self
+
+    judge = BindingJudge()
     spec = Spec(source_url="postgresql://u:p@h/src_eval", entry="tag", judge=judge)
     case = Case(
         name="policy-binding", input="x",
@@ -102,6 +111,7 @@ async def test_a_draw_grades_against_the_policy_it_composed(monkeypatch, seams, 
     await backbone._drive(case, spec)
 
     assert composed == [first]
+    assert len(judge.bound) == 1
     assert len(judge.calls) == 1
     facts = judge.calls[0]["facts"]
     assert "first-policy-room" in facts
