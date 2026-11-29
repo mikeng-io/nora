@@ -105,30 +105,29 @@ class IsolatedServices:
         if self.denied:
             raise EvidenceError("; ".join(sorted({row["cause"] for row in self.denied})))
 
-    def unrecorded_response(self, *, service: str, method: str, path: str,
-                            position: str = "unmatched", expected_method: str = "unmatched",
-                            expected_path: str = "unmatched") -> None:
+    def _record_mismatch(self, diagnostic: dict[str, str]) -> None:
         from nora.subject.eval_evidence import current
 
-        diagnostic = {"operation": "unrecorded_response", "cause": "external_response_not_recorded",
-                      "service": service, "position": position, "method": method, "path": path,
-                      "expected_method": expected_method, "expected_path": expected_path}
         self.denied.append(diagnostic)
         if evidence := current():
             evidence.record("external_service_mismatch", **diagnostic)
+
+    def unrecorded_response(self, *, service: str, method: str, path: str,
+                            position: str = "unmatched", expected_method: str = "unmatched",
+                            expected_path: str = "unmatched") -> None:
+        diagnostic = {"operation": "unrecorded_response", "cause": "external_response_not_recorded",
+                      "service": service, "position": position, "method": method, "path": path,
+                      "expected_method": expected_method, "expected_path": expected_path}
+        self._record_mismatch(diagnostic)
 
     def unavailable_response(self, *, service: str, method: str, path: str,
                              reason: str) -> None:
         """A declared-ungrounded response, with its reason kept private."""
-        from nora.subject.eval_evidence import current
-
         diagnostic = {"operation": "unavailable_response",
                       "cause": "external_response_unavailable",
                       "service": service, "method": method, "path": path,
                       "reason": reason}
-        self.denied.append(diagnostic)
-        if evidence := current():
-            evidence.record("external_service_mismatch", **diagnostic)
+        self._record_mismatch(diagnostic)
 
     def register_subject(self, subject: Any) -> None:
         self._subjects.append(subject)
