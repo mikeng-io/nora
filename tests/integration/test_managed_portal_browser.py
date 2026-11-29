@@ -245,6 +245,28 @@ async def _dump_browser_state(browser: _Browser, world: _PortalWorld,
         "\n".join((await browser.cmd(cmd="pageerrors", name=name))["errors"]))
 
 
+async def _documents_listed(browser: _Browser, world: _PortalWorld,
+                            name: str, base: str, title: str) -> None:
+    """Require the documents response, a settled render, then the visible row."""
+    response = await browser.cmd(cmd="wait_response", name=name,
+                                 url_part="/api/v1/documents", method="GET")
+    if response["status"] != 200:
+        await _dump_browser_state(browser, world, name, base)
+    assert response["status"] == 200, (
+        f"documents response for {name}: {response['status']} "
+        f"(responses/pageerrors in {EVIDENCE})")
+    await browser.cmd(cmd="render_settled", name=name)
+    listed = await browser.cmd(cmd="wait_text", name=name, text=title)
+    if not listed["visible"]:
+        (EVIDENCE / f"{name}-documents.html").write_text(
+            (await browser.cmd(cmd="html", name=name))["html"])
+        (EVIDENCE / f"{name}-pageerrors.txt").write_text(
+            "\n".join((await browser.cmd(cmd="pageerrors", name=name))["errors"]))
+    assert listed["visible"], (
+        f"documents page missing {title!r} after HTTP 200 "
+        f"(html/pageerrors in {EVIDENCE})")
+
+
 async def _send_code(browser: _Browser, world: _PortalWorld, name: str,
                      sent: list, *, platform: str = "signal") -> str:
     """Click the send button and read the challenge rendered by the UI."""
@@ -552,14 +574,9 @@ async def _signal_portal(browser, world, base, person_a, person_b):
     assert recorded.snapshot["binding"] == binding
 
     # ---- the scoped portal view, through the browser ----
+    await browser.cmd(cmd="clear_responses", name="a")
     await browser.cmd(cmd="goto", name="a", url=f"{base}/en/documents")
-    listed = await browser.cmd(cmd="wait_text", name="a", text="A note")
-    if not listed["visible"]:
-        (EVIDENCE / "a-documents.html").write_text(
-            (await browser.cmd(cmd="html", name="a"))["html"])
-        (EVIDENCE / "a-pageerrors.txt").write_text(
-            "\n".join((await browser.cmd(cmd="pageerrors", name="a"))["errors"]))
-    assert listed["visible"], f"documents page missing 'A note' (html/pageerrors in {EVIDENCE})"
+    await _documents_listed(browser, world, "a", base, "A note")
     assert not (await browser.cmd(cmd="visible", name="a", text="B note"))["visible"]
     await browser.cmd(cmd="screenshot", name="a",
                       path=str(EVIDENCE / "signal-documents.png"))
@@ -618,8 +635,9 @@ async def _whatsapp_portal(browser, world, base):
     assert wa_managed["authentication"]["method"] == "whatsapp_code"
     assert wa_managed["authentication"]["account"] == ident_json(WA_B)
     assert wa_managed["binding"] == await world.binding(WA_B)
+    await browser.cmd(cmd="clear_responses", name="b")
     await browser.cmd(cmd="goto", name="b", url=f"{base}/en/documents")
-    assert (await browser.cmd(cmd="wait_text", name="b", text="B note"))["visible"]
+    await _documents_listed(browser, world, "b", base, "B note")
     assert not (await browser.cmd(cmd="visible", name="b", text="A note"))["visible"]
     await browser.cmd(cmd="screenshot", name="b",
                       path=str(EVIDENCE / "whatsapp-documents.png"))
