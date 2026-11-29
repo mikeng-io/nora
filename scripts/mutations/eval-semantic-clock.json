@@ -1,0 +1,79 @@
+[
+  {
+    "name": "moving semantic clock frozen",
+    "file": "nora/subject/obtain.py",
+    "old": "        return start + (wall_clock() - wall_at_start)",
+    "new": "        return start",
+    "target": "tests/unit/test_semantic_time_production_parity.py::test_the_moving_semantic_clock_starts_at_the_anchor_and_advances_at_wall_rate"
+  },
+  {
+    "name": "participation cooldown returns to wall time",
+    "file": "nora/app/bridge_queue.py",
+    "old": "            now_s = self._domain_now_ms() / 1000.0",
+    "new": "            now_s = _now_ms() / 1000.0",
+    "target": "tests/integration/subject/test_semantic_clock.py::test_restored_participation_cooldown_uses_semantic_time"
+  },
+  {
+    "name": "participation trigger composition freezes the clock",
+    "file": "nora/app/composition_fire.py",
+    "old": "            clock=lambda: clock().timestamp(),",
+    "new": "            clock=lambda: 0.0,",
+    "target": "tests/unit/test_participation_semantic_clock_wiring.py::test_the_trigger_clock_seconds_track_the_semantic_datetime_clock"
+  },
+  {
+    "name": "relevance gate transcript age returns to wall time",
+    "file": "nora/ingest/relevance_gate.py",
+    "old": "                transcript, now=self._clock(), window=self._transcript_limit,",
+    "new": "                transcript, now=None, window=self._transcript_limit,",
+    "target": "tests/unit/test_relevance_gate_semantic_now.py::test_the_gate_prompt_uses_the_injected_clock_for_transcript_age"
+  },
+  {
+    "name": "graph due clock returns to wall time",
+    "file": "nora/memory/app/graph_clock.py",
+    "old": "        await self._store.publish_due(tick_of_at(self._clock()))",
+    "new": "        await self._store.publish_due(tick_of_at(datetime.now().astimezone()))",
+    "target": "tests/integration/subject/test_semantic_clock.py::test_proactive_lifecycle_uses_semantic_time"
+  },
+  {
+    "name": "wake recovery cutoff returns to wall time",
+    "file": "nora/memory/adapters/wake_claims.py",
+    "old": "                C.claimant == \"wake\", C.state == \"claimed\", C.claimed <= now - bound,",
+    "new": "                C.claimant == \"wake\", C.state == \"claimed\", C.claimed <= datetime.now().astimezone() - bound,",
+    "target": "tests/integration/subject/test_semantic_clock.py::test_wake_lifecycle_uses_semantic_time"
+  },
+  {
+    "name": "proactive recovery cutoff returns to wall time",
+    "file": "nora/memory/adapters/proactive_claims.py",
+    "old": "                C.claimant == \"proactive\", C.state == \"claimed\", C.claimed <= now - bound,",
+    "new": "                C.claimant == \"proactive\", C.state == \"claimed\", C.claimed <= datetime.now().astimezone() - bound,",
+    "target": "tests/integration/subject/test_semantic_clock.py::test_proactive_lifecycle_uses_semantic_time"
+  },
+  {
+    "name": "turn actions borrow another owner's action",
+    "file": "nora/subject/journey.py",
+    "old": "                BRIDGE_ACTION.c.owner_id == owner,",
+    "new": "                BRIDGE_ACTION.c.owner_generation >= 0,",
+    "target": "tests/integration/subject/test_front_door_settlement.py::test_turn_actions_are_bound_to_their_own_work_owner"
+  },
+  {
+    "name": "turn zero actions shortcut settles a send",
+    "file": "nora/subject/journey.py",
+    "old": "                        if (work[\"state\"] == \"intentional_skip\"\n                                or disposition in {\"silent\", \"vetoed\"}):\n                            return []",
+    "new": "                        if work[\"state\"] in {\"done\", \"intentional_skip\"}:\n                            return []",
+    "target": "tests/integration/subject/test_front_door_settlement.py::test_a_terminal_send_without_owned_action_is_an_error"
+  },
+  {
+    "name": "participation settlement accepts a later window",
+    "file": "nora/subject/journey.py",
+    "old": "                         if (row.get(\"payload\") or {}).get(\"window_end_ms\") == folded_ms]",
+    "new": "                         if (row.get(\"payload\") or {}).get(\"window_end_ms\") > folded_ms]",
+    "target": "tests/integration/subject/test_front_door_settlement.py::test_participation_settlement_binds_the_stimulus_window_and_owner"
+  },
+  {
+    "name": "wake closure ignores the input message identity",
+    "file": "nora/subject/journey.py",
+    "old": "        message_identity = (MESSAGES.c.platform_message_id == platform_message_id\n                            if platform_message_id is not None\n                            else MESSAGES.c.ts == sent_ms)",
+    "new": "        message_identity = MESSAGES.c.body.is_not(None)",
+    "target": "tests/integration/subject/test_front_door_settlement.py::test_a_restored_same_body_closure_does_not_close_the_expected_graph_claim"
+  }
+]
