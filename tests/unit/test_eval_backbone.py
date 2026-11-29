@@ -707,9 +707,8 @@ async def test_drive_never_judges_silence(monkeypatch, one_path):
 
 # `MeetsGrader` — the corpus port. Delegates to the SAME
 # `evals.rebuilt.domain.Outcome.meets()` rather than reimplementing its
-# vocabulary logic. Covers the
-# vocabulary `AbsenceGrader` was never built to read: `create`/`update`/
-# `remind`/`either`/a judge's verdict/the corpus's own structural checks.
+# vocabulary logic: `create`/`update`/`remind`/`either`/a judge's verdict/the
+# corpus's own structural checks.
 
 
 def _meets_data(

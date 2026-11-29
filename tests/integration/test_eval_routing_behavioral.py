@@ -184,7 +184,16 @@ def local_non_model_services(monkeypatch):
     return actions
 
 
-async def _seed_anchor(clean_pg_url):
+async def _seed_anchor(clean_pg_url, pg_template, tmp_path):
+    from nora.subject import Knowledge
+    from tests.sandbox_fixtures import seed_source
+
+    await seed_source(
+        clean_pg_url, tmp_path, Knowledge(transcript=("Generated earlier conversation",)),
+        template=pg_template, room=("signal", ROOM), before_ms=NOW,
+    )
+    # The corpus anchor is one measured real-room instant; keep that row at the
+    # exact timestamp while the production seed above owns the graph vectors.
     engine = create_sql_engine(clean_pg_url)
     try:
         row_id = await SqlRecordStore(engine).append(
@@ -197,7 +206,9 @@ async def _seed_anchor(clean_pg_url):
         import sqlalchemy as sa
         async with engine.begin() as conn:
             await conn.execute(sa.text(
-                "UPDATE row_history SET recorded_at = :at WHERE table_name = 'messages'"),
+                "UPDATE row_history SET recorded_at = :at "
+                "WHERE table_name = 'messages' "
+                "AND row_key = jsonb_build_object('id', CAST(:id AS integer))"),
                 {"at": datetime.fromtimestamp((NOW - 1000) / 1000, UTC), "id": str(row_id)})
     finally:
         await engine.dispose()
@@ -309,7 +320,8 @@ async def _run_cli_draw(tmp_path, clean_pg_url, upstream, label, *, budget_text,
 
 
 async def test_tool_selection_behavioral_route_crosses_the_bound_gateway(
-        tmp_path, clean_pg_url, routing_upstream, local_non_model_services, monkeypatch):
+        tmp_path, clean_pg_url, pg_template, routing_upstream,
+        local_non_model_services, monkeypatch):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated")
     monkeypatch.setenv("TAVILY_API_KEY", "generated")
     upstream = routing_upstream
@@ -320,7 +332,7 @@ async def test_tool_selection_behavioral_route_crosses_the_bound_gateway(
         '[[persons.miles_novak.signal]]\nphone = "+852111"\n')
     (deployment / "policy.toml").write_text(default_policy(("signal", ROOM)))
     monkeypatch.setattr(backbone, "_DEPLOYMENT_DIR", deployment)
-    await _seed_anchor(clean_pg_url)
+    await _seed_anchor(clean_pg_url, pg_template, tmp_path)
     assert selected_cases("tool_selection", only=frozenset({CASE}))[0].name == CASE
 
     upstream.mode = "pass"
@@ -363,7 +375,8 @@ async def test_tool_selection_behavioral_route_crosses_the_bound_gateway(
 
 
 async def test_tool_selection_behavioral_receipt_preserves_route_verdicts(
-        tmp_path, clean_pg_url, routing_upstream, local_non_model_services, monkeypatch):
+        tmp_path, clean_pg_url, pg_template, routing_upstream,
+        local_non_model_services, monkeypatch):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated")
     monkeypatch.setenv("TAVILY_API_KEY", "generated")
     deployment = tmp_path / "deployment-receipt"
@@ -373,7 +386,7 @@ async def test_tool_selection_behavioral_receipt_preserves_route_verdicts(
         '[[persons.miles_novak.signal]]\nphone = "+852111"\n')
     (deployment / "policy.toml").write_text(default_policy(("signal", ROOM)))
     monkeypatch.setattr(backbone, "_DEPLOYMENT_DIR", deployment)
-    await _seed_anchor(clean_pg_url)
+    await _seed_anchor(clean_pg_url, pg_template, tmp_path)
     upstream = routing_upstream
 
     for mode, label, budget, search in (

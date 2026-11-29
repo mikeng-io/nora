@@ -29,7 +29,7 @@ CORPORA = sorted(CORPUS_ENTRY)
 
 #: The rooms the deployment's `policy.toml` names, by platform. The ids are
 #: already in the corpora; this is the closed set a `snapshot:` may name.
-#: Discord and WhatsApp rooms are listed because a gate/dreamer case may
+#: Discord and WhatsApp rooms are listed because an eval case may
 #: anchor there; a `mention: true` case may not (the adapters are off in the
 #: sandbox), and that is pinned below.
 KNOWN_ROOMS = {
@@ -60,22 +60,6 @@ UNANCHORED_BY_DESIGN = {
     # parked: parking would retire them to make the rebuild look complete.
     "participation": {
         "other-service-command", "admin-joke-known", "admin-joke-unknown",
-    },
-    "identity_grounding": {
-        "fabrication_invented_time_window",
-        "grounded_correct_top_when_alias_stated",
-        "grounded_refusal_when_stat_is_missing",
-        "identity_fabrication_ambiguous_deaths_english_rank2",
-        "identity_fabrication_ambiguous_deaths_rank2",
-        "identity_fabrication_ambiguous_playtime_rank2",
-        "identity_fabrication_deaths_rank4",
-        "identity_grounded_when_alias_is_known_rank2",
-    },
-    "source_scope": {
-        "scoped_source_silence_is_not_a_denial",
-        "scoped_source_silence_stale_window_english",
-        "source_that_actually_denies_may_overturn",
-        "source_that_covers_the_question_is_answered_plainly",
     },
 }
 
@@ -140,9 +124,8 @@ def test_a_case_that_speaks_anchors_where_an_adapter_is_wired(name: str) -> None
     — speaking into a room on a platform she is not on is worse than staying
     quiet — and the sandbox composes no Discord adapter (a declared
     divergence). So a turn case anchored there cannot run, whatever the model
-    would have said. `gate` and `dreamer` read and write without speaking and
-    are unaffected, which is why the rule reads `drives_a_turn` rather than a
-    list of corpora.
+    would have said. The rule reads `drives_a_turn` rather than a list of
+    corpora.
     """
     from evals.rebuilt.entry import ENTRY_POINTS
 

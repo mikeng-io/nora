@@ -423,13 +423,13 @@ def test_a_denominator_error_fails_the_run_even_when_verdicts_pass(
     monkeypatch.setattr(
         "nora.subject.eval_evidence.current", lambda: evidence)
     assert cli._run_one(
-        "generated-corpus", source_url="sqlite://", judge=None, sample=1) is True
+        "generated-corpus", source_url="sqlite://", judge=None, sample=2) is True
     monkeypatch.setattr(
         accounting, "reconcile_report",
         lambda e, r: {"status": "ERROR", "expected": None, "observed": None,
                       "errors": ["generated denominator mismatch"]})
     assert cli._run_one(
-        "generated-corpus", source_url="sqlite://", judge=None, sample=1) is False
+        "generated-corpus", source_url="sqlite://", judge=None, sample=2) is False
     out = capsys.readouterr().out
     assert "coverage ERROR: generated denominator mismatch" in out
     assert "validity=ERROR" in out

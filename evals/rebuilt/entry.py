@@ -1,22 +1,14 @@
 """The entry-point port: where a case's input enters Nora.
 
-This is a PORT rather than a taxonomy; two implementations run through it:
+The canonical entries are the live front doors a case may select: `tag`,
+`participation`, `public_summons` and the live-clock `autonomous_journey`.
+They share one lifecycle (obtain → know → deliver → read) and one `Outcome`,
+so a case drives the deployed object rather than a second assembly of it.
 
-    gate           `deps.relevance_gate.decide`   — a real component, no turn
-    participation  `deps.fire_path.speak`         — a whole turn, no gate
-
-Two entry points chosen for being maximally unalike. They share a lifecycle
-(obtain → know → deliver → read) and one `Outcome`, so the port holds.
-
-Both are fields on `Dependencies` (`relevance_gate`, `fire_path`), like every
-other entry point (`dispatcher`, `engagement`, `participation_trigger`,
-`dreamer_runtime`), so a case drives the deployed object rather than a second
-assembly of it.
-
-The gate is NOT run on the participation path, deliberately: *"a suite that had
-to get past a live gate call first would be measuring the gate's verdict and the
-turn's behaviour in one number"*. `speak` is called directly, exactly as the trigger calls it
-once the gate has admitted.
+The production relevance gate is not run on the participation path: a suite
+that had to pass a live gate call first would measure the gate's verdict and
+the turn's behaviour in one number. `speak` is called directly, exactly as
+the trigger calls it once the gate has admitted.
 """
 
 from __future__ import annotations
@@ -71,9 +63,9 @@ async def participation(subject: Subject, case: Case, *, now_ms: int) -> Outcome
     would have written, and `delivery` reports what the transport then did with
     it. Carried, never collapsed: *she said nothing* and *the wire refused what
     she said* are different facts, and a suite that maps the second onto the
-    first grades a healthy Nora as silent. A well-formed Signal send lands in
-    the sandbox (`nora.subject.sandbox_signal`), so `delivery` is `sent` as in
-    production, and `failed` means a real refusal above the wire.
+    first grades a healthy Nora as silent. A well-formed Signal send reaches the
+    case-owned bridge, so `delivery` is `sent` as in production, and `failed`
+    means a real refusal above the wire.
     """
     path = subject.deps.fire_path
     if path is None:
@@ -144,17 +136,8 @@ async def tag(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
     decides admission, and an admitted message becomes an `EngagementRequest`
     the background tasks run.
 
-    **It replaces a reconstruction.** Eight corpora — the six adversarial files
-    plus `trigger`/`no_trigger` — were driven by `evals/run.py`'s
-    `_invoke_agent`, a bare Strands `Agent` whose own docstring says what it is:
-
-      > **NOT NORA.** [...] What this therefore does NOT have — every one of
-      > these is part of Nora: `build_prefill` and every `ContextBlock`, the
-      > framing every block carries in its own opening tag [...] `<standing>` /
-      > `<notes>` / `<self_card>` / `<peer_card>`, the real tool registry,
-      > `ReplyGuard` / `LeakGuard` / `Deliverer`.
-
-    Every one of those is present here, because none of them is passed in.
+    Every production guard, context block, tool registration and delivery
+    rule is present here, because none of them is passed in.
 
     The turn is SPAWNED, not awaited — a listen loop must not block on one
     room — so `settle()` waits for what this path fired. A turn that does not
@@ -219,15 +202,9 @@ async def tag(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
 class EntryPoint:
     """One port implementation, plus the configuration it needs to EXIST.
 
-    `config` is here and not left to each caller because leaving it to each
-    caller is the mechanism this whole rebuild is about:
-    `config.example.toml` ships `[participation] enabled = false` and
-    `[relevance_gate] enabled = false`, so `deps.relevance_gate` and
-    `deps.fire_path` are `None` unless the entry point turns them on.
-
-    The committed template is not the deployed configuration. That is correct
-    for a template — a subsystem ships off — and it means an entry point has to
-    say what it needs, once, here.
+    `config` is here and not left to each caller because the committed
+    template is not the deployed configuration: an entry point has to say
+    what it needs, once, here.
     """
 
     drive: Callable[..., Awaitable[Any]]
@@ -235,9 +212,8 @@ class EntryPoint:
     #: Does a line ARRIVE after the window this entry point is given?
     #:
     #: Declared here rather than branched on in the runner: the entry point is
-    #: a selection on a case. The gate is handed a closed
-    #: window and nothing follows it; the other three are handed a window and
-    #: then a line.
+    #: a selection on a case, and whether its input arrives after the seeded
+    #: window is part of that selection.
     delivers_input: bool = False
 
     #: Dotted config paths, applied UNDER a case's own overrides so a case can
@@ -256,9 +232,8 @@ class EntryPoint:
     #: real at startup), which makes a Discord-anchored turn case unrunnable
     #: by construction.
     #:
-    #: A `participation` or `proactive_act` case anchored in a Discord room
-    #: comes back `failed_error` with a `KeyError` — an ERROR, never a verdict.
-    #: `gate` and `dreamer` are unaffected: they read and write, and never speak.
+    #: A turn case anchored in a Discord room comes back `failed_error` with a
+    #: `KeyError` — an ERROR, never a verdict.
     drives_a_turn: bool = False
 
     public_audience: bool = False
