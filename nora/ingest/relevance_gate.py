@@ -462,12 +462,9 @@ class RelevanceGate:
         prompts: PromptSource,
         records: RecordStore,
         metrics: Metrics,
-        persons: Persons | None = None,
-        transcript_limit: int = 40,
-        call_timeout_seconds: float = 20.0,
-        media_join: MediaJoin | None = None,
-        capabilities: str = "",
-        clock: Callable[[], datetime] | None = None,
+        persons: Persons | None = None, transcript_limit: int = 40,
+        call_timeout_seconds: float = 20.0, media_join: MediaJoin | None = None,
+        capabilities: str = "", clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._client = client
         # `ToolRegistry.capability_digest()`, rendered once by the composition

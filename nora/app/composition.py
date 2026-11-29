@@ -1023,8 +1023,7 @@ async def _compose_dependencies(
         model_client_for=model_client_for,
         persons=persons_view,
         route_model=route_model,
-        slots=slots,
-        clock=clock,
+        slots=slots, clock=clock,
     )
     gate = _fire_gate.gate
     participation_trigger = _fire_gate.participation_trigger
@@ -1053,8 +1052,7 @@ async def _compose_dependencies(
         registry=registry,
         slots=slots,
         owner=owner,
-        room_command=room_commands.is_command,
-        clock=clock,
+        room_command=room_commands.is_command, clock=clock,
     )
     bridge_runtime = _bridge_runtime.bridge_runtime
     _dreamer_wiring = enabled(
