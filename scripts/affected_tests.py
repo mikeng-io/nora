@@ -153,7 +153,7 @@ _TESTMON_DB = ".testmondata"
 # Files that change the environment or every test, so they never narrow — no
 # test needs to read them for the rule to hold.
 _ALWAYS_ALL_PATHS = frozenset({
-    "pyproject.toml", "uv.lock", "Makefile", "Dockerfile",
+    "pyproject.toml", "uv.lock", ".python-version", "Makefile", "Dockerfile",
     "docker-compose.yml", "alembic.ini", "tests/builders.py",
 })
 _ALWAYS_ALL_PREFIXES = (".github/workflows/", ".githooks/")
