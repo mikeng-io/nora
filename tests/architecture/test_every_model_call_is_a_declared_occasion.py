@@ -107,6 +107,11 @@ MECHANISM = {
         "it forwards a prompt a caller built, and its one caller today is the "
         "debrief client composition.py constructs"
     ),
+    "nora/agent/punctuation.py": (
+        "the OpenAI-compatible model provider and its structured-output forwarding "
+        "wrapper; it transports prompts and schema built by its callers and never "
+        "decides what a prompt says"
+    ),
     "nora/app/raw_clients.py": (
         "the raw gate client and the debrief's ask_text client; the text "
         "each sends is built by relevance_gate and the debrief renderer"

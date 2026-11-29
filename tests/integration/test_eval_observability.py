@@ -636,6 +636,77 @@ async def test_cancelled_model_pass_has_its_own_complete_lifecycle(
     assert len(attempts) == len(requests) + 1
 
 
+@pytest.mark.parametrize("nested", [True, False], ids=["nested", "reuse"])
+async def test_adverse_nested_and_reused_attribution(evidence_root, nested):
+    from nora.subject.eval_evidence import validate_events
+    from tests.integration.eval_observability_env import nested_or_reused
+
+    def native_for(name, attempt_id):
+        matches = [
+            (span, event["attributes"]) for span in events if span["kind"] == "span_finished"
+            for event in span["events"] if event["name"] == name
+            and event["attributes"].get("attempt_id") == attempt_id
+        ]
+        assert len(matches) == 1, (name, attempt_id, matches)
+        return matches[0]
+
+    with eval_host_lock() as fd:
+        evidence = capture(fd)
+        with evidence.capture(trace.get_tracer_provider()):
+            requests = await nested_or_reused(nested, adverse=True)
+    events = rows(evidence)
+    assert validate_events(events)["status"] == "PASS", validate_events(events)
+    starts = [row for row in events if row["kind"] == "invocation_started"]
+    first, second = (row["invocation_id"] for row in starts)
+
+    retry = next(row for row in events if row["kind"] == "call_finished" and row["retry"])
+    assert retry["invocation_id"] == first
+    assert retry["error_type"] == "ModelThrottledException"
+    span, native = native_for("call_finished", retry["attempt_id"])
+    assert span["name"] == "execute_event_loop_cycle"
+    for field in ("invocation_id", "attempt_id", "call_id", "retry", "error_type", "cancelled"):
+        assert native.get(field) == retry.get(field), field
+    transport_error = next(
+        row for row in events if row["kind"] == "transport_finished"
+        and row["attempt_id"] == retry["attempt_id"]
+    )
+    assert transport_error["error_type"] == "RateLimitError"
+    retried = next(
+        row for row in events if row["kind"] == "call_finished"
+        and row["invocation_id"] == first and not row["retry"]
+        and row["attempt_id"].startswith(first + ":0:")
+    )
+    assert retried["call_id"] == retry["call_id"]
+
+    cancelled = next(row for row in events if row["kind"] == "call_cancelled")
+    assert cancelled["invocation_id"] == second
+    finish = next(
+        row for row in events if row["kind"] == "call_finished"
+        and row["attempt_id"] == cancelled["attempt_id"]
+    )
+    assert finish["cancelled"] is True
+    _, native_finish = native_for("call_finished", finish["attempt_id"])
+    for field in ("invocation_id", "attempt_id", "call_id", "retry", "error_type", "cancelled"):
+        assert native_finish.get(field) == finish.get(field), field
+    assert not any(
+        row["kind"].startswith("transport_") and row["attempt_id"] == cancelled["attempt_id"]
+        for row in events
+    )
+
+    veto = next(
+        row for row in events if row["kind"] == "tool_started"
+        and row.get("tool", {}).get("name") == "blocked"
+    )
+    assert veto["invocation_id"] == first
+    assert veto["cancelled"] == "generated_adverse_veto"
+    _, native_veto = native_for("tool_started", veto["attempt_id"])
+    for field in ("invocation_id", "attempt_id", "cancelled"):
+        assert native_veto.get(field) == veto.get(field), field
+    assert json.loads(native_veto["tool"]) == veto["tool"]
+    assert "blocked handler executed" not in json.dumps(requests)
+    assert len(requests) == (6 if nested else 3)
+
+
 
 
 @pytest.mark.parametrize("nested", [True, False], ids=["nested", "reuse"])
