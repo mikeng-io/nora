@@ -65,15 +65,15 @@
   {
     "name": "the corpus gate requires coverage and both required axes",
     "file": "evals/__main__.py",
-    "old": "    return (reading.accepted\n            and context_complete and accepted(coverage, outcome))",
-    "new": "    return (reading.accepted\n            and context_complete)",
+    "old": "    return ok and accepted(coverage, outcome)\n",
+    "new": "    return ok\n",
     "target": "tests/unit/test_eval_report_accounting.py::test_a_denominator_error_fails_the_run_even_when_verdicts_pass"
   },
   {
     "name": "the corpus gate refuses an unestablished axis",
     "file": "evals/__main__.py",
-    "old": "    return (reading.accepted\n            and context_complete and accepted(coverage, outcome))",
-    "new": "    return (reading.accepted\n            and context_complete)",
+    "old": "    return reading.accepted and accepted(coverage, outcome)\n",
+    "new": "    return reading.accepted\n",
     "target": "tests/unit/test_eval_report_accounting.py::test_an_unestablished_axis_fails_the_run_even_when_verdicts_pass"
   },
   {

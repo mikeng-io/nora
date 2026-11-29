@@ -13,9 +13,9 @@ from strands_evals import Case, Experiment
 
 from evals import backbone
 from evals.backbone import MeetsGrader, Spec, nora_task, state_of
-from nora.domain.models import NormalizedMessage
-from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.engine import create_sql_engine
+from evals.rebuilt.domain import Outcome
+from evals.rebuilt.entry import ENTRY_POINTS, EntryPoint
+from nora.subject import arrive
 from nora.subject import effect_capture as effects_mod
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError, RunEvidence, read_events, validate_events
@@ -40,6 +40,21 @@ def sdk_capture(tmp_path):
             max_requests=20, max_output_tokens=400000,
         ):
             yield evidence
+
+
+async def relevance_gate_drive(subject, case, *, now_ms):
+    """The production relevance gate at its composed seam, as a test double drive."""
+    gate = subject.deps.relevance_gate
+    if gate is None:
+        return Outcome(admitted=None, error="no gate on the graph")
+    platform, conversation_id = subject.room
+    if case.input:
+        await arrive(subject, case.input, now_ms=now_ms, person=case.person)
+    verdict = await gate.decide(platform=platform, conversation_id=conversation_id)
+    if verdict.source == "fail_closed":
+        return Outcome(admitted=None, source=verdict.source,
+                       error=f"gate failed closed: {verdict.error_kind}")
+    return Outcome(admitted=verdict.admits, source=verdict.source)
 
 
 @pytest.fixture(autouse=True)
@@ -82,17 +97,18 @@ def recording(cfg, path="/v1/chat/completions", *, model_responses=None):
 
 @pytest.mark.parametrize("broken", [False, True, "effects"])
 async def test_sdk_cases_use_real_subjects_in_distinct_owned_services(
-    clean_pg_url, evaluation_config, tmp_path, monkeypatch, broken, sdk_evidence,
+    clean_pg_url, pg_template, evaluation_config, tmp_path, monkeypatch, broken, sdk_evidence,
 ):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
-    engine = create_sql_engine(clean_pg_url)
-    try:
-        await SqlRecordStore(engine).append(message=NormalizedMessage(
-            "signal", "g1", "group", "+852111", "Miles", NOW - 1000,
-            "Generated earlier conversation", {}), person_id="miles_novak")
-    finally:
-        await engine.dispose()
-    overrides = {"platforms.signal.enabled": True, "platforms.signal.mode": "bridge"}
+    from nora.subject import Knowledge
+    from tests.sandbox_fixtures import seed_source
+
+    await seed_source(
+        clean_pg_url, tmp_path, Knowledge(transcript=("Generated earlier conversation",)),
+        template=pg_template, room=("signal", "g1"), before_ms=NOW,
+    )
+    overrides = {"platforms.signal.enabled": True, "platforms.signal.mode": "bridge",
+                 "participation.enabled": True, "relevance_gate.enabled": True}
     cfg = build_config(SubjectSpec(database_url=clean_pg_url, workdir=tmp_path / "declared",
                                   overrides=overrides))
     received, subjects, requests, windows = [], [], [], []
@@ -136,10 +152,13 @@ async def test_sdk_cases_use_real_subjects_in_distinct_owned_services(
 
     monkeypatch.setattr(IsolatedServices, "_coverage", observe)
     monkeypatch.setattr(backbone, "obtain", compose)
+    monkeypatch.setitem(ENTRY_POINTS, "tag", EntryPoint(
+        drive=relevance_gate_drive, delivers_input=True,
+    ))
     cases = [Case(name=f"generated-{index}", input="Generated question", metadata={
-        "expect": "go", "snapshot": {"platform": "signal", "conversation_id": "g1",
+        "expect": "either", "snapshot": {"platform": "signal", "conversation_id": "g1",
                                       "before_ms": NOW}}) for index in range(2)]
-    spec = Spec(source_url=clean_pg_url, entry="gate", identity=IDENTITY,
+    spec = Spec(source_url=clean_pg_url, entry="tag", identity=IDENTITY,
                 policy=default_policy(("signal", "g1")), overrides=overrides,
                 services={case.name: recording(
                     cfg, path="/wrong" if broken is True and i == 1 else "/v1/chat/completions")
@@ -194,9 +213,9 @@ async def test_missing_recording_is_an_sdk_error_without_obtaining_a_subject(
         raise AssertionError("missing recording reached composition")
 
     monkeypatch.setattr(backbone, "obtain", forbidden)
-    case = Case(name="missing", input="Generated", metadata={"expect": "go"})
+    case = Case(name="missing", input="Generated", metadata={"expect": "either"})
     report = await Experiment(cases=[case], evaluators=[MeetsGrader()]).run_evaluations_async(
-        task=nora_task(Spec(source_url="unused", entry="gate")), max_workers=1)
+        task=nora_task(Spec(source_url="unused", entry="tag")), max_workers=1)
     assert calls == []
     assert report.detailed_results[0][0].label == "ERROR"
     assert "external_responses_missing" in report.detailed_results[0][0].reason
@@ -280,8 +299,8 @@ def test_uncaptured_native_sdk_refuses_before_any_subject_source(evaluation_conf
 
     monkeypatch.setattr(backbone, "_drive_draw", forbidden)
     cfg = build_config(SubjectSpec(database_url="sqlite://", workdir=tmp_path / "declared"))
-    case = Case(name="generated-uncaptured", input="Generated", metadata={"expect": "go"})
-    spec = Spec(source_url="unused", entry="gate", services={case.name: recording(cfg)})
+    case = Case(name="generated-uncaptured", input="Generated", metadata={"expect": "either"})
+    spec = Spec(source_url="unused", entry="tag", services={case.name: recording(cfg)})
     report = contextvars.Context().run(lambda: asyncio.run(Experiment(cases=[case],
         evaluators=[MeetsGrader()]).run_evaluations_async(task=nora_task(spec), max_workers=1)))
     assert calls == []

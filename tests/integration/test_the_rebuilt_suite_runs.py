@@ -149,6 +149,17 @@ async def test_a_graph_surface_sandbox_is_indexed_from_the_sources_vectors(
         policy=source.policy, identity=source.identity, template=source.template,
     )
     # `_drive` raises; `nora_task` turns it into the draw's ERROR.
+    import sqlalchemy as sa
+
+    from nora.infra.sql import create_sql_engine
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+
+    engine = create_sql_engine(source.url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.delete(GRAPH_SEARCH))
+    finally:
+        await engine.dispose()
     with pytest.raises(GraphIndexRefusedError, match="no graph-search vector of"):
         await offline_drive(case, spec)
 

@@ -275,6 +275,9 @@ async def seed_source(
                 )
         finally:
             await engine.dispose()
+    embedded = await embed_graph_source(url)
+    if transcript and embedded == 0:
+        raise ValueError("seeded source produced no graph-search vector")
     return Source(
         url=url, room=room, before_ms=before_ms, policy=policy, identity=identity,
         template=template,

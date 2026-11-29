@@ -286,9 +286,9 @@ class SignalSender:
         `Retry-After`, and the body (read only on a 200).
 
         The wire and nothing else, so every refusal and decoration rule in
-        `send` stays real wherever this is replaced. The eval sandbox replaces
-        it (`nora.subject.sandbox_signal`): it has no signal-cli, and a send
-        that always failed told the model `refused` on every reply.
+        `send` stays real wherever this is replaced: an eval case has no
+        signal-cli, and a send that always failed would tell the model
+        `refused` on every reply.
         """
         async with (
             aiohttp.ClientSession(timeout=client_timeout) as session,

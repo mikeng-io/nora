@@ -12,12 +12,6 @@ from tests.architecture.test_every_indexed_kind_is_projected import (
 )
 
 _WRITER = "nora/infra/sql/item_retention.py"
-_SEED = (
-    "nora/subject/lexical_seed.py",
-    "sa.delete(MESSAGES).where(_OURS).returning(MESSAGES.c.id)",
-)
-
-
 def _violations(path: str, source: str) -> list[int]:
     tree = ast.parse(source, filename=path)
     lines: list[int] = []
@@ -57,8 +51,6 @@ def _violations(path: str, source: str) -> list[int]:
             ):
                 name = table.slice.value
             if name not in ITEM_SOURCES:
-                continue
-            if path == _SEED[0] and _SEED[1] == source.splitlines()[node.lineno - 1].strip():
                 continue
             lines.append(node.lineno)
 

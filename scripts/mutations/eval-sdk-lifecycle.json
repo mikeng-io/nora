@@ -84,32 +84,11 @@
     "target": "tests/integration/subject/test_sdk_recorded_caller.py::test_sdk_cases_use_real_subjects_in_distinct_owned_services[False]"
   },
   {
-    "name": "position judging records the actual formatted request",
-    "file": "evals/rebuilt/grading.py",
-    "old": "                record_eval_model_request(request)",
-    "new": "                pass",
-    "target": "tests/integration/subject/test_sdk_position_judge.py::test_sdk_position_judge_retains_recorded_responses[position]"
-  },
-  {
-    "name": "position judging captures the actual response",
-    "file": "evals/rebuilt/grading.py",
-    "old": "                async with client_capture(client, role=\"judge\") as observed:",
-    "new": "                from contextlib import nullcontext\n                async with nullcontext(client) as observed:",
-    "target": "tests/integration/subject/test_sdk_position_judge.py::test_sdk_position_judge_retains_recorded_responses[position]"
-  },
-  {
     "name": "cognition judges refuse incomplete lifecycle histories",
     "file": "scripts/cognition_loop/judges.py",
     "old": "        return [\"trajectory_unavailable\"]\n    if not observed_effects(trajectory.get(\"effects\")):\n        causes.append(\"effects_unobserved\")\n",
     "new": "        return [\"trajectory_unavailable\"]\n    if False and not observed_effects(trajectory.get(\"effects\")):\n        causes.append(\"effects_unobserved\")\n",
     "target": "tests/unit/test_cognition_loop_judge_digest.py::test_missing_lifecycle_evidence_stops_before_either_judge_call"
-  },
-  {
-    "name": "new trace roots retain only local evaluation custody",
-    "file": "nora/obs/tracing.py",
-    "old": "        if callable(evidence):\n            selected = otel_context.set_value(EVAL_EVIDENCE_KEY, evidence, selected)\n            selected = baggage.set_baggage(\"nora.eval.capture\", \"true\", context=selected)\n",
-    "new": "",
-    "target": "tests/integration/subject/test_sdk_position_judge.py::test_sdk_position_judge_retains_recorded_responses[detached-position]"
   },
   {
     "name": "SDK-owned HTTP pools follow upstream per-request lifetime",

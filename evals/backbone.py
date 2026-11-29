@@ -1596,11 +1596,9 @@ def _as_nora_case(case: Case, spec: Spec, *, trigger: str) -> Any:
         snapshot=dict(md.get("snapshot") or {}),
         person=str(md.get("person") or pseudonyms.resolve("miles_novak")),
         mention=bool(md.get("mention", False)),
-        # Dreamer cases name the adaptor in their category.
         category=str(md.get("category") or ""),
         # `NoraCase.metadata`'s own docstring is "whatever else the corpus
-        # recorded, carried verbatim" — `proactive_act` reads its `row` off
-        # it and the note-candidates checks read `must_cite`/`anchor_date`.
+        # recorded, carried verbatim".
         metadata=md,
     )
 

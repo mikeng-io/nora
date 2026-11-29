@@ -219,11 +219,8 @@ def test_generated_subject_answers_every_production_declaration(tmp_path, evalua
         "nora/agent/prefill.py",
         "nora/language/comprehend_render.py",
     }
-    # These declarations are reached by an offline diagnostic or an eval arm.
-    offline = {
-        "nora/subject/context_selector_render.py",
-        "scripts/memory_graph_spike.py",
-    }
+    # This declaration is reached by an offline diagnostic.
+    offline = {"scripts/memory_graph_spike.py"}
     modules = _modules()
     declared = {path for path, tree in modules.items() if declares_blocks(tree)}
     # test_registered_web_browse_journey exercises both retrieval model requests.

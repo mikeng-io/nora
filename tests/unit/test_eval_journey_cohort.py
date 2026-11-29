@@ -81,7 +81,7 @@ def test_selected_cases_names_cohort_cases(tmp_path):
     [only] = selected_cases(
         "autonomous_journey", only=frozenset({"second"}), cohort=cohort)
     assert only.name == "second"
-    with pytest.raises(ValueError, match="no active case"):
+    with pytest.raises(ValueError, match="no selectable case"):
         selected_cases("autonomous_journey",
                        only=frozenset({"not_declared"}), cohort=cohort)
 

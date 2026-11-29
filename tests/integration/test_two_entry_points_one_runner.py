@@ -1,8 +1,8 @@
 """Two unalike entry points go through ONE runner, driven rather than argued.
 
-`RelevanceGate.decide` drives a component and no turn; `FirePath.speak` drives
-a whole turn and no gate. They are chosen for being maximally unalike, and both
-go through `evals.backbone._drive`, with one `Case` shape and one outcome shape.
+A tagged turn and an untagged participation turn are maximally unalike at the
+front door, and both go through `evals.backbone._drive`, with one `Case` shape
+and one outcome shape.
 
 ONE PATH. Neither case states what she knows: each names a moment in a
 SOURCE that a room's history was seeded into, and the runner reconstructs it
@@ -31,14 +31,14 @@ from tests.sandbox_fixtures import offline_drive, seed_source
 _NO_PROVIDER = {"llm.base_url": "http://127.0.0.1:9/v1"}
 
 _HISTORY = {
-    "gate": Knowledge(transcript=("今日好似好凍", "深水埗而家幾多度？")),  # type: ignore[arg-type]
+    "tag": Knowledge(transcript=("今日好似好凍", "深水埗而家幾多度？")),  # type: ignore[arg-type]
     "participation": Knowledge(
         transcript=("when is the next Raft update?", "anyway 聽日 lunch 食咩"),  # type: ignore[arg-type]
         standing="The room asked about the Raft update and nobody answered.",
     ),
 }
-_EXPECT = {"gate": "no_go", "participation": "silence"}
-_INPUT = {"gate": "", "participation": "when is the next Raft update?"}
+_EXPECT = {"tag": "reply", "participation": "silence"}
+_INPUT = {"tag": "@nora 深水埗而家幾多度？", "participation": "when is the next Raft update?"}
 
 
 async def _driven(entry: str, clean_pg_url: str, pg_template: str, tmp_path) -> dict:
@@ -46,7 +46,10 @@ async def _driven(entry: str, clean_pg_url: str, pg_template: str, tmp_path) -> 
     case = Case(
         name=f"probe/{entry}",
         input=_INPUT[entry],
-        metadata={"expect": _EXPECT[entry], "snapshot": source.snapshot, "category": "world_fact"},
+        metadata={
+            "expect": _EXPECT[entry], "snapshot": source.snapshot,
+            "mention": entry == "tag",
+        },
     )
     spec = Spec(
         source_url=source.url, entry=entry, overrides=_NO_PROVIDER,
@@ -56,7 +59,7 @@ async def _driven(entry: str, clean_pg_url: str, pg_template: str, tmp_path) -> 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("entry", ["gate", "participation"])
+@pytest.mark.parametrize("entry", ["tag", "participation"])
 async def test_one_runner_drives_both(
     entry, clean_pg_url, pg_template, tmp_path, monkeypatch,
 ) -> None:
@@ -69,9 +72,9 @@ async def test_one_runner_drives_both(
     # would mean the lifecycle does not in fact hold for both.
     assert "could not obtain the subject" not in error, error
     # AND the entry point was actually THERE: the committed template ships
-    # `[participation] enabled = false` and `[relevance_gate] enabled = false`,
-    # so without this pin nothing would run and the errors that appeared to prove
-    # "it fails closed" would be "there is no gate" and "there is no fire path".
+    # `[participation] enabled = false`, so without this pin nothing would run
+    # and the error that appeared to prove "it fails closed" would be
+    # "there is no fire path".
     assert "on the graph" not in error, (
         f"{entry}: the entry point does not exist on the composed graph "
         f"({error}). The suite would then be measuring its own configuration, not Nora."
@@ -80,17 +83,15 @@ async def test_one_runner_drives_both(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("entry", ["gate", "participation"])
+@pytest.mark.parametrize("entry", ["tag", "participation"])
 async def test_an_unreachable_model_is_an_error_and_never_a_verdict(
     entry, clean_pg_url, pg_template, tmp_path, monkeypatch,
 ) -> None:
     """ERROR is not FAIL and is never PASS — on BOTH entry points.
 
-    The gate fails closed to `no_go`; the turn fails to `failed_*` and writes no
-    row, which reads as silence. Both tokens are indistinguishable from a
-    correct refusal, and both cases above expect exactly the token their own
-    failure produces — so a suite without this rule would score two PASSes
-    having reached no model at all.
+    Each model-dependent path fails closed without writing the answer its case
+    expected. Both empty outcomes are indistinguishable from a correct refusal,
+    so a suite without this rule would score behaviour that never happened.
     """
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     result = await _driven(entry, clean_pg_url, pg_template, tmp_path)

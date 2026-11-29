@@ -128,7 +128,7 @@ owns:
 | DEC-70 | The heartbeat's fire path delivers due reminder rows and is Nora's one unprompted speech. | [agenda](agenda/README.md) | `tests/architecture/test_only_two_paths_can_send.py` | — |
 | DEC-71 | MCP tool scope is enforced where the tool registry is built, from the conversation's `tools` field in `policy.toml`, never at egress. | [agent/tools](agent/tools.md) | `tests/unit/test_engagement_pipeline.py::test_unauthorized_conversation_never_receives_demo_tools` | — |
 | DEC-72 | `weather` is one tool and one call over the Hong Kong Observatory's keyless open data. | [location](location/README.md) | `tests/test_weather.py` | — |
-| DEC-75 | A verified list is not a verified match: Nora never attributes an unlabelled list entry to the asker without an actual link. | [agent/doctrine](agent/doctrine.md) | `tests/test_acceptance_rules.py::test_r41_is_covered_by_the_identity_grounding_corpus` | — |
+| DEC-75 | A verified list is not a verified match: Nora never attributes an unlabelled list entry to the asker without an actual link. | [agent/doctrine](agent/doctrine.md) | NOT ENFORCED | — |
 | DEC-76 | The eval suite has a routing tier that grades which tool Nora reached for, not only what she said. | [evaluation](../engineering/evaluation.md) | `tests/unit/test_tool_route_grader.py` | — |
 | DEC-77 | Each tool declares a `source_tier`, and the model prefers a closer source (Nora's own data) over the open web. | [agent/tools](agent/tools.md) | `tests/unit/test_tool_registry.py::test_the_confusable_retrieval_tools_all_declare_a_source_tier` | — |
 | DEC-78 | An abstaining pre-model router and a realigned tool schema steer a question to the right tool where prose could not. | [agent/tools](agent/tools.md) | `tests/test_intent_router.py` | — |

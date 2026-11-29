@@ -29,7 +29,7 @@ call: nothing gets fixed, only measured.
 
 No run answers WHY a case fails. Before any run, one of these holds:
 - **(a) A fix for a failing case.** The cause is named offline first:
-  `--print-input CASE` (no model call), the render functions called on the
+  the case's anchored input, the render functions called on the
   case's state, the case's own anchor and expectation, and the objective the
   model runs. Name it: a wrong expectation, a fact missing from the input, a
   doctrine line steering against it, or unlabelled material (the model cannot
@@ -109,9 +109,7 @@ Preserve originals; posthoc regrades are calibration. Replays, diagnostics and r
 
 5. **Prove the arms differ before paying for a run.** A harness that cannot see
    the variable reports PASS, not ERROR.
-   - `standing` corpus: `--print-input CASE` on each arm, then `diff` the two
-     outputs. It calls no model.
-   - Other corpora: `git diff --stat <before> <after>` names only the files under
+   - Every corpus: `git diff --stat <before> <after>` names only the files under
      test, and the changed text is in a file the corpus's entry point composes
      (`--list` prints each corpus's entry point).
    - Tool returns: every tool result on the path must have production's
@@ -128,7 +126,7 @@ Preserve originals; posthoc regrades are calibration. Replays, diagnostics and r
    `--case NAME` (one corpus only) re-draws just the cases that moved. `--sample N`
    draws each case N times; the default 1 is a smoke run. Judged corpora take
    `--judge` (default judge id `nora-judge`, `--judge-samples` default 3), and
-   `standing` refuses to start without it. `--reasons` prints every draw's grader
+   `--reasons` prints every draw's grader
    reason, PASS included; on `tool_selection` (routing, graded on the tools that
    executed) that is the tool list per draw. The `eval-*` targets in `Makefile`
    wrap common selections, at one draw. If you name another judge id, probe it
@@ -143,7 +141,7 @@ Preserve originals; posthoc regrades are calibration. Replays, diagnostics and r
    exec 9>/tmp/nora-eval.lock; flock -w 900 9 || { echo "LOCK_TIMEOUT" > /tmp/eval-<arm>.rc; exit 75; }
    cd ~/workspace/nora-wt-eval-rebuild || exit 1
    export NORA_EVAL_PSEUDONYM_MAP=~/.config/nora/eval-pseudonyms.txt   # credentials: the deployment's source() (env > .env > secret.toml); .env alone lacks moved ones
-   python3 -c "import os,sys;from pathlib import Path as P;R=P.home()/'workspace/nora';sys.path.insert(0,str(R));from scripts.secret_delivery import source;os.execvpe(str(P.home()/'.local/bin/uv'),['uv','run','python','-m','evals','relevance_gate','--sample','5','--grading-contract',os.environ['NORA_EVAL_GRADING_CONTRACT'],'--grading-contract-sha256',os.environ['NORA_EVAL_GRADING_CONTRACT_SHA256']],{**os.environ,**source(R)})" \
+   python3 -c "import os,sys;from pathlib import Path as P;R=P.home()/'workspace/nora';sys.path.insert(0,str(R));from scripts.secret_delivery import source;os.execvpe(str(P.home()/'.local/bin/uv'),['uv','run','python','-m','evals','trigger','--sample','5','--grading-contract',os.environ['NORA_EVAL_GRADING_CONTRACT'],'--grading-contract-sha256',os.environ['NORA_EVAL_GRADING_CONTRACT_SHA256']],{**os.environ,**source(R)})" \
      > /tmp/eval-<arm>.log 2>&1; echo "RC=$?" > /tmp/eval-<arm>.rc
    EOF
    ssh nora-host 'cat /tmp/eval-<arm>.rc; grep -E "spend:|PASS|FAIL|ERROR|UNSTABLE" /tmp/eval-<arm>.log'
@@ -168,7 +166,7 @@ Preserve originals; posthoc regrades are calibration. Replays, diagnostics and r
    source refreshed <newest_ts>, one run on the host at a time.
    | case | n | before <sha> P/F/E | after <sha> P/F/E |
    Spend: before <calls> calls, in=<…> (cached <…>), out=<…>; after <…>.
-   Arms shown to differ by: <print-input diff | the grep in step 3>.
+   Arms shown to differ by: <the grep in step 3>.
    Biases: <from step 1>.
    ```
    Check: a reader can re-run the exact command on the same shas.
@@ -186,7 +184,7 @@ carries the budget and the ending:
 - A brand-new tool has no before arm that can pass: that arm only proves the arms
   differ (step 5). Spend draws on the after arm and the negatives.
 - A positive failing every draw (`0 pass / 5 fail`) is an input or budget defect:
-  read `--print-input CASE`, the expectation, and the tool-call and turn budgets
+  read the case input, expectation, and tool-call and turn budgets
   BEFORE queueing another case.
 
 ## Adding a case

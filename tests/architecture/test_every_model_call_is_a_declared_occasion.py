@@ -115,10 +115,6 @@ MECHANISM = {
         "the raw vision transport; the question it sends is authored in "
         "comprehend.py and the media rides beside it"
     ),
-    "nora/subject/standing_fold.py": (
-        "an eval seam that wraps the debrief client and forwards the prompt "
-        "it was handed unchanged"
-    ),
 }
 
 #: Not a context: an authored prompt plus media.
@@ -157,12 +153,6 @@ RUNNER: dict[str, tuple[tuple[str, ...], str]] = {
     # ONE formatter that walks the declared `web_retrieval` block through `ContextBlock`;
     # the authored decision and answer instructions are the occasion's system text.
     "nora/agent/web_browse.py": (("nora/language/web_browse_render.py",), "imports"),
-    # The eval arm's context selector: the system text, the clock/window line
-    # and the candidate blocks it posts are all built by ONE declared
-    # occasion it imports; it only dispatches the POST and records receipts.
-    "nora/subject/context_filter.py": (
-        ("nora/subject/context_selector_render.py",), "imports",
-    ),
 }
 
 
