@@ -16,8 +16,8 @@
   {
     "name": "quadratic base64 segment decoding is measured as superlinear work",
     "file": "scripts/pii_scan.py",
-    "old": "        for seg in m.group().split(\".\"):\n",
-    "new": "        for seg in [s for _ in m.group().split(\".\") for s in m.group().split(\".\")]:\n",
+    "old": "def _unquote_plus(cur: str, meter=None) -> str:\n    _decode_work(meter, len(cur))\n    return urllib.parse.unquote_plus(cur, errors=\"replace\")\n",
+    "new": "def _unquote_plus(cur: str, meter=None) -> str:\n    out = cur\n    for _ in range(len(cur) // 100000):\n        _decode_work(meter, len(cur))\n        out = urllib.parse.unquote_plus(cur, errors=\"replace\")\n    return out\n",
     "target": "tests/unit/test_pii_scan.py::test_a_2mb_line_of_encoded_segments_scans_in_linear_time"
   }
 ]
