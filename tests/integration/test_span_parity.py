@@ -26,6 +26,7 @@ from tests.integration.eval_observability_env import (
     capture,
     model_round_trip,
     rows,
+    unbuffered_response,
 )
 from tests.integration.eval_observability_env import (
     evidence_root as evidence_root,
@@ -709,7 +710,6 @@ async def test_sdk_owned_client_captures_redirect_on_a_url_mount(evidence_root, 
 
     from nora.agent.punctuation import DashFreeOpenAIModel
     from nora.domain.run_budget import RunBudget, active_run_budget
-
     http = importlib.import_module(library)
     sent = []
     bodies = ['{"hop":"generated redirect"}',
@@ -719,7 +719,7 @@ async def test_sdk_owned_client_captures_redirect_on_a_url_mount(evidence_root, 
         sent.append((str(request.url), request.content.decode()))
         if len(sent) == 1 and not bounded:
             return http.Response(307, headers={"location": "/v1/final"}, content=bodies[0])
-        return http.Response(200, headers={"content-type": "application/json"}, content=bodies[1])
+        return unbuffered_response(http, bodies[1])
 
     def default(request):
         pytest.fail(f"default transport selected at {request.url}")

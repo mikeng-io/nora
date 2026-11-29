@@ -641,3 +641,12 @@ async def sdk_owned_identity():
         result = [e async for e in provider.stream(
             [{"role": "user", "content": [{"text": "Generated identity observation"}]}])]
     return identities, result
+
+
+
+def unbuffered_response(http, content: str):
+    class Body(http.AsyncByteStream):
+        async def __aiter__(self):
+            yield content.encode()
+
+    return http.Response(200, headers={"content-type": "application/json"}, stream=Body())
