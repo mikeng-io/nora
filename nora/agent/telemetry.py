@@ -44,7 +44,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from typing import Any
 
 from opentelemetry import baggage, trace
@@ -396,6 +396,49 @@ def _request_wire_value(value: Any) -> Any:
     if isinstance(value, list):
         return [_request_wire_value(item) for item in value]
     return value
+
+
+async def forward_structured_output(
+    model_method: Any,
+    output_model: Any,
+    prompt: Any,
+    *,
+    system_prompt: Any = None,
+    model_id: str = "",
+    **kwargs: Any,
+):
+    """Forward one provider structured-output stream inside its own model span."""
+    from .replay_capture import current_wire_response
+
+    span = start_raw_model_span(messages=prompt, model_id=model_id, system_prompt=system_prompt)
+    output = None
+    try:
+        with trace.use_span(span, end_on_exit=False) if span is not None else nullcontext():
+            async for event in model_method(
+                output_model, prompt, system_prompt=system_prompt, **kwargs
+            ):
+                if "output" in event:
+                    output = event["output"]
+                yield event
+    except Exception as exc:
+        end_raw_model_span_with_error(
+            span=span, error_message=str(exc) or type(exc).__name__, exception=exc
+        )
+        raise
+    wire = current_wire_response() or {}
+    choices = wire.get("choices") or []
+    message = choices[0].get("message", {}) if choices else {}
+    usage = wire.get("usage") or {}
+    dump = getattr(output, "model_dump_json", None)
+    content = message.get("content") or (dump() if callable(dump) else str(output or ""))
+    end_raw_model_span(
+        span=span,
+        content=content,
+        finish_reason=choices[0].get("finish_reason", "") if choices else "",
+        input_tokens=usage.get("prompt_tokens"),
+        output_tokens=usage.get("completion_tokens"),
+        total_tokens=usage.get("total_tokens"),
+    )
 
 
 def record_eval_model_request(request: Mapping[str, Any]) -> None:
