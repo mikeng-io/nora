@@ -269,16 +269,8 @@ def _bind_cli_selection(tmp_path, upstream, label, budget):
 
 
 def test_behavioral_selection_parser_reaches_the_gateway_recording_refusal(tmp_path):
-    path = tmp_path / "services-empty.json"
-    path.write_text(json.dumps({"version": 1, "corpora": {"tool_selection": {CASE: {
-        "kind": "routing_recording",
-        "external": {"version": 1, "bindings": {}, "services": {}},
-    }}}}))
-    args = eval_parser().parse_args([
-        "tool_selection", "--measure", "behavioral", "--case", CASE,
-        "--run-budget", "5", "--services", str(path),
-    ])
-    args.service_inputs = load_services(path)
+    path, service_inputs = _routing_services(tmp_path, "http://127.0.0.1:9", "generated")
+    args.service_inputs = service_inputs
     from nora.subject.recorded_services import RecordedServices
 
     args.service_inputs.corpora["tool_selection"][CASE] = RecordedServices({
