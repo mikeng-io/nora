@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import io
 import json
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -24,6 +25,7 @@ from nora.domain.models import NormalizedMessage
 from nora.domain.run_budget import RunBudget, active_run_budget
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import RunEvidence
 from nora.subject.obtain import default_policy
 from nora.subject.recorded_services import Playback
@@ -39,6 +41,16 @@ CASE = "route_calculate"
 MODEL = "nora"
 NOW = 1789909891000
 ROOM = "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
+
+
+async def test_isolated_services_restore_only_their_own_environment_keys():
+    """A case patch owns its keys; it cannot resurrect a foreign deletion."""
+    os.environ["NORA_EVAL_PSEUDONYM_MAP"] = "outside-map"
+    environment = IsolatedServices(database_url="sqlite://", applications={})
+    await environment.__aenter__()
+    del os.environ["NORA_EVAL_PSEUDONYM_MAP"]
+    await environment.__aexit__(None, None, None)
+    assert "NORA_EVAL_PSEUDONYM_MAP" not in os.environ
 
 
 def _sse(chunks):
