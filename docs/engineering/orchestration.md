@@ -30,8 +30,8 @@ delegate, reconcile evidence, triage, land and report.
   own checkout of the exact head. Read back `pwd`, head and clean status rather
   than trusting a worker's report.
 - A builder may run its own sub-agents for independent sub-tasks of one slice.
-  Each owns a disjoint file set or its own worktree; the parent integrates,
-  runs every gate and writes the one receipt.
+  Each runs in its own worktree, since two agents never share a checkout; the
+  parent integrates, runs every gate and writes the one receipt.
 
 ## The lifecycle
 
