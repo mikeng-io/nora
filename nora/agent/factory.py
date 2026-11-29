@@ -46,10 +46,10 @@ from ..domain.errors import PartialReplyError
 from .guards import ReplyGuard, ToolCallLog
 from .reasoning_carry import ReasoningCarryingOpenAIModel
 from .replay_capture import hooks as replay_hooks
+from .span_parity import SpanParityHooks
 from .tool_choice import FIRST_CALL
 
 log = logging.getLogger("nora.factory")
-
 # The agent's name in a trace. Strands names the agent span
 # `f"invoke_agent {agent.name}"` and defaults `name` to "Strands Agents" and
 # `agent_id` to "default"; this default gives a Langfuse span a findable name.
@@ -513,7 +513,7 @@ def create_agent(
         # `Agent` wants `list[Message]` (a TypedDict); the dicts have the right
         # shape at runtime and only the static type is asserted here.
         messages=list(pre_fill),  # type: ignore[arg-type]
-        hooks=[*hooks, *replay_hooks()],
+        hooks=[*hooks, *replay_hooks(), SpanParityHooks()],
         tool_executor=_executor_or_shared(tool_executor),
         conversation_manager=NullConversationManager(),
         session_manager=None,
@@ -590,7 +590,7 @@ def create_dream_agent(
         tools=tools,
         # After the guard, for `create_agent`'s reason (see the comment on its
         # `hooks` list). `None` is the inert default.
-        hooks=[*hooks, *replay_hooks()],
+        hooks=[*hooks, *replay_hooks(), SpanParityHooks()],
         tool_executor=_background_executor_or_shared(tool_executor),
         conversation_manager=NullConversationManager(),
         session_manager=None,
@@ -668,8 +668,8 @@ def create_subagent(
         tools=tools,
         # `reasoning_watch` last, for `create_agent`'s reason: it must read the
         # guard's verdicts.
-        hooks=([guard, progress, *replay_hooks()] if reasoning_watch is None
-               else [guard, progress, reasoning_watch, *replay_hooks()]),
+        hooks=([guard, progress, *replay_hooks(), SpanParityHooks()] if reasoning_watch is None
+               else [guard, progress, reasoning_watch, *replay_hooks(), SpanParityHooks()]),
         tool_executor=_background_executor_or_shared(tool_executor),
         # A sliding window, trimmed before every model call (`per_turn=True`; the
         # default trims once per invocation, and a job is one invocation of

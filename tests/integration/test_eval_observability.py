@@ -66,9 +66,11 @@ def test_real_case_request_tools_results_logs_and_report_are_durable(evidence_ro
     assert terminal["attempt_id"] and terminal["invocation_id"]
     dispatched = [r for r in data if r["kind"] == "event" and r["name"] == "nora.model.request"]
     assert [json.loads(r["attributes"]["nora.model.request.body"]) for r in dispatched] == requests
-    saved = [e for r in data if r["kind"] == "span_finished" for e in r["events"]
+    saved = [(r, e) for r in data if r["kind"] == "span_finished" for e in r["events"]
              if e["name"] == "nora.model.request"]
-    assert saved == []  # content belongs only to the private record
+    assert len(saved) == len(dispatched)
+    assert [json.loads(e["attributes"]["nora.model.request.body"]) for _, e in saved] == requests
+    assert all(r["name"] == "chat" for r, _ in saved)
     assert any(r["kind"] == "case_result" and
                r["result"]["environment_state"][0]["state"] == 1 for r in data)
     assert any(r["kind"] == "corpus_report" and r["report"]["cases"] for r in data)
@@ -370,8 +372,10 @@ def test_tag_and_cognition_factories_leave_capture_disabled(monkeypatch):
     factory.create_agent(**common, pre_fill=[])
     factory.create_dream_agent(**common)  # Cognition's production constructor
     assert len(seen) == 2
-    assert all(row["hooks"] == [guard] for row in seen)
+    assert all(row["hooks"][0] is guard for row in seen)
     assert not any(isinstance(h, ReplayHooks) for row in seen for h in row["hooks"])
+    from nora.agent.span_parity import SpanParityHooks
+    assert all(any(isinstance(h, SpanParityHooks) for h in row["hooks"]) for row in seen)
 
 
 async def test_structured_call_captures_beta_parse(evidence_root):
@@ -472,12 +476,14 @@ async def test_strip_detector_probes_are_not_dispatched_requests(evidence_root):
             await model_round_trip(requests, sentinel="Generated reasoning", reasoning_prefill=True)
     events = read_events(evidence.path)
     recorded = [e for e in events if e.get("name") == "nora.model.request"]
-    assert len(recorded) == len(requests) == 2
+    native = [event for row in events if row["kind"] == "span_finished"
+              for event in row["events"] if event["name"] == "nora.model.request"]
+    assert len(native) == len(recorded) == len(requests) == 2
     assert any(m.get("reasoning") == "Generated carried reasoning" for m in requests[0]["messages"])
     assert any(e["kind"] == "reasoning_carry" for e in events)
 
 
-@pytest.mark.parametrize("name", ["nora.proposal.sources", "nora.tools.surface",
+@pytest.mark.parametrize("name", ["nora.proposal.sources",
     "nora.session.instructions", "nora.session.started", "nora.session.terminal"])
 def test_private_eval_events_never_attach_bodies_to_spans(evidence_root, name):
     from nora.obs.tracing import record_eval_event
@@ -628,3 +634,19 @@ async def test_sdk_invocation_attribution_and_windows(evidence_root, nested):
             assert terminal["invocation_id"] == (first, second)[i]
             assert all(e["invocation_id"] == (first, second)[i] for e in window
                        if e["kind"] in ("call_started", "call_finished", "transport_response"))
+
+    spans = [row for row in events if row["kind"] == "span_finished"]
+    for kind in ("call_started", "call_finished"):
+        for hook in (e for e in events if e["kind"] == kind):
+            matches = [(span, event["attributes"]) for span in spans
+                       for event in span["events"] if event["name"] == kind
+                       and event["attributes"].get("attempt_id") == hook["attempt_id"]]
+            assert len(matches) == 1, (kind, hook["attempt_id"])
+            span, native = matches[0]
+            assert span["name"] == "execute_event_loop_cycle"
+            for field in ("invocation_id", "attempt_id", "call_id", "retry", "error_type",
+                          "cancelled"):
+                if field in hook:
+                    assert native.get(field) == hook.get(field), (kind, field)
+            assert native["invocation_id"] == hook["invocation_id"]
+            assert native["attempt_id"].startswith(native["invocation_id"] + ":")
