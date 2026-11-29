@@ -1,0 +1,11 @@
+{
+  "calibration_set_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+  "input_byte_budget": 262144,
+  "judge_alias": "unassigned",
+  "judge_version": "03ef42630c809ca9593f77a5b1c364b91c0d715bd39fcdf3ca52b3a1e96915d2",
+  "operator_approval": null,
+  "receipt_id": null,
+  "served_model": "unassigned-served",
+  "subject_model": "unassigned-subject",
+  "version": 1
+}
