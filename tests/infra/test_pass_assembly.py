@@ -66,13 +66,49 @@ def _counted(scenario: Scenario) -> tuple[PassAssembler, CountedRetrieval]:
     return PassAssembler(reader(scenario), service), retrieval
 
 
+class ControlledClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.timeouts = 0
+
+    def time(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+    def timeout(self, seconds: float):
+        return ControlledTimeout(self, seconds)
+
+
+class ControlledTimeout:
+    def __init__(self, clock: ControlledClock, seconds: float) -> None:
+        self._clock = clock
+        self._seconds = seconds
+
+    async def __aenter__(self):
+        self._clock.timeouts += 1
+        self._started = self._clock.time()
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        if exc_type is None and self._clock.time() - self._started >= self._seconds:
+            raise TimeoutError
+        return False
+
+
 class DelayedRetrieval(RetrievalService):
-    def __init__(self, retrieval: SqlRetrieval, delay: float) -> None:
+    def __init__(self, retrieval: SqlRetrieval, delay: float,
+                 clock: ControlledClock | None = None) -> None:
         super().__init__(retrieval, FakeQueryEmbedder())
         self._delay = delay
+        self._clock = clock
 
     async def retrieve(self, *args, **kwargs):
         result = await super().retrieve(*args, **kwargs)
+        if self._clock is not None:
+            self._clock.advance(self._delay)
+            return result
         loop = asyncio.get_running_loop()
         ready = asyncio.Event()
         completion = loop.time() + self._delay
@@ -428,7 +464,8 @@ async def test_fire_prefill_keeps_profiles_after_the_standing_deadline(
 ) -> None:
     await pointers(scenario)
     await _trait(scenario, "room-culture", "room-here", "Room observation")
-    retrieval = DelayedRetrieval(CountedRetrieval(scenario), 6.0)
+    retrieval_clock = ControlledClock()
+    retrieval = DelayedRetrieval(CountedRetrieval(scenario), 6.0, clock=retrieval_clock)
     calls = []
     fire = _fire_path(
         doctrine_store=doctrine_store, persons=scenario.persons, metrics=Metrics(),
@@ -437,6 +474,7 @@ async def test_fire_prefill_keeps_profiles_after_the_standing_deadline(
         ambient=AmbientEngagement(EngagementGraph(
             IdentityAccess.for_files(scenario.persons, scenario.policy),
             assembler=PassAssembler(reader(scenario), retrieval),
+            timeout=retrieval_clock.timeout,
         )),
         clock=lambda: NOW,
     )
@@ -445,6 +483,7 @@ async def test_fire_prefill_keeps_profiles_after_the_standing_deadline(
         lambda _ref, _now: "A reminder is due.",
     ))
     assert outcome == "sent"
+    assert retrieval_clock.timeouts == 1
     (call,) = calls
     assert "Room observation" in call["tag_message"]
 

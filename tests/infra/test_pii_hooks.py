@@ -207,9 +207,9 @@ def test_pre_commit_runs_in_a_linked_worktree_with_shared_hook_configuration(rep
     assert NAME not in out.stdout + out.stderr
 
 
-def test_payload_in_the_commit_message_is_refused(repo):
-    repo.write("nora/a.py", "x = 1\n")
-    out = repo.commit(f"fix: reported by {NAME}")
+@pytest.mark.parametrize("payload", [NAME, "".join(f"%{b:02X}" for b in NAME.encode()) + "\udcff"])
+def test_payload_in_the_commit_message_is_refused(repo, payload):
+    out = repo.git("commit", "-q", "--allow-empty", "-m", f"fix: report\n\n{payload}\n\n{PROV}")
     assert out.returncode != 0 and "denylist:text" in out.stderr
     assert "<commit-message>" in out.stderr
     assert NAME not in out.stderr
