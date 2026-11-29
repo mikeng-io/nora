@@ -772,29 +772,6 @@ def test_the_notes_index_says_which_day_each_note_is_about():
     assert 'about="20260912"' in render_notes((dated,)).render()
 
 
-def test_an_absent_memory_block_is_not_claimed_to_mean_nothing_was_recorded():
-    """R-27 asserted to the model, in the catalogue. The header said an absent
-    `peer_card` means «nothing has been recorded about them yet» and an absent
-    `peer_history` means «nothing has been concluded yet» — but
-    `nora.engagement.context` returns `()` on a FAILED read and on a tier
-    switched off, as well as on a genuinely empty one. Four states, one
-    rendering, and the header named one of them as the meaning.
-
-    During a memory outage she would be told in her own prompt that nothing had
-    ever been recorded about the person talking, and would say so.
-
-    **Asserted on the TYPES, not on the header**, which is where the claim
-    lives and is also where it is checkable for every block at once —
-    `tests/architecture/test_every_block_declares_its_type.py` applies the same
-    rule to all of them.
-    """
-    assert "the read did not come back" in BLOCK_TYPES["peer_card"].description
-    assert ("either nothing was concluded or the read failed"
-            in BLOCK_TYPES["peer_history"].description)
-    for t in BLOCK_TYPES.values():
-        assert "nothing has been recorded about them yet" not in t.description
-
-
 # ---- the assembler: order as data, catalogue derived, header still cached ----
 
 async def test_the_header_is_byte_identical_whatever_blocks_this_turn_has():
