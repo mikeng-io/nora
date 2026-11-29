@@ -1656,9 +1656,9 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                     recording.open(database_url, redis=True) as environment,
                     contextlib.AsyncExitStack() as owned):
             drawn_subject = SubjectSpec(
-                database_url=database_url, workdir=workdir, room=room, environment=environment,
-                overrides=spec.overrides, identity=identity, policy=policy, now=now,
-                graph_memory=spec.memory_surface != "off",
+                database_url=database_url, workdir=workdir, room=room,
+                environment=environment, overrides=spec.overrides, identity=identity, policy=policy,
+                now=now, graph_memory=spec.memory_surface != "off",
             )
             subject = await obtain(drawn_subject)
             memory_checked = spec.memory_surface in {"graph", "off"}
