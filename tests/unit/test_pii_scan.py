@@ -58,8 +58,8 @@ def _deny():
     )
 
 
-def _scanner(allow=None, placeholders=None):
-    return P.Scanner(_deny(), allow or P.Allowlist(), placeholders or set())
+def _scanner(allow=None, placeholders=None, meter=None):
+    return P.Scanner(_deny(), allow or P.Allowlist(), placeholders or set(), meter=meter)
 
 
 def _rules(text: str, sc=None) -> list[str]:
@@ -995,9 +995,15 @@ def test_expansion_is_time_boxed(monkeypatch):
 
 
 def test_a_2mb_line_of_encoded_segments_scans_in_linear_time():
-    """Four times the encoded input costs at most six times the CPU."""
+    """Four times the encoded input examines at most six times the characters."""
     import base64
-    import time
+
+    class DecodeWork:
+        def __init__(self) -> None:
+            self.characters = 0
+
+        def add(self, characters: int) -> None:
+            self.characters += characters
 
     segs = [
         base64.b64encode(f"plain words number {i:06d} %41 &amp; \\u0041".encode()).decode()
@@ -1006,16 +1012,15 @@ def test_a_2mb_line_of_encoded_segments_scans_in_linear_time():
     line = ("x = '" + " %41 &amp; \\u0041 ".join(segs) + "'")[:2_000_000]
     assert len(line) == 2_000_000
 
-    def cpu_seconds(size):
-        scanner = _scanner()
-        t0 = time.process_time()
-        result = scanner.scan_text(line[:size] + "\n" + NAME + "\n", "f.py")
-        elapsed = time.process_time() - t0
+    def decode_work(size):
+        meter = DecodeWork()
+        result = _scanner(meter=meter).scan_text(line[:size] + "\n" + NAME + "\n", "f.py")
         assert any(f.rule == "denylist:text" for f in result.findings)
-        return elapsed
+        assert meter.characters > 0
+        return meter.characters
 
-    small = cpu_seconds(500_000)
-    large = cpu_seconds(2_000_000)
+    small = decode_work(500_000)
+    large = decode_work(2_000_000)
     assert large < 6 * small, (small, large)
 
 

@@ -120,6 +120,31 @@ const handlers = {
       .filter({ visible: true }).first();
     return { visible: await loc.isVisible().catch(() => false) };
   },
+  wait_response: async (c) => {
+    const entry = ctx(c.name);
+    const match = (r) => r.url.includes(c.url_part)
+      && (!c.method || r.method === c.method);
+    const seen = entry.responses.find(match);
+    if (seen) return { status: seen.status, url: seen.url, body: seen.body ?? "" };
+    try {
+      const res = await entry.page.waitForResponse(
+        (r) => r.url().includes(c.url_part)
+          && (!c.method || r.request().method() === c.method),
+        { timeout: c.timeout_ms ?? 30_000 });
+      return { status: res.status(), url: res.url(), body: await res.text() };
+    } catch {
+      return { status: null, url: null,
+        errors: entry.errors,
+        responses: entry.responses.slice(-20).map((r) => ({
+          url: r.url, status: r.status, method: r.method })) };
+    }
+  },
+  render_settled: async (c) => {
+    await ctx(c.name).page.evaluate(() => new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    }));
+    return {};
+  },
   url: async (c) => ({ url: ctx(c.name).page.url() }),
   eval: async (c) => ({
     value: await ctx(c.name).page.evaluate(c.expression).catch((e) => `ERR ${e}`),
@@ -139,6 +164,10 @@ const handlers = {
       .map(({ name, domain, path }) => ({ name, domain, path })),
   }),
   responses: async (c) => ({ responses: ctx(c.name).responses }),
+  clear_responses: async (c) => {
+    ctx(c.name).responses.length = 0;
+    return {};
+  },
   pageerrors: async (c) => ({ errors: ctx(c.name).errors }),
   screenshot: async (c) => {
     await ctx(c.name).page.screenshot({ path: c.path, fullPage: true });

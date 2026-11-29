@@ -1,5 +1,6 @@
 """The proactive occasion through the real graph, tool surface and debrief."""
 
+import contextlib
 import re
 from dataclasses import replace
 from datetime import timedelta
@@ -74,6 +75,10 @@ class ScriptedRunner:
 
 
 def setup(scenario, runner, *answers, proactive=True, sender=None, now=NOW, room_slots=None):
+    def unbounded_timeout(_seconds: float):
+        runner.timeout_bound_calls = getattr(runner, "timeout_bound_calls", 0) + 1
+        return contextlib.nullcontext()
+
     rooms = tuple(replace(room, proactive=proactive) for room in scenario.policy.rooms())
     policy = Policy(rooms, _by_id={(room.platform, room.primary_id): room for room in rooms})
     scenario = replace(scenario, policy=policy)
@@ -96,6 +101,7 @@ def setup(scenario, runner, *answers, proactive=True, sender=None, now=NOW, room
     agent = FireAgent(
         runner, registry, DoctrineStore(Path("nora/doctrine"), metrics=metrics),
         "fixture-canary", "Nora", 16, {}, False, 4, metrics, debrief.revisions, None, None,
+        timeout=unbounded_timeout,
     )
     turn = ProactiveFire(room, agent, _assembler(scenario), claims, acts, debrief,
                          wire.delivery_arbitration(scenario.engine, policy), lambda: now)
@@ -206,6 +212,7 @@ async def test_the_proactive_surface_moves_its_trigger_with_a_shown_item(scenari
     runner = ScriptedRunner((("intention_commit", {"operations": [move]}),))
     poller, _, _ = setup(scenario, runner, [])
     await poller.poll()
+    assert runner.timeout_bound_calls >= 2
     [outcome] = runner.results
     assert outcome["status"] == "ok", outcome
     intentions = await _rows(scenario.engine, INTENTION)
@@ -568,6 +575,7 @@ async def test_migrated_series_delivers_the_remaining_anchored_occurrences(scena
         runner = ScriptedRunner((_SEND,))
         worker, _, _ = setup(scenario, runner, [], sender=sender, now=due)
         await worker.poll()
+        assert runner.timeout_bound_calls >= 2
         await matcher.run_once()
         [saved] = (await _rows(scenario.engine, INTENTION)).values()
         assert saved["state"] == ("open" if due == SERIES_PENDING else "ended")

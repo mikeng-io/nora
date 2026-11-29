@@ -1,0 +1,23 @@
+[
+  {
+    "name": "the proactive deadline is injected at the fire boundary",
+    "file": "nora/app/proactive_fire.py",
+    "old": "                try:\n                    async with agent.timeout(agent.timeout_seconds):",
+    "new": "                try:\n                    async with asyncio.timeout(agent.timeout_seconds):",
+    "target": "tests/infra/test_proactive_pass.py::test_the_proactive_surface_moves_its_trigger_with_a_shown_item tests/infra/test_proactive_pass.py::test_migrated_series_delivers_the_remaining_anchored_occurrences[until-only]"
+  },
+  {
+    "name": "the graph read deadline is injected at the assembly boundary",
+    "file": "nora/engagement/graph_context.py",
+    "old": "            async with self._timeout(self._timeout_seconds):",
+    "new": "            async with asyncio.timeout(12):",
+    "target": "tests/infra/test_pass_assembly.py::test_fire_prefill_keeps_profiles_after_the_standing_deadline"
+  },
+  {
+    "name": "quadratic base64 segment decoding is measured as superlinear work",
+    "file": "scripts/pii_scan.py",
+    "old": "        for seg in m.group().split(\".\"):\n",
+    "new": "        for seg in [s for _ in m.group().split(\".\") for s in m.group().split(\".\")]:\n",
+    "target": "tests/unit/test_pii_scan.py::test_a_2mb_line_of_encoded_segments_scans_in_linear_time"
+  }
+]

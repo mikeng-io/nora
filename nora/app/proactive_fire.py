@@ -132,6 +132,7 @@ class FireAgent:
     revisions: Callable[[], Mapping[str, str | None]]
     tool_call_log: Any
     reasoning_strip: Any
+    timeout: Callable[[float], Any] = asyncio.timeout
 
 
 class _ReplyAdmission:
@@ -203,7 +204,7 @@ class ProactiveFire:
             }):
                 obligation = None
                 try:
-                    async with asyncio.timeout(agent.timeout_seconds):
+                    async with agent.timeout(agent.timeout_seconds):
                         doctrine = agent.doctrine.get(applies_to=PROACTIVE)
                         authority = self._authority(claim, target, doctrine.sha256)
                         adapter = self._room.adapters[target.platform]
@@ -217,9 +218,8 @@ class ProactiveFire:
                                 claim, ctx, authority, doctrine, adapter, identity.primary,
                             )
                 finally:
-                    settled = await asyncio.wait_for(
-                        self._claims.settle(claim, self._clock()), timeout=agent.timeout_seconds,
-                    )
+                    async with agent.timeout(agent.timeout_seconds):
+                        settled = await self._claims.settle(claim, self._clock())
                     annotate(**{"nora.outcome": settled or "unavailable"})
                     if settled == "parked":
                         agent.metrics.inc("nora_proactive_stimulus_parked_total")
