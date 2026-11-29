@@ -7,9 +7,9 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 from opentelemetry import context, trace
 from pydantic import ValidationError
@@ -26,10 +26,11 @@ from strands.hooks import (
     HookRegistry,
 )
 from strands.tools.decorator import DecoratedFunctionTool, FunctionToolMetadata
+from strands.types.content import Message
 
 from nora.obs.tracing import EVAL_EVIDENCE_KEY, eval_capture_enabled
 
-from .eval_span import add_eval_event
+from .eval_span import add_eval_event, capture_active
 
 _INVOCATION: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "replay_invocation", default=None
@@ -46,8 +47,14 @@ _IDENTITIES: contextvars.ContextVar[list[dict[str, Any]] | None] = contextvars.C
     "replay_served_identities", default=None
 )
 
-_LAST_WIRE: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
-    "replay_last_wire", default=None
+_ATTEMPT_CLAIMED: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "replay_attempt_claimed", default=False
+)
+_WIRE_CALL: contextvars.ContextVar[Any | None] = contextvars.ContextVar(
+    "replay_wire_call", default=None
+)
+_STRUCTURED_WIRE: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "replay_structured_wire", default=None
 )
 
 
@@ -61,24 +68,49 @@ def served_identities() -> Iterator[list[dict[str, Any]]]:
         _IDENTITIES.reset(token)
 
 
-def current_wire_response() -> dict[str, Any] | None:
-    return _LAST_WIRE.get()
+@contextmanager
+def structured_wire_slot() -> Iterator[dict[str, Any]]:
+    """One structured call's wire response, scoped to that call alone."""
+    slot: dict[str, Any] = {}
+    token = _STRUCTURED_WIRE.set(slot)
+    try:
+        yield slot
+    finally:
+        _STRUCTURED_WIRE.reset(token)
+
+
+def note_wire_response(data: dict[str, Any]) -> None:
+    if (slot := _STRUCTURED_WIRE.get()) is not None:
+        slot["response"] = data
 
 
 @contextmanager
 def model_attempt() -> Iterator[dict[str, str]]:
-    """A standalone model call's logical identity when no agent invocation owns it."""
+    """A model call's logical identity, distinct from the call that contains it."""
     if (attempt := _ATTEMPT.get()) is not None and (invocation := _INVOCATION.get()):
-        yield {
-            "invocation_id": invocation,
-            "attempt_id": attempt,
-            "call_id": attempt.rsplit(":", 1)[0],
-        }
+        if not _ATTEMPT_CLAIMED.get():
+            _ATTEMPT_CLAIMED.set(True)
+            yield {
+                "invocation_id": invocation,
+                "attempt_id": attempt,
+                "call_id": attempt.rsplit(":", 1)[0],
+            }
+            return
+        call_id = f"{invocation}:nested-{uuid.uuid4().hex[:12]}"
+        attempt = f"{call_id}:1"
+        attempt_token = _ATTEMPT.set(attempt)
+        claimed_token = _ATTEMPT_CLAIMED.set(True)
+        try:
+            yield {"invocation_id": invocation, "attempt_id": attempt, "call_id": call_id}
+        finally:
+            _ATTEMPT_CLAIMED.reset(claimed_token)
+            _ATTEMPT.reset(attempt_token)
         return
     invocation = uuid.uuid4().hex
     attempt = f"{invocation}:0:1"
     invocation_token = _INVOCATION.set(invocation)
     attempt_token = _ATTEMPT.set(attempt)
+    claimed_token = _ATTEMPT_CLAIMED.set(True)
     try:
         yield {
             "invocation_id": invocation,
@@ -86,6 +118,7 @@ def model_attempt() -> Iterator[dict[str, str]]:
             "call_id": f"{invocation}:0",
         }
     finally:
+        _ATTEMPT_CLAIMED.reset(claimed_token)
         _ATTEMPT.reset(attempt_token)
         _INVOCATION.reset(invocation_token)
 
@@ -110,6 +143,18 @@ def _native(kind: str, **payload: Any) -> None:
     })
 
 
+def _transport_record(kind: str, attempt: _WireAttempt, **payload: Any) -> None:
+    data = {
+        "invocation_id": attempt.invocation_id,
+        "attempt_id": attempt.attempt_id,
+        "transport_attempt_id": attempt.transport_attempt_id,
+        "response_id": attempt.response_id,
+        **payload,
+    }
+    record(kind, **data)
+    _native(kind, **data)
+
+
 def record(kind: str, **payload: Any) -> None:
     sink = context.get_value(EVAL_EVIDENCE_KEY)
     if callable(sink):
@@ -120,7 +165,8 @@ def record(kind: str, **payload: Any) -> None:
                 span.set_attribute("nora.model.served", headers["x-omniroute-model"])
             if headers.get("x-omniroute-provider"):
                 span.set_attribute("nora.model.provider", headers["x-omniroute-provider"])
-        sink(kind, invocation_id=_INVOCATION.get(), attempt_id=_ATTEMPT.get(), **payload)
+        identity = {"invocation_id": _INVOCATION.get(), "attempt_id": _ATTEMPT.get(), **payload}
+        sink(kind, **identity)
 
 
 def _argument_validation_failure(error: BaseException | None) -> bool:
@@ -144,6 +190,7 @@ class ReplayHooks(HookProvider):
         self.attempt = 0
         self.parent: str | None = None
         self.parent_attempt: str | None = None
+        self.parent_claimed = False
         self.cancelled_attempts: set[str] = set()
 
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
@@ -163,15 +210,18 @@ class ReplayHooks(HookProvider):
         if isinstance(event, BeforeInvocationEvent):
             self.parent = _INVOCATION.get()
             self.parent_attempt = _ATTEMPT.get()
+            self.parent_claimed = _ATTEMPT_CLAIMED.get()
             self.invocation = uuid.uuid4().hex
             self.call = self.attempt = 0
         _INVOCATION.set(self.invocation)
         if isinstance(event, BeforeInvocationEvent):
             _ATTEMPT.set(None)
+            _ATTEMPT_CLAIMED.set(False)
             record("invocation_started", parent_invocation_id=self.parent)
         elif isinstance(event, BeforeModelCallEvent):
             self.attempt += 1
             _ATTEMPT.set(f"{self.invocation}:{self.call}:{self.attempt}")
+            _ATTEMPT_CLAIMED.set(False)
             if event.cancel:
                 self.cancelled_attempts.add(_ATTEMPT.get() or "")
             record("call_started", call_id=f"{self.invocation}:{self.call}", cancelled=event.cancel)
@@ -217,20 +267,119 @@ class ReplayHooks(HookProvider):
             )
             _INVOCATION.set(self.parent)
             _ATTEMPT.set(self.parent_attempt)
+            _ATTEMPT_CLAIMED.set(self.parent_claimed)
 
 
 def hooks() -> list[HookProvider | HookCallback[Any]]:
     return [ReplayHooks()] if eval_capture_enabled() else []
 
 
+class _WireAttempt:
+    def __init__(self, call: _WireCall) -> None:
+        logical_attempt = _ATTEMPT.get() or "unattributed"
+        self.invocation_id = _INVOCATION.get()
+        self.attempt_id = logical_attempt
+        self.transport_attempt_id = f"{logical_attempt}:http:{len(call.attempts) + 1}"
+        self.response_id = uuid.uuid4().hex
+        self.started = time.time_ns()
+        self.finished = False
+
+
+class _WireCall:
+    def __init__(self, *, method: str, role: str | None) -> None:
+        self.method = method
+        self.role = role
+        self.attempts: list[_WireAttempt] = []
+
+    def begin(self, request: Any) -> _WireAttempt:
+        attempt = _WireAttempt(self)
+        self.attempts.append(attempt)
+        try:
+            body = request.content
+        except (AttributeError, RuntimeError):
+            body = b""
+        from .telemetry import record_eval_model_wire
+        record_eval_model_wire(body, transport_attempt_id=attempt.transport_attempt_id)
+        _transport_record("transport_started", attempt)
+        return attempt
+
+    def finish(self, attempt: _WireAttempt, **payload: Any) -> None:
+        if attempt.finished:
+            return
+        attempt.finished = True
+        _transport_record(
+            "transport_finished", attempt,
+            latency_ns=time.time_ns() - attempt.started, **payload)
+
+    def latest(self) -> _WireAttempt | None:
+        return self.attempts[-1] if self.attempts else None
+
+    def open(self) -> _WireAttempt | None:
+        for attempt in reversed(self.attempts):
+            if not attempt.finished:
+                return attempt
+        return None
+
+
+def _http_error_type(status_code: int) -> str:
+    return {
+        400: "BadRequestError", 401: "AuthenticationError", 403: "PermissionDeniedError",
+        404: "NotFoundError", 409: "ConflictError", 422: "UnprocessableEntityError",
+        429: "RateLimitError",
+    }.get(status_code, "InternalServerError" if status_code >= 500 else "APIStatusError")
+
+
+def _transport_error_type(exc: BaseException) -> str:
+    from openai._base_client import request_exceptions, timeout_exceptions
+    if isinstance(exc, timeout_exceptions()):
+        return "APITimeoutError"
+    if isinstance(exc, request_exceptions()):
+        return "APIConnectionError"
+    return type(exc).__name__
+
+
+async def _send_observed(delegate: Any, request: Any, **kwargs: Any) -> Any:
+    state = _WIRE_CALL.get()
+    if state is None:
+        return await delegate(request, **kwargs)
+    attempt = state.begin(request)
+    try:
+        response = await delegate(request, **kwargs)
+    except BaseException as exc:
+        state.finish(
+            attempt, error_type=_transport_error_type(exc),
+            reasoning_availability="capture_unavailable")
+        raise
+    if response.status_code >= 400:
+        state.finish(
+            attempt, error_type=_http_error_type(response.status_code),
+            reasoning_availability="capture_unavailable")
+    return response
+
+
+def _install_send_capture(client: Any) -> None:
+    delegate = getattr(client, "_send_request", None)
+    if delegate is None or getattr(delegate, "_nora_wire_capture", False):
+        return
+
+    async def observed(request: Any, **kwargs: Any) -> Any:
+        return await _send_observed(delegate, request, **kwargs)
+
+    observed._nora_wire_capture = True  # type: ignore[attr-defined]
+    client._send_request = observed
+
+
 class _ResponseAssembly:
     """Assemble the wire response choices a reader consumes, across stream deltas."""
 
-    def __init__(self, *, response_id: str, method: str, stream: bool) -> None:
+    def __init__(self, *, response_id: str, transport_attempt_id: str, method: str,
+                 stream: bool) -> None:
         self.response_id = response_id
+        self.transport_attempt_id = transport_attempt_id
         self.method = method
         self.stream = stream
         self.choices: dict[int, dict[str, Any]] = {}
+        self.usage: dict[str, Any] = {}
 
     @staticmethod
     def _append_text(current: str, value: Any) -> str:
@@ -241,6 +390,8 @@ class _ResponseAssembly:
         return current + json.dumps(value, ensure_ascii=False)
 
     def add(self, data: dict[str, Any]) -> None:
+        if isinstance(data.get("usage"), dict):
+            self.usage = data["usage"]
         for choice in data.get("choices") or []:
             index = int(choice.get("index") or 0)
             assembled = self.choices.setdefault(index, {
@@ -278,6 +429,7 @@ class _ResponseAssembly:
         return [{
             "invocation_id": _INVOCATION.get(),
             "attempt_id": _ATTEMPT.get(),
+            "transport_attempt_id": self.transport_attempt_id,
             "response_id": self.response_id,
             "wire_method": self.method,
             "stream": self.stream,
@@ -299,6 +451,57 @@ def _emit_response_choices(assembly: _ResponseAssembly) -> None:
         add_eval_event("model_response_choice", choice)
 
 
+def _wire_span_messages(request: dict[str, Any]) -> list[Message]:
+    messages: list[Message] = []
+    for message in request.get("messages") or []:
+        content = message.get("content", "")
+        if isinstance(content, list):
+            content = "".join(
+                part.get("text", "") for part in content if isinstance(part, dict))
+        messages.append(cast(Message, {
+            "role": message.get("role", "user"),
+            "content": [{"text": content}],
+        }))
+    return messages
+
+
+def _open_owned_span(request: dict[str, Any]) -> Any | None:
+    if not capture_active():
+        return None
+    current = trace.get_current_span()
+    if (getattr(current, "attributes", {}) or {}).get("gen_ai.operation.name") == "chat":
+        return None
+    from .telemetry import start_raw_model_span
+    system = next((m.get("content") for m in request.get("messages") or []
+                   if m.get("role") == "system"), None)
+    messages = [m for m in _wire_span_messages(request) if m.get("role") != "system"]
+    return start_raw_model_span(
+        messages=messages, model_id=str(request.get("model", "")), system_prompt=system)
+
+
+def _close_owned_span(span: Any, assembly: _ResponseAssembly, started: int) -> None:
+    if span is None:
+        return
+    from .telemetry import end_raw_model_span
+    first = assembly.events()[0] if assembly.choices else {}
+    end_raw_model_span(
+        span=span, content=first.get("content", ""),
+        finish_reason=first.get("finish_reason", ""),
+        input_tokens=assembly.usage.get("prompt_tokens"),
+        output_tokens=assembly.usage.get("completion_tokens"),
+        total_tokens=assembly.usage.get("total_tokens"),
+        latency_seconds=(time.time_ns() - started) / 1_000_000_000)
+
+
+def _close_owned_span_error(span: Any, exc: BaseException) -> None:
+    if span is None:
+        return
+    from .telemetry import end_raw_model_span_with_error
+    end_raw_model_span_with_error(
+        span=span, error_message=str(exc) or type(exc).__name__,
+        exception=exc if isinstance(exc, Exception) else None)
+
+
 class _Completions:
     def __init__(self, completions: Any, role: str | None = None) -> None:
         self.completions = completions
@@ -312,102 +515,106 @@ class _Completions:
 
     async def _request(self, method: str, request: dict[str, Any]) -> Any:
         started = time.time_ns()
-        response_id = uuid.uuid4().hex
         stream = bool(request.get("stream"))
-        from .telemetry import record_eval_model_request
-        record_eval_model_request(request)
-        record("transport_started", response_id=response_id)
-        _native("transport_started", response_id=response_id)
+        wire = _WireCall(method=method, role=self.role)
+        wire_token = _WIRE_CALL.set(wire)
+        owned_span = _open_owned_span(request)
+        owned_open = owned_span is not None
         try:
-            raw = await getattr(self.completions.with_raw_response, method)(**request)
-            response = raw.parse()
-            headers = {
-                key: raw.headers.get(key) for key in ("x-omniroute-model", "x-omniroute-provider")
-            }
-            identities = _IDENTITIES.get()
-            if identities is not None:
-                identities.append(headers)
-            assembly = _ResponseAssembly(response_id=response_id, method=method, stream=stream)
-            if not stream:
-                latency_ns = time.time_ns() - started
-                record(
-                    "transport_response",
-                    response=response,
-                    response_id=response_id,
-                    **({"model_role": self.role} if self.role else {}),
-                    headers=headers,
-                    identity_availability="observed" if all(headers.values()) else "unavailable",
-                    latency_ns=latency_ns,
-                )
-                _native(
-                    "transport_response",
-                    response=response,
-                    response_id=response_id,
-                    **({"model_role": self.role} if self.role else {}),
-                    headers=headers,
-                    identity_availability="observed" if all(headers.values()) else "unavailable",
-                    latency_ns=latency_ns,
-                )
-                data = response.model_dump()
-                _LAST_WIRE.set(data)
-                assembly.add(data)
-                _emit_response_choices(assembly)
-                messages = [c.get("message", {}) for c in data.get("choices", [])]
-                availability = (
-                    "observed"
-                    if any(m.get("reasoning") or m.get("reasoning_content") for m in messages)
-                    else "absent"
-                )
-                finished_latency_ns = time.time_ns() - started
-                record("transport_finished", response_id=response_id,
-                       reasoning_availability=availability,
-                       latency_ns=finished_latency_ns)
-                _native("transport_finished", response_id=response_id,
-                        reasoning_availability=availability,
-                        latency_ns=finished_latency_ns)
-                return response
-            return _Stream(response, headers, started, self.role, response_id, assembly)
+            with (trace.use_span(owned_span, end_on_exit=False)
+                  if owned_span is not None else nullcontext()):
+                raw = await getattr(self.completions.with_raw_response, method)(**request)
+                response = raw.parse()
+                attempt = wire.latest()
+                if attempt is None:
+                    raise RuntimeError("wire capture unavailable")
+                headers = {
+                    key: raw.headers.get(key)
+                    for key in ("x-omniroute-model", "x-omniroute-provider")
+                }
+                identities = _IDENTITIES.get()
+                if identities is not None:
+                    identities.append(headers)
+                assembly = _ResponseAssembly(
+                    response_id=attempt.response_id,
+                    transport_attempt_id=attempt.transport_attempt_id,
+                    method=method, stream=stream)
+                if not stream:
+                    latency_ns = time.time_ns() - attempt.started
+                    _transport_record(
+                        "transport_response", attempt,
+                        response=response,
+                        **({"model_role": self.role} if self.role else {}),
+                        headers=headers,
+                        identity_availability=(
+                            "observed" if all(headers.values()) else "unavailable"),
+                        latency_ns=latency_ns)
+                    data = response.model_dump()
+                    note_wire_response(data)
+                    assembly.add(data)
+                    _emit_response_choices(assembly)
+                    messages = [c.get("message", {}) for c in data.get("choices", [])]
+                    availability = (
+                        "observed"
+                        if any(m.get("reasoning") or m.get("reasoning_content") for m in messages)
+                        else "absent"
+                    )
+                    wire.finish(attempt, reasoning_availability=availability)
+                    if owned_open:
+                        _close_owned_span(owned_span, assembly, started)
+                        owned_open = False
+                    return response
+                if owned_open:
+                    owned_open = False  # ownership transfers to the stream wrapper
+                return _Stream(response, headers, attempt.started, self.role, attempt,
+                               assembly, owned_span)
         except BaseException as exc:
-            finished_latency_ns = time.time_ns() - started
-            record(
-                "transport_finished",
-                response_id=response_id,
-                error_type=type(exc).__name__,
-                reasoning_availability="capture_unavailable",
-                latency_ns=finished_latency_ns,
-            )
-            _native(
-                "transport_finished",
-                response_id=response_id,
-                error_type=type(exc).__name__,
-                reasoning_availability="capture_unavailable",
-                latency_ns=finished_latency_ns,
-            )
+            if (attempt := wire.open()) is not None:
+                wire.finish(
+                    attempt, error_type=type(exc).__name__,
+                    reasoning_availability="capture_unavailable")
+            if owned_open:
+                _close_owned_span_error(owned_span, exc)
             raise
+        finally:
+            _WIRE_CALL.reset(wire_token)
 
 
 class _Stream:
     def __init__(self, stream: Any, headers: dict[str, Any], started: int,
-                 role: str | None, response_id: str,
-                 assembly: _ResponseAssembly) -> None:
+                 role: str | None, wire_attempt: _WireAttempt,
+                 assembly: _ResponseAssembly, owned_span: Any | None = None) -> None:
         self.stream, self.headers, self.started = stream, headers, started
         self.reasoning = "absent"
         self.role = role
-        self.response_id = response_id
+        self.wire_attempt = wire_attempt
         self.assembly = assembly
+        self.owned_span = owned_span
+        self.finished = False
 
     def __aiter__(self) -> _Stream:
         return self
 
     def _finish(self, **extra: Any) -> None:
+        if self.finished:
+            return
+        self.finished = True
         _emit_response_choices(self.assembly)
-        latency_ns = time.time_ns() - self.started
-        record("transport_finished", response_id=self.response_id,
-               reasoning_availability=self.reasoning,
-               latency_ns=latency_ns, **extra)
-        _native("transport_finished", response_id=self.response_id,
+        wire = _WIRE_CALL.get()
+        if wire is not None:
+            wire.finish(self.wire_attempt, reasoning_availability=self.reasoning, **extra)
+        else:
+            _transport_record(
+                "transport_finished", self.wire_attempt,
                 reasoning_availability=self.reasoning,
-                latency_ns=latency_ns, **extra)
+                latency_ns=time.time_ns() - self.wire_attempt.started, **extra)
+        if self.owned_span is not None:
+            if extra.get("error_type"):
+                error = RuntimeError(str(extra["error_type"]))
+                _close_owned_span_error(self.owned_span, error)
+            else:
+                _close_owned_span(self.owned_span, self.assembly, self.wire_attempt.started)
+            self.owned_span = None
 
     async def __anext__(self) -> Any:
         try:
@@ -427,33 +634,22 @@ class _Stream:
                 self.reasoning = "observed"
             elif delta.get("redacted_reasoning"):
                 self.reasoning = "redacted"
-        latency_ns = time.time_ns() - self.started
-        record(
-            "transport_response",
+        latency_ns = time.time_ns() - self.wire_attempt.started
+        _transport_record(
+            "transport_response", self.wire_attempt,
             response=chunk,
-            response_id=self.response_id,
             **({"model_role": self.role} if self.role else {}),
             headers=self.headers,
             identity_availability="observed" if all(self.headers.values()) else "unavailable",
-            latency_ns=latency_ns,
-        )
-        _native(
-            "transport_response",
-            response=chunk,
-            response_id=self.response_id,
-            **({"model_role": self.role} if self.role else {}),
-            headers=self.headers,
-            identity_availability="observed" if all(self.headers.values()) else "unavailable",
-            latency_ns=latency_ns,
-        )
+            latency_ns=latency_ns)
         return chunk
-
 
 @asynccontextmanager
 async def client_capture(client: Any, *, role: str | None = None) -> AsyncIterator[Any]:
     if not eval_capture_enabled() and _IDENTITIES.get() is None:
         yield client
     else:
+        _install_send_capture(client)
         with model_attempt():
             yield SimpleNamespace(
                 chat=SimpleNamespace(completions=_Completions(client.chat.completions, role)),

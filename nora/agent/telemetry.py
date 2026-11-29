@@ -58,7 +58,7 @@ from strands.types.content import Message, Messages
 from strands.types.event_loop import Metrics, StopReason, Usage
 
 from ..obs.tracing import TraceIdentityProcessor
-from .eval_span import REQUEST_PROBE, add_eval_event
+from .eval_span import REQUEST_PROBE, add_eval_event, capture_active
 from .replay_capture import current_attempt, current_invocation, reasoning_dropped, record
 
 log = logging.getLogger("nora.agent.telemetry")
@@ -407,62 +407,100 @@ async def forward_structured_output(
     model_id: str = "",
     **kwargs: Any,
 ):
-    """Forward one provider structured-output stream inside its own model span."""
-    from .replay_capture import current_wire_response
+    """Forward one provider structured-output stream inside its own public span shell."""
+    from .replay_capture import structured_wire_slot
 
-    span = start_raw_model_span(messages=prompt, model_id=model_id, system_prompt=system_prompt)
+    captured = capture_active()
+    span = start_raw_model_span(
+        messages=prompt if captured else [], model_id=model_id,
+        system_prompt=system_prompt if captured else None)
     output = None
+    slot_context = structured_wire_slot() if captured else nullcontext()
     try:
-        with trace.use_span(span, end_on_exit=False) if span is not None else nullcontext():
-            async for event in model_method(
-                output_model, prompt, system_prompt=system_prompt, **kwargs
-            ):
-                if "output" in event:
-                    output = event["output"]
-                yield event
+        with slot_context as slot:
+            with trace.use_span(span, end_on_exit=False) if span is not None else nullcontext():
+                async for event in model_method(
+                    output_model, prompt, system_prompt=system_prompt, **kwargs
+                ):
+                    if "output" in event:
+                        output = event["output"]
+                    yield event
+            wire = slot.get("response", {}) if isinstance(slot, dict) else {}
+            if not captured:
+                if span is not None:
+                    span.end()
+                return
+            choices = wire.get("choices") or []
+            message = choices[0].get("message", {}) if choices else {}
+            usage = wire.get("usage") or {}
+            dump = getattr(output, "model_dump_json", None)
+            content = message.get("content") or (dump() if callable(dump) else str(output or ""))
+            end_raw_model_span(
+                span=span,
+                content=content,
+                finish_reason=choices[0].get("finish_reason", "") if choices else "",
+                input_tokens=usage.get("prompt_tokens"),
+                output_tokens=usage.get("completion_tokens"),
+                total_tokens=usage.get("total_tokens"),
+            )
     except Exception as exc:
         end_raw_model_span_with_error(
             span=span, error_message=str(exc) or type(exc).__name__, exception=exc
         )
         raise
-    wire = current_wire_response() or {}
-    choices = wire.get("choices") or []
-    message = choices[0].get("message", {}) if choices else {}
-    usage = wire.get("usage") or {}
-    dump = getattr(output, "model_dump_json", None)
-    content = message.get("content") or (dump() if callable(dump) else str(output or ""))
-    end_raw_model_span(
-        span=span,
-        content=content,
-        finish_reason=choices[0].get("finish_reason", "") if choices else "",
-        input_tokens=usage.get("prompt_tokens"),
-        output_tokens=usage.get("completion_tokens"),
-        total_tokens=usage.get("total_tokens"),
-    )
+    finally:
+        # A consumer that abandons the async generator still closes the shell.
+        if span is not None and span.is_recording():
+            span.end()
+
+
+def _emit_model_request(body: str, *, transport_attempt_id: str | None = None,
+                        request: Mapping[str, Any] | None = None) -> None:
+    attributes = {"nora.model.request.body": body}
+    if transport_attempt_id is not None:
+        attributes["transport_attempt_id"] = transport_attempt_id
+    record("event", name="nora.model.request", attributes=attributes)
+    identity = {"invocation_id": current_invocation(), "attempt_id": current_attempt()}
+    add_eval_event("nora.model.request", {**identity, **attributes})
+    if current_attempt() is not None:
+        add_eval_event("reasoning_carry", {
+            **identity, "dropped_blocks": reasoning_dropped(),
+        })
+    if request is not None:
+        span = trace.get_current_span()
+        if span.is_recording() and getattr(span, "attributes", {}).get("nora.eval.run_id"):
+            span.set_attribute("gen_ai.tool.definitions", json.dumps(request.get("tools", [])))
+
+
+def record_eval_model_wire(body: bytes, *, transport_attempt_id: str) -> None:
+    """The exact bytes of one physical request, without transport credentials."""
+    if baggage.get_baggage("nora.eval.capture") != "true" or _REQUEST_PROBE.get():
+        return
+    serialized = body.decode("utf-8", "replace")
+    try:
+        parsed = json.loads(serialized)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict) and any(
+        key in parsed for key in {"api_key", "extra_headers", "headers", "authorization"}
+    ):
+        stripped = {
+            key: value for key, value in parsed.items()
+            if key not in {"api_key", "extra_headers", "headers", "authorization"}
+        }
+        serialized = json.dumps(_request_wire_value(stripped), ensure_ascii=False)
+    _emit_model_request(serialized, transport_attempt_id=transport_attempt_id)
 
 
 def record_eval_model_request(request: Mapping[str, Any]) -> None:
-    """The formatted request body, without transport credentials, for private eval capture."""
+    """The formatted provider-level request body, without transport credentials."""
     if baggage.get_baggage("nora.eval.capture") == "true" and not _REQUEST_PROBE.get():
         stripped = {
             key: value for key, value in request.items()
             if key not in {"api_key", "extra_headers", "headers", "authorization"}
         }
         body = json.dumps(_request_wire_value(stripped), ensure_ascii=False)
-        record("event", name="nora.model.request", attributes={
-            "nora.model.request.body": body,
-        })
-        identity = {"invocation_id": current_invocation(), "attempt_id": current_attempt()}
-        add_eval_event("nora.model.request", {
-            **identity, "nora.model.request.body": body,
-        })
-        if current_attempt() is not None:
-            add_eval_event("reasoning_carry", {
-                **identity, "dropped_blocks": reasoning_dropped(),
-            })
-        span = trace.get_current_span()
-        if span.is_recording() and getattr(span, "attributes", {}).get("nora.eval.run_id"):
-            span.set_attribute("gen_ai.tool.definitions", json.dumps(request.get("tools", [])))
+        _emit_model_request(body, request=request)
 
 
 class EvaluationExportError(RuntimeError):

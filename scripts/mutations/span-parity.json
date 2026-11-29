@@ -2,15 +2,15 @@
  {
   "name": "native request event",
   "file": "nora/agent/telemetry.py",
-  "old": "        add_eval_event(\"nora.model.request\", {\n            **identity, \"nora.model.request.body\": body,\n        })",
-  "new": "        pass",
+  "old": "    add_eval_event(\"nora.model.request\", {**identity, **attributes})",
+  "new": "    pass",
   "target": "tests/integration/test_span_parity.py::test_span_parity[request_custody]"
  },
  {
   "name": "native reasoning carry event",
   "file": "nora/agent/telemetry.py",
-  "old": "            add_eval_event(\"reasoning_carry\", {\n                **identity, \"dropped_blocks\": reasoning_dropped(),\n            })",
-  "new": "            pass",
+  "old": "        add_eval_event(\"reasoning_carry\", {\n            **identity, \"dropped_blocks\": reasoning_dropped(),\n        })",
+  "new": "        pass",
   "target": "tests/integration/test_span_parity.py::test_span_parity[reasoning_carry]"
  },
  {
@@ -75,5 +75,26 @@
   "old": "        if event.selected_tool is not None and capture_active():",
   "new": "        if event.selected_tool is not None:",
   "target": "tests/integration/test_span_parity.py::test_eval_span_events_are_inert_outside_capture"
+ },
+ {
+  "name": "structured output capture gate",
+  "file": "nora/agent/telemetry.py",
+  "old": "    captured = capture_active()",
+  "new": "    captured = True",
+  "target": "tests/integration/test_span_parity.py::test_structured_parse_outside_capture_exports_no_stale_or_private_wire"
+ },
+ {
+  "name": "physical send capture installation",
+  "file": "nora/agent/replay_capture.py",
+  "old": "        _install_send_capture(client)",
+  "new": "        pass",
+  "target": "tests/integration/test_span_parity.py::test_wire_custody_records_final_body_and_each_physical_attempt tests/integration/test_span_parity.py::test_span_parity[structured_stream]"
+ },
+ {
+  "name": "nested direct model attempt identity",
+  "file": "nora/agent/replay_capture.py",
+  "old": "        if not _ATTEMPT_CLAIMED.get():",
+  "new": "        if True:",
+  "target": "tests/integration/test_eval_observability.py::test_sdk_invocation_attribution_and_windows[nested]"
  }
 ]
