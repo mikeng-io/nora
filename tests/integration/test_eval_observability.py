@@ -266,13 +266,14 @@ def test_cli_preparation_oserror_is_a_clean_refusal(
 
 
 def test_no_private_capture_event_outside_eval(evidence_root):
-    from nora.agent.telemetry import record_eval_model_request
+    from nora.agent.telemetry import record_eval_model_wire
 
     backbone._prefill_capture()
     exporter = backbone._prefill_capture()
     exporter.clear()
     with trace.get_tracer(__name__).start_as_current_span("ordinary-test"):
-        record_eval_model_request({"model": "generated", "tools": []})
+        record_eval_model_wire(b'{"model":"generated","tools":[]}',
+                               transport_attempt_id="generated")
     spans = exporter.get_finished_spans()
     assert spans
     assert not any(e.name == "nora.model.request" for span in spans for e in span.events)
@@ -392,7 +393,7 @@ async def test_structured_call_captures_beta_parse(evidence_root):
     events = read_events(evidence.path)
     responses = [e for e in events if e["kind"] == "transport_response"]
     assert len(responses) == len(requests) == 2
-    assert responses[-1]["response"]["choices"][0]["message"]["parsed"] == {"value": 6}
+    assert responses[-1]["response"]["choices"][0]["message"]["content"] == '{"value":6}'
     assert all(e["headers"]["x-omniroute-model"] == "generated-structured" for e in responses)
     assert validate_events(events)["status"] == "PASS"
 
@@ -684,3 +685,109 @@ async def test_sdk_invocation_attribution_and_windows(evidence_root, nested):
                     assert native.get(field) == hook.get(field), (kind, field)
             assert native["invocation_id"] == hook["invocation_id"]
             assert native["attempt_id"].startswith(native["invocation_id"] + ":")
+
+
+async def test_stream_attempt_finalizes_on_dispatch_span_when_consumed_under_a_tool(evidence_root):
+    from tests.integration.eval_observability_env import consume_split_body_under_tool
+
+    evidence, wire, requests, chunks = await consume_split_body_under_tool()
+    assert wire.closed
+    assert [c.choices[0].delta.content for c in chunks] == ["first ", "second"]
+    spans = {r["name"]: r for r in rows(evidence) if r["kind"] == "span_finished"}
+    names = ["nora.model.request", "transport_started", "transport_response",
+             "model_response_choice", "transport_finished"]
+    events = [e for e in spans["chat"]["events"] if e["name"] in names]
+    assert [e["name"] for e in events] == names[:3] + names[2:]
+    assert not any(e["name"] in names for e in spans["execute_tool generated"]["events"])
+    assert events[0]["attributes"]["nora.model.request.body"] == requests[0]
+    assert events[-2]["attributes"]["content"] == "first second"
+    assert events[-1]["attributes"]["status"] == 200
+    assert events[-1]["attributes"]["body"] == b"".join(wire.parts).decode()
+    assert spans["chat"]["end_time"] < spans["eval.run"]["end_time"]
+
+
+@pytest.mark.parametrize("path", ["raw-success", "raw-error", "structured-error", "stream-error"])
+async def test_uncaptured_model_text_stays_out_of_every_exported_span(path):
+    from openai import BadRequestError
+    from pydantic import BaseModel
+
+    from nora.app.raw_clients import _RelevanceGateModelClient
+    from tests.integration.eval_observability_env import (
+        SplitModelBody,
+        _completion,
+        model_sse,
+        tool_agent,
+    )
+
+    class Result(BaseModel):
+        value: str
+
+    marker = "GENERATED_PRIVATE_MODEL_TEXT"
+    failure = RuntimeError(marker)
+    wire = SplitModelBody(model_sse(marker), error=failure)
+
+    def respond(request):
+        if path == "raw-success":
+            return _completion(marker)
+        if path == "stream-error":
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=wire)
+        return httpx.Response(400, json={"error": {"message": marker}})
+
+    exporter = backbone._prefill_capture()
+    exporter.clear()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        client = factory.create_client(base_url="https://generated.invalid/v1",
+                                       api_key="generated", http_client=transport)
+        if path.startswith("raw-"):
+            raw = _RelevanceGateModelClient(
+                client=client, model="generated-model", max_tokens=100, temperature=0,
+                timeout_seconds=5, reasoning_effort="none")
+            if path == "raw-success":
+                assert (await raw.complete(system=marker, prompt=marker)).content == marker
+            else:
+                with pytest.raises(BadRequestError, match=marker):
+                    await raw.complete(system=marker, prompt=marker)
+        else:
+            model = factory.create_model_provider(model="generated-model", max_tokens=100,
+                                                  temperature=0, client=client, tool_choice="auto")
+            if path == "structured-error":
+                with pytest.raises(BadRequestError, match=marker):
+                    async for _ in model.structured_output(
+                        Result, [{"role": "user", "content": [{"text": marker}]}]):
+                        pass
+            else:
+                agent = tool_agent(model=model, system_prompt=marker, tools=[], trace_attributes={},
+                                   retry=factory.build_retry_policy(timeout_seconds=5))
+                with pytest.raises(RuntimeError, match=marker) as caught:
+                    await agent.invoke_async(marker)
+                assert caught.value is failure
+        await client.close()
+    spans = exporter.get_finished_spans()
+    assert any(span.name == "chat" for span in spans)
+    if path == "stream-error":
+        assert any("event_loop" in span.name for span in spans)
+    if path != "raw-success":
+        assert any(span.status.status_code is trace.StatusCode.ERROR for span in spans)
+    assert all(marker not in span.to_json() for span in spans)
+
+
+async def test_canonical_judge_captures_one_physical_attempt(evidence_root):
+    from tests.unit.test_canonical_judge import answer, completion, run_judge
+
+    with eval_host_lock() as fd:
+        evidence = capture(fd)
+        with evidence.capture(trace.get_tracer_provider()):
+            result, (request,) = await run_judge(completion(json.dumps(answer())))
+    assert result.verdict == "met"
+    events = rows(evidence)
+    kinds = {"transport_started", "transport_response", "transport_finished"}
+    transport = [e for e in events if e["kind"] in kinds]
+    assert [e["kind"] for e in transport] == [
+        "transport_started", "transport_response", "transport_finished"]
+    assert len({e.get("transport_attempt_id") for e in transport}) == 1
+    assert transport[1].get("headers", {}).get("x-omniroute-model") == result.served_model
+    assert transport[2].get("status") == 200
+    chat, = [r for r in events if r["kind"] == "span_finished" and r["name"] == "chat"]
+    recorded, = [e for e in chat["events"] if e["name"] == "nora.model.request"]
+    assert recorded["attributes"]["nora.model.request.body"] == request.content.decode()
+    assert sum(e.get("name") == "nora.model.request" for e in events) == 1

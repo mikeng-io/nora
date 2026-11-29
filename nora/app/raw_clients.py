@@ -2,20 +2,20 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-from contextlib import nullcontext
 from typing import Any
 
 from openai import AsyncOpenAI
 from openai.types.shared.reasoning_effort import ReasoningEffort
-from opentelemetry import trace
 from opentelemetry.util.types import AttributeValue
 
-from nora.agent.replay_capture import client_capture
+from nora.agent.replay_capture import model_attempt
+from nora.agent.run_budget_transport import gate_client
 from nora.agent.structured import ask_text, build_structured_model
 from nora.agent.telemetry import (
     end_raw_model_span,
     end_raw_model_span_with_error,
     start_raw_model_span,
+    use_model_span,
 )
 from nora.agent.telemetry import timed as telemetry_timed
 from nora.domain.speech_markup import normalise as normalise_for_speech
@@ -100,18 +100,19 @@ class _RelevanceGateModelClient:
             messages=[{"role": "user", "content": [{"text": prompt}]}],
             model_id=self._model,
             system_prompt=system,
+            private_content=True,
         )
         with telemetry_timed() as elapsed:
             try:
-                with trace.use_span(span, end_on_exit=False) if span is not None else nullcontext():
-                    async with client_capture(self._client) as client:
-                        response = await asyncio.wait_for(
-                            client.chat.completions.create(**request),
-                            timeout=self._timeout_seconds)
-            except Exception as exc:
+                with use_model_span(span), model_attempt():
+                    client = gate_client(self._client)
+                    response = await asyncio.wait_for(
+                        client.chat.completions.create(**request),
+                        timeout=self._timeout_seconds)
+            except BaseException as exc:
                 end_raw_model_span_with_error(
                     span=span,
-                    error_message=str(exc) or type(exc).__name__,
+                    error_message=type(exc).__name__,
                     exception=exc,
                 )
                 raise

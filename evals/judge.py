@@ -6,25 +6,22 @@ import html
 import json
 import re
 import time
-from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
-from opentelemetry import trace
 
 from evals.projection_schema import EvidenceItem, Projection
 from nora.domain.blocks import ContextBlock, assemble, render_elements
 from nora.domain.composed import compose_body
 from nora.domain.run_budget import RunBudgetError
-from nora.subject.eval_evidence import current as current_evidence
 from nora.subject.raw_model import (
     end_raw_model_span,
     end_raw_model_span_with_error,
-    record_eval_model_request,
     start_raw_model_span,
+    use_model_span,
 )
-from nora.subject.run_budget_transport import BOUNDED_RESPONSE_HEADERS
+from nora.subject.run_budget_transport import BOUNDED_RESPONSE_HEADERS, bounded_http_client
 
 SYSTEM_PROMPT_VERSION = 1
 SYSTEM_PROMPT = f"""You are the canonical evaluation judge, prompt version {SYSTEM_PROMPT_VERSION}.
@@ -215,31 +212,24 @@ class CanonicalJudge:
         )
         span = start_raw_model_span(
             messages=body["messages"], model_id=self.model,
-            custom_trace_attributes={"gen_ai.provider.name": "omniroute"})
+            custom_trace_attributes={"nora.model.role": "judge"}, private_content=True,
+            provider="omniroute")
         start = time.monotonic()
         response = None
         response_error = None
         try:
-            scope = trace.use_span(
-                span, end_on_exit=False, record_exception=False, set_status_on_exception=False,
-            ) if span is not None else nullcontext()
-            with scope:
-                record_eval_model_request(body)
-                evidence = current_evidence()
-                if evidence is not None:
-                    evidence.record("transport_started")
-                response = await self._client.send(request, stream=True)
+            with use_model_span(span):
+                client = bounded_http_client(self._client)
+                response = await client.send(request, stream=True)
                 try:
                     await response.aread()
                 finally:
                     await response.aclose()
         except (RunBudgetError, TimeoutError, httpx.HTTPError) as exc:
-            if current_evidence() is not None:
-                current_evidence().record("transport_failed", error_type=type(exc).__name__)
             if span is not None:
                 end_raw_model_span_with_error(
                     span=span, error_message=type(exc).__name__,
-                    exception=None if isinstance(exc, RunBudgetError) else exc,
+                    exception=exc,
                 )
                 span = None
             headers = (response.headers if response is not None
@@ -284,13 +274,6 @@ class CanonicalJudge:
             input_tokens = usage.get("prompt_tokens")
             output_tokens = usage.get("completion_tokens")
             total_tokens = usage.get("total_tokens")
-            if evidence is not None:
-                evidence.record(
-                    "transport_response", response=payload, model_role="judge",
-                    headers={"x-omniroute-model": served, "x-omniroute-provider": provider},
-                    identity_availability="observed" if served and provider else "unavailable",
-                    latency_ns=int(latency * 1_000_000_000))
-                evidence.record("transport_finished", reasoning_availability="unavailable")
         except (ValueError, KeyError, IndexError, TypeError):
             if span is not None:
                 end_raw_model_span_with_error(span=span, error_message="malformed_response")
@@ -313,4 +296,3 @@ class CanonicalJudge:
         return JudgeResult(verdict=verdict, reasoning=reasoning, citations=citations,
                            served_model=served, input_tokens=input_tokens,
                            output_tokens=output_tokens)
-

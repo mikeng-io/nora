@@ -2,8 +2,8 @@
  {
   "name": "cancelled model passes retain a distinct start",
   "file": "nora/agent/replay_capture.py",
-  "old": "            self.attempt += 1\n            _ATTEMPT.set(f\"{self.invocation}:{self.call}:{self.attempt}\")\n            _ATTEMPT_CLAIMED.set(False)\n            if event.cancel:\n                self.cancelled_attempts.add(_ATTEMPT.get() or \"\")\n            record(\"call_started\", call_id=f\"{self.invocation}:{self.call}\", cancelled=event.cancel)\n            if event.cancel:\n                record(\"call_cancelled\", reason=event.cancel)\n                return\n",
-  "new": "            if event.cancel:\n                record(\"call_cancelled\", reason=event.cancel)\n                return\n            self.attempt += 1\n            _ATTEMPT.set(f\"{self.invocation}:{self.call}:{self.attempt}\")\n            _ATTEMPT_CLAIMED.set(False)\n            record(\"call_started\", call_id=f\"{self.invocation}:{self.call}\", cancelled=event.cancel)\n",
+  "old": "            self.attempt += 1\n            _ATTEMPT.set(f\"{self.invocation}:{self.call}:{self.attempt}\")\n            if event.cancel:\n                self.cancelled_attempts.add(_ATTEMPT.get() or \"\")\n            record(\"call_started\", call_id=f\"{self.invocation}:{self.call}\", cancelled=event.cancel)\n            if event.cancel:\n                record(\"call_cancelled\", reason=event.cancel)\n                return\n",
+  "new": "            if event.cancel:\n                record(\"call_cancelled\", reason=event.cancel)\n                return\n            self.attempt += 1\n            _ATTEMPT.set(f\"{self.invocation}:{self.call}:{self.attempt}\")\n            record(\"call_started\", call_id=f\"{self.invocation}:{self.call}\", cancelled=event.cancel)\n",
   "target": "tests/integration/test_eval_observability.py::test_cancelled_model_pass_has_its_own_complete_lifecycle"
  },
  {

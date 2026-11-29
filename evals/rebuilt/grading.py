@@ -198,26 +198,27 @@ class Judge:
         return await self._draw(prompt, bound)
 
     async def _complete(self, client: AsyncOpenAI, request: dict[str, Any]) -> Any:
-        from opentelemetry import trace
-
         from nora.subject.eval_evidence import EvidenceError, current
         from nora.subject.raw_model import (
-            client_capture,
             end_raw_model_span,
             end_raw_model_span_with_error,
+            model_attempt,
             start_raw_model_span,
+            use_model_span,
         )
+        from nora.subject.run_budget_transport import gate_client
 
-        span = start_raw_model_span(model_id=request["model"], messages=[{
+        span = start_raw_model_span(model_id=request["model"],
+            custom_trace_attributes={"nora.model.role": "judge"}, private_content=True, messages=[{
             "role": message["role"], "content": [{"text": message["content"]}]
         } for message in request["messages"]])
         try:
             if current() is not None and (span is None or not span.is_recording()):
                 raise EvidenceError("judge model trace unavailable before dispatch")
-            with trace.use_span(span or trace.INVALID_SPAN, end_on_exit=False):
-                async with client_capture(client, role="judge") as observed:
-                    answer = await asyncio.wait_for(
-                        observed.chat.completions.create(**request), self.timeout_seconds)
+            with use_model_span(span), model_attempt():
+                observed = gate_client(client)
+                answer = await asyncio.wait_for(
+                    observed.chat.completions.create(**request), self.timeout_seconds)
                 usage = answer.usage
                 end_raw_model_span(span=span,
                     content=answer.choices[0].message.content or "" if answer.choices else "",
@@ -229,8 +230,8 @@ class Judge:
                     response_model=answer.model)
                 return answer
         except BaseException as exc:
-            end_raw_model_span_with_error(span=span, error_message=str(exc),
-                exception=exc if isinstance(exc, Exception) else None)
+            end_raw_model_span_with_error(
+                span=span, error_message=type(exc).__name__, exception=exc)
             raise
 
     async def _draw(self, prompt: str, bound: tuple[str, ...]) -> Judgement:

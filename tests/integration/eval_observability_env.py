@@ -560,3 +560,84 @@ async def nested_or_reused(nested, adverse=False):
             await factory.invoke(outer, prompt, invocation_state={}, limits=limits)
         await client.close()
     return requests
+
+
+class SplitModelBody(httpx.AsyncByteStream):
+    """A generated SSE response whose packets cut through event boundaries."""
+
+    def __init__(self, *parts, error=None):
+        self.parts = parts
+        self.error = error
+        self.closed = False
+
+    async def __aiter__(self):
+        for packet in self.parts:
+            middle = len(packet) // 2
+            yield packet[:middle]
+            yield packet[middle:]
+        if self.error is not None:
+            raise self.error
+
+    async def aclose(self):
+        self.closed = True
+
+
+def model_sse(content, *, finish=None):
+    payload = {"id": "generated", "model": "generated-model", "created": 0,
+               "object": "chat.completion.chunk", "choices": [{"index": 0,
+                   "delta": {"role": "assistant", "content": content},
+                   "finish_reason": finish}]}
+    if finish:
+        payload["usage"] = {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15}
+    return b"data: " + json.dumps(payload).encode() + b"\n\n"
+
+
+async def consume_split_body_under_tool():
+    from opentelemetry import trace
+
+    from nora.agent.telemetry import end_raw_model_span, start_raw_model_span
+    from nora.subject.sandbox import eval_host_lock
+
+    wire = SplitModelBody(model_sse("first "), model_sse("second", finish="stop"),
+                          b"data: [DONE]\n\n")
+    requests = []
+
+    def respond(request):
+        requests.append(request.content.decode())
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=wire)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        with eval_host_lock() as fd:
+            evidence = capture(fd)
+            with evidence.capture(trace.get_tracer_provider()):
+                client = factory.create_client(base_url="https://generated.invalid/v1",
+                                               api_key="generated", http_client=transport)
+                owner = start_raw_model_span(model_id="generated-model", messages=[])
+                with trace.use_span(owner, end_on_exit=False):
+                    stream = await client.chat.completions.create(
+                        model="generated-model", messages=[], stream=True)
+                with trace.get_tracer(__name__).start_as_current_span("execute_tool generated"):
+                    chunks = [chunk async for chunk in stream]
+                    await stream.aclose()
+                assert owner.is_recording()
+                end_raw_model_span(span=owner, content="first second", finish_reason="stop")
+        await client.close()
+    return evidence, wire, requests, chunks
+
+
+async def sdk_owned_identity():
+    from nora.agent.punctuation import DashFreeOpenAIModel
+    from nora.agent.replay_capture import served_identities
+
+    def respond(request):
+        return _completion("generated direct answer")
+
+    transport = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    provider = DashFreeOpenAIModel(
+        model_id="generated-model", params={"max_tokens": 10, "stream": False},
+        client_args={"base_url": "https://generated.invalid/v1", "api_key": "generated",
+                     "http_client": transport})
+    with served_identities() as identities:
+        result = [e async for e in provider.stream(
+            [{"role": "user", "content": [{"text": "Generated identity observation"}]}])]
+    return identities, result

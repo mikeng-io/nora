@@ -30,15 +30,15 @@
  {
   "name": "native transport boundary events",
   "file": "nora/agent/replay_capture.py",
-  "old": "def _native(kind: str, **payload: Any) -> None:\n    add_eval_event(kind, {\n        \"invocation_id\": _INVOCATION.get(),\n        \"attempt_id\": _ATTEMPT.get(),\n        **payload,\n    })",
-  "new": "def _native(kind: str, **payload: Any) -> None:\n    return None",
+  "old": "        add_eval_event(kind, fields)",
+  "new": "        pass",
   "target": "tests/integration/test_span_parity.py::test_span_parity[normal_tool] tests/integration/test_span_parity.py::test_span_parity[raw_completion]"
  },
  {
   "name": "assembled response choices",
   "file": "nora/agent/replay_capture.py",
-  "old": "def _emit_response_choices(assembly: _ResponseAssembly) -> None:\n    for choice in assembly.events():\n        add_eval_event(\"model_response_choice\", choice)",
-  "new": "def _emit_response_choices(assembly: _ResponseAssembly) -> None:\n    pass",
+  "old": "            add_eval_event(\"model_response_choice\", {**self.identity, **choice})",
+  "new": "            pass",
   "target": "tests/integration/test_span_parity.py::test_span_parity[length_truncation] tests/integration/test_span_parity.py::test_span_parity[structured_stream]"
  },
  {
@@ -85,16 +85,72 @@
  },
  {
   "name": "physical send capture installation",
-  "file": "nora/agent/replay_capture.py",
-  "old": "        _install_send_capture(client)",
-  "new": "        pass",
-  "target": "tests/integration/test_span_parity.py::test_wire_custody_records_final_body_and_each_physical_attempt tests/integration/test_span_parity.py::test_span_parity[structured_stream]"
+  "file": "nora/agent/run_budget_transport.py",
+  "old": "    if not capture_active():\n        response = await inner.handle_async_request(request)",
+  "new": "    if True:\n        response = await inner.handle_async_request(request)",
+  "target": "tests/integration/test_span_parity.py::test_wire_custody_records_final_body_and_each_physical_attempt tests/integration/test_span_parity.py::test_sdk_owned_client_captures_redirect_on_a_url_mount tests/integration/test_span_parity.py::test_failed_http_attempt_keeps_status_type_and_body tests/integration/test_eval_observability.py::test_stream_attempt_finalizes_on_dispatch_span_when_consumed_under_a_tool"
  },
  {
   "name": "nested direct model attempt identity",
   "file": "nora/agent/replay_capture.py",
-  "old": "        if not _ATTEMPT_CLAIMED.get():",
-  "new": "        if True:",
+  "old": "        attempt_token = _ATTEMPT.set(attempt)\n        try:",
+  "new": "        attempt_token = _ATTEMPT.set(_ATTEMPT.get())\n        try:",
   "target": "tests/integration/test_eval_observability.py::test_sdk_invocation_attribution_and_windows[nested]"
+ },
+ {
+  "name": "stream finalization retains the dispatch span and private context",
+  "file": "nora/agent/replay_capture.py",
+  "old": "        token = context.attach(self.context)\n        try:",
+  "new": "        token = context.attach(context.get_current())\n        try:",
+  "target": "tests/integration/test_eval_observability.py::test_stream_attempt_finalizes_on_dispatch_span_when_consumed_under_a_tool"
+ },
+ {
+  "name": "early transport completion must leave the Strands span open",
+  "file": "nora/agent/replay_capture.py",
+  "old": "                  else reasoning)\n",
+  "new": "                  else reasoning)\n        if self.stream:\n            self.owner.end()\n",
+  "target": "tests/integration/test_span_parity.py::test_span_parity[normal_tool] tests/integration/test_eval_export_observability.py::test_authorized_signoz_sdk_export[False]"
+ },
+ {
+  "name": "the SDK emits only error type and status outside capture",
+  "file": "nora/agent/telemetry.py",
+  "old": "        if error is not None and not capture_active():",
+  "new": "        if False:",
+  "target": "tests/integration/test_eval_observability.py::test_uncaptured_model_text_stays_out_of_every_exported_span[stream-error]"
+ },
+ {
+  "name": "raw and structured error handlers suppress provider text",
+  "file": "nora/agent/telemetry.py",
+  "old": "                        _model_error(exception) if exception is not None else error_message)",
+  "new": "                        str(exception) if exception is not None else error_message)",
+  "target": "tests/integration/test_eval_observability.py::test_uncaptured_model_text_stays_out_of_every_exported_span[raw-error] tests/integration/test_eval_observability.py::test_uncaptured_model_text_stays_out_of_every_exported_span[structured-error]"
+ },
+ {
+  "name": "SDK content stays off ambient spans",
+  "file": "nora/agent/telemetry.py",
+  "old": "        if not capture_active():\n            return \"[REDACTED]\"",
+  "new": "        if False:\n            return \"[REDACTED]\"",
+  "target": "tests/integration/test_eval_observability.py::test_uncaptured_model_text_stays_out_of_every_exported_span[raw-success] tests/integration/test_eval_observability.py::test_uncaptured_model_text_stays_out_of_every_exported_span[stream-error]"
+ },
+ {
+  "name": "canonical judge uses the physical wire seam",
+  "file": "evals/judge.py",
+  "old": "                client = bounded_http_client(self._client)",
+  "new": "                client = self._client",
+  "target": "tests/integration/test_eval_observability.py::test_canonical_judge_captures_one_physical_attempt"
+ },
+ {
+  "name": "authorized SDK export retains the real tool definitions",
+  "file": "nora/agent/telemetry.py",
+  "old": "        span.set_attribute(\"gen_ai.tool.definitions\", json.dumps(request.get(\"tools\", [])))",
+  "new": "        pass",
+  "target": "tests/integration/test_eval_export_observability.py::test_authorized_signoz_sdk_export[False]"
+ },
+ {
+  "name": "SDK-owned transport retains explicit served-identity observations",
+  "file": "nora/agent/punctuation.py",
+  "old": "            yield gate_client(client)",
+  "new": "            yield client",
+  "target": "tests/integration/test_span_parity.py::test_sdk_owned_transport_observes_served_identity_without_capture"
  }
 ]

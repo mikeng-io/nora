@@ -2,15 +2,15 @@
   {
     "name": "FIX 1 beta client surface",
     "file": "nora/agent/replay_capture.py",
-    "old": "                beta=SimpleNamespace(chat=SimpleNamespace(\n                    completions=_Completions(client.beta.chat.completions, role))),",
-    "new": "",
+    "old": "        record_eval_model_wire(body, transport_attempt_id=transport_attempt_id)",
+    "new": "        if self.method != \"parse\":\n            record_eval_model_wire(body, transport_attempt_id=transport_attempt_id)",
     "target": "tests/integration/test_eval_observability.py::test_structured_call_captures_beta_parse"
   },
   {
     "name": "FIX 1 beta parse response capture",
     "file": "nora/agent/replay_capture.py",
-    "old": "                beta=SimpleNamespace(chat=SimpleNamespace(\n                    completions=_Completions(client.beta.chat.completions, role))),",
-    "new": "                beta=client.beta,",
+    "old": "            self.emit(\"transport_response\", response=data, **common)",
+    "new": "            if self.method != \"parse\":\n                self.emit(\"transport_response\", response=data, **common)",
     "target": "tests/integration/test_eval_observability.py::test_structured_call_captures_beta_parse"
   },
   {
@@ -23,8 +23,8 @@
   {
     "name": "FIX 4 suppress local strip probes",
     "file": "nora/agent/reasoning_strip.py",
-    "old": "    from .telemetry import _REQUEST_PROBE\n    token = _REQUEST_PROBE.set(True)\n    try:\n        request = format_request([message])\n    finally:\n        _REQUEST_PROBE.reset(token)",
-    "new": "    request = format_request([message])",
+    "old": "        request = format_request([message])",
+    "new": "        request = format_request([message])\n        from .replay_capture import record\n        record(\"event\", name=\"nora.model.request\", attributes={})",
     "target": "tests/integration/test_eval_observability.py::test_strip_detector_probes_are_not_dispatched_requests"
   },
   {

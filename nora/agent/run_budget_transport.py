@@ -16,6 +16,7 @@ import asyncio
 import functools
 import json
 from collections.abc import AsyncIterator
+from contextlib import nullcontext
 from contextvars import ContextVar
 from typing import Any
 
@@ -26,6 +27,9 @@ from nora.domain.run_budget import (
     RunBudgetError,
     active_run_budget,
 )
+
+from .eval_span import capture_active
+from .replay_capture import WireAttempt, current_attempt, model_attempt, record_served_headers
 
 BOUNDED_RESPONSE_HEADERS = "nora.bounded_response_headers"
 
@@ -223,6 +227,98 @@ class _BoundedStream:
         return getattr(self._inner, name)
 
 
+class _CapturedStream:
+    def __init__(self, response: Any, attempt: WireAttempt) -> None:
+        self.inner = response.stream
+        self.iterator = aiter(self.inner)
+        self.attempt = attempt
+        self.body = bytearray()
+        decoder_response = type(response)(response.status_code, headers=response.headers)
+        self.decoder = decoder_response._get_content_decoder()
+        self.done = False
+        self.closed = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        if self.done:
+            return
+        try:
+            async for chunk in self.iterator:
+                self.body.extend(self.decoder.decode(chunk))
+                yield chunk
+            self.body.extend(self.decoder.flush())
+            self.done = True
+            self.attempt.finish(bytes(self.body))
+        except GeneratorExit:
+            raise
+        except BaseException as exc:
+            self.attempt.finish(bytes(self.body), error=exc)
+            raise
+
+    async def aclose(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        try:
+            await self.inner.aclose()
+        except BaseException as exc:
+            self.attempt.finish(bytes(self.body), error=exc)
+            raise
+        self.attempt.finish(bytes(self.body), complete=self.done)
+
+
+async def _dispatch(inner: Any, request: Any) -> Any:
+    if not capture_active():
+        response = await inner.handle_async_request(request)
+        record_served_headers(response)
+        return response
+    body = await request.aread()
+    with model_attempt() if current_attempt() is None else nullcontext():
+        attempt = WireAttempt(request, body)
+    try:
+        response = await inner.handle_async_request(request)
+    except BaseException as exc:
+        attempt.finish(error=exc)
+        raise
+    attempt.received(response, record_served_headers(response))
+    if hasattr(response, "_content"):
+        attempt.finish(response.content)
+    else:
+        captured = _CapturedStream(response, attempt)
+        base = _async_stream_base(response)
+        stream = type("_Captured", (base,), {
+            "__aiter__": lambda _: captured.__aiter__(),
+            "aclose": lambda _: captured.aclose(),
+        })
+        response.stream = stream()
+    return response
+
+
+def _async_stream_base(response: Any) -> type:
+    import httpx2
+
+    if isinstance(response, httpx2.Response):
+        return httpx2.AsyncByteStream
+    return httpx.AsyncByteStream
+
+
+class _CaptureTransport(httpx.AsyncBaseTransport):
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    async def handle_async_request(self, request: Any) -> Any:
+        return await _dispatch(self._inner, request)
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+    async def __aenter__(self) -> _CaptureTransport:
+        await self._inner.__aenter__()
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        await self._inner.__aexit__(*args)
+
+
 class _BoundedTransport(httpx.AsyncBaseTransport):
     """`httpx` transport wrapper: one admission per HTTP attempt,
     measured on the FINAL wire body; usage reconciled from the real
@@ -257,9 +353,9 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
         try:
             if left is not None:
                 response = await asyncio.wait_for(
-                    self._inner.handle_async_request(request), left)
+                    _dispatch(self._inner, request), left)
             else:
-                response = await self._inner.handle_async_request(request)
+                response = await _dispatch(self._inner, request)
         except (TimeoutError, asyncio.CancelledError):
             budget.release(reservation)
             budget.invalidate("run budget: dispatch timed out")
@@ -280,12 +376,6 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
                 budget.release(reservation)
                 budget.invalidate("run budget: stream without a body")
                 raise RunBudgetError("run budget: stream without a body")
-            import httpx
-            try:
-                import httpx2
-            except ImportError:  # an SDK pinned before the httpx2 rename
-                httpx2 = None  # type: ignore[assignment]
-
             # The bound stream subclasses whichever base the inner
             # transport answered with — the SDK's default client is
             # httpx2, an injected client httpx.
@@ -298,11 +388,7 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
             async def _aclose(_self: Any) -> None:
                 await wrap.aclose()
 
-            base = (httpx2.AsyncByteStream
-                    if httpx2 is not None
-                    and isinstance(response, httpx2.Response)
-                    else httpx.AsyncByteStream)
-            bound = type("_Bound", (base,),
+            bound = type("_Bound", (_async_stream_base(response),),
                          {"__aiter__": _aiter, "aclose": _aclose})
             try:
                 # A fresh response carrying only the bounded stream: a
@@ -392,25 +478,46 @@ injected_transport_client: ContextVar[Any] = ContextVar(
     "injected_transport_client", default=None)
 
 
-def bounded_http_client(existing: Any = None) -> Any:
-    """An `httpx.AsyncClient` dispatching through the installed budget.
-
-    `existing` is the caller's own client; the `injected_transport_client`
-    ContextVar covers callers that supplied none. A client already
-    bounded to this budget is reused, never wrapped twice (a second
-    wrap would double-count every attempt)."""
-    budget = active_run_budget.get()
+def _wrap(inner: Any, budget: RunBudget | None) -> Any:
+    if isinstance(inner, _BoundedTransport):
+        if inner._budget is budget:
+            return inner
+        inner = inner._inner
     if budget is None:
+        return inner if isinstance(inner, _CaptureTransport) else _CaptureTransport(inner)
+    if isinstance(inner, _CaptureTransport):
+        inner = inner._inner
+    return _BoundedTransport(inner, budget)
+
+
+def _wrap_transports(client: Any, budget: RunBudget | None) -> None:
+    client._transport = _wrap(client._transport, budget)
+    for pattern, transport in client._mounts.items():
+        if transport is not None:
+            client._mounts[pattern] = _wrap(transport, budget)
+
+
+def bounded_http_client(existing: Any = None) -> Any:
+    """Resolve an SDK-owned pool and wrap its actual transport selection."""
+    budget = active_run_budget.get()
+    if budget is None and not capture_active():
         return existing
     if existing is None:
-        existing = injected_transport_client.get()
-    import httpx
-    inner = getattr(existing, "_transport", None) if existing else None
-    if inner is not None and getattr(inner, "_budget", None) is budget:
-        return existing
-    if inner is None:
-        inner = httpx.AsyncHTTPTransport()
-    return httpx.AsyncClient(transport=_BoundedTransport(inner, budget))
+        injected = injected_transport_client.get()
+        if injected is None and budget is None:
+            from openai import DefaultAsyncHttpxClient
+
+            existing = DefaultAsyncHttpxClient()
+        elif injected is None:
+            existing = httpx.AsyncClient(transport=httpx.AsyncHTTPTransport())
+        else:
+            existing = type(injected)(
+                transport=injected._transport,
+                mounts={key.pattern: value for key, value in injected._mounts.items()},
+                follow_redirects=injected.follow_redirects,
+            )
+    _wrap_transports(existing, budget)
+    return existing
 
 
 async def gated_create(budget: RunBudget, create: Any,
@@ -431,26 +538,24 @@ def gate_client(client: Any) -> Any:
     `max_retries=0` so one API call is one attempt (a client we cannot
     reach refuses — a bounded run must not dispatch ungated)."""
     budget = active_run_budget.get()
-    if budget is None:
-        return client
-    import contextlib
-    with contextlib.suppress(Exception):
-        client.max_retries = 0
     inner_client = getattr(client, "_client", None)
-    inner_transport = getattr(inner_client, "_transport", None)
-    if inner_transport is None:
+    if inner_client is None or getattr(inner_client, "_transport", None) is None:
+        if budget is None:
+            return client
         raise RunBudgetError(
             "run budget: client transport unreachable — refusing "
             "to leave an SDK client ungated")
-    if (getattr(inner_transport, "_budget", None) is not budget
-            and inner_client is not None):
-        inner_client._transport = _BoundedTransport(inner_transport, budget)
-    if budget is None:          # unreachable — the early return gates it
-        return client           # (mypy narrowing for the partial below)
+    if budget is None and isinstance(inner_client._transport, _BoundedTransport):
+        return client
+    already_bounded = (budget is not None
+                       and getattr(inner_client._transport, "_budget", None) is budget)
+    _wrap_transports(inner_client, budget)
+    if budget is None or already_bounded:
+        return client
+    client.max_retries = 0
     for resource in (client.chat.completions, client.beta.chat.completions):
         for method in ("create", "parse"):
             fn = getattr(resource, method, None)
             if fn is not None:
-                setattr(resource, method,
-                        functools.partial(gated_create, budget, fn))
+                setattr(resource, method, functools.partial(gated_create, budget, fn))
     return client
