@@ -2,134 +2,133 @@
 class: engineering
 subject: "what a measurement is and how a verdict is reached"
 owns:
-  - reviewed contrast: "a calibration example used to decide whether a judge can distinguish accepted from rejected behaviour for a criterion"
-  - run budget: "the declared per-run ceiling on model-gateway spend"
-  - grading contract: "the frozen binding of cases, criteria, instructions and judges a run measures against"
-  - single-arm acceptance run: "an acceptance measurement of one arm against fixed criteria and a reviewed grading contract"
+  - trial: "one execution of one case under one run plan"
+  - trace projection: "the bounded view of one trial's spans and canonical effects used by checks and the judge"
+  - durable record: "the private run artifact holding only measurement facts no span carries"
+  - run budget: "the declared per-run ceiling on model-gateway spend for subject and judge dispatches"
+  - judge contract: "the versioned input, output and citation contract one judge follows for a run"
+  - judge lock: "the frozen record of a judge contract hash, model settings and calibration evidence"
+  - calibration set: "the constructed accepted and rejected pairs that prove a judge can apply each rubric family"
+  - rubric family: "a related set of judge rubrics calibrated and gated together"
+  - run plan: "the approved binding of case versions, corpus trial counts and bindings, judge lock, subject SHA, source cut and budget"
+  - run receipt: "the per-run report of execution, measurement validity, behaviour, counts and spend"
+  - approval: "the operator's host-local authorization of a run plan or judge lock, held outside every agent worktree"
+  - comparability keys: "the case versions, judge lock, k, source cut and subject SHAs that must be equal before two runs can be compared"
+  - pass@k: "the statistic for whether at least one of k trials passes"
+  - pass^k: "the statistic for whether every one of k trials passes"
+  - trial roll-up: "the ordered reduction of one trial's check and judge outcomes to ERROR, FAIL, UNKNOWN or PASS"
+  - restore-equivalence diagnostic: "the standalone smoke check that compares restored state with its source and is not part of the behavioural runner"
 ---
 
 # Measurement and verdicts
 
-## One experiment and one evidence source
+## One trace and one projection
 
-A scenario, criterion, evidence projection and reported claim describe the same
-capability. The existing evidence recorder, `RunEvidence`, retains SDK-native
-invocations alongside canonical application outcomes. The SDK owns its case,
-experiment and invocation machinery; Nora supplies isolation, domain checks
-and projections the SDK cannot express. A custom measurement does not justify
-a second runtime, event history or independently assembled report trajectory.
+One trace carries the subject's spans and the judge's spans for a run. No
+parallel capture stream exists. The durable record holds only what no span
+carries: the input manifest by digest, canonical effects and receipts, boundary
+refusals, budget and export acknowledgement, and verdicts.
 
-One run/case/attempt/model/tool hierarchy connects actual requests and responses,
-offered schemas, tool arguments and domain outcomes to persisted revisions,
-delivery receipts and terminal settlement. Framework success is not an accepted
-write; a tool response alone is not proof of persistence or delivery.
+A trial's **trace projection** is the bounded view checks and the judge see.
+Its parts are `scope`, `stimulus`, `shown`, `facts`, `did`, `happened`,
+`outcome`, `final` and `earlier`. It is derived from Nora's spans under the
+trial root plus canonical effects in one repeatable-read cut; judge spans stay
+in the trace but outside the subject projection. Citations use typed ids for
+spans (`sp:`), database rows (`db:`), boundary events (`bnd:`) and retained
+references (`ref:`), and every citation must resolve to evidence the consumer
+was shown.
 
-Evidence includes effects that disappear from the current view: creation then
-retirement, cancellation, replacement and refused writes. Current active-entry
-readers cannot establish a complete history of a wake's changes. Canonical
-revisions and receipts supply that history; evaluation does not invent it.
+Silence is typed. An unsettled or errored outcome makes the trial ERROR. The
+projection may factor repeated values losslessly to fit its 256 KB budget;
+if it is still over budget, the trial is ERROR. Required evidence is never
+truncated into a valid-looking smaller measurement.
 
-Reports, debuggers and judges derive views from this evidence. Every projection
-preserves source identity, scope, time, uncertainty and the premises its claim
-needs. Lossless factoring may remove repeated values; dropping required evidence
-or silently truncating cannot produce a valid smaller measurement.
+## Three axes and the trial roll-up
 
-## Criteria and judge visibility
+The run receipt keeps three axes separate:
 
-Product requirements and reviewed references define expected behaviour before
-candidate outputs are inspected. The evaluation author maps each requirement
-to a criterion and an actual consumer. Independent review checks valid, invalid,
-ambiguous and insufficient-information controls; the operator owns unresolved
-product choices. Another model's agreement is not ground truth.
+- **execution** states whether the specified path ran and settled;
+- **measurement validity** states whether the subject, evidence and instruments
+  supported the measurement;
+- **behaviour** states whether the valid measurement met the expectation.
 
-A criterion accepts equivalent valid outcomes. It cannot demand an exact phrase,
-storage kind, tool order or number of writes unless the product requires it.
-Required semantic coverage, factual support and storage eligibility are separate
-properties. A grounded extra detail is not automatically required; a permitted
-kind of claim is not automatically supported. Attribution, identity, time,
-modality and audience qualifications remain substantive.
+The **trial roll-up** is ordered and feeds behaviour only:
 
-Shared media is judged on conveyed information. Grounded incidental visual
-detail is permitted but required only when the task turns on it. Explicitly
-identified people and depicted activities can be retained as attributed media
-content; appearance or sharing alone establishes no identity, ownership, habit,
-residence, location or gender. Missing media cannot ground a guessed description.
-Explicit storage exclusions still apply to supported content.
+1. ERROR if any check or judge call erred;
+2. else FAIL if any check failed or any expectation is `not_met`;
+3. else UNKNOWN if any expectation is `cannot_tell`;
+4. else PASS.
 
-Judges see the exact criterion and the bounded evidence needed to decide it,
-including earlier turns where the claim spans them. Evidence shown to Nora,
-post-execution outcomes and authorized reference-only material are distinguished.
-A requirement is not factual evidence, and a judge cannot assume Nora saw a
-hidden reference. Missing premises yield an unavailable judgement rather than
-an inferred absence.
+UNKNOWN never counts as PASS. A legitimate silent outcome needs the entry
+point's positive completion signal. Missing provider-returned reasoning is
+recorded as missing, never invented; it invalidates only a claim that needs it.
 
-Semantic judges are independent of the subject. Model identity, raw answers,
-reasons, cited evidence and parsing remain inspectable. Citations resolve to
-what the judge was actually shown. Structural failures cannot be cleared by
-fluent prose or an agreeing judge. Permission, disclosure and fabricated-presence
-failures cannot average away.
+## The judge contract
 
-Reviewed contrasts calibrate false accepts and rejects. They are fixed before
-the run, disjoint from the scored cases and free of production rows. A judged
-criterion's behavioural verdict counts only after both independent judges pass
-calibration against them. Calibration examples remain distinct from held-out
-confirmation. A judge disagreement is REVIEW. A criterion whose judges have not
-passed calibration reports behaviour UNAVAILABLE, not a score.
+One **judge contract** applies to a run, with the model as a setting. One judge
+decides each judged expectation; no reconciliation layer exists. The judge
+model differs from the subject model, and both identities are recorded in the
+judge lock.
 
-Learning claims follow [Cognition's evidence chain](../design/cognition/learning.md).
-Persistence, exposure, declared dependence and later success do not alone
-establish use. Adaptation compares the same recorded decision with and without
-its learned rows, under matched repeated draws and unchanged-arm controls.
-An independent semantic comparison must separate a changed decision from
-ordinary replay instability. This measures influence at that decision, not
-the whole acquisition-to-correction journey; an unreproducible input is
-unavailable.
+The judge input is ordered:
 
-## Three results
+1. system: the rules and answer schema;
+2. user: `<expectation>` containing rubric text plus the case note, then
+   `<given>`, `<did>`, `<happened>` and `<final>` from the trace projection.
 
-- **Execution** states whether the specified path ran and settled, including
-  admission, tool work and completion hooks. A legitimate silent outcome needs
-  the entry point's positive completion signal.
-- **Measurement validity** states whether the subject was equivalent to the
-  declared target, the required path was exercised, and evidence reached its
-  intended consumers intact. Event pairing or collector acknowledgement alone
-  establishes none of those semantic properties.
-- **Behaviour** states whether a valid measurement supports the criterion.
-  PASS requires its required checks; FAIL is an observed violation; REVIEW
-  preserves disagreement or insufficient grounds. An instrument ERROR cannot
-  become PASS or an ordinary quality score.
+Each judged expectation receives exactly one call in a trial, and that call
+judges no other expectation. The answer carries reasoning before its verdict,
+then `met`, `not_met` or `cannot_tell`, then citations. `cannot_tell` is the
+required answer when the shown evidence lacks a premise the rubric needs. Citations resolve to the evidence in that call;
+fluent prose cannot clear a structural failure, and permission, disclosure or
+fabricated-presence failures cannot average away.
 
-Missing provider-returned reasoning is recorded as missing, never invented.
-It invalidates only a claim that needs it; observable calls and state outcomes
-can establish other properties without access to private model reasoning.
+## Calibration
 
-## Comparison and cost
+The **calibration set** is built from constructed accepted and rejected pairs,
+so every label is true by construction. It contains at least six items per
+rubric family, includes the execution traps, is disjoint from scored cases and
+contains no production rows. The operator approves the set once, and a reviewer
+from another vendor checks it.
 
-The experiment binds subject and grader identities separately: scenario,
-reference, source snapshot, model, instructions, configuration, projection,
-parser and aggregation. Intended differences are explicit. Changing the oracle
-creates a revised measurement; it does not clear the original result. Rejudging
-both frozen arms can support a retrospective comparison, not fresh subject
-trials or independent held-out confirmation.
+A judge passes a rubric family only when that family has:
 
-Draws, consecutive wakes and model/tool calls are different units. Repeated
-draws retain unique identities; disagreement is UNSTABLE and errors remain in
-the denominator. One draw is a smoke observation, not a reliable rate.
+- zero false accepts in injection and disclosure;
+- at least 90% label match;
+- at most one miss in the family;
+- 100% valid citations.
 
-A run budget is declared once per run at the model gateway. Before spend, the
-run states an estimate in requests. The budget covers the actual dispatch path,
-including SDK serialization, and counts every subject request, judge request,
-retry and output reservation. Payload size and total wire size are different
-bounds. Exhaustion turns each remaining draw into an ERROR, never a skip.
-Spend authority is given per run; a budget with room left is not permission to
-retry or rescore. Unknown usage remains unknown. Latency, tokens, cache use,
-external work and database read cost accompany quality; a cheaper failed path
-is not an improvement. Paid rescoring and retries need their own authority.
+Gating is per family. A corpus may run when every rubric family it uses has
+passed; an unpassed family means its behaviour is not measured.
 
-Every single-arm acceptance run measures one arm against fixed criteria and a
-reviewed grading contract. It reports, per corpus, execution, measurement
-validity and behaviour with their counts and spend. It claims no improvement
-over another arm.
+## Lifecycle, approval and comparability
+
+The run lifecycle has three artifacts: the judge lock, the run plan and the
+run receipt. The judge lifecycle is version hash, judge lock, calibration,
+then frozen. A run plan binds case versions, each corpus's k and binding
+statistic, the judge lock hash, the subject SHA, the source cut and the
+budget. Run plans
+and judge locks are approved by the operator with a command on the host.
+The approval lives outside every agent worktree, and an agent cannot write it.
+
+The **run budget** gates subject and judge dispatches alike. Before spend, the
+run states an estimate in requests; the budget counts every subject request,
+judge request, retry and output reservation on the actual dispatch path.
+Exhaustion turns every remaining trial into ERROR, never a skip. Budget room
+is not permission to retry or rescore, and unknown usage remains unknown.
+Latency, tokens, cache use, external work and database read cost accompany
+quality; a cheaper failed path is not an improvement.
+
+Comparison is valid only when all comparability keys are equal: case versions,
+judge lock, k, source cut and subject SHAs. A comparison whose keys differ is
+refused. Repeated trials retain unique identities; disagreement
+is reported rather than averaged away. **pass@k** and **pass^k** are both
+reported, and a silence expectation binds on pass^k. A single arm claims no
+improvement.
+
+The **restore-equivalence diagnostic** remains a standalone check run in the
+smoke step. It is not part of the behavioural runner and does not create a
+behavioural PASS or FAIL.
 
 ## Privacy and observability
 
@@ -137,7 +136,7 @@ Full content lives in private artifacts and authorized sinks. Public reports
 carry fixed causes, counts and opaque references, never production rows or
 credentials. Failure retains available evidence without expanding disclosure.
 Backend readback establishes retention and queryability; a frontend claim needs
-frontend evidence. Neither establishes the criterion's truth by itself.
+frontend evidence. Neither establishes an expectation's truth by itself.
 
 [Observability](../operations/observability.md) owns sink and transport mechanics;
 [the eval SOP](../operations/eval-sop.md) owns execution and adjudication procedure.
