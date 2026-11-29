@@ -11,23 +11,21 @@ import pytest
 from opentelemetry import trace
 from pydantic import BaseModel
 from strands import tool
-from strands.hooks import (
-    BeforeModelCallEvent,
-    BeforeToolCallEvent,
-    HookProvider,
-)
 
 from nora.agent import factory
-from nora.agent.structured import ask_structured
 from nora.agent.surface import deferred_surface
-from nora.domain.errors import PartialReplyError
 from nora.subject.eval_evidence import EvidenceError, validate_events
 from nora.subject.sandbox import eval_host_lock
 from tests.integration.eval_observability_env import (
+    _completion,
+    _invoke_with_responder,
+    _predispatch_cancel,
+    _raw_completion,
+    _structured_stream,
+    _tool_round,
     capture,
     model_round_trip,
     rows,
-    tool_agent,
 )
 from tests.integration.eval_observability_env import (
     evidence_root as evidence_root,
@@ -168,6 +166,10 @@ def _assert_transport_parity(events: list[dict[str, Any]], requests: list[dict[s
         assert len(ids) == len(set(ids))
         assert all(attrs.get("invocation_id") and attrs.get("attempt_id") for attrs in rows_)
         assert all(attrs.get("invocation_id") != "eval.run" for attrs in rows_)
+    for rows_ in (native_starts, native_finishes, hook_starts, hook_finishes):
+        wire_ids = [attrs.get("transport_attempt_id") for attrs in rows_]
+        assert len(wire_ids) == len(set(wire_ids)) == len(requests)
+        assert all(wire_ids)
     assert {attrs["response_id"] for attrs in native_starts} == {
         attrs["response_id"] for attrs in native_finishes
     }
@@ -257,6 +259,22 @@ def _assert_request_parity(events: list[dict[str, Any]], requests: list[dict[str
         assert "api_key" not in attrs["nora.model.request.body"]
 
 
+def _assert_wire_bodies(events: list[dict[str, Any]], wire_bodies: list[str]) -> None:
+    hook_bodies = [
+        row["attributes"]["nora.model.request.body"]
+        for row in events
+        if row["kind"] == "event" and row.get("name") == "nora.model.request"
+    ]
+    native_bodies = [
+        event["attributes"]["nora.model.request.body"]
+        for span in _spans(events)
+        for event in span["events"]
+        if event["name"] == "nora.model.request"
+    ]
+    assert hook_bodies == wire_bodies
+    assert native_bodies == wire_bodies
+
+
 async def _capture_work(
     evidence_root, work: Callable[[], Awaitable[Any]], *, expect_evidence_error: bool = False
 ):
@@ -274,208 +292,6 @@ async def _capture_work(
     else:
         assert failure is None
     return evidence, result or {}, failure
-
-
-def _completion(
-    content: str, *, finish: str = "stop", tool_calls: list[dict] | None = None, reasoning: str = ""
-) -> httpx.Response:
-    message: dict[str, Any] = {"role": "assistant", "content": content}
-    if reasoning:
-        message["reasoning"] = reasoning
-    if tool_calls is not None:
-        message["tool_calls"] = tool_calls
-        message["content"] = None
-    return httpx.Response(
-        200,
-        headers={
-            "x-omniroute-model": "generated-served",
-            "x-omniroute-provider": "generated-provider",
-        },
-        json={
-            "id": "generated",
-            "created": 0,
-            "object": "chat.completion",
-            "model": "generated-model",
-            "choices": [{"index": 0, "finish_reason": finish, "message": message}],
-            "usage": {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15},
-        },
-    )
-
-
-async def _invoke_with_responder(respond, *, tools=None, leading_hooks=(), trailing_hooks=()):
-    requests = []
-
-    async def counted(request):
-        requests.append(json.loads(request.content))
-        return await respond(request, len(requests))
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(counted)) as transport:
-        client = factory.create_client(
-            base_url="https://generated.invalid/v1",
-            api_key="generated-private-auth-value",
-            http_client=transport,
-        )
-        client.max_retries = 0
-        model = factory.create_model_provider(
-            model="generated-model",
-            max_tokens=100,
-            temperature=0,
-            client=client,
-            tool_choice="auto",
-        )
-        model.update_config(stream=False)
-        agent = tool_agent(
-            model=model,
-            system_prompt="Generated task",
-            tools=tools or [],
-            trace_attributes={},
-            retry=factory.build_retry_policy(timeout_seconds=5, initial_delay=0),
-            leading_hooks=leading_hooks,
-            trailing_hooks=trailing_hooks,
-        )
-        try:
-            result = await factory.invoke(
-                agent,
-                "Generated input",
-                invocation_state={},
-                limits=factory.build_limits(turns=4, output_tokens=200, total_tokens=1000),
-            )
-        except PartialReplyError as exc:
-            result = exc
-        await client.close()
-    return {"result": result, "requests": requests}
-
-
-async def _tool_round(case: str):
-    handler_calls = []
-    selected_tools = []
-
-    class ToolProbe(HookProvider):
-        def register_hooks(self, registry, **kwargs):
-            registry.add_callback(BeforeToolCallEvent, self.probe)
-
-        def probe(self, event):
-            selected_tools.append(type(event.selected_tool).__name__)
-
-    @tool
-    def fallible(value: int) -> str:
-        """Return the next integer.
-
-        Args:
-            value: Integer to increment.
-        """
-        handler_calls.append(value)
-        if case == "domain_refusal":
-            raise ValueError("generated_domain_refusal")
-        return str(value + 1)
-
-    class VetoTool(HookProvider):
-        def register_hooks(self, registry, **kwargs):
-            registry.add_callback(BeforeToolCallEvent, self.veto)
-
-        def veto(self, event):
-            event.cancel_tool = "generated_hook_veto"
-
-    arguments = '{"value":"not-an-integer"}' if case == "arg_validation_refusal" else '{"value":5}'
-
-    async def respond(request, index):
-        if index == 1:
-            return _completion(
-                "",
-                finish="tool_calls",
-                tool_calls=[
-                    {
-                        "id": f"generated-{case}",
-                        "type": "function",
-                        "function": {"name": "fallible", "arguments": arguments},
-                    }
-                ],
-            )
-        return _completion("generated final")
-
-    leading = (VetoTool(),) if case == "hook_veto" else ()
-    artifact = await _invoke_with_responder(
-        respond, tools=[fallible], leading_hooks=leading, trailing_hooks=(ToolProbe(),)
-    )
-    artifact["handler_calls"] = handler_calls
-    artifact["selected_tools"] = selected_tools
-    return artifact
-
-
-async def _structured_stream():
-    class GeneratedResult(BaseModel):
-        value: int
-
-    requests = []
-
-    async def respond(request):
-        body = json.loads(request.content)
-        requests.append(body)
-        if "response_format" in body:
-            return _completion('{"value":6}', reasoning="generated structured reasoning")
-        delta = {"role": "assistant", "tool_calls": [{
-            "index": 0, "id": "generated-schema", "type": "function", "function": {
-                "name": body["tools"][0]["function"]["name"], "arguments": '{"value":6}'}}]}
-        chunks = [
-            {"id": "generated", "object": "chat.completion.chunk", "model": "generated-model",
-             "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-            {"id": "generated", "object": "chat.completion.chunk", "model": "generated-model",
-             "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
-             "usage": {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15}},
-        ]
-        data = "".join("data: " + json.dumps(chunk) + "\n\n" for chunk in chunks)
-        return httpx.Response(200, headers={"content-type": "text/event-stream"},
-                              content=data + "data: [DONE]\n\n")
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
-        client = factory.create_client(base_url="https://generated.invalid/v1",
-                                       api_key="generated", http_client=transport)
-        model = factory.create_model_provider(model="generated-model", max_tokens=100,
-                                              temperature=0, client=client, tool_choice="auto")
-        result = await ask_structured(
-            model=model, prompt="Generated question", schema=GeneratedResult,
-            system_prompt="Generated instruction", timeout_seconds=5)
-        parsed = [
-            event async for event in model.structured_output(
-                GeneratedResult, [{"role": "user", "content": [{"text": "Generated parse"}]}])
-        ]
-        assert parsed[-1]["output"].value == 6
-        await client.close()
-    return {"requests": requests, "result": result}
-
-
-async def _raw_completion():
-    from nora.app.raw_clients import _RelevanceGateModelClient
-
-    requests = []
-
-    async def respond(request):
-        requests.append(json.loads(request.content))
-        return _completion('{"admit":true}', reasoning="generated raw reasoning")
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
-        client = factory.create_client(base_url="https://generated.invalid/v1",
-                                       api_key="generated", http_client=transport)
-        raw = _RelevanceGateModelClient(
-            client=client, model="generated-model", max_tokens=100, temperature=0,
-            timeout_seconds=5, reasoning_effort="none")
-        result = await raw.complete(system="Generated system", prompt="Generated prompt")
-        await client.close()
-    return {"result": result, "requests": requests}
-
-
-async def _predispatch_cancel():
-    class DenyModel(HookProvider):
-        def register_hooks(self, registry, **kwargs):
-            registry.add_callback(BeforeModelCallEvent, self.deny)
-
-        def deny(self, event):
-            event.cancel = "generated_policy_denial"
-
-    async def respond(request, index):
-        raise AssertionError("a denied pass must never reach the transport")
-
-    return await _invoke_with_responder(respond, leading_hooks=(DenyModel(),))
 
 
 async def _run_case(case: str, evidence_root):
@@ -664,6 +480,8 @@ async def test_span_parity(case, evidence_root):
         _assert_transport_parity(events, artifact["requests"])
     if case in {"normal_tool", "request_custody", "reasoning_carry"}:
         _assert_request_parity(events, artifact["requests"])
+    if case in {"structured_stream", "raw_completion"}:
+        _assert_wire_bodies(events, artifact["wire_bodies"])
 
     if case == "normal_tool":
         _assert_normal_tool(events)
@@ -722,6 +540,98 @@ async def test_span_parity(case, evidence_root):
         assert choices[0]["reasoning"] == "generated raw reasoning"
 
 
+@pytest.mark.asyncio
+async def test_wire_custody_records_final_body_and_each_physical_attempt(evidence_root):
+    from nora.app.raw_clients import _RelevanceGateModelClient
+
+    wire_bodies = []
+
+    async def respond(request):
+        raw = request.content.decode()
+        wire_bodies.append(raw)
+        if len(wire_bodies) == 1:
+            return httpx.Response(429, json={
+                "error": {"message": "generated throttle", "type": "rate_limit_error"}
+            })
+        return _completion('{"admit":true}')
+
+    async def work():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+            client = factory.create_client(
+                base_url="https://generated.invalid/v1", api_key="generated",
+                http_client=transport)
+            client.max_retries = 1
+            raw = _RelevanceGateModelClient(
+                client=client, model="generated-model", max_tokens=100, temperature=0,
+                timeout_seconds=5, reasoning_effort="none")
+            try:
+                return await raw.complete(system="Generated system", prompt="Generated prompt")
+            finally:
+                await client.close()
+
+    evidence, result, _ = await _capture_work(evidence_root, work)
+    events = rows(evidence)
+    assert result.content == '{"admit":true}'
+    assert len(wire_bodies) == 2
+    _assert_wire_bodies(events, wire_bodies)
+    starts = _hooks(events, "transport_started")
+    finishes = _hooks(events, "transport_finished")
+    assert len(starts) == len(finishes) == len(wire_bodies)
+    wire_ids = [row.get("transport_attempt_id") for row in starts]
+    assert len(wire_ids) == len(set(wire_ids)) == len(wire_bodies)
+    assert all(wire_ids)
+    assert [row.get("error_type") for row in finishes] == ["RateLimitError", None]
+
+
+@pytest.mark.asyncio
+async def test_structured_parse_outside_capture_exports_no_stale_or_private_wire(evidence_root):
+    import evals.backbone as backbone
+
+    class GeneratedSecret(BaseModel):
+        value: str
+
+    answers = iter((
+        '{"value":"CAPTURED_STRUCTURED_PRIVATE"}',
+        '{"value":"OUTSIDE_STRUCTURED_PRIVATE"}',
+    ))
+
+    async def respond(request):
+        return _completion(next(answers))
+
+    exporter = backbone._prefill_capture()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        client = factory.create_client(
+            base_url="https://generated.invalid/v1", api_key="generated", http_client=transport)
+        model = factory.create_model_provider(
+            model="generated-model", max_tokens=100, temperature=0, client=client,
+            tool_choice="auto")
+
+        async def parse(prompt):
+            return [
+                event async for event in model.structured_output(
+                    GeneratedSecret, [{"role": "user", "content": [{"text": prompt}]}])
+            ]
+
+        _, captured, _ = await _capture_work(
+            evidence_root, lambda: parse("CAPTURED_STRUCTURED_INPUT"))
+        assert captured[-1]["output"].value == "CAPTURED_STRUCTURED_PRIVATE"
+        exporter.clear()
+        outside = await parse("OUTSIDE_STRUCTURED_INPUT")
+        assert outside[-1]["output"].value == "OUTSIDE_STRUCTURED_PRIVATE"
+        await client.close()
+    span = next(span for span in exporter.get_finished_spans() if span.name == "chat")
+    assert span.attributes.get("gen_ai.operation.name") == "chat"
+    assert span.attributes.get("gen_ai.request.model") == "generated-model"
+    exported = json.dumps({
+        "attributes": dict(span.attributes or {}),
+        "events": [(event.name, dict(event.attributes or {})) for event in span.events],
+    }, default=str)
+    assert "CAPTURED_STRUCTURED_PRIVATE" not in exported
+    assert "OUTSIDE_STRUCTURED_PRIVATE" not in exported
+    assert "CAPTURED_STRUCTURED_INPUT" not in exported
+    assert "OUTSIDE_STRUCTURED_INPUT" not in exported
+
+
 def test_parity_matrix_covers_every_fact_row():
     assert set().union(*_FACT_ROWS_BY_CASE.values()) == {
         "F1", "F2", "F3", "F4", "F5", "F6", "F7a", "F7b",
@@ -741,8 +651,28 @@ async def test_eval_span_events_are_inert_outside_capture():
     validation = await _tool_round("arg_validation_refusal")
     assert validation["selected_tools"] != ["_ValidationObserver"]
     await _predispatch_cancel()
+
+    @tool
+    def outside_deferred(value: int) -> str:
+        """Increment the supplied integer.
+
+        Args:
+            value: Integer to increment.
+        """
+        return str(value + 1)
+
+    surface = deferred_surface([outside_deferred])
+
+    async def catalogue_response(request, index):
+        return _completion("outside catalogue answer")
+
+    await _invoke_with_responder(
+        catalogue_response, tools=surface.tools, leading_hooks=surface.hooks
+    )
+    await _structured_stream()
     spans = exporter.get_finished_spans()
-    assert spans
+    assert any(span.name == "chat" for span in spans)
+    assert any(span.name.startswith("invoke_agent ") for span in spans)
     assert not any(
         event.name
         in {

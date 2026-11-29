@@ -726,6 +726,7 @@ async def test_sdk_invocation_attribution_and_windows(evidence_root, nested):
     first, second = (e["invocation_id"] for e in starts)
     assert starts[0]["parent_invocation_id"] is None
     assert starts[1]["parent_invocation_id"] == (first if nested else None)
+    spans = [row for row in events if row["kind"] == "span_finished"]
     if nested:
         assert len(requests) == 4
         tools = [e for e in events if e["kind"] in ("tool_started", "tool_finished")]
@@ -739,7 +740,13 @@ async def test_sdk_invocation_attribution_and_windows(evidence_root, nested):
         assert child_call["attempt_id"].startswith(second + ":")
         raw = next(e for e in events if e["kind"] == "transport_response"
                    and e["response"]["choices"][0]["message"].get("content") == "tool raw answer")
-        assert raw["invocation_id"] == first and raw["attempt_id"] == first_call["attempt_id"]
+        assert raw["invocation_id"] == first and raw["attempt_id"] != first_call["attempt_id"]
+        raw_native = next(
+            (span, event["attributes"]) for span in spans
+            for event in span["events"] if event["name"] == "transport_response"
+            and event["attributes"].get("attempt_id") == raw["attempt_id"]
+        )
+        assert raw_native[0]["name"] == "chat"
         terminal = terminal_response(events)
         assert terminal["status"] == "observed" and terminal["text"] == "parent answer"
         assert terminal["invocation_id"] == first
@@ -755,7 +762,6 @@ async def test_sdk_invocation_attribution_and_windows(evidence_root, nested):
             assert all(e["invocation_id"] == (first, second)[i] for e in window
                        if e["kind"] in ("call_started", "call_finished", "transport_response"))
 
-    spans = [row for row in events if row["kind"] == "span_finished"]
     for kind in ("call_started", "call_finished"):
         for hook in (e for e in events if e["kind"] == kind):
             matches = [(span, event["attributes"]) for span in spans
