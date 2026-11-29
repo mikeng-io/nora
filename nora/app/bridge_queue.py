@@ -398,13 +398,11 @@ class WorkRunner:
                  ingest: Any, engagement: Any, slots: Any,
                  db_locks: DbSpeakingLocks,
                  adapters: dict[str, Any], gate: Any = None, metrics: Any = None,
-                 participation: Any = None,
-                 debrief: Any = None,
+                 participation: Any = None, debrief: Any = None,
                  instance: str | None = None, lease_seconds: int = 300,
                  allowlist: Any = None, persons: Any = None,
-                 fire_speak: Any = None, participation_state: Any = None,
-                 observations: Any = None, onboarding: Any = None, access: Any = None,
-                 room_command: Any = None,
+                 fire_speak: Any = None, participation_state: Any = None, observations: Any = None,
+                 onboarding: Any = None, access: Any = None, room_command: Any = None,
                  live_platforms: Callable[[], frozenset[str]] | None = None,
                  domain_now_ms: Callable[[], int] | None = None) -> None:
         self._store = store

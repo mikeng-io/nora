@@ -1531,8 +1531,7 @@ async def _drive_journey(case: Case, spec: Spec, *, recording: Any) -> dict[str,
                 raise EvidenceError(
                     f"services for case {case.name or 'unnamed'!r} are not a "
                     "generated journey world: the live-clock entry requires "
-                    "a request-aware services plan carrying `subject_spec`"
-                )
+                    "a request-aware services plan carrying `subject_spec`")
             start = (initial.anchor.at + timedelta(seconds=1)
                      if initial.anchor is not None else None)
             subject = await obtain(plan.subject_spec(
@@ -1549,8 +1548,7 @@ async def _drive_journey(case: Case, spec: Spec, *, recording: Any) -> dict[str,
                     defer_tools=subject.cfg.llm.defer_tools)
             outcome = await port.drive(
                 subject,
-                _as_nora_case(case, spec,
-                              trigger=subject.cfg.engagement.trigger.text),
+                _as_nora_case(case, spec, trigger=subject.cfg.engagement.trigger.text),
                 now_ms=int(now.timestamp() * 1000),
             )
             environment.check()
