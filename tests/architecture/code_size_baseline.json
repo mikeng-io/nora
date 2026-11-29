@@ -65,9 +65,6 @@
     },
     "internal_docstrings": 28
   },
-  "evals/corpora_assess.py": {
-    "comment_blocks": 1
-  },
   "evals/pseudonyms.py": {
     "internal_docstrings": 2
   },

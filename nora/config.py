@@ -2843,9 +2843,7 @@ class AssessConfig(BaseModel):
     The model-read measures (the cheap reader over citations, lessons drift and
     churn) are NOT run by this flag: they need a live model call this repo's eval
     discipline keeps out of `make gate` (`nora-eval`'s own boundary), so they belong
-    to a separate, explicitly invoked path. Their gates (precision/recall,
-    false-derivation rate, unasked-act rate) are declared as
-    `evals.corpora_assess`'s corpora, run offline (`nora-eval`), never by this flag.
+    to a separate, explicitly invoked path, which no eval implements.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
