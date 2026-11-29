@@ -57,9 +57,9 @@
   },
   {
     "name": "direct reply judges keep the exact formatted request in capture",
-    "file": "evals/rebuilt/grading.py",
-    "old": "                record_eval_model_request(request)\n",
-    "new": "",
+    "file": "nora/agent/replay_capture.py",
+    "old": "        record_eval_model_request(request)\n",
+    "new": "        pass\n",
     "target": "tests/integration/test_grading_contract.py::test_raw_reply_judge_captures_its_request_response_and_model_span"
   },
   {
