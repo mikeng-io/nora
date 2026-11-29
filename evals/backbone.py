@@ -7,8 +7,7 @@ only what no SDK can supply:
 
 - **layer 3, the subject** — `nora_task`, which obtains the deployed Nora,
   isolates the case, drives one entry point, and *never raises*;
-- **layer 4, the absence** — `AbsenceGrader`, because many cases expect
-  her to say nothing and every built-in evaluator judges `actual_output`.
+- **layer 4, the grader** — `MeetsGrader`, reading the canonical outcome vocabulary.
 
 **THE ERROR CHANNEL, and why it is where it is.** In the installed SDK
 (1.0.3) `Experiment._run_task_async` reads exactly five keys off a task's dict
@@ -100,8 +99,7 @@ NORA_DELIVERY = "nora.delivery"
 #: other one (`evals/rebuilt/domain.py`'s own docstring: "both answer *was she
 #: admitted* and *what did the room hear*, and the gate simply never reaches
 #: the second"). Carried separately from `NORA_SAID` because `gate()` never
-#: writes room speech at all — `AbsenceGrader` reading only `NORA_SAID` would
-#: grade EVERY `gate` case as silence, verdict ignored.
+#: writes room speech at all — speech alone is not the turn's admission signal.
 NORA_ADMITTED = "nora.admitted"
 #: `nora.agent.prefill.build_prefill`'s own `nora.prefill.blocks_empty`
 #: attribute (a comma-joined list of block names whose body was empty),
@@ -267,7 +265,7 @@ def _blocks_empty(exporter: InMemorySpanExporter) -> str | None:
     block was empty" — a real PASS-worthy fact. No span at all means
     `build_prefill` never ran, OR ran but the span was lost (provider
     ordering, a sampler, the entry point never calls it at all —
-    `gate`/`dreamer`) — an ungradable fact. `ContextGrader` reading both as
+    no prefill ran) — an ungradable fact. Reading both as
     "nothing was empty" would turn every one of those failure modes into a
     silent PASS, exactly the ERROR-as-PASS substitution this whole bundle
     exists to refuse.
@@ -1483,6 +1481,7 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                     EnvironmentState(name=NORA_TOOL_RESULTS, state=tool_results),
                     EnvironmentState(name=NORA_TOOL_INPUTS, state=tool_inputs),
                     EnvironmentState(name=NORA_SHOWN_NOW, state=shown_now),
+                    EnvironmentState(name=NORA_JUDGED, state=outcome.judged),
                     EnvironmentState(name=NORA_JUDGED_WHY, state=judged_why),
                     EnvironmentState(name=NORA_SHOWN_WHERE, state=shown),
                     EnvironmentState(name=NORA_TRANSPORT, state=transport),
@@ -1687,11 +1686,6 @@ class MeetsGrader(Evaluator):
     `evals.rebuilt.domain.Outcome.meets()` rather than reimplementing its
     eleven-vocabulary logic (`go`/`no_go`/`speak`/`silence`/`reply`/
     `no_reply`/`create`/`update`/`none`/`either`/`remind`) a second time.
-
-    `AbsenceGrader` covers a SUBSET of this (silence/speak/go/no_go) for the
-    hand-written cases. `MeetsGrader` is for the PORTED corpora, several of
-    which need `create`/`update`/`remind`/`either`/a judge's verdict, which
-    `AbsenceGrader` was never built to read.
 
     Reconstructs a real `Outcome` from `environment_state` rather than
     re-deriving `.meets()`'s branches, so a future change to that method's

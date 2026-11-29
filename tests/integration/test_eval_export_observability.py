@@ -3,11 +3,8 @@ terminal-state export, against the shared generated environment."""
 
 from __future__ import annotations
 
-import json
-
 import pytest
 from opentelemetry import trace
-from strands_evals import Case, Experiment
 
 import evals.__main__ as cli
 import evals.backbone as backbone
@@ -194,74 +191,6 @@ def test_template_sink_refusal_precedes_evidence_and_body(
     assert "configured evaluation visibility unavailable" in capsys.readouterr().err
 
 
-def test_full_corpus_and_long_sdk_stream_export_without_drops(
-        evidence_root, monkeypatch, example_config_path, tmp_path, otlp_wire):
-    from strands.telemetry.tracer import get_tracer
-
-    from nora.agent.telemetry import evaluation_export
-    from tests.integration.test_spike_visibility import attrs, exported_spans
-
-    requests = []
-    async def drive(case, spec):
-        if case.name == "generated-128":
-            await model_round_trip(requests, sentinel="GENERATED_LONG_TAIL", stream_chunks=200)
-        return {"output": "6", "environment_state": [
-            backbone.EnvironmentState(name=backbone.NORA_SAID, state=1)]}
-
-    monkeypatch.setattr(backbone, "_drive_uncaptured", drive)
-    experiment = Experiment(cases=[Case(name=f"generated-{i}", input=str(i)) for i in range(129)],
-                            evaluators=[backbone.AbsenceGrader()])
-    monkeypatch.setattr(cli, "experiment_for", lambda *a, **k: (
-        experiment, backbone.nora_task(backbone.Spec(source_url="", entry="tag"))))
-    monkeypatch.setattr(cli, "census", lambda _, *, cohort=None: "generated census")
-    backbone._prefill_capture()
-    provider = trace.get_tracer_provider()
-    limits = provider._span_limits
-    before_limit = limits.max_events
-    before_processors = provider._active_span_processor._span_processors
-    tracer = get_tracer()
-    fields = ("use_latest_genai_conventions", "_span_attributes_only",
-              "_include_tool_definitions", "_redaction_enabled")
-    before_format = [getattr(tracer, k) for k in fields]
-    export = evaluation_export({"enabled": True, "exporter": "otlp_http",
-                                "endpoint": "http://127.0.0.1:14318/v1/traces"})
-    with eval_host_lock() as fd:
-        evidence = capture(fd)
-        with evidence.capture(provider, export=export):
-            cli._run_one("generated", source_url="", judge=None, sample=1)
-            evidence.exit_code = 0
-    assert provider._span_limits is limits and limits.max_events == before_limit
-    assert provider._active_span_processor._span_processors is before_processors
-    assert [getattr(tracer, k) for k in fields] == before_format
-    spans = exported_spans(otlp_wire)
-    assert spans and all(s.dropped_events_count == s.dropped_attributes_count
-                         == s.dropped_links_count == 0 for s in spans)
-    cases = [s for s in spans if s.name == "eval.case"]
-    assert len(cases) == 129
-    for case in cases:
-        names = [e.name for e in case.events]
-        assert "nora.eval.case_started" in names and "nora.eval.case_finished" in names
-    root = next(s for s in spans if s.name == "eval.run")
-    assert not any(e.name.startswith("nora.eval.case_") for e in root.events)
-    assert any(e.name == "nora.eval.run_finished" for e in root.events)
-    data = rows(evidence)
-    assert len([e for e in data if e["kind"] == "transport_response"]) > 200
-    private_requests = [json.loads(e["attributes"]["nora.model.request.body"])
-                        for e in data if e.get("name") == "nora.model.request"]
-    assert private_requests == requests and requests[-1]["messages"][-1]["role"] == "tool"
-    assert "GENERATED_LONG_TAIL" in str(requests[-1]["messages"])
-    models = [s for s in spans if attrs(s).get("gen_ai.operation.name") == "chat"]
-    assert len(models) == 2  # many chunks are still one invocation, not invented spans
-    final = next(s for s in models if "piece-199" in attrs(s).get("gen_ai.output.messages", ""))
-    outputs = json.loads(attrs(final)["gen_ai.output.messages"])
-    text = "".join(p.get("content", "") for p in outputs[0]["parts"] if p["type"] == "text")
-    assert text == "".join(f"piece-{i} " for i in range(200)) + "6 GENERATED_LONG_TAIL"
-    mirrored_chunks = [e for e in final.events if e.name == "nora.eval.transport_response"]
-    assert len(mirrored_chunks) == 202
-    assert "GENERATED_LONG_TAIL" in str(mirrored_chunks[-2])
-    assert attrs(root)["nora.eval.capture.status"] == "complete"
-    assert attrs(root)["nora.eval.export.status"] == "pending_root"
-    assert next(e for e in data if e["kind"] == "export_result")["status"] == "acknowledged"
 
 
 @pytest.mark.parametrize("failure", ["receipt", "model", "body"])

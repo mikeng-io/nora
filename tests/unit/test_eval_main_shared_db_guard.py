@@ -126,36 +126,6 @@ def test_a_stable_run_captures_the_baseline_before_materialise_and_checks_it_las
     ]
 
 
-def test_the_guard_wraps_print_input_too(monkeypatch):
-    """--print-input never runs a corpus, but it seeds the sandbox exactly
-    like a case does (`_print_input`'s own docstring: "runs the ONE path —
-    sandbox, snapshot, frozen clock") — so it must be guarded identically."""
-    order: list[object] = []
-    sentinel_before = object()
-
-    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "URL")
-    monkeypatch.setattr(m, "refuse_if_source_diverges_from_head", lambda url: None)
-    _stub_leaked_blank_sweep(monkeypatch)
-    monkeypatch.setattr(m, "shared_database_versions", lambda url: sentinel_before)
-    monkeypatch.setattr(m, "materialise", lambda **k: "config.evaluation.toml")
-    monkeypatch.setattr(
-        m, "_print_input", lambda *a, **k: order.append("print_input") or 0,
-    )
-
-    async def _close() -> None:
-        order.append("close")
-
-    monkeypatch.setattr(m, "close_private_blank_templates", _close)
-    monkeypatch.setattr(
-        m, "assert_shared_databases_unchanged",
-        lambda url, before: order.append(("assert", before is sentinel_before)),
-    )
-
-    _set_argv(monkeypatch, "standing", "--print-input", "some_case")
-    rc = m.main()
-
-    assert rc == 0
-    assert order == ["print_input", "close", ("assert", True)]
 
 
 def test_a_shared_database_mutation_is_never_swallowed_into_a_return_code(

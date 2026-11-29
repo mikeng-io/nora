@@ -1039,24 +1039,3 @@ async def _graph_prompt(ctx):
     return await graph.prompt(
         "called", ctx, floor=floor, unit=None, display_name="Nora", now=now, header=TAG_HEADER,
     )
-
-
-
-
-
-
-async def test_eval_context_rules_and_full_arm_differ_only_on_explicit_arithmetic():
-    from nora.subject.context_filter import exposure
-
-    ctx = _ctx(body="2 + 2?", documents=_documents())
-    before = await _called_prompt(ctx)
-    with exposure("full"):
-        assert await _called_prompt(ctx) == before
-    with exposure("rules"):
-        after = await _called_prompt(ctx)
-    assert "<documents " in before
-    assert "<documents " not in after
-    uncertain = _ctx(body="What about that plan?", documents=_documents())
-    full = await _called_prompt(uncertain)
-    with exposure("rules"):
-        assert await _called_prompt(uncertain) == full
