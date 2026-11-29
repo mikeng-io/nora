@@ -8,7 +8,7 @@
 
 .PHONY: bridge test test-all test-fast test-affected lint typecheck imports gate gate-fresh gate-reuse _gate full-gate _full-gate mutate \
         setup hooks schema-parity heads decision-numbers \
-        eval-participation eval-adversarial-corpora eval-gate \
+        eval-participation eval-adversarial-corpora \
         build \
         branches gc archive
 

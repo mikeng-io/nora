@@ -309,8 +309,9 @@ uv run python -m evals injections being_contradicted --judge \
 - `--deployment-config` defaults to the deployment's `config.toml`; the run
   refuses to start if the rebuilt `config.evaluation.toml` differs from it
   outside `ALLOWED_TO_DIFFER`.
-- Read the census. A parked case is counted, never run; an unanchored case
-  ERRORs. ERROR is never PASS.
+- Read the census. The canonical suite is zero-parked: every case is active.
+  A parked case would be counted and never run; an unanchored case ERRORs.
+  ERROR is never PASS.
 - The branch under test is a separate checkout: fetch and check out the ref
   first, or the run measures old code and reads like a success.
 - One run at a time on the host (`pgrep -af "[p]ython.*-m evals"` first).
@@ -412,7 +413,7 @@ move, before and after, same `--sample`. The make targets are shortcuts:
 | target | runs |
 |---|---|
 | `make eval-participation` | `participation`, the flip gate (below) |
-| `make eval-adversarial-corpora` | the injection, grounding, scope and contradiction corpora, judged |
+| `make eval-adversarial-corpora` | `injections`, `near_miss` and `being_contradicted`, judged |
 
 Routing ("which tool did she reach for") is the `tool_selection` corpus,
 graded on the tools that actually executed; `--reasons` prints them per draw
@@ -445,7 +446,7 @@ whether she replied.
    its instruction.
 2. **Measure.** Add the case to the corpus that owns that behaviour (a
    routing miss to `tool_selection`), and read its anchored input offline
-   the case's anchor and expectation) to confirm the input shows the failure
+   (the case's anchor and expectation) to confirm the input shows the failure
    and to name its cause. No run yet: its failing number comes from the
    before arm of step 3's run, per `.agents/skills/nora-eval/SKILL.md` "An
    eval confirms a fix; it never finds one".

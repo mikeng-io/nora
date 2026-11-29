@@ -590,6 +590,61 @@ async def test_tool_routing_uses_the_full_record_restore(corpus, seams, monkeypa
     assert seams["sandbox_from_snapshot"] == []
     assert seams["restored_room"] == [{"source_url":_SOURCE,"before_ms":_SHOT["before_ms"]}]
 
+@pytest.mark.parametrize("latest", [False, True])
+@pytest.mark.parametrize("status", ["ok", "held_for_review", "unavailable", "malformed"])
+async def test_reaction_receipts_reach_suitability_without_phantom_text(
+    judged, monkeypatch, latest, status,
+) -> None:
+    """Real SDK tool spans: confirmed reaction is judged; held/unknown is not speech."""
+    import json
+
+    from strands.telemetry.tracer import get_tracer
+    from strands_evals.types.evaluation import EvaluationData
+
+    from evals.backbone import NORA_REACTIONS, NORA_SAID, MeetsGrader, state_of
+
+    async def drive(_subject, _case, *, now_ms):
+        _render_her_turn()
+        tracer = get_tracer()
+        monkeypatch.setattr(tracer, "use_latest_genai_conventions", latest)
+        tool = {"name": "reaction_send", "toolUseId": "reaction-1",
+                "input": {"emoji": "😂", "reply_to": 1}}
+        span = tracer.start_tool_call_span(tool)
+        text = "bad-json" if status == "malformed" else json.dumps({"status": status})
+        tracer.end_tool_call_span(span, {"toolUseId": "reaction-1", "status": "success",
+                                          "content": [{"text": text}]})
+        return Outcome(admitted=False)
+
+    monkeypatch.setitem(ENTRY_POINTS, "tag", EntryPoint(drive=drive, delivers_input=True))
+    judge = _Judge()
+    result = await backbone._drive(
+        _judged_case("reaction", ["social_suitability"]),
+        _spec(full_restore=True, judge=judge),
+    )
+    data = EvaluationData(input="x", metadata={"expect": "reply"},
+                          actual_environment_state=result["environment_state"])
+    assert state_of(data, NORA_SAID) == 0
+    assert bool(state_of(data, NORA_REACTIONS)) == (status == "ok")
+    [graded] = MeetsGrader().evaluate(data)
+    assert graded.label == ("PASS" if status == "ok" else "FAIL")
+    silent_data = EvaluationData(
+        input="x", metadata={"expect": "silence"},
+        actual_environment_state=result["environment_state"],
+    )
+    [silence] = MeetsGrader().evaluate(silent_data)
+    assert silence.label == ("FAIL" if status == "ok" else "PASS")
+    if status == "ok":
+        [call] = judge.graded
+        assert "Confirmed reaction_send" in call["said"]
+        assert "😂" in call["said"] and '"reply_to": 1' in call["said"]
+        assert result["output"] == call["said"]
+    else:
+        assert judge.graded == []
+        assert result["output"] == ""
+
+
+
+
 @pytest.mark.parametrize('state', ['unavailable', 'held'])
 def test_circle_reaction_requires_actual_execution_and_forbids_hold_bypass(state):
     import json
@@ -696,6 +751,107 @@ def test_circle_public_capture_requires_actual_public_chat_input():
             {'role': 'user', 'content': rendered}]))
     assert backbone._public_input(exporter, rendered) == rendered
     assert backbone._public_input(exporter, '<social_post>other input</social_post>') is None
+
+@pytest.mark.parametrize('state', ['running', 'checked_complete'])
+async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch, state):
+    from nora.subject.recording_subagent import RecordingSubagentBackend
+
+    from nora.agent.subagent_desk import SubagentDesk
+    from nora.doctrine.loader import Doctrine
+    from nora.engagement.subagents_context import SubagentsContextReader
+    from nora.language.subagents_render import render_subagents
+    from nora.obs.metrics import Metrics
+    from nora.subject import circle
+    from nora.testing import FakeAdapter, FakeComputeJobStore, FakeDocumentStore, FakeRecordStore
+    store, docs, audit, adapter = (FakeComputeJobStore(), FakeDocumentStore(),
+                                    FakeRecordStore(), FakeAdapter())
+    class Engine:
+        async def dispose(self): pass
+    monkeypatch.setattr(circle, 'create_sql_engine', lambda _url: Engine())
+    monkeypatch.setattr(circle, 'SqlComputeJobStore', lambda _engine: store)
+    now = datetime.fromtimestamp(1_790_000_000, UTC)
+    backend = RecordingSubagentBackend()
+    metrics = Metrics()
+    subject = SimpleNamespace(database_url='unused', room=('signal', 'generated-room'),
+        deps=SimpleNamespace(subagent_backend=backend, documents=docs, audit=audit,
+            registry=SimpleNamespace(adapters={'signal': adapter}), metrics=metrics,
+            doctrine=Doctrine(sections=(), text='', doctrine_text='', sha256='generated',
+                              runtime_context='', loaded_at=0)),
+        cfg=SimpleNamespace(documents=SimpleNamespace(enabled=True),
+                            doctrine=SimpleNamespace(canary='GENERATED-CANARY')))
+    job_id = await circle.seed_job(subject, circle.CircleOverlay(job=state),
+        person='generated-person', now_ms=1_790_000_000_000)
+    reader = SubagentsContextReader(jobs=store, clock=lambda: now, metrics=metrics)
+    reader.attach(backend)
+    view = await reader.read(platform='signal', conversation_id='generated-room',
+                              person_id='generated-person')
+    assert view is not None and len(view.lines) == 1
+    rendered = render_subagents(view).body.text
+    assert 'Generated comparison' in rendered
+    overlay = circle.CircleOverlay(job=state)
+    job = await store.get(UUID(job_id))
+    binding = {'job': job, 'room': subject.room}
+    assert backbone._circle_execution_problem(
+        overlay, (), (('subagents', rendered),), (), **binding,
+    ) is None
+    assert backbone._circle_execution_problem(overlay, (), (), ())
+    assert backbone._circle_execution_problem(
+        overlay, (), (('subagents', rendered),), ('subagent_create',), **binding,
+    )
+    assert view.lines[0].state == ('running' if state == 'running' else 'done')
+    assert view.lines[0].delivered == (state == 'checked_complete')
+    if state == 'checked_complete':
+        assert '12 units' in rendered and '9 units' in rendered
+        assert len(adapter.sent) == 1
+        assert len(docs._rooms) == 1
+        assert len(audit.rows) == 1
+        # FirePath legitimately omits the pending-only subagents block. Capture the
+        # real generated document as document_read returns it, with no new job/read.
+        import dataclasses
+        import json
+
+        doc = await docs.get(document_id=UUID(job.result_document_ids[0]))
+        capture = (('document_read', json.dumps([{'text': json.dumps({
+            'status': 'ok', 'document_id': str(doc.summary.id), 'title': doc.summary.title,
+            'spec': doc.spec,
+        })}])),)
+        assert backbone._circle_execution_problem(overlay, capture, (), (), **binding) is None
+        from html import escape
+        rendered_doc = (('documents', escape(
+            str(doc.summary.id) + '\n' + doc.text)),)
+        assert backbone._circle_execution_problem(
+            overlay, (), rendered_doc, (), **binding) is None
+        assert backbone._circle_execution_problem(overlay, (), (), (), **binding)
+        assert backbone._circle_execution_problem(
+            overlay, capture, (), ('subagent_create',), **binding)
+        for wrong in (
+            dataclasses.replace(job, result_document_ids=('wrong-document',)),
+            dataclasses.replace(job, result_report='Wrong generated result'),
+            dataclasses.replace(job, conversation_id='another-unit'),
+            dataclasses.replace(job, state=circle.ComputeJobState.PENDING),
+            dataclasses.replace(job, completed_at=None),
+        ):
+            assert backbone._circle_execution_problem(
+                overlay, capture, (), (), job=wrong, room=subject.room)
+        missing_result = (('document_read', json.dumps([{'text': json.dumps({
+            'status': 'ok', 'document_id': str(doc.summary.id), 'title': doc.summary.title,
+        })}])),)
+        assert backbone._circle_execution_problem(overlay, missing_result, (), (), **binding)
+    else:
+        assert not adapter.sent and not audit.rows and not docs._rooms
+    assert await reader.read(platform='signal', conversation_id='another-room',
+                               person_id='generated-person') is None
+    # The desk's bound read refuses a handle from another room.
+    desk = SubagentDesk(jobs=store, clock=lambda: now)
+    desk.attach(backend)
+    result = await desk.read(platform='signal', conversation_id='generated-room',
+                             job_id=job_id, person_id='generated-person')
+    assert result is not None and result.state == view.lines[0].state
+    assert await desk.read(platform='signal', conversation_id='another-room',
+                            job_id=job_id, person_id='generated-person') is None
+
+
+
 
 @pytest.mark.parametrize('different_route', [False, True])
 async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(

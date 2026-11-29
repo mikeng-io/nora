@@ -186,8 +186,8 @@ def _bind_routing_measurement(args: Any, only: Any) -> None:
         raise ValueError("behavioral tool_selection requires explicit --case selection")
     if args.run_budget is None:
         raise ValueError("behavioral tool_selection requires an explicit --run-budget")
-    if args.judge or args.print_input:
-        raise ValueError("behavioral tool_selection admits no judge or render-only mode")
+    if args.judge:
+        raise ValueError("behavioral tool_selection admits no judge")
     if args.sample != 1:
         raise ValueError("behavioral tool_selection requires --sample 1")
     cases = selected_cases(ROUTING_CORPUS, only=only)
