@@ -7,6 +7,27 @@
     "target": "tests/integration/subject/test_sdk_recorded_caller.py::test_sdk_cases_use_real_subjects_in_distinct_owned_services"
   },
   {
+    "name": "the draw binds each judge to the composed subject config",
+    "file": "evals/backbone.py",
+    "old": "                spec = dataclasses.replace(spec, judge=spec.judge.bind(subject.cfg))\n",
+    "new": "                pass\n",
+    "target": "tests/unit/test_eval_deployment_binding.py::test_a_draw_grades_against_the_policy_it_composed"
+  },
+  {
+    "name": "bound judge config wins over the original file",
+    "file": "evals/rebuilt/grading.py",
+    "old": "        if self.config is not None:\n",
+    "new": "        if False:\n",
+    "target": "tests/unit/test_eval_main_budget.py::test_config_option_reaches_the_judge_endpoint"
+  },
+  {
+    "name": "protocol outcomes cannot claim model behavior",
+    "file": "evals/measurement.py",
+    "old": "        if not self.behavioral:\n            return UNMEASURED\n        if error:",
+    "new": "        if not self.behavioral:\n            return PASS\n        if error:",
+    "target": "tests/unit/test_eval_report_accounting.py::test_the_draw_state_stamps_the_bound_measurement_not_a_literal"
+  },
+  {
     "name": "loaded service input bytes survive source changes",
     "file": "evals/services.py",
     "old": "        evidence.retain(\"external-services.json\", self.raw)",

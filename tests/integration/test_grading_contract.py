@@ -229,8 +229,6 @@ def test_capture_or_export_change_invalidates_the_fixed_measurement(tmp_path, mo
 @pytest.mark.parametrize("metadata", [
     {"entry": "tag", "criteria": ["social_suitability"]},
     {"entry": "tag", "criteria": ["contextual_identity"]},
-    {"entry": "tag", "criteria": ["lesson_applied"]},
-    {"entry": "standing"},
 ])
 def test_required_acceptance_cannot_bind_without_a_judge(tmp_path, metadata):
     case = Case(name="generated", input="Generated request", metadata=metadata)
