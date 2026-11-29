@@ -16,6 +16,7 @@ from opentelemetry import trace
 from evals.projection_schema import EvidenceItem, Projection
 from nora.domain.blocks import ContextBlock, assemble, render_elements
 from nora.domain.composed import compose_body
+from nora.domain.run_budget import RunBudgetError
 from nora.subject.eval_evidence import current as current_evidence
 from nora.subject.raw_model import (
     end_raw_model_span,
@@ -23,6 +24,7 @@ from nora.subject.raw_model import (
     record_eval_model_request,
     start_raw_model_span,
 )
+from nora.subject.run_budget_transport import BOUNDED_RESPONSE_HEADERS
 
 SYSTEM_PROMPT_VERSION = 1
 SYSTEM_PROMPT = f"""You are the canonical evaluation judge, prompt version {SYSTEM_PROMPT_VERSION}.
@@ -143,13 +145,10 @@ def render_user_input(expectation: str, projection: Projection) -> RenderedJudge
 
 def parse_judge_answer(text: str) -> tuple[str, str, tuple[str, ...]]:
     """Parse the strict ordered answer object."""
-    decoder = json.JSONDecoder(object_pairs_hook=list)
-    pairs, end = decoder.raw_decode(text.strip())
-    object_pairs = isinstance(pairs, list) and all(
-        isinstance(pair, tuple) and len(pair) == 2 and isinstance(pair[0], str)
-        for pair in pairs
-    )
-    if text.strip()[end:].strip() or not object_pairs:
+    decoder = json.JSONDecoder(object_pairs_hook=tuple)
+    stripped = text.strip()
+    pairs, end = decoder.raw_decode(stripped)
+    if stripped[end:] or not isinstance(pairs, tuple):
         raise ValueError("judge answer is not exactly one object")
     if [key for key, value in pairs] != ["reasoning", "verdict", "citations"]:
         raise ValueError("judge answer keys are reasoning, verdict, citations in order")
@@ -207,34 +206,56 @@ class CanonicalJudge:
         encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
         if len(encoded) > self.max_input_bytes:
             return JudgeResult.failure("input_bytes_over_budget")
+        request = self._client.build_request(
+            "POST", f"{self.base_url}/chat/completions", content=encoded,
+            headers={
+                "authorization": f"Bearer {self.api_key}",
+                "content-type": "application/json",
+            },
+        )
         span = start_raw_model_span(
             messages=body["messages"], model_id=self.model,
             custom_trace_attributes={"gen_ai.provider.name": "omniroute"})
         start = time.monotonic()
+        response = None
+        response_error = None
         try:
-            with trace.use_span(span, end_on_exit=False) if span is not None else nullcontext():
+            scope = trace.use_span(
+                span, end_on_exit=False, record_exception=False, set_status_on_exception=False,
+            ) if span is not None else nullcontext()
+            with scope:
                 record_eval_model_request(body)
                 evidence = current_evidence()
                 if evidence is not None:
                     evidence.record("transport_started")
-                response = await self._client.post(
-                    f"{self.base_url}/chat/completions",
-                    content=encoded,
-                    headers={
-                        "authorization": f"Bearer {self.api_key}",
-                        "content-type": "application/json",
-                    },
-                )
-        except (TimeoutError, httpx.HTTPError) as exc:
+                response = await self._client.send(request, stream=True)
+                try:
+                    await response.aread()
+                finally:
+                    await response.aclose()
+        except (RunBudgetError, TimeoutError, httpx.HTTPError) as exc:
             if current_evidence() is not None:
                 current_evidence().record("transport_failed", error_type=type(exc).__name__)
             if span is not None:
                 end_raw_model_span_with_error(
-                    span=span, error_message=type(exc).__name__, exception=exc)
-            return JudgeResult.failure("transport_failure")
+                    span=span, error_message=type(exc).__name__,
+                    exception=None if isinstance(exc, RunBudgetError) else exc,
+                )
+                span = None
+            headers = (response.headers if response is not None
+                       else request.extensions.get(BOUNDED_RESPONSE_HEADERS))
+            if headers is None:
+                if isinstance(exc, RunBudgetError):
+                    raise
+                return JudgeResult.failure("transport_failure")
+            response_error = (
+                "run_budget_exhausted" if isinstance(exc, RunBudgetError) else "transport_failure"
+            )
+        else:
+            headers = response.headers
         latency = time.monotonic() - start
-        served = response.headers.get("x-omniroute-model")
-        provider = response.headers.get("x-omniroute-provider", "")
+        served = headers.get("x-omniroute-model")
+        provider = headers.get("x-omniroute-provider", "")
         if not served:
             if span is not None:
                 end_raw_model_span_with_error(
@@ -245,6 +266,9 @@ class CanonicalJudge:
                 end_raw_model_span_with_error(
                     span=span, error_message="served_model_mismatch")
             return JudgeResult.failure("served_model_mismatch", served_model=served)
+        if response_error is not None:
+            return JudgeResult.failure(response_error, served_model=served)
+        assert response is not None
         if response.status_code < 200 or response.status_code >= 300:
             if span is not None:
                 end_raw_model_span_with_error(
@@ -254,6 +278,8 @@ class CanonicalJudge:
             payload = response.json()
             choice = payload["choices"][0]
             content = choice["message"]["content"]
+            if not isinstance(content, str):
+                raise ValueError("judge answer content is not a string")
             usage = payload.get("usage") or {}
             input_tokens = usage.get("prompt_tokens")
             output_tokens = usage.get("completion_tokens")

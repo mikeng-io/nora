@@ -27,19 +27,23 @@ def trusted_path() -> Path:
     return root / "nora" / "evals" / "approvals.jsonl"
 
 
-def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[1]
-
-
 def _checkout_local(path: Path) -> bool:
-    resolved = path.expanduser().resolve()
-    root = _repo_root()
-    return resolved == root or root in resolved.parents
+    resolved = path.resolve()
+    for directory in resolved.parents:
+        try:
+            # A checkout has a .git directory or a gitfile (linked worktree/submodule).
+            (directory / ".git").lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise ApprovalError("cannot verify approval state is outside a checkout") from exc
+        return True
+    return False
 
 
 def _check(path: Path) -> None:
     parent = path.parent
-    if _checkout_local(parent):
+    if _checkout_local(path):
         raise ApprovalError("approval state inside a checkout is refused")
     try:
         info = parent.lstat()
@@ -69,7 +73,7 @@ def _valid(kind: str, digest: str) -> None:
 def _prepare_write_path(path: Path) -> None:
     """Validate before modification; never chmod a directory that already existed."""
     parent = path.parent
-    if _checkout_local(parent):
+    if _checkout_local(path):
         raise ApprovalError("approval state inside a checkout is refused")
     if parent.exists() or parent.is_symlink():
         _check(path)

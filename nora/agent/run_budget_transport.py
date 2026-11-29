@@ -27,6 +27,8 @@ from nora.domain.run_budget import (
     active_run_budget,
 )
 
+BOUNDED_RESPONSE_HEADERS = "nora.bounded_response_headers"
+
 
 def _usage_counts(usage: Any) -> tuple[int, int] | None:
     """`prompt_tokens`/`completion_tokens` from a dict or usage object —
@@ -269,6 +271,8 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
             budget.release(reservation)
             budget.invalidate("run budget: dispatch failed")
             raise
+        # Response provenance remains available if reading or reconciling fails.
+        request.extensions[BOUNDED_RESPONSE_HEADERS] = response.headers
         content_type = response.headers.get("content-type", "")
         if "event-stream" in content_type:
             stream = getattr(response, "stream", None)

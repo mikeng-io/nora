@@ -1,6 +1,7 @@
 import json
 import os
 import stat
+import subprocess
 import uuid
 from pathlib import Path
 
@@ -45,15 +46,22 @@ def test_require_approval_matches_kind_and_hash_exactly(tmp_path):
 
 def test_symlink_over_permissive_and_malformed_files_are_refused(tmp_path):
     p = path(tmp_path)
+    append_approval("plan", DIGEST, path=p)
+    valid = p.read_text()
+    p.unlink()
     target = tmp_path / "target"
     target.write_text("")
     p.symlink_to(target)
     with pytest.raises(ApprovalError):
         read_approvals(p)
     p.unlink()
-    p.write_text(json.dumps({"kind": "plan", "hash": DIGEST}) + "\n")
-    os.chmod(p, 0o640)
-    with pytest.raises(ApprovalError):
+    old_umask = os.umask(0o027)
+    try:
+        p.write_text(valid)
+    finally:
+        os.umask(old_umask)
+    assert stat.S_IMODE(p.stat().st_mode) == 0o640
+    with pytest.raises(ApprovalError, match="not a private regular file"):
         read_approvals(p)
     os.chmod(p, 0o600)
     p.write_text("not json\n")
@@ -98,6 +106,19 @@ def test_checkout_local_state_is_refused_before_any_directory_is_created():
     assert not inside.parent.exists()
 
 
+def test_separate_checkout_state_is_refused_before_any_directory_is_created(tmp_path):
+    checkout = tmp_path / "checkout"
+    subprocess.run(["git", "init", "--quiet", str(checkout)], check=True)  # noqa: S603
+    resolved = checkout / "nested"
+    resolved.mkdir()
+    alias = tmp_path / "external-alias"
+    alias.symlink_to(resolved, target_is_directory=True)
+    destination = alias / "state" / "approvals.jsonl"
+    with pytest.raises(ApprovalError, match="inside a checkout"):
+        append_approval("plan", DIGEST, path=destination)
+    assert not (resolved / "state").exists()
+
+
 def test_symlinked_state_directory_is_refused_before_the_file_is_modified(tmp_path):
     target = tmp_path / "target-state"
     target.mkdir()
@@ -112,10 +133,13 @@ def test_symlinked_state_directory_is_refused_before_the_file_is_modified(tmp_pa
 
 def test_existing_over_permissive_parent_is_refused_not_chmodded(tmp_path):
     root = tmp_path / "loose"
-    root.mkdir()
-    os.chmod(root, 0o750)  # noqa: S103 -- deliberately over-permissive fixture
+    old_umask = os.umask(0o027)
+    try:
+        root.mkdir()
+    finally:
+        os.umask(old_umask)
     p = root / "approvals.jsonl"
-    with pytest.raises(ApprovalError):
+    with pytest.raises(ApprovalError, match="not owner-only"):
         append_approval("plan", DIGEST, path=p)
     assert stat.S_IMODE(root.stat().st_mode) == 0o750
     assert not p.exists()

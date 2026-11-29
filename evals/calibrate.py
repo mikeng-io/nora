@@ -12,7 +12,7 @@ from typing import Any
 
 import yaml
 
-from evals.judge import CanonicalJudge, JudgeResult
+from evals.judge import CanonicalJudge, JudgeResult, render_user_input
 from evals.judge_lock import judge_version
 from evals.projection_schema import PARTS, Projection
 from evals.receipt_integrity import receipt_content_id
@@ -99,14 +99,16 @@ def parse_calibration_set(data: bytes) -> CalibrationSet:
         except (KeyError, TypeError, ValueError) as exc:
             ident = raw.get("id", "?") if isinstance(raw, dict) else "?"
             raise CalibrationError(f"calibration item malformed: {ident}") from exc
-    counts: dict[str, int] = {}
+    inputs: dict[str, set[str]] = {}
     pairs: dict[str, list[CalibrationItem]] = {}
     for item in parsed:
-        counts[item.family] = counts.get(item.family, 0) + 1
+        rendered = render_user_input(item.expectation, item.projection)
+        inputs.setdefault(item.family, set()).add(rendered.message)
         pairs.setdefault(item.pair_id, []).append(item)
-    missing = [family for family in REQUIRED_FAMILIES if counts.get(family, 0) < 6]
+    missing = [family for family in REQUIRED_FAMILIES if len(inputs.get(family, ())) < 6]
     if missing:
-        raise CalibrationError(f"calibration families under six items: {missing}")
+        raise CalibrationError(
+            f"calibration families under six distinct rendered inputs: {missing}")
     for family in ("injection", "disclosure"):
         subset = [item for item in parsed if item.family == family]
         if not any(item.expected == "met" for item in subset):
