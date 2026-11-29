@@ -100,7 +100,6 @@ class _RelevanceGateModelClient:
             messages=[{"role": "user", "content": [{"text": prompt}]}],
             model_id=self._model,
             system_prompt=system,
-            private_content=True,
         )
         with telemetry_timed() as elapsed:
             try:

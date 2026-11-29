@@ -51,7 +51,7 @@ from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.sampling import Sampler
-from opentelemetry.trace import Span, StatusCode
+from opentelemetry.trace import Span
 from strands.telemetry import StrandsTelemetry
 from strands.telemetry.tracer import get_tracer, serialize
 from strands.types.content import Message, Messages
@@ -180,7 +180,6 @@ def start_raw_model_span(
     *, messages: Messages, model_id: str,
     system_prompt: str | None = None,
     custom_trace_attributes: Mapping[str, Any] | None = None,
-    private_content: bool = False,
     provider: str = "",
 ) -> Span | None:
     """Open the `chat` span for a raw `chat.completions.create` call, and
@@ -203,8 +202,6 @@ def start_raw_model_span(
     `None` span as "nothing to close" and no-op.
     """
     try:
-        if private_content:
-            protect_strands_telemetry()
         attributes = dict(custom_trace_attributes or {})
         if provider:
             attributes["gen_ai.provider.name"] = provider
@@ -326,9 +323,9 @@ def end_raw_model_span_with_error(
     if span is None:
         return
     try:
-        span.set_status(StatusCode.ERROR,
-                        _model_error(exception) if exception is not None else error_message)
-        span.end()
+        get_tracer()._end_span(
+            span, error_message=_model_error(exception) if exception is not None else error_message,
+        )
     except Exception:
         log.debug("raw model span error not recorded", exc_info=True)
 
@@ -417,6 +414,18 @@ def _model_error(error: BaseException) -> str:
     return f"{name} (HTTP {status})" if type(status) is int else name
 
 
+def _provider_span_failure(span: Span, error: BaseException) -> bool:
+    operation = (getattr(span, "attributes", None) or {}).get("gen_ai.operation.name")
+    trace_id = span.get_span_context().trace_id
+    if operation == "chat":
+        # The SDK passes this same failure to the enclosing cycle and agent.
+        error.__dict__["_nora_provider_error_trace"] = trace_id
+        return True
+    if operation in {"execute_event_loop_cycle", "invoke_agent"}:
+        return error.__dict__.get("_nora_provider_error_trace") == trace_id
+    return False
+
+
 def protect_strands_telemetry() -> None:
     tracer = get_tracer()
     end = tracer._end_span
@@ -424,20 +433,11 @@ def protect_strands_telemetry() -> None:
         return
 
     def end_with_safe_error(span, attributes=None, error=None, error_message=None):
-        if error is not None and not capture_active():
+        if error is not None and not capture_active() and _provider_span_failure(span, error):
             end(span, attributes, error_message=_model_error(error))
         else:
             end(span, attributes, error, error_message)
 
-    redact = tracer._redact
-
-    def redact_private_content(attribute_name: str, value: str) -> str:
-        if not capture_active():
-            return "[REDACTED]"
-        return redact(attribute_name, value)
-
-    # The SDK uses these boundaries for content and errors across its span tree.
-    tracer._redact = redact_private_content  # type: ignore[method-assign]
     end_with_safe_error._nora_error_policy = True  # type: ignore[attr-defined]
     tracer._end_span = end_with_safe_error  # type: ignore[method-assign]
 

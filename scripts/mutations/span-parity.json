@@ -112,25 +112,25 @@
   "target": "tests/integration/test_span_parity.py::test_span_parity[normal_tool] tests/integration/test_eval_export_observability.py::test_authorized_signoz_sdk_export[False]"
  },
  {
-  "name": "the SDK emits only error type and status outside capture",
+  "name": "provider errors carry only type and HTTP status",
   "file": "nora/agent/telemetry.py",
-  "old": "        if error is not None and not capture_active():",
+  "old": "        if error is not None and not capture_active() and _provider_span_failure(span, error):",
   "new": "        if False:",
-  "target": "tests/integration/test_eval_observability.py::test_uncaptured_model_text_stays_out_of_every_exported_span[stream-error]"
+  "target": "tests/integration/test_model_transport_telemetry.py::test_uncaptured_transport_adds_no_text_and_provider_errors_are_safe[stream-error] tests/integration/test_model_transport_telemetry.py::test_uncaptured_transport_adds_no_text_and_provider_errors_are_safe[agent-http-error]"
  },
  {
-  "name": "raw and structured error handlers suppress provider text",
+  "name": "raw and structured errors keep provider text private",
   "file": "nora/agent/telemetry.py",
-  "old": "                        _model_error(exception) if exception is not None else error_message)",
-  "new": "                        str(exception) if exception is not None else error_message)",
-  "target": "tests/integration/test_eval_observability.py::test_uncaptured_model_text_stays_out_of_every_exported_span[raw-error] tests/integration/test_eval_observability.py::test_uncaptured_model_text_stays_out_of_every_exported_span[structured-error]"
+  "old": "            span, error_message=_model_error(exception) if exception is not None else error_message,",
+  "new": "            span, error_message=str(exception) if exception is not None else error_message,",
+  "target": "tests/integration/test_model_transport_telemetry.py::test_uncaptured_transport_adds_no_text_and_provider_errors_are_safe[raw-error] tests/integration/test_model_transport_telemetry.py::test_uncaptured_transport_adds_no_text_and_provider_errors_are_safe[structured-error]"
  },
  {
-  "name": "SDK content stays off ambient spans",
+  "name": "production message contents follow the native Strands configuration",
   "file": "nora/agent/telemetry.py",
-  "old": "        if not capture_active():\n            return \"[REDACTED]\"",
-  "new": "        if False:\n            return \"[REDACTED]\"",
-  "target": "tests/integration/test_eval_observability.py::test_uncaptured_model_text_stays_out_of_every_exported_span[raw-success] tests/integration/test_eval_observability.py::test_uncaptured_model_text_stays_out_of_every_exported_span[stream-error]"
+  "old": "    tracer._end_span = end_with_safe_error  # type: ignore[method-assign]",
+  "new": "    tracer._end_span = end_with_safe_error  # type: ignore[method-assign]\n    redact = tracer._redact\n    tracer._redact = lambda key, value: (\n        redact(key, value) if capture_active() else \"[REDACTED]\")",
+  "target": "tests/integration/test_model_transport_telemetry.py::test_production_agent_exports_native_messages_and_choices"
  },
  {
   "name": "canonical judge uses the physical wire seam",
@@ -159,5 +159,33 @@
   "old": "                self._record_decoded(self.decoder.decode(chunk))",
   "new": "                self.body.extend(self.decoder.decode(chunk))",
   "target": "tests/integration/test_span_parity.py::test_sdk_owned_client_captures_redirect_on_a_url_mount[httpx2-True]"
+ },
+ {
+  "name": "tool failures keep the native exception event",
+  "file": "nora/agent/telemetry.py",
+  "old": "        if error is not None and not capture_active() and _provider_span_failure(span, error):",
+  "new": "        if error is not None and not capture_active():",
+  "target": "tests/integration/test_model_transport_telemetry.py::test_tool_failure_retains_its_native_exception_event"
+ },
+ {
+  "name": "raw model error endings keep the SDK timestamp",
+  "file": "nora/agent/telemetry.py",
+  "old": "        get_tracer()._end_span(\n            span, error_message=_model_error(exception) if exception is not None else error_message,\n        )",
+  "new": "        span.set_status(trace.StatusCode.ERROR,\n                        _model_error(exception) if exception is not None else error_message)\n        span.end()",
+  "target": "tests/integration/test_model_transport_telemetry.py::test_raw_failure_retains_the_sdk_end_timestamp"
+ },
+ {
+  "name": "HTTPX2 capture implements its own transport base",
+  "file": "nora/agent/run_budget_transport.py",
+  "old": "class _Httpx2CaptureTransport(_CaptureTransport, httpx2.AsyncBaseTransport):",
+  "new": "class _Httpx2CaptureTransport(_CaptureTransport, httpx.AsyncBaseTransport):",
+  "target": "tests/integration/test_model_transport_telemetry.py::test_capture_transport_matches_the_selected_http_library"
+ },
+ {
+  "name": "early SSE shutdown flushes the gzip decoder exactly once",
+  "file": "nora/agent/run_budget_transport.py",
+  "old": "            if not self.attempt.finished:\n                self._flush_decoder()",
+  "new": "            pass",
+  "target": "tests/integration/test_model_transport_telemetry.py::test_gzip_capture_flushes_once_when_sdk_closes_at_done"
  }
 ]

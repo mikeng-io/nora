@@ -235,7 +235,6 @@ class WebBrowseRunner:
             messages=[{"role": "user", "content": [{"text": prompt}]}],
             model_id=self._model, system_prompt=system,
             custom_trace_attributes={"nora.agent": "web_browse"},
-            private_content=True,
         )
         try:
             with use_model_span(span), model_attempt():
