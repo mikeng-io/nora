@@ -9,6 +9,12 @@ import httpx
 import pytest
 from strands import Agent, ModelRetryStrategy, tool
 from strands.agent.conversation_manager import SlidingWindowConversationManager
+from strands.hooks import (
+    BeforeInvocationEvent,
+    BeforeModelCallEvent,
+    BeforeToolCallEvent,
+    HookProvider,
+)
 from strands.tools.executors import SequentialToolExecutor
 
 import evals.backbone as backbone
@@ -145,10 +151,149 @@ async def model_round_trip(requests, *, sentinel="", rounds=2, reasoning_prefill
         assert "6" in str(result)
 
 
+class CancelChildSecondPass(HookProvider):
+    def __init__(self):
+        self.calls = 0
+
+    def register_hooks(self, registry, **kwargs):
+        registry.add_callback(BeforeModelCallEvent, self.before_model)
+
+    def before_model(self, event):
+        self.calls += 1
+        if self.calls == 2:
+            event.cancel = "generated_nested_cancel"
+
+class CancelSecondInvocation(HookProvider):
+    def __init__(self):
+        self.invocations = 0
+
+    def register_hooks(self, registry, **kwargs):
+        registry.add_callback(BeforeInvocationEvent, self.before_invocation)
+        registry.add_callback(BeforeModelCallEvent, self.before_model)
+
+    def before_invocation(self, event):
+        self.invocations += 1
+
+    def before_model(self, event):
+        if self.invocations == 2:
+            event.cancel = "generated_reused_cancel"
+
+class VetoBlocked(HookProvider):
+    def register_hooks(self, registry, **kwargs):
+        registry.add_callback(BeforeToolCallEvent, self.before_tool)
+
+    def before_tool(self, event):
+        if event.tool_use.get("name") == "blocked":
+            event.cancel_tool = "generated_adverse_veto"
 
 
-async def nested_or_reused(nested):
+
+
+async def _adverse_nested_or_reused(nested):
+    """The nested/reused fixture with a retry, a nested cancellation and a veto."""
+    requests = []
+    blocked_calls = []
+    limits = factory.build_limits(turns=6, output_tokens=200, total_tokens=1000)
+    successes = 0
+    throttled = False
+
+    async def respond(request):
+        nonlocal successes, throttled
+        body = json.loads(request.content)
+        requests.append(body)
+        if not throttled:
+            throttled = True
+            return httpx.Response(429, json={
+                "error": {"message": "generated throttle", "type": "rate_limit_error"}
+            })
+        successes += 1
+        index = successes
+        if nested:
+            if index in {1, 4}:
+                name = "run_child" if index == 1 else "blocked"
+                message = {"role": "assistant", "content": "parent tool preamble", "tool_calls": [{
+                    "id": f"generated-adverse-{index}", "type": "function", "function": {
+                        "name": name, "arguments": "{}"}}]}
+                finish = "tool_calls"
+            elif index == 2:
+                message = {"role": "assistant", "content": "child tool preamble", "tool_calls": [{
+                    "id": "generated-child-finish", "type": "function", "function": {
+                        "name": "child_finish", "arguments": "{}"}}]}
+                finish = "tool_calls"
+            else:
+                output = "tool raw answer" if index == 3 else "parent answer"
+                message = {"role": "assistant", "content": output}
+                finish = "stop"
+        else:
+            if index == 1:
+                message = {"role": "assistant", "content": "tool preamble", "tool_calls": [{
+                    "id": "generated-adverse-veto", "type": "function", "function": {
+                        "name": "blocked", "arguments": "{}"}}]}
+                finish = "tool_calls"
+            else:
+                message = {"role": "assistant", "content": "answer 1"}
+                finish = "stop"
+        return httpx.Response(200, json={"id": "generated", "created": 0,
+            "object": "chat.completion", "model": "generated-model", "choices": [{
+                "index": 0, "finish_reason": finish, "message": message}],
+            "usage": {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15}})
+
+    @tool
+    def blocked() -> str:
+        """A tool the adverse fixture vetoes."""
+        blocked_calls.append("executed")
+        return "blocked handler executed"
+
+    @tool
+    def child_finish() -> str:
+        """Finish the nested child task."""
+        return "generated child finished"
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        client = factory.create_client(base_url="https://generated.invalid/v1",
+                                       api_key="generated", http_client=transport)
+        client.max_retries = 0
+        model = factory.create_model_provider(model="generated-model", max_tokens=100,
+                                              temperature=0, client=client, tool_choice="auto")
+        model.update_config(stream=False)
+
+        def agent(tools, leading_hooks=()):
+            return tool_agent(model=model, system_prompt="Generated task",
+                              tools=tools, trace_attributes={},
+                              retry=factory.build_retry_policy(timeout_seconds=5, initial_delay=0),
+                              leading_hooks=leading_hooks)
+
+        if nested:
+            child = agent([child_finish], leading_hooks=(CancelChildSecondPass(),))
+
+            @tool
+            async def run_child() -> str:
+                """Run the generated child task."""
+                result = await factory.invoke(
+                    child, "child input", invocation_state={}, limits=limits
+                )
+                async for _ in model.stream(
+                        messages=[{"role": "user", "content": [{"text": "raw input"}]}]):
+                    pass
+                return str(result)
+
+            outer = agent([run_child, blocked], leading_hooks=(VetoBlocked(),))
+            await factory.invoke(outer, "outer input", invocation_state={}, limits=limits)
+        else:
+            outer = agent([blocked], leading_hooks=(VetoBlocked(), CancelSecondInvocation()))
+            await factory.invoke(outer, "first input", invocation_state={}, limits=limits)
+            await factory.invoke(outer, "second input", invocation_state={}, limits=limits)
+        await client.close()
+    assert blocked_calls == []
+    return requests
+
+
+
+
+async def nested_or_reused(nested, adverse=False):
     """Exercise real SDK invocations against a sequenced local protocol."""
+    if adverse:
+        return await _adverse_nested_or_reused(nested)
     requests = []
     limits = factory.build_limits(turns=4, output_tokens=200, total_tokens=1000)
     async def respond(request):
@@ -186,7 +331,9 @@ async def nested_or_reused(nested):
         @tool
         async def run_child() -> str:
             """Run the generated child task."""
-            result = await factory.invoke(child, "child input", invocation_state={}, limits=limits)
+            result = await factory.invoke(
+                    child, "child input", invocation_state={}, limits=limits
+                )
             async for _ in model.stream(
                     messages=[{"role": "user", "content": [{"text": "raw input"}]}]):
                 pass
