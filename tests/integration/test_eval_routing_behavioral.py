@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import contextlib
 import io
@@ -17,6 +16,7 @@ from opentelemetry import trace
 
 from evals import backbone
 from evals.__main__ import _run_one
+from evals.cli import eval_parser
 from evals.journey_cohort import bound_selection
 from evals.measurement import BEHAVIORAL
 from evals.scenarios import experiment_for, selected_cases
@@ -205,11 +205,22 @@ async def _seed_anchor(clean_pg_url, pg_template, tmp_path):
 
         import sqlalchemy as sa
         async with engine.begin() as conn:
-            await conn.execute(sa.text(
+            result = await conn.execute(sa.text(
                 "UPDATE row_history SET recorded_at = :at "
                 "WHERE table_name = 'messages' "
                 "AND row_key = jsonb_build_object('id', CAST(:id AS integer))"),
-                {"at": datetime.fromtimestamp((NOW - 1000) / 1000, UTC), "id": str(row_id)})
+                {"at": datetime.fromtimestamp((NOW - 1000) / 1000, UTC), "id": row_id})
+            assert result.rowcount == 1
+        from nora.infra.sql import history
+
+        visible = 0
+        async with engine.connect() as conn:
+            async for batch in history.as_of(
+                    conn, "messages", datetime.fromtimestamp(NOW / 1000, UTC)):
+                visible += sum(
+                    image.get("platform") == "signal" and image.get("conversation_id") == ROOM
+                    for image in batch)
+        assert visible == 1
     finally:
         await engine.dispose()
 
@@ -248,12 +259,33 @@ def _overrides(upstream, *, search=False):
 
 def _bind_cli_selection(tmp_path, upstream, label, budget):
     path, services = _routing_services(tmp_path, upstream, label)
-    args = argparse.Namespace(
-        measure="behavioral", journey_cohort=None, services=path,
-        service_inputs=services, run_budget=budget, run_input_bytes=None,
-        sample=1, subject_overrides=None, judge=None, print_input=None)
+    args = eval_parser().parse_args([
+        "tool_selection", "--measure", "behavioral", "--case", CASE,
+        "--run-budget", str(budget), "--services", str(path),
+    ])
+    args.service_inputs = services
     assert bound_selection(args, ["tool_selection"], frozenset({CASE})) is None
     return args
+
+
+def test_behavioral_selection_parser_reaches_the_gateway_recording_refusal(tmp_path):
+    path = tmp_path / "services-empty.json"
+    path.write_text(json.dumps({"version": 1, "corpora": {"tool_selection": {CASE: {
+        "kind": "routing_recording",
+        "external": {"version": 1, "bindings": {}, "services": {}},
+    }}}}))
+    args = eval_parser().parse_args([
+        "tool_selection", "--measure", "behavioral", "--case", CASE,
+        "--run-budget", "5", "--services", str(path),
+    ])
+    args.service_inputs = load_services(path)
+    from nora.subject.recorded_services import RecordedServices
+
+    args.service_inputs.corpora["tool_selection"][CASE] = RecordedServices({
+        "version": 1, "bindings": {}, "services": {},
+    })
+    with pytest.raises(ValueError, match="requires one gateway recording per selected case"):
+        bound_selection(args, ["tool_selection"], frozenset({CASE}))
 
 
 async def _draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=False):

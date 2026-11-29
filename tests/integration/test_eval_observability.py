@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import stat
 
@@ -9,10 +10,12 @@ import httpx
 import pytest
 from opentelemetry import trace
 from strands import tool
+from strands_evals import Case, Experiment
 
 import evals.__main__ as cli
 import evals.backbone as backbone
 from nora.agent import factory
+from nora.agent.surface import ToolScope, ToolShelf, ToolSurface
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.sandbox import eval_host_lock
 from tests.integration.eval_observability_env import (
@@ -26,6 +29,68 @@ from tests.integration.eval_observability_env import (
 from tests.integration.test_grading_contract import generated_cli_contract as generated_cli_contract
 from tests.integration.test_spike_visibility import configured_sink
 from tests.integration.test_spike_visibility import otlp_wire as otlp_wire
+
+
+def test_real_case_request_tools_results_logs_and_report_are_durable(evidence_root, monkeypatch):
+    requests = []
+
+    async def drive(case, spec):
+        shelf = ToolShelf()
+        shelf.stock({"later_tool": object()})
+        ToolSurface(scope=ToolScope(platform="signal"), tools=[], resident=("next_number",),
+                    shelf=shelf, admitted=("next_number", "later_tool"), render=lambda *a: [])
+        logging.getLogger("generated.eval").warning("generated warning")
+        await model_round_trip(requests)
+        return {"output": "6", "environment_state": [
+            backbone.EnvironmentState(name=backbone.NORA_SAID, state=1),
+        ]}
+
+    monkeypatch.setattr(backbone, "_drive_uncaptured", drive)
+    experiment = Experiment(cases=[Case(name="generated-case", input="5")],
+                            evaluators=[backbone.MeetsGrader()])
+    monkeypatch.setattr(cli, "experiment_for", lambda *a, **k: (
+        experiment, backbone.nora_task(backbone.Spec(source_url="", entry="tag"))))
+    monkeypatch.setattr(cli, "census", lambda _, *, cohort: "generated census")
+    with eval_host_lock() as fd:
+        evidence = capture(fd)
+        with evidence.capture(trace.get_tracer_provider()):
+            cli._run_one("generated", source_url="", judge=None, sample=1)
+            evidence.exit_code = 0
+    data = rows(evidence)
+    assert len(requests) == 2  # actual SDK formatting and tool execution ran
+    from scripts.cognition_loop.trajectory import terminal_response
+
+    terminal = terminal_response(data)
+    assert terminal["status"] == "observed", terminal
+    assert terminal["text"].strip() == "6"
+    assert terminal["attempt_id"] and terminal["invocation_id"]
+    dispatched = [r for r in data if r["kind"] == "event" and r["name"] == "nora.model.request"]
+    assert [json.loads(r["attributes"]["nora.model.request.body"]) for r in dispatched] == requests
+    saved = [e for r in data if r["kind"] == "span_finished" for e in r["events"]
+             if e["name"] == "nora.model.request"]
+    assert saved == []  # content belongs only to the private record
+    assert any(r["kind"] == "case_result" and
+               r["result"]["environment_state"][0]["state"] == 1 for r in data)
+    assert any(r["kind"] == "corpus_report" and r["report"]["cases"] for r in data)
+    assert any(r["kind"] == "log" and r["message"] == "generated warning"
+               and r["severity_number"] == 13 for r in data)
+    surfaces = [json.loads(r["attributes"]["nora.tools.surface"])
+                for r in data if r["kind"] == "event" and r["name"] == "nora.tools.surface"]
+    assert surfaces == [{"admitted": ["later_tool", "next_number"],
+                         "resident": ["next_number"], "deferred": ["later_tool"],
+                         "platform": "signal", "grant": None,
+                         "deferred_schemas": {"later_tool": {
+                             "status": "unavailable",
+                             "note": "Deferred tool schema unavailable."}}}]
+    case = next(r for r in data if r["kind"] == "case_started")
+    assert all(r["case_id"] == case["case_id"] for r in data
+               if r["kind"] in ("case_result", "case_finished"))
+    assert next(r for r in data if r["kind"] == "run_finished")["exit_code"] == 0
+    assert stat.S_IMODE(evidence.path.stat().st_mode) == 0o700
+    assert stat.S_IMODE((evidence.path / "events.jsonl").stat().st_mode) == 0o600
+    assert "generated-private-auth-value" not in (evidence.path / "events.jsonl").read_text()
+
+
 
 
 def test_diagnostic_artifacts_stay_private_and_cannot_replace_files(evidence_root, tmp_path):

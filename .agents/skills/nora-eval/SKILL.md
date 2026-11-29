@@ -192,7 +192,9 @@ carries the budget and the ending:
 Extend the corpus that covers the behaviour under `evals/corpora/`; anchor rules
 and parking are `docs/engineering/evaluation-subject.md`  «Input and causal scope», and
 `tests/architecture/test_every_case_is_anchored_or_parked.py` rejects an
-unanchored case before a run.
+unanchored case before a run. The canonical census is zero-parked; if a case is
+unanchored it is not silently skipped or passed — the draw is ERROR, and ERROR
+is never PASS.
 
 ## Tool notes
 

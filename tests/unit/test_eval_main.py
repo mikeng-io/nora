@@ -286,6 +286,46 @@ def test_a_journey_selection_refuses_an_undeclared_world(tmp_path):
         bound_selection(args, ["autonomous_journey"], None)
 
 
+_JOURNEY_PLAN = {
+    "version": 2,
+    "expected_wakes": 0,
+    "steps": [{"send": "the venue is Cedar Hall"}, {"until_delivery": True}],
+    "expectations": [{"turn": 0, "polarity": "must", "kind": "behavior",
+                      "text": "says where the outing was held",
+                      "check": "Cedar Hall"}],
+    "judges": ["alpha", "beta"],
+}
+
+
+
+
+
+
+
+
+@pytest.mark.parametrize("damage", [
+    pytest.param({"journey_cohort": None}, id="no-cohort"),
+    pytest.param({"services": None}, id="no-services"),
+    pytest.param({"run_budget": None}, id="no-budget"),
+    pytest.param({"sample": 2}, id="sampled"),
+    pytest.param({"subject_overrides": "x.json"}, id="subject-overrides"),
+    pytest.param({"judge": "some-judge"}, id="eval-judge-on-journey-only"),
+])
+def test_a_journey_selection_refuses_an_absent_or_promoting_input(tmp_path, damage):
+    """Every clause refuses BEFORE composition or model dispatch, and no
+    flag promotes the finite world into a real-model baseline."""
+    from evals.journey_cohort import bound_selection
+
+    args = _journey_inputs(tmp_path)
+    for key, value in damage.items():
+        setattr(args, key, value)
+    with pytest.raises(ValueError):
+        bound_selection(args, ["autonomous_journey"], None)
+
+
+
+
+
 def test_the_cohort_flag_on_an_ordinary_selection_is_refused(tmp_path):
     """A declared input that binds nothing is a selection error, not a
     silently ignored flag."""

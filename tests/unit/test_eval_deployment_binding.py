@@ -73,7 +73,9 @@ async def test_a_draw_grades_against_the_policy_it_composed(monkeypatch, seams, 
     async def obtain(spec):
         composed.append(spec.policy)
         (tmp_path / "policy.toml").write_text(second, encoding="utf-8")
-        return _Subject()
+        subject = _Subject()
+        subject.database_url = spec.database_url
+        return subject
 
     async def drive(_subject, _case, *, now_ms):
         from nora.obs.tracing import annotate, span
