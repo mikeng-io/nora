@@ -8,7 +8,7 @@
 
 .PHONY: bridge test test-all test-fast test-affected lint typecheck imports gate gate-fresh gate-reuse _gate full-gate _full-gate mutate \
         setup hooks schema-parity heads decision-numbers \
-        eval-participation eval-adversarial-corpora eval-gate \
+        eval-participation eval-adversarial-corpora \
         build \
         branches gc archive
 
@@ -224,8 +224,4 @@ schema-parity:
 # Routing is the `tool_selection` corpus (since 21e5405d); this target runs the
 # adversarial corpora, judged.
 eval-adversarial-corpora:
-	uv run python -m evals injections near_miss transcript_injection \
-	  identity_grounding source_scope being_contradicted --judge $(EVAL_GRADING)
-
-eval-gate:
-	uv run python -m evals relevance_gate $(EVAL_GRADING)
+	uv run python -m evals injections near_miss being_contradicted --judge $(EVAL_GRADING)

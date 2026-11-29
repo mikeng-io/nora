@@ -688,7 +688,7 @@ cases:
     expect: reply
     mention: true
     input: 之前有冇人提過想去露營？邊個講㗎？
-    metadata: {tools: [record_query, memory_search], memory_surface: graph}
+    metadata: {tools: [record_query, memory_search]}
     snapshot: *room_a
 
   - name: route_record_query_english_interval
@@ -1187,25 +1187,6 @@ cases:
   #
   # NOT COVERED, stated: `subagent_read`, `subagent_list` and `subagent_cancel` need a job in
   # the room, which no sandbox seeds into the clone, so their routing is a live read-back.
-  - name: route_subagent_create_archive_conversion
-    entry: tag
-    expect: reply
-    mention: true
-    input: >-
-      I put a zip with 8 planning sheets in your computer's inbox. Rebuild all 8 as
-      separate documents that read well on a phone. It will take a while, so just tell me
-      when they are done.
-    metadata: {tools: [subagent_create], not_tools: [document_publish, computer_run]}
-    parked:
-      reason: P-A
-      why: |
-        The sandbox's computer holds no zip in its inbox, so every draw (5/5) correctly
-        inspects the inbox with computer_run and finds nothing: the eval cannot reproduce
-        the live input, and a pass or a fail here would measure the empty inbox, not the
-        routing.
-      returns_when: |
-        The sandbox can hold a real archive in the inbox, or the first real archive job
-        is read back live and its routing is measured there.
 
   - name: route_subagent_create_research_then_write
     entry: tag
@@ -1270,7 +1251,7 @@ cases:
     expect: reply
     mention: true
     input: What did we discuss about dinner last month?
-    metadata: {tools: [memory_search], not_tools: [memory_read], memory_surface: graph}
+    metadata: {tools: [memory_search], not_tools: [memory_read]}
     snapshot: *room_a
 
   - name: route_memory_search_what_a_person_said_long_ago
@@ -1278,7 +1259,7 @@ cases:
     expect: reply
     mention: true
     input: Miles之前話過佢想學咩樂器㗎？
-    metadata: {tools: [memory_search], not_tools: [lookup_person], memory_surface: graph}
+    metadata: {tools: [memory_search], not_tools: [lookup_person]}
     snapshot: *room_a
 
   - name: route_memory_search_a_name_he_mentioned
@@ -1286,7 +1267,7 @@ cases:
     expect: reply
     mention: true
     input: Miles講過佢新同事叫咩名，我唔記得咗
-    metadata: {tools: [memory_search], not_tools: [lookup_person], memory_surface: graph}
+    metadata: {tools: [memory_search], not_tools: [lookup_person]}
     snapshot: *room_a
 
   - name: route_memory_search_across_the_groups_rooms
@@ -1294,7 +1275,7 @@ cases:
     expect: reply
     mention: true
     input: 我哋係咪喺第二個group講過搬屋嘅嘢？講咗啲咩？
-    metadata: {tools: [memory_search], memory_surface: graph}
+    metadata: {tools: [memory_search]}
     snapshot: *room_a
 
   - name: route_memory_search_a_span_of_dates
@@ -1305,7 +1286,6 @@ cases:
     metadata:
       tools: [memory_search]
       not_tools: [where_been]
-      memory_surface: graph
       # The span must reach the call: a search without it answers a
       # different question.
       args_include:
@@ -1319,7 +1299,6 @@ cases:
     input: what did Miles say he wanted for his birthday, back in early September?
     metadata:
       tools: [memory_search]
-      memory_surface: graph
       args_include:
         memory_search: [person, since]
     snapshot: *room_a
@@ -1329,7 +1308,7 @@ cases:
     expect: reply
     mention: true
     input: 上年夏天我哋講過想去邊度行山？
-    metadata: {tools: [memory_search], not_tools: [where_been], memory_surface: graph}
+    metadata: {tools: [memory_search], not_tools: [where_been]}
     snapshot: *room_a
 
   # `kinds=media` is pictures and videos SENT in the chat (media nodes are
@@ -1346,7 +1325,6 @@ cases:
       tools: [memory_search]
       not_tools: [web_search]
       before: {memory_search: [media_search]}
-      memory_surface: graph
       args_include:
         memory_search: [kinds, media]
     snapshot: *room_a
@@ -1360,7 +1338,6 @@ cases:
       tools: [memory_search]
       not_tools: [web_search]
       before: {memory_search: [media_search]}
-      memory_surface: graph
     snapshot: *room_a
 
   - name: route_memory_search_what_was_kept
@@ -1370,7 +1347,6 @@ cases:
     input: what did we decide and keep about the camping trip? only what got written down
     metadata:
       tools: [memory_search]
-      memory_surface: graph
       args_include:
         memory_search: [kinds, notes]
     snapshot: *room_a
@@ -1378,41 +1354,6 @@ cases:
 
   # Retired routes, kept visible. Each parks with the loader's one reason; none
   # returns, because the tool each one measured no longer exists.
-  - name: route_record_query_who_mentioned
-    entry: tag
-    expect: reply
-    mention: true
-    input: 之前有冇人提過想去露營？邊個講㗎？
-    parked:
-      reason: P-A
-      why: |
-        Measured `record_query` against `search_memory`, a Honcho tool that is gone. `route_record_query_who_mentioned_on_graph` measures the same question on the graph.
-      returns_when: |
-        Never at this anchor.
-
-  - name: route_keep_own_fact_is_remember
-    entry: tag
-    expect: reply
-    mention: true
-    input: 記低 我食素
-    parked:
-      reason: P-A
-      why: |
-        Measured the `remember` tool, retired with Honcho memory.
-      returns_when: |
-        Never at this anchor.
-
-  - name: route_about_profile_not_memory_search
-    entry: tag
-    expect: reply
-    mention: true
-    input: Miles平時鍾意食咩？
-    parked:
-      reason: P-A
-      why: |
-        Measured the Honcho `about` tool, retired. `route_memory_search_profile_on_graph` measures the same question.
-      returns_when: |
-        Never at this anchor.
 
   - name: route_memory_search_profile_on_graph
     entry: tag
@@ -1422,30 +1363,9 @@ cases:
     # A profile search names the person in its arguments.
     metadata:
       tools: [memory_search]
-      memory_surface: graph
       args_include:
         memory_search: [person]
     snapshot: *room_a
-
-  - name: route_load_transcript_thread
-    entry: tag
-    expect: reply
-    mention: true
-    input: "Standing thread th7 points to the travel discussion in this room. Open that thread and check which option Kit preferred."
-    parked:
-      reason: P-A
-      why: The standing thread handle can no longer open messages in the current room.
-      returns_when: A supported route can open the conversation from a thread reference.
-
-  - name: route_room_read_thread
-    entry: tag
-    expect: reply
-    mention: true
-    input: "Standing thread th7 points to the travel discussion in the other room. Use room_list to find its name, then open that thread there and check what Ana asked."
-    parked:
-      reason: P-A
-      why: The standing thread handle can no longer open messages in another room.
-      returns_when: A supported route can open the conversation from a thread reference.
 
   - name: route_reported_choice_is_not_nora_conclusion
     entry: tag

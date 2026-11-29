@@ -52,18 +52,18 @@
     "file_lines": 830,
     "comment_blocks": 9,
     "functions": {
-      "_execute": 165,
+      "_execute": 151,
       "_main": 130
     },
-    "internal_docstrings": 6
+    "internal_docstrings": 4
   },
   "evals/backbone.py": {
-    "file_lines": 2540,
-    "comment_blocks": 36,
+    "file_lines": 1733,
+    "comment_blocks": 21,
     "functions": {
-      "_drive_draw": 390
+      "_drive_draw": 299
     },
-    "internal_docstrings": 28
+    "internal_docstrings": 20
   },
   "evals/pseudonyms.py": {
     "internal_docstrings": 2
@@ -72,39 +72,21 @@
     "comment_blocks": 17
   },
   "evals/rebuilt/entry.py": {
-    "comment_blocks": 10
-  },
-  "evals/rebuilt/fold_evidence.py": {
-    "internal_docstrings": 2
+    "comment_blocks": 7
   },
   "evals/rebuilt/grading.py": {
     "comment_blocks": 4
   },
   "evals/rebuilt/judge.py": {
     "comment_blocks": 1,
-    "internal_docstrings": 2
+    "internal_docstrings": 1
   },
   "evals/rebuilt/rubric.py": {
-    "comment_blocks": 10
+    "comment_blocks": 9
   },
   "evals/recall.py": {
     "comment_blocks": 2,
     "internal_docstrings": 1
-  },
-  "evals/retrieval_bakeoff/adapters.py": {
-    "file_lines": 918,
-    "comment_blocks": 3,
-    "internal_docstrings": 3
-  },
-  "evals/retrieval_bakeoff/decide.py": {
-    "internal_docstrings": 5
-  },
-  "evals/retrieval_bakeoff/run.py": {
-    "file_lines": 1192,
-    "functions": {
-      "main": 165
-    },
-    "internal_docstrings": 4
   },
   "evals/scenarios.py": {
     "comment_blocks": 6,
@@ -349,10 +331,10 @@
     "internal_docstrings": 1
   },
   "nora/app/composition.py": {
-    "file_lines": 1225,
+    "file_lines": 1220,
     "comment_blocks": 14,
     "functions": {
-      "_compose_dependencies": 785
+      "_compose_dependencies": 781
     },
     "internal_docstrings": 1
   },
@@ -458,8 +440,8 @@
     "comment_blocks": 5
   },
   "nora/config.py": {
-    "file_lines": 3767,
-    "comment_blocks": 75,
+    "file_lines": 3764,
+    "comment_blocks": 74,
     "internal_docstrings": 15
   },
   "nora/doctrine/loader.py": {
@@ -481,7 +463,7 @@
     "comment_blocks": 2
   },
   "nora/domain/block_types.py": {
-    "comment_blocks": 16,
+    "comment_blocks": 15,
     "internal_docstrings": 1
   },
   "nora/domain/blocks.py": {
@@ -1611,9 +1593,6 @@
   "nora/subject/circle.py": {
     "comment_blocks": 1
   },
-  "nora/subject/context_selector_render.py": {
-    "comment_blocks": 1
-  },
   "nora/subject/environment.py": {
     "comment_blocks": 2,
     "internal_docstrings": 1
@@ -1631,20 +1610,14 @@
     },
     "internal_docstrings": 2
   },
-  "nora/subject/lexical_seed.py": {
-    "internal_docstrings": 1
-  },
   "nora/subject/obtain.py": {
     "comment_blocks": 15,
     "internal_docstrings": 1
   },
   "nora/subject/sandbox.py": {
-    "file_lines": 1167,
+    "file_lines": 1133,
     "comment_blocks": 11,
     "internal_docstrings": 6
-  },
-  "nora/subject/standing_fold.py": {
-    "comment_blocks": 4
   },
   "nora/tag.py": {
     "internal_docstrings": 2
@@ -2051,12 +2024,6 @@
     "comment_blocks": 1,
     "internal_docstrings": 1
   },
-  "tests/evals/test_bakeoff_harness.py": {
-    "internal_docstrings": 1
-  },
-  "tests/evals/test_bakeoff_qwen_llama.py": {
-    "internal_docstrings": 1
-  },
   "tests/fixtures/mobility_scenarios.py": {
     "comment_blocks": 2,
     "internal_docstrings": 3
@@ -2322,7 +2289,7 @@
     }
   },
   "tests/test_acceptance_rules.py": {
-    "file_lines": 869,
+    "file_lines": 840,
     "comment_blocks": 31,
     "internal_docstrings": 1
   },
@@ -2340,7 +2307,7 @@
     "internal_docstrings": 3
   },
   "tests/test_composition.py": {
-    "file_lines": 1468,
+    "file_lines": 1428,
     "comment_blocks": 7,
     "internal_docstrings": 2
   },
@@ -2461,9 +2428,9 @@
     "internal_docstrings": 1
   },
   "tests/test_prefill.py": {
-    "file_lines": 1423,
-    "comment_blocks": 6,
-    "internal_docstrings": 5
+    "file_lines": 1041,
+    "comment_blocks": 4,
+    "internal_docstrings": 2
   },
   "tests/test_relay.py": {
     "internal_docstrings": 3
@@ -2628,9 +2595,6 @@
   "tests/unit/test_computerd_processes.py": {
     "internal_docstrings": 1
   },
-  "tests/unit/test_context_selector_render.py": {
-    "internal_docstrings": 2
-  },
   "tests/unit/test_debrief.py": {
     "file_lines": 1624,
     "comment_blocks": 7,
@@ -2685,12 +2649,12 @@
     "internal_docstrings": 5
   },
   "tests/unit/test_eval_backbone.py": {
-    "file_lines": 1401,
+    "file_lines": 834,
     "comment_blocks": 3,
-    "internal_docstrings": 2
+    "internal_docstrings": 1
   },
   "tests/unit/test_eval_full_restore.py": {
-    "file_lines": 1109,
+    "file_lines": 1060,
     "internal_docstrings": 1
   },
   "tests/unit/test_eval_host_lock.py": {
@@ -2943,9 +2907,6 @@
   "tests/unit/test_social_router.py": {
     "comment_blocks": 2
   },
-  "tests/unit/test_standing_corpus.py": {
-    "comment_blocks": 1
-  },
   "tests/unit/test_step4c_edge_goldens.py": {
     "internal_docstrings": 4
   },
@@ -2970,7 +2931,7 @@
     "internal_docstrings": 1
   },
   "tests/unit/test_the_judge_can_remove_a_pass.py": {
-    "comment_blocks": 2
+    "comment_blocks": 1
   },
   "tests/unit/test_tool_catalogue.py": {
     "comment_blocks": 2,

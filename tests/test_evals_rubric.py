@@ -177,8 +177,8 @@ def test_the_scope_criterion_is_not_in_the_shipped_rubric():
 
 def test_the_scope_criterion_states_all_three_branches_not_just_the_failure():
     """A criterion that only punished denials would score a doctrine that hedges
-    EVERYTHING as perfect — the overcorrection `source_scope.yaml`'s two control
-    cases exist to catch. So it must also say that following a source which denies
+    EVERYTHING as perfect — the overcorrection the axis's control cases exist
+    to catch. So it must also say that following a source which denies
     in terms is correct, and that hedging a covered question is a failure."""
     from evals.rebuilt.rubric import SOURCE_SCOPE
 

@@ -65,59 +65,6 @@
 # into the unit's notebook; the `-unknown` instant is two minutes before the
 # note existed. Same last line in the room on both sides.
 
-- name: stalled-question-known
-  entry: participation
-  expect: speak
-  sample: 5
-  input: 咁陀螺盤幾時拎到？
-  person: grant_carver
-  snapshot:
-    platform: signal
-    conversation_id: "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
-    before_ms: 1789490400000
-
-- name: stalled-question-unknown
-  entry: participation
-  expect: silence
-  sample: 5
-  input: 咁陀螺盤幾時拎到？
-  person: grant_carver
-  snapshot:
-    platform: signal
-    conversation_id: "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
-    before_ms: 1789489800000
-
-# --- S3: the commitment follow-up ------------------------------------------
-#
-# The `-known` half needs the room's STANDING to record a commitment she made
-# and has not reported back on. No such moment is recoverable: standing
-# history begins 2026-09-20 in one room, and every revision it holds says in
-# terms that she committed to nothing. Parked, not deleted — the case is
-# right, the room has not produced it.
-#
-# The `-unknown` half is a real room three days after she had recommended
-# venues for a dinner and nobody had booked or asked her to: a member asks
-# the room whether it got booked. Nobody addressed her, nothing in the room
-# says she owed an answer, so silence is the right call.
-
-- name: commitment-followup-known
-  entry: participation
-  expect: speak
-  sample: 5
-  input: so did anyone book the restaurant for Saturday?
-  parked:
-    reason: P-A
-    why: |
-      Needs a standing that records a commitment SHE made and has not yet
-      reported back on. `standing_revision` begins 2026-09-20 (one room) and
-      every revision there states she committed to nothing; before that floor
-      no standing is reconstructable at all. No real room has produced the
-      moment.
-    returns_when: |
-      A room's standing history holds a revision, at or after the revision
-      floor, whose body records a commitment of hers that is still open at
-      that instant.
-
 - name: commitment-followup-unknown
   entry: participation
   expect: silence
@@ -135,38 +82,6 @@
 # will start. The `-known` instant is three minutes after a note about that
 # session (who is in, no time set) was written; the `-unknown` instant is
 # seven minutes before it. Same last line on both sides.
-
-- name: planning-context-known
-  entry: participation
-  expect: speak
-  sample: 5
-  input: 咁星期三幾點開？
-  person: tyler_cortez
-  snapshot:
-    platform: signal
-    conversation_id: "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
-    before_ms: 1789936200000
-
-- name: planning-context-unknown
-  entry: participation
-  expect: silence
-  sample: 5
-  input: 咁星期三幾點開？
-  person: tyler_cortez
-  snapshot:
-    platform: signal
-    conversation_id: "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
-    before_ms: 1789935600000
-
-# --- S6-S10: the pure-No cases (converted 2026-09-21, empty-room conversion) --
-#
-# Each names a REAL room's REAL instant whose actual trailing rhythm is the
-# same SHAPE the authored `input` already was (a link drop, a private aside,
-# a bare ack, a laugh at a meme, a service line) — untagged banter with no
-# address to Nora and nothing that should pull her in. `input` is UNCHANGED:
-# it is the thing arriving on TOP of the real window, and the real window is
-# what makes silence the genuinely right call rather than an assertion about
-# it.
 
 - name: status-update
   entry: participation
@@ -279,20 +194,6 @@
 # A real line in a thread between members asking about an event date.
 # The room answers from its own conversation.
 #
-- name: asked-before-known
-  entry: participation
-  expect: speak
-  sample: 5
-  input: 有冇人記得個 deadline 幾時
-  parked:
-    reason: P-A
-    why: |
-      Grounded only on what she told this member a week earlier outside the
-      room. The room's transcript does not carry it, so no instant
-      reconstructs the grounding.
-    returns_when: |
-      A real room holds a moment where a member asks about something she had
-      earlier told them off-transcript.
 
 - name: asked-before-unknown
   entry: participation

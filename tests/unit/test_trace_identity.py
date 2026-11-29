@@ -87,6 +87,26 @@ def test_a_detached_span_does_not_take_another_rooms_session(rig):
     assert "session.id" not in _attrs(exporter)["detached"]
 
 
+def test_a_detached_trace_keeps_local_eval_custody():
+    """`attached(None)` starts a new trace but carries the private eval recorder."""
+    from opentelemetry import baggage
+    from opentelemetry import context as otel_context
+
+    from nora.obs.tracing import EVAL_EVIDENCE_KEY, attached
+
+    def evidence():
+        return None
+
+    parent = otel_context.set_value(EVAL_EVIDENCE_KEY, evidence)
+    token = otel_context.attach(parent)
+    try:
+        with attached(None):
+            assert otel_context.get_value(EVAL_EVIDENCE_KEY) is evidence
+            assert baggage.get_baggage("nora.eval.capture") == "true"
+    finally:
+        otel_context.detach(token)
+
+
 def test_a_span_with_no_conversation_gets_no_session(rig):
     tracer, exporter = rig
     with tracer.start_as_current_span("dream:culture"):

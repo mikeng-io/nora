@@ -1,5 +1,6 @@
 """The proactive occasion through the real graph, tool surface and debrief."""
 
+import re
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -16,6 +17,7 @@ from nora.app.graph_observe import graph_observe
 from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire
 from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
 from nora.doctrine.loader import DoctrineStore
+from nora.domain.block_types import BLOCK_TYPES
 from nora.domain.ports import SendResult
 from nora.domain.quote_window import QuoteWindow
 from nora.domain.tag_trace import TagTrace
@@ -122,8 +124,13 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     offsets = []
     for part in order:
         offsets.append(prompt.index(part, offsets[-1] + 1 if offsets else 0))
-    for block in ("<peer_card", "<standing", "<notes", "<past_facts", "<peer_history"):
+    for block in ("<peer_card", "<notes", "<past_facts", "<peer_history"):
         assert block not in prompt
+    # `standing` names the graph's block, so pin it to the graph's description and due intention.
+    assert len(re.findall(r"<standing\b", prompt)) == 1
+    [standing] = re.findall(r"<standing\b[^>]*>.*?</standing>", prompt, re.S)
+    assert BLOCK_TYPES["standing"].description in standing
+    assert re.search(r"(?m)^intention: scheduled \|", standing)
     assert request["doctrine"].sha256
 
 
@@ -238,8 +245,8 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
         "now", "online_now", "parking_status", "place_info", "reaction_send",
         "reverse_geocode", "room_list", "room_read", "route", "routine_read", "saved_places",
         "search_gifs", "send_gif", "send_reply", "transit", "version_list",
-        "version_read", "weather", "web_fetch", "web_search", "where_been", "where_is", "x_read",
-        "x_search",
+        "version_read", "weather", "web_fetch", "web_search", "where_been", "where_is", "who_said",
+        "x_read", "x_search",
     }
 
 
