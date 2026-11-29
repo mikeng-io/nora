@@ -446,52 +446,82 @@ async def test_journey_spans_export_after_isolation_without_opening_the_sink(
 
 
 async def test_a_journey_world_serves_signal_reads_and_keeps_actions(
-        clean_pg_url, evaluation_config, tmp_path, monkeypatch):
-    """A world-bound Signal bridge owns reads: the generated `g1` roster is
-    absent, an ungrounded roster row refuses with its own cause, and the
-    case-owned action/RPC routes still execute ahead of the catch-all."""
+        clean_pg_url, tmp_path, monkeypatch):
+    """One generated cohort case through `experiment_for` and its task: the
+    world owns the Signal roster read, and the production journey opening
+    wires the real action/RPC routes ahead of the world's catch-all."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
-    from nora.subject.case_world import CaseWorld
+    monkeypatch.setenv("NORA_BRIDGE_TOKEN", "generated-token")
+    import nora.platform.registry as registry
+    from nora.subject.obtain import _DEFAULT_IDENTITY
+    from nora.testing.causal_protocol import CAUSAL_TIMING
+    from tests.integration.subject.test_case_world import (
+        _journey_world,
+        _report_cause,
+        _run_journey_cli,
+        _self_row,
+    )
 
-    world = {"kind": "world",
-             "bindings": {"platforms.signal.base_url": "bridge"},
-             "endpoints": {"bridge": [
-                 {"method": "GET", "path": "/v1/self",
-                  "response": {"status": 200, "json": {
-                      "platform": "signal", "primary": "+85290000001",
-                      "aliases": ["+85290000001"]}}},
-                 {"method": "POST", "path": "/v1/reads", "match": {"op": "roster"},
-                  "unavailable": "the rehearsal has no roster evidence"},
-             ]}}
-    plan = _manifest(tmp_path, world)
-    assert isinstance(plan.external, CaseWorld)
-    with pytest.raises(EvidenceError, match="external_response_unavailable"):
-        async with plan.open(clean_pg_url) as env:
-            engine, store = _wire_actions(plan, env, clean_pg_url)
-            try:
-                rid = await _pending_row(store)
-                async with aiohttp.ClientSession() as client:
-                    base = env.urls["platforms.signal.base_url"]
-                    async with client.post(
-                            base + "/v1/reads",
-                            json={"op": "roster",
-                                  "params": {"conversation_id": "g1"}}) as r:
-                        assert r.status == 503
-                    async with client.post(
-                            base + "/v1/actions",
-                            json=_send("generated-world-action", rid)) as r:
-                        reply = await r.json()
-            finally:
-                await engine.dispose()
-            assert reply["state"] == "confirmed"
-            assert plan.daemon is not None and plan.daemon.rpc_calls == ["send"]
-            assert plan.daemon.groups == []
-    assert {
-        "binding": "platforms.signal.base_url", "method": "POST",
-        "path": "/v1/actions", "body_keys": ["action_id", "op", "owner", "request"]
-    } in plan.external.request_log
-    assert any(row["path"] == "/v1/reads" for row in plan.external.request_log)
-    assert any(row["path"] == "/api/v1/rpc" for row in plan.external.request_log)
+    monkeypatch.setattr(registry, "_BRIDGE_IDENTITY_WAIT_SECONDS", 0.2)
+    policy = (default_policy(("signal", "g1"), unit="generated-unit")
+              .replace('persons = "*"', 'persons = ["miles_novak"]')
+              + "home_room = true\nproactive = true\n")
+    services = _journey_world([
+        _self_row(),
+        {"method": "GET", "path": "/v1/health",
+         "response": {"status": 200, "json": {"ok": True}}},
+        {"method": "POST", "path": "/v1/reads", "match": {"op": "roster"},
+         "unavailable": "the rehearsal has no roster evidence"},
+    ], policy=policy, overrides={
+        "cognition.quiet_seconds": 0.5,
+        **CAUSAL_TIMING,
+    })
+    assert services.identity == _DEFAULT_IDENTITY
+    steps = [{"send": "generated input", "tagged": True}]
+    action_replies = []
+    import dataclasses
+
+    from evals.rebuilt.entry import ENTRY_POINTS
+
+    port = ENTRY_POINTS["autonomous_journey"]
+    drive = port.drive
+
+    async def drive_then_act(*args, **kwargs):
+        outcome = await drive(*args, **kwargs)
+        subject = args[0]
+        engine = create_sql_engine(subject.database_url)
+        try:
+            rid = await _pending_row(SqlBridgeStore(engine))
+            async with aiohttp.ClientSession() as client:
+                async with client.post(
+                        subject.cfg.platforms.signal.base_url + "/v1/reads",
+                        json={"op": "roster",
+                              "params": {"conversation_id": "g1"}}) as response:
+                    assert response.status == 503
+                async with client.post(
+                        subject.cfg.platforms.signal.base_url + "/v1/actions",
+                        json=_send("generated-world-action", rid)) as response:
+                    action_replies.append((response.status, await response.json()))
+        finally:
+            await engine.dispose()
+        return outcome
+
+    monkeypatch.setitem(
+        ENTRY_POINTS, "autonomous_journey",
+        dataclasses.replace(port, drive=drive_then_act))
+    _cli, retained, _evidence = await _run_journey_cli(
+        tmp_path, clean_pg_url, "actions", services, steps)
+    verdict, states = _report_cause(retained)
+    assert verdict["label"] == "ERROR", verdict
+    assert states["nora.effects"]["cause"] == "external_response_unavailable", states
+    log = services.external.request_log
+    assert any(row["path"] == "/v1/reads" for row in log), log
+    assert any(row["path"] == "/v1/actions" for row in log), log
+    assert any(row["path"] == "/api/v1/rpc" for row in log), log
+    assert action_replies and action_replies[0][0] == 200, action_replies
+    assert action_replies[0][1]["state"] == "confirmed", action_replies
+    assert services.daemon is not None and services.daemon.rpc_calls == ["send"]
+    assert services.daemon.groups == []
 
 
 def test_a_journey_refuses_signal_in_both_generated_and_world():

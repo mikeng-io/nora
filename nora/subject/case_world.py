@@ -131,34 +131,33 @@ class WorldPlayback:
     def applications(
         self, *, before: Callable[[str, web.Application], None] | None = None
     ) -> dict[str, web.Application]:
-        """The world's catch-all app per service, with caller routes first."""
+        """The world's catch-all app per binding, with caller routes first."""
         apps = {}
-        for name, rows in self._endpoints.items():
-            binding = next(key for key, value in self.bindings.items() if value == name)
+        for binding, name in self.bindings.items():
             app = web.Application(middlewares=[self._logging(binding)])
             if before is not None:
                 before(name, app)
-            app.router.add_route("*", "/{tail:.*}", self._handler(name, rows))
-            apps[name] = app
+            app.router.add_route("*", "/{tail:.*}", self._handler(name, self._endpoints[name]))
+            apps[binding] = app
         return apps
 
     def _logging(self, binding: str) -> Any:
         @web.middleware
         async def log(request: web.Request, handler: Any) -> web.StreamResponse:
-            keys: list[str] = []
+            entry = {
+                "binding": binding,
+                "method": request.method,
+                "path": request.raw_path,
+                "body_keys": [],
+            }
+            self.request_log.append(entry)
             if request.can_read_body:
                 try:
                     body = await request.json()
                 except (ValueError, UnicodeDecodeError):
                     body = None
                 if isinstance(body, dict):
-                    keys = sorted(body)
-            self.request_log.append({
-                "binding": binding,
-                "method": request.method,
-                "path": request.raw_path,
-                "body_keys": keys,
-            })
+                    entry["body_keys"] = sorted(body)
             return await handler(request)
 
         return log
@@ -242,13 +241,10 @@ class CaseWorld:
     async def open(self, database_url: str, redis: bool = False) -> AsyncIterator[IsolatedServices]:
         playback = self.playback()
         self.request_log = playback.request_log
-        applications = playback.applications()
         environment = IsolatedServices(
             database_url=database_url,
             redis=redis,
-            applications={
-                binding: applications[name] for binding, name in playback.bindings.items()
-            },
+            applications=playback.applications(),
             promote_denials=True,
         )
         playback.bind(environment)

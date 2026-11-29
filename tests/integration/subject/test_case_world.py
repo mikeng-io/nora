@@ -34,15 +34,44 @@ async def test_a_world_row_answers_repeated_and_reordered_requests():
     plan = _world(_rows())
     async with plan.open("sqlite://") as env, aiohttp.ClientSession() as client:
         base = env.urls["platforms.signal.base_url"]
+        expected = {
+            "profile": {"available": True, "name": "generated"},
+            "roster": {"available": True, "members": ["+852111"], "observed_ms": 1},
+        }
         for op in ("profile", "roster", "profile", "roster"):
             async with client.post(base + "/v1/reads", json={"op": op}) as response:
                 assert response.status == 200
-                assert (await response.json())["available"] is True
+                assert await response.json() == expected[op]
         for _ in range(2):
             async with client.get(base + "/v1/self") as response:
                 assert response.status == 200
                 assert (await response.json())["primary"] == "+85290000001"
         env.check()
+
+
+async def test_each_binding_logs_the_requests_that_arrive_through_it():
+    plan = CaseWorld({
+        "bindings": {
+            "platforms.signal.base_url": "bridge",
+            "platforms.discord.base_url": "bridge",
+        },
+        "endpoints": {"bridge": [
+            {"method": "GET", "path": "/probe",
+             "response": {"status": 200, "json": {"ok": True}}},
+        ]},
+    })
+    async with plan.open("sqlite://") as env, aiohttp.ClientSession() as client:
+        for binding in ("platforms.discord.base_url", "platforms.signal.base_url"):
+            async with client.get(env.urls[binding] + "/probe") as response:
+                assert response.status == 200
+                assert await response.json() == {"ok": True}
+        env.check()
+    assert plan.request_log == [
+        {"binding": "platforms.discord.base_url", "method": "GET",
+         "path": "/probe", "body_keys": []},
+        {"binding": "platforms.signal.base_url", "method": "GET",
+         "path": "/probe", "body_keys": []},
+    ]
 
 
 async def test_an_unreached_world_row_is_not_an_error():
@@ -53,6 +82,21 @@ async def test_an_unreached_world_row_is_not_an_error():
         async with client.get(base + "/v1/self") as response:
             assert response.status == 200
         env.check()
+
+
+async def test_the_request_log_keeps_a_body_refused_for_size():
+    rows = [{"method": "POST", "path": "/v1/reads",
+             "response": {"status": 200, "json": {"ok": True}}}]
+    plan = _world(rows)
+    async with plan.open("sqlite://") as env, aiohttp.ClientSession() as client:
+        base = env.urls["platforms.signal.base_url"]
+        async with client.post(
+                base + "/v1/reads", json={"padding": "x" * (1024 * 1024)}) as response:
+            assert response.status == 413
+        env.check()
+    assert plan.request_log == [{
+        "binding": "platforms.signal.base_url", "method": "POST",
+        "path": "/v1/reads", "body_keys": []}]
 
 
 async def test_a_body_outside_match_is_refused():
@@ -79,6 +123,32 @@ async def test_the_request_log_keeps_a_refused_request():
     assert plan.request_log == [{
         "binding": "platforms.signal.base_url", "method": "POST",
         "path": "/v1/reads", "body_keys": ["op", "params"]}]
+
+
+async def test_exit_promotion_chains_the_boundary_cause_over_an_escaping_exception():
+    from nora.subject.environment import BoundaryEvidenceError
+
+    rows = [{"method": "POST", "path": "/v1/reads", "match": {"op": "roster"},
+             "unavailable": "the rehearsal has no roster evidence"}]
+    plan = _world(rows)
+    fault = LookupError("generated non-boundary failure")
+    with pytest.raises(BoundaryEvidenceError) as raised:
+        async with plan.open("sqlite://") as env, aiohttp.ClientSession() as client:
+            base = env.urls["platforms.signal.base_url"]
+            async with client.post(base + "/v1/reads", json={"op": "roster"}) as response:
+                assert response.status == 503
+            raise fault
+    assert raised.value.boundary_causes == ("external_response_unavailable",)
+    assert raised.value.__cause__ is fault
+
+
+def test_exception_text_is_not_a_boundary_cause():
+    from evals.results import task_error
+
+    result = task_error(
+        ValueError("generated failure; external_response_unavailable"), "sqlite://")
+    states = {row.name: row.state for row in result["environment_state"]}
+    assert states["nora.effects"]["cause"] == "subject_execution_failed"
 
 
 # ---- the production journey task's typed boundary causes --------------------
@@ -127,7 +197,7 @@ def _self_row():
                 "aliases": ["+85290000001"]}}}
 
 
-async def _run_journey_cli(tmp_path, clean_pg_url, label, services, steps):
+async def _run_journey_cli(tmp_path, clean_pg_url, label, services, steps, plan=None):
     import contextlib
     import io
     import json as json_mod
@@ -142,7 +212,7 @@ async def _run_journey_cli(tmp_path, clean_pg_url, label, services, steps):
     cohort_path = tmp_path / f"cohort-{label}.json"
     cohort_path.write_text(json_mod.dumps({
         "version": 1, "judges": ["alpha", "beta"],
-        "cases": [{"name": f"generated-{label}", "plan": _journey_plan(steps)}],
+        "cases": [{"name": f"generated-{label}", "plan": plan or _journey_plan(steps)}],
     }))
     cohort = load_cohort(cohort_path, corpus="autonomous_journey")
     from evals import backbone
@@ -209,15 +279,45 @@ async def test_each_boundary_cause_reaches_the_report_and_cli(
     })
     probes.append(("breach", "external_dependency_not_isolated", breach_world, [send]))
 
-    precedence_world = _journey_world(healthy, discord_rows=[
-        {"method": "GET", "path": "/v1/self", "unavailable": "no grounded discord identity"}
-    ], overrides={
-        "platforms.discord.enabled": True,
-        "platforms.discord.mode": "bridge",
-    })
+    precedence_world = _journey_world([
+        _self_row(),
+        {"method": "POST", "path": "/v1/reads", "match": {"op": "roster"},
+         "unavailable": "the rehearsal has no roster evidence"},
+    ])
     probes.append(("precedence", "external_response_unavailable", precedence_world, [send]))
 
+    precedence_fault = LookupError("generated non-boundary failure")
+    serialized: list[Exception] = []
     for label, cause, services, steps in probes:
+        if label == "precedence":
+            import dataclasses
+
+            import evals.results as results
+            from evals.rebuilt.entry import ENTRY_POINTS
+
+            port = ENTRY_POINTS["autonomous_journey"]
+            drive = port.drive
+
+            async def drive_then_fail(*args, _drive=drive, **kwargs):
+                await _drive(*args, **kwargs)
+                subject = args[0]
+                async with aiohttp.ClientSession() as client, client.post(
+                        subject.cfg.platforms.signal.base_url + "/v1/reads",
+                        json={"op": "roster",
+                              "params": {"conversation_id": "g1"}}) as response:
+                    assert response.status == 503
+                raise precedence_fault
+
+            monkeypatch.setitem(
+                ENTRY_POINTS, "autonomous_journey",
+                dataclasses.replace(port, drive=drive_then_fail))
+            serialize = results.task_error
+
+            def observed_task_error(exc, source_url, _serialize=serialize):
+                serialized.append(exc)
+                return _serialize(exc, source_url)
+
+            monkeypatch.setattr(results, "task_error", observed_task_error)
         cli, retained, _evidence = await _run_journey_cli(
             tmp_path, clean_pg_url, label, services, steps)
         verdict, states = _report_cause(retained)
@@ -226,3 +326,8 @@ async def test_each_boundary_cause_reaches_the_report_and_cli(
         assert cause in verdict["reason"], (label, verdict)
         assert cause in cli, (label, cli)
         assert "ERROR" in cli, (label, cli)
+        if label == "precedence":
+            assert any(
+                type(exc).__name__ == "BoundaryEvidenceError"
+                and exc.__cause__ is precedence_fault for exc in serialized
+            ), (label, serialized)
