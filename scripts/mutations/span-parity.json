@@ -152,5 +152,12 @@
   "old": "            yield gate_client(client)",
   "new": "            yield client",
   "target": "tests/integration/test_span_parity.py::test_sdk_owned_transport_observes_served_identity_without_capture"
+ },
+ {
+  "name": "HTTPX2 supplies decoded response chunks",
+  "file": "nora/agent/run_budget_transport.py",
+  "old": "                self._record_decoded(self.decoder.decode(chunk))",
+  "new": "                self.body.extend(self.decoder.decode(chunk))",
+  "target": "tests/integration/test_span_parity.py::test_sdk_owned_client_captures_redirect_on_a_url_mount[httpx2-True]"
  }
 ]

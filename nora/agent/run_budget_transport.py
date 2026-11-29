@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import nullcontext
 from contextvars import ContextVar
 from typing import Any
@@ -238,14 +238,19 @@ class _CapturedStream:
         self.done = False
         self.closed = False
 
+    def _record_decoded(self, chunks: bytes | Iterable[bytes]) -> None:
+        # HTTPX returns bytes. HTTPX2 yields decoded chunks.
+        for chunk in (chunks,) if isinstance(chunks, bytes) else chunks:
+            self.body.extend(chunk)
+
     async def __aiter__(self) -> AsyncIterator[bytes]:
         if self.done:
             return
         try:
             async for chunk in self.iterator:
-                self.body.extend(self.decoder.decode(chunk))
+                self._record_decoded(self.decoder.decode(chunk))
                 yield chunk
-            self.body.extend(self.decoder.flush())
+            self._record_decoded(self.decoder.flush())
             self.done = True
             self.attempt.finish(bytes(self.body))
         except GeneratorExit:
