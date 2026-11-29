@@ -9,6 +9,7 @@ import json
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
@@ -269,12 +270,18 @@ def _bind_cli_selection(tmp_path, upstream, label, budget):
 
 
 def test_behavioral_selection_parser_reaches_the_gateway_recording_refusal(tmp_path):
-    path, service_inputs = _routing_services(tmp_path, "http://127.0.0.1:9", "generated")
+    upstream = SimpleNamespace(url="http://127.0.0.1:9")
+    path, service_inputs = _routing_services(tmp_path, upstream, "generated")
+    args = eval_parser().parse_args([
+        "tool_selection", "--measure", "behavioral", "--case", CASE,
+        "--run-budget", "5", "--services", str(path),
+    ])
     args.service_inputs = service_inputs
     from nora.subject.recorded_services import RecordedServices
 
     args.service_inputs.corpora["tool_selection"][CASE] = RecordedServices({
-        "version": 1, "bindings": {}, "services": {},
+        "version": 1, "bindings": {"platforms.signal.base_url": "bridge"},
+        "services": {"bridge": []},
     })
     with pytest.raises(ValueError, match="requires one gateway recording per selected case"):
         bound_selection(args, ["tool_selection"], frozenset({CASE}))
