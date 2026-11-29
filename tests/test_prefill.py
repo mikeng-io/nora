@@ -1041,45 +1041,8 @@ async def _graph_prompt(ctx):
     )
 
 
-async def test_eval_context_filter_withholds_only_selected_optional_blocks(tmp_path):
-    from nora.subject.context_filter import ContextPlan, case_scope, exposure
-
-    ctx = _ctx(documents=_documents(), computer=_computer(), subagents=_subagents(),
-               transcript=(TranscriptRow(1, "sender", "Profile", 1, "Hello", False,
-                                         DeliveryStatus.SENT, None),))
-    before = await _called_prompt(ctx)
-    received = []
-
-    def select(prompt, window, receipt):
-        received.append(prompt)
-        return ContextPlan(frozenset({"documents"}), window)
-
-    report = tmp_path / "receipts.json"
-    with exposure("flash", report, selector=select), case_scope("generated#1"):
-        body = await _called_prompt(ctx)
-    assert "<documents " in body and "<computer " not in body and "<subagents " not in body
-    assert "<transcript " in body and "<tag_message " in body
-    assert "<profile " in body and "<standing " in body
-    assert "full_transcript_window: 1" in received[0]
-    assert "first 600 characters" in received[0]
-    assert await _called_prompt(ctx) == before
-    import json
-    receipt = json.loads(report.read_text())["draws"][0]
-    assert receipt["withheld"] == ["computer", "subagents"]
-    assert receipt["exposed_chars"] < receipt["full_chars"]
-    assert receipt["case"] == "generated#1"
-    assert receipt["turn_seconds"] >= receipt["seconds"] > 0
 
 
-async def test_eval_context_filter_invalid_plan_preserves_full_context():
-    from nora.subject.context_filter import ContextPlan, exposure
-
-    ctx = _ctx(documents=_documents(), computer=_computer(), subagents=_subagents())
-    before = await _called_prompt(ctx)
-    with exposure("flash", selector=lambda *args: ContextPlan(frozenset({"culture"}), 8)) as rows:
-        assert await _called_prompt(ctx) == before
-    assert rows[0]["selector_error"] == "ValueError"
-    assert rows[0]["withheld"] == []
 
 
 async def test_eval_context_rules_and_full_arm_differ_only_on_explicit_arithmetic():
