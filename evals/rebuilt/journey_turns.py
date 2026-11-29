@@ -24,7 +24,6 @@ else is `unconfirmed` and fails closed before any judge.
 from __future__ import annotations
 
 import json
-import time
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
@@ -55,11 +54,6 @@ from scripts.cognition_loop.trajectory import (
 )
 from scripts.cognition_loop.verdicts import ERROR, ExpectationVerdict
 from scripts.memory_graph_spike import freeze
-
-
-def _now_ms() -> int:
-    return int(time.time() * 1000)
-
 
 #: The `turn` work dispositions that explicitly record "no delivery".
 _NO_DELIVERY = ("silent", "vetoed")
@@ -305,8 +299,7 @@ async def observed_turn(ctx: dict[str, Any], *, subject: Any, driver: Any,
     trajectory and judges see. The whole interval stays in `bound` as
     provenance.
     """
-    actions = await driver.wait_turn_settled(
-        int(ctx["at_ms"]), seconds=fire_seconds)
+    actions = await driver.wait_turn_settled(ctx, seconds=fire_seconds)
     window = turn_events(evidence.since(ctx["cursor"]))
     async with frozen_reads(ctx["engine"]) as reads:
         stimulus_id = _turn_stimulus_id(ctx["work"])
@@ -324,7 +317,7 @@ async def observed_turn(ctx: dict[str, Any], *, subject: Any, driver: Any,
             events=bound)
         after = await state_mod.snapshot(
             cast(AsyncEngine, reads), unit=scope.unit, rooms=scope.rooms,
-            profile_keys=scope.profile_keys, now_ms=_now_ms(),
+            profile_keys=scope.profile_keys, now_ms=driver.semantic_now_ms(),
             metrics=subject.deps.metrics)
     trajectory = wake_trajectory(
         bound, wake_id=binding["wake_id"],

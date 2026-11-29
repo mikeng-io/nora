@@ -20,7 +20,6 @@ causal evidence.
 from __future__ import annotations
 
 import json
-import time
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
@@ -68,9 +67,6 @@ from .journey_wakes import _await_wake, _finalize, _wake_error
 _MODE = "autonomous-live-journey"
 
 
-def _now_ms() -> int:
-    return int(time.time() * 1000)
-
 
 def _report(case: Case, unit: str, roll: Rollup,
             wakes: list[dict[str, Any]], turns: list[dict[str, Any]],
@@ -106,7 +102,7 @@ async def _drain_pending(pending: list[dict[str, Any]], *, before: Any,
 
 
 def _input_ctx(step: dict[str, Any], *, sent: int, engine: Any,
-               boundary: Any, cursor: Any) -> dict[str, Any]:
+               boundary: Any, cursor: Any, now_ms: int) -> dict[str, Any]:
     """The turn ctx before admission: input text, instant, declaration."""
     declared = (declared_envelope(step["envelope"])
                 if "envelope" in step else None)
@@ -115,7 +111,7 @@ def _input_ctx(step: dict[str, Any], *, sent: int, engine: Any,
         "input": (str(step["send"]) if declared is None else
                   message_from_dict(declared.message).body),
         "event_id": None,
-        "at_ms": (_now_ms() if declared is None
+        "at_ms": (now_ms if declared is None
                   else int(declared.sent_ms)),
         "cursor": cursor, "boundary": boundary,
         "engine": engine, "event": None, "work": None,
@@ -137,8 +133,8 @@ async def _admit_input(driver: JourneyDriver, ctx: dict[str, Any], *,
         incoming, event, work = await driver.ingress_declared(declared)
     ctx.update({
         "event_id": incoming.event_id,
-        "at_ms": (int(incoming.sent_ms or _now_ms()) if declared is None
-                  else int(declared.sent_ms)),
+        "at_ms": (int(incoming.sent_ms or driver.semantic_now_ms())
+                  if declared is None else int(declared.sent_ms)),
         "event": event, "work": work})
 
 
@@ -212,12 +208,16 @@ async def _drive(subject: Any, *, world: Any, steps: list[dict[str, Any]],
 
     async with driver:
         engine = driver.engine
+        if driver.opening_wakes is None:
+            raise ValueError("the journey driver started without its opening wake census")
+        seen_wakes = driver.opening_wakes
         async with frozen_reads(engine) as reads:
             boundary = await effect_boundary(reads)
             journey_boundary = boundary
             before = await state_mod.snapshot(
                 cast(AsyncEngine, reads), unit=scope.unit, rooms=scope.rooms,
-                profile_keys=scope.profile_keys, now_ms=_now_ms(),
+                profile_keys=scope.profile_keys,
+                now_ms=int(subject.deps.clock().timestamp() * 1000),
                 metrics=subject.deps.metrics)
         sent = 0
         for step in steps:
@@ -232,13 +232,16 @@ async def _drive(subject: Any, *, world: Any, steps: list[dict[str, Any]],
                 # failure still freezes its ERROR row in `_run`, keeping
                 # the declared turn in the denominator.
                 ctx = _input_ctx(step, sent=sent, engine=engine,
-                                 boundary=boundary, cursor=cursor)
+                                 boundary=boundary, cursor=cursor,
+                                 now_ms=driver.semantic_now_ms())
                 open_turn.append(ctx)
                 await _admit_input(
                     driver, ctx, sent=sent,
                     tagged=bool(step.get("tagged")))
                 pending.append({
-                    "boundary": boundary, "engine": engine,
+                    "boundary": boundary, "engine": engine, "input": ctx["input"],
+                    "event": ctx["event"], "envelope": ctx["envelope"],
+                    "at_ms": ctx["at_ms"],
                     "tokens": subject.deps.metrics.get(
                         "nora_cognition_unit_tokens_total")})
             elif "until_wakes" in step:

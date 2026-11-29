@@ -284,12 +284,12 @@ class JourneyServices:
         return {**self._overrides, "obs.metrics.port": 0}
 
     def subject_spec(self, database_url: str, environment: IsolatedServices,
-                     *, workdir: Path) -> SubjectSpec:
+                     *, workdir: Path, start: Any = None) -> SubjectSpec:
         """The case's own `SubjectSpec`, from the same inputs the world read."""
         return SubjectSpec(
             database_url=database_url, workdir=workdir, room=self.room,
             policy=self.policy, identity=self.identity, overrides=self.overrides(),
-            environment=environment)
+            environment=environment, start=start)
 
     def wire_actions(self, runtime: Any, environment: IsolatedServices) -> None:
         """Bind the real `DurableActionService` once the composed runtime exists."""

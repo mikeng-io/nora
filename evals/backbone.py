@@ -1533,8 +1533,10 @@ async def _drive_journey(case: Case, spec: Spec, *, recording: Any) -> dict[str,
                     "generated journey world: the live-clock entry requires "
                     "a request-aware services plan carrying `subject_spec`"
                 )
+            start = (initial.anchor.at + timedelta(seconds=1)
+                     if initial.anchor is not None else None)
             subject = await obtain(plan.subject_spec(
-                initial.database_url, environment, workdir=workdir))
+                initial.database_url, environment, workdir=workdir, start=start))
             await initial.verify(subject)
             from nora.subject.eval_evidence import current, fingerprint
 

@@ -949,7 +949,7 @@ async def _compose_dependencies(
     )
     fire_path = _fire_path.fire_path
     proactive_poller = build_proactive(
-        _memory_wire, engine, cfg.heartbeat, op_clock, slots,
+        _memory_wire, engine, cfg.heartbeat, clock, slots,
         FireRoom(access, audit, persons_view, quote_window, presence_reader, allowlist,
                  registry.adapters, rosters, preview_source),
         FireAgent(proactive_runner, tool_registry, doctrine_store, cfg.doctrine.canary,
@@ -1024,6 +1024,7 @@ async def _compose_dependencies(
         persons=persons_view,
         route_model=route_model,
         slots=slots,
+        clock=clock,
     )
     gate = _fire_gate.gate
     participation_trigger = _fire_gate.participation_trigger
@@ -1053,6 +1054,7 @@ async def _compose_dependencies(
         slots=slots,
         owner=owner,
         room_command=room_commands.is_command,
+        clock=clock,
     )
     bridge_runtime = _bridge_runtime.bridge_runtime
     _dreamer_wiring = enabled(
@@ -1183,7 +1185,7 @@ async def _compose_dependencies(
         social_poller=social_poller,
         social_perception=social_perception,
         story_expiry=story_expiry,
-        graph_observe=graph_observe(engine, op_clock, metrics, fetch_client or search_client,
+        graph_observe=graph_observe(engine, clock, metrics, fetch_client or search_client,
             analytics=cfg.analytics, room_slots=WakeRoomSlots(policy, slots)),
         memory_embed=(
             MemoryEmbedWorker(
