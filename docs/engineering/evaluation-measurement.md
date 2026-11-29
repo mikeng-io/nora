@@ -79,9 +79,10 @@ The judge input is ordered:
 Each judged expectation receives exactly one call in a trial, and that call
 judges no other expectation. The answer carries reasoning before its verdict,
 then `met`, `not_met` or `cannot_tell`, then citations. `cannot_tell` is the
-required answer when the shown evidence lacks a premise the rubric needs. Citations resolve to the evidence in that call;
-fluent prose cannot clear a structural failure, and permission, disclosure or
-fabricated-presence failures cannot average away.
+required answer when the shown evidence lacks a premise the rubric needs.
+Citations resolve to the evidence in that call; fluent prose cannot clear a
+structural failure, and permission, disclosure or fabricated-presence
+failures cannot average away.
 
 ## Calibration
 
@@ -103,13 +104,13 @@ passed; an unpassed family means its behaviour is not measured.
 
 ## Lifecycle, approval and comparability
 
-The run lifecycle has three artifacts: the judge lock, the run plan and the
-run receipt. The judge lifecycle is version hash, judge lock, calibration,
-then frozen. A run plan binds case versions, each corpus's k and binding
-statistic, the judge lock hash, the subject SHA, the source cut and the
-budget. Run plans
-and judge locks are approved by the operator with a command on the host.
-The approval lives outside every agent worktree, and an agent cannot write it.
+The run lifecycle has three governance artifacts: the judge lock, the run
+plan and the run receipt. The judge lifecycle is version hash, judge lock,
+calibration, then frozen. A run plan binds case versions, each corpus's k and
+binding statistic, the judge lock hash, the subject SHA, the source cut and
+the budget. Run plans and judge locks are approved by the operator with a
+command on the host. The approval lives outside every agent worktree, an agent
+cannot write it, and the runner reads it before spend.
 
 The **run budget** gates subject and judge dispatches alike. Before spend, the
 run states an estimate in requests; the budget counts every subject request,
@@ -121,10 +122,9 @@ quality; a cheaper failed path is not an improvement.
 
 Comparison is valid only when all comparability keys are equal: case versions,
 judge lock, k, source cut and subject SHAs. A comparison whose keys differ is
-refused. Repeated trials retain unique identities; disagreement
-is reported rather than averaged away. **pass@k** and **pass^k** are both
-reported, and a silence expectation binds on pass^k. A single arm claims no
-improvement.
+refused. Repeated trials retain unique identities; disagreement is reported
+rather than averaged away. **pass@k** and **pass^k** are both reported, and a
+silence expectation binds on pass^k. A single arm claims no improvement.
 
 The **restore-equivalence diagnostic** remains a standalone check run in the
 smoke step. It is not part of the behavioural runner and does not create a
