@@ -18,7 +18,7 @@
     "file": "nora/subject/effect_capture.py",
     "old": "        boundary = await effect_boundary(self.engine)",
     "new": "        boundary = getattr(self, \"prior_boundary\", None) or await effect_boundary(self.engine)\n        self.prior_boundary = boundary",
-    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_keeps_each_drive_and_gives_the_judge_the_first_effects[False]"
+    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_repeat_drives_use_independent_sql_boundaries"
   },
   {
     "name": "SDK tool windows exclude earlier cases",
@@ -32,28 +32,28 @@
     "file": "nora/subject/effect_capture.py",
     "old": "                raise EvidenceError(\"canonical_lifecycle_unavailable\") from exc",
     "new": "                effects = {\"status\": \"observed\", \"items\": [], \"tools\": []}",
-    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_keeps_each_drive_and_gives_the_judge_the_first_effects[True]"
+    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_report_and_error_result_retain_lifecycle_custody[True]"
   },
   {
     "name": "judge input retains exact lifecycle block",
     "file": "evals/rebuilt/grading.py",
     "old": "        if self.lifecycle is None:\n            return prompt",
     "new": "        if True:\n            return prompt",
-    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_keeps_each_drive_and_gives_the_judge_the_first_effects[False]"
+    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_the_judge_input_retains_the_exact_lifecycle_block"
   },
   {
     "name": "native SDK report retains canonical effects",
     "file": "evals/backbone.py",
     "old": "EnvironmentState(name=NORA_EFFECTS, state=capture.receipt()),",
     "new": "EnvironmentState(name=NORA_EFFECTS, state=None),",
-    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_keeps_each_drive_and_gives_the_judge_the_first_effects[False]"
+    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_report_and_error_result_retain_lifecycle_custody[False]"
   },
   {
     "name": "failed cases retain private task result",
     "file": "evals/backbone.py",
     "old": "            if evidence.failure is None:\n                evidence.result(_measured_result(\n                    task_error(exc, spec.source_url), spec.measurement))",
     "new": "            if False:\n                evidence.result(_measured_result(\n                    task_error(exc, spec.source_url), spec.measurement))",
-    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_keeps_each_drive_and_gives_the_judge_the_first_effects[True]"
+    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_report_and_error_result_retain_lifecycle_custody[True]"
   },
   {
     "name": "cursor reads only the new durable byte window",

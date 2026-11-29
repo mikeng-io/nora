@@ -183,13 +183,13 @@ def dated(
 async def embed_graph_source(url: str) -> int:
     """Give a generated eval source the graph-search vectors production's
     backfill would hold, through the real projection queue. Returns the
-    number of vectors written; zero means the fixture proved nothing."""
+    number of vectors held; zero means the fixture proved nothing."""
     import sqlalchemy as sa
 
     from nora.config import MemoryIndexConfig
     from nora.infra.embedder import fingerprint
     from nora.infra.sql import create_sql_engine, graph_search_embed
-    from nora.infra.sql.cognitive_graph_schema import REGISTRY
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
     from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
     from nora.memory.wire import rebuild_graph_search
 
@@ -208,9 +208,14 @@ async def embed_graph_source(url: str) -> int:
                 written += int(await graph_search_embed.store(
                     conn, item, vector=vector, now_ms=1, model=model,
                 ))
+        async with engine.connect() as conn:
+            held = await conn.scalar(sa.select(sa.func.count()).select_from(
+                REGISTRY.join(GRAPH_SEARCH, (REGISTRY.c.id == GRAPH_SEARCH.c.graph_id)
+                              & (REGISTRY.c.unit == GRAPH_SEARCH.c.unit))
+            ).where(GRAPH_SEARCH.c.embedding.is_not(None)))
     finally:
         await engine.dispose()
-    return written
+    return int(held or written)
 
 
 async def seed_source(

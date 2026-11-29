@@ -111,6 +111,8 @@ async def _store(*jobs: ComputeJob) -> FakeComputeJobStore:
 
 
 def _reader(store, *, worker=None, metrics=None, documents=None, **kw) -> SubagentsContextReader:
+    kw.setdefault("timeout", None)
+    kw.setdefault("title_timeout", None)
     reader = SubagentsContextReader(
         jobs=store, clock=lambda: NOW, metrics=metrics or Metrics(), documents=documents, **kw,
     )

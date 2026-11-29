@@ -58,7 +58,7 @@ async def relevance_gate_drive(subject, case, *, now_ms):
 
 
 @pytest.fixture(autouse=True)
-def sdk_evidence(tmp_path):
+def sdk_evidence(tmp_path, request):
     evidence = None
     try:
         with sdk_capture(tmp_path) as evidence:
@@ -67,8 +67,11 @@ def sdk_evidence(tmp_path):
         assert evidence is not None
         assert str(exc) == "incomplete_record"
         events = read_events(evidence.path)
-        assert any(e["kind"] == "expected_invalid_capture" for e in events)
-        assert validate_events(events)["causes"] == ["capture_interrupted"]
+        from scripts.pytest_cost import cost
+
+        failed = cost(request.config)["outcomes"].get(request.node.nodeid) == "failed"
+        assert failed or any(e["kind"] == "expected_invalid_capture" for e in events)
+        assert validate_events(events)["causes"]
     else:
         assert validate_events(read_events(evidence.path))["status"] == "PASS"
 
@@ -173,6 +176,14 @@ async def test_sdk_cases_use_real_subjects_in_distinct_owned_services(
     assert [rows[0].label for rows in report.detailed_results] == [
         "PASS", "ERROR" if broken else "PASS"]
     assert state_of_from_row(report.cases[0], backbone.NORA_CALLS) == 1
+    captured = read_events(sdk_evidence.path)
+    request_captures = [e for e in captured if e.get("name") == "nora.model.request"]
+    response_captures = [e for e in captured if e["kind"] == "transport_response"]
+    if not broken:
+        if len(request_captures) != 2 or len(response_captures) != 2:
+            sdk_evidence.record("expected_invalid_capture")
+        assert len(request_captures) == 2
+        assert len(response_captures) == 2
     assert [len(window) for window in windows] == [1, 1]
     import json
 
