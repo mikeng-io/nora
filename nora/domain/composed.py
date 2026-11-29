@@ -61,7 +61,6 @@ LEGACY_COMPOSERS = frozenset(
         "nora.agent.prefill:_replying_to_block",
         "nora.agent.speech_format:render_input",
         "nora.ingest.relevance_gate:render_context",
-        "nora.subject.context_selector_render:selector_prompt",
     }
 )
 

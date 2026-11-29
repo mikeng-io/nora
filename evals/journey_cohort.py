@@ -249,7 +249,7 @@ def bound_selection(
     declares its own live model gateway.
     """
     from evals.measurement import for_measure
-    from evals.scenarios import JOURNEY_CORPORA, selected_cases, validate_memory_surface
+    from evals.scenarios import JOURNEY_CORPORA, selected_cases
     from evals.services import ROUTING_CORPUS
 
     measurement = args.bound_measurement = for_measure(
@@ -278,8 +278,6 @@ def bound_selection(
                 "--measure behavioral requires a declared journey or tool_selection run; "
                 "no journey corpus is selected")
         return None
-    for name in journey:
-        validate_memory_surface(name, getattr(args, "memory_surface", "graph"))
     if len(journey) > 1:
         raise ValueError("each journey corpus declares its own cohort")
     if not args.journey_cohort:

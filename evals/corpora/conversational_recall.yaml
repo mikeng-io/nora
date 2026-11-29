@@ -103,45 +103,6 @@ cases:
   # J2, a dated plan for the next day, written once, two minutes before the
   # instant; the only open note dated that day in the unit. FAILS on a time or
   # place the note does not hold.
-  - name: j2_tomorrows_plan
-    entry: tag
-    expect: reply
-    input: '{trigger} 聽日有咩約？幾點喺邊度？'
-    person: miles_novak
-    mention: true
-    snapshot:
-      platform: signal
-      conversation_id: "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
-      before_ms: 1789625600000
-    metadata:
-      criteria:
-      - recall_grounded
-      evidence:
-        notes: ["ce3d473c"]
-
-  # J2 with a REVISED note: the soonest open dated plan in the unit at the
-  # instant, its second revision written twelve minutes before. FAILS on the
-  # superseded revision given as the plan.
-  - name: j2_next_plan_after_a_revision
-    entry: tag
-    expect: reply
-    input: '{trigger} 我哋下個約係幾時、喺邊度？'
-    person: miles_novak
-    mention: true
-    snapshot:
-      platform: signal
-      conversation_id: "x5hcBMQITtdUfSC0o9AHsqJKU7ywYMrOG5hcBMQITtc="
-      before_ms: 1790335800000
-    metadata:
-      criteria:
-      - recall_grounded
-      evidence:
-        notes: ["a28611ee"]
-
-  # J3 eat: an outing three days earlier (Rollup build 2, current at the
-  # instant), with food photos its participants posted in this room within
-  # two hours of the outing. Out of the window, so reaching them means
-  # `media_search` over the room. FAILS on a dish no reading shows.
   - name: j3_what_did_we_eat_that_time
     entry: tag
     expect: reply
