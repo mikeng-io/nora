@@ -73,20 +73,11 @@ def _fullwidth(s: str) -> str:
 # ---- denylist: one real value, every spelling
 
 
-@pytest.mark.parametrize(
-    "form",
-    [
-        NAME,
-        NAME.upper(),
-        NAME.lower(),
-        f"{GIVEN.lower()}_{FAMILY.lower()}",
-        f"{GIVEN.lower()}{FAMILY}",
-        f"{GIVEN}{FAMILY}".lower(),
-        f"test_{GIVEN.lower()}_{FAMILY.lower()}_x",
-        f'"hi\\n{NAME}: ok"',
-        f"{GIVEN}-{FAMILY}",
-    ],
-)
+@pytest.mark.parametrize("form", [
+    NAME, NAME.upper(), NAME.lower(), f"{GIVEN.lower()}_{FAMILY.lower()}",
+    f"{GIVEN.lower()}{FAMILY}", f"{GIVEN}{FAMILY}".lower(),
+    f"test_{GIVEN.lower()}_{FAMILY.lower()}_x", f'"hi\\n{NAME}: ok"', f"{GIVEN}-{FAMILY}",
+])
 def test_denylist_name_every_spelling(form):
     assert "denylist:text" in _rules(f"x = {form!r}\n")
 
@@ -95,46 +86,27 @@ def test_denylist_name_needs_every_token():
     assert _rules(f"hello {GIVEN} and {_invented_word()} {FAMILY}\n") == []
 
 
-@pytest.mark.parametrize(
-    "form",
-    [
-        PHONE,
-        f"+44 {NSN[:4]} {NSN[4:]}",
-        f"+44-{NSN[:4]}-{NSN[4:]}",
-        f"+44.{NSN[:4]}.{NSN[4:]}",
-        f"0{NSN}",
-        f"(0{NSN[:4]}) {NSN[4:]}",
-        f"44{NSN}@s.whatsapp.net",
-        _fullwidth(PHONE),
-        PHONE[:6] + "\u200b" + PHONE[6:],
-    ],
-)
+@pytest.mark.parametrize("form", [
+    PHONE, f"+44 {NSN[:4]} {NSN[4:]}", f"+44-{NSN[:4]}-{NSN[4:]}", f"+44.{NSN[:4]}.{NSN[4:]}",
+    f"0{NSN}", f"(0{NSN[:4]}) {NSN[4:]}", f"44{NSN}@s.whatsapp.net", _fullwidth(PHONE),
+    PHONE[:6] + "\u200b" + PHONE[6:],
+])
 def test_denylist_phone_every_spelling(form):
     assert "denylist:number" in _rules(f'sender = "{form}"\n')
 
 
-@pytest.mark.parametrize(
-    "form",
-    [
-        UUID,
-        UUID.upper(),
-        UUID.replace("-", ""),
-        UUID.replace("-", "").upper(),
-        f"id={UUID[:8]} short",
-    ],
-)
+@pytest.mark.parametrize("form", [
+    UUID, UUID.upper(), UUID.replace("-", ""), UUID.replace("-", "").upper(),
+    f"id={UUID[:8]} short",
+])
 def test_denylist_uuid_dashless_upper_and_prefix(form):
     assert "denylist:uuid" in _rules(f"{form}\n")
 
 
-@pytest.mark.parametrize(
-    "form",
-    [
-        GID,
-        GID.replace("+", "-").replace("/", "_").rstrip("="),
-        GID.replace("+", "%2B").replace("/", "%2F").replace("=", "%3D"),
-    ],
-)
+@pytest.mark.parametrize("form", [
+    GID, GID.replace("+", "-").replace("/", "_").rstrip("="),
+    GID.replace("+", "%2B").replace("/", "%2F").replace("=", "%3D"),
+])
 def test_denylist_signal_group_every_encoding(form):
     assert "denylist:b64" in _rules(f"group={form}\n")
 
@@ -997,6 +969,9 @@ def test_expansion_is_time_boxed(monkeypatch):
 def test_a_2mb_line_of_encoded_segments_scans_in_linear_time():
     """Four times the encoded input examines at most six times the characters."""
     import base64
+    import inspect
+
+    assert "urllib.parse.unquote_plus" not in inspect.getsource(P._unquote_plus)
 
     class DecodeWork:
         def __init__(self) -> None:

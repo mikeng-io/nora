@@ -29,7 +29,7 @@ async function open(name, headers, noSw) {
     ...(noSw ? { serviceWorkers: "block" } : {}),
   });
   const page = await context.newPage();
-  const entry = { context, page, responses: [], errors: [] };
+  const entry = { context, page, responses: [], errors: [], armed: new Map() };
   page.on("pageerror", (e) => entry.errors.push(`pageerror: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() === "error" && !/GL Driver Message|WebGL/.test(m.text())) {
@@ -40,7 +40,8 @@ async function open(name, headers, noSw) {
     try {
       const headers = res.headers();
       const record = { url: res.url(), status: res.status(),
-        method: res.request().method() };
+        method: res.request().method(), body: "" };
+      entry.responses.push(record);
       if (headers["x-action-redirect"]) record.actionRedirect = headers["x-action-redirect"];
       if (headers.location) record.location = headers.location;
       const type = headers["content-type"] ?? "";
@@ -48,15 +49,37 @@ async function open(name, headers, noSw) {
       // result or redirect payload the client acted on.
       if (type.includes("json") || type.includes("x-component")
           || type.includes("text/plain")) {
-        const body = await res.text();
-        record.body = body.length > CAP ? body.slice(0, CAP) : body;
+        record.bodyPromise = res.text().then((body) => {
+          record.body = body.length > CAP ? body.slice(0, CAP) : body;
+          delete record.bodyPromise;
+          return record.body;
+        });
+        await record.bodyPromise;
       }
-      entry.responses.push(record);
     } catch {
       // A raced/closed target's unreadable body is not evidence either way.
     }
   });
   contexts.set(name, entry);
+}
+
+
+function responseMatch(response, command) {
+  const url = typeof response.url === "string" ? response.url : response.url();
+  const method = response.request ? response.request().method() : response.method;
+  if (command.method && method !== command.method) return false;
+  if (command.path) return new URL(url).pathname === command.path;
+  return url.includes(command.url_part);
+}
+
+function responseKey(command) {
+  return `${command.method ?? ""}:${command.path ?? command.url_part ?? ""}`;
+}
+
+async function responsePayload(entry, response) {
+  const body = await response.text();
+  return { status: response.status(), url: response.url(),
+    body: body.length > CAP ? body.slice(0, CAP) : body };
 }
 
 function ctx(name) {
@@ -120,17 +143,32 @@ const handlers = {
       .filter({ visible: true }).first();
     return { visible: await loc.isVisible().catch(() => false) };
   },
+  arm_response: async (c) => {
+    const entry = ctx(c.name);
+    const waiting = entry.page.waitForResponse(
+      (r) => responseMatch(r, c), { timeout: c.timeout_ms ?? 30_000 })
+      .then((res) => responsePayload(entry, res))
+      .catch(() => ({ status: null, url: null,
+        errors: entry.errors,
+        responses: entry.responses.slice(-20).map((r) => ({
+          url: r.url, status: r.status, method: r.method })) }));
+    entry.armed.set(responseKey(c), waiting);
+    return {};
+  },
   wait_response: async (c) => {
     const entry = ctx(c.name);
-    const match = (r) => r.url.includes(c.url_part)
-      && (!c.method || r.method === c.method);
-    const seen = entry.responses.find(match);
-    if (seen) return { status: seen.status, url: seen.url, body: seen.body ?? "" };
+    const key = responseKey(c);
+    if (entry.armed.has(key)) {
+      const armed = entry.armed.get(key);
+      entry.armed.delete(key);
+      return armed;
+    }
+    const seen = entry.responses.find((r) => responseMatch(r, c));
+    if (seen) return { status: seen.status, url: seen.url,
+      body: seen.bodyPromise ? await seen.bodyPromise.catch(() => "") : seen.body ?? "" };
     try {
       const res = await entry.page.waitForResponse(
-        (r) => r.url().includes(c.url_part)
-          && (!c.method || r.request().method() === c.method),
-        { timeout: c.timeout_ms ?? 30_000 });
+        (r) => responseMatch(r, c), { timeout: c.timeout_ms ?? 30_000 });
       return { status: res.status(), url: res.url(), body: await res.text() };
     } catch {
       return { status: null, url: null,
