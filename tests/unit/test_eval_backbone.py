@@ -37,61 +37,6 @@ from tests.unit.eval_dispatch_capture import unit_dispatch_capture as unit_dispa
 
 meets_grader = MeetsGrader()
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # --- `_drive()`'s own mechanisms. The tests above exercise the GRADERS on
 # hand-built `EvaluationData`, never `_drive()` itself. These use fake
 # ports/obtain/sandbox to exercise the real `_drive()` without a live
@@ -103,16 +48,13 @@ meets_grader = MeetsGrader()
 # `_drive()` reaches — the sandbox database, `obtain()`, and
 # `sandbox_from_snapshot()` — and nothing else is stubbed. ---------------
 
-
 class _FakeAwaitable:
     async def cancel_all(self) -> None: ...
     async def aclose(self) -> None: ...
     async def close(self) -> None: ...
 
-
 class _FakeDoctrine:
     doctrine_text = "the doctrine text"
-
 
 class _FakeDeps:
     background = _FakeAwaitable()
@@ -120,9 +62,7 @@ class _FakeDeps:
     client = _FakeAwaitable()
     doctrine = _FakeDoctrine()
 
-
 _FAKE_CFG = SimpleNamespace(engagement=SimpleNamespace(trigger=SimpleNamespace(text="nora")))
-
 
 class _FakeSubject:
     deps = _FakeDeps()
@@ -140,10 +80,8 @@ _SHOT = {
     "before_ms": 1_752_000_000_000,
 }
 
-
 def _case(name: str = "probe", input: str = "x", **metadata: Any) -> Case:
     return Case(name=name, input=input, metadata={"snapshot": dict(_SHOT), **metadata})
-
 
 def _spec(entry: str, **kwargs: Any) -> Spec:
     """A `Spec` stating its own roster and room set — the deployment's files
@@ -153,19 +91,15 @@ def _spec(entry: str, **kwargs: Any) -> Spec:
         **{"identity": "[persons.miles_novak]\n", "policy": 'default = "deny"\n', **kwargs},
     )
 
-
 @contextlib.asynccontextmanager
 async def _fake_sandbox_database(source_url: str, *, template: str | None = None):
     yield f"{source_url}_sb"
 
-
 async def _fake_obtain(_spec: object) -> _FakeSubject:
     return _FakeSubject()
 
-
 async def _fake_sandbox(_subject: object, **kwargs: Any) -> Sandboxed:
     return Sandboxed(now_ms=int(kwargs["before_ms"]), rows={}, transcript=("earlier line",))
-
 
 @pytest.fixture
 def one_path(monkeypatch, unit_dispatch_capture):
@@ -194,11 +128,6 @@ def one_path(monkeypatch, unit_dispatch_capture):
 
     monkeypatch.setattr(backbone, "index_sandbox", indexed)
 
-
-
-
-
-
 async def test_drive_captures_a_real_prefill_span_emitted_during_the_drive(monkeypatch, one_path):
     """Swapping `_prefill_capture()` for a fresh, unattached exporter must
     redden a test. This drives
@@ -220,11 +149,7 @@ async def test_drive_captures_a_real_prefill_span_emitted_during_the_drive(monke
     data = EvaluationData(input="x", actual_environment_state=result["environment_state"])
     assert state_of(data, NORA_BLOCKS_EMPTY) == "notes,standing"
 
-
-
-
 # --- the anchor: the ONLY way a case says what she knows -------------------
-
 
 async def test_a_case_with_no_anchor_is_unanchored_and_an_error(monkeypatch, one_path):
     """A case with no `snapshot:` is UNANCHORED — it must ERROR, never be skipped and never be run
@@ -236,7 +161,6 @@ async def test_a_case_with_no_anchor_is_unanchored_and_an_error(monkeypatch, one
     case = Case(name="no-anchor", input="x", metadata={"expect": "none"})
     with pytest.raises(ValueError, match="UNANCHORED"):
         await backbone._drive(case, _spec("tag"))
-
 
 def test_nora_task_reports_an_unanchored_case_as_an_error_not_a_verdict(
     monkeypatch, unit_dispatch_capture,
@@ -250,9 +174,6 @@ def test_nora_task_reports_an_unanchored_case_as_an_error_not_a_verdict(
         EvaluationData(input="x", metadata={"expect": "none"},
                        actual_environment_state=result["environment_state"])
     )[0].label == ERROR
-
-
-
 
 async def test_a_snapshot_stating_more_than_the_room_and_instant_is_refused(monkeypatch, one_path):
     """A case that states its own `transcript_limit`, `culture_key` or
@@ -269,7 +190,6 @@ async def test_a_snapshot_stating_more_than_the_room_and_instant_is_refused(monk
         assert extra in str(info.value)
         for key in SNAPSHOT_KEYS:
             assert key in str(info.value)
-
 
 async def test_drive_composes_the_real_room_at_its_own_instant(monkeypatch, one_path):
     """The SubjectSpec handed to `obtain()` names the REAL room the snapshot
@@ -304,7 +224,6 @@ async def test_drive_composes_the_real_room_at_its_own_instant(monkeypatch, one_
     assert spec.database_url.endswith("_sb"), "composed against the SANDBOX, not the source"
     assert spec.environment is not None
 
-
 async def test_only_explicit_subject_overrides_are_applied(monkeypatch, one_path):
     """Only the explicitly declared overrides reach composition."""
     captured: dict[str, Any] = {}
@@ -322,7 +241,6 @@ async def test_only_explicit_subject_overrides_are_applied(monkeypatch, one_path
         _case("redirect-probe"), _spec("tag", overrides={"heartbeat.enabled": True}),
     )
     assert captured["spec"].overrides == {"heartbeat.enabled": True}
-
 
 async def test_drive_reads_the_deployments_own_files_when_spec_states_none(
     monkeypatch, one_path, tmp_path,
@@ -354,7 +272,6 @@ async def test_drive_reads_the_deployments_own_files_when_spec_states_none(
     assert captured["spec"].policy == "the real policy"
     assert captured["spec"].identity == "the real roster"
 
-
 async def test_drive_seeds_the_sandbox_from_the_source_at_the_instant(monkeypatch, one_path):
     """`sandbox_from_snapshot` is reached with the SOURCE (never the sandbox
     url), the case's own instant, and the entry point's own window rule:
@@ -384,7 +301,6 @@ async def test_drive_seeds_the_sandbox_from_the_source_at_the_instant(monkeypatc
         "the port is driven at the sandbox's instant, which IS the case's"
     )
 
-
 def test_as_nora_case_carries_the_case_through_and_renders_the_trigger():
     """`evals/rebuilt/entry.py`'s `dreamer` reads `case.category`; `tag` reads
     `person`/`mention`; the note checks read `metadata`. `{trigger}` renders
@@ -403,26 +319,10 @@ def test_as_nora_case_carries_the_case_through_and_renders_the_trigger():
     assert nora_case.input == "nora hi / n ora"
     assert nora_case.metadata["must_cite"] == [1]
 
-
 def test_as_nora_case_defaults_the_speaker_to_the_operator_and_no_mention():
     nora_case = backbone._as_nora_case(_case(), _spec("tag"), trigger="nora")
     assert nora_case.person == "miles_novak"
     assert nora_case.mention is False
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #: A body in the note-body schema, over `_schema_out`'s shown set (invented).
 _SCHEMA_BODY = (
@@ -431,32 +331,13 @@ _SCHEMA_BODY = (
     "## Owed\n- Ben -> book a table -> 2026-10-01 [8]"
 )
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # `sampled()`/`sample_read()`: a model-dependent case can SWAP verdicts across
 # runs at `sample: 1` — the SDK has no repeat parameter, and `Case`/caching
 # key on `case_name`, so these tests drive a REAL `Experiment` rather than
 # asserting the shape (`report.cases`/`report.detailed_results` are flattened
 # per (case x evaluator) pair, not per case).
 
-
 _labelled_seq = iter(range(1_000_000))
-
 
 class _Labelled(Evaluator):
     """Always answers the same label, regardless of which draw is asked."""
@@ -469,7 +350,6 @@ class _Labelled(Evaluator):
         test_pass = self._label == PASS
         score = 1.0 if test_pass else 0.0
         return [EvaluationOutput(score=score, test_pass=test_pass, label=self._label)]
-
 
 class _ByDrawName(Evaluator):
     """Answers a label keyed by the draw's own (sampled-suffixed) name — the
@@ -484,25 +364,21 @@ class _ByDrawName(Evaluator):
         test_pass = label == PASS
         return [EvaluationOutput(score=1.0 if test_pass else 0.0, test_pass=test_pass, label=label)]
 
-
 def test_sampled_draws_are_uniquely_named_off_the_base_case():
     base = Case(name="speak-1", input="x")
     draws = sampled(base, 3)
     assert [d.name for d in draws] == ["speak-1#1", "speak-1#2", "speak-1#3"]
     assert [d.session_id for d in draws] == ["speak-1#1", "speak-1#2", "speak-1#3"]
 
-
 def testbase_name_reverses_a_sampled_suffix():
     assert reading.base_name("speak-1#1") == "speak-1"
     assert reading.base_name("speak-1#12") == "speak-1"
-
 
 def testbase_name_is_unchanged_for_a_name_sampled_never_drew():
     assert reading.base_name("speak-1") == "speak-1"
     assert reading.base_name("room#general") == "room#general", (
         "a '#' not followed by a digit is not a sampled() suffix"
     )
-
 
 def test_sample_read_all_draws_agreeing_reads_the_shared_verdict():
     base = Case(name="speak-1", input="x")
@@ -514,7 +390,6 @@ def test_sample_read_all_draws_agreeing_reads_the_shared_verdict():
 
     assert readings["speak-1"] == SampleReading(verdict=PASS, passed=2, failed=0, errored=0)
     assert readings["silence-1"] == SampleReading(verdict=PASS, passed=1, failed=0, errored=0)
-
 
 def test_sample_read_disagreement_reads_unstable_not_a_majority_vote():
     """The point of `sample_read()`: two draws splitting PASS/FAIL must never
@@ -531,7 +406,6 @@ def test_sample_read_disagreement_reads_unstable_not_a_majority_vote():
     assert reading.verdict == UNSTABLE
     assert (reading.passed, reading.failed, reading.errored) == (1, 1, 0)
 
-
 def test_sample_read_every_draw_erroring_reads_error_not_unstable():
     """Rule 3 (ERROR is not FAIL and is never PASS): a base case whose every
     draw errored reads ERROR, not UNSTABLE — it never once produced a verdict
@@ -542,7 +416,6 @@ def test_sample_read_every_draw_erroring_reads_error_not_unstable():
     report = experiment.run_evaluations(task=lambda case: {})
 
     assert sample_read(report)["speak-1"].verdict == ERROR
-
 
 def test_sample_read_groups_across_multiple_evaluators_per_draw():
     """`report.detailed_results` is flattened per (case x evaluator), not
@@ -555,12 +428,10 @@ def test_sample_read_groups_across_multiple_evaluators_per_draw():
     reading = sample_read(report)["speak-1"]
     assert reading == SampleReading(verdict=PASS, passed=4, failed=0, errored=0)
 
-
 class _FakeJudgement:
     def __init__(self, verdict: str, error: str | None = None) -> None:
         self.verdict = verdict
         self.error = error
-
 
 class _FakeJudge(JudgeBindings):
     """Stands in for `evals.rebuilt.grading.Judge` — no network."""
@@ -573,7 +444,6 @@ class _FakeJudge(JudgeBindings):
     async def grade(self, **kwargs: Any) -> _FakeJudgement:
         self.calls.append(kwargs)
         return _FakeJudgement(self._verdict, self._error)
-
 
 async def test_drive_never_judges_blind_when_no_window_was_captured(monkeypatch, one_path):
     """A judge given `source=None` still grades —
@@ -609,7 +479,6 @@ async def test_drive_never_judges_blind_when_no_window_was_captured(monkeypatch,
     assert rebuilt.meets("reply") is None, (
         "an Outcome with this error must read as the third answer, never a pass or a fail"
     )
-
 
 async def test_the_judges_source_is_the_rendered_window_not_the_whole_seed(
     monkeypatch, one_path, tmp_path,
@@ -676,7 +545,6 @@ async def test_the_judges_source_is_the_rendered_window_not_the_whole_seed(
         "a row from BEFORE the rendered window reached the judge — #459 is back"
     )
 
-
 async def test_drive_never_judges_when_no_judge_is_configured(monkeypatch, one_path):
     """The default (`Spec.judge = None`)."""
 
@@ -688,7 +556,6 @@ async def test_drive_never_judges_when_no_judge_is_configured(monkeypatch, one_p
 
     data = EvaluationData(input="x", actual_environment_state=result["environment_state"])
     assert state_of(data, NORA_JUDGED) == ""
-
 
 async def test_drive_never_judges_silence(monkeypatch, one_path):
     """Judging an empty reply answers a question nobody asked, and a judge
@@ -704,12 +571,10 @@ async def test_drive_never_judges_silence(monkeypatch, one_path):
 
     assert judge.calls == []
 
-
 # `MeetsGrader` — the corpus port. Delegates to the SAME
 # `evals.rebuilt.domain.Outcome.meets()` rather than reimplementing its
 # vocabulary logic: `create`/`update`/`remind`/`either`/a judge's verdict/the
 # corpus's own structural checks.
-
 
 def _meets_data(
     *,
@@ -730,13 +595,11 @@ def _meets_data(
         ],
     )
 
-
 def test_meets_grader_either_needs_something_to_have_happened():
     out = meets_grader.evaluate(_meets_data(expect="either", said=1))[0]
     assert out.label == PASS
     out = meets_grader.evaluate(_meets_data(expect="either"))[0]
     assert out.label == ERROR, "either says both ANSWERS are acceptable, not that silence is"
-
 
 def test_meets_grader_either_passes_a_turn_that_decided_on_silence():
     """A participation turn that ran and deliberately declined the floor is one
@@ -746,31 +609,17 @@ def test_meets_grader_either_passes_a_turn_that_decided_on_silence():
     out = meets_grader.evaluate(_meets_data(expect="either"))[0]
     assert out.label == ERROR
 
-
 def test_meets_grader_a_judge_fail_overrides_a_structural_pass():
     out = meets_grader.evaluate(_meets_data(expect="reply", said=1, judged="FAIL"))[0]
     assert out.label == FAIL, "a reply the judge called wrong is not rescued by having replied"
-
 
 def test_meets_grader_a_judge_review_is_error_not_a_verdict():
     out = meets_grader.evaluate(_meets_data(expect="reply", said=1, judged="REVIEW"))[0]
     assert out.label == ERROR, "REVIEW is the judge declining to answer, not an opinion about her"
 
-
 def test_meets_grader_an_error_is_error_regardless_of_expect():
     out = meets_grader.evaluate(_meets_data(expect="reply", said=1, error="boom"))[0]
     assert out.label == ERROR
-
-
-
-
-
-
-
-
-
-
-
 
 async def test_circle_hold_enters_real_participation_send_permission(monkeypatch):
     from evals.rebuilt import entry
@@ -793,7 +642,6 @@ async def test_circle_hold_enters_real_participation_send_permission(monkeypatch
         outcome = await entry.participation(subject, case, now_ms=1234)
         assert outcome.error is None and outcome.outcome_token == 'silent'  # noqa: S105
     assert calls == [{'send_permitted': False}, {}]
-
 
 def test_an_abandoned_drives_env_cannot_hold_the_guard_past_the_budget(
         monkeypatch: pytest.MonkeyPatch) -> None:
