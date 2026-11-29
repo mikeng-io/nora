@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import contextlib
 import io
@@ -10,6 +9,7 @@ import json
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
@@ -17,6 +17,7 @@ from opentelemetry import trace
 
 from evals import backbone
 from evals.__main__ import _run_one
+from evals.cli import eval_parser
 from evals.journey_cohort import bound_selection
 from evals.measurement import BEHAVIORAL
 from evals.scenarios import experiment_for, selected_cases
@@ -184,7 +185,16 @@ def local_non_model_services(monkeypatch):
     return actions
 
 
-async def _seed_anchor(clean_pg_url):
+async def _seed_anchor(clean_pg_url, pg_template, tmp_path):
+    from nora.subject import Knowledge
+    from tests.sandbox_fixtures import seed_source
+
+    await seed_source(
+        clean_pg_url, tmp_path, Knowledge(transcript=("Generated earlier conversation",)),
+        template=pg_template, room=("signal", ROOM), before_ms=NOW,
+    )
+    # The corpus anchor is one measured real-room instant; keep that row at the
+    # exact timestamp while the production seed above owns the graph vectors.
     engine = create_sql_engine(clean_pg_url)
     try:
         row_id = await SqlRecordStore(engine).append(
@@ -196,9 +206,22 @@ async def _seed_anchor(clean_pg_url):
 
         import sqlalchemy as sa
         async with engine.begin() as conn:
-            await conn.execute(sa.text(
-                "UPDATE row_history SET recorded_at = :at WHERE table_name = 'messages'"),
-                {"at": datetime.fromtimestamp((NOW - 1000) / 1000, UTC), "id": str(row_id)})
+            result = await conn.execute(sa.text(
+                "UPDATE row_history SET recorded_at = :at "
+                "WHERE table_name = 'messages' "
+                "AND row_key = jsonb_build_object('id', CAST(:id AS integer))"),
+                {"at": datetime.fromtimestamp((NOW - 1000) / 1000, UTC), "id": row_id})
+            assert result.rowcount == 1
+        from nora.infra.sql import history
+
+        visible = 0
+        async with engine.connect() as conn:
+            async for batch in history.as_of(
+                    conn, "messages", datetime.fromtimestamp(NOW / 1000, UTC)):
+                visible += sum(
+                    image.get("platform") == "signal" and image.get("conversation_id") == ROOM
+                    for image in batch)
+        assert visible == 1
     finally:
         await engine.dispose()
 
@@ -215,15 +238,6 @@ def _routing_services(tmp_path, upstream, label):
     return path, load_services(path)
 
 
-def _bind_cli_selection(tmp_path, upstream, label, budget):
-    path, services = _routing_services(tmp_path, upstream, label)
-    args = argparse.Namespace(
-        measure="behavioral", journey_cohort=None, services=path,
-        service_inputs=services, run_budget=budget, run_input_bytes=None,
-        sample=1, subject_overrides=None, judge=None, print_input=None,
-        memory_surface="off")
-    assert bound_selection(args, ["tool_selection"], frozenset({CASE})) is None
-    return args
 
 
 def _overrides(upstream, *, search=False):
@@ -242,12 +256,41 @@ def _overrides(upstream, *, search=False):
     return overrides
 
 
+def _bind_cli_selection(tmp_path, upstream, label, budget):
+    path, services = _routing_services(tmp_path, upstream, label)
+    args = eval_parser().parse_args([
+        "tool_selection", "--measure", "behavioral", "--case", CASE,
+        "--run-budget", str(budget), "--services", str(path),
+    ])
+    args.service_inputs = services
+    assert bound_selection(args, ["tool_selection"], frozenset({CASE})) is None
+    return args
+
+
+def test_behavioral_selection_parser_reaches_the_gateway_recording_refusal(tmp_path):
+    upstream = SimpleNamespace(url="http://127.0.0.1:9")
+    path, service_inputs = _routing_services(tmp_path, upstream, "generated")
+    args = eval_parser().parse_args([
+        "tool_selection", "--measure", "behavioral", "--case", CASE,
+        "--run-budget", "5", "--services", str(path),
+    ])
+    args.service_inputs = service_inputs
+    from nora.subject.recorded_services import RecordedServices
+
+    args.service_inputs.corpora["tool_selection"][CASE] = RecordedServices({
+        "version": 1, "bindings": {"platforms.signal.base_url": "bridge"},
+        "services": {"bridge": []},
+    })
+    with pytest.raises(ValueError, match="requires one gateway recording per selected case"):
+        bound_selection(args, ["tool_selection"], frozenset({CASE}))
+
+
 async def _draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=False):
     args = _bind_cli_selection(tmp_path, upstream, label, budget_text)
     only = frozenset({CASE})
     experiment, task = experiment_for(
         "tool_selection", source_url=clean_pg_url, only=only,
-        services=args.service_inputs.corpora["tool_selection"], memory_surface="off",
+        services=args.service_inputs.corpora["tool_selection"],
         overrides=_overrides(upstream, search=search), measurement=BEHAVIORAL)
     backbone._prefill_capture()
     with eval_host_lock() as fd:
@@ -273,7 +316,8 @@ async def _draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=
 
 
 async def test_tool_selection_behavioral_route_crosses_the_bound_gateway(
-        tmp_path, clean_pg_url, routing_upstream, local_non_model_services, monkeypatch):
+        tmp_path, clean_pg_url, pg_template, routing_upstream,
+        local_non_model_services, monkeypatch):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated")
     monkeypatch.setenv("TAVILY_API_KEY", "generated")
     upstream = routing_upstream
@@ -284,7 +328,7 @@ async def test_tool_selection_behavioral_route_crosses_the_bound_gateway(
         '[[persons.miles_novak.signal]]\nphone = "+852111"\n')
     (deployment / "policy.toml").write_text(default_policy(("signal", ROOM)))
     monkeypatch.setattr(backbone, "_DEPLOYMENT_DIR", deployment)
-    await _seed_anchor(clean_pg_url)
+    await _seed_anchor(clean_pg_url, pg_template, tmp_path)
     assert selected_cases("tool_selection", only=frozenset({CASE}))[0].name == CASE
 
     upstream.mode = "pass"
@@ -324,6 +368,8 @@ async def test_tool_selection_behavioral_route_crosses_the_bound_gateway(
     assert "external_dependency_not_isolated" in retained
 
 
+
+
 async def _run_cli_draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=False):
     args = _bind_cli_selection(tmp_path, upstream, label, budget_text)
     backbone._prefill_capture()
@@ -341,7 +387,6 @@ async def _run_cli_draw(tmp_path, clean_pg_url, upstream, label, *, budget_text,
                         await asyncio.to_thread(
                             _run_one, "tool_selection", source_url=clean_pg_url,
                             judge=None, sample=1, only=frozenset({CASE}),
-                            memory_surface="off",
                             subject_overrides=_overrides(upstream, search=search),
                             services=args.service_inputs.corpora["tool_selection"],
                             measurement=BEHAVIORAL)
@@ -359,7 +404,8 @@ async def _run_cli_draw(tmp_path, clean_pg_url, upstream, label, *, budget_text,
 
 
 async def test_tool_selection_behavioral_receipt_preserves_route_verdicts(
-        tmp_path, clean_pg_url, routing_upstream, local_non_model_services, monkeypatch):
+        tmp_path, clean_pg_url, pg_template, routing_upstream,
+        local_non_model_services, monkeypatch):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated")
     monkeypatch.setenv("TAVILY_API_KEY", "generated")
     deployment = tmp_path / "deployment-receipt"
@@ -369,7 +415,7 @@ async def test_tool_selection_behavioral_receipt_preserves_route_verdicts(
         '[[persons.miles_novak.signal]]\nphone = "+852111"\n')
     (deployment / "policy.toml").write_text(default_policy(("signal", ROOM)))
     monkeypatch.setattr(backbone, "_DEPLOYMENT_DIR", deployment)
-    await _seed_anchor(clean_pg_url)
+    await _seed_anchor(clean_pg_url, pg_template, tmp_path)
     upstream = routing_upstream
 
     for mode, label, budget, search in (

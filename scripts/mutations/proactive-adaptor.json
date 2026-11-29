@@ -117,12 +117,5 @@
     "old": "                row.id, note_id, convo.unit,\n            )\n            return ReminderState.FAILED, FAILED_ERROR",
     "new": "                row.id, note_id, convo.unit,\n            )\n            return ReminderState.CANCELLED, CANCELLED_NOTE_RETIRED",
     "target": "tests/unit/test_proactive_screen.py::test_a_note_the_rows_unit_cannot_reach_fails_closed"
-  },
-  {
-    "name": "audit: a silent failure behind a silent act turn is ERROR",
-    "file": "nora/subject/proactive.py",
-    "old": "        if state != \"closed\":",
-    "new": "        if False:",
-    "target": "tests/integration/test_the_rebuilt_suite_runs.py::test_a_proactive_case_never_grades_on_a_wiring_refusal"
   }
 ]

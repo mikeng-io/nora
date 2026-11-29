@@ -194,6 +194,8 @@ def test_template_sink_refusal_precedes_evidence_and_body(
     assert "configured evaluation visibility unavailable" in capsys.readouterr().err
 
 
+
+
 def test_full_corpus_and_long_sdk_stream_export_without_drops(
         evidence_root, monkeypatch, example_config_path, tmp_path, otlp_wire):
     from strands.telemetry.tracer import get_tracer
@@ -210,7 +212,7 @@ def test_full_corpus_and_long_sdk_stream_export_without_drops(
 
     monkeypatch.setattr(backbone, "_drive_uncaptured", drive)
     experiment = Experiment(cases=[Case(name=f"generated-{i}", input=str(i)) for i in range(129)],
-                            evaluators=[backbone.AbsenceGrader()])
+                            evaluators=[backbone.MeetsGrader()])
     monkeypatch.setattr(cli, "experiment_for", lambda *a, **k: (
         experiment, backbone.nora_task(backbone.Spec(source_url="", entry="tag"))))
     monkeypatch.setattr(cli, "census", lambda _, *, cohort=None: "generated census")
@@ -262,6 +264,8 @@ def test_full_corpus_and_long_sdk_stream_export_without_drops(
     assert attrs(root)["nora.eval.capture.status"] == "complete"
     assert attrs(root)["nora.eval.export.status"] == "pending_root"
     assert next(e for e in data if e["kind"] == "export_result")["status"] == "acknowledged"
+
+
 
 
 @pytest.mark.parametrize("failure", ["receipt", "model", "body"])

@@ -284,8 +284,8 @@ GRADING=(--grading-contract "$GRADING_CONTRACT" --grading-contract-sha256 "$GRAD
 uv run python -m evals --list    # corpora, entry points, classes
 # Alternative selections: each needs its matching reviewed contract/hash, not one file for all three.
 uv run python -m evals --all --services "$SERVICE_RECORDINGS" "${GRADING[@]}"
-uv run python -m evals relevance_gate --sample 3 --services "$SERVICE_RECORDINGS" "${GRADING[@]}"
-uv run python -m evals injections identity_grounding --judge \
+uv run python -m evals trigger --sample 3 --services "$SERVICE_RECORDINGS" "${GRADING[@]}"
+uv run python -m evals injections being_contradicted --judge \
   --services "$SERVICE_RECORDINGS" "${GRADING[@]}"
 ```
 
@@ -309,8 +309,8 @@ uv run python -m evals injections identity_grounding --judge \
 - `--deployment-config` defaults to the deployment's `config.toml`; the run
   refuses to start if the rebuilt `config.evaluation.toml` differs from it
   outside `ALLOWED_TO_DIFFER`.
-- Read the census. A parked case is counted, never run; an unanchored case
-  ERRORs. ERROR is never PASS.
+- Read the census. No case is parked. An unanchored case runs and its draw is
+  ERROR; ERROR is never PASS.
 - The branch under test is a separate checkout: fetch and check out the ref
   first, or the run measures old code and reads like a success.
 - One run at a time on the host (`pgrep -af "[p]ython.*-m evals"` first).
@@ -359,16 +359,9 @@ terminal record is incomplete, including a process killed before cleanup.
 Span start records survive interruption; unfinished spans cannot promise a
 complete response. Failure to write evidence invalidates the run and stops new
 work; inability to create the artifact refuses the run. `--list` and
-`--print-input` remain inspection commands without model execution. Collector
+`--list` remains an inspection command without model execution. Collector
 availability and private evidence retention are separate operational checks;
 this local artifact does not prove delivery to SigNoz or semantic acceptance.
-
-## The Cognition session corpus
-
-The legacy Cognition session is removed, so every case of
-`evals/corpora/cognition_session.yaml`, `tool_selection_cognition.yaml` and
-`standing_unit.yaml` is parked with its reason and returns when a graph wake entry
-runs it. Nothing anchors or replays them meanwhile.
 
 ## Cloud development and private evaluation
 
@@ -418,9 +411,8 @@ move, before and after, same `--sample`. The make targets are shortcuts:
 
 | target | runs |
 |---|---|
-| `make eval-gate` | `relevance_gate` |
 | `make eval-participation` | `participation`, the flip gate (below) |
-| `make eval-adversarial-corpora` | the injection, grounding, scope and contradiction corpora, judged |
+| `make eval-adversarial-corpora` | `injections`, `near_miss` and `being_contradicted`, judged |
 
 Routing ("which tool did she reach for") is the `tool_selection` corpus,
 graded on the tools that actually executed; `--reasons` prints them per draw
@@ -452,8 +444,8 @@ whether she replied.
    Read the model's INPUT for that turn (the Langfuse trace) before touching
    its instruction.
 2. **Measure.** Add the case to the corpus that owns that behaviour (a
-   routing miss to `tool_selection`), and read it offline (`--print-input`,
-   the case's anchor and expectation) to confirm the input shows the failure
+   routing miss to `tool_selection`), and read its anchored input offline
+   (the case's anchor and expectation) to confirm the input shows the failure
    and to name its cause. No run yet: its failing number comes from the
    before arm of step 3's run, per `.agents/skills/nora-eval/SKILL.md` "An
    eval confirms a fix; it never finds one".
@@ -489,37 +481,3 @@ deploy host, like every live corpus.
 
 **The loop:** a participation failure you fixed but did not add a case for is a
 failure you will ship again. Add the case (or tighten the twin).
-
-### Context exposure experiment
-
-The existing tag replay accepts `--context-arm full|rules|flash` (default `full`)
-with `--context-report /tmp/context-arm.json`. Select one tag corpus. Runtime
-never imports the filter: the eval temporarily patches the existing prefill
-assembly call and restores it when the run ends. Retrieval still assembles the
-whole `TagContext`. Culture, Standing, identity, notes, transcript depth and tool
-admission are unchanged. Only `peer_history`, `documents`, `computer` and
-`subagents` can be withheld.
-When history is withheld, the experiment clears the room's `about` short-circuit
-flag so the tool can retrieve it; retrieved history is not necessarily exposed.
-
-`rules` retains full context except for explicit arithmetic and simple split-bill
-questions. `flash` calls `ollamacloud/deepseek-v4.1-flash` through the host's
-OmniRoute endpoint, using `OMNIROUTE_API_KEY`. Its exact system instruction and
-input block table live in `nora/subject/context_filter.py`. Input uses the current
-message, tagger name, peer card, Culture, Standing, last eight transcript rows
-with ages, and candidate previews bounded to 600 characters. The selector emits
-only optional block names and the unchanged full transcript window. Invalid
-output or a transport failure retains full context, and makes the experiment
-unsuccessful even if Nora's fallback reply passes.
-
-Receipts bind exposure sizes, selected/withheld blocks, selector latency, complete
-turn latency, provider/cache identity and selector usage to each replay draw.
-They contain no room text. Existing prefill `blocks_rendered` still describes
-assembled material; `nora.context_filter.withheld` identifies the experiment's
-additional exposure restriction. Default full mode makes no selector call.
-
-Compare the same anchored cases and deployment model across all three arms.
-Use `--reasons` for tool routing. One draw is a smoke check, not an accuracy rate.
-Tool-route grades do not establish reply quality; judged corpora remain subject
-to the open judge-timeout defect. Static Nora instructions and tool schemas are
-unchanged, but per-turn context changes can still affect provider caching.

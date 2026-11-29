@@ -1,7 +1,7 @@
 """No live writer projects the legacy memory index.
 
 The projector and its tests stay while the legacy tables do: explicit replay,
-recovery and bake-off substrate may still seed it, and deletion custody still
+recovery substrate may still seed it, and deletion custody still
 calls `drop`. What left in this layer is the production write-through: a
 record, notebook, rollup, social or media write no longer writes a legacy
 node, edge or graph-work row as a side effect.
@@ -41,7 +41,6 @@ _ALLOWED_PROJECTION_FILES = frozenset({
     "nora/infra/sql/memory_index.py",
     "nora/app/graph_project.py",
     "nora/infra/sql/profile.py",
-    "nora/subject/lexical_seed.py",
 })
 
 #: The retained sandbox replay, reached through `scripts/cognition_loop/run.py`.
@@ -264,7 +263,6 @@ def test_the_scan_sees_every_import_form() -> None:
 def test_the_scan_has_positive_controls_in_the_tree() -> None:
     """The retained substrate really does call the projector; an empty scan is red."""
     sites = {(path, name) for path, _, name in _production_projection_calls()}
-    assert ("nora/subject/lexical_seed.py", "project") in sites
     assert ("nora/infra/sql/profile.py", "project") in sites
     assert ("nora/app/graph_project.py", "project") in sites
     assert ("nora/app/graph_project.py", "reproject_episodes") in sites

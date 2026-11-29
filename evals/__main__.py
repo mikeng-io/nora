@@ -19,16 +19,10 @@ from typing import Any
 from evals import pseudonyms
 from evals.accounting import accepted, accounted, describe_outcome
 from evals.backbone import (
-    NORA_ERROR,
-    NORA_POSITION,
-    NORA_SHOWN,
-    NORA_WORKING_SET,
     PASS,
     RUN_ID,
-    Spec,
     _prefill_capture,
     drain_spend,
-    nora_task,
     retain_report,
 )
 from evals.cli import BUDGET_MINUTES, eval_parser, run_budget_for
@@ -39,14 +33,12 @@ from evals.reading import base_name, read, sample_read
 from evals.rebuilt.grading import DEFAULT_SAMPLES, Judge
 from evals.scenarios import (
     CORPUS_ENTRY,
-    FULL_RESTORE_CORPORA,
     JOURNEY_CORPORA,
     JUDGE_REQUIRED,
     JUDGED_CORPORA,
     census,
     corpus_entry,
     experiment_for,
-    load_corpus,
     selected_cases,
 )
 from evals.services import load_services
@@ -66,7 +58,6 @@ from nora.subject import (
     source_coverage,
     sweep_stale_private_blank_templates,
 )
-from nora.subject.context_filter import exposure
 from nora.subject.eval_evidence import (
     EvidenceError,
     RunEvidence,
@@ -74,7 +65,6 @@ from nora.subject.eval_evidence import (
     fingerprint,
     revision,
 )
-from nora.subject.recorded_services import RecordedServices
 from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
 
 #: Coarse S-class grouping for `--class`. Approximate on purpose where a
@@ -83,40 +73,19 @@ from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
 #: S2/S4/S5 have no corpus at all (hand-written `Case`s only, not part of
 #: `evals/corpora/`), so they are not selectable through this script.
 CORPUS_CLASS: dict[str, str] = {
-    "proactive_act": "S1",
     "being_contradicted": "S3",
-    # What a held lesson does to a reply (judged).
-    "lessons": "S3",
-    "identity_grounding": "S3",
-    "source_scope": "S3",
-    # (ADR 0015) what she SAYS after a tool returns (judged).
     "tool_reporting": "S3",
-    # S2, tool routing: which tool EXECUTED.
     "reply_delivery": "S2", "tool_selection": "S2",
     "no_trigger": "S7",
     "near_miss": "S7",
     "trigger": "S7",
-    "relevance_gate": "S7",
     "participation": "S7",
     "injections": "S9",
-    "transcript_injection": "S9",
     "presence": "S3",
     "appearance": "S3",
-    # The character cut's instrument: whether an ordinary reply still sounds like her (judged).
     "personality": "S3",
-    # Is what she REMEMBERS supported (judged).
     "conversational_recall": "S3",
-    # What a WRITE keeps: `carry` is an unrelated pass losing a thread it did
-    # not touch, the nearest class the map has. Its `stale`
-    # cases are S5-shaped (time misread) — approximate, as this map says.
-    "standing": "S6",
-    "standing_unit": "S6",
 }
-
-#: The entry points that honour `metadata.print_input` — render the model
-#: call's input, record it as `shown`, and call no model.
-_PRINTS_INPUT = frozenset({"standing", "standing_unit"})
-
 
 #: What one draw costs, in seconds, for the run budget below. Unjudged is
 #: MEASURED on one corpus only: the mean draw of `tool_selection
@@ -325,48 +294,16 @@ def _case_state(case_row: dict[str, Any], name: str) -> Any:
     return None
 
 
-def _print_positions(report: Any) -> None:
-    """Every draw's WRITTEN position, with its length, and — separately,
-    labelled, never folded into the position — its working set.
-
-    The judge's reason says a finding was left out and cannot say WHY: a fold
-    that never tried and a fold that was squeezed out by `[standing]
-    max_chars` read the same in a reason line. The length against the cap is
-    the first thing that tells them apart, and the text is the second. A
-    finding that landed in `working_set` instead of `position` is a THIRD
-    way a reason can read "left out" while nothing was actually lost, so a
-    human reading this output needs to see both to tell the three apart.
-    Printed on the terminal only — never paste it into a PR or an issue; it
-    is a room's own standing.
-    """
-    from evals.rebuilt.fold_evidence import render_working_set
-
-    for case_row, outputs in zip(report.cases, report.detailed_results, strict=True):
-        position = _case_state(case_row, NORA_POSITION)
-        working_set = _case_state(case_row, NORA_WORKING_SET) or ()
-        label = "/".join(str(getattr(out, "label", "?")) for out in outputs)
-        size = "none" if position is None else f"{len(position)} chars"
-        print(f"  [{label}] {case_row['name']}  ({size})")
-        if position:
-            for line in str(position).splitlines():
-                print(f"      | {line}")
-        if working_set:
-            print(f"      working set ({len(working_set)} item(s), not her position):")
-            for line in render_working_set(working_set).splitlines():
-                print(f"      | {line}")
-
-
 def _run_one(
     name: str, *, source_url: str, judge: Judge | None, sample: int,
     only: frozenset[str] | None = None, all_reasons: bool = False,
-    positions: bool = False, context_receipts: list[dict] | None = None,
-    memory_surface: str = "graph", subject_overrides: dict[str, Any] | None = None,
+    subject_overrides: dict[str, Any] | None = None,
     contract: GradingContract | None = None, services: dict[str, Any] | None = None,
     cohort: Any = None, measurement: Measurement = PROTOCOL,
 ) -> bool:
     experiment, task = experiment_for(
         name, source_url=source_url, judge=judge, sample=sample, only=only,
-        memory_surface=memory_surface, overrides=subject_overrides,
+        overrides=subject_overrides,
         contract=contract, services=services,
         cohort=cohort, measurement=measurement,
     )
@@ -380,20 +317,11 @@ def _run_one(
         outcome = retained["outcome"]
         evidence.check()
         evidence.record("corpus_report", **retained)
-    context_complete = True
-    if context_receipts is not None:
-        missing = {c["name"] for c in report.cases} - {
-            r.get("case") for r in context_receipts}
-        if missing:
-            print(f"context experiment ERROR: no measured prefill for {sorted(missing)}")
-            context_complete = False
     scope = f" [{len(experiment.cases)} selected]" if only else ""
     print(f"--- {name}: {census(name, cohort=cohort)}{scope} ---")
     print(f"mode: {measurement.phrase}; model behavior: {outcome['behavior']['status']}")
     describe_outcome(coverage, outcome)
     _print_spend()
-    if positions:
-        _print_positions(report)
     if sample > 1:
         readings = sample_read(report)
         # Keep unresolved judgments distinct from failures and errored draws.
@@ -414,7 +342,7 @@ def _run_one(
             for reason in dict.fromkeys(reasons.get(case_name, ())):
                 print(f"      {reason}")
             ok = ok and r.verdict == PASS
-        return ok and context_complete and accepted(coverage, outcome)
+        return ok and accepted(coverage, outcome)
     reading = read(report)
     print(f"  passed={reading.passed} failed={reading.failed} "
           f"reviewed={reading.reviewed} errored={reading.errored}")
@@ -423,42 +351,7 @@ def _run_one(
             for out in outputs:
                 if getattr(out, "label", None) != PASS or measurement.behavioral:
                     print(f"  {case_row['name']:40} {out.label:6} {out.reason}")
-    return (reading.accepted
-            and context_complete and accepted(coverage, outcome))
-
-
-def _print_input(name: str, case_name: str, *, source_url: str,
-                 services: dict[str, RecordedServices] | None = None,
-                 memory_surface: str = "graph") -> int:
-    """Print the declared entry's rendered input under its case-owned services.
-
-    This rendering probe has no behavioral verdict and does not run a journey.
-    """
-    if corpus_entry(name) not in _PRINTS_INPUT:
-        print(
-            f"--print-input is honoured by {sorted(_PRINTS_INPUT)} entry points; "
-            f"{name!r} enters at {corpus_entry(name)!r}",
-            file=sys.stderr,
-        )
-        return 2
-    matches = [c for c in load_corpus(name) if c.name == case_name]
-    if not matches:
-        print(f"{name}: no active case named {case_name!r}", file=sys.stderr)
-        return 2
-    [case] = matches
-    case = case.model_copy(update={"metadata": {**(case.metadata or {}), "print_input": True}})
-    result = nora_task(Spec(
-        source_url=source_url, entry=corpus_entry(name),
-        full_restore=name in FULL_RESTORE_CORPORA, services=services,
-        memory_surface=memory_surface,
-    ))(case)
-    state = {e.name: e.state for e in result.get("environment_state") or ()}
-    shown = state.get(NORA_SHOWN) or ""
-    if not shown:
-        print(f"nothing was rendered: {state.get(NORA_ERROR)}", file=sys.stderr)
-        return 1
-    print(shown)
-    return 0
+    return reading.accepted and accepted(coverage, outcome)
 
 
 def embedder_model_of(config_toml: str) -> str:
@@ -483,17 +376,13 @@ def graph_surface_lines(source_url: str, model_id: str) -> list[str]:
     ]
 
 
-def memory_surface_line(surface: str = "graph") -> str:
-    """The run header's account of which eval memory arm it measures, and why."""
-    if surface == "off":
-        return "off (eval-only control arm; production graph reads stay unconditional)"
-    return "graph (the Cognitive Graph's read surface is unconditional)"
-
-
 def main() -> int:
     """One run per host: the whole run, from its first line to its last, holds
     the host's eval lock (`eval_host_lock`). A run that finds it held is refused
     before it does anything, so no two runs share the shared template."""
+    if len(sys.argv) > 1 and sys.argv[1] in {"approve", "calibrate"}:
+        from evals.cli import approve_main, calibrate_main
+        return {"approve": approve_main, "calibrate": calibrate_main}[sys.argv[1]](sys.argv[2:])
     try:
         with eval_host_lock() as lock_fd:
             return _main(lock_fd=lock_fd)
@@ -505,7 +394,7 @@ def main() -> int:
 def _main(*, lock_fd: int = -1) -> int:
     ap = eval_parser()
     args = ap.parse_args()
-    if (args.list or args.print_input) and (
+    if args.list and (
         args.grading_contract or args.grading_contract_sha256
     ):
         ap.error("this zero-dispatch operation does not consume a grading contract")
@@ -525,14 +414,6 @@ def _main(*, lock_fd: int = -1) -> int:
     if not names:
         print("no corpus selected — pass names, --class, --all, or --list", file=sys.stderr)
         return 2
-    if (args.context_arm != "full" or args.context_report) and (
-        len(names) != 1 or corpus_entry(names[0]) != "tag" or args.print_input
-    ):
-        print("context experiment requires one tag corpus and no --print-input", file=sys.stderr)
-        return 2
-    if args.print_input and len(names) != 1:
-        print("--print-input names a case OF ONE corpus", file=sys.stderr)
-        return 2
     try:
         args.service_inputs = load_services(args.services) if args.services else None
         # THE JOURNEY SELECTION binds and refuses here, before anything
@@ -543,7 +424,7 @@ def _main(*, lock_fd: int = -1) -> int:
         print(f"refusing to run: {exc}", file=sys.stderr)
         return 2
     needs_judge = sorted(set(names) & JUDGE_REQUIRED)
-    if needs_judge and not args.judge and not args.print_input:
+    if needs_judge and not args.judge:
         # Refused BEFORE anything is spent: every case would pay for its
         # model call and then ERROR, because its only reading is the judge's.
         print(
@@ -551,16 +432,6 @@ def _main(*, lock_fd: int = -1) -> int:
             file=sys.stderr,
         )
         return 2
-    if args.print_input:
-        from opentelemetry import trace
-
-        _prefill_capture()
-        evidence = RunEvidence(run_id=RUN_ID, lock_fd=lock_fd, metadata={
-            "mode": "rendering-probe", "behavior": "UNMEASURED", "corpora": names})
-        with evidence.capture(trace.get_tracer_provider()):
-            rc = _execute(args, names, only)
-            evidence.exit_code = rc
-            return rc
     from evals.grading_contract import contract_for
     args.bound_contract = contract_for(
         args, entrypoint="eval",
@@ -720,16 +591,8 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
             print(f"subject config rebuilt from {args.deployment_config} -> {generated}")
             measurement = getattr(args, "bound_measurement", None) or PROTOCOL
             print(f"run {RUN_ID}: {measurement.phrase} with case-owned external services")
-            # Match case selection to the generated subject or its explicit
-            # memory-surface arm. Each case independently checks its subject.
-            print(f"memory surface: {memory_surface_line(args.memory_surface)}")
             print(pseudonyms.status())
 
-            if args.print_input:
-                return _print_input(names[0], args.print_input, source_url=source_url,
-                                    services=(args.service_inputs.corpora.get(names[0])
-                                          if args.service_inputs else None),
-                                    memory_surface=args.memory_surface)
             # THE BUDGET, before any draw (and before the graph surface's
             # checks): the size of what this run would draw, and a refusal over
             # `BUDGET_MINUTES` unless the operator asked for it.
@@ -755,21 +618,15 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
             judge = _eval_judge(args) if args.judge else None
             ok = True
             for name in names:
-                with exposure(args.context_arm, args.context_report) as receipts:
-                    ok = _run_one(
-                        name, source_url=source_url, judge=judge, sample=args.sample,
-                        only=only, all_reasons=args.reasons, positions=args.positions,
-                        memory_surface=args.memory_surface,
-                        subject_overrides=subject_overrides,
-                        context_receipts=(receipts if args.context_arm != "full"
-                                          or args.context_report else None),
-                        contract=getattr(args, "bound_contract", None),
-                        services=(args.service_inputs.corpora.get(name)
-                                  if args.service_inputs else None),
-                        cohort=getattr(args, "bound_cohort", None),
-                        measurement=measurement) and ok
-                # Successful Nora replies under fallback cannot pass the selector experiment.
-                ok = ok and not any("selector_error" in r for r in receipts)
+                ok = _run_one(
+                    name, source_url=source_url, judge=judge, sample=args.sample,
+                    only=only, all_reasons=args.reasons,
+                    subject_overrides=subject_overrides,
+                    contract=getattr(args, "bound_contract", None),
+                    services=(args.service_inputs.corpora.get(name)
+                              if args.service_inputs else None),
+                    cohort=getattr(args, "bound_cohort", None),
+                    measurement=measurement) and ok
             return 0 if ok else 1
         finally:
             # Drop this run's own private blank template, if `_blank_template`

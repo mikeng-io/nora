@@ -56,7 +56,6 @@ from .obtain import (
     config_member_of_runtime_map,
     obtain,
 )
-from .proactive import ActPass, act, owe
 from .run_id import new_run_id
 from .sandbox import (
     Sandboxed,
@@ -72,7 +71,6 @@ from .sandbox import (
     sandbox_database,
     sandbox_from_snapshot,
     seed_documents,
-    seed_lessons,
     shared_database_versions,
     sweep_stale_private_blank_templates,
 )
@@ -95,7 +93,6 @@ __all__ = [
     "SNAPSHOT_KEYS",
     "UNRESOLVED",
     "AccountSeed",
-    "ActPass",
     "Coverage",
     "GraphIndexRefusedError",
     "IndexCache",
@@ -115,7 +112,6 @@ __all__ = [
     "Subject",
     "SubjectSpec",
     "Written",
-    "act",
     "arrive",
     "as_knowledge",
     "assert_shared_databases_unchanged",
@@ -131,14 +127,12 @@ __all__ = [
     "last_row_id",
     "new_run_id",
     "obtain",
-    "owe",
     "refuse_if_source_diverges_from_head",
     "restored_room",
     "sandbox_as_of",
     "sandbox_database",
     "sandbox_from_snapshot",
     "seed_documents",
-    "seed_lessons",
     "settle",
     "shared_database_versions",
     "silent_failures",
