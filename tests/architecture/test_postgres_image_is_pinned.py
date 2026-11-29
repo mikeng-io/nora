@@ -3,16 +3,14 @@
 `pgvector/pgvector:pg18` is a floating tag: the same commit can pull a
 different Postgres on different days, so tests, compose and CI would not be
 measuring the same image. `deploy/postgres/image` is the one owner; tests, the
-CI pull step and the bakeoff runbook all derive from it, and the compose files
+CI pull step derives from it, and the compose files
 — which cannot read a file — name the same literal that this module proves
 still equals the owner. The sweep compares the DIGEST of every reference it
 finds against the owner's, so a literal pinned to a different digest fails
 just as an unpinned tag does, and it asserts the known literals are still
 there to be compared — a sweep that finds nothing fails.
 
-Skipped on purpose (`NOT_PULL_INSTRUCTIONS`): `evals/retrieval_bakeoff/results/`
-is recorded history of what ran, and this
-file names the pattern it enforces, so it would flag itself.
+Skipped on purpose: this file names the pattern it enforces, so it would flag itself.
 """
 
 from __future__ import annotations
@@ -31,7 +29,6 @@ REFERENCE = re.compile(r"pgvector/pgvector(?::[\w.-]+)?(?:@sha256:[0-9a-f]{64})?
 DIGEST = re.compile(r"@sha256:([0-9a-f]{64})$")
 COMPOSE_FILES = ("docker-compose.yml", "deploy/memory-graph-spike/compose.yaml")
 NOT_PULL_INSTRUCTIONS = (
-    "evals/retrieval_bakeoff/results/",
     "tests/architecture/test_postgres_image_is_pinned.py",
 )
 # The literals the sweep must see to be non-vacuous. The CI pull and Python

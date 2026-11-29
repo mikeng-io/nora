@@ -44,8 +44,8 @@
   {
     "name": "the graph arm builds each sandbox's index",
     "file": "evals/backbone.py",
-    "old": "            if spec.memory_surface == \"graph\":\n                # LAST",
-    "new": "            if False:\n                # LAST",
+    "old": "            built = await index_sandbox(\n                subject.database_url, source_url=spec.source_url,\n                model_id=subject.cfg.memory.index.embedder_model,\n                cache=_INDEX_CACHE,\n                key=(\n                    spec.full_restore, room, before_ms, port.delivers_input,\n                    json.dumps(md.get(\"documents\") or [], sort_keys=True),\n                ),\n            )\n            print(f\"  {case.name}: {built.line()}\", flush=True)\n",
+    "new": "",
     "target": "tests/integration/test_the_rebuilt_suite_runs.py::test_a_graph_surface_sandbox_is_indexed_from_the_sources_vectors"
   },
   {

@@ -192,8 +192,6 @@ HAND_BUILT = {
         "graph debrief evidence and room messages",
     ("nora/agent/prefill.py", "_tag_block"): "<tag_message>, the message she answers",
     ("nora/agent/prefill.py", "_replying_to_block"): "<replying_to>, the quoted parent",
-    ("nora/subject/context_selector_render.py", "selector_prompt"):
-        "the eval selector's <tag_message>",
     ("nora/agent/reaction.py", "render_recent"): "the GIF picker's recent lines",
     ("nora/agent/toolkit/transcript.py", "_transcript_messages"):
         "load_transcript / room_read / record_query results",
@@ -201,7 +199,6 @@ HAND_BUILT = {
     ("nora/domain/blocks.py", "render_rows"): "every line renderer",
     ("nora/domain/blocks.py", "render_elements"): "every element renderer",
     ("nora/domain/blocks.py", "render_bullets"): "every Honcho conclusion and card",
-    ("evals/rebuilt/fold_evidence.py", "render_evidence"): "the fold judge's evidence",
     ("evals/rebuilt/grading.py", "bind_evidence"):
         "the drive judge's bound lifecycle effects (subject_effects rows)",
 }
@@ -345,9 +342,6 @@ _FSTRING_EXEMPT = {
     ("nora/domain/notes.py", "__post_init__"): "a length in an error message",
     ("nora/domain/standing.py", "__post_init__"): "a length in an error message",
     ("nora/testing/standing_store.py", "write"): "a length in an error message",
-    ("evals/rebuilt/fold_evidence.py", "render_evidence"):
-        "ONE f-string here is her prior Standing (`prior.body`, model-written); "
-        "the room's rows are rendered in their own f-string, checked by HAND_BUILT",
 }
 
 

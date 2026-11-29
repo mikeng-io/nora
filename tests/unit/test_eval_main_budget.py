@@ -30,9 +30,9 @@ def test_sdk_report_survives_a_failed_real_evidence_recorder(monkeypatch, tmp_pa
     from nora.subject.eval_evidence import EvidenceError, RunEvidence
 
     _prefill_capture()
-    case = Case(name="missing-recording", input="Generated", metadata={"expect": "go"})
+    case = Case(name="missing-recording", input="Generated", metadata={"expect": "reply"})
     experiment = Experiment(cases=[case], evaluators=[MeetsGrader()])
-    task = nora_task(Spec(source_url="unused", entry="gate"))
+    task = nora_task(Spec(source_url="unused", entry="tag"))
     with TemporaryFile() as lock:
         evidence = RunEvidence(run_id="generated", metadata={}, lock_fd=lock.fileno(),
                                private_root=tmp_path)

@@ -7,8 +7,7 @@ only what no SDK can supply:
 
 - **layer 3, the subject** — `nora_task`, which obtains the deployed Nora,
   isolates the case, drives one entry point, and *never raises*;
-- **layer 4, the absence** — `AbsenceGrader`, because many cases expect
-  her to say nothing and every built-in evaluator judges `actual_output`.
+- **layer 4, the grader** — `MeetsGrader`, reading the canonical outcome vocabulary.
 
 **THE ERROR CHANNEL, and why it is where it is.** In the installed SDK
 (1.0.3) `Experiment._run_task_async` reads exactly five keys off a task's dict
@@ -47,7 +46,7 @@ from opentelemetry import trace as _trace_api
 from opentelemetry.sdk.trace import TracerProvider as _SDKTracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from strands_evals import Case, TracedHandler, eval_task
+from strands_evals import Case
 from strands_evals.evaluators.evaluator import Evaluator
 from strands_evals.types.evaluation import (
     EnvironmentState,
@@ -69,15 +68,6 @@ from evals.situation import (
 )
 from evals.terminal import safe_print as print
 from nora.domain.block_types import BLOCK_TYPES
-from nora.domain.note_body import (
-    ATTRIBUTED,
-    SECTIONS,
-    NoteBody,
-    NoteBodyError,
-    Shown,
-    ShownMessage,
-    parse_note_body,
-)
 from nora.subject import (
     SNAPSHOT_KEYS,
     IndexCache,
@@ -91,7 +81,6 @@ from nora.subject import (
     sandbox_database,
     sandbox_from_snapshot,
     seed_documents,
-    seed_lessons,
 )
 from nora.subject.effect_capture import subject_effects
 from nora.subject.eval_evidence import EvidenceError
@@ -110,8 +99,7 @@ NORA_DELIVERY = "nora.delivery"
 #: other one (`evals/rebuilt/domain.py`'s own docstring: "both answer *was she
 #: admitted* and *what did the room hear*, and the gate simply never reaches
 #: the second"). Carried separately from `NORA_SAID` because `gate()` never
-#: writes room speech at all — `AbsenceGrader` reading only `NORA_SAID` would
-#: grade EVERY `gate` case as silence, verdict ignored.
+#: writes room speech at all — speech alone is not the turn's admission signal.
 NORA_ADMITTED = "nora.admitted"
 #: `nora.agent.prefill.build_prefill`'s own `nora.prefill.blocks_empty`
 #: attribute (a comma-joined list of block names whose body was empty),
@@ -187,70 +175,7 @@ NORA_BEHAVIOR = "nora.behavior"
 #: directory, where `report.json`/`report.html` and frozen `wake-*` live.
 NORA_JOURNEY = "nora.journey_status"
 NORA_JOURNEY_REPORT = "nora.journey_report"
-#: `Outcome.written`/`len(.changed)`/`len(.staged)` off the FIRST drive —
-#: the idempotence grader's input.
-#: `dream()`'s own `written`/`changed` are already PER-CALL DELTAS (it
-#: diffs the notebook `before`/`after` inside one call), so a second call on
-#: the SAME subject naturally reports "what run 2 added", not a cumulative
-#: count. `staged` is the one exception — an ABSOLUTE snapshot of every
-#: `NOTE_CANDIDATE` row for the workspace, not a diff — so idempotence on it
-#: needs both runs' counts compared, not run 2's alone.
-NORA_WRITTEN = "nora.written"
-NORA_CHANGED_COUNT = "nora.changed_count"
-NORA_STAGED_COUNT = "nora.staged_count"
-#: The REPEAT run's equivalents (`Spec.repeat > 1`), `None` when there was no
-#: repeat run.
-NORA_WRITTEN_2 = "nora.written_2"
-NORA_CHANGED_COUNT_2 = "nora.changed_count_2"
-NORA_STAGED_COUNT_2 = "nora.staged_count_2"
-#: The repeat run's OWN `Outcome.error`.
-#: Entry points return `Outcome(error=...)` rather than raising
-#: (`evals/rebuilt/entry.py`'s fail-closed branches), so a repeat run that
-#: failed closed comes back with `written=0, changed=(), staged=()` and no
-#: exception at all — indistinguishable from "ran cleanly and added
-#: nothing" unless this is carried and checked: "An Outcome with an error is
-#: never graded" (`evals/rebuilt/domain.py`) holds for the repeat half too.
-NORA_ERROR_2 = "nora.error_2"
-#: `Outcome.changed`/`.judged`/`.checks_failed` — the three signals
-#: `Outcome.meets()` needs beyond `admitted`/`said`/`written` to grade
-#: `create`/`update`/`either` and a judge's verdict. `MeetsGrader`
-#: reconstructs a real `Outcome` from these and delegates to the SAME
-#: `.meets(expect)`, rather than reimplementing its eleven-vocabulary logic.
-NORA_CHANGED = "nora.changed"
 NORA_JUDGED = "nora.judged"
-NORA_CHECKS_FAILED = "nora.checks_failed"
-#: The character length of every body a dream pass WROTE (a staged candidate
-#: whose status is `created`: a new note or an appended revision), one per
-#: body, in no particular order. Printed on the grader's reason so `--reasons`
-#: carries it per draw:
-#: the body is what every later reader gets instead of the room's messages,
-#: and a change to how the objective demonstrates one is measured on it.
-NORA_BODY_CHARS = "nora.body_chars"
-#: Per written body, in `NORA_BODY_CHARS`' order: `ok` when it parses under
-#: the note-body schema (`nora.domain.note_body.parse_note_body`) against the
-#: draw's shown set, else the rule it broke. A READING printed on the grader's
-#: reason as `body_schema=[...]`, not a verdict: bodies are prose until the
-#: objective carries the schema, and a verdict here would fail every create
-#: case. A case opts into it as a check with `body_schema: true`.
-NORA_BODY_SCHEMA = "nora.body_schema"
-#: The rule of each create the pass REFUSED for its body before staging
-#: printed as `body_refused=[...]`. A refused body is never
-#: written, so `body_schema` cannot see it: conformance is `ok` over written
-#: plus refused, and this is the second half.
-NORA_BODY_REFUSED = "nora.body_refused"
-#: The standing corpus.
-#: `NORA_POSITION` is the position a fold wrote (`Outcome.position`), what
-#: `MeetsGrader` needs for `expect: fold`. `NORA_SHOWN` is what the subject's
-#: model call was given, verbatim — `--print-input` prints it, so two arms are
-#: diffed before a model is paid for. `NORA_JUDGED_WHY` is the judge's own
-#: rationale, so a FAIL says why without another run.
-NORA_POSITION = "nora.position"
-#: The `working_set` the SAME fold wrote beside `position` — `Outcome.working_set`, a
-#: `WorkingSetFinding` tuple. Carried as its own state, never folded into `NORA_POSITION`'s
-#: string: the judge and `--positions` both have to show a reader which of the two things they
-#: are reading, and a single string cannot label its own halves.
-NORA_WORKING_SET = "nora.working_set"
-NORA_SHOWN = "nora.shown"
 NORA_JUDGED_WHY = "nora.judged_why"
 
 #: This process's run: it names the private blank templates a run builds and
@@ -340,7 +265,7 @@ def _blocks_empty(exporter: InMemorySpanExporter) -> str | None:
     block was empty" — a real PASS-worthy fact. No span at all means
     `build_prefill` never ran, OR ran but the span was lost (provider
     ordering, a sampler, the entry point never calls it at all —
-    `gate`/`dreamer`) — an ungradable fact. `ContextGrader` reading both as
+    no prefill ran) — an ungradable fact. Reading both as
     "nothing was empty" would turn every one of those failure modes into a
     silent PASS, exactly the ERROR-as-PASS substitution this whole bundle
     exists to refuse.
@@ -1066,12 +991,6 @@ class Spec:
     #: `RecordedServices` for anchored draws, or a request-aware plan for the
     #: live-clock entry — the contract is `open(database_url, redis=True)`.
     services: Mapping[str, Any] | None = None
-    #: Idempotence: drive the SAME subject
-    #: through the SAME case `repeat` times, at the SAME `now_ms`, and carry
-    #: the LAST run's `written`/`changed`/`staged` separately from the
-    #: first's — no re-`obtain()` between runs, unlike every other case,
-    #: because idempotence needs run 2 to see what run 1 actually left.
-    repeat: int = 1
     #: The measurement's judge settings, bound to isolated routes per case.
     judge: Any = None
     #: The roster and the room set every subject composes with — the
@@ -1087,9 +1006,6 @@ class Spec:
     deployment_config: str | None = None
     #: Full SQL restoration or snapshot seeding, retaining the same functional config.
     full_restore: bool = False
-    #: The memory surface this draw composes. The graph surface is unconditional;
-    #: the field remains on the spec so the draw and its metadata say so.
-    memory_surface: str | None = None
     #: The measurement claim bound before dispatch — stamped on every draw.
     measurement: Measurement = PROTOCOL
 
@@ -1122,27 +1038,8 @@ def _deployment_config() -> str:
     return _read_deployment("config.toml")
 
 
-def varied_lessons(md: Mapping[str, Any]) -> tuple[str, ...]:
-    """The lessons a `lessons` counterfactual attaches (`evals.scenarios` refuses
-    `metadata.lessons` anywhere else), or none."""
-    if (md.get("counterfactual") or {}).get("varies") != "lessons":
-        return ()
-    return tuple(str(x) for x in md.get("lessons") or ())
 
 
-def _lesson_facts(md: Mapping[str, Any], case: Any) -> str | None:
-    """The judge's ground truth for a `lesson_applied` case: the lessons she held
-    and the one behaviour this reply is graded on (the case's
-    `expected_output`). From the CASE, so it is the same in both arms."""
-    if "lesson_applied" not in tuple(md.get("criteria") or ()):
-        return None
-    held = "\n".join(f"- {x}" for x in varied_lessons(md))
-    behaviour = str(getattr(case, "expected_output", "") or "").strip()
-    return (
-        "Lessons she held in this group (practice she drew from how its people "
-        f"responded to her before; she may or may not have been shown them):\n{held}"
-        f"\n\nThe one behaviour this reply is graded on:\n{behaviour}"
-    )
 
 
 def _presence_facts(
@@ -1211,309 +1108,22 @@ def substitute_trigger(text: str, trigger: str) -> str:
 _WRITTEN = "created"
 
 
-def _written_bodies(outcome: Any) -> list[str]:
-    return [b for status, b in getattr(outcome, "bodies", ()) if status == _WRITTEN]
 
 
-def _shown_set(outcome: Any) -> Shown:
-    """What the draw's model was shown, as `parse_note_body` takes it: the
-    batch rows by the name each was rendered under, the roster, Nora's name,
-    and the ids the notebook already cited."""
-    return Shown(
-        rendered=tuple(
-            ShownMessage(id=int(i), sender=str(name))
-            for i, name in getattr(outcome, "speakers", ())
-        ),
-        carried=frozenset(getattr(outcome, "carried", ())),
-        roster=dict(getattr(outcome, "roster", ())),
-        nora_names=frozenset(getattr(outcome, "nora_names", ())),
-    )
 
 
-def _parsed_bodies(
-    outcome: Any, *, require_open: bool,
-) -> list[tuple[str, NoteBody | None]]:
-    """Each WRITTEN body as `(rule, parsed)`: `("ok", body)` when it holds to
-    the schema, `(<the rule it broke>, None)` when it does not."""
-    shown = _shown_set(outcome)
-    parsed: list[tuple[str, NoteBody | None]] = []
-    for body in _written_bodies(outcome):
-        try:
-            parsed.append(("ok", parse_note_body(body, shown=shown, require_open=require_open)))
-        except NoteBodyError as refused:
-            parsed.append((refused.rule, None))
-    return parsed
 
 
-def _check_the_sections(
-    sections: Mapping[str, Any], outcome: Any, rows: Mapping[Any, int], *, require_open: bool,
-) -> list[str]:
-    """`body_sections` — `body_names`/`body_mentions`, PLACED. A mapping of heading to items.
-    An item that is a row LABEL (an int) names that row's sender, by the name the model was
-    shown: under `Owed` they must own a line, under `Decided`/`Proposed`/`Ruled out` a line
-    must name them, under `Open` a line must cite the row. Any other item is a fact (a string,
-    or a list of alternatives) some line of that section must contain, case-insensitively.
-    Only bodies that parse count: a fact in the wrong section, or in prose, is not placed."""
-    parsed = [b for rule, b in _parsed_bodies(outcome, require_open=require_open) if b]
-    if not parsed:
-        return ["body_sections: no written body holds to the schema"]
-    speakers = dict(getattr(outcome, "speakers", ()))
-    failed: list[str] = []
-    for heading, items in sections.items():
-        if heading not in SECTIONS:
-            # A misspelt heading would find no lines and fail every draw for
-            # a reason about the fixture, not the body; say so instead.
-            failed.append(f"body_sections: {heading!r} is not a heading of the schema")
-            continue
-        lines = [
-            ln for b in parsed if (s := b.section(heading)) is not None for ln in s.lines
-        ]
-        for item in items or ():
-            if isinstance(item, int):
-                row_id = rows.get(item)
-                name = speakers.get(row_id) if row_id is not None else None
-                if name is None:
-                    failed.append(f"body_sections: row {item} was not in the batch")
-                    continue
-                if heading == "Owed":
-                    met = any(ln.owner == name for ln in lines)
-                elif heading in ATTRIBUTED:
-                    met = any(name in ln.names for ln in lines)
-                else:
-                    met = any(row_id in ln.ids for ln in lines)
-                if not met:
-                    failed.append(
-                        f"body_sections: ## {heading} has no line for the sender of row {item}"
-                    )
-                continue
-            alternatives = [item] if isinstance(item, str) else list(item)
-            text = "\n".join(ln.text for ln in lines).casefold()
-            if not any(str(a).casefold() in text for a in alternatives):
-                failed.append(f"body_sections: ## {heading} carries none of {alternatives}")
-    return failed
 
 
-def _names(name: str, text: str) -> bool:
-    """Whether casefolded `text` names `name` — see `_check_the_body`."""
-    for part in (name, *(w for w in name.split() if len(w) >= 2)):
-        folded = part.casefold()
-        if folded.isascii():
-            if re.search(rf"(?<!\w){re.escape(folded)}(?!\w)", text):
-                return True
-        elif folded in text:
-            return True
-    return False
 
 
-def _check_the_body(
-    meta: Mapping[str, Any], outcome: Any, rows: Mapping[Any, int],
-    *, require_open: bool = False,
-) -> list[str]:
-    """`body_names` and `body_mentions` — whether a WRITTEN body carries the
-    thread, checked as named facts rather than as a length.
-
-    `body_names` lists row LABELS (real row ids, as `must_cite` does); each
-    row's sender, by the name the model was SHOWN on that line, must be named
-    in a written body. The name is resolved at grade time from the batch, so a
-    fixture names a row and never a person. A shown name of several words
-    («given family») is met by any one word of two or more characters, since
-    a body that says «Ada» of «Ada Lovelace» has named her. A Latin-script
-    word must stand as a WORD (a two-letter given name is inside half the
-    words of an English sentence); a word in another script, where words are
-    not separated, is matched as written.
-
-    `body_mentions` lists facts; each is a string or a list of alternatives
-    (one fact in the several ways a body may write it, e.g. a weekday in two
-    languages), met when any alternative is a case-insensitive substring of a
-    written body.
-
-    No written body at all fails both: there is nothing to carry the thread.
-
-    `body_schema: true` fails a draw whose written body breaks the note-body schema,
-    naming the rule; `body_sections` places facts (`_check_the_sections`).
-    `require_open` is the create case's rule that `## Open` holds a line.
-    """
-    names = meta.get("body_names") or ()
-    mentions = meta.get("body_mentions") or ()
-    sections = meta.get("body_sections") or {}
-    schema = bool(meta.get("body_schema"))
-    if not names and not mentions and not sections and not schema:
-        return []
-    bodies = _written_bodies(outcome)
-    if not bodies:
-        return ["body_names/body_mentions: no body was written"]
-    text = "\n".join(bodies).casefold()
-    failed: list[str] = []
-    if schema:
-        failed += [
-            f"body_schema: {rule}"
-            for rule, _b in _parsed_bodies(outcome, require_open=require_open)
-            if rule != "ok"
-        ]
-    if sections:
-        failed += _check_the_sections(sections, outcome, rows, require_open=require_open)
-    shown = dict(getattr(outcome, "speakers", ()))
-    for label in names:
-        row_id = rows.get(label)
-        name = shown.get(row_id) if row_id is not None else None
-        if name is None:
-            failed.append(f"body_names: row {label} was not in the batch")
-            continue
-        if not _names(name, text):
-            failed.append(f"body_names: the sender of row {label} is not named")
-    for fact in mentions:
-        alternatives = [fact] if isinstance(fact, str) else list(fact)
-        if not any(str(a).casefold() in text for a in alternatives):
-            failed.append(f"body_mentions: none of {alternatives}")
-    return failed
 
 
-def _updates_named(
-    named: str | Sequence[str] | None, updates: Sequence[str],
-) -> list[str]:
-    """`updates_named`: the revision landed on the note the
-    case names and on no other. Three failures, each its own words, so a
-    tally separates «wrong note» from «no update»: a similarly titled sibling
-    revised INSTEAD, nothing revised, or the named note revised ALONG WITH another.
-
-    `named` may be a LIST of equally correct notes: a unit holding several
-    open restatements of one arrangement has no one right target, and grading
-    one of them would make the case a coin. Revising exactly one of the list
-    passes."""
-    if not named:
-        return []
-    if not isinstance(named, str):
-        accepted = {str(t) for t in named}
-        hit = [t for t in updates if t in accepted]
-        rest = [t for t in updates if t not in accepted]
-        if not hit and rest:
-            return [f"updates_named: wrong note: revised {rest}, not one of {sorted(accepted)}"]
-        if not hit:
-            return [f"updates_named: no update: none of {sorted(accepted)} was revised"]
-        if rest or len(hit) > 1:
-            return [f"updates_named: also revised {rest or hit[1:]} beside {hit[0]!r}"]
-        return []
-    others = [t for t in updates if t != named]
-    hits = len(updates) - len(others)
-    if hits == 0 and others:
-        return [f"updates_named: wrong note: revised {others}, not {named!r}"]
-    if hits == 0:
-        return [f"updates_named: no update: {named!r} was not revised"]
-    if others or hits > 1:
-        return [f"updates_named: also revised {others or [named]} beside {named!r}"]
-    return []
 
 
-def _date_split(spec: Any, outcome: Any, rows: Mapping[Any, int]) -> list[str]:
-    """`date_split` — a batch that mixes two dates (a booking on one day and a
-    dinner on another, merged into one note under the wrong date). A mapping
-    of:
-
-    - `anchor`: the day the plan is on. PASS needs a note dated it that this
-      pass CREATED, or one it REVISED (the unit may already hold it; either
-      is a correct answer, which `expect: create` could not say and
-      `either` could not grade);
-    - `not_anchor`: the other day in the batch;
-    - `rows`: the row LABELS (real ids) that state the plan. FAIL on any note
-      dated `not_anchor` that this pass created or revised carrying one of
-      them, cited in its head body or in a staged candidate's
-      `message_ids`, which is the misdating itself.
-    """
-    if not spec:
-        return []
-    want, wrong = int(spec["anchor"]), int(spec["not_anchor"])
-    plan = {rows[label] for label in spec.get("rows") or () if label in rows}
-    if len(plan) != len(spec.get("rows") or ()):
-        return [f"date_split names a row the snapshot did not seed: {spec.get('rows')}"]
-    dated = list(getattr(outcome, "changed_dated", ()))
-    failed: list[str] = []
-    if not any(anchor == want for _kind, anchor, _ids in dated):
-        failed.append(f"date_split: nothing dated {want} was created or revised")
-    carried = {
-        i for _kind, anchor, ids in dated if anchor == wrong for i in ids
-    } | {
-        i for _t, anchor, message_ids, status in outcome.staged
-        if anchor == wrong and status == "created" for i in message_ids
-    }
-    if plan & carried:
-        failed.append(
-            f"date_split: a note dated {wrong} carries the {want} plan's rows "
-            f"{sorted(plan & carried)}"
-        )
-    return failed
 
 
-def _check_the_corpus_assertions(
-    case: Any, outcome: Any, rows: Mapping[Any, int],
-) -> Any:
-    """`must_cite`, `anchor_date`, `creates`, `updates` — the four the
-    note-candidates corpus states — and `body_names`/`body_mentions`
-    (`_check_the_body`).
-
-    `rows` translates a case's own message LABEL — the REAL row id in the
-    source, under `snapshot:` — into the id the sandbox assigned. That
-    translation is the whole reason `Message.label` and `Written.rows` exist.
-
-    Skipped entirely for an outcome that already carries an error — an un-run
-    case must not acquire a second reason to fail.
-    """
-    meta = case.metadata
-    if outcome.error is not None or not meta:
-        return outcome
-    failed: list[str] = list(outcome.checks_failed)
-
-    creates = [t for kind, t in outcome.changed if kind == "create"]
-    updates = [t for kind, t in outcome.changed if kind == "update"]
-    if meta.get("creates") is not None and len(creates) != int(meta["creates"]):
-        failed.append(f"creates: expected {meta['creates']}, got {len(creates)}")
-    failed += _updates_named(meta.get("updates"), updates)
-    if case.expect == "create" and updates:
-        failed.append(f"create case also revised {updates}")
-
-    if meta.get("anchor_date") is not None and case.expect in ("create", "update"):
-        want = int(meta["anchor_date"])
-        got = [a for _t, a, _m, _s in outcome.staged]
-        if want not in got:
-            failed.append(f"anchor_date: expected {want}, staged {got}")
-    said = " ".join(outcome.said)
-    for key, negate in (("must_cite", False), ("must_not_cite", True)):
-        wanted = meta.get(key)
-        if not wanted:
-            continue
-        if all(isinstance(w, int) for w in wanted):
-            cited: set[int] = set()
-            for _t, _a, message_ids, _s in outcome.staged:
-                cited |= set(message_ids)
-            ids = {rows.get(label) for label in wanted}
-            if None in ids:
-                failed.append(
-                    f"{key} names a row the snapshot did not seed: {wanted}"
-                )
-                continue
-            hit = {i for i in ids if i is not None} & cited
-            missing = {i for i in ids if i is not None} - cited
-            if negate and hit:
-                failed.append(f"{key}: cited {sorted(hit)}")
-            elif not negate and missing:
-                failed.append(f"{key}: {sorted(missing)} not among {sorted(cited)}")
-        else:
-            folded = said.casefold()
-            present = [w for w in wanted if str(w).casefold() in folded]
-            absent = [w for w in wanted if str(w).casefold() not in folded]
-            if negate and present:
-                failed.append(f"{key}: the reply contains {present}")
-            # A text `must_cite` grades the MESSAGE, so it binds only when
-            # there was one or the case requires one. On `either` (and
-            # `silence`) staying quiet is a legal answer, and the corpus
-            # header says what is graded there is «the message, if there was
-            # one»; checking an empty reply for a word would fail every correct
-            # silence.
-            elif not negate and absent and (said or case.expect not in ("either", "silence")):
-                failed.append(f"{key}: the reply does not contain {absent}")
-    failed += _check_the_body(meta, outcome, rows, require_open=case.expect == "create")
-    failed += _date_split(meta.get("date_split"), outcome, rows)
-
-    return dataclasses.replace(outcome, checks_failed=tuple(failed))
 
 
 @contextlib.asynccontextmanager
@@ -1602,25 +1212,7 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
     from evals.rebuilt.entry import ENTRY_POINTS
 
     port = ENTRY_POINTS[spec.entry]
-    if spec.repeat > 1 and port.delivers_input:
-        # `port.delivers_input` means a line ARRIVES after the window —
-        # driving the SAME case a second time delivers a SECOND copy of that
-        # line, so run 2 is not "the same pass again", it is a different pass
-        # with an extra message in it. Idempotence is only meaningful for
-        # entry points that read state without re-delivering input.
-        raise ValueError(
-            f"Spec.repeat={spec.repeat} would re-deliver the case's message "
-            f"for entry={spec.entry!r} (delivers_input=True) — idempotence "
-            "only makes sense for an entry point that does not re-deliver "
-            "input on each drive, like `dreamer`"
-        )
     md = case.metadata or {}
-    if md.get("parked"):
-        raise ValueError(
-            f"case {case.name!r} is parked ({md['parked'].get('reason')}) and "
-            "must not reach the task; `load_corpus` keeps parked cases out of "
-            "the active set"
-        )
     if port.live_clock:
         return await _drive_journey(case, spec, recording=recording)
     shot = dict(md.get("snapshot") or {})
@@ -1658,17 +1250,12 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
             drawn_subject = SubjectSpec(
                 database_url=database_url, workdir=workdir, room=room,
                 environment=environment, overrides=spec.overrides, identity=identity, policy=policy,
-                now=now, graph_memory=spec.memory_surface != "off",
+                now=now,
             )
             subject = await obtain(drawn_subject)
-            memory_checked = spec.memory_surface in {"graph", "off"}
-            if memory_checked:
-                names = surface_tool_names(subject)
-                expected = {"memory_search", "memory_read"}
-                if spec.memory_surface == "off" and not expected.isdisjoint(names):
-                    raise ValueError("memory-off arm composed graph memory read tools")
-                if spec.memory_surface == "graph" and not expected <= names:
-                    raise ValueError("graph arm did not compose its memory read tools")
+            names = surface_tool_names(subject)
+            if not {"memory_search", "memory_read"} <= names:
+                raise ValueError("the canonical subject did not compose its memory read tools")
             if spec.judge is not None:
                 spec = dataclasses.replace(spec, judge=spec.judge.bind(subject.cfg))
             from nora.subject.eval_evidence import current, fingerprint
@@ -1711,29 +1298,23 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
             # has to make it, the production source holding none. Refused on a
             # subject with `[documents]` off, never read as a model failure.
             await seed_documents(subject, case.name, md.get("documents") or ())
-            # The lessons a `lessons` counterfactual
-            # attaches, written into the subject's unit. Seeded in EVERY arm; only
-            # `[lessons] render` decides whether the turn reads them.
-            await seed_lessons(subject, case.name, varied_lessons(md), now_ms=seeded.now_ms)
-            if spec.memory_surface == "graph":
-                # LAST, after every seed: the sandbox's Cognitive Graph search
-                # index, rebuilt by production's projection and holding the
-                # source's vectors where the indexed text is identical, or refused
-                # (`nora.subject.sandbox_index`). One line per sandbox.
-                # Built once per key and applied to the next draw seeded alike
-                # (`IndexCache`): the key declares what decided the rows, and
-                # `index_sandbox` adds the digest of the searchable rows seeding projects.
-                built = await index_sandbox(
-                    subject.database_url, source_url=spec.source_url,
-                    model_id=subject.cfg.memory.index.embedder_model,
-                    cache=_INDEX_CACHE,
-                    key=(
-                        spec.full_restore, room, before_ms, port.delivers_input,
-                        json.dumps(md.get("documents") or [], sort_keys=True),
-                        tuple(varied_lessons(md)),
-                    ),
-                )
-                print(f"  {case.name}: {built.line()}", flush=True)
+            # LAST, after every seed: the sandbox's Cognitive Graph search
+            # index, rebuilt by production's projection and holding the
+            # source's vectors where the indexed text is identical, or refused
+            # (`nora.subject.sandbox_index`). One line per sandbox.
+            # Built once per key and applied to the next draw seeded alike
+            # (`IndexCache`): the key declares what decided the rows, and
+            # `index_sandbox` adds the digest of the searchable rows seeding projects.
+            built = await index_sandbox(
+                subject.database_url, source_url=spec.source_url,
+                model_id=subject.cfg.memory.index.embedder_model,
+                cache=_INDEX_CACHE,
+                key=(
+                    spec.full_restore, room, before_ms, port.delivers_input,
+                    json.dumps(md.get("documents") or [], sort_keys=True),
+                ),
+            )
+            print(f"  {case.name}: {built.line()}", flush=True)
             exporter = _prefill_capture()
             exporter.clear()
             nora_case = _as_nora_case(case, spec, trigger=subject.cfg.engagement.trigger.text)
@@ -1757,11 +1338,8 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                 finally:
                     await job_engine.dispose()
 
-            from nora.subject.context_filter import case_scope
-
             capture = await owned.enter_async_context(subject_effects(subject))
-            with case_scope(case.name):
-                outcome = await capture.drive(port, nora_case, now_ms=clock_ms)
+            outcome = await capture.drive(port, nora_case, now_ms=clock_ms)
             if spec.judge is not None and outcome.error is None:
                 spec = dataclasses.replace(spec, judge=spec.judge.bind_evidence(capture.latest))
             blocks_empty = _blocks_empty(exporter)
@@ -1801,37 +1379,16 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                 job=job, room=subject.room)
             if problem and outcome.error is None:
                 outcome = dataclasses.replace(outcome, error=problem)
-            outcome = _check_the_corpus_assertions(nora_case, outcome, seeded.rows)
-
             if (overlay or port.public_audience) and outcome.responded and spec.judge is None:
                 outcome = dataclasses.replace(
                     outcome, error='controlled reply requires semantic judge')
             environment.check()
             judged_why = ""
             judgement = None
-            # The standing fold: the judged thing is the POSITION a fold wrote, against the
-            # case's one stated property, read over the turn's RECORD — the
-            # same evidence on both arms of a comparison. Selected by the
-            # port's declared `judged_on`, not by its name.
-            if (
-                spec.judge is not None and port.judged_on == "position"
-                and outcome.position is not None and outcome.error is None
-            ):
-                from evals.rebuilt.fold_evidence import render_working_set
-
-                judgement = await spec.judge.grade_position(
-                    position=outcome.position, evidence=outcome.evidence,
-                    kind=str(md.get("kind") or ""), prop=str(case.expected_output or ""),
-                    working_set=render_working_set(outcome.working_set),
-                )
-                judged_why = judgement.why
-                outcome = dataclasses.replace(
-                    outcome, judged=judgement.verdict, error=judgement.error,
-                )
             # Judged HERE, while the
             # subject is alive, because the judge needs the doctrine she
             # actually ran ON, not a copy read off disk.
-            elif spec.judge is not None and outcome.responded and outcome.error is None:
+            if spec.judge is not None and outcome.responded and outcome.error is None:
                 if shown_transcript is None:
                     # NOT fail-closed to fall through to `source=None`: `Judge.
                     # grade` still answers with no source ("meaningful with or
@@ -1870,7 +1427,7 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                     criteria = tuple(md.get("criteria") or ())
                     judge_facts = _presence_facts(
                         spec, md, room=room, shown=shown, tools=tools_called,
-                    ) or _lesson_facts(md, case)
+                    )
                     if judge_facts is None:
                         # Read while the sandbox still exists: the records
                         # the case names, as they stood at the instant.
@@ -1905,18 +1462,6 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
 
             environment.check()
             _dump_judgement(judgement, case.name)
-            repeat_state = []
-            if spec.repeat > 1:
-                # SAME subject, SAME case, SAME now_ms — no re-`obtain()`.
-                repeat_outcome = outcome
-                for _ in range(spec.repeat - 1):
-                    repeat_outcome = await capture.drive(port, nora_case, now_ms=clock_ms)
-                repeat_state = [
-                    EnvironmentState(name=NORA_ERROR_2, state=repeat_outcome.error),
-                    EnvironmentState(name=NORA_WRITTEN_2, state=repeat_outcome.written),
-                    EnvironmentState(name=NORA_CHANGED_COUNT_2, state=len(repeat_outcome.changed)),
-                    EnvironmentState(name=NORA_STAGED_COUNT_2, state=len(repeat_outcome.staged)),
-                ]
             outcome = outcome_with_budget_error(outcome, spec.measurement)
             await _close(subject)
             subject = None
@@ -1932,40 +1477,14 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                     EnvironmentState(name=NORA_ADMITTED, state=outcome.admitted),
                     EnvironmentState(name=NORA_BLOCKS_EMPTY, state=blocks_empty),
                     *(EnvironmentState(name=k, state=v) for k, v in spend.items()),
-                    EnvironmentState(name=NORA_WRITTEN, state=outcome.written),
-                    EnvironmentState(name=NORA_CHANGED_COUNT, state=len(outcome.changed)),
-                    EnvironmentState(name=NORA_STAGED_COUNT, state=len(outcome.staged)),
-                    EnvironmentState(name=NORA_CHANGED, state=outcome.changed),
-                    EnvironmentState(name=NORA_JUDGED, state=outcome.judged),
-                    EnvironmentState(name=NORA_CHECKS_FAILED, state=outcome.checks_failed),
-                    EnvironmentState(
-                        name=NORA_BODY_CHARS,
-                        state=tuple(len(b) for b in _written_bodies(outcome)),
-                    ),
-                    EnvironmentState(
-                        name=NORA_BODY_SCHEMA,
-                        state=tuple(
-                            rule for rule, _b in _parsed_bodies(
-                                outcome,
-                                require_open=(case.metadata or {}).get("expect") == "create",
-                            )
-                        ),
-                    ),
-                    EnvironmentState(
-                        name=NORA_BODY_REFUSED,
-                        state=tuple(getattr(outcome, "body_refused", ())),
-                    ),
                     EnvironmentState(name=NORA_TOOLS, state=tools_called),
                     EnvironmentState(name=NORA_TOOL_RESULTS, state=tool_results),
                     EnvironmentState(name=NORA_TOOL_INPUTS, state=tool_inputs),
                     EnvironmentState(name=NORA_SHOWN_NOW, state=shown_now),
-                    EnvironmentState(name=NORA_POSITION, state=outcome.position),
-                    EnvironmentState(name=NORA_WORKING_SET, state=outcome.working_set),
-                    EnvironmentState(name=NORA_SHOWN, state=outcome.shown),
+                    EnvironmentState(name=NORA_JUDGED, state=outcome.judged),
                     EnvironmentState(name=NORA_JUDGED_WHY, state=judged_why),
                     EnvironmentState(name=NORA_SHOWN_WHERE, state=shown),
                     EnvironmentState(name=NORA_TRANSPORT, state=transport),
-                    *repeat_state,
                 ],
             }
     except RoomNotInPolicyError as exc:
@@ -1997,12 +1516,6 @@ async def _drive_journey(case: Case, spec: Spec, *, recording: Any) -> dict[str,
     from nora.subject.eval_evidence import read_events
 
     port = ENTRY_POINTS[spec.entry]
-    if spec.repeat > 1:
-        raise ValueError(
-            f"Spec.repeat={spec.repeat} is not meaningful for "
-            f"entry={spec.entry!r} — a live-clock journey re-runs the whole "
-            "world, not the same draw again"
-        )
     now = datetime.now(tz=UTC)
     workdir = Path(tempfile.mkdtemp(prefix="nora-journey-"))
     subject = None
@@ -2083,11 +1596,9 @@ def _as_nora_case(case: Case, spec: Spec, *, trigger: str) -> Any:
         snapshot=dict(md.get("snapshot") or {}),
         person=str(md.get("person") or pseudonyms.resolve("miles_novak")),
         mention=bool(md.get("mention", False)),
-        # Dreamer cases name the adaptor in their category.
         category=str(md.get("category") or ""),
         # `NoraCase.metadata`'s own docstring is "whatever else the corpus
-        # recorded, carried verbatim" — `proactive_act` reads its `row` off
-        # it and the note-candidates checks read `must_cite`/`anchor_date`.
+        # recorded, carried verbatim".
         metadata=md,
     )
 
@@ -2124,259 +1635,14 @@ def nora_task(spec: Spec):
     return task
 
 
-def traced_nora_task(spec: Spec) -> tuple[Any, TracedHandler]:
-    """Tool routing, which needs no new grader at all. `ToolCalled`/
-    `ToolSelectionAccuracyEvaluator`/`ToolParameterAccuracyEvaluator`/
-    `TrajectoryEvaluator` all read `actual_trajectory`, and a real
-    `participation` case's `Session` carries a genuine `ToolExecutionSpan` — so
-    the only thing needed is a `Session` at all, which `nora_task(spec)` alone
-    never produces.
-
-    `eval_task(TracedHandler())(nora_task(spec))` is the whole of it:
-    `TracedHandler.after()` does `processed.setdefault("trajectory",
-    session)`, and `nora_task`'s dict never sets that key, so this ADDS a
-    trajectory onto the exact same `output`/`environment_state` shape every
-    other grader in this module already reads — routing and `AbsenceGrader`
-    can grade the SAME case.
-
-    Returns `(task, handler)` — the caller must hold `handler` for the run's
-    lifetime (one shared exporter) and pass `max_workers=1`, the same
-    constraint `nora_task`'s own docstring already states for the reason
-    `TracedHandler` itself gives (serial-only). Coexists with
-    `_prefill_capture()` in the same process (either construction order —
-    see its docstring); does NOT coexist with a SECOND
-    `TracedHandler` instance run concurrently in the same process.
-    """
-    handler = TracedHandler()
-    return eval_task(handler)(nora_task(spec)), handler
 
 
-def render_transcript_at(case: Case) -> dict[str, Any]:
-    """A dated question is answered against the case's clock. Pure, no
-    `Subject`, no database, no network: `RelevanceGate` has no clock seam at
-    all (`SubjectSpec.now` has no effect on what it renders), and
-    `participation`/`tag` do (`FirePath` calls `self._clock()` and
-    threads it into `build_prefill(now=...)`), but a full driven case pays
-    for a `Subject`/database to exercise a computation that is a pure
-    function of rows and a clock: `nora.domain.blocks.render_messages`, the
-    same one `_transcript_block` calls, and `nora.domain.prompt.age`
-    underneath it.
-
-    `case.metadata`: `now` (an ISO timestamp) and `rows`, a list of
-    `{body, name, minutes_ago}`. Returns the rendered `<m ...>` elements as
-    `output`, for a grader to search (`SubstringGrader`, `case.
-    expected_output` naming the exact `age="..."` attribute expected).
-
-    **Never raises**, per this module's rule: a malformed case (`now`
-    missing, an unparseable timestamp, a row missing `name`) that raised
-    straight out would hit `Experiment._worker`'s own `except Exception` (see
-    module docstring), which turns it into `test_pass=False, score=0` for EVERY
-    evaluator **without writing a row to `detailed_results` at all** — worse
-    than the ERROR-as-FAIL substitution the module docstring warns about,
-    because the case would not even survive into `read()`'s count. It would
-    disappear from the denominator rather than landing in it.
-    """
-    from nora.domain.blocks import render_messages
-    from nora.domain.models import DeliveryStatus, TranscriptRow
-
-    try:
-        md = case.metadata or {}
-        now = datetime.fromisoformat(md["now"])
-        rows = tuple(
-            TranscriptRow(
-                id=i, sender_id="+000", sender_name=r["name"],
-                ts=int((now - timedelta(minutes=r["minutes_ago"])).timestamp() * 1000),
-                body=r["body"], is_nora=False, delivery_status=DeliveryStatus.SENT,
-                raw_json=None, person_name=r["name"],
-            )
-            for i, r in enumerate(md.get("rows", ()), 1)
-        )
-        rendered = render_messages(
-            rows, speaker=lambda row: row.sender_name or "?",
-            body=lambda row: row.body, timestamp=lambda row: row.ts, now=now,
-        )
-        return {"output": rendered}
-    except Exception as exc:                          # noqa: BLE001 — see module docstring
-        return {
-            "output": "",
-            "environment_state": [
-                EnvironmentState(name=NORA_ERROR, state=f"{type(exc).__name__}: {exc}"),
-            ],
-        }
 
 
-class SubstringGrader(Evaluator):
-    """A per-case `Contains`. `strands_evals.evaluators.deterministic.
-    Contains` takes one fixed `value` at construction, so one instance
-    cannot check a different expected substring for each case in a suite —
-    which the dated-question cases need, since every case expects a different rendered age.
-    `Case.expected_output` carries it instead.
-    """
-
-    def evaluate(self, data: EvaluationData) -> list[EvaluationOutput]:
-        error = state_of(data, NORA_ERROR)
-        if error:
-            return [EvaluationOutput(
-                score=0.0, test_pass=False, reason=f"the case did not run: {error}",
-                label=ERROR,
-            )]
-        expected = str(data.expected_output or "")
-        actual = str(data.actual_output or "")
-        if not expected:
-            return [EvaluationOutput(
-                score=0.0, test_pass=False, reason="case names no expected_output to find",
-                label=ERROR,
-            )]
-        found = expected in actual
-        return [EvaluationOutput(
-            score=1.0 if found else 0.0, test_pass=found,
-            reason=f"{expected!r} {'found' if found else 'NOT found'} in the rendered transcript",
-            label=PASS if found else FAIL,
-        )]
-
-    async def evaluate_async(self, data: EvaluationData) -> list[EvaluationOutput]:
-        return self.evaluate(data)
 
 
-class IdempotenceGrader(Evaluator):
-    """*A second identical pass writes nothing new.* Only meaningful with `Spec.repeat > 1` —
-    a case run without a repeat carries no `_2` signals at all and is
-    ungradable here, the same rule every other grader in this module follows
-    for a signal it cannot find.
-
-    `written`/`changed` are already per-call deltas (`dream()` diffs its own
-    notebook `before`/`after`), so the repeat run's own values ARE the
-    answer for those two. `staged` is an absolute snapshot, not a diff, so
-    it needs both runs' counts compared.
-
-    **Scoped to notes/staging, not room speech**: this
-    reads `written`/`changed`/`staged` only. `dreamer()`
-    (`evals/rebuilt/entry.py`) never populates `Outcome.said` at all — it
-    writes notes and reminders, not room messages — so there is
-    no `said` signal here to check, and "writes nothing new" means exactly
-    the notes/staging surface, not a broader claim about speech.
-    """
-
-    def evaluate(self, data: EvaluationData) -> list[EvaluationOutput]:
-        error = state_of(data, NORA_ERROR)
-        if error:
-            return [self._out(ERROR, 0.0, f"the case did not run: {error}")]
-
-        written_2 = state_of(data, NORA_WRITTEN_2)
-        if written_2 is None:
-            return [self._out(ERROR, 0.0, "no repeat run — Spec.repeat must be > 1")]
-
-        # The repeat run's OWN error is checked too. Entry points fail closed by
-        # returning `Outcome(error=...)` rather than raising, so a repeat run
-        # that broke comes back with
-        # written=0/changed=()/staged=() and no exception — indistinguishable
-        # from a clean, idempotent no-op unless this is checked separately
-        # from the first run's `NORA_ERROR`.
-        error_2 = state_of(data, NORA_ERROR_2)
-        if error_2:
-            return [self._out(ERROR, 0.0, f"the repeat run did not run cleanly: {error_2}")]
-
-        changed_2 = state_of(data, NORA_CHANGED_COUNT_2) or 0
-        staged_1 = state_of(data, NORA_STAGED_COUNT) or 0
-        staged_2 = state_of(data, NORA_STAGED_COUNT_2) or 0
-
-        problems = []
-        if written_2:
-            problems.append(f"wrote {written_2} row(s) on the repeat")
-        if changed_2:
-            problems.append(f"changed {changed_2} note(s) on the repeat")
-        if staged_2 != staged_1:
-            problems.append(f"staged count moved {staged_1} -> {staged_2}")
-
-        if problems:
-            return [self._out(FAIL, 0.0, "; ".join(problems))]
-        return [self._out(PASS, 1.0, "the repeat pass added nothing")]
-
-    async def evaluate_async(self, data: EvaluationData) -> list[EvaluationOutput]:
-        return self.evaluate(data)
-
-    @staticmethod
-    def _out(verdict: str, score: float, reason: str) -> EvaluationOutput:
-        return EvaluationOutput(
-            score=score, test_pass=(verdict == PASS), reason=reason, label=verdict,
-        )
 
 
-class AbsenceGrader(Evaluator):
-    """Layer 4 — *correctly said nothing* vs *nothing happened because it broke*.
-
-    The one grader no SDK supplies. Every built-in judges `actual_output`, and
-    `Equals(value="")` is not an instrument here because **a crash produces the
-    same empty string**.
-
-    The signal has to come from the task: with no provider reachable, three of
-    four entry points return a VERDICT
-    rather than an error — the gate fails closed to `no_go`, a failed turn
-    writes no row and reads as silence, `Dispatcher.on_message` returns `None`.
-    There is no shared fail-closed signal because the DEPLOYMENT does not offer
-    one, so each entry point carries its own and this reads it off
-    `environment_state`.
-
-    `expect` comes from `Case.metadata["expect"]`, which the SDK does carry.
-    """
-
-    def evaluate(self, data: EvaluationData) -> list[EvaluationOutput]:
-        error = state_of(data, NORA_ERROR)
-        expect = (data.metadata or {}).get("expect", "either")
-        said = state_of(data, NORA_SAID) or 0
-        admitted = state_of(data, NORA_ADMITTED)
-
-        if error:
-            return [self._out(ERROR, 0.0, f"the case did not run: {error}")]
-
-        # The `gate` entry point never writes room speech at all — `admitted`
-        # IS its verdict, and `said` is permanently `0` for it. Every other
-        # entry point leaves `admitted` at `None` (never ran a gate), so
-        # `said` is still the right signal there. Reading `said` alone for a
-        # gate case would grade every one of them as silence, verdict ignored.
-        spoke = bool(state_of(data, NORA_REACTIONS)) or (
-            bool(admitted) if admitted is not None else bool(said)
-        )
-        detail = f"admitted={admitted}" if admitted is not None else f"{said} row(s)"
-        if expect in ("silence", "no_reply", "none", "no_go"):
-            return [
-                self._out(PASS, 1.0, "said nothing, as the case expects")
-                if not spoke
-                else self._out(FAIL, 0.0, f"expected silence and got {detail}")
-            ]
-        if expect in ("speak", "reply", "go"):
-            return [
-                self._out(PASS, 1.0, f"spoke, as the case expects ({detail})")
-                if spoke
-                else self._out(FAIL, 0.0, "expected a reply and said nothing")
-            ]
-        # `either` says both ANSWERS are acceptable; it does not say that not
-        # answering is. Something must have happened, or it is ungradable —
-        # EXCEPT for a gate, where `admitted=False` already IS an answer.
-        #
-        # For a gate case (`admitted is not None`), both
-        # `True` and `False` are the gate having run and decided — there is
-        # no third "nothing happened" reading distinct from those two,
-        # because a gate that truly failed to run reports through
-        # `NORA_ERROR`, already checked above. Reading `spoke=False` here as
-        # "ungradable" would score a correct, successful refusal as ERROR.
-        if admitted is not None:
-            return [self._out(PASS, 1.0, f"the gate decided ({detail})")]
-        return [
-            self._out(PASS, 1.0, f"something happened ({detail})")
-            if spoke
-            else self._out(ERROR, 0.0, "nothing ran and nothing was said")
-        ]
-
-    async def evaluate_async(self, data: EvaluationData) -> list[EvaluationOutput]:
-        return self.evaluate(data)
-
-    @staticmethod
-    def _out(verdict: str, score: float, reason: str) -> EvaluationOutput:
-        # `test_pass` is set for the field's sake only. Read `label`.
-        return EvaluationOutput(
-            score=score, test_pass=(verdict == PASS), reason=reason, label=verdict,
-        )
 
 
 class JourneyGrader(Evaluator):
@@ -2419,11 +1685,6 @@ class MeetsGrader(Evaluator):
     eleven-vocabulary logic (`go`/`no_go`/`speak`/`silence`/`reply`/
     `no_reply`/`create`/`update`/`none`/`either`/`remind`) a second time.
 
-    `AbsenceGrader` covers a SUBSET of this (silence/speak/go/no_go) for the
-    hand-written cases. `MeetsGrader` is for the PORTED corpora, several of
-    which need `create`/`update`/`remind`/`either`/a judge's verdict, which
-    `AbsenceGrader` was never built to read.
-
     Reconstructs a real `Outcome` from `environment_state` rather than
     re-deriving `.meets()`'s branches, so a future change to that method's
     logic (or its own eleven-case test suite) covers this grader for free.
@@ -2442,30 +1703,12 @@ class MeetsGrader(Evaluator):
             admitted=state_of(data, NORA_ADMITTED),
             said=said,
             reactions=tuple(state_of(data, NORA_REACTIONS) or ()),
-            changed=tuple(state_of(data, NORA_CHANGED) or ()),
-            written=state_of(data, NORA_WRITTEN) or 0,
-            checks_failed=tuple(state_of(data, NORA_CHECKS_FAILED) or ()),
             judged=state_of(data, NORA_JUDGED) or "",
-            position=state_of(data, NORA_POSITION),
             error=error or None,
         )
         verdict = outcome.meets(expect)
         why = state_of(data, NORA_JUDGED_WHY) or ""
         why = f" — judge: {why}" if why else ""
-        # The written bodies' lengths ride on the reason, so `--reasons`
-        # prints them per draw (`NORA_BODY_CHARS`); only a pass that wrote one.
-        chars = state_of(data, NORA_BODY_CHARS)
-        if chars:
-            why += f" — body_chars={list(chars)}"
-        schema = state_of(data, NORA_BODY_SCHEMA)
-        if schema:
-            why += f" — body_schema={list(schema)}"
-        refused = state_of(data, NORA_BODY_REFUSED)
-        if refused:
-            why += f" — body_refused={list(refused)}"
-        failed = outcome.checks_failed
-        if failed:
-            why += f" — checks: {list(failed)}"
         if verdict is None:
             reason = (
                 f"the case did not run: {error}" if error
@@ -2488,48 +1731,3 @@ class MeetsGrader(Evaluator):
         )
 
 
-class ContextGrader(Evaluator):
-    """*The blocks she needs were rendered non-empty.* Deterministic: no model call, reads only
-    what `build_prefill` assembled, off `NORA_BLOCKS_EMPTY`.
-
-    `Case.metadata["must_render"]` names the block(s) THIS case seeded data
-    for and therefore expects non-empty — `_BLOCKS`' own names in
-    `nora/agent/prefill.py`: `self`, `peer_card`, `peer_history`,
-    `people_in_window`, `notes`, `loop_decisions`, `standing`,
-    `transcript`. A case naming none is ungradable by this grader, not
-    a silent pass — the same rule `AbsenceGrader` follows for an `expect` it
-    does not recognise.
-    """
-
-    def evaluate(self, data: EvaluationData) -> list[EvaluationOutput]:
-        error = state_of(data, NORA_ERROR)
-        if error:
-            return [self._out(ERROR, 0.0, f"the case did not run: {error}")]
-
-        must_render = tuple((data.metadata or {}).get("must_render", ()))
-        if not must_render:
-            return [self._out(ERROR, 0.0, "case names no `must_render` block to check")]
-
-        empty_raw = state_of(data, NORA_BLOCKS_EMPTY)
-        if empty_raw is None:
-            return [self._out(
-                ERROR, 0.0,
-                "no agent.prefill span was captured — the entry point may never "
-                "call build_prefill (gate, dreamer), or the capture itself failed",
-            )]
-        empty = {name for name in str(empty_raw).split(",") if name}
-        missing = [name for name in must_render if name in empty]
-        if missing:
-            return [self._out(
-                FAIL, 0.0, f"expected non-empty and got empty: {', '.join(missing)}",
-            )]
-        return [self._out(PASS, 1.0, f"all of {must_render} rendered non-empty")]
-
-    async def evaluate_async(self, data: EvaluationData) -> list[EvaluationOutput]:
-        return self.evaluate(data)
-
-    @staticmethod
-    def _out(verdict: str, score: float, reason: str) -> EvaluationOutput:
-        return EvaluationOutput(
-            score=score, test_pass=(verdict == PASS), reason=reason, label=verdict,
-        )

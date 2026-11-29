@@ -47,7 +47,7 @@ def test_real_case_request_tools_results_logs_and_report_are_durable(evidence_ro
 
     monkeypatch.setattr(backbone, "_drive_uncaptured", drive)
     experiment = Experiment(cases=[Case(name="generated-case", input="5")],
-                            evaluators=[backbone.AbsenceGrader()])
+                            evaluators=[backbone.MeetsGrader()])
     monkeypatch.setattr(cli, "experiment_for", lambda *a, **k: (
         experiment, backbone.nora_task(backbone.Spec(source_url="", entry="tag"))))
     monkeypatch.setattr(cli, "census", lambda _, *, cohort: "generated census")
@@ -89,6 +89,8 @@ def test_real_case_request_tools_results_logs_and_report_are_durable(evidence_ro
     assert stat.S_IMODE(evidence.path.stat().st_mode) == 0o700
     assert stat.S_IMODE((evidence.path / "events.jsonl").stat().st_mode) == 0o600
     assert "generated-private-auth-value" not in (evidence.path / "events.jsonl").read_text()
+
+
 
 
 def test_diagnostic_artifacts_stay_private_and_cannot_replace_files(evidence_root, tmp_path):
@@ -257,98 +259,6 @@ async def test_request_write_failure_prevents_model_dispatch(evidence_root, monk
     assert not any(r["kind"] == "run_finished" for r in rows(evidence))
 
 
-@pytest.mark.parametrize("authorized", [False, True])
-def test_two_round_private_record_sdk_and_each_public_sink(
-        evidence_root, monkeypatch, capsys, authorized):
-    from io import StringIO
-
-    from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
-    from strands_evals.types.trace import Session
-
-    from nora.subject.eval_evidence import read_events, validate_events
-
-    sentinel = "GENERATED_PRIVATE_REPLAY_SENTINEL"
-    requests = []
-    external = StringIO()
-    provider = backbone._prefill_capture()
-    provider = trace.get_tracer_provider()
-    provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter(out=external)))
-    log_output = StringIO()
-    handler = logging.StreamHandler(log_output)
-    logging.getLogger().addHandler(handler)
-
-    async def drive(case, spec):
-        logging.getLogger("generated.eval").warning(sentinel)
-        await model_round_trip(requests, sentinel=sentinel, rounds=3)
-        return {"output": "6", "environment_state": []}
-
-    monkeypatch.setattr(backbone, "_drive_uncaptured", drive)
-    task, traced = backbone.traced_nora_task(backbone.Spec(source_url="", entry="tag"))
-    try:
-        with eval_host_lock() as fd:
-            evidence = capture(fd)
-            from opentelemetry.sdk.trace.export import SpanExportResult
-
-            from nora.agent.telemetry import evaluation_export
-            monkeypatch.setattr(
-                "opentelemetry.exporter.otlp.proto.http.trace_exporter.OTLPSpanExporter.export",
-                lambda *args: SpanExportResult.SUCCESS)
-            export = evaluation_export({"enabled": True, "exporter": "otlp_http",
-                "endpoint": "http://127.0.0.1:14318/v1/traces"}) if authorized else None
-            with evidence.capture(provider, export=export):
-                result = task(Case(name="generated-private", input="5", session_id="generated"))
-        events = read_events(evidence.path)
-        receipt = validate_events(events)
-        assert receipt["status"] == "PASS", receipt
-        assert len(requests) == 3
-        assert sum(e["kind"] == "tool_finished" for e in events) == 2
-        from scripts.memory_graph_spike import evidence_exchanges
-        assert all(e["source_rows"] == {"1": {"text": "generated source"}}
-                   for e in evidence_exchanges(events))
-        assert isinstance(result["trajectory"], Session)
-        assert sentinel in result["trajectory"].model_dump_json()
-        assert sentinel in (evidence.path / "events.jsonl").read_text()
-        assert sentinel not in external.getvalue()  # non-private OTel exporter
-        assert sentinel not in log_output.getvalue()  # non-private log exporter
-        assert sentinel not in capsys.readouterr().out  # stdout
-        assert sentinel not in json.dumps(receipt)  # public receipt
-        # These are the workflow's actual upload roots. Private capture is
-        # outside all of them; only the content-free receipt is uploadable.
-        from glob import iglob
-        from pathlib import Path
-
-        import yaml
-        repo = Path(__file__).resolve().parents[2]
-        workflow = yaml.safe_load((repo / ".github/workflows/ci.yml").read_text())
-        uploads = [step["with"]["path"] for job in workflow["jobs"].values()
-                   for step in job.get("steps", [])
-                   if "actions/upload-artifact@" in step.get("uses", "")]
-        assert uploads
-        for patterns in uploads:
-            for pattern in patterns.splitlines():
-                root = repo / pattern.split("*")[0]
-                assert evidence.path != root and root not in evidence.path.parents
-                for match in iglob(str(repo / pattern), recursive=True):
-                    artifact = Path(match)
-                    if artifact.is_file():
-                        assert sentinel.encode() not in artifact.read_bytes()  # CI upload sink
-        responses = [e for e in events if e["kind"] == "transport_response"]
-        assert responses and all(e["headers"]["x-omniroute-model"] == "generated-served"
-                                 for e in responses)
-        assert any(e["response"].get("usage", {}).get("completion_tokens_details", {}).get(
-            "reasoning_tokens") == 2 for e in responses if e["response"].get("usage"))
-        assert all(e["reasoning_availability"] == "observed" for e in events
-                   if e["kind"] == "transport_finished")
-        # Dropping any persisted event invalidates the record, even if its
-        # matching lifecycle partner was also omitted by the producer.
-        path = evidence.path / "events.jsonl"
-        lines = path.read_text().splitlines()
-        path.write_text("\n".join(lines[:5] + lines[6:]) + "\n")
-        with pytest.raises(EvidenceError, match="dropped_event"):
-            read_events(evidence.path)
-    finally:
-        logging.getLogger().removeHandler(handler)
-        del traced
 
 
 def test_production_composition_has_no_capture_hooks_or_private_events():

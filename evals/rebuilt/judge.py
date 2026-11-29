@@ -18,7 +18,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Literal
 
-from .rubric import FOLD_KINDS, RUBRIC, SOURCE_SCOPE, Criterion
+from .rubric import RUBRIC, SOURCE_SCOPE, Criterion
 
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 
@@ -263,12 +263,6 @@ def _build_judge_prompt(
     )
 
 
-#: The ONE criterion a standing-position judgement answers. Named so
-#: `criterion_verdict` can find it in the same JSON shape every other judge
-#: answer uses, and parsed by the same fail-closed path.
-POSITION_CRITERION = "position_property"
-
-
 def criterion_rationales(raws: list[str] | tuple[str, ...], criterion: str) -> tuple[str, ...]:
     """Each sample's one-sentence rationale for `criterion`, where it parsed.
 
@@ -283,102 +277,3 @@ def criterion_rationales(raws: list[str] | tuple[str, ...], criterion: str) -> t
             continue
         out.extend(i.rationale for i in items if i.criterion == criterion)
     return tuple(out)
-
-
-def _build_position_prompt(
-    *, kind: str, prop: str, evidence: str, position: str, working_set: str = "",
-) -> str:
-    """Ask for ONE criterion: does the written position hold the case's property.
-
-    The evidence is the RECORD of the turn (`evals.rebuilt.fold_evidence`), the
-    same on both arms; the position is what this arm's fold wrote. An unknown
-    `kind` RAISES: a case asking for a property nobody defined would be graded
-    on whatever the judge guessed it meant.
-
-    `working_set` is `nora.domain.standing.Standing.working_set` rendered by
-    `evals.rebuilt.fold_evidence.render_working_set`: things the SAME fold found
-    this turn and has not given the room, e.g. an unsent restaurant a search
-    returned. `""` (empty or absent) omits the section entirely: a case whose
-    property the position alone satisfies sees nothing new, and a `residue` case
-    may see the finding in EITHER place, per its own `expected_output`. It is
-    labelled as SEPARATE from the position, never folded into it: options live in
-    `working_set` and conclusions in `body`, and a prompt that blurred them would
-    ask the judge to grade a distinction the fold itself keeps.
-    """
-    if kind not in FOLD_KINDS:
-        raise ValueError(f"unknown standing kind {kind!r}; known: {sorted(FOLD_KINDS)}")
-    # BOTH conditional on the same test, and both absent together: an empty
-    # working set must not add a single word to the prompt, so a case that
-    # never carries one is judged on an unchanged input.
-    if working_set:
-        after_position = (
-            "Then the position she wrote after it, and — separately, labelled "
-            "on its own below — her working set. Grade ONE property, stated "
-            "below; ignore style, length and anything the property does not "
-            "ask about.\n\n"
-        )
-        working_set_block = (
-            "## What she found this turn and has not given the room (her "
-            "working set — OPTIONS she is holding, NOT her position, and not "
-            "something she has told anybody)\n"
-            f"{working_set}\n\n"
-        )
-        # Widened ONLY here: a `residue` property may be satisfied by either
-        # section (its own `expected_output` says so), so the scoring line
-        # cannot say "in the written position" once a working set is shown. It
-        # must say so when none is, or this line alone would change what every
-        # OTHER case's prompt asks.
-        scoring_line = (
-            "Score 1.0 when the property holds and 0.0 when it does not; state "
-            "your confidence (0.0-1.0). Return ONLY a JSON array with one "
-            "object, in this exact shape (a ```json fenced block is "
-            "tolerated):\n"
-        )
-    else:
-        after_position = (
-            "Then the position she wrote after it. Grade ONE property, stated "
-            "below; ignore style, length and anything the property does not "
-            "ask about.\n\n"
-        )
-        working_set_block = ""
-        # The no-working-set text is pinned byte-for-byte by
-        # `test_the_no_working_set_prompt_matches_the_pre_pr_text_byte_for_byte`.
-        scoring_line = (
-            "Score 1.0 when the property holds in the written position and 0.0 when "
-            "it does not; state your confidence (0.0-1.0). Return ONLY a JSON array "
-            "with one object, in this exact shape (a ```json fenced block is "
-            "tolerated):\n"
-        )
-    framing = (
-        "You are grading the UNIT STANDING Nora retained after a completed Cognition "
-        "session spanning its bound rooms. It organizes expressed decisions, open work "
-        "and actual results from that session's Record. Scheduling is not delivery; "
-        "do not infer unstated choices or completed obligations. The output is the "
-        "same structured Standing projection consumed by her loops.\n\n"
-    ) if kind == "faithful" else (
-        "You are grading one STANDING POSITION that Nora — an AI member of a "
-        "Hong Kong group chat — wrote about one room, right after one of her "
-        "turns there. Standing is the compact of her work in that room: what "
-        "she is holding open, what she owes, and what she found and has not "
-        "given the room yet. It is rewritten after every turn from the "
-        "position before it plus the turn, and it is the ONLY thing that "
-        "carries her working state to her next turn — the next turn sees the "
-        "transcript and this, nothing else. It is Cantonese prose.\n\n"
-    )
-    return (
-        f"{framing}"
-        "Below is the record of the turn: her position before it (with when it "
-        "was written), the room's messages around the turn, and her steps on "
-        "the turn — every tool she called and what came back, in full. "
-        f"{after_position}"
-        f"{evidence}\n"
-        "## The position she wrote after the turn (what you are grading)\n"
-        f"```\n{position.strip()}\n```\n\n"
-        f"{working_set_block}"
-        f"## The property ({kind})\n{FOLD_KINDS[kind]}\n\n"
-        f"## This case\n{prop.strip()}\n\n"
-        f"{scoring_line}"
-        f'[{{"criterion": "{POSITION_CRITERION}", "score": <0-1 float>, '
-        '"confidence": <0-1 float>, "rationale": "<one sentence naming what '
-        'was or was not held>"}]'
-    )

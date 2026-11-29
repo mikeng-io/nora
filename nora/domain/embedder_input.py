@@ -10,14 +10,11 @@ tokenizer's normaliser; llama-server applies none.
 llama-server appends `<|endoftext|>` itself (`--pooling last`), so a prompt
 sent to it stops at `assistant\\n`: writing the end token too would pool a
 doubled one. `official_sequence` is the whole sequence the model reads,
-end token included, which is what the bake-off checks a server's tokens
-against.
+end token included.
 
-Production (`nora.infra.embedder`) and the bake-off adapter
-(`evals.retrieval_bakeoff.qwen_llama`) both format through this module, so
-the two cannot drift (`tests/unit/test_embedder.py` holds them equal). It is
-in the domain because `evals/` may import only the domain of the runtime
-packages, and `nora.infra` may never import `evals/`.
+Production (`nora.infra.embedder`) formats through this module. It is in the
+domain because the formatting rule is the model's contract, not a transport
+detail.
 
 `FORMAT_VERSION` is part of every stored vector's model fingerprint: a change
 to anything here that changes a prompt bumps it, and every vector embedded
