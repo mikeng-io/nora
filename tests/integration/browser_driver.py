@@ -54,4 +54,3 @@ class _Browser:
         except subprocess.TimeoutExpired:
             self._proc.kill()
             self._proc.wait(timeout=15)
-

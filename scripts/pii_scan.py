@@ -87,6 +87,7 @@ import zipfile
 import zlib
 from collections import Counter
 from dataclasses import dataclass, field
+from urllib.parse import unquote_plus
 
 # A hook must not leave files behind, and must not run bytecode it did not
 # compile: importing the fold table would otherwise write scripts/__pycache__/
@@ -344,7 +345,9 @@ def _strip_marks(s: str) -> str:
 
 def _unquote_plus(cur: str, meter=None) -> str:
     _decode_work(meter, len(cur))
-    data = cur.replace("+", " ").encode("utf-8")
+    if not cur.isascii():
+        return unquote_plus(cur, errors="replace")
+    data = cur.replace("+", " ").encode("ascii")
     parts = data.split(b"%")
     decoded = bytearray(parts[0])
     for part in parts[1:]:

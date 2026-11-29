@@ -21,10 +21,10 @@
     "target": "tests/infra/test_pass_assembly.py::test_fire_prefill_keeps_profiles_after_the_standing_deadline"
   },
   {
-    "name": "quadratic decoder work inside one call is measured as superlinear work",
+    "name": "copying the accumulated prefix for each percent segment is superlinear",
     "file": "scripts/pii_scan.py",
-    "old": "    decoded = bytearray(parts[0])\n    for part in parts[1:]:\n",
-    "new": "    decoded = bytearray(parts[0])\n    for _ in range(len(cur) // 100000):\n        for part in parts[1:]:\n            _decode_work(meter, len(part))\n    for part in parts[1:]:\n",
+    "old": "        _decode_work(meter, len(part))\n",
+    "new": "        _decode_work(meter, len(part))\n        decoded = decoded.copy()\n",
     "target": "tests/unit/test_pii_scan.py::test_a_2mb_line_of_encoded_segments_scans_in_linear_time"
   }
 ]
