@@ -264,7 +264,7 @@ def test_phases_preserve_selected_targets_and_keep_timing_out_of_parallel(
 
 
 @pytest.mark.parametrize(("results", "expected", "calls"), [
-    ([0, 0], 0, 2), ([1], 1, 1), ([0, 1], 1, 2),
+    ([0, 0], 0, 2), ([1, 0], 1, 2), ([1, 1], 1, 2), ([0, 1], 1, 2), ([1, 2], 2, 2), ([1, 5], 1, 2),
     ([2], 2, 1), ([5, 0], 0, 2), ([0, 5], 5, 2), ([-9], 137, 1),
 ])
 def test_phase_failures_propagate_and_the_lease_spans_both_phases(
