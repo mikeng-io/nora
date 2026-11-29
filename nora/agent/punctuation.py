@@ -24,10 +24,8 @@ audit rows, the transcript table and every outbound message are untouched.
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 from typing import Any
 
-from opentelemetry import trace
 from strands.models.openai import OpenAIModel
 
 from nora.domain.prompt import undash as undash
@@ -64,47 +62,17 @@ class DashFreeOpenAIModel(OpenAIModel):
 
     async def structured_output(self, output_model, prompt, system_prompt=None, **kwargs):
         """A direct parse call still gets its own explicit model span."""
-        from .replay_capture import current_wire_response
-        from .telemetry import (
-            end_raw_model_span,
-            end_raw_model_span_with_error,
-            start_raw_model_span,
-        )
+        from .telemetry import forward_structured_output
 
-        span = start_raw_model_span(
-            messages=prompt,
-            model_id=self.config.get("model_id", ""),
+        async for event in forward_structured_output(
+            super().structured_output,
+            output_model,
+            prompt,
             system_prompt=system_prompt,
-        )
-        output = None
-        try:
-            with trace.use_span(span, end_on_exit=False) if span is not None else nullcontext():
-                async for event in super().structured_output(
-                    output_model, prompt, system_prompt=system_prompt, **kwargs
-                ):
-                    if "output" in event:
-                        output = event["output"]
-                    yield event
-        except Exception as exc:
-            end_raw_model_span_with_error(
-                span=span, error_message=str(exc) or type(exc).__name__, exception=exc
-            )
-            raise
-        wire = current_wire_response() or {}
-        choices = wire.get("choices") or []
-        message = choices[0].get("message", {}) if choices else {}
-        usage = wire.get("usage") or {}
-        content = message.get("content") or (
-            output.model_dump_json() if hasattr(output, "model_dump_json") else str(output or "")
-        )
-        end_raw_model_span(
-            span=span,
-            content=content,
-            finish_reason=choices[0].get("finish_reason", "") if choices else "",
-            input_tokens=usage.get("prompt_tokens"),
-            output_tokens=usage.get("completion_tokens"),
-            total_tokens=usage.get("total_tokens"),
-        )
+            model_id=self.config.get("model_id", ""),
+            **kwargs,
+        ):
+            yield event
 
     def _resolve_client_args(self) -> dict[str, Any]:
         from nora.domain.run_budget import active_run_budget
