@@ -20,9 +20,9 @@ from nora.domain.culture import (
     unit_culture_key,
 )
 from nora.domain.lineage import room_key
+from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.history import APPEND_ONLY
 from nora.infra.sql.schema import (
-    COGNITION_WAKE,
     COGNITION_WAKE_OUTCOME,
     METADATA,
     ROW_HISTORY,
@@ -421,40 +421,37 @@ async def stimulus_session(reads: Any, stimulus_id: int) -> dict[str, Any]:
         return await read(conn)
 
 
-async def cognition_wakes(engine: Any) -> list[dict[str, Any]]:
-    """Every production wake row — the whole population, never a slice."""
+async def graph_wake_passes(
+    engine: AsyncEngine | FrozenReads, *, pass_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """One ledger row per pass, closed only when every claimed stimulus closed."""
+    c = GRAPH_STIMULUS_CLAIM.c
+    claimed = sa.func.min(c.claimed)
+    stmt = sa.select(c.pass_id.label("id"), c.unit, claimed.label("claimed"),
+                     sa.func.max(c.settled).label("settled"),
+                     sa.func.bool_and(c.state == "closed").label("closed")
+                     ).where(c.claimant == "wake").group_by(c.unit, c.pass_id
+                     ).order_by(claimed, c.unit, c.pass_id)
+    if pass_id is not None:
+        stmt = stmt.where(c.pass_id == pass_id)
     async with engine.connect() as conn:
-        rows = (await conn.execute(sa.select(COGNITION_WAKE))).mappings().all()
-    return [dict(row) for row in rows]
+        rows = (await conn.execute(stmt)).mappings().all()
+    return [{**row, "at_ms": int(row["claimed"].timestamp() * 1000), "reason": "graph_wake"}
+            for row in rows]
 
 
-async def cognition_wake_outcomes(engine: Any) -> list[dict[str, Any]]:
-    """Every production wake outcome row — the settlement population."""
-    async with engine.connect() as conn:
-        rows = (await conn.execute(
-            sa.select(COGNITION_WAKE_OUTCOME))).mappings().all()
-    return [dict(row) for row in rows]
-
-
-async def wake_census(engine: Any) -> dict[str, Any]:
-    """Every wake/outcome row, read after the owned lifecycle closed."""
-    return {"wakes": await cognition_wakes(engine),
-            "outcomes": await cognition_wake_outcomes(engine)}
-
-
-async def offered_stimuli(engine: Any, unit: str,
-                          at_ms: int) -> tuple[list[int], list[int]]:
-    """The stimulus ids the wake evaluator offers this unit's session."""
-    from nora.infra.sql.stimuli import SqlStimulusStore
-
-    view = await SqlStimulusStore(engine).view(
-        unit=unit, mode="live", now_ms=at_ms, limit=500)
-    offered = sorted(s.id for s in view.pending)
-    return offered, sorted(s.id for s in view.pending if s.kind == "self")
+async def graph_wake_effect(reads: FrozenReads, pass_id: str) -> dict[str, Any] | None:
+    rows = await graph_wake_passes(reads, pass_id=pass_id)
+    if len(rows) != 1 or not rows[0]["closed"]:
+        return None
+    row = rows[0]
+    return _effect("wake", "graph_stimulus_claim", {"pass_id": pass_id},
+                   row["settled"], row, operation="close")
 
 
 #: The tables whose whole population a journey retains as its receipts.
 _JOURNEY_RECEIPTS = {
+    "graph_claims": "graph_stimulus_claim",
     "wakes": "cognition_wake", "outcomes": "cognition_wake_outcome",
     "sessions": "cognition_session", "notes": "note",
     "note_revisions": "note_revision", "actions": "bridge_action",

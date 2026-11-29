@@ -27,6 +27,7 @@ async def runtime(
     observation_store: Any, onboarding: Any, participation_trigger: Any,
     persons: Any, policy: Any, registry: Any, slots: Any,
     access: Any = None, room_command: Any = None, owner: Any = None,
+    clock: Any = None,
 ) -> RuntimeWiring:
 
     # ---- platform bridges (docs/design/platform/README.md) ------------------------- Any platform
@@ -86,6 +87,8 @@ async def runtime(
             room_command=room_command,
 
             onboarding=onboarding,
+            domain_now_ms=(lambda: int(clock().timestamp() * 1000))
+            if clock is not None else None,
         )
         # The inspector reads the REAL redis client + engine the runtime
         # runs on — a second connection would measure a different world.

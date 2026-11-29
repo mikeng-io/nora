@@ -289,7 +289,7 @@ def bound_turn_events(
 
 
 def wake_trajectory(
-    events: list[dict[str, Any]], *, wake_id: int | None,
+    events: list[dict[str, Any]], *, wake_id: int | str | None,
     session_id: str | None, tokens: int | None,
 ) -> dict[str, Any]:
     """The session's events for one wake, grouped for a judge to read."""

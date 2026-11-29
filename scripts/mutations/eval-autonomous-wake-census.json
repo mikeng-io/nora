@@ -2,8 +2,8 @@
   {
     "name": "the wait binds every observed wake, not a slice",
     "file": "evals/rebuilt/journey_wakes.py",
-    "old": "    new = wakes[seen_wakes:]",
-    "new": "    new = wakes[seen_wakes:wanted]",
+    "old": "           if (row[\"unit\"], row[\"id\"]) not in seen_wakes]",
+    "new": "           if (row[\"unit\"], row[\"id\"]) not in seen_wakes][:1]",
     "target": "tests/integration/subject/test_autonomous_wake_census.py::test_extra_wake_at_the_wait_fails_the_census",
     "comment": "The wait must name an extra wake before judging; the later census remains a separate protection."
   },

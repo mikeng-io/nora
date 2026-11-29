@@ -190,6 +190,16 @@ def config_member_of_runtime_map(key: str) -> bool:
     return False
 
 
+def moving_semantic_clock(start: datetime) -> Callable[[], datetime]:
+    """Semantic time starting at `start` and advancing at wall-clock rate."""
+    wall_at_start = wall_clock()
+
+    def clock() -> datetime:
+        return start + (wall_clock() - wall_at_start)
+
+    return clock
+
+
 def default_policy(room: tuple[str, str], *, unit: str = "nora") -> str:
     """One allowed room, `default = "deny"`, built FROM the room.
 
@@ -279,18 +289,14 @@ class SubjectSpec:
     #: the deployment's own `policy.toml` names it verbatim.
     room: tuple[str, str] = DEFAULT_ROOM
 
-    #: WHAT TIME IT IS. `None` means the wall clock, which is production.
-    #:
-    #: A seam because for some of her the answer IS the question: the proactive
-    #: adaptor decides whether a note is due, whether a position has gone stale,
-    #: whether now is the moment. A case that cannot say when "now" is cannot
-    #: ask that adaptor anything — it can only watch it answer about today.
-    #:
-    #: FROZEN, not offset: the same instant every call, so a turn and the window
-    #: it reads cannot drift apart mid-case. That is the property drivers
-    #: lose by computing two clock reads a few lines apart, and it is
-    #: cheaper to hold here than to remember at each call site.
+    #: WHAT TIME IT IS for exact-cut snapshot readers and direct drives. The
+    #: clock is frozen at this instant; a journey does not use it.
     now: datetime | None = None
+
+    #: WHERE A JOURNEY'S SEMANTIC TIME STARTS. Unlike `now`, this clock keeps
+    #: moving at wall rate so quiet windows, due claims and recovery deadlines
+    #: can open while the journey remains anchored after its restore cut.
+    start: datetime | None = None
 
     #: THE CONTROLLED STATE OF THE WORLD AROUND HER — which external boundary
     #: is absent, degraded or held: a subagent job still running or delivered,
@@ -503,13 +509,17 @@ async def obtain(spec: SubjectSpec) -> Subject:
         raise ValueError("scenario responses require case-owned service bindings; "
                          "composition substitutions are not production equivalence")
     cfg = environment.bind_config(build_config(spec))
-    if spec.now is None:
-        clock: Callable[[], datetime] = wall_clock
-    else:
+    if spec.now is not None and spec.start is not None:
+        raise ValueError("a subject cannot declare both exact-cut `now` and journey `start`")
+    if spec.now is not None:
         _at = spec.now
 
         def clock() -> datetime:
             return _at
+    elif spec.start is not None:
+        clock = moving_semantic_clock(spec.start)
+    else:
+        clock = wall_clock
     # Semantic time is controlled; operational leases and deadlines advance.
     deps = await build_dependencies(
         cfg, clock=clock, operational_clock=wall_clock,
