@@ -47,15 +47,11 @@ def _bridge_app(received: list[dict]) -> web.Application:
         state = "rejected" if body["request"]["text"] == "reject" else "confirmed"
         return web.json_response({"state": state, "platform_ref": f"generated-{len(received)}"})
 
-    async def groups(request: web.Request) -> web.Response:
-        return web.json_response([{"id": "g1", "members": []}])
-
     async def absent(request: web.Request) -> web.Response:
         return web.json_response({"error": "known_missing"}, status=404)
 
     app.router.add_get("/v1/self", identity)
     app.router.add_post("/v1/actions", action)
-    app.router.add_get("/v1/groups", groups)
     app.router.add_get("/known-absent", absent)
     return app
 
