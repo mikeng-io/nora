@@ -7,6 +7,13 @@
     "target": "tests/infra/test_proactive_pass.py::test_the_proactive_surface_moves_its_trigger_with_a_shown_item tests/infra/test_proactive_pass.py::test_migrated_series_delivers_the_remaining_anchored_occurrences[until-only]"
   },
   {
+    "name": "the settlement deadline is injected at the settlement boundary",
+    "file": "nora/app/proactive_fire.py",
+    "old": "                    settled = await agent.wait_for(\n",
+    "new": "                    settled = await asyncio.wait_for(\n",
+    "target": "tests/infra/test_proactive_pass.py::test_the_proactive_surface_moves_its_trigger_with_a_shown_item tests/infra/test_proactive_pass.py::test_migrated_series_delivers_the_remaining_anchored_occurrences[until-only]"
+  },
+  {
     "name": "the graph read deadline is injected at the assembly boundary",
     "file": "nora/engagement/graph_context.py",
     "old": "            async with self._timeout(self._timeout_seconds):",
@@ -14,10 +21,10 @@
     "target": "tests/infra/test_pass_assembly.py::test_fire_prefill_keeps_profiles_after_the_standing_deadline"
   },
   {
-    "name": "quadratic base64 segment decoding is measured as superlinear work",
+    "name": "quadratic decoder work inside one call is measured as superlinear work",
     "file": "scripts/pii_scan.py",
-    "old": "def _unquote_plus(cur: str, meter=None) -> str:\n    _decode_work(meter, len(cur))\n    return urllib.parse.unquote_plus(cur, errors=\"replace\")\n",
-    "new": "def _unquote_plus(cur: str, meter=None) -> str:\n    out = cur\n    for _ in range(len(cur) // 100000):\n        _decode_work(meter, len(cur))\n        out = urllib.parse.unquote_plus(cur, errors=\"replace\")\n    return out\n",
+    "old": "    decoded = bytearray(parts[0])\n    for part in parts[1:]:\n",
+    "new": "    decoded = bytearray(parts[0])\n    for _ in range(len(cur) // 100000):\n        for part in parts[1:]:\n            _decode_work(meter, len(part))\n    for part in parts[1:]:\n",
     "target": "tests/unit/test_pii_scan.py::test_a_2mb_line_of_encoded_segments_scans_in_linear_time"
   }
 ]

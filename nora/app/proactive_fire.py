@@ -133,6 +133,7 @@ class FireAgent:
     tool_call_log: Any
     reasoning_strip: Any
     timeout: Callable[[float], Any] = asyncio.timeout
+    wait_for: Callable[..., Any] = asyncio.wait_for
 
 
 class _ReplyAdmission:
@@ -218,8 +219,9 @@ class ProactiveFire:
                                 claim, ctx, authority, doctrine, adapter, identity.primary,
                             )
                 finally:
-                    async with agent.timeout(agent.timeout_seconds):
-                        settled = await self._claims.settle(claim, self._clock())
+                    settled = await agent.wait_for(
+                        self._claims.settle(claim, self._clock()), timeout=agent.timeout_seconds,
+                    )
                     annotate(**{"nora.outcome": settled or "unavailable"})
                     if settled == "parked":
                         agent.metrics.inc("nora_proactive_stimulus_parked_total")

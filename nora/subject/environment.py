@@ -73,6 +73,14 @@ class BoundaryEvidenceError(EvidenceError):
         super().__init__(f"{message} ({detail})" if detail else message)
 
 
+def _destination_category(value: Any) -> str:
+    if isinstance(value, str):
+        return "unix-path" if value.startswith("/") else "hostname"
+    if isinstance(value, tuple):
+        return "tcp-endpoint"
+    return "network-endpoint"
+
+
 class IsolatedServices:
     """Own HTTP listeners and optional Redis for one evaluation case.
 
@@ -132,9 +140,13 @@ class IsolatedServices:
                 ("external_dependency_not_isolated",), ("guard_uninstalled",))
         if self.denied:
             raise BoundaryEvidenceError(
-                (row["cause"] for row in self.denied),
-                (f"{row['operation']}:{row.get('detail') or 'undetailed'}" for row in self.denied),
+                (row["cause"] for row in self.denied), self._denial_diagnostics(),
             )
+
+    def _denial_diagnostics(self) -> tuple[str, ...]:
+        return tuple(
+            f"{row['operation']}:{row.get('detail') or 'undetailed'}" for row in self.denied
+        )
 
     def _record_mismatch(self, diagnostic: dict[str, str]) -> None:
         from nora.subject.eval_evidence import current
@@ -242,7 +254,7 @@ class IsolatedServices:
     def _deny_dispatch(self, cause: str, request: Any) -> None:
         """Record the refusal cause without copying request credentials or content."""
         self.denied.append({"operation": "http", "cause": cause,
-                                "detail": str(request.url.host or "unknown")})
+                                "detail": _destination_category(request.url.host)})
         if cause != "external_dependency_not_isolated":
             from nora.subject.eval_evidence import current
             if evidence := current():
@@ -452,10 +464,10 @@ class IsolatedServices:
                 return result
             addresses = {h for h, _ in self._addresses}
             if host not in addresses and host not in (None, "localhost"):
-                self._refuse("resolve", detail=str(host))
+                self._refuse("resolve", detail=_destination_category(host))
             result = original_lookup(host, port, *args, **kwargs)
             if any(not self._allowed(item[4]) for item in result):
-                self._refuse("resolve", detail=str(host))
+                self._refuse("resolve", detail=_destination_category(host))
             return result
 
         self._patches.enter_context(patch.object(socket, "getaddrinfo", lookup))
@@ -480,7 +492,7 @@ class IsolatedServices:
                 if self._released():
                     return _original(sock, address, *args, **kwargs)
                 if not self._allowed(address):
-                    self._refuse("connect", detail=str(address))
+                    self._refuse("connect", detail=_destination_category(address))
                 return _original(sock, address, *args, **kwargs)
 
             connect._nora_eval_guard = True  # type: ignore[attr-defined]
@@ -501,7 +513,8 @@ class IsolatedServices:
                        and len(local) >= 2
                        and (str(local[0]), int(local[1])) in egress.addresses)
             if not self._allowed(peer) and not self._allowed(local) and not serving:
-                self._refuse("send", detail=f"peer={peer} local={local}")
+                self._refuse("send", detail=(
+                    _destination_category(peer) + "+" + _destination_category(local)))
 
         for cls, names in ((socket.socket, ("send", "sendall")),
                            (ssl.SSLSocket, ("write",))):
@@ -522,7 +535,7 @@ class IsolatedServices:
             if self._released():
                 return original_sendto(sock, data, *args)
             if not args or not self._allowed(args[-1]):
-                self._refuse("sendto", detail=str(args[-1] if args else ""))
+                self._refuse("sendto", detail=_destination_category(args[-1] if args else None))
             return original_sendto(sock, data, *args)
 
         self._patches.enter_context(patch.object(socket.socket, "sendto", sendto))
@@ -590,7 +603,8 @@ class IsolatedServices:
             # refusals.
             self._unwind_guard()
         if self._promote_denials and self.denied:
-            error = BoundaryEvidenceError(row["cause"] for row in self.denied)
+            error = BoundaryEvidenceError(
+                (row["cause"] for row in self.denied), self._denial_diagnostics())
             if exc is not None:
                 raise error from exc
             raise error

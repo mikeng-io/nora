@@ -83,7 +83,6 @@ import subprocess
 import sys
 import time
 import unicodedata
-import urllib.parse
 import zipfile
 import zlib
 from collections import Counter
@@ -146,7 +145,9 @@ def configure() -> None:
 # file outside the repo (NORA_PII_KEEP_PHRASES).
 # The bare org stem is derived, not quoted: the scrub map rewrites a quoted
 # bare handle, and this set must survive the history rewrite unchanged.
-PROJECT_IDENTITY = frozenset({"mikeng-io", "mikeng-io".removesuffix("-io"), "mikeng.io", "iam@mikeng.io"})
+PROJECT_IDENTITY = frozenset({
+    "mikeng-io", "mikeng-io".removesuffix("-io"), "mikeng.io", "iam@mikeng.io",
+})
 PROJECT_EMAIL_DOMAINS = frozenset({"mikeng.io"})
 
 ACK_TRAILER = "PII-Ack"
@@ -345,7 +346,14 @@ def _strip_marks(s: str) -> str:
 
 def _unquote_plus(cur: str, meter=None) -> str:
     _decode_work(meter, len(cur))
-    return urllib.parse.unquote_plus(cur, errors="replace")
+    data = cur.replace("+", " ").encode("utf-8")
+    parts = data.split(b"%")
+    decoded = bytearray(parts[0])
+    for part in parts[1:]:
+        _decode_work(meter, len(part))
+        valid = len(part) >= 2 and all(chr(ch) in "0123456789abcdefABCDEF" for ch in part[:2])
+        decoded.extend(bytes.fromhex(part[:2]) + part[2:] if valid else b"%" + part)
+    return bytes(decoded).decode("utf-8", errors="replace")
 
 
 def decoded_layers(line: str, depth: int = 2, meter=None) -> list[str]:
@@ -833,25 +841,8 @@ def breadth_probes() -> list[str]:
     def digits(n: int) -> str:
         return "".join(r.choice("0123456789") for _ in range(n))
 
-    for cc in (
-        "",
-        "1",
-        "7",
-        "33",
-        "34",
-        "39",
-        "44",
-        "49",
-        "61",
-        "65",
-        "81",
-        "82",
-        "86",
-        "91",
-        "852",
-        "853",
-        "886",
-    ):
+    for cc in ("", "1", "7", "33", "34", "39", "44", "49", "61", "65", "81", "82",
+               "86", "91", "852", "853", "886"):
         for n in range(7, 16):
             if n > len(cc) + 3:
                 _PROBES.extend(cc + digits(n - len(cc)) for _ in range(3))
@@ -913,41 +904,12 @@ def placeholder_hex(h: str) -> bool:
 _JID_DOMAINS_SET = frozenset({"s.whatsapp.net", "c.us", "g.us", "lid"})
 _PLACEHOLDER_DOMAINS = ("example.com", "example.org", "example.net", "users.noreply.github.com")
 _PLACEHOLDER_TLDS = (".example", ".test", ".invalid", ".localhost", ".local", ".internal")
-_ROLE_LOCALS = frozenset(
-    [
-        "noreply",
-        "no-reply",
-        "donotreply",
-        "support",
-        "sales",
-        "info",
-        "admin",
-        "hello",
-        "contact",
-        "security",
-        "privacy",
-        "abuse",
-        "postmaster",
-        "team",
-        "help",
-        "billing",
-        "press",
-        "notifications",
-        "git",
-        "root",
-        "webmaster",
-        "hostmaster",
-        "user",
-        "test",
-        "you",
-        "me",
-        "someone",
-        "name",
-        "first.last",
-        "jane.doe",
-        "john.doe",
-    ]
-)
+_ROLE_LOCALS = frozenset({
+    "noreply", "no-reply", "donotreply", "support", "sales", "info", "admin", "hello",
+    "contact", "security", "privacy", "abuse", "postmaster", "team", "help", "billing",
+    "press", "notifications", "git", "root", "webmaster", "hostmaster", "user", "test",
+    "you", "me", "someone", "name", "first.last", "jane.doe", "john.doe",
+})
 
 
 def placeholder_email(addr: str) -> bool:
