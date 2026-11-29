@@ -43,13 +43,11 @@ NOW = 1789909891000
 ROOM = "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
 
 
-async def test_isolated_services_restore_only_their_own_environment_keys():
+async def test_isolated_services_restore_only_their_own_environment_keys(monkeypatch):
     """A case patch owns its keys; it cannot resurrect a foreign deletion."""
-    os.environ["NORA_EVAL_PSEUDONYM_MAP"] = "outside-map"
-    environment = IsolatedServices(database_url="sqlite://", applications={})
-    await environment.__aenter__()
-    del os.environ["NORA_EVAL_PSEUDONYM_MAP"]
-    await environment.__aexit__(None, None, None)
+    monkeypatch.setenv("NORA_EVAL_PSEUDONYM_MAP", "outside-map")
+    async with IsolatedServices(database_url="sqlite://", applications={}):
+        monkeypatch.delenv("NORA_EVAL_PSEUDONYM_MAP")
     assert "NORA_EVAL_PSEUDONYM_MAP" not in os.environ
 
 
