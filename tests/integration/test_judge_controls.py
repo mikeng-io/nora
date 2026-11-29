@@ -247,19 +247,30 @@ async def test_frozen_controls_use_real_consumers_capture_and_shared_budget(
     prepared = controls.prepare(path, sha, cfg)
     out = tmp_path / "result"
     report = await controls.execute(*prepared, config=cfg, output=out, job_sha256=sha)
-    assert report["status"] == expected and len(observed) == count
-    assert report["subjects"] == 0
     evidence = next(p.parent for p in out.glob("*/events.jsonl"))
     rows = read_events(evidence)
+    responses = [r for r in rows if r["kind"] == "transport_response"]
+    metadata = json.loads((out / "run_budget.json").read_text())
+    if mode in {"unknown_usage", "schema_rejected"}:
+        # Wire capture records what arrived. The budget still refuses to hand it off.
+        assert not any(r["kind"] in {"judge_output", "judge_verdict"} for r in rows)
+        call_errors = {r.get("error_type") for r in rows if r["kind"] == "call_finished"}
+        assert call_errors == {"RunBudgetError"}
+        assert [c["status"] for c in report["comparisons"]] == ["ERROR", "ERROR"]
+        status, payload_key = (200, "choices") if mode == "unknown_usage" else (400, "error")
+        wire, = responses
+        assert wire["status"] == status and payload_key in wire["response"]
+        assert "usage" not in wire["response"]
+        assert metadata["spent_reason"].startswith(
+            f"run budget: response carried no usage (status={status} ")
+        assert metadata["input_tokens_used"] == metadata["output_tokens_used"] == 0
+    assert report["status"] == expected and len(observed) == count
+    assert report["subjects"] == 0
     requests = [json.loads(r["attributes"]["nora.model.request.body"])
                 for r in rows if r.get("name") == "nora.model.request"]
     # A refused post-cutoff call can be recorded before its transport rejects it.
     assert requests[:count] == observed
-    assert sum(r["kind"] == "transport_response" for r in rows) == (
-        0 if mode in {"unknown_usage", "schema_rejected"} else count)
-    if mode == "unknown_usage":
-        assert any(r["kind"] == "transport_finished" and r.get("error_type") for r in rows)
-    metadata = json.loads((out / "run_budget.json").read_text())
+    assert len(responses) == count
     assert metadata["requests_used"] == count and metadata["max_requests"] == 8
     started = next(r for r in rows if r["kind"] == "run_budget_started")
     assert started["max_requests"] == 8 and started["max_output_tokens"] == 8 * 4096
