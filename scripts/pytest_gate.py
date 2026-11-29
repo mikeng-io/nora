@@ -211,6 +211,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 commands = [[*command, "--testmon"] for command in commands]
             before = pytest_cost.vm_snapshot()
             try:
+                failed = 0
                 for phase, command in enumerate(commands):
                     if args.junit_dir is not None:
                         command.extend([
@@ -219,8 +220,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                         ])
                     print("test phase:", " ".join(command[3:]), flush=True)
                     rc = _run(command, env)
-                    if rc != 0 and not (rc == 5 and len(commands) > 1 and command is commands[0]):
+                    if rc == 5 and len(commands) > 1 and command is commands[0]:
+                        continue
+                    if rc == 1 and command is not commands[-1]:
+                        # Failed tests still let the serial phase run: an
+                        # unrun phase would report nothing about its tests.
+                        failed = 1
+                        continue
+                    if rc != 0:
                         return rc if rc > 0 else 128 - rc
+                if failed:
+                    return failed
             finally:
                 pytest_cost.attach_vm(PROJECT_ROOT, token, before)
     except RuntimeError as exc:
