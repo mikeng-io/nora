@@ -40,7 +40,6 @@ upstream-maintained rather than a bespoke dialect this repo keeps in sync.
 
 from __future__ import annotations
 
-import contextvars
 import json
 import logging
 import time
@@ -59,7 +58,8 @@ from strands.types.content import Message, Messages
 from strands.types.event_loop import Metrics, StopReason, Usage
 
 from ..obs.tracing import TraceIdentityProcessor
-from .replay_capture import record
+from .eval_span import REQUEST_PROBE, add_eval_event
+from .replay_capture import current_attempt, current_invocation, reasoning_dropped, record
 
 log = logging.getLogger("nora.agent.telemetry")
 
@@ -377,18 +377,28 @@ def timed() -> Iterator[Callable[[], float]]:
     yield lambda: time.monotonic() - start
 
 
-_REQUEST_PROBE = contextvars.ContextVar("request_probe", default=False)
+_REQUEST_PROBE = REQUEST_PROBE
 
 
 def record_eval_model_request(request: Mapping[str, Any]) -> None:
     """The formatted request body, without transport credentials, for private eval capture."""
     if baggage.get_baggage("nora.eval.capture") == "true" and not _REQUEST_PROBE.get():
+        stripped = {
+            key: value for key, value in request.items()
+            if key not in {"api_key", "extra_headers", "headers", "authorization"}
+        }
+        body = json.dumps(stripped, ensure_ascii=False)
         record("event", name="nora.model.request", attributes={
-            "nora.model.request.body": json.dumps({
-                key: value for key, value in request.items()
-                if key not in {"api_key", "extra_headers", "headers", "authorization"}
-            }, ensure_ascii=False),
+            "nora.model.request.body": body,
         })
+        identity = {"invocation_id": current_invocation(), "attempt_id": current_attempt()}
+        add_eval_event("nora.model.request", {
+            **identity, "nora.model.request.body": body,
+        })
+        if current_attempt() is not None:
+            add_eval_event("reasoning_carry", {
+                **identity, "dropped_blocks": reasoning_dropped(),
+            })
         span = trace.get_current_span()
         if span.is_recording() and getattr(span, "attributes", {}).get("nora.eval.run_id"):
             span.set_attribute("gen_ai.tool.definitions", json.dumps(request.get("tools", [])))

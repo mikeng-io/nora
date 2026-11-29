@@ -13,13 +13,19 @@ from strands.tools.executors import SequentialToolExecutor
 
 import evals.backbone as backbone
 from nora.agent import factory
+from nora.agent.span_parity import SpanParityHooks
 from nora.subject.eval_evidence import RunEvidence
 
 
-def tool_agent(*, model, system_prompt, tools, trace_attributes, retry):
+def tool_agent(*, model, system_prompt, tools, trace_attributes, retry,
+               leading_hooks=(), trailing_hooks=()):
     """A plain Strands agent over a generated model: one tool at a time, a short window."""
     return Agent(
-        model=model, hooks=factory.replay_hooks(), name="generated", agent_id="generated",
+        model=model, hooks=[
+            *leading_hooks, *factory.replay_hooks(), SpanParityHooks(), *trailing_hooks,
+        ],
+        name="generated",
+        agent_id="generated",
         retry_strategy=ModelRetryStrategy(
             max_attempts=retry.max_attempts, initial_delay=retry.initial_delay,
             max_delay=retry.max_delay,

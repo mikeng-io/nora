@@ -195,19 +195,22 @@ class ToolSurface:
         #: here (this module imports no `strands`); built by the registry.
         self.hooks = tuple(hooks)
         if baggage.get_baggage("nora.eval.capture") == "true":
+            surface = {
+                "admitted": sorted(self.admitted), "resident": sorted(self.resident),
+                "deferred": sorted(self.shelf.names()), "platform": scope.platform,
+                "deferred_schemas": {name: (
+                    {"status": "ok", "schema": held.tool_spec}
+                    if (held := self.shelf.get(name)) is not None
+                    and hasattr(held, "tool_spec") else {
+                        "status": "unavailable", "note": "Deferred tool schema unavailable."}
+                ) for name in sorted(self.shelf.names())},
+                "grant": sorted(scope.grant) if scope.grant is not None else None,
+            }
             record_eval_event("nora.tools.surface", {
-                "nora.tools.surface": json.dumps({
-                    "admitted": sorted(self.admitted), "resident": sorted(self.resident),
-                    "deferred": sorted(self.shelf.names()), "platform": scope.platform,
-                    "deferred_schemas": {name: (
-                        {"status": "ok", "schema": held.tool_spec}
-                        if (held := self.shelf.get(name)) is not None
-                        and hasattr(held, "tool_spec") else {
-                            "status": "unavailable", "note": "Deferred tool schema unavailable."}
-                    ) for name in sorted(self.shelf.names())},
-                    "grant": sorted(scope.grant) if scope.grant is not None else None,
-                }),
+                "nora.tools.surface": json.dumps(surface),
             })
+            from .surface_evidence import SurfaceEvidence
+            self.hooks = (*self.hooks, SurfaceEvidence(surface))
 
     def __iter__(self):
         yield from self.tools
