@@ -380,6 +380,24 @@ def timed() -> Iterator[Callable[[], float]]:
 _REQUEST_PROBE = REQUEST_PROBE
 
 
+def _request_wire_value(value: Any) -> Any:
+    if isinstance(value, type) and hasattr(value, "model_json_schema"):
+        from openai.lib._pydantic import to_strict_json_schema
+        return {
+            "type": "json_schema",
+            "json_schema": {
+                "name": value.__name__,
+                "schema": to_strict_json_schema(value),
+                "strict": True,
+            },
+        }
+    if isinstance(value, dict):
+        return {key: _request_wire_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_request_wire_value(item) for item in value]
+    return value
+
+
 def record_eval_model_request(request: Mapping[str, Any]) -> None:
     """The formatted request body, without transport credentials, for private eval capture."""
     if baggage.get_baggage("nora.eval.capture") == "true" and not _REQUEST_PROBE.get():
@@ -387,7 +405,7 @@ def record_eval_model_request(request: Mapping[str, Any]) -> None:
             key: value for key, value in request.items()
             if key not in {"api_key", "extra_headers", "headers", "authorization"}
         }
-        body = json.dumps(stripped, ensure_ascii=False)
+        body = json.dumps(_request_wire_value(stripped), ensure_ascii=False)
         record("event", name="nora.model.request", attributes={
             "nora.model.request.body": body,
         })

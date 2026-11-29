@@ -15,7 +15,6 @@ from nora.agent.structured import ask_text, build_structured_model
 from nora.agent.telemetry import (
     end_raw_model_span,
     end_raw_model_span_with_error,
-    record_eval_model_request,
     start_raw_model_span,
 )
 from nora.agent.telemetry import timed as telemetry_timed
@@ -105,7 +104,6 @@ class _RelevanceGateModelClient:
         with telemetry_timed() as elapsed:
             try:
                 with trace.use_span(span, end_on_exit=False) if span is not None else nullcontext():
-                    record_eval_model_request(request)
                     async with client_capture(self._client) as client:
                         response = await asyncio.wait_for(
                             client.chat.completions.create(**request),

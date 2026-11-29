@@ -8,13 +8,14 @@ from strands.hooks import (
     AfterModelCallEvent,
     BeforeModelCallEvent,
     BeforeToolCallEvent,
+    HookOrder,
     HookProvider,
     HookRegistry,
 )
 from strands.types._events import ToolResultEvent
 from strands.types.tools import AgentTool
 
-from .eval_span import add_eval_event
+from .eval_span import add_eval_event, capture_active
 from .replay_capture import _argument_validation_failure, current_attempt, current_invocation
 
 
@@ -66,23 +67,36 @@ class SpanParityHooks(HookProvider):
     context it is inert.
     """
 
+    def __init__(self) -> None:
+        self._cancelled_attempts: set[str] = set()
+
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
         registry.add_callback(BeforeModelCallEvent, self.before_model)
-        registry.add_callback(AfterModelCallEvent, self.after_model)
+        registry.add_callback(
+            AfterModelCallEvent, self.after_model, order=HookOrder.SDK_LAST
+        )
         registry.add_callback(BeforeToolCallEvent, self.before_tool)
 
     def before_model(self, event: BeforeModelCallEvent) -> None:
         ids = _ids()
+        if event.cancel and ids["attempt_id"]:
+            self._cancelled_attempts.add(ids["attempt_id"])
         add_eval_event("call_started", {**ids, "cancelled": event.cancel})
         if event.cancel:
             add_eval_event("call_cancelled", {**ids, "reason": event.cancel})
 
     def after_model(self, event: AfterModelCallEvent) -> None:
+        ids = _ids()
+        cancelled = (
+            (event.stop_response is not None and event.stop_response.stop_reason == "cancelled")
+            or (ids["attempt_id"] in self._cancelled_attempts)
+        )
+        self._cancelled_attempts.discard(ids["attempt_id"] or "")
         add_eval_event("call_finished", {
-            **_ids(),
+            **ids,
             "retry": event.retry,
             "error_type": type(event.exception).__name__ if event.exception else None,
-            "cancelled": False,
+            "cancelled": cancelled,
         })
 
     def before_tool(self, event: BeforeToolCallEvent) -> None:
@@ -94,5 +108,5 @@ class SpanParityHooks(HookProvider):
                 "cancelled": event.cancel_tool,
             })
             return
-        if event.selected_tool is not None:
+        if event.selected_tool is not None and capture_active():
             event.selected_tool = cast(AgentTool, _ValidationObserver(event.selected_tool))

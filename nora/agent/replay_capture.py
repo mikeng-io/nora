@@ -21,6 +21,7 @@ from strands.hooks import (
     BeforeModelCallEvent,
     BeforeToolCallEvent,
     HookCallback,
+    HookOrder,
     HookProvider,
     HookRegistry,
 )
@@ -45,6 +46,10 @@ _IDENTITIES: contextvars.ContextVar[list[dict[str, Any]] | None] = contextvars.C
     "replay_served_identities", default=None
 )
 
+_LAST_WIRE: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "replay_last_wire", default=None
+)
+
 
 @contextmanager
 def served_identities() -> Iterator[list[dict[str, Any]]]:
@@ -54,6 +59,35 @@ def served_identities() -> Iterator[list[dict[str, Any]]]:
         yield identities
     finally:
         _IDENTITIES.reset(token)
+
+
+def current_wire_response() -> dict[str, Any] | None:
+    return _LAST_WIRE.get()
+
+
+@contextmanager
+def model_attempt() -> Iterator[dict[str, str]]:
+    """A standalone model call's logical identity when no agent invocation owns it."""
+    if (attempt := _ATTEMPT.get()) is not None and (invocation := _INVOCATION.get()):
+        yield {
+            "invocation_id": invocation,
+            "attempt_id": attempt,
+            "call_id": attempt.rsplit(":", 1)[0],
+        }
+        return
+    invocation = uuid.uuid4().hex
+    attempt = f"{invocation}:0:1"
+    invocation_token = _INVOCATION.set(invocation)
+    attempt_token = _ATTEMPT.set(attempt)
+    try:
+        yield {
+            "invocation_id": invocation,
+            "attempt_id": attempt,
+            "call_id": f"{invocation}:0",
+        }
+    finally:
+        _ATTEMPT.reset(attempt_token)
+        _INVOCATION.reset(invocation_token)
 
 
 def current_invocation() -> str | None:
@@ -110,17 +144,20 @@ class ReplayHooks(HookProvider):
         self.attempt = 0
         self.parent: str | None = None
         self.parent_attempt: str | None = None
+        self.cancelled_attempts: set[str] = set()
 
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
         for event in (
             BeforeInvocationEvent,
             AfterInvocationEvent,
             BeforeModelCallEvent,
-            AfterModelCallEvent,
             BeforeToolCallEvent,
             AfterToolCallEvent,
         ):
             registry.add_callback(event, self.capture)
+        registry.add_callback(
+            AfterModelCallEvent, self.capture, order=HookOrder.SDK_LAST
+        )
 
     def capture(self, event: Any) -> None:
         if isinstance(event, BeforeInvocationEvent):
@@ -135,6 +172,8 @@ class ReplayHooks(HookProvider):
         elif isinstance(event, BeforeModelCallEvent):
             self.attempt += 1
             _ATTEMPT.set(f"{self.invocation}:{self.call}:{self.attempt}")
+            if event.cancel:
+                self.cancelled_attempts.add(_ATTEMPT.get() or "")
             record("call_started", call_id=f"{self.invocation}:{self.call}", cancelled=event.cancel)
             if event.cancel:
                 record("call_cancelled", reason=event.cancel)
@@ -149,7 +188,13 @@ class ReplayHooks(HookProvider):
                 call_id=f"{self.invocation}:{self.call}",
                 retry=event.retry,
                 error_type=type(event.exception).__name__ if event.exception else None,
+                cancelled=(
+                    (event.stop_response is not None
+                     and event.stop_response.stop_reason == "cancelled")
+                    or (_ATTEMPT.get() in self.cancelled_attempts)
+                ),
             )
+            self.cancelled_attempts.discard(_ATTEMPT.get() or "")
             if not event.retry:
                 self.call += 1
                 self.attempt = 0
@@ -269,6 +314,8 @@ class _Completions:
         started = time.time_ns()
         response_id = uuid.uuid4().hex
         stream = bool(request.get("stream"))
+        from .telemetry import record_eval_model_request
+        record_eval_model_request(request)
         record("transport_started", response_id=response_id)
         _native("transport_started", response_id=response_id)
         try:
@@ -302,6 +349,7 @@ class _Completions:
                     latency_ns=latency_ns,
                 )
                 data = response.model_dump()
+                _LAST_WIRE.set(data)
                 assembly.add(data)
                 _emit_response_choices(assembly)
                 messages = [c.get("message", {}) for c in data.get("choices", [])]
@@ -406,8 +454,9 @@ async def client_capture(client: Any, *, role: str | None = None) -> AsyncIterat
     if not eval_capture_enabled() and _IDENTITIES.get() is None:
         yield client
     else:
-        yield SimpleNamespace(
-            chat=SimpleNamespace(completions=_Completions(client.chat.completions, role)),
-            beta=SimpleNamespace(chat=SimpleNamespace(
-                completions=_Completions(client.beta.chat.completions, role))),
-        )
+        with model_attempt():
+            yield SimpleNamespace(
+                chat=SimpleNamespace(completions=_Completions(client.chat.completions, role)),
+                beta=SimpleNamespace(chat=SimpleNamespace(
+                    completions=_Completions(client.beta.chat.completions, role))),
+            )
