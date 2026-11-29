@@ -303,6 +303,7 @@ def _b64_texts(s: str, meter=None) -> list[str]:
     _decode_work(meter, len(s))
     out, tried = [], 0
     for m in _B64_TOKEN.finditer(s):
+        _decode_work(meter, len(m.group()))
         for seg in m.group().split("."):
             seg = seg.rstrip("=")
             if len(seg) < 12:
@@ -342,6 +343,11 @@ def _strip_marks(s: str) -> str:
     return "".join(ch for ch in unicodedata.normalize("NFKD", s) if not unicodedata.combining(ch))
 
 
+def _unquote_plus(cur: str, meter=None) -> str:
+    _decode_work(meter, len(cur))
+    return urllib.parse.unquote_plus(cur, errors="replace")
+
+
 def decoded_layers(line: str, depth: int = 2, meter=None) -> list[str]:
     """Every spelling of `line` an encoding would hide: JSON `\\uXXXX`
     escapes, URL percent-encoding, HTML entities (with or without the `;`),
@@ -361,8 +367,7 @@ def decoded_layers(line: str, depth: int = 2, meter=None) -> list[str]:
                 _decode_work(meter, len(cur))
                 cands.append(_json_unescape(cur))
             if "%" in cur:
-                _decode_work(meter, len(cur))
-                cands.append(urllib.parse.unquote_plus(cur, errors="replace"))
+                cands.append(_unquote_plus(cur, meter))
             if "&" in cur:
                 _decode_work(meter, len(cur))
                 cands.append(html.unescape(cur))
