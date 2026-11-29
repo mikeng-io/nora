@@ -1640,6 +1640,9 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
             "culture key and unit are the deployment's policy entry's, and "
             "a window or limit is production's config's (R7)"
         )
+    identity = spec.identity if spec.identity is not None else _deployment_identity()
+    policy = spec.policy if spec.policy is not None else _deployment_policy()
+    spec = dataclasses.replace(spec, identity=identity, policy=policy)
     room = (str(shot["platform"]), str(shot["conversation_id"]))
     before_ms = int(shot["before_ms"])
     clock_ms = before_ms
@@ -1653,10 +1656,8 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                     recording.open(database_url, redis=True) as environment,
                     contextlib.AsyncExitStack() as owned):
             drawn_subject = SubjectSpec(
-                database_url=database_url, workdir=workdir, room=room,
-                environment=environment, overrides=spec.overrides,
-                identity=spec.identity if spec.identity is not None else _deployment_identity(),
-                policy=spec.policy if spec.policy is not None else _deployment_policy(), now=now,
+                database_url=database_url, workdir=workdir, room=room, environment=environment,
+                overrides=spec.overrides, identity=identity, policy=policy, now=now,
                 graph_memory=spec.memory_surface != "off",
             )
             subject = await obtain(drawn_subject)
