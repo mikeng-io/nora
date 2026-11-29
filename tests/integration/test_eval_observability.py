@@ -174,10 +174,16 @@ def test_started_case_and_failure_survive_interrupt_and_lock_releases(evidence_r
     assert any(r["kind"] == "case_started" for r in data)
     assert next(r for r in data if r["kind"] == "run_failed")["exit_code"] == 143
     assert not any(r["kind"] == "run_finished" for r in data)
-    from nora.subject.eval_evidence import validate_events
+    from nora.subject.eval_evidence import read_events, validate_events
     assert validate_events(data)["status"] == "ERROR"
     with eval_host_lock() as fd:
         assert os.fstat(fd).st_ino > 0
+    assert read_events(evidence.path) == data
+    record = evidence.path / "events.jsonl"
+    lines = record.read_bytes().splitlines(keepends=True)
+    record.write_bytes(b"".join(lines[:1] + lines[2:]))
+    with pytest.raises(EvidenceError, match="dropped_event"):
+        read_events(evidence.path)
 
 
 def test_unwritable_evidence_stops_before_work_and_never_finishes_ok(evidence_root, monkeypatch):
