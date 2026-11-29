@@ -48,18 +48,19 @@ def graph_observe(
     engine: AsyncEngine, clock: Callable[[], datetime], metrics: Any,
     provider: SearchProvider | None = None, *, room_slots: RoomSlots,
     analytics: AnalyticsConfig | None = None,
-    due_clock: Callable[[], datetime] | None = None,
+    operational_clock: Callable[[], datetime] | None = None,
 ) -> GraphObserve:
     import nora.memory as memory
 
     analytics = analytics if analytics is not None else AnalyticsConfig()
     return GraphObserve(
-        clock=memory.wire.graph_clock(engine, due_clock or clock),
+        clock=memory.wire.graph_clock(engine, clock),
         matcher=memory.wire.condition_matcher(engine),
         verifier=memory.wire.intention_verifier(
             engine, clock, max_poll_gap_seconds=analytics.health_max_poll_gap_seconds,
             room_slots=room_slots,
         ),
-        watches=memory.wire.watch_poller(engine, clock, provider) if provider is not None else None,
+        watches=(memory.wire.watch_poller(engine, operational_clock or clock, provider)
+                 if provider is not None else None),
         metrics=metrics,
     )
