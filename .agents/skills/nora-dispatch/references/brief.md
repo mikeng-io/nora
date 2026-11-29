@@ -14,6 +14,11 @@ change needs none. The lifecycle and its routes: `nora-work/references/lifecycle
 | References | the sources and evidence links a fresh agent needs |
 | Current state | where the work stands: at most five lines, replaced never appended, linking the PR; no commit IDs, receipt paths or review ledgers |
 
+A brief fits about one page; its item cap and split are rule 6 below. Review
+findings are folded into a clean rewrite of the brief, never appended as repair
+sections. A slice with independent sub-tasks names them and their file sets, so
+a builder can run them in parallel.
+
 The issue also carries its Linear fields: one **Type** label, one **Area** label
 (the code area the brief covers), a priority, and the project when it is part of
 a split outcome (`docs/engineering/conventions.md` «Linear execution»). The
