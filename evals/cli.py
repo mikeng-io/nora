@@ -196,3 +196,89 @@ def _run_args(ap: argparse.ArgumentParser) -> None:
              "provider-token or spend estimate. Requires --run-budget: the "
              "flag alone installs nothing and refuses rather than being "
              "ignored.")
+
+
+def approve_parser() -> argparse.ArgumentParser:
+    """`python -m evals approve`: record one operator decision out-of-band."""
+    ap = argparse.ArgumentParser(prog="python -m evals approve")
+    ap.add_argument("kind", choices=sorted(["plan", "lock", "calibration-set"]))
+    ap.add_argument("hash", help="lowercase sha256 hex digest being approved")
+    return ap
+
+
+def calibrate_parser() -> argparse.ArgumentParser:
+    """`python -m evals calibrate`: the canonical judge's calibration run."""
+    ap = argparse.ArgumentParser(prog="python -m evals calibrate")
+    ap.add_argument("--judge", required=True, help="eval_judge model alias")
+    ap.add_argument("--config", type=Path, required=True)
+    ap.add_argument("--calibration-set", type=Path,
+                    default=(Path(__file__).resolve().parent / "calibration"
+                    / "execution-traps.yaml"))
+    ap.add_argument("--run-budget", required=True,
+                    metavar="REQUESTS[,IN[,OUT[,MINUTES]]]")
+    ap.add_argument("--run-input-bytes", type=run_input_bytes, metavar="BYTES")
+    return ap
+
+
+def approve_main(argv: list[str]) -> int:
+    from evals.approvals import ApprovalError, append_approval
+    args = approve_parser().parse_args(argv)
+    try:
+        append_approval(args.kind, args.hash)
+    except ApprovalError as exc:
+        print(f"approval refused: {exc}")
+        return 2
+    print(f"approved {args.kind} {args.hash}")
+    return 0
+
+
+def calibrate_main(argv: list[str]) -> int:
+    """The live entry point: host lock, explicit finite dispatch budget, approval first."""
+    import asyncio
+
+    from evals.approvals import ApprovalError, require_approval
+    from evals.calibrate import (
+        CalibrationError,
+        calibration_evidence_root,
+        digest_bytes,
+        parse_calibration_set,
+        run_calibration,
+    )
+    from evals.judge import CanonicalJudge
+    from nora.domain.run_budget import active_run_budget
+    from nora.subject.obtain import model_endpoint
+    from nora.subject.run_budget_transport import bounded_http_client
+    from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
+
+    args = calibrate_parser().parse_args(argv)
+    try:
+        set_bytes = args.calibration_set.read_bytes()
+        require_approval("calibration-set", digest_bytes(set_bytes))
+        calibration = parse_calibration_set(set_bytes)
+        budget = run_budget_for(args.run_budget, input_bytes=args.run_input_bytes)
+        if budget is None:
+            raise ValueError("calibration requires --run-budget")
+        base_url, api_key, effective = model_endpoint(args.config, "eval_judge", args.judge)
+        with eval_host_lock():
+            token = active_run_budget.set(budget)
+            try:
+                client = bounded_http_client()
+                judge = CanonicalJudge(
+                    base_url=base_url, api_key=api_key, model=effective, client=client)
+
+                async def run() -> dict:
+                    try:
+                        return await run_calibration(
+                            judge=judge, calibration=calibration,
+                            evidence_root=calibration_evidence_root())
+                    finally:
+                        await client.aclose()
+
+                receipt = asyncio.run(run())
+            finally:
+                active_run_budget.reset(token)
+    except (ApprovalError, CalibrationError, EvalLockHeldError, ValueError, OSError) as exc:
+        print(f"calibration refused: {exc}")
+        return 2
+    print(f"calibration receipt: {receipt['receipt_id']}")
+    return 0
