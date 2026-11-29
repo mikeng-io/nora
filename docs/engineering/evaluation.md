@@ -1,58 +1,70 @@
 ---
 class: engineering
 subject: "how Nora is measured through her production entry points"
-owns: []
+owns:
+  - evaluation adapter: "the one task that restores the subject, sends case inputs through the front door, waits for positive settlement and returns the trace projection with outcomes"
 ---
 
 # Evaluation
 
-Evaluation measures Nora through her production entry points. It supplies a
-scenario and an isolated environment, observes execution, and judges the
-result. Production owns composition, context, tools and control flow; a suite
-adds cases and measurements without constructing another Nora. The suite is
-built on the Strands Evals SDK (`strands-agents-evals`), reused rather than rebuilt.
+Nora is sessionless: her input is world state at a moment plus an event, her
+behaviour can span several passes, and her output is side effects or a typed
+silence. Evaluation therefore measures her through one evaluation adapter,
+not through a conversation-shaped harness. The adapter is the task the Strands
+Evals SDK runs and reports; Nora supplies restoration, the isolated world,
+production entry points, evidence and domain measurement.
 
 ## Parts and flow
 
 ```text
-scenario + restored state + isolated dependencies
-  -> production entry point -> Nora's runtime and tools
-  -> canonical execution evidence + persisted outcomes
-  -> deterministic checks and independent semantic judges
-  -> report: execution, measurement validity, behaviour
+restore the sandboxed production subject as of the case's moment
+  -> send each input stimulus through the front door
+  -> wait for positive settlement bound by owner
+  -> return one trace projection and the canonical outcomes
+  -> deterministic checks, then the judge where checks pass
+  -> report execution, measurement validity and behaviour separately
 ```
 
-- [Subject and sandbox](evaluation-subject.md) owns production equivalence, dependency
-  isolation, [world responses](evaluation-subject.md) and the boundary between replay
-  and a complete journey.
-- [Measurement and verdicts](evaluation-measurement.md) owns evidence, judge visibility,
-  criterion authority, comparison, [run budgets](evaluation-measurement.md) and
-  reporting. SDK execution records feed the existing evidence recorder; judge and
-  report views derive from it.
-- [Scenario coverage](evaluation-coverage.md) owns the population and claims different
-  cases and execution modes can establish, including rehearsal without quality
-  scoring.
-- [Cognition journeys](evaluation-cognition-loop.md) owns the causal sequence across wakes
-  and conscious turns. It applies the common contracts rather than defining
-  another harness.
+| part | owns |
+|---|---|
+| [Subject and sandbox](evaluation-subject.md) | the restored production subject, semantic time, the front door, isolation and world responses |
+| [Scenario coverage](evaluation-coverage.md) | the case format, the population admitted to the suite, check order and the case lifecycle |
+| [Measurement and verdicts](evaluation-measurement.md) | the trace projection, durable record, judge contract, calibration, approvals, comparability and verdicts |
+| [Cognition journeys](evaluation-cognition-loop.md) | cross-wake cases whose continuity arises only through production admission, timers and cognition |
+
+## End state
+
+The suite is one case model, one runner, one projection, deterministic checks,
+one judge surface, calibration and a command surface. Its subject boundary is
+one consolidated production subject: sandbox and restoration, the semantic
+clock, the isolated world and bridge stubs, the front door and evidence. Those
+are parts of one measurement path, not alternative runtimes.
+
+No parallel capture stream, direct drive around admission, or second
+composition of Nora exists. A measurement that cannot establish production
+equivalence reports that limit; it does not license a smaller subject.
 
 ## Invariants
 
-- The baseline is the deployment's configuration, policy, model and enabled
-  features. A candidate changes only the declared subject of the experiment.
-- Isolation replaces external dependencies at their boundaries. It does not
-  remove tools, context blocks, admission or completion work from Nora.
-- The same occasion uses the same declared assembly in production and
-  evaluation. Different occasions retain their different purposes and context.
-- Shared code is necessary but insufficient for equivalence: actual model
-  requests, tool schemas, available reads and execution paths must agree with
-  the subject under test. An unfulfilled dependency makes the claim unavailable.
-- A captured run is not proof of complete execution; complete execution is not
-  proof of a valid measurement or correct behaviour. Each is reported separately.
-- Missing evidence and instrument errors never become successful absence.
-  Every attempted case, retry, exclusion and failure remains attributable.
-- Production storage and person-visible services receive no evaluation effects.
-  Private evidence remains private, including when a run fails.
+- The subject is the deployment's production Nora, restored as of the case's
+  moment. A candidate changes only the declared experimental variable.
+- Every input stimulus enters through production ingress: a bridge message, a
+  scheduled wake or timer, or the platform's direct event stream where that is
+  the production path.
+- Settlement is positive evidence bound by the owner of the work. Empty action
+  inventory is never settlement.
+- The model gateway is the only live external dependency. Every other effect
+  stays inside the declared world, and an undeclared crossing is an ERROR.
+- Real production rows stay on the host. Fixtures are generated, and case ids
+  are pseudonyms resolved only there.
+- One trace carries the subject's spans and the judge's spans. The durable
+  record holds only what no span carries.
+- Deterministic checks run before semantic judgement. A failed check skips
+  the judge.
+- Execution, measurement validity and behaviour are separate axes. Success or
+  failure on one axis neither proves nor erases another.
+- Missing evidence, unavailable history and instrument failure remain unknown
+  or ERROR; none becomes PASS, FAIL or successful absence.
 
 The [eval SOP](../operations/eval-sop.md) owns operating order and commands.
-Implementation gaps do not relax these contracts or license a smaller subject.
+Implementation gaps do not relax these contracts.
