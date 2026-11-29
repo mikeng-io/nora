@@ -17,7 +17,7 @@ owns:
   - case version: "the explicit version of one case that a run plan binds and comparison requires to be equal"
   - case lifecycle: "the derived states reviewed, proven, active and retired through which a case passes"
   - reviewed case: "a case with a review record from another vendor"
-  - proven case: "a case whose required proof exists for each check kind it uses, with per-case proof when it declares a world, seed or judge-only expectation"
+  - proven case: "a case whose required proof exists for each check kind it uses, with per-case proof when it declares a world or a seed, or when all of its expectations are judged"
   - active case: "a proven case present on master"
   - retired case: "a case removed from the suite by deletion"
 ---
@@ -115,7 +115,8 @@ A case's state is derived, never stored as a label:
 1. **reviewed:** a review record from another vendor exists in the change that
    admits the case;
 2. **proven:** proof exists per check kind the case uses, and additionally per
-   case when it declares a world, seed or judge-only expectation;
+   case when it declares a world or a seed, or when all of its expectations
+   are judged;
 3. **active:** the proven case is on master;
 4. **retired:** the case is deleted.
 
