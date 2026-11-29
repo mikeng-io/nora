@@ -40,7 +40,6 @@ import tomllib
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -1111,17 +1110,14 @@ _DEPLOYMENT_DIR = Path(
 )
 
 
-@lru_cache(maxsize=1)
 def _deployment_policy() -> str:
     return _read_deployment("policy.toml")
 
 
-@lru_cache(maxsize=1)
 def _deployment_identity() -> str:
     return _read_deployment("identity.toml")
 
 
-@lru_cache(maxsize=1)
 def _deployment_config() -> str:
     return _read_deployment("config.toml")
 
@@ -1644,6 +1640,9 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
             "culture key and unit are the deployment's policy entry's, and "
             "a window or limit is production's config's (R7)"
         )
+    identity = spec.identity if spec.identity is not None else _deployment_identity()
+    policy = spec.policy if spec.policy is not None else _deployment_policy()
+    spec = dataclasses.replace(spec, identity=identity, policy=policy)
     room = (str(shot["platform"]), str(shot["conversation_id"]))
     before_ms = int(shot["before_ms"])
     clock_ms = before_ms
@@ -1658,10 +1657,8 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                     contextlib.AsyncExitStack() as owned):
             drawn_subject = SubjectSpec(
                 database_url=database_url, workdir=workdir, room=room,
-                environment=environment, overrides=spec.overrides,
-                identity=spec.identity if spec.identity is not None else _deployment_identity(),
-                policy=spec.policy if spec.policy is not None else _deployment_policy(), now=now,
-                graph_memory=spec.memory_surface != "off",
+                environment=environment, overrides=spec.overrides, identity=identity, policy=policy,
+                now=now, graph_memory=spec.memory_surface != "off",
             )
             subject = await obtain(drawn_subject)
             memory_checked = spec.memory_surface in {"graph", "off"}

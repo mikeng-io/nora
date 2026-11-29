@@ -284,8 +284,6 @@ async def test_tool_selection_behavioral_route_crosses_the_bound_gateway(
         '[[persons.miles_novak.signal]]\nphone = "+852111"\n')
     (deployment / "policy.toml").write_text(default_policy(("signal", ROOM)))
     monkeypatch.setattr(backbone, "_DEPLOYMENT_DIR", deployment)
-    backbone._deployment_identity.cache_clear()
-    backbone._deployment_policy.cache_clear()
     await _seed_anchor(clean_pg_url)
     assert selected_cases("tool_selection", only=frozenset({CASE}))[0].name == CASE
 
@@ -371,8 +369,6 @@ async def test_tool_selection_behavioral_receipt_preserves_route_verdicts(
         '[[persons.miles_novak.signal]]\nphone = "+852111"\n')
     (deployment / "policy.toml").write_text(default_policy(("signal", ROOM)))
     monkeypatch.setattr(backbone, "_DEPLOYMENT_DIR", deployment)
-    backbone._deployment_identity.cache_clear()
-    backbone._deployment_policy.cache_clear()
     await _seed_anchor(clean_pg_url)
     upstream = routing_upstream
 
