@@ -401,13 +401,13 @@ class JourneyServices:
             apps.update({f"providers.{name}.base_url": model for name in cfg.providers})
         environment = IsolatedServices(
             database_url=database_url, applications=apps, redis=redis,
-            model_gateway=self.model_gateway,
-            promote_denials=isinstance(self.external, CaseWorld))
+            promote_denials=isinstance(self.external, CaseWorld),
+            model_gateway=self.model_gateway)
         if playback is not None:
             playback.bind(environment)
         async with environment as env:
             env.world = self
             yield env
-            if playback is not None and isinstance(self.external, RecordedServices):
+            if playback is not None:
                 environment.check()
                 playback.check()

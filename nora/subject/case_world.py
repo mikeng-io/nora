@@ -125,6 +125,9 @@ class WorldPlayback:
             raise RuntimeError("a world playback serves one environment")
         self.environment = environment
 
+    def check(self) -> None:
+        """Nothing: world rows are reusable and none needs to be reached."""
+
     def applications(
         self, *, before: Callable[[str, web.Application], None] | None = None
     ) -> dict[str, web.Application]:
