@@ -65,8 +65,8 @@ class SubagentsContextReader:
         documents: DocumentTitles | None = None,
         shown: int = SUBAGENTS_SHOWN,
         rows: int = ROWS_READ,
-        timeout: float | None = 1.0,
-        title_timeout: float | None = 0.4,
+        timeout: float = 1.0,
+        title_timeout: float = 0.4,
     ) -> None:
         self._jobs = jobs
         self._clock = clock

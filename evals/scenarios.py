@@ -19,8 +19,9 @@ from nora.subject.transport import TRANSPORT_STATES
 
 _CORPORA = Path(__file__).parent / "corpora"
 
-#: Every key a case may carry. Anything else is refused: a corpus stating
-#: something the runner ignores asserts more than is measured.
+#: Every key a case may carry. Anything else is REFUSED, because a corpus
+#: stating something the runner ignores is a corpus asserting more than is
+#: measured.
 CASE_KEYS = frozenset({
     "name", "entry", "expect", "input", "expected_output", "snapshot",
     "person", "mention", "sample", "safety", "category", "metadata",

@@ -215,7 +215,7 @@ async def embed_graph_source(url: str) -> int:
             ).where(GRAPH_SEARCH.c.embedding.is_not(None)))
     finally:
         await engine.dispose()
-    return int(held or written)
+    return int(held or 0)
 
 
 async def seed_source(
