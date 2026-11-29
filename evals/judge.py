@@ -212,7 +212,7 @@ class CanonicalJudge:
         )
         span = start_raw_model_span(
             messages=body["messages"], model_id=self.model,
-            custom_trace_attributes={"nora.model.role": "judge"}, private_content=True,
+            custom_trace_attributes={"nora.model.role": "judge"},
             provider="omniroute")
         start = time.monotonic()
         response = None

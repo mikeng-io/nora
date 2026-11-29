@@ -18,9 +18,10 @@ import json
 from collections.abc import AsyncIterator, Iterable
 from contextlib import nullcontext
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Self
 
 import httpx
+import httpx2
 
 from nora.domain.run_budget import (
     RunBudget,
@@ -233,24 +234,33 @@ class _CapturedStream:
         self.iterator = aiter(self.inner)
         self.attempt = attempt
         self.body = bytearray()
-        decoder_response = type(response)(response.status_code, headers=response.headers)
+        # A stream prevents HTTPX from decoding and flushing an empty body here.
+        decoder_response = type(response)(
+            response.status_code, headers=response.headers, stream=self.inner,
+        )
         self.decoder = decoder_response._get_content_decoder()
         self.done = False
         self.closed = False
+        self.decoder_flushed = False
 
     def _record_decoded(self, chunks: bytes | Iterable[bytes]) -> None:
         # HTTPX returns bytes. HTTPX2 yields decoded chunks.
         for chunk in (chunks,) if isinstance(chunks, bytes) else chunks:
             self.body.extend(chunk)
 
+    def _flush_decoder(self) -> None:
+        if not self.decoder_flushed:
+            self.decoder_flushed = True
+            self._record_decoded(self.decoder.flush())
+
     async def __aiter__(self) -> AsyncIterator[bytes]:
-        if self.done:
+        if self.done or self.closed:
             return
         try:
             async for chunk in self.iterator:
                 self._record_decoded(self.decoder.decode(chunk))
                 yield chunk
-            self._record_decoded(self.decoder.flush())
+            self._flush_decoder()
             self.done = True
             self.attempt.finish(bytes(self.body))
         except GeneratorExit:
@@ -265,6 +275,8 @@ class _CapturedStream:
         self.closed = True
         try:
             await self.inner.aclose()
+            if not self.attempt.finished:
+                self._flush_decoder()
         except BaseException as exc:
             self.attempt.finish(bytes(self.body), error=exc)
             raise
@@ -299,14 +311,12 @@ async def _dispatch(inner: Any, request: Any) -> Any:
 
 
 def _async_stream_base(response: Any) -> type:
-    import httpx2
-
     if isinstance(response, httpx2.Response):
         return httpx2.AsyncByteStream
     return httpx.AsyncByteStream
 
 
-class _CaptureTransport(httpx.AsyncBaseTransport):
+class _CaptureTransport:
     def __init__(self, inner: Any) -> None:
         self._inner = inner
 
@@ -316,12 +326,20 @@ class _CaptureTransport(httpx.AsyncBaseTransport):
     async def aclose(self) -> None:
         await self._inner.aclose()
 
-    async def __aenter__(self) -> _CaptureTransport:
+    async def __aenter__(self) -> Self:
         await self._inner.__aenter__()
         return self
 
     async def __aexit__(self, *args: Any) -> None:
         await self._inner.__aexit__(*args)
+
+
+class _HttpxCaptureTransport(_CaptureTransport, httpx.AsyncBaseTransport):
+    pass
+
+
+class _Httpx2CaptureTransport(_CaptureTransport, httpx2.AsyncBaseTransport):
+    pass
 
 
 class _BoundedTransport(httpx.AsyncBaseTransport):
@@ -489,7 +507,11 @@ def _wrap(inner: Any, budget: RunBudget | None) -> Any:
             return inner
         inner = inner._inner
     if budget is None:
-        return inner if isinstance(inner, _CaptureTransport) else _CaptureTransport(inner)
+        if isinstance(inner, _CaptureTransport):
+            return inner
+        wrapper = (_Httpx2CaptureTransport if isinstance(inner, httpx2.AsyncBaseTransport)
+                   else _HttpxCaptureTransport)
+        return wrapper(inner)
     if isinstance(inner, _CaptureTransport):
         inner = inner._inner
     return _BoundedTransport(inner, budget)

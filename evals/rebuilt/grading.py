@@ -209,7 +209,7 @@ class Judge:
         from nora.subject.run_budget_transport import gate_client
 
         span = start_raw_model_span(model_id=request["model"],
-            custom_trace_attributes={"nora.model.role": "judge"}, private_content=True, messages=[{
+            custom_trace_attributes={"nora.model.role": "judge"}, messages=[{
             "role": message["role"], "content": [{"text": message["content"]}]
         } for message in request["messages"]])
         try:
