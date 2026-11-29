@@ -18,7 +18,7 @@
     "file": "evals/rebuilt/grading.py",
     "old": "        if self.config is not None:\n",
     "new": "        if False:\n",
-    "target": "tests/unit/test_eval_main_budget.py::test_config_option_reaches_the_judge_endpoint"
+    "target": "tests/unit/test_subject_obtain.py::test_judges_keep_the_bound_config_instead_of_reloading_deployment_routes"
   },
   {
     "name": "protocol outcomes cannot claim model behavior",
