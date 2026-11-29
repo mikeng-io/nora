@@ -40,7 +40,6 @@ import tomllib
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -1111,17 +1110,14 @@ _DEPLOYMENT_DIR = Path(
 )
 
 
-@lru_cache(maxsize=1)
 def _deployment_policy() -> str:
     return _read_deployment("policy.toml")
 
 
-@lru_cache(maxsize=1)
 def _deployment_identity() -> str:
     return _read_deployment("identity.toml")
 
 
-@lru_cache(maxsize=1)
 def _deployment_config() -> str:
     return _read_deployment("config.toml")
 

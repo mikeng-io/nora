@@ -621,19 +621,13 @@ async def test_drive_reads_the_deployments_own_files_when_spec_states_none(
     monkeypatch.setitem(ENTRY_POINTS, "dreamer", EntryPoint(drive=fake_drive))
     monkeypatch.setattr(backbone, "obtain", capturing_obtain)
     monkeypatch.setattr(backbone, "_DEPLOYMENT_DIR", tmp_path)
-    backbone._deployment_policy.cache_clear()
-    backbone._deployment_identity.cache_clear()
     unstated = Spec(source_url="postgresql://u:p@h/src_eval", entry="dreamer")
-    try:
-        with pytest.raises(RuntimeError, match=r"policy\.toml|identity\.toml"):
-            await backbone._drive(_case("no-deployment"), unstated)
+    with pytest.raises(RuntimeError, match=r"policy\.toml|identity\.toml"):
+        await backbone._drive(_case("no-deployment"), unstated)
 
-        (tmp_path / "policy.toml").write_text("the real policy", encoding="utf-8")
-        (tmp_path / "identity.toml").write_text("the real roster", encoding="utf-8")
-        await backbone._drive(_case("with-deployment"), unstated)
-    finally:
-        backbone._deployment_policy.cache_clear()
-        backbone._deployment_identity.cache_clear()
+    (tmp_path / "policy.toml").write_text("the real policy", encoding="utf-8")
+    (tmp_path / "identity.toml").write_text("the real roster", encoding="utf-8")
+    await backbone._drive(_case("with-deployment"), unstated)
 
     assert captured["spec"].policy == "the real policy"
     assert captured["spec"].identity == "the real roster"
