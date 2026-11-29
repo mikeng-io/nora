@@ -224,7 +224,6 @@ class Judge:
             client_capture,
             end_raw_model_span,
             end_raw_model_span_with_error,
-            record_eval_model_request,
             start_raw_model_span,
         )
 
@@ -235,7 +234,6 @@ class Judge:
             if current() is not None and (span is None or not span.is_recording()):
                 raise EvidenceError("judge model trace unavailable before dispatch")
             with trace.use_span(span or trace.INVALID_SPAN, end_on_exit=False):
-                record_eval_model_request(request)
                 async with client_capture(client, role="judge") as observed:
                     answer = await asyncio.wait_for(
                         observed.chat.completions.create(**request), self.timeout_seconds)

@@ -71,9 +71,9 @@
   },
   {
     "name": "raw gate records the actual formatted request",
-    "file": "nora/app/raw_clients.py",
-    "old": "                    record_eval_model_request(request)",
-    "new": "                    pass",
+    "file": "nora/agent/replay_capture.py",
+    "old": "        record_eval_model_request(request)\n",
+    "new": "        pass\n",
     "target": "tests/integration/subject/test_sdk_recorded_caller.py::test_sdk_cases_use_real_subjects_in_distinct_owned_services[False]"
   },
   {
@@ -85,9 +85,9 @@
   },
   {
     "name": "position judging records the actual formatted request",
-    "file": "evals/rebuilt/grading.py",
-    "old": "                record_eval_model_request(request)",
-    "new": "                pass",
+    "file": "nora/agent/replay_capture.py",
+    "old": "        record_eval_model_request(request)\n",
+    "new": "        pass\n",
     "target": "tests/integration/subject/test_sdk_position_judge.py::test_sdk_position_judge_retains_recorded_responses[position]"
   },
   {
