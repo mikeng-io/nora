@@ -760,8 +760,8 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     from nora.language.subagents_render import render_subagents
     from nora.obs.metrics import Metrics
     from nora.subject import circle
-    from nora.subject.recording_subagent import RecordingSubagentBackend
     from nora.testing import FakeAdapter, FakeComputeJobStore, FakeDocumentStore, FakeRecordStore
+    from tests.unit.subagent_doubles import RunningWorker
     store, docs, audit, adapter = (FakeComputeJobStore(), FakeDocumentStore(),
                                     FakeRecordStore(), FakeAdapter())
     class Engine:
@@ -769,7 +769,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     monkeypatch.setattr(circle, 'create_sql_engine', lambda _url: Engine())
     monkeypatch.setattr(circle, 'SqlComputeJobStore', lambda _engine: store)
     now = datetime.fromtimestamp(1_790_000_000, UTC)
-    backend = RecordingSubagentBackend()
+    backend = RunningWorker()
     metrics = Metrics()
     subject = SimpleNamespace(database_url='unused', room=('signal', 'generated-room'),
         deps=SimpleNamespace(subagent_backend=backend, documents=docs, audit=audit,

@@ -309,9 +309,8 @@ uv run python -m evals injections being_contradicted --judge \
 - `--deployment-config` defaults to the deployment's `config.toml`; the run
   refuses to start if the rebuilt `config.evaluation.toml` differs from it
   outside `ALLOWED_TO_DIFFER`.
-- Read the census. The canonical suite is zero-parked: every case is active.
-  A parked case would be counted and never run; an unanchored case ERRORs.
-  ERROR is never PASS.
+- Read the census. No case is parked. An unanchored case runs and its draw is
+  ERROR; ERROR is never PASS.
 - The branch under test is a separate checkout: fetch and check out the ref
   first, or the run measures old code and reads like a success.
 - One run at a time on the host (`pgrep -af "[p]ython.*-m evals"` first).
