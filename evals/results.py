@@ -6,14 +6,10 @@ from typing import Any
 
 
 def _boundary_cause(exc: Exception) -> str:
-    causes = {
-        "external_dependency_not_isolated",
-        "external_response_not_recorded",
-        "external_response_unavailable",
-    }
-    for part in str(exc).split("; "):
-        if part in causes:
-            return part
+    from nora.subject.environment import BoundaryEvidenceError
+
+    if isinstance(exc, BoundaryEvidenceError):
+        return exc.boundary_causes[0]
     return "subject_execution_failed"
 
 

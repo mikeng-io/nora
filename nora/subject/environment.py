@@ -12,7 +12,7 @@ import socket
 import ssl
 import subprocess
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextvars import ContextVar
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -27,6 +27,7 @@ from aiohttp import web
 from pydantic import BaseModel
 from sqlalchemy.engine import make_url
 
+from nora.subject.eval_evidence import EvidenceError
 from nora.subject.model_gateway import (
     _ADMITTED_DISPATCH,
     ModelGateway,
@@ -42,6 +43,16 @@ _admitted_egress: ContextVar[ResolvedGateway | None] = ContextVar(
 #: Teardown's budget for the shielded close: a close that outlives it must
 #: not hold the process-global guard the next case would inherit.
 _CLOSE_BUDGET = 60
+
+
+class BoundaryEvidenceError(EvidenceError):
+    """A case-boundary refusal carrying its typed cause or causes."""
+
+    def __init__(self, causes: Iterable[str]) -> None:
+        self.boundary_causes = tuple(sorted(set(causes)))
+        if not self.boundary_causes:
+            raise ValueError("a boundary evidence error requires a cause")
+        super().__init__("; ".join(self.boundary_causes))
 
 
 class IsolatedServices:
@@ -98,12 +109,10 @@ class IsolatedServices:
                                        "_nora_eval_environment", None) is self
 
     def check(self) -> None:
-        from nora.subject.eval_evidence import EvidenceError
-
         if not self.guarded:
-            raise EvidenceError("external_dependency_not_isolated")
+            raise BoundaryEvidenceError(("external_dependency_not_isolated",))
         if self.denied:
-            raise EvidenceError("; ".join(sorted({row["cause"] for row in self.denied})))
+            raise BoundaryEvidenceError(row["cause"] for row in self.denied)
 
     def _record_mismatch(self, diagnostic: dict[str, str]) -> None:
         from nora.subject.eval_evidence import current
@@ -558,9 +567,7 @@ class IsolatedServices:
             # refusals.
             self._unwind_guard()
         if self._promote_denials and self.denied:
-            from nora.subject.eval_evidence import EvidenceError
-
-            error = EvidenceError("; ".join(sorted({row["cause"] for row in self.denied})))
+            error = BoundaryEvidenceError(row["cause"] for row in self.denied)
             if exc is not None:
                 raise error from exc
             raise error

@@ -364,9 +364,12 @@ class JourneyServices:
                 if name == signal:
                     self._action_routes(app)
 
-            recorded = playback.applications(before=before)
-            apps = {binding: recorded[name]
-                    for binding, name in playback.bindings.items()}
+            if isinstance(self.external, CaseWorld):
+                apps = playback.applications(before=before)
+            else:
+                recorded = playback.applications(before=before)
+                apps = {binding: recorded[name]
+                        for binding, name in playback.bindings.items()}
             if "platforms.signal.base_url" in self.generated_bindings:
                 apps["platforms.signal.base_url"] = self._bridge_app()
             if signal is None and "platforms.signal.base_url" not in self.generated_bindings:
