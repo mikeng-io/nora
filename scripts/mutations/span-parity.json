@@ -16,7 +16,7 @@
  {
   "name": "model lifecycle hook registration",
   "file": "nora/agent/span_parity.py",
-  "old": "        registry.add_callback(BeforeModelCallEvent, self.before_model)\n        registry.add_callback(AfterModelCallEvent, self.after_model)",
+  "old": "        registry.add_callback(BeforeModelCallEvent, self.before_model)\n        registry.add_callback(\n            AfterModelCallEvent, self.after_model, order=HookOrder.SDK_LAST\n        )",
   "new": "        pass",
   "target": "tests/integration/test_span_parity.py::test_span_parity[predispatch_cancel] tests/integration/test_span_parity.py::test_span_parity[retry]"
  },
@@ -47,5 +47,33 @@
   "old": "        add_eval_event(\"nora.tools.surface\", {\n            \"invocation_id\": current_invocation(),\n            \"nora.tools.surface\": self._payload,\n        })",
   "new": "        pass",
   "target": "tests/integration/test_span_parity.py::test_span_parity[catalogue_deferred]"
+ },
+ {
+  "name": "catalogue invocation attribution",
+  "file": "nora/agent/surface_evidence.py",
+  "old": "            \"invocation_id\": current_invocation(),",
+  "new": "            \"invocation_id\": None,",
+  "target": "tests/integration/test_span_parity.py::test_span_parity[catalogue_deferred]"
+ },
+ {
+  "name": "retry decision observer ordering",
+  "file": "nora/agent/span_parity.py",
+  "old": "        registry.add_callback(\n            AfterModelCallEvent, self.after_model, order=HookOrder.SDK_LAST\n        )",
+  "new": "        registry.add_callback(AfterModelCallEvent, self.after_model)",
+  "target": "tests/integration/test_span_parity.py::test_span_parity[retry]"
+ },
+ {
+  "name": "cancelled attempt finish state",
+  "file": "nora/agent/span_parity.py",
+  "old": "            or (ids[\"attempt_id\"] in self._cancelled_attempts)",
+  "new": "            or False",
+  "target": "tests/integration/test_span_parity.py::test_span_parity[predispatch_cancel]"
+ },
+ {
+  "name": "validation observer capture gate",
+  "file": "nora/agent/span_parity.py",
+  "old": "        if event.selected_tool is not None and capture_active():",
+  "new": "        if event.selected_tool is not None:",
+  "target": "tests/integration/test_span_parity.py::test_eval_span_events_are_inert_outside_capture"
  }
 ]

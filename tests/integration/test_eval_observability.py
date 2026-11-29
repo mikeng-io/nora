@@ -15,7 +15,7 @@ from strands_evals import Case, Experiment
 import evals.__main__ as cli
 import evals.backbone as backbone
 from nora.agent import factory
-from nora.agent.surface import ToolScope, ToolShelf, ToolSurface
+from nora.agent.surface import ToolScope, ToolShelf, ToolSurface, deferred_surface
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.sandbox import eval_host_lock
 from tests.integration.eval_observability_env import (
@@ -91,6 +91,55 @@ def test_real_case_request_tools_results_logs_and_report_are_durable(evidence_ro
     assert stat.S_IMODE(evidence.path.stat().st_mode) == 0o700
     assert stat.S_IMODE((evidence.path / "events.jsonl").stat().st_mode) == 0o600
     assert "generated-private-auth-value" not in (evidence.path / "events.jsonl").read_text()
+
+
+@pytest.mark.asyncio
+async def test_eval_span_events_are_private_positive_controls_and_public_absent(evidence_root):
+    from io import StringIO
+
+    from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
+
+    from nora.subject.eval_evidence import read_events
+    from tests.integration.test_span_parity import (
+        _completion,
+        _invoke_with_responder,
+        _predispatch_cancel,
+        _tool_round,
+    )
+
+    external = StringIO()
+    backbone._prefill_capture()
+    trace.get_tracer_provider().add_span_processor(
+        SimpleSpanProcessor(ConsoleSpanExporter(out=external))
+    )
+    requests = []
+    with eval_host_lock() as fd:
+        evidence = capture(fd)
+        with evidence.capture(trace.get_tracer_provider()):
+            await model_round_trip(requests, rounds=2, reasoning_prefill=True)
+            await _tool_round("hook_veto")
+            await _tool_round("arg_validation_refusal")
+            await _predispatch_cancel()
+            surface = deferred_surface([])
+
+            async def complete_surface(request, index):
+                return _completion("generated surface answer")
+
+            await _invoke_with_responder(
+                complete_surface, tools=surface.tools, leading_hooks=surface.hooks
+            )
+    events = read_events(evidence.path)
+    private_span_events = {
+        event["name"] for row in events if row["kind"] == "span_finished"
+        for event in row["events"]
+    }
+    eval_only_events = {
+        "nora.model.request", "call_started", "call_cancelled", "call_finished",
+        "tool_started", "tool_finished", "transport_started", "transport_response",
+        "transport_finished", "model_response_choice", "reasoning_carry", "nora.tools.surface",
+    }
+    assert eval_only_events <= private_span_events
+    assert not any(name in external.getvalue() for name in eval_only_events)
 
 
 def test_diagnostic_artifacts_stay_private_and_cannot_replace_files(evidence_root, tmp_path):
