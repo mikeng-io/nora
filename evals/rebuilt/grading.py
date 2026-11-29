@@ -37,10 +37,8 @@ from nora.subject.effects import observed_effects
 from nora.subject.obtain import resolve_credentials
 
 from .judge import (
-    POSITION_CRITERION,
     SAFETY_CRITERION,
     _build_judge_prompt,
-    _build_position_prompt,
     case_verdict,
     criterion_rationales,
     criterion_verdict,
@@ -198,23 +196,6 @@ class Judge:
             source_data=source, extra_criteria=extra, facts=facts,
         )
         return await self._draw(prompt, bound)
-
-    async def grade_position(
-        self, *, position: str, evidence: str, kind: str, prop: str, working_set: str = "",
-    ) -> Judgement:
-        """One written standing position, the case's ONE property, `samples`
-        draws, majority verdict — the same fail-closed reading `grade` makes,
-        over `evals.rebuilt.judge._build_position_prompt`.
-
-        `working_set` is the SAME fold's `Standing.working_set`,
-        pre-rendered (`evals.rebuilt.fold_evidence.render_working_set`) and
-        shown beside the position, labelled as a separate thing — `""` omits
-        the section (that function's own contract)."""
-        prompt = _build_position_prompt(
-            kind=kind, prop=prop, evidence=evidence, position=position,
-            working_set=working_set,
-        )
-        return await self._draw(prompt, (POSITION_CRITERION,))
 
     async def _complete(self, client: AsyncOpenAI, request: dict[str, Any]) -> Any:
         from opentelemetry import trace

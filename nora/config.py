@@ -3295,7 +3295,7 @@ class Config(BaseModel):
             raise ValueError("llm requires provider or base_url")
         purposes = {"tag", "participation", "proactive", "summons", "browse", "vision",
                     "speech_format", "reaction", "standing", "relevance_gate", "lesson_check",
-                    "dreamer", "subagent", "eval_judge", "context_filter"}
+                    "dreamer", "subagent", "eval_judge"}
         for purpose, route in self.model_routes.items():
             if purpose not in purposes:
                 raise ValueError("unknown model route purpose")

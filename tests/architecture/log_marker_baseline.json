@@ -416,7 +416,6 @@
   "nora/social/adapters/tools/web.py": 2,
   "nora/social/wire.py": 1,
   "nora/subject/circle.py": 1,
-  "nora/subject/context_selector_render.py": 1,
   "nora/subject/evidence.py": 1,
   "nora/subject/knowledge.py": 1,
   "nora/subject/obtain.py": 3,
