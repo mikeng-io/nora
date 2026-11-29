@@ -84,6 +84,12 @@ async def _seed(clean_pg_url: str) -> dict[str, Any]:
             foreign = int((await conn.execute(sa.text(insert), {
                 "room": OTHER[1], "ts": base + 120_000, "b": "another room's line",
             })).scalar_one())
+            # Anchor the whole pre-cut history in the past: the journey clock
+            # is semantic exactly because wall time has already moved beyond it.
+            await conn.execute(sa.text(
+                "UPDATE row_history SET recorded_at = :at "
+                "WHERE table_name = 'messages'"
+            ), {"at": datetime.fromtimestamp(base / 1000, tz=UTC)})
             cut = (await conn.execute(sa.text(
                 "SELECT max(recorded_at) + interval '1 millisecond' "
                 "FROM row_history WHERE table_name = 'messages'"
@@ -306,8 +312,8 @@ async def _world(room: tuple[str, str]):
     async def open_env(database_url: str, redis: bool = False):
         async with IsolatedServices(database_url=database_url, applications={}) as env:
             env.world = SimpleNamespace(
-                subject_spec=lambda url, env, workdir: SimpleNamespace(
-                    database_url=url, room=room, environment=env))
+                subject_spec=lambda url, env, workdir, start=None: SimpleNamespace(
+                    database_url=url, room=room, environment=env, start=start))
             yield env
 
     yield SimpleNamespace(open=open_env)
@@ -334,7 +340,13 @@ async def test_the_drive_restores_the_declared_anchor_before_the_world_runs(
     seen: dict[str, Any] = {}
 
     async def fake_obtain(spec_arg: Any) -> SimpleNamespace:
-        return _subject(spec_arg.room, spec_arg.database_url)
+        seen["start"] = spec_arg.start
+        wall_at_start = datetime.now(tz=UTC)
+
+        def moving() -> datetime:
+            return spec_arg.start + (datetime.now(tz=UTC) - wall_at_start)
+
+        return _subject(spec_arg.room, spec_arg.database_url, clock=moving)
 
     async def fake_drive(subject: Any, _case: Any, *, now_ms: int) -> Outcome:
         rows = await _room_rows(subject.database_url)
@@ -369,6 +381,10 @@ async def test_the_drive_restores_the_declared_anchor_before_the_world_runs(
     assert set(await _room_rows(clean_pg_url)) == set(seed["ids"]) | {seed["late"]}, (
         "the source is untouched by the candidate's sandbox")
     assert seen["live_ms"] >= seed["before_ms"]
+    assert seen["start"] == datetime.fromtimestamp(
+        seed["before_ms"] / 1000, tz=UTC) + timedelta(seconds=1)
+    assert seen["start"] < datetime.now(tz=UTC), (
+        "the historical anchor stays semantic even while wall time is later")
     data = EvaluationData(
         input="x", actual_environment_state=result["environment_state"])
     assert state_of(data, backbone.NORA_ERROR) is None

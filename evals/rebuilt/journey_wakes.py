@@ -8,7 +8,6 @@ shares.
 
 from __future__ import annotations
 
-import time
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,6 +24,7 @@ from nora.subject.effects import (
     read_effects,
 )
 from nora.subject.eval_evidence import read_events, validate_events
+from nora.subject.journey import message_from_dict
 from scripts.cognition_loop import state as state_mod
 from scripts.cognition_loop.accounting import _canonical_outcome
 from scripts.cognition_loop.availability import availability
@@ -32,10 +32,6 @@ from scripts.cognition_loop.cases import Expectation
 from scripts.cognition_loop.judges import evidence_gap, judge_expectation
 from scripts.cognition_loop.trajectory import session_events, wake_trajectory
 from scripts.cognition_loop.verdicts import ERROR, ExpectationVerdict
-
-
-def _now_ms() -> int:
-    return int(time.time() * 1000)
 
 
 def _batch(offered: list[int], offered_self: list[int],
@@ -168,7 +164,8 @@ async def _finalize(index: int, ctx: dict[str, Any], *, subject: Any,
             rooms=scope.rooms, profile_keys=scope.profile_keys, events=subset)
         after = await state_mod.snapshot(
             cast(AsyncEngine, reads), unit=scope.unit, rooms=scope.rooms,
-            profile_keys=scope.profile_keys, now_ms=_now_ms(),
+            profile_keys=scope.profile_keys,
+            now_ms=int(subject.deps.clock().timestamp() * 1000),
             metrics=subject.deps.metrics)
     diff = state_mod.diff(before, after)
     causes = _evidence_causes(
@@ -192,7 +189,24 @@ async def _await_wake(driver: Any, *, engine: Any, scope: Any,
                       pending: list[dict[str, Any]], seen_wakes: int,
                       wanted: int, seconds: float) -> int:
     """Wait out the count, bind the one new wake, return rows seen."""
-    await driver.wait_closed_wakes(wanted, seconds=seconds)
+    if pending and isinstance(pending[-1].get("input"), str):
+        ctx = pending[-1]
+        event = ctx.get("event") or {}
+        declared = ctx.get("envelope")
+        message_id = (message_from_dict(declared.message).message_id
+                      if declared is not None and declared.message is not None
+                      else str(ctx["at_ms"]))
+        ctx["graph_claim"] = await driver.wait_graph_claim_closed(
+            unit=scope.unit, platform=str(event["platform"]),
+            conversation_id=str(event["conversation_id"]),
+            platform_message_id=message_id, sent_ms=int(ctx["at_ms"]),
+            seconds=seconds)
+    # `wanted` is the journey ordinal; restored wakes already occupy the
+    # table's opening positions, so the SQL target is the opening count plus it.
+    opening = driver.opening_wakes
+    if opening is None:
+        raise ValueError("the journey driver started without its opening wake census")
+    await driver.wait_closed_wakes(opening + wanted, seconds=seconds)
     wakes = await cognition_wakes(engine)
     outcomes = await cognition_wake_outcomes(engine)
     by_wake = {o["wake_id"]: o for o in outcomes}

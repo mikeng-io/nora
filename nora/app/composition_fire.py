@@ -420,7 +420,7 @@ class GateWiring:
 def build_gate(
     audit: Any, cfg: Any, doctrine_store: Any, engine: Any,
     fire_path: Any, media_join: Any, metrics: Any, model_client_for: Any,
-    persons: Any, route_model: Any, slots: Any,
+    persons: Any, route_model: Any, slots: Any, *, clock: Any,
 ) -> GateWiring:
     # Bound in the branch below, beside the trigger that holds it.
     gate: RelevanceGate | None = None
@@ -463,6 +463,7 @@ def build_gate(
             # as an EMPTY BODY, `render_context` drops the row, and the window a photo prompted is
             # the one the gate is least able to see — a systematic under-admission exactly where…
             media_join=media_join,
+            clock=clock,
             # NO `capabilities`: giving the gate her derived read-only tool surface made it STRICTER
             # and worse on the eval suite (more false NO_GO, no capability improved) and adds prompt
             # tokens on every quiet window in every opted-in room.…
@@ -485,6 +486,7 @@ def build_gate(
             # otherwise she could speak again at once however recently she had spoken, and the
             # cooldown's whole job is to cap what a room HEARS.
             store=SqlParticipationStateStore(engine),
+            clock=lambda: clock().timestamp(),
         )
     elif cfg.participation.enabled:
         # The CONVERSE of `_the_gate_needs_something_behind_it` (nora/config.py), and it cannot

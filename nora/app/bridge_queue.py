@@ -405,7 +405,8 @@ class WorkRunner:
                  fire_speak: Any = None, participation_state: Any = None,
                  observations: Any = None, onboarding: Any = None, access: Any = None,
                  room_command: Any = None,
-                 live_platforms: Callable[[], frozenset[str]] | None = None) -> None:
+                 live_platforms: Callable[[], frozenset[str]] | None = None,
+                 domain_now_ms: Callable[[], int] | None = None) -> None:
         self._store = store
         self._live_platforms = live_platforms  # claim only live platforms' rows
         self._redis = redis
@@ -433,6 +434,7 @@ class WorkRunner:
         # retains an observation as a failure, never drops it silently.
         self._observations = observations
         self._onboarding = onboarding
+        self._domain_now_ms = domain_now_ms or _now_ms
         self._owner = instance or f"nora-{uuid.uuid4().hex[:8]}"
         self._lease = lease_seconds
         self._stop = asyncio.Event()
@@ -1333,7 +1335,7 @@ class WorkRunner:
             await self._finish(work, "intentional_skip",
                                {"reason": "participation off"})
             return
-        mark = await self._store.mark_candidate(work.id, noted_ms=_now_ms())
+        mark = await self._store.mark_candidate(work.id, noted_ms=self._domain_now_ms())
         if mark != "folded":
             # A candidate a window already folded must not count again —
             # membership in two windows is the double-turn the mark guards.
@@ -1435,7 +1437,7 @@ class WorkRunner:
                 await self._participation_state.last_send_at(
                     platform=work.platform, conversation_id=work.conversation_id)
                 if self._participation_state is not None else None)
-            now_s = _now_ms() / 1000.0
+            now_s = self._domain_now_ms() / 1000.0
             send_permitted = (
                 last_send is None
                 or now_s - last_send / 1000.0
@@ -1460,7 +1462,7 @@ class WorkRunner:
                     await self._store.send_cursor_upsert(
                         conn, platform=work.platform,
                         conversation_id=work.conversation_id,
-                        at_ms=_now_ms())
+                        at_ms=self._domain_now_ms())
                     ok = await self._store.finish_work(
                         conn, work.id, generation=work.generation,
                         state="done", result=self._attempt_patch(
