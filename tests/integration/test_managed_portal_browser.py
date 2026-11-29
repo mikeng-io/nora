@@ -530,7 +530,6 @@ async def _signal_portal(browser, world, base, person_a, person_b):
     assert recorded.snapshot["binding"] == binding
 
     # ---- the scoped portal view, through the browser ----
-    await browser.cmd(cmd="clear_responses", name="a")
     await browser.cmd(cmd="arm_response", name="a", path="/api/v1/documents", method="GET")
     await browser.cmd(cmd="goto", name="a", url=f"{base}/en/documents")
     await _documents_listed(browser, world, "a", base, "A note")
@@ -592,7 +591,6 @@ async def _whatsapp_portal(browser, world, base):
     assert wa_managed["authentication"]["method"] == "whatsapp_code"
     assert wa_managed["authentication"]["account"] == ident_json(WA_B)
     assert wa_managed["binding"] == await world.binding(WA_B)
-    await browser.cmd(cmd="clear_responses", name="b")
     await browser.cmd(cmd="arm_response", name="b", path="/api/v1/documents", method="GET")
     await browser.cmd(cmd="goto", name="b", url=f"{base}/en/documents")
     await _documents_listed(browser, world, "b", base, "B note")

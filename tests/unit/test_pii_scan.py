@@ -967,18 +967,23 @@ def test_expansion_is_time_boxed(monkeypatch):
 
 
 def test_a_2mb_line_of_encoded_segments_scans_in_linear_time():
-    """Four times the encoded input examines at most six times the characters."""
+    """Four times the input uses less than six times the scan and allocation work."""
     import base64
-    import inspect
-
-    assert "urllib.parse.unquote_plus" not in inspect.getsource(P._unquote_plus)
+    import tracemalloc
 
     class DecodeWork:
         def __init__(self) -> None:
             self.characters = 0
+            self.temporary_bytes = 0
+            self.previous_live_bytes = 0
 
         def add(self, characters: int) -> None:
             self.characters += characters
+            # Sum temporary Python allocation peaks between work checkpoints.
+            live, peak = tracemalloc.get_traced_memory()
+            self.temporary_bytes += peak - max(live, self.previous_live_bytes)
+            self.previous_live_bytes = live
+            tracemalloc.reset_peak()
 
     segs = [
         base64.b64encode(f"plain words number {i:06d} %41 &amp; \\u0041".encode()).decode()
@@ -989,14 +994,25 @@ def test_a_2mb_line_of_encoded_segments_scans_in_linear_time():
 
     def decode_work(size):
         meter = DecodeWork()
-        result = _scanner(meter=meter).scan_text(line[:size] + "\n" + NAME + "\n", "f.py")
+        scanner = _scanner(meter=meter)
+        text = line[:size] + "\n" + NAME + "\n"
+        tracemalloc.start()
+        try:
+            result = scanner.scan_text(text, "f.py")
+        finally:
+            tracemalloc.stop()
         assert any(f.rule == "denylist:text" for f in result.findings)
         assert meter.characters > 0
-        return meter.characters
+        assert meter.temporary_bytes > 0
+        return meter
 
     small = decode_work(500_000)
     large = decode_work(2_000_000)
-    assert large < 6 * small, (small, large)
+    assert large.characters < 6 * small.characters, (small.characters, large.characters)
+    assert large.temporary_bytes < 6 * small.temporary_bytes, (
+        small.temporary_bytes,
+        large.temporary_bytes,
+    )
 
 
 def test_extra_commit_headers_are_read_and_signatures_skipped():
