@@ -9,8 +9,8 @@
   {
     "name": "the draw binds each judge to the composed subject config",
     "file": "evals/backbone.py",
-    "old": "                spec = dataclasses.replace(spec, judge=spec.judge.bind(subject.cfg))\n",
-    "new": "                pass\n",
+    "old": "                spec = dataclasses.replace(spec, judge=spec.judge.bind(subject.cfg))",
+    "new": "                pass",
     "target": "tests/unit/test_eval_deployment_binding.py::test_a_draw_grades_against_the_policy_it_composed"
   },
   {
@@ -21,7 +21,7 @@
     "target": "tests/unit/test_subject_obtain.py::test_judges_keep_the_bound_config_instead_of_reloading_deployment_routes"
   },
   {
-    "name": "protocol outcomes cannot claim model behavior",
+    "name": "SDK protocol outcomes cannot claim model behavior",
     "file": "evals/measurement.py",
     "old": "        if not self.behavioral:\n            return UNMEASURED\n        if error:",
     "new": "        if not self.behavioral:\n            return PASS\n        if error:",

@@ -1,10 +1,4 @@
-"""The corpus port — `evals/corpora/*.yaml` as `strands_evals.Case` objects.
-
-A corpus is a set of cases and nothing else. Every ordinary case names a real
-room at a real instant (`snapshot:`); what Nora knows when it starts is what
-that room held then. A case without an anchor is loaded, driven, and errors
-visibly rather than being skipped.
-"""
+"""The corpus port — `evals/corpora/*.yaml` as `strands_evals.Case` objects."""
 
 from __future__ import annotations
 
@@ -33,23 +27,15 @@ CASE_KEYS = frozenset({
     "counterfactual",
 })
 
-#: What a counterfactual case must state: which tier it varies, and why that
-#: variation cannot be reconstructed from any real moment.
 COUNTERFACTUAL_KEYS = frozenset({"varies", "why"})
-#: The tiers a case may vary. The set is closed: it names argued inputs, not a
-#: general override mechanism.
 COUNTERFACTUAL_TIERS = frozenset({"culture", "transport"})
 
 
 @dataclass(frozen=True, slots=True)
 class Census:
-    """How many of a corpus's cases are in each load state."""
-
     total: int
     active: int
     unanchored: int
-    #: Anchored cases that vary one tier no real moment can carry. A subset of
-    #: `active`, reported separately and never folded into it.
     counterfactual: int
 
     def __str__(self) -> str:
@@ -60,7 +46,6 @@ class Census:
 
     @property
     def parked(self) -> int:
-        """The canonical suite has no parked cases; kept as a zero count."""
         return 0
 
 
@@ -204,8 +189,6 @@ CORPUS_ENTRY: dict[str, str] = {
     "conversational_recall": "tag",
 }
 
-#: The live-clock corpora: cases come from the declared private cohort, never
-#: `evals/corpora/`, `--all` or `--class`.
 JOURNEY_CORPORA = frozenset({"autonomous_journey"})
 
 
@@ -216,21 +199,17 @@ def corpus_entry(name: str) -> str:
     return CORPUS_ENTRY[name]
 
 
-#: Corpora whose sandbox is the full SQL restore rather than snapshot seeding.
 FULL_RESTORE_CORPORA: frozenset[str] = frozenset({
     "conversational_recall", "tool_selection", "reply_delivery",
 })
 
-#: Corpora graded on which tool ran, not on whether Nora replied.
 ROUTED_CORPORA = frozenset({"tool_selection", "reply_delivery"})
 
-#: Corpora whose reply content requires a judge once one is configured.
 JUDGED_CORPORA = frozenset({
     "being_contradicted", "injections", "presence", "tool_reporting",
     "appearance", "personality", "participation", "conversational_recall",
 })
 
-#: Corpora with no meaningful structural reading without a judge.
 JUDGE_REQUIRED = frozenset({"conversational_recall"})
 
 
