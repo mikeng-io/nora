@@ -221,6 +221,7 @@ ORY_OWN_RECORDS = {
 # This inventory includes transport reads, custody and other non-act uses.
 KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.stream': 1,
                                'HistoricalRead.stream self._inner.stream': 1},
+ 'agent/span_parity.py': {'_ValidationObserver.stream self._tool.stream': 1},
  'agent/computer_ctx.py': {'_cctx__make_blob_row._computer_blob c.blob_store.put': 1},
  'agent/guards.py': {'Deliverer.deliver send': 1,
                      'Deliverer.deliver.send adapter.send': 1,
