@@ -1,43 +1,46 @@
 """Drive live graph wakes from real bridge ingress with generated model responses."""
 
-import asyncio
 import json
+import time
 from dataclasses import replace
 
 import pytest
-import sqlalchemy as sa
 
-from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
-from nora.infra.sql.schema import MESSAGES
+from evals.rebuilt.journey_wakes import _await_wake, _finalize
+from nora.subject.effects import effect_boundary, effect_scope
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import read_events
 from nora.subject.journey import JourneyDriver
 from nora.subject.journey_world import finite_boundary, make_causal_protocol
 from nora.subject.obtain import SubjectSpec, build_config, default_policy, obtain
 from nora.testing.causal_protocol import CAUSAL_TIMING, CORRECTION, INITIAL
+from scripts.cognition_loop.state import snapshot
 from tests.integration.subject.protocol_services import services
 from tests.integration.subject.test_causal_runtime_journey import (
     runtime_evidence as runtime_evidence,
 )
 
 
-async def _closed_wake(driver, body):
-    claim = GRAPH_STIMULUS_CLAIM.c
-    stmt = sa.select(claim.pass_id, claim.state, claim.attempts).join_from(
-        GRAPH_STIMULUS_CLAIM, MESSAGES,
-        (claim.graph_id == MESSAGES.c.graph_id) & (claim.unit == MESSAGES.c.unit),
-    ).where(claim.claimant == "wake", MESSAGES.c.body == body)
-    async with asyncio.timeout(15):
-        while True:
-            driver._require_running()
-            async with driver.engine.connect() as conn:
-                row = (await conn.execute(stmt)).one_or_none()
-            if row is not None:
-                assert row.state in {"claimed", "closed"}, row
-                if row.state == "closed":
-                    assert row.attempts == 0, row
-                    return row.pass_id
-            await asyncio.sleep(0.05)
+async def _observe_wake(driver, scope, body, ordinal, seen, evidence, output):
+    engine = driver.engine
+    boundary = await effect_boundary(engine)
+    before = await snapshot(
+        engine, unit=scope.unit, rooms=scope.rooms, profile_keys=scope.profile_keys,
+        now_ms=driver.semantic_now_ms(), metrics=driver.subject.deps.metrics)
+    incoming, event, _ = await driver.ingress(body, event_id=f"generated-wake-{ordinal}")
+    ctx = {"incoming": incoming, "event": event, "at_ms": incoming.sent_ms,
+           "boundary": boundary, "engine": engine}
+    seen.add(await _await_wake(
+        driver, engine=engine, scope=scope, pending=[ctx], seen_wakes=seen,
+        wanted=ordinal, seconds=15))
+    row = await _finalize(
+        ordinal - 1, ctx, subject=driver.subject, scope=scope, output=output,
+        judges=None, models=("a", "b"), expectations=[], earlier_wakes=(),
+        prior_links=set(), egress={}, evidence_path=evidence.path, before=before)
+    assert row["error"] is None, row["error"]
+    assert row["trajectory"]["settlement"]["status"] == "observed"
+    assert row["recorded_wake_id"] == ctx["pass_id"]
+    return ctx["pass_id"]
 
 
 @pytest.mark.fresh_database
@@ -65,10 +68,11 @@ async def test_real_app_settles_graph_wakes_for_initial_message_and_correction(
     async with IsolatedServices(database_url=clean_pg_url, applications=apps, redis=True) as env:
         subject = await obtain(replace(spec, environment=env))
         async with JourneyDriver(subject) as driver:
-            await driver.ingress(INITIAL, event_id="generated-initial")
-            first = await _closed_wake(driver, INITIAL)
-            await driver.ingress(CORRECTION, event_id="generated-correction")
-            second = await _closed_wake(driver, CORRECTION)
+            scope = effect_scope(subject)
+            seen = set(driver.opening_wakes)
+            evidence, _ = runtime_evidence
+            first = await _observe_wake(driver, scope, INITIAL, 1, seen, evidence, tmp_path)
+            second = await _observe_wake(driver, scope, CORRECTION, 2, seen, evidence, tmp_path)
             assert first != second
             env.check()
         assert not subject.deps.background._tasks
@@ -97,3 +101,26 @@ async def test_real_app_settles_graph_wakes_for_initial_message_and_correction(
     assert not faults, faults
     evidence.record("protocol_assertions", status="PASS", execution="PASS",
                     validity="PASS", behavior="UNMEASURED")
+
+
+@pytest.mark.fresh_database
+async def test_composed_production_participation_keeps_raw_wall_readers(
+    clean_pg_url, evaluation_config, tmp_path, monkeypatch,
+):
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+    spec = SubjectSpec(
+        database_url=clean_pg_url, workdir=tmp_path / "subject",
+        policy=default_policy(("signal", "g1"), unit="generated-unit"),
+        overrides={"platforms.signal.mode": "bridge", "platforms.signal.enabled": True,
+                   "participation.enabled": True, "relevance_gate.enabled": True})
+    async with IsolatedServices(database_url=clean_pg_url, redis=True,
+                                applications=services(build_config(spec), [])) as env:
+        subject = await obtain(replace(spec, environment=env))
+        trigger = subject.deps.participation_trigger
+        runtime = subject.deps.bridge_runtime
+        assert trigger is not None and runtime is not None
+        assert trigger._clock is time.time
+        raw_second = 1_700_000_000.9999998
+        with monkeypatch.context() as patch:
+            patch.setattr(time, "time", lambda: raw_second)
+            assert runtime.runner._domain_now_ms() == 1_700_000_000_999

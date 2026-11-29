@@ -66,6 +66,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
@@ -461,11 +462,9 @@ class RelevanceGate:
         prompts: PromptSource,
         records: RecordStore,
         metrics: Metrics,
-        persons: Persons | None = None,
-        transcript_limit: int = 40,
-        call_timeout_seconds: float = 20.0,
-        media_join: MediaJoin | None = None,
-        capabilities: str = "",
+        persons: Persons | None = None, transcript_limit: int = 40,
+        call_timeout_seconds: float = 20.0, media_join: MediaJoin | None = None,
+        capabilities: str = "", clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._client = client
         # `ToolRegistry.capability_digest()`, rendered once by the composition
@@ -498,6 +497,7 @@ class RelevanceGate:
         # property of THIS class, provable against a client that never
         # returns, instead of a property of the wiring.
         self._call_timeout_seconds = call_timeout_seconds
+        self._clock = clock or (lambda: datetime.now(UTC))
 
     def _emit(self, verdict: GateVerdict, platform: str, conversation_id: str) -> None:
         """Write ONE verdict to the wire on every path — model and
@@ -586,7 +586,7 @@ class RelevanceGate:
                 return _fail_closed("no_instruction")
             system = build_system_prompt(instruction.text, self._capabilities)
             prompt = build_user_message(render_context(
-                transcript, window=self._transcript_limit,
+                transcript, now=self._clock(), window=self._transcript_limit,
             ))
             # The digest is retained regardless — the retained transcript
             # re-derives the prompt exactly. The prompt ALSO reaches a span by

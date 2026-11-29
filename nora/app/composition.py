@@ -949,7 +949,7 @@ async def _compose_dependencies(
     )
     fire_path = _fire_path.fire_path
     proactive_poller = build_proactive(
-        _memory_wire, engine, cfg.heartbeat, op_clock, slots,
+        _memory_wire, engine, cfg.heartbeat, clock, slots,
         FireRoom(access, audit, persons_view, quote_window, presence_reader, allowlist,
                  registry.adapters, rosters, preview_source),
         FireAgent(proactive_runner, tool_registry, doctrine_store, cfg.doctrine.canary,
@@ -1023,7 +1023,7 @@ async def _compose_dependencies(
         model_client_for=model_client_for,
         persons=persons_view,
         route_model=route_model,
-        slots=slots,
+        slots=slots, clock=None if clock is wall_clock else clock,
     )
     gate = _fire_gate.gate
     participation_trigger = _fire_gate.participation_trigger
@@ -1052,7 +1052,7 @@ async def _compose_dependencies(
         registry=registry,
         slots=slots,
         owner=owner,
-        room_command=room_commands.is_command,
+        room_command=room_commands.is_command, clock=None if clock is wall_clock else clock,
     )
     bridge_runtime = _bridge_runtime.bridge_runtime
     _dreamer_wiring = enabled(
@@ -1102,8 +1102,7 @@ async def _compose_dependencies(
     computer_sweeper = _computer_sweeper.computer_sweeper
     return Dependencies(
         config_reload=reload_files, discord_control=discord_control,
-        audit=audit,
-        persons=persons_view, access=access,
+        audit=audit, persons=persons_view, access=access,
         managed_services=_stores_managed.services, managed_session=_stores_managed.session,
         managed_link_delivery=link_delivery,
         metrics=metrics,
@@ -1183,8 +1182,9 @@ async def _compose_dependencies(
         social_poller=social_poller,
         social_perception=social_perception,
         story_expiry=story_expiry,
-        graph_observe=graph_observe(engine, op_clock, metrics, fetch_client or search_client,
-            analytics=cfg.analytics, room_slots=WakeRoomSlots(policy, slots)),
+        graph_observe=graph_observe(engine, clock, metrics, fetch_client or search_client,
+            operational_clock=op_clock, analytics=cfg.analytics,
+            room_slots=WakeRoomSlots(policy, slots)),
         memory_embed=(
             MemoryEmbedWorker(
                 engine,
