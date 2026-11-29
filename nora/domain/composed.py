@@ -52,6 +52,7 @@ COMPOSERS = frozenset(
         "nora.skills.loader:SkillStore.render_available",
         "nora.testing.context_blocks:compose_fixture",
         "scripts.memory_graph_spike:prompt",
+        "evals.judge:render_judge_blocks",
     }
 )
 

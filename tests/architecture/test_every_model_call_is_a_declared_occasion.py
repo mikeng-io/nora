@@ -15,8 +15,8 @@ of occasions:
 
   1. every module that calls a model: `create_agent`, `create_dream_agent`,
      `ask_text`, `ask_structured`, `invoke_async`, `.invoke` on a runner or
-     factory, `invoke.run`, a raw `completions.create`, a `.post(...)` whose
-     call spells `chat/completions`, a `.complete(system=, prompt=)`, or a
+     factory, `invoke.run`, a raw `completions.create`, a `post` or `build_request`
+     that spells `chat/completions`, a `.complete(system=, prompt=)`, or a
      bound collaborator's `._complete(client, request)` — the eval `Judge`'s
      door — under the name it was imported by;
   2. every class that defines `inputs`, which is how a Dreamer adaptor hands
@@ -72,6 +72,7 @@ PKG = ROOT / "nora"
 #: Each addition also lets that file's renderers justify block-type declarations.
 EXTRA_MODEL_DOORS = (
     ROOT / "scripts" / "memory_graph_spike.py",
+    ROOT / "evals" / "judge.py",
 )
 
 #: Calls that send a prompt to a model, matched on the callee's trailing name
@@ -207,11 +208,8 @@ def calls_a_model(tree: ast.Module) -> bool:
             return True
         if tail == "create" and set(chain) & set(_SDK_ENDPOINTS):
             return True
-        # A bare HTTP `post` to a chat-completions endpoint: matched on the
-        # `chat/completions` literal inside the call, so the door is found
-        # however the caller spells its url (the host-only confirmation
-        # judge's door — a plain POST, no SDK).
-        if tail == "post" and any(
+        # Plain HTTP model requests name the endpoint at construction or send.
+        if tail in {"post", "build_request"} and any(
             isinstance(n, ast.Constant) and isinstance(n.value, str)
             and "chat/completions" in n.value
             for n in ast.walk(node)
@@ -476,15 +474,16 @@ def test_the_net_catches_a_hand_built_occasion():
     assert not declares_blocks(tree)
 
 
-def test_the_net_catches_a_plain_post_to_a_completions_endpoint():
-    """A door a script may use: a bare
-    `client.post` to `chat/completions` IS a model call, matched on the
-    endpoint literal inside the call so the caller's spelling cannot hide
-    it. A `post` carrying no such literal is not one."""
+@pytest.mark.parametrize("call", [
+    "await client.post(base_url + '/chat/completions', json={'messages': messages})",
+    "await client.send(client.build_request('POST', base_url + '/chat/completions', "
+    "json={'messages': messages}))",
+])
+def test_the_net_catches_a_plain_post_to_a_completions_endpoint(call):
+    """Raw HTTP is a model door even when request construction precedes dispatch."""
     hand_built = _tree(
         "async def judge(client, base_url, messages):\n"
-        "    return await client.post(base_url + '/chat/completions',\n"
-        "        json={'messages': messages})\n"
+        f"    return {call}\n"
     )
     assert calls_a_model(hand_built)
     assert not declares_blocks(hand_built)
