@@ -16,11 +16,10 @@ from typing import Any, cast
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.subject.effects import (
-    cognition_wake_outcomes,
-    cognition_wakes,
     frozen_reads,
+    graph_wake_effect,
+    graph_wake_passes,
     observed_effects,
-    offered_stimuli,
     read_effects,
 )
 from nora.subject.eval_evidence import read_events, validate_events
@@ -32,16 +31,6 @@ from scripts.cognition_loop.cases import Expectation
 from scripts.cognition_loop.judges import evidence_gap, judge_expectation
 from scripts.cognition_loop.trajectory import session_events, wake_trajectory
 from scripts.cognition_loop.verdicts import ERROR, ExpectationVerdict
-
-
-def _batch(offered: list[int], offered_self: list[int],
-           had_session: bool | None) -> dict[str, Any]:
-    """Offered-versus-recorded evidence for the report row."""
-    return {
-        "recorded": None, "offered": offered,
-        "recorded_self": None, "offered_self": offered_self,
-        "production_session": had_session,
-    }
 
 
 def _freeze_wake(output: Path, index: int, wake: Any, session_id: Any,
@@ -69,7 +58,7 @@ def _wake_error(output: Path, index: int, wake: Any, *, step: str,
     from scripts.cognition_loop.run import _wake_error as error_row
 
     return error_row(
-        output, index, int(wake["id"]), int(wake["at_ms"]), str(wake["reason"]),
+        output, index, wake["id"], int(wake["at_ms"]), str(wake["reason"]),
         None, step=step, message=message, unit=unit, batch=batch,
         no_session=no_session, trajectory=trajectory)
 
@@ -109,7 +98,7 @@ def _evidence_causes(ctx: dict[str, Any], subset: list[dict[str, Any]],
     """Invalidations for one wake's canonical evidence, before any judge request."""
     causes: list[str] = []
     wake, outcome = ctx["wake"], ctx["outcome"]
-    if (not isinstance(wake, dict) or type(wake.get("id")) is not int
+    if (not isinstance(wake, dict) or type(wake.get("id")) not in (int, str)
             or type(wake.get("at_ms")) is not int
             or not isinstance(wake.get("reason"), str)):
         causes.append("wake_identity_invalid")
@@ -120,6 +109,8 @@ def _evidence_causes(ctx: dict[str, Any], subset: list[dict[str, Any]],
     receipt = validate_events(subset, require_terminal=False)
     if receipt["status"] != "PASS":
         causes.extend(f"capture_{cause}" for cause in receipt["causes"])
+    if ctx.get("pass_id") is not None and trajectory["final_response"]["status"] != "observed":
+        causes.append("final_response_unobserved")
     if observed_effects(trajectory.get("effects")):
         state, _ref = _canonical_outcome(
             trajectory, unit=scope.unit,
@@ -143,13 +134,15 @@ async def _finalize(index: int, ctx: dict[str, Any], *, subject: Any,
     session_id = outcome["session_id"]
     no_session = (outcome["detail"] or "empty agenda") if session_id is None else None
     events = read_events(evidence_path)
-    subset = (session_events(events, session_id=session_id)
-              if session_id is not None else [])
+    pass_id = ctx.get("pass_id")
+    subset = (_pass_events(events, pass_id)
+              if pass_id is not None else
+              session_events(events, session_id=session_id) if session_id is not None else [])
     before_tokens = ctx.get("tokens")
     tokens = (subject.deps.metrics.get("nora_cognition_unit_tokens_total")
               - before_tokens) if before_tokens is not None else None
     trajectory = wake_trajectory(
-        subset, wake_id=int(wake["id"]), session_id=session_id,
+        subset, wake_id=wake["id"], session_id=session_id,
         tokens=tokens or None)
     trajectory["at_ms"] = int(wake["at_ms"])
     trajectory["unit"] = scope.unit
@@ -162,6 +155,11 @@ async def _finalize(index: int, ctx: dict[str, Any], *, subject: Any,
         trajectory["effects"] = await read_effects(
             reads, since=ctx["boundary"], unit=scope.unit,
             rooms=scope.rooms, profile_keys=scope.profile_keys, events=subset)
+        if pass_id is not None:
+            claim = await graph_wake_effect(reads, pass_id)
+            if claim is not None and claim["row"]["unit"] == scope.unit:
+                trajectory["effects"]["items"].append(claim)
+                trajectory["settlement"] = {"status": "observed", "ref": claim["ref"]}
         after = await state_mod.snapshot(
             cast(AsyncEngine, reads), unit=scope.unit, rooms=scope.rooms,
             profile_keys=scope.profile_keys,
@@ -181,72 +179,47 @@ async def _finalize(index: int, ctx: dict[str, Any], *, subject: Any,
         step_error=step_error, prior_links=prior_links)
 
 
-async def _offered(engine: Any, unit: str, at_ms: int) -> tuple[list[int], list[int]]:
-    return await offered_stimuli(engine, unit, at_ms)
+def _pass_events(events: list[dict[str, Any]], pass_id: str) -> list[dict[str, Any]]:
+    traces = {event["trace_id"] for event in events
+              if event.get("trace_id") and (event.get("attributes") or {}).get(
+                  "nora.wake.pass_id") == pass_id}
+    return ([event for event in events if event.get("trace_id") in traces]
+            if len(traces) == 1 else [])
 
 
 async def _await_wake(driver: Any, *, engine: Any, scope: Any,
-                      pending: list[dict[str, Any]], seen_wakes: int,
-                      wanted: int, seconds: float) -> int:
-    """Wait out the count, bind the one new wake, return rows seen."""
-    if pending and isinstance(pending[-1].get("input"), str):
-        ctx = pending[-1]
-        event = ctx.get("event") or {}
-        declared = ctx.get("envelope")
-        message_id = (message_from_dict(declared.message).message_id
-                      if declared is not None and declared.message is not None
-                      else str(ctx["at_ms"]))
-        ctx["graph_claim"] = await driver.wait_graph_claim_closed(
-            unit=scope.unit, platform=str(event["platform"]),
-            conversation_id=str(event["conversation_id"]),
-            platform_message_id=message_id, sent_ms=int(ctx["at_ms"]),
-            seconds=seconds)
-    # `wanted` is the journey ordinal; restored wakes already occupy the
-    # table's opening positions, so the SQL target is the opening count plus it.
-    opening = driver.opening_wakes
-    if opening is None:
-        raise ValueError("the journey driver started without its opening wake census")
-    await driver.wait_closed_wakes(opening + wanted, seconds=seconds)
-    wakes = await cognition_wakes(engine)
-    outcomes = await cognition_wake_outcomes(engine)
-    by_wake = {o["wake_id"]: o for o in outcomes}
-    if (len(wakes) < wanted
-            or any(w["id"] not in by_wake for w in wakes)):
-        raise ValueError(
-            f"wake/outcome denominator disagree: {len(wakes)} wakes, "
-            f"{len(outcomes)} outcomes after {wanted} wanted")
-    # Every observed wake counts: a second settled wake is an error, never
-    # a quietly sliced-off tail; the census reconciles the whole set.
-    new = wakes[seen_wakes:]
-    if not pending:
-        raise ValueError("a wake settled with no send window")
+                      pending: list[dict[str, Any]], seen_wakes: set[tuple[str, str]],
+                      wanted: int, seconds: float) -> tuple[str, str]:
+    """Bind this input to its graph pass and reconcile the new population."""
+    if not pending or "wake" in pending[-1]:
+        raise ValueError("a wake wait requires a new send window")
     ctx = pending[-1]
-    if len(new) != 1 or "wake" in ctx:
-        raise ValueError(
-            f"the step expected exactly one new wake and {len(new)} "
-            "appeared; one wake per wait is the bound the state windows "
-            "can prove")
-    latest = new[0]
-    if latest["unit"] != scope.unit:
-        raise ValueError("a wake in another unit appeared")
-    outcome = by_wake[latest["id"]]
-    offered, offered_self = await _offered(engine, scope.unit,
-                                           int(latest["at_ms"]))
-    # Plain dicts: `rows` yields RowMappings, which the identity/typing
-    # checks downstream must not confuse for malformed evidence.
-    ctx.update({"wake": dict(latest), "outcome": dict(outcome),
-                "batch": _batch(offered, offered_self,
-                                outcome["session_id"] is not None)})
-    return len(wakes)
+    event = ctx["event"]
+    incoming = ctx["incoming"]
+    message_id = message_from_dict(incoming.message).message_id if incoming.message else None
+    claim = await driver.wait_graph_claim_closed(
+        unit=scope.unit, platform=event["platform"],
+        conversation_id=event["conversation_id"],
+        platform_message_id=message_id, sent_ms=int(ctx["at_ms"]), seconds=seconds)
+    pass_id = claim["pass_id"]
+    new = [row for row in await graph_wake_passes(engine)
+           if (row["unit"], row["id"]) not in seen_wakes]
+    if len(new) != 1 or len(seen_wakes - driver.opening_wakes) + 1 != wanted:
+        raise ValueError(f"the step expected exactly one new wake and {len(new)} appeared "
+                         f"at declared slot {wanted}")
+    (wake,) = new
+    if wake["unit"] != scope.unit or wake["id"] != pass_id or not wake["closed"]:
+        raise ValueError("the new wake is not the expected closed graph pass")
+    ctx.update(wake=wake, pass_id=pass_id, batch=None,
+               outcome={"outcome": "closed", "session_id": None, "detail": "graph pass"})
+    return scope.unit, pass_id
 
 
 __all__ = [
     "_await_wake",
-    "_batch",
     "_evidence_causes",
     "_finalize",
     "_freeze_wake",
     "_judge",
-    "_offered",
     "_wake_error",
 ]

@@ -16,9 +16,9 @@
   {
     "name": "participation trigger composition freezes the clock",
     "file": "nora/app/composition_fire.py",
-    "old": "            clock=lambda: clock().timestamp(),",
-    "new": "            clock=lambda: 0.0,",
-    "target": "tests/unit/test_participation_semantic_clock_wiring.py::test_the_trigger_clock_seconds_track_the_semantic_datetime_clock"
+    "old": "            clock=(lambda: clock().timestamp()) if clock is not None else time.time,",
+    "new": "            clock=(lambda at=clock().timestamp(): at) if clock is not None else time.time,",
+    "target": "tests/integration/subject/test_semantic_clock.py::test_participation_quiet_arm_closes_after_semantic_settle_time"
   },
   {
     "name": "relevance gate transcript age returns to wall time",
@@ -75,5 +75,75 @@
     "old": "        message_identity = (MESSAGES.c.platform_message_id == platform_message_id\n                            if platform_message_id is not None\n                            else MESSAGES.c.ts == sent_ms)",
     "new": "        message_identity = MESSAGES.c.body.is_not(None)",
     "target": "tests/integration/subject/test_front_door_settlement.py::test_a_restored_same_body_closure_does_not_close_the_expected_graph_claim"
+  },
+  {
+    "name": "the composed quiet arm returns to wall time",
+    "file": "nora/app/composition_fire.py",
+    "old": "            clock=(lambda: clock().timestamp()) if clock is not None else time.time,",
+    "new": "            clock=time.time,",
+    "target": "tests/integration/subject/test_semantic_clock.py::test_participation_quiet_arm_closes_after_semantic_settle_time"
+  },
+  {
+    "name": "the proactive poller recovers on wall time",
+    "file": "nora/app/proactive_poller.py",
+    "old": "        await self._store.recover(now, self._bound)",
+    "new": "        await self._store.recover(datetime.now().astimezone(), self._bound)",
+    "target": "tests/integration/subject/test_semantic_clock.py::test_proactive_lifecycle_uses_semantic_time"
+  },
+  {
+    "name": "the proactive poller recovers on frozen time",
+    "file": "nora/app/proactive_poller.py",
+    "old": "        await self._store.recover(now, self._bound)",
+    "new": "        await self._store.recover(datetime(2020, 1, 1, tzinfo=now.tzinfo), self._bound)",
+    "target": "tests/integration/subject/test_semantic_clock.py::test_proactive_lifecycle_uses_semantic_time"
+  },
+  {
+    "name": "the wake caller depends again on legacy rows",
+    "file": "evals/rebuilt/journey_wakes.py",
+    "old": "    new = [row for row in await graph_wake_passes(engine)",
+    "new": "    from nora.infra.sql.schema import COGNITION_WAKE\n    new = [row for row in await driver.rows(COGNITION_WAKE)",
+    "target": "tests/integration/subject/test_front_door_settlement.py::test_a_restored_same_body_closure_does_not_close_the_expected_graph_claim"
+  },
+  {
+    "name": "the live turn caller bypasses participation settlement",
+    "file": "evals/rebuilt/journey_turns.py",
+    "old": "    participation = (await driver.wait_participation_settled(candidate, seconds=fire_seconds)\n                     if candidate is not None else None)",
+    "new": "    participation = None",
+    "target": "tests/integration/subject/test_front_door_settlement.py::test_participation_settlement_binds_the_stimulus_window_and_owner"
+  },
+  {
+    "name": "participation trusts only the stale copy returned at admission",
+    "file": "nora/subject/journey.py",
+    "old": "                candidate = await self._work_row(work_id)",
+    "new": "                candidate = candidate_work",
+    "target": "tests/integration/subject/test_front_door_settlement.py::test_participation_settlement_binds_the_stimulus_window_and_owner"
+  },
+  {
+    "name": "participation skips its room watermark",
+    "file": "nora/subject/journey.py",
+    "old": "                if watermark is None or watermark < folded_ms:",
+    "new": "                if False:",
+    "target": "tests/integration/subject/test_front_door_settlement.py::test_participation_settlement_binds_the_stimulus_window_and_owner"
+  },
+  {
+    "name": "the bridge runtime converts the wall datetime instead of reading raw milliseconds",
+    "file": "nora/app/composition.py",
+    "old": "        room_command=room_commands.is_command, clock=None if clock is wall_clock else clock,",
+    "new": "        room_command=room_commands.is_command, clock=clock,",
+    "target": "tests/integration/subject/test_autonomous_causal_journey.py::test_composed_production_participation_keeps_raw_wall_readers"
+  },
+  {
+    "name": "the production participation trigger rounds raw wall seconds",
+    "file": "nora/app/composition.py",
+    "old": "        slots=slots, clock=None if clock is wall_clock else clock,",
+    "new": "        slots=slots, clock=clock,",
+    "target": "tests/integration/subject/test_autonomous_causal_journey.py::test_composed_production_participation_keeps_raw_wall_readers"
+  },
+  {
+    "name": "watch attempt timing follows the semantic clock",
+    "file": "nora/app/graph_observe.py",
+    "old": "memory.wire.watch_poller(engine, clock, provider)",
+    "new": "memory.wire.watch_poller(engine, due_clock or clock, provider)",
+    "target": "tests/infra/test_watches.py::test_observe_extracts_only_the_admitted_url_via_the_local_provider"
   }
 ]

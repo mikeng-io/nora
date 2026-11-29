@@ -1,6 +1,7 @@
 """Semantic time through the claim lifecycle and restored participation cursors."""
 
 import asyncio
+import importlib
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -8,8 +9,8 @@ import pytest
 import sqlalchemy as sa
 
 from nora.app.bridge_queue import DbSpeakingLocks, WorkRunner
+from nora.app.composition_fire import build_gate
 from nora.app.fire import SENT, SILENT
-from nora.app.participation import ParticipationTrigger
 from nora.app.proactive_poller import ProactivePoller
 from nora.app.wake_poller import WakePoller
 from nora.domain.models import NormalizedMessage
@@ -30,7 +31,9 @@ from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.memory.app.graph_clock import GraphClock
 from nora.obs.metrics import Metrics
+from nora.subject.obtain import moving_semantic_clock
 from nora.subject.sandbox import sandbox_as_of
+from tests.fakes import FakeClock
 
 pytestmark = pytest.mark.integration
 
@@ -164,9 +167,9 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
         await engine.dispose()
 
 
-async def test_proactive_lifecycle_uses_semantic_time(clean_pg_url):
+async def test_proactive_lifecycle_uses_semantic_time(clean_pg_url, monkeypatch):
     engine = create_async_engine(clean_pg_url)
-    clock = SemanticClock()
+    wall, clock = _moving_clock(monkeypatch)
     store = SqlProactiveClaims(engine)
     try:
         async with engine.begin() as conn:
@@ -199,7 +202,7 @@ async def test_proactive_lifecycle_uses_semantic_time(clean_pg_url):
         assert proactive.claims == []
         async with engine.connect() as conn:
             assert (await conn.execute(sa.select(GRAPH_STIMULUS))).all() == []
-        clock.advance(3601)
+        wall.advance(3601)
         await graph_clock.run_once()
         async with engine.connect() as conn:
             assert len((await conn.execute(sa.select(GRAPH_STIMULUS))).all()) == 1
@@ -207,63 +210,74 @@ async def test_proactive_lifecycle_uses_semantic_time(clean_pg_url):
         assert len(proactive.claims) == 1
         rows = await _claims(engine)
         assert len(rows) == 1
-        assert rows[0]["claimed"] == clock.now
+        assert rows[0]["claimed"] == clock()
         assert rows[0]["state"] == "claimed"
 
-        clock.advance(50)
-        await store.recover(clock.now, timedelta(seconds=100))
+        wall.advance(50)
+        await poller.poll(intention="other-intention")
         assert (await _claims(engine))[0]["state"] == "claimed"
-        clock.advance(51)
-        await store.recover(clock.now, timedelta(seconds=100))
+        wall.advance(51)
+        await poller.poll(intention="other-intention")
         row = (await _claims(engine))[0]
         assert row["state"] == "released"
-        assert row["settled"] == clock.now
+        assert row["settled"] == clock()
     finally:
         await engine.dispose()
 
 
-async def test_participation_quiet_arm_closes_after_semantic_settle_time():
-    """A moving semantic clock lets the quiet arm close; a frozen one cannot."""
-    semantic = [T0.timestamp()]
-    outcomes = []
+def _moving_clock(monkeypatch):
+    wall = FakeClock(datetime(2026, 1, 1, tzinfo=UTC).timestamp())
+    obtain_mod = importlib.import_module("nora.subject.obtain")
+    monkeypatch.setattr(obtain_mod, "wall_clock", lambda: datetime.fromtimestamp(wall(), UTC))
+    return wall, moving_semantic_clock(T0)
 
-    async def speak(*_args, **_kw):
-        outcomes.append("spoken")
-        return SILENT
 
-    trigger = ParticipationTrigger(
-        speak=speak, slots=ConversationSlots(maxlen=10, spawn=asyncio.create_task),
-        settle_seconds=30, cooldown_seconds=300, max_window_messages=50,
-        clock=lambda: semantic[0])
-    trigger.note_message(NormalizedMessage(
-        platform="signal", conversation_id="g1", conversation_type="group",
-        sender_id="other", sender_name="Other", timestamp=int(T0.timestamp() * 1000),
-        body="quiet candidate", raw={}, message_id="quiet-1"))
+async def test_participation_quiet_arm_closes_after_semantic_settle_time(
+    clean_pg_url, monkeypatch,
+):
+    wall, clock = _moving_clock(monkeypatch)
+    engine = create_async_engine(clean_pg_url)
+    store = SqlBridgeStore(engine)
+    cfg = SimpleNamespace(
+        relevance_gate=SimpleNamespace(
+            enabled=True, model="generated-gate", max_tokens=100,
+            temperature=0.0, timeout_seconds=2, reasoning_effort="low",
+            transcript_rows=10, shadow=False),
+        participation=SimpleNamespace(
+            settle_seconds=30, max_window_messages=50, cooldown_minutes=5),
+    )
+    try:
+        wiring = build_gate(
+            audit=None, cfg=cfg, doctrine_store=None, engine=engine,
+            fire_path=SimpleNamespace(speak=None, post_gate_verdict=None),
+            media_join=None, metrics=None, model_client_for=lambda _: object(),
+            persons=None, route_model=lambda _, model: model,
+            slots=ConversationSlots(maxlen=10, spawn=asyncio.create_task), clock=clock)
+        trigger = wiring.participation_trigger
+        assert trigger is not None
+        trigger.set_close_handoff(store.close_participation_window)
+        async with engine.begin() as conn:
+            await store.enqueue_work(
+                conn, event_id=None, kind="participation", ordinal=0,
+                platform="signal", account_key="acct", conversation_id="g1", payload={})
+        work = await store.claim_next(owner="semantic-test", lease_seconds=60)
+        assert work is not None
+        await store.mark_candidate(work.id, noted_ms=int(T0.timestamp() * 1000))
+        trigger.note_candidate(work.id, NormalizedMessage(
+            platform="signal", conversation_id="g1", conversation_type="group",
+            sender_id="other", sender_name="Other", timestamp=int(T0.timestamp() * 1000),
+            body="quiet candidate", raw={}, message_id="quiet-1"))
 
-    frozen_outcomes = []
-    frozen_at = T0.timestamp()
-
-    async def frozen_speak(*_args, **_kw):
-        frozen_outcomes.append("spoken")
-        return SILENT
-
-    frozen = ParticipationTrigger(
-        speak=frozen_speak,
-        slots=ConversationSlots(maxlen=10, spawn=asyncio.create_task),
-        settle_seconds=30, cooldown_seconds=300, max_window_messages=50,
-        clock=lambda: frozen_at)
-    frozen.note_message(NormalizedMessage(
-        platform="signal", conversation_id="g2", conversation_type="group",
-        sender_id="other", sender_name="Other", timestamp=int(T0.timestamp() * 1000),
-        body="frozen quiet candidate", raw={}, message_id="frozen-quiet-1"))
-
-    semantic[0] += 29
-    assert await trigger.close_due_windows() == 0
-    semantic[0] += 1
-    assert await trigger.close_due_windows() == 1
-    assert outcomes == ["spoken"]
-    assert await frozen.close_due_windows() == 0
-    assert frozen_outcomes == []
+        wall.advance(29)
+        assert await trigger.close_due_windows() == 0
+        wall.advance(1)
+        assert await trigger.close_due_windows() == 1
+        cursor = SqlParticipationStateStore(engine)
+        (room,) = await cursor.read_cursors()
+        assert room.last_window_end_at == (
+            int(T0.timestamp() * 1000) + 30_000)
+    finally:
+        await engine.dispose()
 
 
 async def test_restored_participation_cooldown_uses_semantic_time(
