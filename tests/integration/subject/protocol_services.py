@@ -12,7 +12,7 @@ from nora.testing.signal_daemon import FakeSignalDaemon
 MODELS = ["generated-a", "generated-b"]
 
 
-def services(cfg, requests):
+def services(cfg, requests, daemon=None):
     rows = [completion(cfg.dreamer.model, "Generated terminal response.", stream=True),
             completion(cfg.llm.model, json.dumps({"items": []}), stream=True),
             *(completion(alias, json.dumps({"verdict": "met", "reason": "Generated wire control",
@@ -50,7 +50,7 @@ def services(cfg, requests):
 
     for path in ("/v1/self", "/v1/health"):
         bridge.router.add_get(path, read)
-    daemon = FakeSignalDaemon()
+    daemon = daemon or FakeSignalDaemon()
     daemon.groups = [{"id": "g1", "members": [{"number": "+852111"}]}]
     bridge.router.add_post("/v1/reads", daemon.bridge_read)
     apps = {"llm.base_url": model, "platforms.signal.base_url": bridge}

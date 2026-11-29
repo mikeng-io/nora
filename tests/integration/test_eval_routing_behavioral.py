@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import io
 import json
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -24,6 +25,7 @@ from nora.domain.models import NormalizedMessage
 from nora.domain.run_budget import RunBudget, active_run_budget
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import RunEvidence
 from nora.subject.obtain import default_policy
 from nora.subject.recorded_services import Playback
@@ -39,6 +41,14 @@ CASE = "route_calculate"
 MODEL = "nora"
 NOW = 1789909891000
 ROOM = "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
+
+
+async def test_isolated_services_restore_only_their_own_environment_keys(monkeypatch):
+    """A case patch owns its keys; it cannot resurrect a foreign deletion."""
+    monkeypatch.setenv("NORA_EVAL_PSEUDONYM_MAP", "outside-map")
+    async with IsolatedServices(database_url="sqlite://", applications={}):
+        monkeypatch.delenv("NORA_EVAL_PSEUDONYM_MAP")
+    assert "NORA_EVAL_PSEUDONYM_MAP" not in os.environ
 
 
 def _sse(chunks):
@@ -152,19 +162,19 @@ def local_non_model_services(monkeypatch):
     async def read(request):
         return web.json_response({
             "/v1/self": {"primary": "generated-self", "aliases": []},
-            "/v1/groups": [{"id": ROOM, "members": [["+852111"]]}],
             "/v1/health": {"ok": True},
         }[request.path])
 
     async def reads(request):
         body = await request.json()
-        value = {"roster": [], "channels": [], "threads": []}.get(body.get("op"), [])
-        return web.json_response({"available": True, "value": value,
+        assert body.get("op") == "roster"
+        return web.json_response({"available": True,
+                                  "members": [{"number": "+852111"}],
                                   "observed_ms": NOW - 1000})
 
     def configure(service, app):
         if service == "bridge":
-            for route in ("/v1/self", "/v1/groups", "/v1/health"):
+            for route in ("/v1/self", "/v1/health"):
                 app.router.add_get(route, read)
             app.router.add_post("/v1/actions", action)
             app.router.add_post("/v1/reads", reads)

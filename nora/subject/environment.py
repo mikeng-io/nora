@@ -12,7 +12,7 @@ import socket
 import ssl
 import subprocess
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextvars import ContextVar
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -27,6 +27,7 @@ from aiohttp import web
 from pydantic import BaseModel
 from sqlalchemy.engine import make_url
 
+from nora.subject.eval_evidence import EvidenceError
 from nora.subject.model_gateway import (
     _ADMITTED_DISPATCH,
     ModelGateway,
@@ -44,6 +45,32 @@ _admitted_egress: ContextVar[ResolvedGateway | None] = ContextVar(
 _CLOSE_BUDGET = 60
 
 
+@contextlib.contextmanager
+def _environment_patch(values: Mapping[str, str]):
+    """Patch only the named process-environment keys, not the whole mapping."""
+    missing = {key for key in values if key not in os.environ}
+    previous = {key: os.environ[key] for key in values if key in os.environ}
+    os.environ.update(values)
+    try:
+        yield
+    finally:
+        for key in values:
+            if key in missing:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = previous[key]
+
+
+class BoundaryEvidenceError(EvidenceError):
+    """A case-boundary refusal carrying its typed cause or causes."""
+
+    def __init__(self, causes: Iterable[str]) -> None:
+        self.boundary_causes = tuple(sorted(set(causes)))
+        if not self.boundary_causes:
+            raise ValueError("a boundary evidence error requires a cause")
+        super().__init__("; ".join(self.boundary_causes))
+
+
 class IsolatedServices:
     """Own HTTP listeners and optional Redis for one evaluation case.
 
@@ -59,11 +86,13 @@ class IsolatedServices:
     def __init__(self, *, database_url: str,
                  applications: Mapping[str, web.Application],
                  redis: bool = False,
-                 model_gateway: ModelGateway | None = None) -> None:
+                 model_gateway: ModelGateway | None = None,
+                 promote_denials: bool = False) -> None:
         self.database_url = database_url
         self._applications = dict(applications)
         self._redis = redis
         self._gateway = model_gateway
+        self._promote_denials = promote_denials
         self._egress: ResolvedGateway | None = None
         self.urls: dict[str, str] = {}
         self.redis_url = ""
@@ -96,24 +125,34 @@ class IsolatedServices:
                                        "_nora_eval_environment", None) is self
 
     def check(self) -> None:
-        from nora.subject.eval_evidence import EvidenceError
-
         if not self.guarded:
-            raise EvidenceError("external_dependency_not_isolated")
+            raise BoundaryEvidenceError(("external_dependency_not_isolated",))
         if self.denied:
-            raise EvidenceError("; ".join(sorted({row["cause"] for row in self.denied})))
+            raise BoundaryEvidenceError(row["cause"] for row in self.denied)
+
+    def _record_mismatch(self, diagnostic: dict[str, str]) -> None:
+        from nora.subject.eval_evidence import current
+
+        self.denied.append(diagnostic)
+        if evidence := current():
+            evidence.record("external_service_mismatch", **diagnostic)
 
     def unrecorded_response(self, *, service: str, method: str, path: str,
                             position: str = "unmatched", expected_method: str = "unmatched",
                             expected_path: str = "unmatched") -> None:
-        from nora.subject.eval_evidence import current
-
         diagnostic = {"operation": "unrecorded_response", "cause": "external_response_not_recorded",
                       "service": service, "position": position, "method": method, "path": path,
                       "expected_method": expected_method, "expected_path": expected_path}
-        self.denied.append(diagnostic)
-        if evidence := current():
-            evidence.record("external_service_mismatch", **diagnostic)
+        self._record_mismatch(diagnostic)
+
+    def unavailable_response(self, *, service: str, method: str, path: str,
+                             reason: str) -> None:
+        """A declared-ungrounded response, with its reason kept private."""
+        diagnostic = {"operation": "unavailable_response",
+                      "cause": "external_response_unavailable",
+                      "service": service, "method": method, "path": path,
+                      "reason": reason}
+        self._record_mismatch(diagnostic)
 
     def register_subject(self, subject: Any) -> None:
         self._subjects.append(subject)
@@ -173,7 +212,7 @@ class IsolatedServices:
         cfg = _with(cfg, "store.database_url_env", variable)
         cfg._credentials = {**cfg.credentials, variable: self.database_url}
         if self.redis_url:
-            self._patches.enter_context(patch.dict(os.environ, {
+            self._patches.enter_context(_environment_patch({
                 cfg.bridges.redis_url_env: self.redis_url,
                 cfg.computer.scoped.redis_url_env: self.redis_url,
                 # Bridge mode refuses to start without the shared bearer
@@ -366,7 +405,7 @@ class IsolatedServices:
                                + (f"; held by {holder._case}" if holder._case else ""))
         self._guard_lookup()
         # Loopback services are direct even on developer hosts with a proxy.
-        self._patches.enter_context(patch.dict(os.environ, {
+        self._patches.enter_context(_environment_patch({
             "NO_PROXY": "127.0.0.1,localhost,::1",
             "no_proxy": "127.0.0.1,localhost,::1",
         }))
@@ -543,6 +582,11 @@ class IsolatedServices:
             # first — must still unwind it, or the next case inherits the
             # refusals.
             self._unwind_guard()
+        if self._promote_denials and self.denied:
+            error = BoundaryEvidenceError(row["cause"] for row in self.denied)
+            if exc is not None:
+                raise error from exc
+            raise error
 
     def _unwind_guard(self) -> None:
         self._active = False
