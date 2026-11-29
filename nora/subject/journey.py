@@ -30,15 +30,15 @@ from nora.infra.sql.schema import (
     BRIDGE_ACTION,
     BRIDGE_EVENT,
     BRIDGE_WORK,
-    COGNITION_WAKE_OUTCOME,
     MESSAGES,
+    PARTICIPATION_WINDOW_STATE,
     REMINDERS,
 )
 from nora.infra.sql.stimuli import SqlStimulusStore
 from nora.platform.bridge.envelope import Envelope, canonical_source_key
 from nora.platform.bridge.queue import StreamProducer
 from nora.platform.bridge.rehydrate import message_from_dict, message_to_dict
-from nora.subject.effects import cognition_wakes, prepare_effect_reads
+from nora.subject.effects import graph_wake_passes, prepare_effect_reads
 from nora.subject.eval_evidence import EvidenceError
 
 log = logging.getLogger(__name__)
@@ -182,7 +182,7 @@ class JourneyDriver:
         self.app = App(cfg=subject.cfg, deps=subject.deps)
         self.engine = create_sql_engine(subject.database_url)
         self.task: asyncio.Task | None = None
-        self.opening_wakes: int | None = None
+        self.opening_wakes: set[tuple[str, str]] | None = None
 
     def semantic_now_ms(self) -> int:
         """The subject's moving semantic clock, in epoch milliseconds."""
@@ -207,10 +207,8 @@ class JourneyDriver:
         # The opening cut and live scheduler must see the same committed seed.
         await SqlStimulusStore(self.engine).view(
             unit=self.subject.unit, mode="live", now_ms=self.semantic_now_ms(), limit=1)
-        # Restored rows are the denominator's opening population. Capture it
-        # before the app can close another wake, or a fast live closure would
-        # be miscounted as restore history.
-        self.opening_wakes = len(await cognition_wakes(self.engine))
+        self.opening_wakes = {(row["unit"], row["id"])
+                              for row in await graph_wake_passes(self.engine)}
         self.task = asyncio.create_task(self.app.run())
         try:
             async with asyncio.timeout(15):
@@ -344,65 +342,60 @@ class JourneyDriver:
             return [dict(row) for row in rows]
 
     async def wait_participation_settled(
-        self, stimulus_id: int, candidate_work: dict[str, Any], *,
-        seconds: float,
-    ) -> list[Any]:
-        """A participation stimulus's own window, watermark and owned effect.
-
-        The candidate's durable `result.candidate.folded_ms` names the one
-        window whose fire may settle this stimulus: the fire must be in the
-        same room and carry that exact `payload.window_end_ms`. A later
-        unrelated window never substitutes for it. The matching fire owns any
-        action as `w-<work.id>`; terminal `sent` without owned action evidence
-        is an ERROR, while typed silence/skips settle with no action.
-        """
-        result = candidate_work.get("result") or {}
-        candidate = result.get("candidate") if isinstance(result, dict) else None
-        folded_ms = (candidate or {}).get("folded_ms") if isinstance(candidate, dict) else None
-        if type(folded_ms) is not int:
-            raise EvidenceError("participation settlement requires the candidate's folded window")
+        self, candidate_work: dict[str, Any], *, seconds: float,
+    ) -> dict[str, Any]:
+        """Read the admitted candidate's fold, room watermark and fire's owned actions."""
+        work_id = int(candidate_work["id"])
         platform = str(candidate_work["platform"])
         conversation_id = str(candidate_work["conversation_id"])
+        window = PARTICIPATION_WINDOW_STATE.c
         terminal = {"confirmed", "rejected", "uncertain"}
         async with asyncio.timeout(seconds):
             while True:
                 self._require_running()
-                view = await SqlStimulusStore(self.engine).view(
-                    unit=self.subject.unit, mode="live",
-                    now_ms=self.semantic_now_ms(), limit=1)
-                if view.watermark.through_stimulus_id < stimulus_id:
+                candidate = await self._work_row(work_id)
+                if candidate is None or candidate["state"] in {
+                    "failed_retained", "uncertain", "intentional_skip",
+                }:
+                    raise EvidenceError(f"participation candidate {work_id} did not fold")
+                folded_ms = ((candidate["result"] or {}).get("candidate") or {}).get("folded_ms")
+                if type(folded_ms) is not int:
+                    await asyncio.sleep(0.05)
+                    continue
+                async with self.engine.connect() as conn:
+                    watermark = await conn.scalar(sa.select(window.last_window_end_at).where(
+                        window.platform == platform, window.conversation_id == conversation_id,
+                    ))
+                if watermark is None or watermark < folded_ms:
                     await asyncio.sleep(0.05)
                     continue
                 fires = await self._participation_fires(
                     platform=platform, conversation_id=conversation_id)
                 exact = [row for row in fires
                          if (row.get("payload") or {}).get("window_end_ms") == folded_ms]
+                if len(exact) > 1:
+                    raise EvidenceError(f"participation window {folded_ms} has multiple fires")
                 if not exact:
-                    later = [row for row in fires
-                             if type((row.get("payload") or {}).get("window_end_ms")) is int
-                             and (row.get("payload") or {}).get("window_end_ms") > folded_ms]
-                    if later:
-                        raise EvidenceError(
-                            "a later participation window appeared while the stimulus's "
-                            f"own window {folded_ms} had no fire")
                     await asyncio.sleep(0.05)
                     continue
-                fire = exact[0]
-                owner = f"w-{int(fire['id'])}"
-                actions = await self._owner_actions(owner)
-                if actions and all(row["state"] in terminal for row in actions):
-                    return actions
+                (fire,) = exact
+                if fire["state"] in {"failed_retained", "uncertain"}:
+                    raise EvidenceError(f"participation fire {fire['id']} failed")
                 if fire["state"] in {"done", "intentional_skip"}:
-                    fire_result = fire.get("result") or {}
-                    outcome = fire_result.get("outcome")
-                    if not actions:
-                        if fire["state"] == "intentional_skip" or outcome in {
-                                "silent", "shadowed", "no_go"}:
-                            return []
+                    actions = await self._owner_actions(f"w-{fire['id']}")
+                    outcome = (fire["result"] or {}).get("outcome")
+                    if actions:
+                        settled = all(row["state"] in terminal for row in actions)
+                    else:
                         if outcome == "sent":
                             raise EvidenceError(
-                                f"participation fire work {fire['id']} ended sent "
+                                f"participation fire {fire['id']} ended sent "
                                 "without owned action evidence")
+                        settled = (fire["state"] == "intentional_skip"
+                                   or outcome in {"silent", "shadowed"})
+                    if settled:
+                        return {"candidate_id": work_id, "window_end_ms": folded_ms,
+                                "fire": fire, "actions": actions}
                 await asyncio.sleep(0.05)
 
     async def wait_graph_claim_closed(
@@ -440,19 +433,6 @@ class JourneyDriver:
                 if closed:
                     return closed[0]
                 await asyncio.sleep(0.05)
-
-    async def wait_closed_wakes(self, count: int, *, seconds: float) -> list[Any]:
-        """At least `count` recorded wake outcomes, every one `closed` — a
-        positive production settlement, never an absence-of-error read."""
-        async with asyncio.timeout(seconds):
-            while True:
-                self._require_running()
-                outcomes = await self.rows(COGNITION_WAKE_OUTCOME)
-                if any(row["outcome"] != "closed" for row in outcomes):
-                    raise EvidenceError(f"a wake settled non-closed: {outcomes!r}")
-                if len(outcomes) >= count:
-                    return outcomes
-                await asyncio.sleep(0.25)
 
     async def wait_delivery(self, *, seconds: float = 30) -> None:
         """Every queued bridge action confirmed and every reminder `done`."""

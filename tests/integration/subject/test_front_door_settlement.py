@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import pytest
 import sqlalchemy as sa
 
+from evals.rebuilt.journey_turns import observed_turn
+from evals.rebuilt.journey_wakes import _await_wake
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
@@ -15,12 +17,13 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import (
     BRIDGE_ACTION,
     BRIDGE_WORK,
-    COGNITION_WAKE,
     MESSAGES,
-    STIMULUS,
+    PARTICIPATION_WINDOW_STATE,
 )
+from nora.subject.effects import effect_boundary
 from nora.subject.eval_evidence import EvidenceError
-from nora.subject.journey import JourneyDriver
+from nora.subject.journey import JourneyDriver, envelope
+from scripts.cognition_loop import state
 
 pytestmark = pytest.mark.integration
 
@@ -29,9 +32,10 @@ def _driver(url: str) -> JourneyDriver:
     driver = object.__new__(JourneyDriver)
     driver.engine = create_sql_engine(url)
     driver.task = None
+    driver.opening_wakes = set()
     driver.subject = SimpleNamespace(
-        unit="generated-unit",
-        deps=SimpleNamespace(clock=lambda: datetime(2020, 1, 1, tzinfo=UTC)))
+        unit="generated-unit", cfg=SimpleNamespace(),
+        deps=SimpleNamespace(clock=lambda: datetime(2020, 1, 1, tzinfo=UTC), metrics=None))
     return driver
 
 
@@ -133,7 +137,7 @@ async def test_a_restored_same_body_closure_does_not_close_the_expected_graph_cl
                     occurrence=""))
             for graph_id, message_ref in (
                     ("restored-message", "restored-ref"),
-                    ("expected-message", "expected-ref")):
+                    ("expected-message", "1000")):
                 await conn.execute(sa.insert(MESSAGES).values(
                     platform="signal", conversation_id="g1",
                     conversation_type="group", sender_id="miles",
@@ -146,10 +150,21 @@ async def test_a_restored_same_body_closure_does_not_close_the_expected_graph_cl
                 pass_id="wake:" + "restored", state="closed", claimed=at,
                 settled=at + timedelta(seconds=1)))
 
+        driver.opening_wakes = {("generated-unit", "wake:restored")}
+        pending = [{
+            "event": {"platform": "signal", "conversation_id": "g1"},
+            "incoming": envelope(SimpleNamespace(_account_key="acct"), "g1", 1000,
+                                 body="same body"),
+            "at_ms": 1000,
+        }]
+        async def wait(seconds):
+            return await _await_wake(
+                driver, engine=driver.engine, scope=driver.subject, pending=pending,
+                seen_wakes=set(driver.opening_wakes), wanted=1, seconds=seconds)
+
         with pytest.raises(TimeoutError):
-            await driver.wait_graph_claim_closed(
-                unit="generated-unit", platform="signal", conversation_id="g1",
-                platform_message_id="expected-ref", sent_ms=1000, seconds=.2)
+            await wait(.2)
+        assert "wake" not in pending[0]
 
         async with driver.engine.begin() as conn:
             await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
@@ -157,54 +172,75 @@ async def test_a_restored_same_body_closure_does_not_close_the_expected_graph_cl
                 graph_id="expected-message", occurrence="", claimant="wake",
                 pass_id="wake:" + "expected", state="closed", claimed=at,
                 settled=at + timedelta(seconds=2)))
-        closed = await driver.wait_graph_claim_closed(
-            unit="generated-unit", platform="signal", conversation_id="g1",
-            platform_message_id="expected-ref", sent_ms=1000, seconds=1)
-        assert closed["pass_id"] == "wake:" + "expected"
+        assert await wait(1) == ("generated-unit", "wake:expected")
+        assert pending[0]["wake"]["id"] == pending[0]["pass_id"] == "wake:expected"
     finally:
         await driver.engine.dispose()
 
 
-async def test_participation_settlement_binds_the_stimulus_window_and_owner(clean_pg_url):
-    """Watermark first, then the same room's exact folded window and that
-    fire's own owner — never a later unrelated window or neighboring action."""
+async def test_participation_settlement_binds_the_stimulus_window_and_owner(
+    clean_pg_url, tmp_path,
+):
+    """The turn observation waits through a noted candidate and then its exact fire."""
     driver = _driver(clean_pg_url)
+    scope = SimpleNamespace(unit=driver.subject.unit, rooms=(("signal", "g1"),), profile_keys=())
     try:
+        boundary = await effect_boundary(driver.engine)
+        before = await state.snapshot(
+            driver.engine, unit=scope.unit, rooms=scope.rooms, profile_keys=scope.profile_keys,
+            now_ms=driver.semantic_now_ms(), metrics=None)
         async with driver.engine.begin() as conn:
-            stimulus_id = int((await conn.execute(sa.insert(STIMULUS).values(
-                unit="generated-unit", kind="message", item="m", ref="r",
-                platform="signal", conversation_id="g1", at_ms=1,
-            ).returning(STIMULUS.c.id))).scalar_one())
-            await conn.execute(sa.insert(COGNITION_WAKE).values(
-                unit="generated-unit", mode="live", reason="settled",
-                from_stimulus_id=0, through_stimulus_id=stimulus_id,
-                stimulus_count=1, eligible_count=1, at_ms=2, tracked=0,
-            ))
             candidate = await _work(
-                conn, kind="participation",
-                result={"candidate": {"noted_ms": 900, "folded_ms": 1000}})
+                conn, kind="participation", result={"candidate": {"noted_ms": 900}})
             foreign = await _work(
                 conn, kind="participation_fire",
                 payload={"window_end_ms": 2000}, result={"outcome": "sent"})
+            await _action(conn, foreign)
+
+        candidate_row = {"id": candidate, "kind": "participation", "state": "done",
+                         "platform": "signal", "conversation_id": "g1",
+                         "result": {"candidate": {"noted_ms": 900}}}
+        ctx = {"index": 0, "input": "quiet candidate", "at_ms": 900, "event_id": "generated",
+               "event": {"state": "done", "admission": {"engage": False}},
+               "work": [candidate_row], "engine": driver.engine, "boundary": boundary, "cursor": 0}
+
+        async def observe(seconds):
+            return await observed_turn(
+                ctx, subject=driver.subject, driver=driver,
+                evidence=SimpleNamespace(since=lambda _: []),
+                scope=scope, output=tmp_path, judges=None, models=("a", "b"),
+                expectations=[], earlier_wakes=(), fire_seconds=seconds, before=before)
+
+        with pytest.raises(TimeoutError):
+            await observe(.2)
+        async with driver.engine.begin() as conn:
+            await conn.execute(sa.update(BRIDGE_WORK).where(BRIDGE_WORK.c.id == candidate).values(
+                result={"candidate": {"noted_ms": 900, "folded_ms": 1000}}))
+            await conn.execute(sa.insert(PARTICIPATION_WINDOW_STATE).values(
+                platform="signal", conversation_id="g1", last_window_end_at=2000))
             correct = await _work(
                 conn, kind="participation_fire", state="running",
                 payload={"window_end_ms": 1000}, result={})
-            await _action(conn, foreign)
 
-        candidate_row = {"id": candidate, "platform": "signal",
-                         "conversation_id": "g1",
-                         "result": {"candidate": {"noted_ms": 900, "folded_ms": 1000}}}
         with pytest.raises(TimeoutError):
-            await driver.wait_participation_settled(
-                stimulus_id, candidate_row, seconds=.2)
+            await observe(.2)
 
         async with driver.engine.begin() as conn:
             await _action(conn, correct)
+            await conn.execute(sa.update(PARTICIPATION_WINDOW_STATE).values(
+                last_window_end_at=999))
             await conn.execute(sa.update(BRIDGE_WORK).where(
-                BRIDGE_WORK.c.id == correct).values(
-                state="done", result={"outcome": "sent"}))
-        actions = await driver.wait_participation_settled(
-            stimulus_id, candidate_row, seconds=1)
-        assert [a["owner_id"] for a in actions] == [f"w-{correct}"]
+                BRIDGE_WORK.c.id == correct).values(state="done", result={"outcome": "sent"}))
+        with pytest.raises(TimeoutError):
+            await observe(.2)
+        async with driver.engine.begin() as conn:
+            await conn.execute(sa.update(PARTICIPATION_WINDOW_STATE).values(
+                last_window_end_at=2000))
+        row, _ = await observe(1)
+        assert row["trajectory"]["settlement"]["participation"] == {
+            "candidate_id": candidate, "window_end_ms": 1000, "fire_id": correct,
+            "state": "done", "result": {"outcome": "sent"},
+            "actions": [{"id": f"action-{correct}", "state": "confirmed"}],
+        }
     finally:
         await driver.engine.dispose()

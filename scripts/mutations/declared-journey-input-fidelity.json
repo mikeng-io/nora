@@ -30,8 +30,8 @@
   {
     "name": "the declared instant reaches the turn ctx, not the wall clock",
     "file": "evals/rebuilt/autonomous_journey.py",
-    "old": "        \"at_ms\": (_now_ms() if declared is None\n                  else int(declared.sent_ms)),",
-    "new": "        \"at_ms\": _now_ms(),",
+    "old": "        \"at_ms\": (now_ms if declared is None\n                  else int(declared.sent_ms)),",
+    "new": "        \"at_ms\": now_ms,",
     "target": "tests/unit/test_journey_inputs.py::test_input_ctx_binds_the_declared_declaration_and_instant"
   },
   {

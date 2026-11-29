@@ -66,6 +66,9 @@ ROOT = Path(__file__).resolve().parents[2]
 #: observe mid-composition.
 _SEAMS = frozenset({
     "database_url", "workdir", "overrides", "identity", "policy", "now", "room",
+    # The journey declares its starting instant. Production composition
+    # owns the advancing clock, as described in evaluation-subject.md.
+    "start",
     # `circle`/`signal_rpc_url` state what the OUTSIDE WORLD does (argued in
     # docs/engineering/evaluation-subject.md): which controlled absence a case
     # presents and where the transport would reach — input, not collaborators.

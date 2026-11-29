@@ -300,6 +300,9 @@ async def observed_turn(ctx: dict[str, Any], *, subject: Any, driver: Any,
     provenance.
     """
     actions = await driver.wait_turn_settled(ctx, seconds=fire_seconds)
+    candidate = next((w for w in ctx["work"] if w["kind"] == "participation"), None)
+    participation = (await driver.wait_participation_settled(candidate, seconds=fire_seconds)
+                     if candidate is not None else None)
     window = turn_events(evidence.since(ctx["cursor"]))
     async with frozen_reads(ctx["engine"]) as reads:
         stimulus_id = _turn_stimulus_id(ctx["work"])
@@ -338,6 +341,15 @@ async def observed_turn(ctx: dict[str, Any], *, subject: Any, driver: Any,
                                "orders": ([window[0].get("order"),
                                            window[-1].get("order")]
                                           if window else [])}}
+    if participation is not None:
+        fire = participation["fire"]
+        trajectory["settlement"]["participation"] = {
+            "candidate_id": participation["candidate_id"],
+            "window_end_ms": participation["window_end_ms"],
+            "fire_id": fire["id"], "state": fire["state"], "result": fire["result"],
+            "actions": [{"id": row["action_id"], "state": row["state"]}
+                        for row in participation["actions"]],
+        }
     trajectory["availability"] = availability(subject.cfg, trajectory)
     trajectory["effects"] = effects
     trajectory["turn_outcome"] = _turn_outcome(ctx, actions, effects)

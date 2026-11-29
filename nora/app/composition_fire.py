@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -486,7 +487,7 @@ def build_gate(
             # otherwise she could speak again at once however recently she had spoken, and the
             # cooldown's whole job is to cap what a room HEARS.
             store=SqlParticipationStateStore(engine),
-            clock=lambda: clock().timestamp(),
+            clock=(lambda: clock().timestamp()) if clock is not None else time.time,
         )
     elif cfg.participation.enabled:
         # The CONVERSE of `_the_gate_needs_something_behind_it` (nora/config.py), and it cannot
