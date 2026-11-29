@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from nora.subject.case_world import CaseWorld
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.recorded_services import RecordedServices
 
@@ -15,6 +16,7 @@ from nora.subject.recorded_services import RecordedServices
 #: `journey_world` is the declarative plan the live-clock drive opens.
 JOURNEY_KIND = "journey_world"
 ROUTING_KIND = "routing_recording"
+WORLD_KIND = "world"
 ROUTING_CORPUS = "tool_selection"
 _JOURNEY_KEYS = frozenset({
     "kind", "policy", "room", "identity", "overrides", "judges",
@@ -100,7 +102,12 @@ def _journey_plan(name: str, entry: dict[str, Any]) -> Any:
                 f"journey service plan for {name!r} declares a malformed "
                 "external recording")
         try:
-            recorded = RecordedServices(external)
+            if external.get("kind", "recorded") == WORLD_KIND:
+                recorded = CaseWorld({k: v for k, v in external.items() if k != "kind"})
+            elif external.get("kind", "recorded") == "recorded":
+                recorded = RecordedServices({k: v for k, v in external.items() if k != "kind"})
+            else:
+                raise ValueError("unknown external kind")
         except ValueError as exc:
             raise ValueError(
                 f"journey service plan for {name!r} declares an invalid "
@@ -131,6 +138,13 @@ def _plan_for(corpus: str, name: str, entry: Any) -> Any:
         if gateway is None:
             raise ValueError(f"routing service plan for {name!r} requires a model gateway")
         return RecordedServices(entry["external"], model_gateway=gateway)
+    if kind == WORLD_KIND:
+        if corpus in {ROUTING_CORPUS}:
+            raise ValueError(f"invalid world service plan for {corpus}:{name}")
+        try:
+            return CaseWorld({k: v for k, v in entry.items() if k != "kind"})
+        except ValueError as exc:
+            raise ValueError(f"world service plan for {name!r}: {exc}") from None
     if kind == JOURNEY_KIND:
         return _journey_plan(name, entry)
     raise ValueError(f"unknown service kind {kind!r} for {name!r}")

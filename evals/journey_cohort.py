@@ -159,6 +159,14 @@ def bound_journey_services(
                 f"{corpus}: journey case {case.name!r} declares no model "
                 "gateway — a behavioral measurement cannot promote the "
                 "generated world's CausalProtocol/GeneratedJudge")
+        from nora.subject.case_world import CaseWorld
+
+        if (measurement.behavioral and isinstance(plan.external, CaseWorld)
+                and "platforms.signal.base_url" in plan.generated_bindings):
+            raise ValueError(
+                f"{corpus}: journey case {case.name!r} pairs a world external "
+                "with generated Signal — the generated roster can never answer "
+                "a behavioral draw")
         if (plan.model_gateway is not None
                 and not set(judges) <= set(plan.model_gateway.models)):
             raise ValueError(

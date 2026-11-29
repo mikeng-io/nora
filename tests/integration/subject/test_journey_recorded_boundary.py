@@ -50,9 +50,11 @@ RECORDING = {
         "bridge": [{"method": "GET", "path": "/v1/self",
                     "response": {"status": 200, "json": {
                         "primary": "+85290000001", "aliases": []}}},
-                   {"method": "GET", "path": "/v1/groups",
-                    "response": {"status": 200, "json": [
-                        {"id": "g1", "members": [["+852111"], ["+852222"]]}]}}],
+                   {"method": "POST", "path": "/v1/reads",
+                    "response": {"status": 200, "json": {
+                        "available": True,
+                        "members": [{"number": "+852111"}, {"number": "+852222"}],
+                        "observed_ms": 1}}}],
     },
 }
 
@@ -109,11 +111,12 @@ async def test_the_declared_recording_serves_history_and_the_real_action_seam(
                         bound.platforms.signal.base_url + "/v1/self") as r:
                     assert r.status == 200
                     assert (await r.json())["primary"] == "+85290000001"
-                async with client.get(
-                        bound.platforms.signal.base_url + "/v1/groups") as r:
+                async with client.post(
+                        bound.platforms.signal.base_url + "/v1/reads",
+                        json={"op": "roster", "params": {"conversation_id": "g1"}}) as r:
                     assert r.status == 200
-                    assert (await r.json()) == [
-                        {"id": "g1", "members": [["+852111"], ["+852222"]]}]
+                    assert (await r.json())["members"] == [
+                        {"number": "+852111"}, {"number": "+852222"}]
                 async with client.post(
                         bound.platforms.signal.base_url + "/v1/actions",
                         json=_send("generated-action-1", rid)) as r:
@@ -172,7 +175,7 @@ async def test_a_mismatched_request_is_a_named_error_after_the_caught_500(
         async with plan.open(clean_pg_url) as env:
             async with aiohttp.ClientSession() as client:
                 signal = env.urls["platforms.signal.base_url"]
-                async with client.get(signal + "/v1/groups") as r:
+                async with client.get(signal + "/v1/no-such-read") as r:
                     assert r.status == 500
                 async with client.get(signal + "/v1/self") as r:
                     assert r.status == 200
@@ -222,9 +225,12 @@ async def test_each_open_gets_independent_consumption_state(
     async with plan.open(clean_pg_url) as env:
         async with aiohttp.ClientSession() as client:
             signal = env.urls["platforms.signal.base_url"]
-            for path in ("/v1/self", "/v1/groups"):
-                async with client.get(signal + path) as r:
-                    assert r.status == 200
+            async with client.get(signal + "/v1/self") as r:
+                assert r.status == 200
+            async with client.post(
+                    signal + "/v1/reads",
+                    json={"op": "roster", "params": {"conversation_id": "g1"}}) as r:
+                assert r.status == 200
         env.check()
     with pytest.raises(EvidenceError, match="external_response_not_consumed"):
         async with plan.open(clean_pg_url) as env:
@@ -437,3 +443,91 @@ async def test_journey_spans_export_after_isolation_without_opening_the_sink(
     stage, = [s for s in spans if s.name == "journey.stage"]
     assert stage.parent_span_id == root.span_id
     assert stage.trace_id == root.trace_id
+
+
+async def test_a_journey_world_serves_signal_reads_and_keeps_actions(
+        clean_pg_url, evaluation_config, tmp_path, monkeypatch):
+    """A world-bound Signal bridge owns reads: the generated `g1` roster is
+    absent, an ungrounded roster row refuses with its own cause, and the
+    case-owned action/RPC routes still execute ahead of the catch-all."""
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+    from nora.subject.case_world import CaseWorld
+
+    world = {"kind": "world",
+             "bindings": {"platforms.signal.base_url": "bridge"},
+             "endpoints": {"bridge": [
+                 {"method": "GET", "path": "/v1/self",
+                  "response": {"status": 200, "json": {
+                      "platform": "signal", "primary": "+85290000001",
+                      "aliases": ["+85290000001"]}}},
+                 {"method": "POST", "path": "/v1/reads", "match": {"op": "roster"},
+                  "unavailable": "the rehearsal has no roster evidence"},
+             ]}}
+    plan = _manifest(tmp_path, world)
+    assert isinstance(plan.external, CaseWorld)
+    with pytest.raises(EvidenceError, match="external_response_unavailable"):
+        async with plan.open(clean_pg_url) as env:
+            engine, store = _wire_actions(plan, env, clean_pg_url)
+            try:
+                rid = await _pending_row(store)
+                async with aiohttp.ClientSession() as client:
+                    base = env.urls["platforms.signal.base_url"]
+                    async with client.post(
+                            base + "/v1/reads",
+                            json={"op": "roster",
+                                  "params": {"conversation_id": "g1"}}) as r:
+                        assert r.status == 503
+                    async with client.post(
+                            base + "/v1/actions",
+                            json=_send("generated-world-action", rid)) as r:
+                        reply = await r.json()
+            finally:
+                await engine.dispose()
+            assert reply["state"] == "confirmed"
+            assert plan.daemon is not None and plan.daemon.rpc_calls == ["send"]
+            assert plan.daemon.groups == []
+    assert {
+        "binding": "platforms.signal.base_url", "method": "POST",
+        "path": "/v1/actions", "body_keys": ["action_id", "op", "owner", "request"]
+    } in plan.external.request_log
+    assert any(row["path"] == "/v1/reads" for row in plan.external.request_log)
+    assert any(row["path"] == "/api/v1/rpc" for row in plan.external.request_log)
+
+
+def test_a_journey_refuses_signal_in_both_generated_and_world():
+    """The same disjointness positional playback has: generated Signal cannot
+    silently override a binding the world declared."""
+    from nora.subject.case_world import CaseWorld
+
+    world = CaseWorld({
+        "bindings": {"platforms.signal.base_url": "bridge"},
+        "endpoints": {"bridge": []},
+    })
+    with pytest.raises(ValueError, match="generated bindings"):
+        JourneyServices(policy=default_policy(("signal", "g1")), external=world,
+                        generated_bindings=("platforms.signal.base_url",))
+
+
+def test_a_behavioral_journey_refuses_a_world_with_generated_signal():
+    """Even disjoint bindings refuse at preflight: a behavioral draw cannot
+    pair world evidence with the generated bridge's hard-coded roster."""
+    from evals.journey_cohort import bound_journey_services
+    from evals.measurement import BEHAVIORAL
+    from nora.subject.case_world import CaseWorld
+    from nora.subject.model_gateway import ModelGateway
+
+    world = CaseWorld({
+        "bindings": {"platforms.discord.base_url": "discord"},
+        "endpoints": {"discord": []},
+    })
+    gateway = ModelGateway(upstream="http://127.0.0.1:9/v1",
+                           models=frozenset({"nora", "alpha", "beta"}))
+    plan = JourneyServices(
+        policy=default_policy(("signal", "g1")), judge_models=("alpha", "beta"),
+        model_gateway=gateway, external=world,
+        generated_bindings=("platforms.signal.base_url",))
+    case = SimpleNamespace(name="generated-behavioral")
+    with pytest.raises(ValueError, match="generated Signal"):
+        bound_journey_services("autonomous_journey", [case],
+                               {"generated-behavioral": plan},
+                               judges=("alpha", "beta"), measurement=BEHAVIORAL)

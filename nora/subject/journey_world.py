@@ -28,6 +28,7 @@ from nora.instructions.dreamer import OBJECTIVE_TAG
 from nora.platform.bridge.service import DurableActionService, action_http_status, action_response
 from nora.platform.signal.react import SignalReactor
 from nora.platform.signal.send import SignalSender
+from nora.subject.case_world import CaseWorld
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import current
 from nora.subject.model_gateway import ModelGateway
@@ -244,7 +245,7 @@ class JourneyServices:
                  identity: str = "", overrides: dict[str, Any] | None = None,
                  judge_models: tuple[str, str] = ("generated-a", "generated-b"),
                  model_gateway: ModelGateway | None = None,
-                 external: RecordedServices | None = None,
+                 external: RecordedServices | CaseWorld | None = None,
                  generated_bindings: tuple[str, ...] = ()) -> None:
         self.policy, self.room, self.identity = policy, room, identity
         self._overrides = dict(overrides or {})
@@ -352,6 +353,8 @@ class JourneyServices:
         cfg = self._declared_config(database_url, declared)
         self.daemon = FakeSignalDaemon(sent_at_ms=int(time.time() * 1000))
         playback = self.external.playback() if self.external is not None else None
+        if isinstance(self.external, CaseWorld) and playback is not None:
+            self.external.request_log = playback.request_log
         if playback is None:
             apps = {"platforms.signal.base_url": self._bridge_app()}
         else:
@@ -398,12 +401,13 @@ class JourneyServices:
             apps.update({f"providers.{name}.base_url": model for name in cfg.providers})
         environment = IsolatedServices(
             database_url=database_url, applications=apps, redis=redis,
-            model_gateway=self.model_gateway)
+            model_gateway=self.model_gateway,
+            promote_denials=isinstance(self.external, CaseWorld))
         if playback is not None:
             playback.bind(environment)
         async with environment as env:
             env.world = self
             yield env
-            if playback is not None:
+            if playback is not None and isinstance(self.external, RecordedServices):
                 environment.check()
                 playback.check()
