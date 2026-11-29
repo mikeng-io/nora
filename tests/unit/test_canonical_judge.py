@@ -7,6 +7,8 @@ import pytest
 from evals.judge import CanonicalJudge, parse_judge_answer, render_user_input
 from evals.projection_schema import EvidenceItem as E
 from evals.projection_schema import Projection
+from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
+from nora.subject.run_budget_transport import bounded_http_client
 
 
 def projection(**changes):
@@ -30,12 +32,14 @@ def response_payload(content, body_model="body-model"):
         "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18}}
 
 
-async def run_judge(handler, **kwargs):
+async def run_judge(handler, *, bounded=False, **kwargs):
     requests = []
     def record(request):
         requests.append(request)
         return handler(request)
     client = httpx.AsyncClient(transport=httpx.MockTransport(record))
+    if bounded:
+        client = bounded_http_client(client)
     judge = CanonicalJudge(base_url="https://generated.invalid/v1", api_key="generated-key",
                            model="generated-alias", client=client, **kwargs)
     try:
@@ -234,7 +238,21 @@ def test_parser_rejects_arrays_and_array_valued_verdicts_as_value_errors():
             parse_judge_answer(raw)
 
 
-async def test_trace_error_path_closes_one_error_span(monkeypatch):
+@pytest.mark.parametrize("fields", [
+    {"citations": {}}, {"citations": [None]}, {"reasoning": {}}, {"verdict": []},
+])
+async def test_response_schema_type_mismatch_is_parse_error(fields):
+    result, _ = await run_judge(completion(json.dumps({**answer(), **fields})))
+    assert (result.verdict, result.error) == ("error", "parse_failure")
+
+
+async def test_response_content_must_be_a_string():
+    result, _ = await run_judge(completion(answer()))
+    assert (result.verdict, result.error) == ("error", "parse_failure")
+
+
+@pytest.mark.parametrize("failure", ["transport", "budget_admission", "budget_reconciliation"])
+async def test_trace_error_path_closes_one_error_span(monkeypatch, failure):
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -247,11 +265,38 @@ async def test_trace_error_path_closes_one_error_span(monkeypatch):
     strands = strands_tracer.get_tracer()
     monkeypatch.setattr(strands, "tracer", provider.get_tracer("generated-test"))
 
+    requests = []
+    private_body = "generated private response body"
+
     def fail(request):
+        requests.append(request)
+        if failure == "budget_reconciliation":
+            return httpx.Response(500, json={"error": private_body},
+                                  headers={"x-omniroute-model": "served-model"})
         raise httpx.ConnectError("generated unavailable", request=request)
-    result, _ = await run_judge(fail)
-    assert result.error == "transport_failure"
+    if failure == "budget_admission":
+        token = active_run_budget.set(RunBudget(max_requests=0))
+        try:
+            with pytest.raises(RunBudgetError, match="model requests"):
+                await run_judge(fail, bounded=True)
+        finally:
+            active_run_budget.reset(token)
+        assert requests == []
+    elif failure == "budget_reconciliation":
+        token = active_run_budget.set(RunBudget(max_requests=1))
+        try:
+            result, _ = await run_judge(fail, bounded=True)
+        finally:
+            active_run_budget.reset(token)
+        assert (result.error, result.served_model) == ("run_budget_exhausted", "served-model")
+        assert len(requests) == 1
+    else:
+        result, _ = await run_judge(fail)
+        assert result.error == "transport_failure"
+        assert len(requests) == 1
     spans = [span for span in exporter.get_finished_spans()
              if span.attributes.get("gen_ai.operation.name") == "chat"]
     assert len(spans) == 1
     assert spans[0].status.status_code == StatusCode.ERROR
+    assert private_body not in (spans[0].status.description or "")
+    assert all(private_body not in str(event.attributes) for event in spans[0].events)

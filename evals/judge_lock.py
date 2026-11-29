@@ -157,6 +157,8 @@ def require_calibrated_lock(
             or receipt.get("calibration_set_digest") != lock.calibration_set_digest
             or receipt.get("served_model") != lock.served_model):
         raise LockError("calibration receipt does not match the lock")
+    if embedded_id != lock.receipt_id:
+        raise LockError("calibration receipt id does not match the approved lock")
     families = receipt.get("families")
     if not isinstance(families, dict):
         raise LockError("calibration receipt has no family results")
