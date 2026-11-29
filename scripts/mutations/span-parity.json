@@ -1,0 +1,51 @@
+[
+ {
+  "name": "native request event",
+  "file": "nora/agent/telemetry.py",
+  "old": "        add_eval_event(\"nora.model.request\", {\n            **identity, \"nora.model.request.body\": body,\n        })",
+  "new": "        pass",
+  "target": "tests/integration/test_span_parity.py::test_span_parity[request_custody]"
+ },
+ {
+  "name": "native reasoning carry event",
+  "file": "nora/agent/telemetry.py",
+  "old": "            add_eval_event(\"reasoning_carry\", {\n                **identity, \"dropped_blocks\": reasoning_dropped(),\n            })",
+  "new": "            pass",
+  "target": "tests/integration/test_span_parity.py::test_span_parity[reasoning_carry]"
+ },
+ {
+  "name": "model lifecycle hook registration",
+  "file": "nora/agent/span_parity.py",
+  "old": "        registry.add_callback(BeforeModelCallEvent, self.before_model)\n        registry.add_callback(AfterModelCallEvent, self.after_model)",
+  "new": "        pass",
+  "target": "tests/integration/test_span_parity.py::test_span_parity[predispatch_cancel] tests/integration/test_span_parity.py::test_span_parity[retry]"
+ },
+ {
+  "name": "argument validation observer",
+  "file": "nora/agent/span_parity.py",
+  "old": "            event.selected_tool = cast(AgentTool, _ValidationObserver(event.selected_tool))",
+  "new": "            event.selected_tool = event.selected_tool",
+  "target": "tests/integration/test_span_parity.py::test_span_parity[arg_validation_refusal]"
+ },
+ {
+  "name": "native transport boundary events",
+  "file": "nora/agent/replay_capture.py",
+  "old": "def _native(kind: str, **payload: Any) -> None:\n    add_eval_event(kind, {\n        \"invocation_id\": _INVOCATION.get(),\n        \"attempt_id\": _ATTEMPT.get(),\n        **payload,\n    })",
+  "new": "def _native(kind: str, **payload: Any) -> None:\n    return None",
+  "target": "tests/integration/test_span_parity.py::test_span_parity[normal_tool] tests/integration/test_span_parity.py::test_span_parity[raw_completion]"
+ },
+ {
+  "name": "assembled response choices",
+  "file": "nora/agent/replay_capture.py",
+  "old": "def _emit_response_choices(assembly: _ResponseAssembly) -> None:\n    for choice in assembly.events():\n        add_eval_event(\"model_response_choice\", choice)",
+  "new": "def _emit_response_choices(assembly: _ResponseAssembly) -> None:\n    pass",
+  "target": "tests/integration/test_span_parity.py::test_span_parity[length_truncation] tests/integration/test_span_parity.py::test_span_parity[structured_stream]"
+ },
+ {
+  "name": "native tool catalogue event",
+  "file": "nora/agent/surface_evidence.py",
+  "old": "        add_eval_event(\"nora.tools.surface\", {\n            \"invocation_id\": current_invocation(),\n            \"nora.tools.surface\": self._payload,\n        })",
+  "new": "        pass",
+  "target": "tests/integration/test_span_parity.py::test_span_parity[catalogue_deferred]"
+ }
+]
