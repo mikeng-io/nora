@@ -127,9 +127,10 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     for block in ("<peer_card", "<notes", "<past_facts", "<peer_history"):
         assert block not in prompt
     # `standing` names the graph's block, so pin it to the graph's description and due intention.
+    assert len(re.findall(r"<standing\b", prompt)) == 1
     [standing] = re.findall(r"<standing\b[^>]*>.*?</standing>", prompt, re.S)
     assert BLOCK_TYPES["standing"].description in standing
-    assert "scheduled" in standing
+    assert re.search(r"(?m)^intention: scheduled \|", standing)
     assert request["doctrine"].sha256
 
 
