@@ -178,11 +178,11 @@
     "internal_docstrings": 1
   },
   "nora/agent/prefill.py": {
-    "comment_blocks": 8,
+    "comment_blocks": 30,
     "functions": {
       "_transcript_block": 147
     },
-    "internal_docstrings": 9
+    "internal_docstrings": 15
   },
   "nora/agent/punctuation.py": {
     "internal_docstrings": 1
@@ -367,7 +367,7 @@
     "internal_docstrings": 6
   },
   "nora/app/fire.py": {
-    "file_lines": 1899,
+    "file_lines": 1900,
     "comment_blocks": 52,
     "functions": {
       "FirePath.__init__": 182,
@@ -576,8 +576,8 @@
     "internal_docstrings": 5
   },
   "nora/domain/models.py": {
-    "file_lines": 846,
-    "comment_blocks": 34
+    "file_lines": 896,
+    "comment_blocks": 37
   },
   "nora/domain/music.py": {
     "comment_blocks": 2
@@ -694,8 +694,8 @@
     "internal_docstrings": 2
   },
   "nora/engagement/context.py": {
-    "comment_blocks": 5,
-    "internal_docstrings": 8
+    "comment_blocks": 9,
+    "internal_docstrings": 9
   },
   "nora/engagement/debrief_render.py": {
     "comment_blocks": 9,
@@ -1794,7 +1794,7 @@
   },
   "tests/architecture/test_every_block_declares_its_type.py": {
     "comment_blocks": 3,
-    "internal_docstrings": 1
+    "internal_docstrings": 3
   },
   "tests/architecture/test_every_case_is_anchored_or_parked.py": {
     "comment_blocks": 3
@@ -2682,7 +2682,7 @@
     "internal_docstrings": 1
   },
   "tests/unit/test_headers_goldens.py": {
-    "file_lines": 843,
+    "file_lines": 844,
     "internal_docstrings": 1
   },
   "tests/unit/test_ingest_pipeline.py": {
@@ -2838,8 +2838,8 @@
     "internal_docstrings": 1
   },
   "tests/unit/test_platform_observation_wired.py": {
-    "file_lines": 1105,
-    "comment_blocks": 1
+    "file_lines": 1117,
+    "comment_blocks": 2
   },
   "tests/unit/test_pr584_astra_readiness.py": {
     "internal_docstrings": 1
@@ -2849,7 +2849,7 @@
     "internal_docstrings": 1
   },
   "tests/unit/test_prompt_documents.py": {
-    "comment_blocks": 2
+    "comment_blocks": 3
   },
   "tests/unit/test_prompt_one_line.py": {
     "comment_blocks": 1
