@@ -221,7 +221,8 @@ def _assert_transport_parity(events: list[dict[str, Any]], requests: list[dict[s
                     "latency_ns",
                 ],
             )
-    expected = _assemble_wire_choices(_hooks(events, "transport_response"))
+    expected = {key: choices for key, choices in
+                _assemble_wire_choices(_hooks(events, "transport_response")).items() if choices}
     native_choices = [attrs for _, attrs in _native(events, "model_response_choice")]
     assert {attrs["response_id"] for attrs in native_choices} == set(expected)
     for response_id, expected_choices in expected.items():
@@ -376,6 +377,8 @@ def _assert_normal_tool(events):
     for span in chat_spans:
         starts = [event for event in span["events"] if event["name"] == "transport_started"]
         assert len(starts) == 1 and starts[0]["attributes"].get("attempt_id")
+        terminal, = [e["attributes"] for e in span["events"] if e["name"] == "transport_finished"]
+        assert terminal.get("status") == 200 and "data: [DONE]" in terminal.get("body", "")
         assert span["attributes"]["gen_ai.usage.prompt_tokens"] == 12
         assert span["attributes"]["gen_ai.usage.completion_tokens"] == 3
         choice = next(event for event in span["events"] if event["name"] == "gen_ai.choice")
@@ -581,6 +584,10 @@ async def test_wire_custody_records_final_body_and_each_physical_attempt(evidenc
     assert len(wire_ids) == len(set(wire_ids)) == len(wire_bodies)
     assert all(wire_ids)
     assert [row.get("error_type") for row in finishes] == ["RateLimitError", None]
+    assert [row.get("status") for row in finishes] == [429, 200]
+    assert [json.loads(row["body"]).get("error", {}).get("message") for row in finishes] == [
+        "generated throttle", None,
+    ]
 
 
 @pytest.mark.asyncio
@@ -622,6 +629,7 @@ async def test_structured_parse_outside_capture_exports_no_stale_or_private_wire
     span = next(span for span in exporter.get_finished_spans() if span.name == "chat")
     assert span.attributes.get("gen_ai.operation.name") == "chat"
     assert span.attributes.get("gen_ai.request.model") == "generated-model"
+    assert not any(event.name.startswith("gen_ai.") for event in span.events)
     exported = json.dumps({
         "attributes": dict(span.attributes or {}),
         "events": [(event.name, dict(event.attributes or {})) for event in span.events],
@@ -692,3 +700,101 @@ async def test_eval_span_events_are_inert_outside_capture():
         for span in spans
         for event in span.events
     )
+
+
+@pytest.mark.parametrize(("library", "bounded"), [("httpx", False), ("httpx2", False),
+                                                 ("httpx2", True)])
+async def test_sdk_owned_client_captures_redirect_on_a_url_mount(evidence_root, library, bounded):
+    import importlib
+
+    from nora.agent.punctuation import DashFreeOpenAIModel
+    from nora.domain.run_budget import RunBudget, active_run_budget
+
+    http = importlib.import_module(library)
+    sent = []
+    bodies = ['{"hop":"generated redirect"}',
+              _completion('{"value":6}').content.decode()]
+
+    def mounted(request):
+        sent.append((str(request.url), request.content.decode()))
+        if len(sent) == 1 and not bounded:
+            return http.Response(307, headers={"location": "/v1/final"}, content=bodies[0])
+        return http.Response(200, headers={"content-type": "application/json"}, content=bodies[1])
+
+    def default(request):
+        pytest.fail(f"default transport selected at {request.url}")
+
+    class Result(BaseModel):
+        value: int
+
+    async def work():
+        client = http.AsyncClient(
+            transport=http.MockTransport(default), follow_redirects=True,
+            mounts={"https://generated.invalid": http.MockTransport(mounted)},
+        )
+        provider = DashFreeOpenAIModel(
+            model_id="generated-model", params={"max_tokens": 10},
+            client_args={"base_url": "https://generated.invalid/v1", "api_key": "generated",
+                         "http_client": client})
+        return [event async for event in provider.structured_output(
+            Result, [{"role": "user", "content": [{"text": "Generated mounted call"}]}])]
+
+    budget = RunBudget(max_requests=1) if bounded else None
+    token = active_run_budget.set(budget)
+    try:
+        evidence, result, _ = await _capture_work(evidence_root, work)
+    finally:
+        active_run_budget.reset(token)
+    assert result[-1]["output"].value == 6
+    assert [url.rsplit("/", 1)[-1] for url, _ in sent] == (
+        ["completions"] if bounded else ["completions", "final"])
+    if budget:
+        assert (budget.requests, budget.input_tokens, budget.output_tokens) == (1, 12, 3)
+        budget.finished()
+    assert all(json.loads(body)["stream"] is False for _, body in sent)
+    events = rows(evidence)
+    _assert_wire_bodies(events, [body for _, body in sent])
+    starts = _hooks(events, "transport_started")
+    finishes = _hooks(events, "transport_finished")
+    assert len(starts) == len(finishes) == len(sent)
+    assert len({row["transport_attempt_id"] for row in starts}) == len(sent)
+    assert [row.get("status") for row in finishes] == ([200] if bounded else [307, 200])
+    assert [row["body"] for row in finishes] == (bodies[1:] if bounded else bodies)
+
+
+@pytest.mark.asyncio
+async def test_failed_http_attempt_keeps_status_type_and_body(evidence_root):
+    sent = []
+    async def respond(request):
+        sent.append(request.content.decode())
+        return httpx.Response(400, json={"error": {"message": "generated bad request"}})
+
+    async def work():
+        from openai import BadRequestError
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+            client = factory.create_client(base_url="https://generated.invalid/v1",
+                                           api_key="generated", http_client=transport)
+            from nora.app.raw_clients import _RelevanceGateModelClient
+            raw = _RelevanceGateModelClient(client=client, model="generated-model",
+                                           max_tokens=10, temperature=0, timeout_seconds=5,
+                                           reasoning_effort="none")
+            with pytest.raises(BadRequestError, match="generated bad request"):
+                await raw.complete(system="Generated", prompt="Generated")
+
+    evidence, _, _ = await _capture_work(evidence_root, work)
+    events = rows(evidence)
+    _assert_wire_bodies(events, sent)
+    start, = _hooks(events, "transport_started")
+    finish, = _hooks(events, "transport_finished")
+    assert finish.get("status") == 400
+    assert finish.get("error_type") == "BadRequestError"
+    assert json.loads(finish["body"]) == {"error": {"message": "generated bad request"}}
+    assert start["transport_attempt_id"] == finish["transport_attempt_id"]
+
+
+async def test_sdk_owned_transport_observes_served_identity_without_capture():
+    from tests.integration.eval_observability_env import sdk_owned_identity
+    identities, result = await sdk_owned_identity()
+    assert result and identities == [{"x-omniroute-model": "generated-served",
+                                      "x-omniroute-provider": "generated-provider"}]

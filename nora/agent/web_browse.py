@@ -21,10 +21,13 @@ from uuid import UUID
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletionMessageParam
 
+from nora.agent.replay_capture import model_attempt
+from nora.agent.run_budget_transport import gate_client
 from nora.agent.telemetry import (
     end_raw_model_span,
     end_raw_model_span_with_error,
     start_raw_model_span,
+    use_model_span,
 )
 from nora.domain.computer import BrowseOutcome
 from nora.infra.computer.browser import BrowserError, BrowserPage
@@ -232,14 +235,18 @@ class WebBrowseRunner:
             messages=[{"role": "user", "content": [{"text": prompt}]}],
             model_id=self._model, system_prompt=system,
             custom_trace_attributes={"nora.agent": "web_browse"},
+            private_content=True,
         )
         try:
-            result = await self._client.with_options(max_retries=0).chat.completions.create(
-                model=self._model, temperature=0, max_tokens=limit,
-                extra_body={"reasoning_effort": "none"}, messages=messages,
-            )
+            with use_model_span(span), model_attempt():
+                client = gate_client(self._client.with_options(max_retries=0))
+                result = await client.chat.completions.create(
+                    model=self._model, temperature=0, max_tokens=limit,
+                    extra_body={"reasoning_effort": "none"}, messages=messages,
+                )
         except BaseException as exc:
-            end_raw_model_span_with_error(span=span, error_message=type(exc).__name__)
+            end_raw_model_span_with_error(
+                span=span, error_message=type(exc).__name__, exception=exc)
             raise
         choice = result.choices[0] if result.choices else None
         usage = result.usage
