@@ -45,6 +45,22 @@ _admitted_egress: ContextVar[ResolvedGateway | None] = ContextVar(
 _CLOSE_BUDGET = 60
 
 
+@contextlib.contextmanager
+def _environment_patch(values: Mapping[str, str]):
+    """Patch only the named process-environment keys, not the whole mapping."""
+    missing = {key for key in values if key not in os.environ}
+    previous = {key: os.environ[key] for key in values if key in os.environ}
+    os.environ.update(values)
+    try:
+        yield
+    finally:
+        for key in values:
+            if key in missing:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = previous[key]
+
+
 class BoundaryEvidenceError(EvidenceError):
     """A case-boundary refusal carrying its typed cause or causes."""
 
@@ -196,7 +212,7 @@ class IsolatedServices:
         cfg = _with(cfg, "store.database_url_env", variable)
         cfg._credentials = {**cfg.credentials, variable: self.database_url}
         if self.redis_url:
-            self._patches.enter_context(patch.dict(os.environ, {
+            self._patches.enter_context(_environment_patch({
                 cfg.bridges.redis_url_env: self.redis_url,
                 cfg.computer.scoped.redis_url_env: self.redis_url,
                 # Bridge mode refuses to start without the shared bearer
@@ -389,7 +405,7 @@ class IsolatedServices:
                                + (f"; held by {holder._case}" if holder._case else ""))
         self._guard_lookup()
         # Loopback services are direct even on developer hosts with a proxy.
-        self._patches.enter_context(patch.dict(os.environ, {
+        self._patches.enter_context(_environment_patch({
             "NO_PROXY": "127.0.0.1,localhost,::1",
             "no_proxy": "127.0.0.1,localhost,::1",
         }))
