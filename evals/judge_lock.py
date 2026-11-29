@@ -12,6 +12,7 @@ from typing import Any
 from evals.approvals import ApprovalError, require_approval
 from evals.judge import SYSTEM_PROMPT, parse_judge_answer
 from evals.projection_schema import PROJECTION_SCHEMA_VERSION
+from evals.receipt_integrity import receipt_content_id
 
 EVALS_ROOT = Path(__file__).resolve().parent
 LOCK_PATH = EVALS_ROOT / "judge.lock"
@@ -134,7 +135,7 @@ def require_calibrated_lock(
     calibration_path: Path = CALIBRATION_PATH,
     evidence_root: Path,
     approvals_path: Path | None = None,
-    required_families: tuple[str, ...] = (),
+    required_families: tuple[str, ...] | None = None,
 ) -> JudgeLock:
     lock = load_lock(lock_path)
     validate_lock(lock)
@@ -147,6 +148,11 @@ def require_calibrated_lock(
     if lock.operator_approval != f"lock:{lock_hash(lock)}":
         raise LockError("judge lock approval reference is stale")
     receipt = _load_receipt(receipt_path(evidence_root, lock.receipt_id))
+    embedded_id = receipt.get("receipt_id")
+    if (not isinstance(embedded_id, str) or len(embedded_id) != 64
+            or any(c not in "0123456789abcdef" for c in embedded_id)
+            or receipt_content_id(receipt) != embedded_id):
+        raise LockError("calibration receipt content does not match its id")
     if (receipt.get("judge_version") != lock.judge_version
             or receipt.get("calibration_set_digest") != lock.calibration_set_digest
             or receipt.get("served_model") != lock.served_model):
@@ -154,6 +160,8 @@ def require_calibrated_lock(
     families = receipt.get("families")
     if not isinstance(families, dict):
         raise LockError("calibration receipt has no family results")
+    if not required_families:
+        raise LockError("judge preflight requires explicit family coverage")
     for family in required_families:
         if families.get(family, {}).get("status") != "pass":
             raise LockError(f"calibration family failed or is missing: {family}")

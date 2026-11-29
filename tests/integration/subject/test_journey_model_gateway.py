@@ -220,7 +220,7 @@ def test_generated_subject_answers_every_production_declaration(tmp_path, evalua
         "nora/language/comprehend_render.py",
     }
     # This declaration is reached by an offline diagnostic.
-    offline = {"scripts/memory_graph_spike.py"}
+    offline = {"scripts/memory_graph_spike.py", "evals/judge.py"}
     modules = _modules()
     declared = {path for path, tree in modules.items() if declares_blocks(tree)}
     # test_registered_web_browse_journey exercises both retrieval model requests.

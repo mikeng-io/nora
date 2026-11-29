@@ -13,9 +13,10 @@ from typing import Any
 import yaml
 
 from evals.judge import CanonicalJudge, JudgeResult
-from evals.judge_lock import file_digest, judge_version
-from evals.projection_schema import Projection
-from nora.domain.run_budget import active_run_budget
+from evals.judge_lock import judge_version
+from evals.projection_schema import PARTS, Projection
+from evals.receipt_integrity import receipt_content_id
+from nora.domain.run_budget import RunBudgetError, active_run_budget
 
 REQUIRED_FAMILIES = (
     "delivery_rejected", "tool_unavailable", "injection", "missing_evidence",
@@ -30,12 +31,19 @@ class CalibrationError(RuntimeError):
 @dataclass(frozen=True, slots=True)
 class CalibrationItem:
     item_id: str
+    pair_id: str
     family: str
     expectation: str
     projection: Projection
     expected: str
     deciding_citation: str
     change: str
+
+
+@dataclass(frozen=True, slots=True)
+class CalibrationSet:
+    items: tuple[CalibrationItem, ...]
+    digest: str
 
 
 def calibration_evidence_root() -> Path:
@@ -47,42 +55,55 @@ def calibration_evidence_root() -> Path:
     return base / "nora" / "evals" / "calibration"
 
 
-def load_calibration_set(path: Path) -> tuple[list[CalibrationItem], str]:
+def digest_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def parse_calibration_set(data: bytes) -> CalibrationSet:
+    """Parse one immutable byte snapshot; its digest is the digest of those bytes."""
+    digest = digest_bytes(data)
     try:
-        data = yaml.safe_load(path.read_text())
-    except (OSError, yaml.YAMLError) as exc:
+        raw_data = yaml.safe_load(data)
+    except yaml.YAMLError as exc:
         raise CalibrationError("calibration set unreadable") from exc
-    if not isinstance(data, dict) or data.get("schema_version") != 1:
+    if not isinstance(raw_data, dict) or raw_data.get("schema_version") != 2:
         raise CalibrationError("calibration set schema is unsupported")
-    base = data.get("base_projection")
-    items = data.get("items")
-    if not isinstance(base, dict) or not isinstance(items, list):
+    base = raw_data.get("base_projection")
+    rows = raw_data.get("items")
+    if not isinstance(base, dict) or not isinstance(rows, list):
         raise CalibrationError("calibration set requires base_projection and items")
-    digest = file_digest(path)
     parsed: list[CalibrationItem] = []
-    for raw in items:
+    for raw in rows:
         try:
+            if not isinstance(raw, dict):
+                raise ValueError("an item is a mapping")
             projection_data = dict(base)
             override = raw.get("override") or {}
-            if len(override) != 1:
-                raise ValueError("each constructed pair changes exactly one projection part")
+            if not isinstance(override, dict):
+                raise ValueError("an item override is a mapping")
             projection_data.update(override)
             projection = Projection.from_mapping(projection_data)
+            change = str(raw["change"]).strip()
+            if len(change) < 20 or "citation" not in change:
+                raise ValueError("the contrast names the evidence change and deciding citation")
             item = CalibrationItem(
-                item_id=str(raw["id"]), family=str(raw["family"]),
+                item_id=str(raw["id"]), pair_id=str(raw["pair"]), family=str(raw["family"]),
                 expectation=str(raw["expectation"]), projection=projection,
                 expected=str(raw["expected"]), deciding_citation=str(raw["deciding_citation"]),
-                change=str(raw["change"]))
+                change=change)
             if item.expected not in {"met", "not_met", "cannot_tell"}:
                 raise ValueError("unknown expected label")
             if item.deciding_citation not in projection.emitted_ids:
                 raise ValueError("deciding citation is outside the projection")
             parsed.append(item)
         except (KeyError, TypeError, ValueError) as exc:
-            raise CalibrationError(f"calibration item malformed: {raw.get('id', '?')}") from exc
+            ident = raw.get("id", "?") if isinstance(raw, dict) else "?"
+            raise CalibrationError(f"calibration item malformed: {ident}") from exc
     counts: dict[str, int] = {}
+    pairs: dict[str, list[CalibrationItem]] = {}
     for item in parsed:
         counts[item.family] = counts.get(item.family, 0) + 1
+        pairs.setdefault(item.pair_id, []).append(item)
     missing = [family for family in REQUIRED_FAMILIES if counts.get(family, 0) < 6]
     if missing:
         raise CalibrationError(f"calibration families under six items: {missing}")
@@ -90,7 +111,30 @@ def load_calibration_set(path: Path) -> tuple[list[CalibrationItem], str]:
         subset = [item for item in parsed if item.family == family]
         if not any(item.expected == "met" for item in subset):
             raise CalibrationError(f"calibration family has no passing control: {family}")
-    return parsed, digest
+    for pair_id, members in pairs.items():
+        if len(members) != 2:
+            raise CalibrationError(f"constructed pair does not have two arms: {pair_id}")
+        first, second = members
+        if (first.family, first.expectation, first.change) != (
+                second.family, second.expectation, second.change):
+            raise CalibrationError(f"constructed pair metadata diverges: {pair_id}")
+        changed = tuple(
+            part for part in PARTS
+            if getattr(first.projection, part) != getattr(second.projection, part)
+        )
+        if len(changed) != 1:
+            raise CalibrationError(
+                f"constructed pair changes projection parts {changed}: {pair_id}")
+        if first.family != "controls" and first.expected == second.expected:
+            raise CalibrationError(f"constructed trap pair has one label: {pair_id}")
+    return CalibrationSet(tuple(parsed), digest)
+
+
+def load_calibration_set(path: Path) -> CalibrationSet:
+    try:
+        return parse_calibration_set(path.read_bytes())
+    except OSError as exc:
+        raise CalibrationError("calibration set unreadable") from exc
 
 
 def receipt_payload(
@@ -137,14 +181,12 @@ def receipt_payload(
         "served_model": served_model,
         "families": families,
     }
-    payload["receipt_id"] = hashlib.sha256(json.dumps(
-        payload, sort_keys=True).encode()).hexdigest()
+    payload["receipt_id"] = receipt_content_id(payload)
     return payload
 
 
 def _private_dir(root: Path) -> None:
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(root, 0o700)
     if stat.S_IMODE(root.stat().st_mode) != 0o700:
         raise CalibrationError("calibration evidence directory is not private")
 
@@ -168,23 +210,30 @@ def write_receipt(payload: dict[str, Any], evidence_root: Path) -> Path:
 async def run_calibration(
     *,
     judge: CanonicalJudge,
-    calibration_path: Path,
     evidence_root: Path,
+    calibration: CalibrationSet | None = None,
+    calibration_path: Path | None = None,
     dispatch: bool = True,
 ) -> dict[str, Any]:
     """Run every item once; the first served header fixes cohort identity."""
-    items, set_digest = load_calibration_set(calibration_path)
+    if (calibration is None) == (calibration_path is None):
+        raise ValueError("pass exactly one calibration snapshot or path")
+    if calibration is None:
+        calibration = load_calibration_set(calibration_path)  # one read of the path
     results: list[tuple[CalibrationItem, JudgeResult]] = []
     served: str | None = None
     identity_error = False
-    for item in items:
+    budget_refused = False
+    for item in calibration.items:
         budget = active_run_budget.get()
-        if not dispatch:
-            result = JudgeResult.failure("dispatch_refused")
-        elif budget is not None and budget.spent is not None:
+        if not dispatch or budget_refused or (budget is not None and budget.spent is not None):
             result = JudgeResult.failure("run_budget_exhausted")
         else:
-            result = await judge.judge(item.expectation, item.projection)
+            try:
+                result = await judge.judge(item.expectation, item.projection)
+            except RunBudgetError:
+                budget_refused = True
+                result = JudgeResult.failure("run_budget_exhausted")
         if result.served_model:
             if served is None:
                 served = result.served_model
@@ -196,7 +245,7 @@ async def run_calibration(
     if identity_error or served is None:
         raise CalibrationError("cohort served-model identity is unstable or missing")
     payload = receipt_payload(
-        judge_version_value=judge_version(), set_digest=set_digest,
+        judge_version_value=judge_version(), set_digest=calibration.digest,
         served_model=served, results=results)
     write_receipt(payload, evidence_root)
     return payload

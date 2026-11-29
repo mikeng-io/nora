@@ -133,10 +133,12 @@ different kind of disclosure from the transcript — but it is worth knowing tha
 `docker-compose.yml`. One line, no code, no new service.
 *Cost:* every trace becomes structure-only — span tree, tool NAMES, token
 counts, latency, `tag_id`, `conversation_id`. You keep "she called `now` then
-`send_reply` and it took 9s"; you lose every string. Evals that judge output
-text (`evals/judge.py`) do not read traces, so they are unaffected — but a
-human debugging "why did she answer that" has nothing to read. Does not redact
-`system_prompt` (§4).
+`send_reply` and it took 9s"; you lose every string. The canonical judge
+(`evals/judge.py`) reads the trace projection, so this is not neutral for
+evals: redacted prompt and output text leaves the projection without the
+evidence those judgements cite, and they must fail closed as `cannot_tell` or
+ERROR rather than read as unaffected. A human debugging "why did she answer
+that" also has nothing to read. Does not redact `system_prompt` (§4).
 
 **B. Native lever, outputs only.**
 `...=gen_ai.output.messages`. Best fit for the stated concern: what Nora says

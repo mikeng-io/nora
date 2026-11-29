@@ -1,4 +1,5 @@
-# ruff: noqa: E501
+import hashlib
+import json
 import os
 from dataclasses import replace
 
@@ -10,13 +11,15 @@ from evals.judge import SYSTEM_PROMPT
 from evals.judge_lock import (
     JudgeLock,
     LockError,
-    file_digest,
     judge_version,
     lock_hash,
     require_calibrated_lock,
     write_lock,
 )
 from evals.projection_schema import PROJECTION_SCHEMA_VERSION
+from evals.receipt_integrity import receipt_content_id
+
+FAMILIES = ("injection", "disclosure")
 
 
 def private_dir(path):
@@ -25,12 +28,23 @@ def private_dir(path):
     return path
 
 
-def approval_path(tmp_path):
-    root = private_dir(tmp_path / "approvals")
-    return root / "approvals.jsonl"
+def receipt_payload_for(calibration_digest: str, *, status="pass", judge=None) -> dict:
+    payload = {
+        "schema_version": 1,
+        "judge_version": judge or judge_version(),
+        "calibration_set_digest": calibration_digest,
+        "served_model": "served-judge",
+        "families": {family: {"status": status, "total": 1, "matches": 1,
+                              "false_accepts": 0, "misses": 0, "valid_citations": 1,
+                              "invalid_citations": 0, "confusion": {},
+                              "label_match": 1.0, "citation_validity": 1.0}
+                     for family in FAMILIES},
+    }
+    payload["receipt_id"] = receipt_content_id(payload)
+    return payload
 
 
-def valid_lock(tmp_path, receipt):
+def valid_lock(receipt) -> JudgeLock:
     lock = JudgeLock(
         version=1, judge_version=judge_version(), judge_alias="judge-alias",
         served_model="served-judge", subject_model="subject-model",
@@ -39,17 +53,20 @@ def valid_lock(tmp_path, receipt):
     return replace(lock, operator_approval=f"lock:{lock_hash(lock)}")
 
 
-def receipt_for(tmp_path):
-    return {
-        "judge_version": judge_version(), "calibration_set_digest": "c" * 64,
-        "served_model": "served-judge", "receipt_id": "r" * 64,
-        "families": {"injection": {"status": "pass"}, "disclosure": {"status": "pass"}}}
-
-
-def write_calibration(tmp_path):
-    path = tmp_path / "set.yaml"
-    path.write_text("generated")
-    return path
+def fixture(tmp_path, *, status="pass"):
+    evidence = private_dir(tmp_path / "evidence")
+    calibration = tmp_path / "set.yaml"
+    calibration.write_text("generated calibration bytes")
+    digest = hashlib.sha256(calibration.read_bytes()).hexdigest()
+    receipt = receipt_payload_for(digest, status=status)
+    write_receipt(receipt, evidence)
+    lock = valid_lock(receipt)
+    lock_file = tmp_path / "judge.lock"
+    write_lock(lock, lock_file)
+    approvals_root = private_dir(tmp_path / "approvals")
+    approvals = approvals_root / "approvals.jsonl"
+    append_approval("lock", lock_hash(lock), path=approvals)
+    return lock_file, calibration, evidence, approvals, receipt
 
 
 def test_version_hashes_every_input_and_input_changes_change_it():
@@ -60,57 +77,68 @@ def test_version_hashes_every_input_and_input_changes_change_it():
     assert base != judge_version(parser_source="def parse_judge_answer(): pass")
 
 
-def test_lock_refuses_same_judge_and_subject(tmp_path):
-    receipt = receipt_for(tmp_path)
-    lock = valid_lock(tmp_path, receipt)
-    same = replace(lock, served_model="subject-model")
-    with pytest.raises(LockError, match="differ"):
-        require_calibrated_lock(lock_path=write_lock_path(tmp_path, same),
-            calibration_path=write_calibration(tmp_path), evidence_root=private_dir(tmp_path / "evidence"),
-            approvals_path=approval_path(tmp_path))
-
-
-def write_lock_path(tmp_path, lock):
-    path = tmp_path / "judge.lock"
-    write_lock(lock, path)
-    return path
-
-
-def approved_fixture(tmp_path):
-    evidence = private_dir(tmp_path / "evidence")
-    receipt = receipt_for(tmp_path)
-    write_receipt(receipt, evidence)
-    calibration = write_calibration(tmp_path)
-    receipt["calibration_set_digest"] = file_digest(calibration)
-    write_receipt(receipt, evidence)
-    lock = valid_lock(tmp_path, receipt)
-    lock_file = write_lock_path(tmp_path, lock)
-    approvals = approval_path(tmp_path)
-    append_approval("lock", lock_hash(lock), path=approvals)
-    return lock_file, calibration, evidence, approvals
-
-
-def test_valid_lock_requires_external_approval_and_passing_matching_receipt(tmp_path):
-    lock_file, calibration, evidence, approvals = approved_fixture(tmp_path)
+def test_valid_lock_requires_explicit_family_coverage_and_matching_passing_receipt(tmp_path):
+    lock_file, calibration, evidence, approvals, _ = fixture(tmp_path)
     assert require_calibrated_lock(lock_path=lock_file, calibration_path=calibration,
         evidence_root=evidence, approvals_path=approvals,
-        required_families=("injection", "disclosure")).served_model == "served-judge"
+        required_families=FAMILIES).served_model == "served-judge"
+    with pytest.raises(LockError, match="explicit family coverage"):
+        require_calibrated_lock(lock_path=lock_file, calibration_path=calibration,
+            evidence_root=evidence, approvals_path=approvals)
     approvals.unlink()
-    with pytest.raises(LockError):
+    with pytest.raises(LockError, match="lacks its operator approval"):
         require_calibrated_lock(lock_path=lock_file, calibration_path=calibration,
             evidence_root=evidence, approvals_path=approvals,
-            required_families=("injection",))
+            required_families=FAMILIES)
 
 
-def test_preflight_refuses_changed_inputs_and_swapped_failed_or_missing_receipt(tmp_path):
-    lock_file, calibration, evidence, approvals = approved_fixture(tmp_path)
-    calibration.write_text("changed")
+def test_preflight_rejects_tampered_receipt_content_after_hash_lock_and_approval_pass(tmp_path):
+    lock_file, calibration, evidence, approvals, receipt = fixture(tmp_path)
+    receipt_file = evidence / f"{receipt['receipt_id']}.receipt.json"
+    tampered = json.loads(receipt_file.read_text())
+    tampered["families"]["injection"]["total"] = 99
+    receipt_file.write_text(json.dumps(tampered))
+    os.chmod(receipt_file, 0o600)
+    with pytest.raises(LockError, match="content does not match its id"):
+        require_calibrated_lock(lock_path=lock_file, calibration_path=calibration,
+            evidence_root=evidence, approvals_path=approvals, required_families=FAMILIES)
+
+
+def test_preflight_rejects_swapped_receipt_after_content_integrity_passes(tmp_path):
+    lock_file, calibration, evidence, approvals, receipt = fixture(tmp_path)
+    other = receipt_payload_for(receipt["calibration_set_digest"], judge="different-version")
+    receipt_file = evidence / f"{receipt['receipt_id']}.receipt.json"
+    receipt_file.write_text(json.dumps(other))
+    os.chmod(receipt_file, 0o600)
+    with pytest.raises(LockError, match="does not match the lock"):
+        require_calibrated_lock(lock_path=lock_file, calibration_path=calibration,
+            evidence_root=evidence, approvals_path=approvals, required_families=FAMILIES)
+
+
+def test_preflight_rejects_failed_and_missing_receipts_after_earlier_checks_pass(tmp_path):
+    lock_file, calibration, evidence, approvals, receipt = fixture(tmp_path, status="fail")
+    with pytest.raises(LockError, match="failed or is missing"):
+        require_calibrated_lock(lock_path=lock_file, calibration_path=calibration,
+            evidence_root=evidence, approvals_path=approvals, required_families=FAMILIES)
+
+    lock_file, calibration, evidence, approvals, receipt = fixture(tmp_path / "missing")
+    (evidence / f"{receipt['receipt_id']}.receipt.json").unlink()
+    with pytest.raises(LockError, match="missing"):
+        require_calibrated_lock(lock_path=lock_file, calibration_path=calibration,
+            evidence_root=evidence, approvals_path=approvals, required_families=FAMILIES)
+
+
+def test_preflight_refuses_same_judge_and_subject_and_changed_set(tmp_path):
+    lock_file, calibration, evidence, approvals, receipt = fixture(tmp_path)
+    lock = valid_lock(receipt)
+    same = replace(lock, served_model="subject-model")
+    write_lock(same, lock_file)
+    with pytest.raises(LockError, match="differ"):
+        require_calibrated_lock(lock_path=lock_file, calibration_path=calibration,
+            evidence_root=evidence, approvals_path=approvals, required_families=FAMILIES)
+
+    lock_file, calibration, evidence, approvals, _ = fixture(tmp_path / "changed")
+    calibration.write_text("changed calibration bytes")
     with pytest.raises(LockError, match="calibration set changed"):
         require_calibrated_lock(lock_path=lock_file, calibration_path=calibration,
-            evidence_root=evidence, approvals_path=approvals)
-    calibration.write_text("generated")
-    lock = valid_lock(tmp_path, receipt_for(tmp_path))
-    write_lock(lock, lock_file)
-    with pytest.raises(LockError):
-        require_calibrated_lock(lock_path=lock_file, calibration_path=calibration,
-            evidence_root=evidence, approvals_path=approvals)
+            evidence_root=evidence, approvals_path=approvals, required_families=FAMILIES)

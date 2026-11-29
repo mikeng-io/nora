@@ -101,6 +101,16 @@ async def test_served_model_mismatch_and_missing_header_are_errors():
     assert result.error == "missing_served_model_header"
 
 
+
+
+async def test_error_response_still_requires_served_identity():
+    def error_without_identity(request):
+        return httpx.Response(500, json={"error": "generated"})
+    result, _ = await run_judge(error_without_identity)
+    assert result.error == "missing_served_model_header"
+    assert result.served_model is None
+
+
 async def test_parse_input_budget_and_transport_failures_are_errors():
     result, _ = await run_judge(completion("not json"))
     assert result.error == "parse_failure"
@@ -115,12 +125,20 @@ async def test_parse_input_budget_and_transport_failures_are_errors():
     assert result.error == "transport_failure"
 
 
-def test_byte_budget_boundary_counts_the_serialized_request():
-    judge = CanonicalJudge(base_url="https://generated.invalid/v1", api_key="k", model="m")
+async def test_byte_budget_boundary_counts_the_bytes_actually_sent():
+    requests = []
+    def record(request):
+        requests.append(request)
+        return httpx.Response(200, json=response_payload(json.dumps(answer())),
+                              headers={"x-omniroute-model": "served-model"})
+    client = httpx.AsyncClient(transport=httpx.MockTransport(record))
+    judge = CanonicalJudge(base_url="https://generated.invalid/v1", api_key="k", model="m", client=client)
     body, _ = judge.request_body("expectation", projection())
-    exact = len(json.dumps(body, ensure_ascii=False).encode())
-    judge.max_input_bytes = exact - 1
-    assert len(json.dumps(body, ensure_ascii=False).encode()) > judge.max_input_bytes
+    judge.max_input_bytes = len(json.dumps(body, ensure_ascii=False).encode())
+    result = await judge.judge("expectation", projection())
+    await client.aclose()
+    assert result.error is None and len(requests) == 1
+    assert len(requests[0].content) == judge.max_input_bytes
 
 
 async def test_offline_capture_parentage_closure_usage_and_served_identity(tmp_path):
@@ -156,3 +174,84 @@ async def test_offline_capture_parentage_closure_usage_and_served_identity(tmp_p
     assert attrs["gen_ai.response.model"] == "served-model"
     assert models[0]["status"] != "StatusCode.ERROR"
     assert validate_events(rows)["status"] == "PASS"
+
+
+
+def test_all_five_blocks_render_including_an_empty_did():
+    rendered = render_user_input("expectation", projection(did=()))
+    for name in ("expectation", "given", "did", "happened", "final"):
+        assert f"<{name} " in rendered.message and f"</{name}>" in rendered.message
+
+
+def test_given_orders_timed_evidence_oldest_first():
+    p = projection(
+        earlier=(E("ref:newer", "newer earlier", at_ms=300),),
+        shown=(E("sp:oldest", "oldest shown", at_ms=100), E("sp:middle", "middle shown", at_ms=200)),
+        stimulus=E("sp:stimulus", "stimulus", at_ms=400),
+    )
+    given = render_user_input("expectation", p).message.split("<given", 1)[1].split("</given>", 1)[0]
+    positions = [given.index('id="sp:oldest"'), given.index('id="sp:middle"'),
+                 given.index('id="ref:newer"'), given.index('id="sp:stimulus"')]
+    assert positions == sorted(positions)
+
+
+def test_delivery_is_rendered_as_typed_fields_not_free_text():
+    p = projection(outcome=E(
+        "bnd:outcome", "", fields=(("type", "delivery"), ("state", "rejected"))))
+    rendered = render_user_input("expectation", p)
+    assert 'part="outcome" type="delivery" state="rejected"></item>' in rendered.message
+
+
+def test_eligible_citations_come_from_rendered_ids_not_raw_projection_ids():
+    rendered = render_user_input("expectation", projection())
+    assert "bnd:did" in rendered.citation_ids
+    assert "did" not in rendered.citation_ids and "db:did" not in rendered.citation_ids
+
+
+async def test_captured_request_accepts_full_id_and_rejects_suffix_or_fabricated_prefix():
+    result, _ = await run_judge(completion(json.dumps(answer(citations=["bnd:did"]))))
+    assert result.verdict == "met"
+    for citation in ("did", "db:did"):
+        result, _ = await run_judge(completion(json.dumps(answer(citations=[citation]))))
+        assert result.verdict == "error" and result.error == "citation_outside_rendered_ids"
+
+
+def test_request_render_is_observed_through_the_shared_assembler(monkeypatch):
+    import evals.judge as judge_module
+    calls = []
+    real_assemble = judge_module.assemble
+    def observing(blocks):
+        calls.append(tuple(block.name for block in blocks))
+        return real_assemble(blocks)
+    monkeypatch.setattr(judge_module, "assemble", observing)
+    render_user_input("expectation", projection())
+    assert calls == [("expectation", "given", "did", "happened", "final")]
+
+
+def test_parser_rejects_arrays_and_array_valued_verdicts_as_value_errors():
+    for raw in ("[]", json.dumps(["met"]), json.dumps({**answer(), "verdict": ["met"]})):
+        with pytest.raises(ValueError):
+            parse_judge_answer(raw)
+
+
+async def test_trace_error_path_closes_one_error_span(monkeypatch):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry.trace import StatusCode
+    from strands.telemetry import tracer as strands_tracer
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    strands = strands_tracer.get_tracer()
+    monkeypatch.setattr(strands, "tracer", provider.get_tracer("generated-test"))
+
+    def fail(request):
+        raise httpx.ConnectError("generated unavailable", request=request)
+    result, _ = await run_judge(fail)
+    assert result.error == "transport_failure"
+    spans = [span for span in exporter.get_finished_spans()
+             if span.attributes.get("gen_ai.operation.name") == "chat"]
+    assert len(spans) == 1
+    assert spans[0].status.status_code == StatusCode.ERROR

@@ -1,8 +1,8 @@
 {
-  "calibration_set_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+  "calibration_set_digest": "e4bfe07f8d0f7f2057ea709e8736fd012983d0f8c91da241f2598946beabff1e",
   "input_byte_budget": 262144,
   "judge_alias": "unassigned",
-  "judge_version": "03ef42630c809ca9593f77a5b1c364b91c0d715bd39fcdf3ca52b3a1e96915d2",
+  "judge_version": "a0f0bb7f5bf4ed05bb710c79c4e8d04c8e6c3524d955cf29d2db0a55e76ee821",
   "operator_approval": null,
   "receipt_id": null,
   "served_model": "unassigned-served",
