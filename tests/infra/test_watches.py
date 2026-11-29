@@ -357,8 +357,8 @@ async def test_observe_extracts_only_the_admitted_url_via_the_local_provider(wor
     edge = await world.watch()
     semantic = FakeClock((_AT - timedelta(days=1)).timestamp())
     observe = graph_observe(
-        world.engine, lambda: _AT, Metrics(), provider, room_slots=FakeRoomSlots({}),
-        due_clock=lambda: datetime.fromtimestamp(semantic(), UTC),
+        world.engine, lambda: datetime.fromtimestamp(semantic(), UTC), Metrics(), provider,
+        room_slots=FakeRoomSlots({}), operational_clock=lambda: _AT,
     )
     await observe.tick()
     assert sent == [

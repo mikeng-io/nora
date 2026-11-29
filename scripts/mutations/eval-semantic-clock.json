@@ -142,8 +142,8 @@
   {
     "name": "watch attempt timing follows the semantic clock",
     "file": "nora/app/graph_observe.py",
-    "old": "memory.wire.watch_poller(engine, clock, provider)",
-    "new": "memory.wire.watch_poller(engine, due_clock or clock, provider)",
+    "old": "memory.wire.watch_poller(engine, operational_clock or clock, provider)",
+    "new": "memory.wire.watch_poller(engine, clock, provider)",
     "target": "tests/infra/test_watches.py::test_observe_extracts_only_the_admitted_url_via_the_local_provider"
   }
 ]

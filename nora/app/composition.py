@@ -1102,8 +1102,7 @@ async def _compose_dependencies(
     computer_sweeper = _computer_sweeper.computer_sweeper
     return Dependencies(
         config_reload=reload_files, discord_control=discord_control,
-        audit=audit,
-        persons=persons_view, access=access,
+        audit=audit, persons=persons_view, access=access,
         managed_services=_stores_managed.services, managed_session=_stores_managed.session,
         managed_link_delivery=link_delivery,
         metrics=metrics,
@@ -1183,8 +1182,9 @@ async def _compose_dependencies(
         social_poller=social_poller,
         social_perception=social_perception,
         story_expiry=story_expiry,
-        graph_observe=graph_observe(engine, op_clock, metrics, fetch_client or search_client,
-            due_clock=clock, analytics=cfg.analytics, room_slots=WakeRoomSlots(policy, slots)),
+        graph_observe=graph_observe(engine, clock, metrics, fetch_client or search_client,
+            operational_clock=op_clock, analytics=cfg.analytics,
+            room_slots=WakeRoomSlots(policy, slots)),
         memory_embed=(
             MemoryEmbedWorker(
                 engine,
