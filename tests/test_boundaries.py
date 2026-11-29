@@ -147,9 +147,8 @@ EVALS_DIR = ROOT / "evals"
 #: `allow_indirect_imports` is load-bearing there (pyproject.toml, that
 #: contract's own comment).
 #:
-#: `domain` is allowed because `evals/backbone.py`'s `render_transcript_at`
-#: calls `nora.domain.blocks.render_messages` directly:
-#: `nora/domain/__init__.py`'s own docstring is "framework-free contracts,
+#: `domain` is allowed because `nora/domain/__init__.py`'s own docstring is
+#: "framework-free contracts,
 #: imports only the standard library" — pure types and pure functions, not a
 #: collaborator or an assembly seam, so it does not reopen the "no caller
 #: assembles a Nora" property `subject` exists to hold.

@@ -215,15 +215,6 @@ def _routing_services(tmp_path, upstream, label):
     return path, load_services(path)
 
 
-def _bind_cli_selection(tmp_path, upstream, label, budget):
-    path, services = _routing_services(tmp_path, upstream, label)
-    args = argparse.Namespace(
-        measure="behavioral", journey_cohort=None, services=path,
-        service_inputs=services, run_budget=budget, run_input_bytes=None,
-        sample=1, subject_overrides=None, judge=None, print_input=None,
-        memory_surface="off")
-    assert bound_selection(args, ["tool_selection"], frozenset({CASE})) is None
-    return args
 
 
 def _overrides(upstream, *, search=False):
@@ -242,12 +233,24 @@ def _overrides(upstream, *, search=False):
     return overrides
 
 
+
+
+def _bind_cli_selection(tmp_path, upstream, label, budget):
+    path, services = _routing_services(tmp_path, upstream, label)
+    args = argparse.Namespace(
+        measure="behavioral", journey_cohort=None, services=path,
+        service_inputs=services, run_budget=budget, run_input_bytes=None,
+        sample=1, subject_overrides=None, judge=None, print_input=None)
+    assert bound_selection(args, ["tool_selection"], frozenset({CASE})) is None
+    return args
+
+
 async def _draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=False):
     args = _bind_cli_selection(tmp_path, upstream, label, budget_text)
     only = frozenset({CASE})
     experiment, task = experiment_for(
         "tool_selection", source_url=clean_pg_url, only=only,
-        services=args.service_inputs.corpora["tool_selection"], memory_surface="off",
+        services=args.service_inputs.corpora["tool_selection"],
         overrides=_overrides(upstream, search=search), measurement=BEHAVIORAL)
     backbone._prefill_capture()
     with eval_host_lock() as fd:
@@ -270,6 +273,39 @@ async def _draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=
         finally:
             active_run_budget.reset(token)
     return experiment, report, evidence, budget
+
+
+async def _run_cli_draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=False):
+    args = _bind_cli_selection(tmp_path, upstream, label, budget_text)
+    backbone._prefill_capture()
+    with eval_host_lock() as fd:
+        evidence = RunEvidence(
+            run_id=f"receipt-{label}", lock_fd=fd,
+            private_root=tmp_path / f"receipt-{label}", metadata={})
+        budget = RunBudget(max_requests=int(budget_text), max_output_tokens=50000)
+        token = active_run_budget.set(budget)
+        output = io.StringIO()
+        try:
+            try:
+                with evidence.capture(trace.get_tracer_provider()):
+                    with contextlib.redirect_stdout(output):
+                        await asyncio.to_thread(
+                            _run_one, "tool_selection", source_url=clean_pg_url,
+                            judge=None, sample=1, only=frozenset({CASE}),
+                            subject_overrides=_overrides(upstream, search=search),
+                            services=args.service_inputs.corpora["tool_selection"],
+                            measurement=BEHAVIORAL)
+                    evidence.exit_code = 0
+            except Exception as exc:
+                from nora.subject.eval_evidence import EvidenceError
+
+                retained = evidence.path / "corpus-tool_selection.json"
+                if not isinstance(exc, EvidenceError) or not retained.exists():
+                    raise
+        finally:
+            active_run_budget.reset(token)
+    retained = json.loads((evidence.path / "corpus-tool_selection.json").read_text())
+    return output.getvalue(), retained
 
 
 async def test_tool_selection_behavioral_route_crosses_the_bound_gateway(
@@ -324,38 +360,6 @@ async def test_tool_selection_behavioral_route_crosses_the_bound_gateway(
     assert "external_dependency_not_isolated" in retained
 
 
-async def _run_cli_draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=False):
-    args = _bind_cli_selection(tmp_path, upstream, label, budget_text)
-    backbone._prefill_capture()
-    with eval_host_lock() as fd:
-        evidence = RunEvidence(
-            run_id=f"receipt-{label}", lock_fd=fd,
-            private_root=tmp_path / f"receipt-{label}", metadata={})
-        budget = RunBudget(max_requests=int(budget_text), max_output_tokens=50000)
-        token = active_run_budget.set(budget)
-        output = io.StringIO()
-        try:
-            try:
-                with evidence.capture(trace.get_tracer_provider()):
-                    with contextlib.redirect_stdout(output):
-                        await asyncio.to_thread(
-                            _run_one, "tool_selection", source_url=clean_pg_url,
-                            judge=None, sample=1, only=frozenset({CASE}),
-                            memory_surface="off",
-                            subject_overrides=_overrides(upstream, search=search),
-                            services=args.service_inputs.corpora["tool_selection"],
-                            measurement=BEHAVIORAL)
-                    evidence.exit_code = 0
-            except Exception as exc:
-                from nora.subject.eval_evidence import EvidenceError
-
-                retained = evidence.path / "corpus-tool_selection.json"
-                if not isinstance(exc, EvidenceError) or not retained.exists():
-                    raise
-        finally:
-            active_run_budget.reset(token)
-    retained = json.loads((evidence.path / "corpus-tool_selection.json").read_text())
-    return output.getvalue(), retained
 
 
 async def test_tool_selection_behavioral_receipt_preserves_route_verdicts(
