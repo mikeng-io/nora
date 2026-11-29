@@ -59,11 +59,13 @@ class IsolatedServices:
     def __init__(self, *, database_url: str,
                  applications: Mapping[str, web.Application],
                  redis: bool = False,
-                 model_gateway: ModelGateway | None = None) -> None:
+                 model_gateway: ModelGateway | None = None,
+                 promote_denials: bool = False) -> None:
         self.database_url = database_url
         self._applications = dict(applications)
         self._redis = redis
         self._gateway = model_gateway
+        self._promote_denials = promote_denials
         self._egress: ResolvedGateway | None = None
         self.urls: dict[str, str] = {}
         self.redis_url = ""
@@ -111,6 +113,19 @@ class IsolatedServices:
         diagnostic = {"operation": "unrecorded_response", "cause": "external_response_not_recorded",
                       "service": service, "position": position, "method": method, "path": path,
                       "expected_method": expected_method, "expected_path": expected_path}
+        self.denied.append(diagnostic)
+        if evidence := current():
+            evidence.record("external_service_mismatch", **diagnostic)
+
+    def unavailable_response(self, *, service: str, method: str, path: str,
+                             reason: str) -> None:
+        """A declared-ungrounded response, with its reason kept private."""
+        from nora.subject.eval_evidence import current
+
+        diagnostic = {"operation": "unavailable_response",
+                      "cause": "external_response_unavailable",
+                      "service": service, "method": method, "path": path,
+                      "reason": reason}
         self.denied.append(diagnostic)
         if evidence := current():
             evidence.record("external_service_mismatch", **diagnostic)
@@ -543,6 +558,13 @@ class IsolatedServices:
             # first — must still unwind it, or the next case inherits the
             # refusals.
             self._unwind_guard()
+        if self._promote_denials and self.denied:
+            from nora.subject.eval_evidence import EvidenceError
+
+            error = EvidenceError("; ".join(sorted({row["cause"] for row in self.denied})))
+            if exc is not None:
+                raise error from exc
+            raise error
 
     def _unwind_guard(self) -> None:
         self._active = False

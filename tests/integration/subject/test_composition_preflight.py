@@ -62,8 +62,10 @@ def boundary_apps(cfg, received, payloads):
             received.append(f"discord:{body['op']}")
             return web.json_response({"available": True, "value": []})
 
-        for path in ("/v1/self", "/v1/health", "/v1/groups"):
+        for path in ("/v1/self", "/v1/health"):
             app.router.add_get(path, read)
+        if name == "discord":
+            app.router.add_get("/v1/groups", read)
         app.router.add_post("/v1/reads", reads)
         apps[f"platforms.{name}.base_url"] = app
     s3 = web.Application()

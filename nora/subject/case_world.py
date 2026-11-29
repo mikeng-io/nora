@@ -1,0 +1,254 @@
+"""Order-free recorded world responses at the isolated service boundary."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from typing import Any
+from urllib.parse import urlsplit
+
+from aiohttp import web
+
+from nora.subject.environment import IsolatedServices
+
+
+def _object(value: Any, required: set[str], allowed: set[str]) -> dict[str, Any]:
+    if not isinstance(value, dict) or not required <= value.keys() or value.keys() - allowed:
+        raise ValueError("invalid world schema")
+    return value
+
+
+def _valid_path(path: Any) -> bool:
+    if not isinstance(path, str) or not path.startswith("/") or path.startswith("//"):
+        return False
+    parts = urlsplit(path)
+    return not (parts.scheme or parts.netloc or parts.fragment or any(c.isspace() for c in path))
+
+
+def _validate_response(value: Any) -> None:
+    response = _object(value, {"status"}, {"status", "headers", "json", "chunks"})
+    status = response["status"]
+    if type(status) is not int or not 200 <= status <= 599:
+        raise ValueError("invalid world response status")
+    if "json" in response and "chunks" in response:
+        raise ValueError("ambiguous world response")
+    headers = response.get("headers", {})
+    if not isinstance(headers, dict) or any(
+        not isinstance(k, str)
+        or not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", k)
+        or not isinstance(v, str)
+        or "\n" in v
+        or "\r" in v
+        or k.lower() in {"content-length", "transfer-encoding", "content-encoding"}
+        for k, v in headers.items()
+    ):
+        raise ValueError("invalid world response headers")
+    if "chunks" in response and not isinstance(response["chunks"], list):
+        raise ValueError("invalid world response chunks")
+
+
+def _validate(data: Any) -> None:
+    root = _object(data, {"bindings", "endpoints"}, {"bindings", "endpoints"})
+    bindings, endpoints = root["bindings"], root["endpoints"]
+    if (not isinstance(bindings, dict) or not bindings
+            or not isinstance(endpoints, dict) or not endpoints):
+        raise ValueError("invalid world bindings")
+    for binding, service in bindings.items():
+        if (
+            not isinstance(binding, str)
+            or not re.fullmatch(r"[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)+", binding)
+            or binding == "llm.base_url"
+            or binding.startswith("providers.")
+            or not isinstance(service, str)
+            or service not in endpoints
+        ):
+            raise ValueError("invalid world service binding")
+    if set(bindings.values()) != set(endpoints):
+        raise ValueError("unbound world service")
+    for service, rows in endpoints.items():
+        if not isinstance(service, str) or not service or not isinstance(rows, list):
+            raise ValueError("invalid world service")
+        for item in rows:
+            row = _object(
+                item, {"method", "path"},
+                {"method", "path", "match", "response", "unavailable"},
+            )
+            if not isinstance(row["method"], str) or not re.fullmatch(r"[A-Z]+", row["method"]):
+                raise ValueError("invalid world method")
+            if not _valid_path(row["path"]):
+                raise ValueError("invalid world path")
+            if "match" in row and not isinstance(row["match"], dict):
+                raise ValueError("invalid world match")
+            if ("response" in row) == ("unavailable" in row):
+                raise ValueError("a world row declares exactly one response or unavailable")
+            if "response" in row:
+                _validate_response(row["response"])
+            elif not isinstance(row["unavailable"], str) or not row["unavailable"]:
+                raise ValueError("invalid world unavailable reason")
+
+
+def _json_equal(left: Any, right: Any) -> bool:
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return bool(left == right)
+    return type(left) is type(right) and bool(left == right)
+
+
+def _subset(match: Any, body: Any) -> bool:
+    """Whether the JSON value `match` is a subset of `body`."""
+    if isinstance(match, dict):
+        return isinstance(body, dict) and all(
+            key in body and _subset(value, body[key]) for key, value in match.items()
+        )
+    if isinstance(match, list):
+        return isinstance(body, list) and len(match) == len(body) and all(
+            _subset(left, right) for left, right in zip(match, body, strict=True)
+        )
+    return _json_equal(match, body)
+
+
+class WorldPlayback:
+    """One opening of a request-aware world, with that opening's request log."""
+
+    def __init__(self, data: dict[str, Any]) -> None:
+        self.bindings: dict[str, str] = dict(data["bindings"])
+        self._endpoints = data["endpoints"]
+        self.request_log: list[dict[str, Any]] = []
+        self.environment: IsolatedServices | None = None
+
+    def bind(self, environment: IsolatedServices) -> None:
+        """The one environment this playback reports refused requests to."""
+        if self.environment is not None:
+            raise RuntimeError("a world playback serves one environment")
+        self.environment = environment
+
+    def applications(
+        self, *, before: Callable[[str, web.Application], None] | None = None
+    ) -> dict[str, web.Application]:
+        """The world's catch-all app per service, with caller routes first."""
+        apps = {}
+        for name, rows in self._endpoints.items():
+            binding = next(key for key, value in self.bindings.items() if value == name)
+            app = web.Application(middlewares=[self._logging(binding)])
+            if before is not None:
+                before(name, app)
+            app.router.add_route("*", "/{tail:.*}", self._handler(name, rows))
+            apps[name] = app
+        return apps
+
+    def _logging(self, binding: str) -> Any:
+        @web.middleware
+        async def log(request: web.Request, handler: Any) -> web.StreamResponse:
+            keys: list[str] = []
+            if request.can_read_body:
+                try:
+                    body = await request.json()
+                except (ValueError, UnicodeDecodeError):
+                    body = None
+                if isinstance(body, dict):
+                    keys = sorted(body)
+            self.request_log.append({
+                "binding": binding,
+                "method": request.method,
+                "path": request.raw_path,
+                "body_keys": keys,
+            })
+            return await handler(request)
+
+        return log
+
+    async def _body(self, request: web.Request) -> Any:
+        try:
+            return await request.json()
+        except (ValueError, UnicodeDecodeError):
+            return None
+
+    def _handler(self, service: str, rows: list[dict[str, Any]]) -> Any:
+        async def handle(request: web.Request) -> web.StreamResponse:
+            body = await self._body(request)
+            row = next(
+                (
+                    row for row in rows
+                    if request.method == row["method"]
+                    and request.raw_path == row["path"]
+                    and ("match" not in row or _subset(row["match"], body))
+                ),
+                None,
+            )
+            environment = self.environment
+            if environment is None:
+                raise RuntimeError("world playback unbound")
+            if row is None:
+                environment.unrecorded_response(
+                    service=service, method=request.method, path=request.raw_path)
+                return web.Response(status=500, text="external response not recorded")
+            if "unavailable" in row:
+                environment.unavailable_response(
+                    service=service, method=request.method, path=request.raw_path,
+                    reason=row["unavailable"])
+                return web.Response(status=503, text="external response unavailable")
+            response = row["response"]
+            headers = response.get("headers", {})
+            if "chunks" in response:
+                stream = web.StreamResponse(status=response["status"], headers=headers)
+                stream.headers.setdefault("Content-Type", "text/event-stream")
+                await stream.prepare(request)
+                for chunk in response["chunks"]:
+                    await stream.write(
+                        f"data: {json.dumps(chunk, separators=(',', ':'))}\n\n".encode()
+                    )
+                await stream.write(b"data: [DONE]\n\n")
+                return stream
+            if "json" in response:
+                result = web.Response(
+                    body=json.dumps(response["json"]).replace(
+                        "${service_origin}", str(request.url.origin())
+                    ).encode(),
+                    status=response["status"], headers=headers,
+                )
+                result.headers.setdefault("Content-Type", "application/json")
+                return result
+            return web.Response(status=response["status"], headers=headers)
+
+        return handle
+
+
+class CaseWorld:
+    """A validated order-free world plan, reusable for independent cases."""
+
+    def __init__(self, data: dict[str, Any]) -> None:
+        _validate(data)
+        self._data = json.loads(json.dumps(data, allow_nan=False))
+        #: The current playback's log. A plan serves one case opening at a time;
+        #: the playback object itself carries the same list for that opening.
+        self.request_log: list[dict[str, Any]] = []
+
+    @property
+    def bindings(self) -> dict[str, str]:
+        """The declared config-path -> service-name map."""
+        return dict(self._data["bindings"])
+
+    def playback(self) -> WorldPlayback:
+        """One open of this world: its apps, bindings and request log."""
+        return WorldPlayback(self._data)
+
+    @asynccontextmanager
+    async def open(self, database_url: str, redis: bool = False) -> AsyncIterator[IsolatedServices]:
+        playback = self.playback()
+        self.request_log = playback.request_log
+        applications = playback.applications()
+        environment = IsolatedServices(
+            database_url=database_url,
+            redis=redis,
+            applications={
+                binding: applications[name] for binding, name in playback.bindings.items()
+            },
+            promote_denials=True,
+        )
+        playback.bind(environment)
+        async with environment as env:
+            env.world = playback
+            yield env

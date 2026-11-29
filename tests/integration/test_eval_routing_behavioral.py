@@ -152,19 +152,19 @@ def local_non_model_services(monkeypatch):
     async def read(request):
         return web.json_response({
             "/v1/self": {"primary": "generated-self", "aliases": []},
-            "/v1/groups": [{"id": ROOM, "members": [["+852111"]]}],
             "/v1/health": {"ok": True},
         }[request.path])
 
     async def reads(request):
         body = await request.json()
-        value = {"roster": [], "channels": [], "threads": []}.get(body.get("op"), [])
-        return web.json_response({"available": True, "value": value,
+        assert body.get("op") == "roster"
+        return web.json_response({"available": True,
+                                  "members": [{"number": "+852111"}],
                                   "observed_ms": NOW - 1000})
 
     def configure(service, app):
         if service == "bridge":
-            for route in ("/v1/self", "/v1/groups", "/v1/health"):
+            for route in ("/v1/self", "/v1/health"):
                 app.router.add_get(route, read)
             app.router.add_post("/v1/actions", action)
             app.router.add_post("/v1/reads", reads)
