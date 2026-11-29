@@ -754,14 +754,13 @@ def test_circle_public_capture_requires_actual_public_chat_input():
 
 @pytest.mark.parametrize('state', ['running', 'checked_complete'])
 async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch, state):
-    from nora.subject.recording_subagent import RecordingSubagentBackend
-
     from nora.agent.subagent_desk import SubagentDesk
     from nora.doctrine.loader import Doctrine
     from nora.engagement.subagents_context import SubagentsContextReader
     from nora.language.subagents_render import render_subagents
     from nora.obs.metrics import Metrics
     from nora.subject import circle
+    from nora.subject.recording_subagent import RecordingSubagentBackend
     from nora.testing import FakeAdapter, FakeComputeJobStore, FakeDocumentStore, FakeRecordStore
     store, docs, audit, adapter = (FakeComputeJobStore(), FakeDocumentStore(),
                                     FakeRecordStore(), FakeAdapter())
