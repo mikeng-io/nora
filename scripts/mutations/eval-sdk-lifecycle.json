@@ -18,7 +18,7 @@
     "file": "nora/subject/effect_capture.py",
     "old": "        boundary = await effect_boundary(self.engine)",
     "new": "        boundary = getattr(self, \"prior_boundary\", None) or await effect_boundary(self.engine)\n        self.prior_boundary = boundary",
-    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_keeps_each_drive_and_gives_the_judge_the_first_effects[False]"
+    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_repeat_drives_use_independent_sql_boundaries"
   },
   {
     "name": "SDK tool windows exclude earlier cases",
@@ -32,28 +32,28 @@
     "file": "nora/subject/effect_capture.py",
     "old": "                raise EvidenceError(\"canonical_lifecycle_unavailable\") from exc",
     "new": "                effects = {\"status\": \"observed\", \"items\": [], \"tools\": []}",
-    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_keeps_each_drive_and_gives_the_judge_the_first_effects[True]"
+    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_report_and_error_result_retain_lifecycle_custody[True]"
   },
   {
     "name": "judge input retains exact lifecycle block",
     "file": "evals/rebuilt/grading.py",
     "old": "        if self.lifecycle is None:\n            return prompt",
     "new": "        if True:\n            return prompt",
-    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_keeps_each_drive_and_gives_the_judge_the_first_effects[False]"
+    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_the_judge_input_retains_the_exact_lifecycle_block"
   },
   {
     "name": "native SDK report retains canonical effects",
     "file": "evals/backbone.py",
     "old": "EnvironmentState(name=NORA_EFFECTS, state=capture.receipt()),",
     "new": "EnvironmentState(name=NORA_EFFECTS, state=None),",
-    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_keeps_each_drive_and_gives_the_judge_the_first_effects[False]"
+    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_report_and_error_result_retain_lifecycle_custody[False]"
   },
   {
     "name": "failed cases retain private task result",
     "file": "evals/backbone.py",
     "old": "            if evidence.failure is None:\n                evidence.result(_measured_result(\n                    task_error(exc, spec.source_url), spec.measurement))",
     "new": "            if False:\n                evidence.result(_measured_result(\n                    task_error(exc, spec.source_url), spec.measurement))",
-    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_keeps_each_drive_and_gives_the_judge_the_first_effects[True]"
+    "target": "tests/integration/subject/test_sdk_lifecycle.py::test_native_sdk_report_and_error_result_retain_lifecycle_custody[True]"
   },
   {
     "name": "cursor reads only the new durable byte window",
@@ -84,18 +84,18 @@
     "target": "tests/integration/subject/test_sdk_recorded_caller.py::test_sdk_cases_use_real_subjects_in_distinct_owned_services[False]"
   },
   {
-    "name": "position judging records the actual formatted request",
+    "name": "the judge records the actual formatted request",
     "file": "evals/rebuilt/grading.py",
     "old": "                record_eval_model_request(request)",
     "new": "                pass",
-    "target": "tests/integration/subject/test_sdk_position_judge.py::test_sdk_position_judge_retains_recorded_responses[position]"
+    "target": "tests/integration/test_grading_contract.py::test_raw_reply_judge_captures_its_request_response_and_model_span"
   },
   {
-    "name": "position judging captures the actual response",
+    "name": "the judge captures the actual transport response",
     "file": "evals/rebuilt/grading.py",
     "old": "                async with client_capture(client, role=\"judge\") as observed:",
     "new": "                from contextlib import nullcontext\n                async with nullcontext(client) as observed:",
-    "target": "tests/integration/subject/test_sdk_position_judge.py::test_sdk_position_judge_retains_recorded_responses[position]"
+    "target": "tests/integration/test_grading_contract.py::test_raw_reply_judge_captures_its_request_response_and_model_span"
   },
   {
     "name": "cognition judges refuse incomplete lifecycle histories",
@@ -109,7 +109,7 @@
     "file": "nora/obs/tracing.py",
     "old": "        if callable(evidence):\n            selected = otel_context.set_value(EVAL_EVIDENCE_KEY, evidence, selected)\n            selected = baggage.set_baggage(\"nora.eval.capture\", \"true\", context=selected)\n",
     "new": "",
-    "target": "tests/integration/subject/test_sdk_position_judge.py::test_sdk_position_judge_retains_recorded_responses[detached-position]"
+    "target": "tests/unit/test_trace_identity.py::test_a_detached_trace_keeps_local_eval_custody"
   },
   {
     "name": "SDK-owned HTTP pools follow upstream per-request lifetime",

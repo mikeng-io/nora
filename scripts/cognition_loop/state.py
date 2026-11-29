@@ -160,7 +160,8 @@ async def snapshot(
             key = f"{entry.kind}:{getattr(entry, 'id', '')}:{platform}:{cid}"
             standing[key] = _payload(entry)
 
-    lessons = await SqlLessonStore(engine).lessons(unit=unit)
+    lesson_store = SqlLessonStore(engine)
+    lessons = await lesson_store.lessons(unit=unit)
     kinds["lesson"] = {str(lesson.id): _payload(lesson) for lesson in lessons}
 
     keys = tuple(split_culture_key(key) for key in profile_keys)

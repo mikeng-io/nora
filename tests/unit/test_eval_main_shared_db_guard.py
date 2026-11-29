@@ -126,36 +126,6 @@ def test_a_stable_run_captures_the_baseline_before_materialise_and_checks_it_las
     ]
 
 
-def test_the_guard_wraps_print_input_too(monkeypatch):
-    """--print-input never runs a corpus, but it seeds the sandbox exactly
-    like a case does (`_print_input`'s own docstring: "runs the ONE path —
-    sandbox, snapshot, frozen clock") — so it must be guarded identically."""
-    order: list[object] = []
-    sentinel_before = object()
-
-    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "URL")
-    monkeypatch.setattr(m, "refuse_if_source_diverges_from_head", lambda url: None)
-    _stub_leaked_blank_sweep(monkeypatch)
-    monkeypatch.setattr(m, "shared_database_versions", lambda url: sentinel_before)
-    monkeypatch.setattr(m, "materialise", lambda **k: "config.evaluation.toml")
-    monkeypatch.setattr(
-        m, "_print_input", lambda *a, **k: order.append("print_input") or 0,
-    )
-
-    async def _close() -> None:
-        order.append("close")
-
-    monkeypatch.setattr(m, "close_private_blank_templates", _close)
-    monkeypatch.setattr(
-        m, "assert_shared_databases_unchanged",
-        lambda url, before: order.append(("assert", before is sentinel_before)),
-    )
-
-    _set_argv(monkeypatch, "standing", "--print-input", "some_case")
-    rc = m.main()
-
-    assert rc == 0
-    assert order == ["print_input", "close", ("assert", True)]
 
 
 def test_a_shared_database_mutation_is_never_swallowed_into_a_return_code(
@@ -361,61 +331,8 @@ def test_a_sigterm_mid_run_still_drops_the_private_template_and_checks_the_guard
     assert signal.getsignal(signal.SIGTERM) is before  # restored even on this path
 
 
-def test_context_experiment_requires_a_prefill_receipt_for_each_draw(monkeypatch, capsys):
-    from types import SimpleNamespace
-
-    report = SimpleNamespace(
-        cases=[{"name": "generated#1"}, {"name": "generated#2"}],
-        detailed_results=[[SimpleNamespace(label=m.PASS)] for _ in range(2)],
-    )
-    experiment = SimpleNamespace(cases=report.cases, run_evaluations=lambda **kwargs: report)
-    monkeypatch.setattr(m, "experiment_for", lambda *a, **k: (experiment, None))
-    # This test's subject is the prefill receipt check; the accounting seam
-    # is declared, not satisfied by a manifest-shaped accident.
-    monkeypatch.setattr(m, "accounted", lambda *a, **k: (
-        {"status": "PASS"},
-        {"execution": {"status": "PASS"}, "validity": {"status": "PASS"},
-         "behavior": {"status": "UNMEASURED"}}))
-    monkeypatch.setattr(m, "census", lambda _, *, cohort: "synthetic census")
-    monkeypatch.setattr(m, "_print_spend", lambda: None)
-    receipts = [{"case": "generated#1"}]
-    assert not m._run_one("tool_selection", source_url="URL", judge=None, sample=1,
-                          context_receipts=receipts)
-    assert "no measured prefill" in capsys.readouterr().out
-    receipts.append({"case": "generated#2"})
-    assert m._run_one("tool_selection", source_url="URL", judge=None, sample=1,
-                      context_receipts=receipts)
 
 
-def test_main_names_the_unconditional_memory_graph_surface(monkeypatch, capsys, tmp_path):
-    generated = tmp_path / "config.evaluation.toml"
-    generated.write_text("[memory.index]\nembed = false\n")
-    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "URL")
-    monkeypatch.setattr(m, "refuse_if_source_diverges_from_head", lambda url: None)
-    _stub_leaked_blank_sweep(monkeypatch)
-    monkeypatch.setattr(m, "shared_database_versions", lambda url: object())
-    monkeypatch.setattr(m, "materialise", lambda **k: generated)
-    monkeypatch.setattr(m, "assert_shared_databases_unchanged", lambda url, before: None)
-
-    async def _close() -> None:
-        return None
-
-    monkeypatch.setattr(m, "close_private_blank_templates", _close)
-    checked: list[str] = []
-    monkeypatch.setattr(
-        m, "graph_surface_lines", lambda url, model: checked.append(model) or ["checked"],
-    )
-    seen: list[bool] = []
-    monkeypatch.setattr(m, "_run_one", lambda *a, **k: seen.append(True) or True)
-    # `--allow-long`: the whole corpus is over the run budget, which is not
-    # what this pins (`test_eval_main_budget`).
-    _set_argv(monkeypatch, "tool_selection", "--allow-long")
-    assert m.main() == 0
-    assert seen == [True]
-    out = capsys.readouterr().out
-    assert "memory surface: graph" in out and "unconditional" in out
-    assert checked == []  # External preflight belongs inside the case boundary.
-    assert "checked" not in out
 
 
 def test_graph_preflight_cannot_dispatch_outside_the_case(monkeypatch, tmp_path):

@@ -109,20 +109,6 @@ def eval_parser() -> argparse.ArgumentParser:
              "gets chosen by budget instead of by the question.",
     )
     ap.add_argument(
-        "--memory-surface", choices=("graph", "off"), default="graph",
-        help="eval-only subject-composition arm: graph memory reads, or the "
-             "same cases with memory_search/memory_read absent",
-    )
-    ap.add_argument(
-        "--print-input", metavar="CASE",
-        help="render CASE's model input (the standing fold's system and user "
-             "prompt) and print it, calling no model — run on each arm and "
-             "diff, before any suite is paid for. One corpus only. The MASTER "
-             "arm is master with the harness commit applied (it applies "
-             "unchanged: evals/, nora/subject/standing_fold.py, the corpus); "
-             "the branch arm is the branch. See evals/corpora/standing.yaml.",
-    )
-    ap.add_argument(
         "--source-url", default=os.environ.get("NORA_EVAL_SOURCE_URL", ""),
         help="the deployment's CLONE (nora_eval), read and never written; "
              "every case composes against a sandbox database cloned beside "
@@ -161,12 +147,6 @@ def eval_parser() -> argparse.ArgumentParser:
         ),
     )
     ap.add_argument(
-        "--positions", action="store_true",
-        help="print every draw's written standing position and its length "
-             "(the standing corpus; #445). Terminal only: it is a room's own "
-             "position, never paste it anywhere public",
-    )
-    ap.add_argument(
         "--reasons", action="store_true",
         help="print every case's grader reason, PASS included — for a "
              "routing corpus that is the list of tools each draw executed",
@@ -185,10 +165,6 @@ def eval_parser() -> argparse.ArgumentParser:
         help=f"start a run estimated over {BUDGET_MINUTES} minutes. Only when the "
              "operator asked for a full run: the host's eval lock is shared",
     )
-    ap.add_argument("--context-arm", choices=("full", "rules", "flash"), default="full",
-                    help="experiment-only tag exposure filter; retrieval stays unchanged")
-    ap.add_argument("--context-report", type=Path,
-                    help="write selector receipts and exposure sizes, without room content")
     _run_args(ap)
     return ap
 

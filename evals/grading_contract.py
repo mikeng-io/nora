@@ -123,13 +123,9 @@ class GradingContract:
         if ref["expected_output"].strip():
             if not self.data["judges"]:
                 raise EvidenceError("case acceptance requires an active judge")
-            from evals.rebuilt.entry import ENTRY_POINTS
-
             md = case.metadata or {}
-            port = ENTRY_POINTS.get(md.get("entry", "tag"))
-            if not ((port is not None and port.judged_on == "position") or
-                    {"social_suitability", "contextual_identity", "lesson_applied"}.intersection(
-                        md.get("criteria") or ())):
+            if not {"social_suitability", "contextual_identity"}.intersection(
+                    md.get("criteria") or ()):
                 raise EvidenceError("selected grader does not consume case acceptance")
         # expected_output is the existing grader-only channel. Nothing is
         # added to the subject's stimulus or context metadata.

@@ -309,6 +309,11 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "The legacy eval reminder screen was the last writer. The method stays with "
         "the note store until its own removal.",
     ),
+    ("lessons.py", "lessons"): _Pin(
+        "operator_script",
+        "The unit state dump `scripts/cognition_loop/state.py` reads the "
+        "lesson ledger; the operator script is outside `_call_sites`' scan.",
+    ),
     ("reminders.py", "in_rooms"): _Pin(
         "operator_script",
         "Every reminder row in the unit's rooms, every state — the ledger "

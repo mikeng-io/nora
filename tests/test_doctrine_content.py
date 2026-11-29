@@ -777,8 +777,8 @@ def test_conduct_separates_a_source_that_is_silent_from_a_source_that_denies():
 
     SCOPE: this is a content test. It measures that the rule is present and
     states all three moves, NOT that the model follows it —
-    `evals/corpora/source_scope.yaml` is where that is measured (DEC-78/DEC-92:
-    prose alone does not move behaviour).
+    a behavioural corpus measures it (DEC-78/DEC-92: prose alone does not move
+    behaviour).
     """
     # Law: the section lives in rooms/constraints.md § Say only what you found.
     text = _room_constraints()

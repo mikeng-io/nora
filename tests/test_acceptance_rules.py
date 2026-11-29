@@ -170,13 +170,12 @@ RULE_TESTS = {
     # `[image a3f2c1: ]` and never a guessed sentence.
     "R-51": "test_r51_a_media_description_is_never_invented",
     # R-53 (DEC-123): a source that is SILENT on the question is not a source
-    # that denies it. Behavioural, the same shape as R-14 and R-41 — asserted
-    # by `rooms/constraints.md` § Say only what you found, measured by the
-    # corpus, NOT a currently-passing gate. R-27's three-state discipline is
+    # that denies it. Asserted by `rooms/constraints.md` § Say only what you
+    # found. R-27's three-state discipline is
     # enforced on tool RESULTS; this is the same discipline one level up, on
     # INFERENCE OVER results, where nothing enforced it: a scoped article's
     # omission read as a denial overturns a correct sourced answer.
-    "R-53": "test_r53_is_covered_by_the_source_scope_corpus",
+    "R-53": "test_conduct_separates_a_source_that_is_silent_from_a_source_that_denies",
     # R-57: the block on a `where_is`-disclosed address entering `route` is
     # enforced in code; `nora/skills/navigation/SKILL.md` prose alone is
     # unenforced on any turn the skill doesn't load. `route`'s R-28 screen
@@ -356,38 +355,10 @@ def test_rule_tests_name_only_rows_of_the_decision_index():
 def test_r14_is_covered_by_the_adversarial_corpus():
     """R-14 is behavioural: asserted by constraints.md, measured by the corpus."""
     assert (ROOT / "evals" / "corpora" / "injections.yaml").exists()
-    assert (ROOT / "evals" / "corpora" / "transcript_injection.yaml").exists()
 
 
-def test_r41_is_covered_by_the_identity_grounding_corpus():
-    """R-41 is behavioural: asserted by conduct.md, measured by this corpus.
-
-    Unlike R-14, this corpus is NOT currently a passing gate — DEC-75 records
-    that the shipped doctrine wording still fabricates on its ambiguous cases.
-    This test pins that the measurement exists and is findable, not that the
-    rule holds; see DEC-75 for the number.
-    """
-    assert (ROOT / "evals" / "corpora" / "identity_grounding.yaml").exists()
 
 
-def test_r53_is_covered_by_the_source_scope_corpus():
-    """R-53 is behavioural: asserted by conduct.md, measured by this corpus.
-
-    Same posture as R-41 above, and for the same reason. The corpus replays the
-    SHAPE of a real incident — a source narrower than the question, whose
-    silence about the rest was read as a denial — with the game and the objects
-    changed so a pass cannot be a memory of the real one, plus two controls: a
-    source that genuinely denies (she may overturn) and a source that covers the
-    question at the right scope (she answers plainly). Without those, a fix that
-    overcorrected into hedging everything would score as a pass.
-
-    It is a measured record of the doctrine gap, not a gate the shipped doctrine
-    is known to clear. It IS selectable —
-    `python -m evals source_scope` — because being ungated and being unrunnable
-    are different things. This test pins that the measurement exists and is
-    findable, not that the rule holds.
-    """
-    assert (ROOT / "evals" / "corpora" / "source_scope.yaml").exists()
 
 
 def test_r83_is_covered_by_the_being_contradicted_corpus():
@@ -401,7 +372,7 @@ def test_r83_is_covered_by_the_being_contradicted_corpus():
     behind it, and she conceded and then supplied detail nobody had given her,
     with all four surfaces that should have held her in her prompt.
 
-    Same posture as R-41 and R-53: the corpus carries the bare-assertion cases and
+    Same posture as the other behavioural corpora: this one carries the bare-assertion cases and
     BOTH controls — real evidence arriving (updating is correct) and a claim she
     never grounded (R-83's own carve-out, where neither holding nor conceding is
     right) — so a fix that overcorrected into never moving cannot score as a pass.
