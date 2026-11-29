@@ -182,7 +182,7 @@
 | presentation | a read over rows assembled for an occasion, such as a profile, Standing, lessons or likes, which nothing writes |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | proactive | acting when nobody asked: a pass started when Nora's own intention is due or its watched condition holds, which re-judges the room and delivers or stays silent |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | profile | the claims about one entity in one unit, read in three parts: facts, traits and guesses, the last shown as unconfirmed |  | [design/cognition/claims.md](design/cognition/claims.md) |
-| proven case | a case whose required proof exists for each check kind it uses, with per-case proof when it declares a world, seed or judge-only expectation |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
+| proven case | a case whose required proof exists for each check kind it uses, with per-case proof when it declares a world or a seed, or when all of its expectations are judged |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | provenance trailers |  |  | [engineering/documents.md](engineering/documents.md) |
 | provider sign-in | the one-time grant that gives Nora's account read-only access to a file provider |  | [operations/external-files-sign-in.md](operations/external-files-sign-in.md) |
 | public summons | a mention on a social network that opens an occasion with no room and no memory, and at most one public reply |  | [design/social/README.md](design/social/README.md) |

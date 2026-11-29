@@ -31,7 +31,10 @@ refusals, budget and export acknowledgement, and verdicts.
 
 A trial's **trace projection** is the bounded view checks and the judge see.
 Its parts are `scope`, `stimulus`, `shown`, `facts`, `did`, `happened`,
-`outcome`, `final` and `earlier`. It is derived from Nora's spans under the
+`outcome`, `final` and `earlier`. `did` holds every model call and every tool
+call in order, each with its arguments, its result or refusal, and its error or
+cancellation; `happened` holds the delivery or typed silence, the database
+effects and the boundary refusals. It is derived from Nora's spans under the
 trial root plus canonical effects in one repeatable-read cut; judge spans stay
 in the trace but outside the subject projection. Citations use typed ids for
 spans (`sp:`), database rows (`db:`), boundary events (`bnd:`) and retained
@@ -66,18 +69,20 @@ recorded as missing, never invented; it invalidates only a claim that needs it.
 ## The judge contract
 
 One **judge contract** applies to a run, with the model as a setting. One judge
-decides each judged expectation; no reconciliation layer exists. The judge
-model differs from the subject model, and both identities are recorded in the
-judge lock.
+decides each judged expectation; no reconciliation layer exists. The judge's
+served model differs from the subject's served model, as reported by the
+gateway, and both served identities are recorded in the judge lock.
 
 The judge input is ordered:
 
 1. system: the rules and answer schema;
 2. user: `<expectation>` containing rubric text plus the case note, then
-   `<given>`, `<did>`, `<happened>` and `<final>` from the trace projection.
+   `<given>` (oldest first), `<did>`, `<happened>` and `<final>` from the trace
+   projection.
 
-Each judged expectation receives exactly one call in a trial, and that call
-judges no other expectation. The answer carries reasoning before its verdict,
+Each judged expectation receives exactly one call per trial, and that call
+judges no other expectation: a trial with several judged expectations makes one
+call for each. The answer carries reasoning before its verdict,
 then `met`, `not_met` or `cannot_tell`, then citations. `cannot_tell` is the
 required answer when the shown evidence lacks a premise the rubric needs.
 Citations resolve to the evidence in that call; fluent prose cannot clear a
