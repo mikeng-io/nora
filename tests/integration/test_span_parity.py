@@ -12,7 +12,6 @@ from opentelemetry import trace
 from pydantic import BaseModel
 from strands import tool
 from strands.hooks import (
-    AfterModelCallEvent,
     BeforeModelCallEvent,
     BeforeToolCallEvent,
     HookProvider,
@@ -155,16 +154,31 @@ def _assemble_wire_choices(responses: list[dict[str, Any]]) -> dict[str, list[di
     }
 
 
-def _assert_transport_parity(events: list[dict[str, Any]]) -> None:
+def _assert_transport_parity(events: list[dict[str, Any]], requests: list[dict[str, Any]]) -> None:
     native_starts = [attrs for _, attrs in _native(events, "transport_started")]
     native_finishes = [attrs for _, attrs in _native(events, "transport_finished")]
     native_responses = [attrs for _, attrs in _native(events, "transport_response")]
-    for hook in _hooks(events, "transport_started"):
+    hook_starts = _hooks(events, "transport_started")
+    hook_finishes = _hooks(events, "transport_finished")
+    assert len(native_starts) == len(hook_starts) == len(requests)
+    assert len(native_finishes) == len(hook_finishes) == len(requests)
+    for rows_ in (native_starts, native_finishes, hook_starts, hook_finishes):
+        ids = [attrs.get("response_id") for attrs in rows_]
+        assert len(ids) == len(set(ids))
+        assert all(attrs.get("invocation_id") and attrs.get("attempt_id") for attrs in rows_)
+        assert all(attrs.get("invocation_id") != "eval.run" for attrs in rows_)
+    assert {attrs["response_id"] for attrs in native_starts} == {
+        attrs["response_id"] for attrs in native_finishes
+    }
+    for attempt in {attrs["attempt_id"] for attrs in native_starts}:
+        assert sum(attrs["attempt_id"] == attempt for attrs in native_starts) == 1
+        assert sum(attrs["attempt_id"] == attempt for attrs in native_finishes) == 1
+    for hook in hook_starts:
         native = next(
             attrs for attrs in native_starts if attrs.get("response_id") == hook.get("response_id")
         )
         _same_fields(hook, native, ["invocation_id", "attempt_id", "response_id"])
-    for hook in _hooks(events, "transport_finished"):
+    for hook in hook_finishes:
         native = next(
             attrs
             for attrs in native_finishes
@@ -419,7 +433,10 @@ async def _structured_stream():
 async def _raw_completion():
     from nora.app.raw_clients import _RelevanceGateModelClient
 
+    requests = []
+
     async def respond(request):
+        requests.append(json.loads(request.content))
         return _completion('{"admit":true}', reasoning="generated raw reasoning")
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
@@ -430,7 +447,7 @@ async def _raw_completion():
             timeout_seconds=5, reasoning_effort="none")
         result = await raw.complete(system="Generated system", prompt="Generated prompt")
         await client.close()
-    return {"result": result, "requests": []}
+    return {"result": result, "requests": requests}
 
 
 async def _run_case(case: str, evidence_root):
@@ -462,18 +479,6 @@ async def _run_case(case: str, evidence_root):
             return await _invoke_with_responder(respond, leading_hooks=(DenyModel(),))
         if case == "retry":
 
-            class RetryOnce(HookProvider):
-                def __init__(self):
-                    self.used = False
-
-                def register_hooks(self, registry, **kwargs):
-                    registry.add_callback(AfterModelCallEvent, self.retry)
-
-                def retry(self, event):
-                    if event.exception is not None and not self.used:
-                        self.used = True
-                        event.retry = True
-
             async def respond(request, index):
                 if index == 1:
                     return httpx.Response(
@@ -484,7 +489,7 @@ async def _run_case(case: str, evidence_root):
                     )
                 return _completion("generated retry answer")
 
-            return await _invoke_with_responder(respond, trailing_hooks=(RetryOnce(),))
+            return await _invoke_with_responder(respond)
         if case == "length_truncation":
 
             async def respond(request, index):
@@ -527,9 +532,21 @@ def _assert_normal_tool(events):
     invocation = next(row for row in events if row["kind"] == "invocation_started")
     agent_span = next(span for span in _spans(events) if span["span_id"] == invocation["span_id"])
     assert agent_span["name"].startswith("invoke_agent ")
-    assert agent_span["parent_span_id"]
+    root_span = next(span for span in _spans(events) if span["name"] == "eval.run")
+    assert agent_span["parent_span_id"] == root_span["span_id"]
+    finish = next(row for row in events if row["kind"] == "invocation_finished")
+    assert finish["span_id"] == invocation["span_id"] == agent_span["span_id"]
+    assert finish["outcome"] == "end_turn"
+    assert agent_span["end_time"] > agent_span["start_time"]
     chat_spans = [span for span in _spans(events) if span["name"] == "chat"]
     assert len(chat_spans) == 2
+    for span in chat_spans:
+        starts = [event for event in span["events"] if event["name"] == "transport_started"]
+        assert len(starts) == 1 and starts[0]["attributes"].get("attempt_id")
+        assert span["attributes"]["gen_ai.usage.prompt_tokens"] == 12
+        assert span["attributes"]["gen_ai.usage.completion_tokens"] == 3
+        choice = next(event for event in span["events"] if event["name"] == "gen_ai.choice")
+        assert choice["attributes"]["finish_reason"] in {"tool_use", "end_turn"}
     assert all(span["attributes"]["gen_ai.usage.total_tokens"] == 15 for span in chat_spans)
     assert all(span["attributes"]["nora.model.served"] == "generated-served" for span in chat_spans)
     assert all(
@@ -576,6 +593,12 @@ def _assert_predispatch(events, artifact):
                         and row["attempt_id"] == hook["attempt_id"])
     _, started = _native_for_attempt(events, "call_started", hook["attempt_id"])
     _same_fields(started_hook, started, ["invocation_id", "attempt_id", "call_id", "cancelled"])
+    finished_hook = next(row for row in events if row["kind"] == "call_finished"
+                         and row["attempt_id"] == hook["attempt_id"])
+    _, finished = _native_for_attempt(events, "call_finished", hook["attempt_id"])
+    assert finished_hook["cancelled"] is True
+    _same_fields(finished_hook, finished, ["invocation_id", "attempt_id", "call_id", "cancelled"])
+    assert finished["cancelled"] is True
     assert not any(
         row["kind"].startswith("transport_") and row.get("attempt_id") == hook["attempt_id"]
         for row in events
@@ -604,7 +627,7 @@ async def test_span_parity(case, evidence_root):
     evidence, artifact, _ = await _run_case(case, evidence_root)
     events = rows(evidence)
     if case != "predispatch_cancel":
-        _assert_transport_parity(events)
+        _assert_transport_parity(events, artifact["requests"])
     if case in {"normal_tool", "request_custody", "reasoning_carry"}:
         _assert_request_parity(events, artifact["requests"])
 
@@ -644,7 +667,10 @@ async def test_span_parity(case, evidence_root):
         native_rows = _native(events, "nora.tools.surface")
         assert len(native_rows) == 1
         span, attrs = native_rows[0]
+        invocation = next(row for row in events if row["kind"] == "invocation_started")
         assert span["name"].startswith("invoke_agent ")
+        assert span["span_id"] == invocation["span_id"]
+        assert attrs["invocation_id"] == invocation["invocation_id"]
         assert attrs["nora.tools.surface"] == json.loads(hook["attributes"]["nora.tools.surface"])
         surface = attrs["nora.tools.surface"]
         assert surface["deferred"] == ["deferred_number"]
