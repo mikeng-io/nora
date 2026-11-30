@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PLUMBING_GUARDS = (
     "tests/architecture/test_contribution_conventions.py",
     "tests/architecture/test_contribution_content.py",
+    "tests/architecture/test_eval_cases_are_proven.py",
     "tests/architecture/test_commit_body_rule.py",
     "tests/architecture/test_pr_triage.py",
     "tests/architecture/test_public_repository_settings.py",
