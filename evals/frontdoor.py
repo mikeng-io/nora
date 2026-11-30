@@ -122,7 +122,8 @@ def binding(admitted: Admitted, settled: Settled) -> dict[str, str]:
     """
     bound = {"nora.bridge.event_id": str(admitted.event["id"])}
     if settled.state == "settled":
-        bound["nora.wake.pass_id"] = str(settled.receipt["wake"])
+        # `nora.tag_id` is the wake trace root's pass id, `wake.pass_id` its agent span's.
+        bound["nora.tag_id"] = bound["wake.pass_id"] = str(settled.receipt["wake"])
     return bound
 
 

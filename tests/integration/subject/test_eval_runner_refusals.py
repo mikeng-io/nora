@@ -126,3 +126,33 @@ async def test_only_an_unfinished_span_is_waited_for(clean_pg_url, tmp_path):
                     timeout=2)
     finally:
         await engine.dispose()
+
+
+async def test_the_presence_situation_fact_names_the_room_and_leaves_the_turn_to_the_projection():
+    from datetime import UTC, datetime
+
+    from evals.runner import _facts
+    from tests.integration.subject.eval_runner_support import POLICY, ROOM
+
+    subject = SimpleNamespace(room=ROOM)
+    cut = datetime.fromtimestamp(1, UTC)
+    row = case(ASK, DELIVERED, facts={"presence_situation": True})
+    (fact,) = await _facts(row, subject, cut, POLICY)
+    assert fact.citation == "db:situation"
+    assert "Connections right now: Signal up and working." in fact.text
+    assert "Her own public handles: @generated-self on Signal." in fact.text
+    assert "SHOWN" not in fact.text and "Tools she executed" not in fact.text
+    assert await _facts(case(ASK, DELIVERED, facts={"presence_situation": False}),
+                        subject, cut, POLICY) == ()
+
+
+@pytest.mark.parametrize("facts", [{"generated_resolver": True}, {"presence_situation": "yes"}])
+async def test_an_unknown_resolver_or_a_malformed_declaration_is_refused(facts):
+    from datetime import UTC, datetime
+
+    from evals.runner import _facts
+    from tests.integration.subject.eval_runner_support import POLICY, ROOM
+
+    with pytest.raises(ValueError):
+        await _facts(case(ASK, DELIVERED, facts=facts), SimpleNamespace(room=ROOM),
+                     datetime.fromtimestamp(1, UTC), POLICY)

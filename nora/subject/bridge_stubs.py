@@ -87,11 +87,11 @@ class BridgeStubs:
         """The platform's declared responses, ahead of any recorded catch-all."""
         state = self.transports.get(platform, "up")
         handle = self.handles.get(platform)
+        if state not in _HEALTH:  # `not_running`: the adapter is absent, nothing answers
+            return
         if platform == "instagram" and direct:
             if handle is not None:
                 app.router.add_get("/health", self._instagram_health(state, handle))
-            return
-        if state not in _HEALTH:  # `not_running`: the adapter is absent, nothing answers
             return
         ok, degraded = _HEALTH[state]
 

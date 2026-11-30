@@ -229,5 +229,68 @@
     "old": "if str(exc) != UNSETTLED_SPANS:",
     "new": "if False:",
     "target": "tests/integration/subject/test_eval_runner_refusals.py::test_only_an_unfinished_span_is_waited_for"
+  },
+  {
+    "name": "a bound trace is entered at every span, not its roots",
+    "file": "evals/projection.py",
+    "old": "if row[\"trace_id\"] in bound and row[\"parent_span_id\"] not in spans)]",
+    "new": "if row[\"trace_id\"] in bound)]",
+    "target": "tests/unit/test_eval_projection_inputs.py::test_a_bound_trace_enters_at_its_roots_so_a_judge_subtree_stays_out"
+  },
+  {
+    "name": "the stimulus's own trace can be bound wholesale",
+    "file": "evals/projection.py",
+    "old": "row.get(\"trace_id\") not in (None, trace_id)",
+    "new": "row.get(\"trace_id\") is not None",
+    "target": "tests/unit/test_eval_projection_inputs.py::test_the_stimulus_own_trace_is_never_bound_wholesale_by_an_attribute"
+  },
+  {
+    "name": "a wake binds an attribute production never emits",
+    "file": "evals/frontdoor.py",
+    "old": "bound[\"nora.tag_id\"] = bound[\"wake.pass_id\"] = str(settled.receipt[\"wake\"])",
+    "new": "bound[\"nora.wake.pass_id\"] = str(settled.receipt[\"wake\"])",
+    "target": "tests/unit/test_eval_projection_inputs.py::test_a_wake_trace_binds_by_the_pass_id_production_emits"
+  },
+  {
+    "name": "a default chat span's message events are not shown",
+    "file": "evals/projection.py",
+    "old": "for event in span[\"events\"] if event[\"name\"] in _INPUT_EVENTS]",
+    "new": "for event in span[\"events\"] if False]",
+    "target": "tests/unit/test_eval_projection_inputs.py::test_a_default_chat_span_without_the_nora_request_keeps_its_input_in_shown"
+  },
+  {
+    "name": "input is stripped from did even when nothing was shown",
+    "file": "evals/projection.py",
+    "old": "if not tool and (span[\"span_id\"] in captured if model else captured):",
+    "new": "if not tool:",
+    "target": "tests/unit/test_eval_projection_inputs.py::test_a_chat_span_with_no_captured_input_keeps_whatever_it_carries_in_did"
+  },
+  {
+    "name": "a not_running instagram adapter serves /health",
+    "file": "nora/subject/bridge_stubs.py",
+    "old": "if state not in _HEALTH:  # `not_running`: the adapter is absent, nothing answers",
+    "new": "if state not in _HEALTH and platform != \"instagram\":",
+    "target": "tests/integration/subject/test_bridge_stubs.py::test_an_instagram_adapter_that_is_not_running_serves_no_health"
+  },
+  {
+    "name": "the presence situation is never resolved",
+    "file": "evals/runner.py",
+    "old": "    if presence:",
+    "new": "    if False:",
+    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_the_presence_situation_fact_names_the_room_and_leaves_the_turn_to_the_projection"
+  },
+  {
+    "name": "an unknown fact resolver is accepted",
+    "file": "evals/runner.py",
+    "old": "if case.facts.keys() - {\"snapshot_records\", \"presence_situation\"}:",
+    "new": "if False:",
+    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_an_unknown_resolver_or_a_malformed_declaration_is_refused"
+  },
+  {
+    "name": "a non-boolean presence declaration is accepted",
+    "file": "evals/runner.py",
+    "old": "if not isinstance(presence, bool):",
+    "new": "if False:",
+    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_an_unknown_resolver_or_a_malformed_declaration_is_refused"
   }
 ]

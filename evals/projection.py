@@ -60,8 +60,8 @@ def _subject_window(
     # The bridge starts each durable attempt in a trace of its own, linked to the
     # producer rather than parented to it; a trace holding a span that carries
     # one of the stimulus's own identities belongs to that stimulus.
-    bound = {row["trace_id"] for row in events
-             if any(row.get("attributes", {}).get(key) == value for key, value in bind.items())}
+    bound = {row["trace_id"] for row in events if row.get("trace_id") not in (None, trace_id)
+             and any(row.get("attributes", {}).get(key) == value for key, value in bind.items())}
     rows = [row for row in events if row.get("trace_id") in bound | {trace_id}]
     started = {row["span_id"]: row for row in rows if row["kind"] == "span_started"}
     finished = {row["span_id"]: row for row in rows if row["kind"] == "span_finished"}
@@ -72,7 +72,9 @@ def _subject_window(
     for span_id, row in spans.items():
         children[row["parent_span_id"]].append(span_id)
     included: set[str] = set()
-    pending = [root_id, *(key for key, row in spans.items() if row["trace_id"] in bound)]
+    # A bound trace enters at its own roots, so a judge span's subtree stays out.
+    pending = [root_id, *(key for key, row in spans.items()
+                          if row["trace_id"] in bound and row["parent_span_id"] not in spans)]
     while pending:
         span_id = pending.pop()
         if span_id in included or spans[span_id]["attributes"].get("nora.model.role") == "judge":
@@ -104,17 +106,23 @@ def _span_items(
     spans: list[dict[str, Any]], sources: dict[str, Source],
 ) -> tuple[tuple[EvidenceItem, ...], tuple[EvidenceItem, ...]]:
     shown, did = [], []
+    captured: set[str] = set()
+    for span in spans:
+        if span["attributes"].get("gen_ai.operation.name") == "chat":
+            items = _shown_items(span, sources)
+            shown.extend(items)
+            if items:
+                captured.add(span["span_id"])
     for span in spans:
         attrs, events = span["attributes"], span["events"]
-        operation = attrs.get("gen_ai.operation.name")
         tool = attrs.get("gen_ai.tool.name")
-        model = operation == "chat"
+        model = attrs.get("gen_ai.operation.name") == "chat"
         lifecycle = [event for event in events if event["name"] in _LIFECYCLE]
         if not (model or tool or lifecycle):
             continue
         citation = f"sp:{span['span_id']}"
         sources[citation] = span
-        if not tool:
+        if not tool and (span["span_id"] in captured if model else captured):
             # What a model was shown is the `shown` part; `did` carries what it did.
             attrs = {key: value for key, value in attrs.items() if key not in _INPUT_KEYS}
             events = [{**event, "attributes": {
@@ -131,8 +139,6 @@ def _span_items(
             "status": span["status"], "start_time": span["start_time"],
             "end_time": span["end_time"],
         }), tuple(fields)))
-        if model:
-            shown.extend(_shown_items(span, sources))
     return tuple(shown), tuple(did)
 
 
@@ -144,6 +150,8 @@ def _shown_items(span: dict[str, Any], sources: dict[str, Source]) -> list[Evide
                     for attributes in [span["attributes"],
                                        *(event["attributes"] for event in span["events"])]]
         inputs = [_payload(item) for item in captured if item]
+        inputs += [_payload({"event": event["name"], **event["attributes"]})
+                   for event in span["events"] if event["name"] in _INPUT_EVENTS]
     items = []
     for index, text in enumerate(inputs):
         citation = f"sp:{span['span_id']}:shown:{index}"
