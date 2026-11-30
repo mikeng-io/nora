@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import copy
 import re
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 
@@ -247,6 +248,7 @@ class GitHub:
         self.comments = []
         self.files = []  # {"filename", "status"} rows of the PR's changed files
         self.contents = {}  # path -> text at the head commit
+        self.master = {}  # path -> text on the default branch
         self.encoding = "base64"  # GitHub sends `none` for a file past 1 MB
 
     def __call__(self, method, path, body=None):
@@ -254,12 +256,16 @@ class GitHub:
         if (method, path) == ("GET", "/repos/owner/repo/pulls/104"):
             return self.item
         files = r"/repos/owner/repo/pulls/104/files\?per_page=100&page=(\d+)"
-        if page := re.fullmatch(files, path):
+        if method == "GET" and (page := re.fullmatch(files, path)):
             first = (int(page[1]) - 1) * 100
             return self.files[first : first + 100]
-        if blob := re.fullmatch(r"/repos/owner/repo/contents/(.+)\?ref=(.+)", path):
-            assert blob[2] == self.item["head"]["sha"], "contents must be read at the head commit"
-            text = self.contents[blob[1]]
+        if method == "GET" and path.startswith("/repos/owner/repo/contents/"):
+            # GitHub's reading of the URL: the path stops at `?` and `#`, is percent-decoded,
+            # and a request without `ref` reads the default branch.
+            url = urlsplit(path)
+            name = unquote(url.path.removeprefix("/repos/owner/repo/contents/"))
+            ref = parse_qs(url.query).get("ref", ["master"])[0]
+            text = (self.contents if ref == self.item["head"]["sha"] else self.master)[name]
             return {"encoding": self.encoding, "content": base64.b64encode(text.encode()).decode()}
         if method == "GET" and path == "/repos/owner/repo/pulls/104/commits?per_page=100&page=1":
             return getattr(self, "commits", GOOD_COMMITS)
@@ -689,106 +695,3 @@ def test_an_unknown_role_is_refused():
 def test_the_retired_authored_by_heading_is_refused():
     body = BODY.split("## Produced by")[0] + "## Authored by\nagent: Claude in Claude Code.\n"
     assert content.pr_problems(pr(body=body), "owner/repo")
-
-
-# ---- eval-case review (docs/engineering/evaluation-coverage.md «The case lifecycle»)
-
-
-def _body(*rows):
-    return (
-        PRODUCED.replace("| role | Environment | Agent | Model |\n|---|---|---|---|\n", "")
-        + "| role | Environment | Agent | Model |\n|---|---|---|---|\n"
-        + "\n".join(rows)
-        + "\n"
-    )
-
-
-CLAUDE = "| builder | T3 Code | Claude Code | claude-sonnet-5-5 |"
-CLAUDE_REVIEW = "| reviewer | T3 Code | Claude Code | claude-opus-5-5 |"
-CODEX_REVIEW = "| reviewer | T3 Code | Codex | gpt-6.2-sol |"
-V1 = "schema_version: 1\ncorpus: x\ndefaults: {k: 3, bind: pass_k}\ncases: []\n"
-V1_ROWS = {
-    "evals/corpora/new.yaml": V1,
-    "evals/rubrics.yaml": "rubrics: {}\n",
-}
-
-
-def _run(rows, files, contents=None):
-    github = GitHub(pr(body=_body(*rows)))
-    github.files, github.contents = files, contents or {}
-    code = content.check_pr(github, "owner/repo", 104)
-    return code, github.calls[-1][2]["conclusion"]
-
-
-def _added(path):
-    return {"filename": path, "status": "added"}
-
-
-@pytest.mark.parametrize("path", sorted(V1_ROWS))
-def test_a_reviewer_of_the_builders_vendor_is_refused_for_a_v1_case_and_the_rubrics(path):
-    assert _run([CLAUDE, CLAUDE_REVIEW], [_added(path)], V1_ROWS) == (1, "failure")
-    assert _run([CLAUDE, CODEX_REVIEW], [_added(path)], V1_ROWS) == (0, "success")
-
-
-@pytest.mark.parametrize("path", sorted(V1_ROWS))
-def test_no_reviewer_is_refused_for_a_v1_case_and_the_rubrics(path):
-    assert _run([CLAUDE], [_added(path)], V1_ROWS) == (1, "failure")
-
-
-def test_an_unknown_agent_is_refused_and_a_known_human_reviewer_passes():
-    files = [_added("evals/rubrics.yaml")]
-    human_review = "| reviewer | T3 Code | human | operator |"
-    human_build = "| builder | T3 Code | human | operator |"
-    unknown = "| reviewer | T3 Code | Gemini | gemini-4-neon |"
-    assert _run([CLAUDE, unknown], files) == (1, "failure")
-    assert _run([CLAUDE, human_review], files) == (0, "success")
-    assert _run([CLAUDE, human_build, human_review], files) == (1, "failure")
-
-
-def test_the_vendor_table_names_every_agent_harness_the_repo_uses():
-    assert content.AGENT_VENDORS == {
-        "Claude Code": "Anthropic",
-        "Codex": "OpenAI",
-        "Devin": "Cognition",
-        "Antigravity": "Google",
-        "Kimi": "Moonshot",
-        "Kimi Code": "Moonshot",
-        "human": "human",
-    }
-
-
-@pytest.mark.parametrize(
-    "files, contents",
-    [
-        ([_added("evals/corpora/old.yaml")], {"evals/corpora/old.yaml": "- id: legacy\n"}),
-        ([_added("evals/corpora/old.yaml")], {"evals/corpora/old.yaml": "schema_version: 2\n"}),
-        ([{"filename": "evals/corpora/gone.yaml", "status": "removed"}], {}),
-        ([{"filename": "evals/rubrics.yaml", "status": "removed"}], {}),
-        ([_added("evals/corpora/nested/new.yaml"), _added("docs/setup.md")], {}),
-    ],
-)
-def test_a_legacy_corpus_a_removed_file_or_an_unrelated_change_needs_no_reviewer(files, contents):
-    assert _run([CLAUDE, CLAUDE_REVIEW], files, contents) == (0, "success")
-
-
-def test_a_trigger_beyond_the_first_page_of_files_is_still_found():
-    files = [_added(f"docs/page{n}.md") for n in range(100)] + [_added("evals/rubrics.yaml")]
-    assert _run([CLAUDE, CLAUDE_REVIEW], files) == (1, "failure")
-
-
-def test_a_corpus_that_cannot_be_read_at_the_head_fails_the_check_never_passes_it():
-    github = GitHub(pr(body=_body(CLAUDE, CODEX_REVIEW)))
-    github.files = [_added("evals/corpora/new.yaml")]
-    with pytest.raises(KeyError):
-        content.check_pr(github, "owner/repo", 104)
-    assert github.calls[-1][2]["conclusion"] == "failure"
-
-
-def test_a_corpus_too_large_to_read_at_the_head_fails_the_check_never_passes_it():
-    github = GitHub(pr(body=_body(CLAUDE, CODEX_REVIEW)))
-    github.files = [_added("evals/corpora/new.yaml")]
-    github.contents = {"evals/corpora/new.yaml": V1}
-    github.encoding = "none"
-    with pytest.raises(ValueError, match="cannot read"):
-        content.check_pr(github, "owner/repo", 104)
-    assert github.calls[-1][2]["conclusion"] == "failure"

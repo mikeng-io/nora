@@ -17,6 +17,7 @@ import sys
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from scripts.check_commit_subject import SUBJECT_RE, TYPES_RE, check_message, check_subject
 
@@ -232,9 +233,13 @@ AGENT_VENDORS = {
 # A change to either needs a reviewer of another vendor (docs/engineering/evaluation-coverage.md,
 # The case lifecycle). The workflow runs on master PRs, so it binds when the eval line lands there.
 RUBRICS_PATH = "evals/rubrics.yaml"
-CORPUS_PATH = re.compile(r"evals/corpora/[^/]+\.yaml")
-# ponytail: stdlib only, the workflow runs bare python3; a flow-style top-level mapping is
-# missed, so write corpora in block style.
+CORPORA_DIR = "evals/corpora/"
+# The one name shape the check reads; any other path under the directory needs review unread,
+# so a name cannot steer the contents request to another file.
+CORPUS_PATH = re.compile(r"evals/corpora/[a-z0-9_]+\.yaml")
+# ponytail: stdlib only, the workflow runs bare python3, so this reads one canonical spelling.
+# tests/architecture/test_eval_cases_are_proven.py fails any corpus that YAML reads as version
+# one but this does not match, so a corpus written another way never reaches review unseen.
 V1_CORPUS = re.compile(r"^schema_version\s*:\s*1\s*(?:#.*)?$", re.M)
 
 
@@ -364,8 +369,14 @@ def save_text(item: dict) -> None:
         )
 
 
+def contents_path(repository: str, path: str, ref: str) -> str:
+    """The contents request for `path` at `ref`, with the path quoted so it stays one segment run."""
+    return f"/repos/{repository}/contents/{quote(path, safe='/')}?ref={quote(ref, safe='')}"
+
+
 def requires_cross_vendor_review(github, repository: str, number: int, head_sha: str) -> bool:
-    """True when the PR changes `evals/rubrics.yaml` or a version-one eval corpus.
+    """True when the PR changes `evals/rubrics.yaml`, a version-one eval corpus or any other
+    path under `evals/corpora/` than a `[a-z0-9_]+.yaml` file (its name is never read).
 
     A removed file is a retirement, not a review. The head is never on disk, so a corpus's
     version is read from its content at the head SHA; any read failure propagates and the
@@ -380,8 +391,10 @@ def requires_cross_vendor_review(github, repository: str, number: int, head_sha:
                 continue
             if path == RUBRICS_PATH:
                 return True
+            if path.startswith(CORPORA_DIR) and not CORPUS_PATH.fullmatch(path):
+                return True
             if CORPUS_PATH.fullmatch(path):
-                blob = github("GET", f"/repos/{repository}/contents/{path}?ref={head_sha}")
+                blob = github("GET", contents_path(repository, path, head_sha))
                 if blob.get("encoding") != "base64":
                     raise ValueError(f"cannot read {path} at the head commit")
                 text = base64.b64decode(blob["content"]).decode("utf-8")
