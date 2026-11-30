@@ -71,30 +71,30 @@
   },
   {
     "name": "raw gate records the actual formatted request",
-    "file": "nora/app/raw_clients.py",
-    "old": "                    record_eval_model_request(request)",
-    "new": "                    pass",
+    "file": "nora/agent/replay_capture.py",
+    "old": "        record_eval_model_wire(body, transport_attempt_id=transport_attempt_id)",
+    "new": "        pass",
     "target": "tests/integration/subject/test_sdk_recorded_caller.py::test_sdk_cases_use_real_subjects_in_distinct_owned_services[False]"
   },
   {
     "name": "raw gate captures its actual transport response",
-    "file": "nora/app/raw_clients.py",
-    "old": "                    async with client_capture(self._client) as client:",
-    "new": "                    async with nullcontext(self._client) as client:",
+    "file": "nora/agent/replay_capture.py",
+    "old": "            self.emit(\"transport_response\", response=data, **common)",
+    "new": "            pass",
     "target": "tests/integration/subject/test_sdk_recorded_caller.py::test_sdk_cases_use_real_subjects_in_distinct_owned_services[False]"
   },
   {
     "name": "the judge records the actual formatted request",
-    "file": "evals/rebuilt/grading.py",
-    "old": "                record_eval_model_request(request)",
-    "new": "                pass",
+    "file": "nora/agent/replay_capture.py",
+    "old": "        record_eval_model_wire(body, transport_attempt_id=transport_attempt_id)",
+    "new": "        pass",
     "target": "tests/integration/test_grading_contract.py::test_raw_reply_judge_captures_its_request_response_and_model_span"
   },
   {
     "name": "the judge captures the actual transport response",
-    "file": "evals/rebuilt/grading.py",
-    "old": "                async with client_capture(client, role=\"judge\") as observed:",
-    "new": "                from contextlib import nullcontext\n                async with nullcontext(client) as observed:",
+    "file": "nora/agent/replay_capture.py",
+    "old": "            self.emit(\"transport_response\", response=data, **common)",
+    "new": "            pass",
     "target": "tests/integration/test_grading_contract.py::test_raw_reply_judge_captures_its_request_response_and_model_span"
   },
   {

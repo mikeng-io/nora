@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import contextvars
+import json
 import time
 import uuid
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
-from types import SimpleNamespace
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from typing import Any
 
+from openai._streaming import SSEDecoder
 from opentelemetry import context, trace
 from pydantic import ValidationError
 from strands.hooks import (
@@ -20,6 +21,7 @@ from strands.hooks import (
     BeforeModelCallEvent,
     BeforeToolCallEvent,
     HookCallback,
+    HookOrder,
     HookProvider,
     HookRegistry,
 )
@@ -27,16 +29,25 @@ from strands.tools.decorator import DecoratedFunctionTool, FunctionToolMetadata
 
 from nora.obs.tracing import EVAL_EVIDENCE_KEY, eval_capture_enabled
 
+from .eval_span import add_eval_event
+
 _INVOCATION: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "replay_invocation", default=None
 )
 _ATTEMPT: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "replay_attempt", default=None
 )
+_REASONING_DROPPED: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "replay_reasoning_dropped", default=None
+)
 
 
 _IDENTITIES: contextvars.ContextVar[list[dict[str, Any]] | None] = contextvars.ContextVar(
     "replay_served_identities", default=None
+)
+
+_STRUCTURED_WIRE: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "replay_structured_wire", default=None
 )
 
 
@@ -50,17 +61,61 @@ def served_identities() -> Iterator[list[dict[str, Any]]]:
         _IDENTITIES.reset(token)
 
 
+@contextmanager
+def structured_wire_slot() -> Iterator[dict[str, Any]]:
+    """One structured call's wire response, scoped to that call alone."""
+    slot: dict[str, Any] = {}
+    token = _STRUCTURED_WIRE.set(slot)
+    try:
+        yield slot
+    finally:
+        _STRUCTURED_WIRE.reset(token)
+
+
+@contextmanager
+def model_attempt() -> Iterator[dict[str, str]]:
+    """A model call's logical identity, distinct from the call that contains it."""
+    if (attempt := _ATTEMPT.get()) is not None and (invocation := _INVOCATION.get()):
+        call_id = f"{invocation}:nested-{uuid.uuid4().hex[:12]}"
+        attempt = f"{call_id}:1"
+        attempt_token = _ATTEMPT.set(attempt)
+        try:
+            yield {"invocation_id": invocation, "attempt_id": attempt, "call_id": call_id}
+        finally:
+            _ATTEMPT.reset(attempt_token)
+        return
+    invocation = uuid.uuid4().hex
+    attempt = f"{invocation}:0:1"
+    invocation_token = _INVOCATION.set(invocation)
+    attempt_token = _ATTEMPT.set(attempt)
+    try:
+        yield {
+            "invocation_id": invocation,
+            "attempt_id": attempt,
+            "call_id": f"{invocation}:0",
+        }
+    finally:
+        _ATTEMPT.reset(attempt_token)
+        _INVOCATION.reset(invocation_token)
+
+
+def current_invocation() -> str | None:
+    return _INVOCATION.get()
+
+
+def current_attempt() -> str | None:
+    return _ATTEMPT.get()
+
+
+def reasoning_dropped() -> int:
+    return _REASONING_DROPPED.get() or 0
+
+
 def record(kind: str, **payload: Any) -> None:
     sink = context.get_value(EVAL_EVIDENCE_KEY)
     if callable(sink):
-        if kind == "transport_response":
-            span = trace.get_current_span()
-            headers = payload.get("headers", {})
-            if headers.get("x-omniroute-model"):
-                span.set_attribute("nora.model.served", headers["x-omniroute-model"])
-            if headers.get("x-omniroute-provider"):
-                span.set_attribute("nora.model.provider", headers["x-omniroute-provider"])
-        sink(kind, invocation_id=_INVOCATION.get(), attempt_id=_ATTEMPT.get(), **payload)
+        identity = {"invocation_id": _INVOCATION.get(), "attempt_id": _ATTEMPT.get(), **payload}
+        sink(kind, **identity)
 
 
 def _argument_validation_failure(error: BaseException | None) -> bool:
@@ -84,17 +139,20 @@ class ReplayHooks(HookProvider):
         self.attempt = 0
         self.parent: str | None = None
         self.parent_attempt: str | None = None
+        self.cancelled_attempts: set[str] = set()
 
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
         for event in (
             BeforeInvocationEvent,
             AfterInvocationEvent,
             BeforeModelCallEvent,
-            AfterModelCallEvent,
             BeforeToolCallEvent,
             AfterToolCallEvent,
         ):
             registry.add_callback(event, self.capture)
+        registry.add_callback(
+            AfterModelCallEvent, self.capture, order=HookOrder.SDK_LAST
+        )
 
     def capture(self, event: Any) -> None:
         if isinstance(event, BeforeInvocationEvent):
@@ -109,20 +167,29 @@ class ReplayHooks(HookProvider):
         elif isinstance(event, BeforeModelCallEvent):
             self.attempt += 1
             _ATTEMPT.set(f"{self.invocation}:{self.call}:{self.attempt}")
+            if event.cancel:
+                self.cancelled_attempts.add(_ATTEMPT.get() or "")
             record("call_started", call_id=f"{self.invocation}:{self.call}", cancelled=event.cancel)
             if event.cancel:
                 record("call_cancelled", reason=event.cancel)
                 return
             from .reasoning_strip import dropped_reasoning_blocks
-            record("reasoning_carry", dropped_blocks=dropped_reasoning_blocks(
-                event.agent.model, event.agent.messages))
+            dropped = dropped_reasoning_blocks(event.agent.model, event.agent.messages)
+            _REASONING_DROPPED.set(dropped)
+            record("reasoning_carry", dropped_blocks=dropped)
         elif isinstance(event, AfterModelCallEvent):
             record(
                 "call_finished",
                 call_id=f"{self.invocation}:{self.call}",
                 retry=event.retry,
                 error_type=type(event.exception).__name__ if event.exception else None,
+                cancelled=(
+                    (event.stop_response is not None
+                     and event.stop_response.stop_reason == "cancelled")
+                    or (_ATTEMPT.get() in self.cancelled_attempts)
+                ),
             )
+            self.cancelled_attempts.discard(_ATTEMPT.get() or "")
             if not event.retry:
                 self.call += 1
                 self.attempt = 0
@@ -151,105 +218,205 @@ def hooks() -> list[HookProvider | HookCallback[Any]]:
     return [ReplayHooks()] if eval_capture_enabled() else []
 
 
-class _Completions:
-    def __init__(self, completions: Any, role: str | None = None) -> None:
-        self.completions = completions
-        self.role = role
+def _http_error_type(status_code: int) -> str:
+    return {
+        400: "BadRequestError", 401: "AuthenticationError", 403: "PermissionDeniedError",
+        404: "NotFoundError", 409: "ConflictError", 422: "UnprocessableEntityError",
+        429: "RateLimitError",
+    }.get(status_code, "InternalServerError" if status_code >= 500 else "APIStatusError")
 
-    async def create(self, **request: Any) -> Any:
-        return await self._request("create", request)
 
-    async def parse(self, **request: Any) -> Any:
-        return await self._request("parse", request)
+def _transport_error_type(exc: BaseException) -> str:
+    from openai._base_client import request_exceptions, timeout_exceptions
+    if isinstance(exc, timeout_exceptions()):
+        return "APITimeoutError"
+    if isinstance(exc, request_exceptions()):
+        return "APIConnectionError"
+    return type(exc).__name__
 
-    async def _request(self, method: str, request: dict[str, Any]) -> Any:
-        started = time.time_ns()
-        record("transport_started")
+
+class _ResponseAssembly:
+    """Assemble the wire response choices a reader consumes, across stream deltas."""
+
+    def __init__(self, *, method: str,
+                 stream: bool) -> None:
+        self.method = method
+        self.stream = stream
+        self.choices: dict[int, dict[str, Any]] = {}
+        self.usage: dict[str, Any] = {}
+
+    @staticmethod
+    def _append_text(current: str, value: Any) -> str:
+        if value is None:
+            return current
+        if isinstance(value, str):
+            return current + value
+        return current + json.dumps(value, ensure_ascii=False)
+
+    def add(self, data: dict[str, Any]) -> None:
+        if isinstance(data.get("usage"), dict):
+            self.usage = data["usage"]
+        for choice in data.get("choices") or []:
+            index = choice.get("index") or 0
+            assembled = self.choices.setdefault(index, {
+                "index": index,
+                "role": "",
+                "content": "",
+                "reasoning_content": "",
+                "reasoning": "",
+                "tool_calls": {},
+                "finish_reason": "",
+            })
+            part = choice.get("delta") or choice.get("message") or {}
+            if part.get("role"):
+                assembled["role"] = part["role"]
+            assembled["content"] = self._append_text(assembled["content"], part.get("content"))
+            for key in ("reasoning_content", "reasoning"):
+                assembled[key] = self._append_text(assembled[key], part.get(key))
+            for position, call in enumerate(part.get("tool_calls") or []):
+                tool_index = call.get("index") if call.get("index") is not None else position
+                tool = assembled["tool_calls"].setdefault(tool_index, {
+                    "index": tool_index, "id": "",
+                    "function": {"name": "", "arguments": ""},
+                })
+                if call.get("id"):
+                    tool["id"] += call["id"]
+                function = call.get("function") or {}
+                if function.get("name"):
+                    tool["function"]["name"] += function["name"]
+                if function.get("arguments"):
+                    tool["function"]["arguments"] += function["arguments"]
+            if choice.get("finish_reason"):
+                assembled["finish_reason"] = choice["finish_reason"]
+
+    def events(self) -> list[dict[str, Any]]:
+        return [{
+            "wire_method": self.method,
+            "stream": self.stream,
+            "index": assembled["index"],
+            "role": assembled["role"],
+            "content": assembled["content"],
+            "reasoning_content": assembled["reasoning_content"],
+            "reasoning": assembled["reasoning"],
+            "tool_calls": [
+                assembled["tool_calls"][index] for index in sorted(assembled["tool_calls"])
+            ],
+            "finish_reason": assembled["finish_reason"],
+            "wire_finish_reason": assembled["finish_reason"],
+        } for _, assembled in sorted(self.choices.items())]
+
+
+
+
+def record_served_headers(response: Any) -> dict[str, Any]:
+    headers = {key: response.headers.get(key)
+               for key in ("x-omniroute-model", "x-omniroute-provider")}
+    if (identities := _IDENTITIES.get()) is not None and response.is_success:
+        identities.append(headers)
+    return headers
+
+
+class WireAttempt:
+    """One physical dispatch, bound to its span and private recorder at dispatch."""
+
+    def __init__(self, request: Any, body: bytes) -> None:
+        from .telemetry import record_eval_model_wire
+
+        self.owner = trace.get_current_span()
+        self.context = context.get_current()
+        self.slot = _STRUCTURED_WIRE.get()
+        self.started = time.monotonic_ns()
+        self.finished = False
+        self.status: int | None = None
+        self.headers: dict[str, Any] = {}
+        self.stream = False
+        transport_attempt_id = uuid.uuid4().hex
+        self.identity = {
+            "invocation_id": current_invocation(),
+            "attempt_id": current_attempt(),
+            "transport_attempt_id": transport_attempt_id,
+            "response_id": uuid.uuid4().hex,
+        }
+        attrs = getattr(self.owner, "attributes", None) or {}
+        self.role = request.extensions.get("nora.model.role") or attrs.get("nora.model.role")
+        self.method = attrs.get("nora.model.method", "create")
+        record_eval_model_wire(body, transport_attempt_id=transport_attempt_id)
+        self.emit("transport_started")
+
+    def received(self, response: Any, headers: dict[str, Any]) -> None:
+        self.status = response.status_code
+        self.headers = headers
+        self.stream = "event-stream" in response.headers.get("content-type", "")
+        for header, attribute in (("x-omniroute-model", "nora.model.served"),
+                                  ("x-omniroute-provider", "nora.model.provider")):
+            if value := headers.get(header):
+                self.owner.set_attribute(attribute, value)
+
+    def emit(self, kind: str, **payload: Any) -> None:
+        fields = {**self.identity, **payload}
+        record(kind, **fields)
+        add_eval_event(kind, fields)
+
+    def finish(self, body: bytes = b"", *, error: BaseException | None = None,
+               complete: bool = True) -> None:
+        if self.finished:
+            return
+        self.finished = True
+        token = context.attach(self.context)
         try:
-            raw = await getattr(self.completions.with_raw_response, method)(**request)
-            response = raw.parse()
-            headers = {
-                key: raw.headers.get(key) for key in ("x-omniroute-model", "x-omniroute-provider")
-            }
-            identities = _IDENTITIES.get()
-            if identities is not None:
-                identities.append(headers)
-            if not request.get("stream"):
-                record(
-                    "transport_response",
-                    response=response,
-                    **({"model_role": self.role} if self.role else {}),
-                    headers=headers,
-                    identity_availability="observed" if all(headers.values()) else "unavailable",
-                    latency_ns=time.time_ns() - started,
-                )
-                data = response.model_dump()
-                messages = [c.get("message", {}) for c in data.get("choices", [])]
-                availability = (
-                    "observed"
-                    if any(m.get("reasoning") or m.get("reasoning_content") for m in messages)
-                    else "absent"
-                )
-                record("transport_finished", reasoning_availability=availability)
-                return response
-            return _Stream(response, headers, started, self.role)
-        except BaseException as exc:
-            record(
-                "transport_finished",
-                error_type=type(exc).__name__,
-                reasoning_availability="capture_unavailable",
-            )
-            raise
+            self._finish(body, error, complete)
+        finally:
+            context.detach(token)
 
-
-class _Stream:
-    def __init__(self, stream: Any, headers: dict[str, Any], started: int,
-                 role: str | None = None) -> None:
-        self.stream, self.headers, self.started = stream, headers, started
-        self.reasoning = "absent"
-        self.role = role
-
-    def __aiter__(self) -> _Stream:
-        return self
-
-    async def __anext__(self) -> Any:
+    def _finish(self, body: bytes, error: BaseException | None, complete: bool) -> None:
+        error_type = _transport_error_type(error) if error is not None else None
+        if self.status is not None and self.status >= 400:
+            error_type = error_type or _http_error_type(self.status)
+        assembly = _ResponseAssembly(method=self.method, stream=self.stream)
+        reasoning = "absent"
+        raw = body.decode("utf-8", "replace")
+        payloads: list[Any] = []
         try:
-            chunk = await self.stream.__anext__()
-        except StopAsyncIteration:
-            record("transport_finished", reasoning_availability=self.reasoning)
-            raise
-        except BaseException as exc:
-            record(
-                "transport_finished",
-                error_type=type(exc).__name__,
-                reasoning_availability="capture_unavailable",
-            )
-            raise
-        data = chunk.model_dump()
-        for choice in data.get("choices", []):
-            delta = choice.get("delta") or {}
-            if delta.get("reasoning") or delta.get("reasoning_content"):
-                self.reasoning = "observed"
-            elif delta.get("redacted_reasoning"):
-                self.reasoning = "redacted"
-        record(
-            "transport_response",
-            response=chunk,
-            **({"model_role": self.role} if self.role else {}),
-            headers=self.headers,
-            identity_availability="observed" if all(self.headers.values()) else "unavailable",
-            latency_ns=time.time_ns() - self.started,
-        )
-        return chunk
-
-
-@asynccontextmanager
-async def client_capture(client: Any, *, role: str | None = None) -> AsyncIterator[Any]:
-    if not eval_capture_enabled() and _IDENTITIES.get() is None:
-        yield client
-    else:
-        yield SimpleNamespace(
-            chat=SimpleNamespace(completions=_Completions(client.chat.completions, role)),
-            beta=SimpleNamespace(chat=SimpleNamespace(
-                completions=_Completions(client.beta.chat.completions, role))),
-        )
+            parts = (chunk.data for chunk in SSEDecoder().iter_bytes(iter((body,)))) if (
+                self.stream) else (raw,)
+            for part in parts:
+                if self.stream and part == "[DONE]":
+                    complete = True
+                    break
+                if part:
+                    with suppress(ValueError):
+                        payloads.append(json.loads(part))
+        except UnicodeError:
+            pass
+        latency_ns = time.monotonic_ns() - self.started
+        common = {
+            "headers": self.headers,
+            "identity_availability": "observed" if all(self.headers.values()) else "unavailable",
+            "latency_ns": latency_ns,
+            "model_role": self.role,
+            "status": self.status,
+        }
+        for payload in payloads or ([{}] if self.status is not None else []):
+            data = payload if isinstance(payload, dict) else {}
+            self.emit("transport_response", response=data, **common)
+            if self.slot is not None and not self.stream:
+                self.slot["response"] = data
+            if self.stream and data.get("error"):
+                error_type = error_type or "APIError"
+            if isinstance(data.get("choices"), list):
+                try:
+                    assembly.add(data)
+                except (AttributeError, TypeError, ValueError):
+                    continue
+                for choice in data["choices"]:
+                    delta = choice.get("delta") or choice.get("message") or {}
+                    if delta.get("reasoning") or delta.get("reasoning_content"):
+                        reasoning = "observed"
+                    elif delta.get("redacted_reasoning") and reasoning == "absent":
+                        reasoning = "redacted"
+        for choice in assembly.events():
+            add_eval_event("model_response_choice", {**self.identity, **choice})
+        self.emit("transport_finished", latency_ns=latency_ns, status=self.status,
+                  body=raw, error_type=error_type,
+                  reasoning_availability="capture_unavailable" if error_type or not complete
+                  else reasoning)

@@ -15,7 +15,7 @@ from strands_evals import Case, Experiment
 import evals.__main__ as cli
 import evals.backbone as backbone
 from nora.agent import factory
-from nora.agent.surface import ToolScope, ToolShelf, ToolSurface
+from nora.agent.surface import ToolScope, ToolShelf, ToolSurface, deferred_surface
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.sandbox import eval_host_lock
 from tests.integration.eval_observability_env import (
@@ -66,9 +66,11 @@ def test_real_case_request_tools_results_logs_and_report_are_durable(evidence_ro
     assert terminal["attempt_id"] and terminal["invocation_id"]
     dispatched = [r for r in data if r["kind"] == "event" and r["name"] == "nora.model.request"]
     assert [json.loads(r["attributes"]["nora.model.request.body"]) for r in dispatched] == requests
-    saved = [e for r in data if r["kind"] == "span_finished" for e in r["events"]
+    saved = [(r, e) for r in data if r["kind"] == "span_finished" for e in r["events"]
              if e["name"] == "nora.model.request"]
-    assert saved == []  # content belongs only to the private record
+    assert len(saved) == len(dispatched)
+    assert [json.loads(e["attributes"]["nora.model.request.body"]) for _, e in saved] == requests
+    assert all(r["name"] == "chat" for r, _ in saved)
     assert any(r["kind"] == "case_result" and
                r["result"]["environment_state"][0]["state"] == 1 for r in data)
     assert any(r["kind"] == "corpus_report" and r["report"]["cases"] for r in data)
@@ -91,6 +93,53 @@ def test_real_case_request_tools_results_logs_and_report_are_durable(evidence_ro
     assert "generated-private-auth-value" not in (evidence.path / "events.jsonl").read_text()
 
 
+@pytest.mark.asyncio
+async def test_eval_span_events_are_private_positive_controls_and_public_absent(evidence_root):
+    from io import StringIO
+
+    from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
+
+    from nora.subject.eval_evidence import read_events
+    from tests.integration.test_span_parity import (
+        _completion,
+        _invoke_with_responder,
+        _predispatch_cancel,
+        _tool_round,
+    )
+
+    external = StringIO()
+    backbone._prefill_capture()
+    trace.get_tracer_provider().add_span_processor(
+        SimpleSpanProcessor(ConsoleSpanExporter(out=external))
+    )
+    requests = []
+    with eval_host_lock() as fd:
+        evidence = capture(fd)
+        with evidence.capture(trace.get_tracer_provider()):
+            await model_round_trip(requests, rounds=2, reasoning_prefill=True)
+            await _tool_round("hook_veto")
+            await _tool_round("arg_validation_refusal")
+            await _predispatch_cancel()
+            surface = deferred_surface([])
+
+            async def complete_surface(request, index):
+                return _completion("generated surface answer")
+
+            await _invoke_with_responder(
+                complete_surface, tools=surface.tools, leading_hooks=surface.hooks
+            )
+    events = read_events(evidence.path)
+    private_span_events = {
+        event["name"] for row in events if row["kind"] == "span_finished"
+        for event in row["events"]
+    }
+    eval_only_events = {
+        "nora.model.request", "call_started", "call_cancelled", "call_finished",
+        "tool_started", "tool_finished", "transport_started", "transport_response",
+        "transport_finished", "model_response_choice", "reasoning_carry", "nora.tools.surface",
+    }
+    assert eval_only_events <= private_span_events
+    assert not any(name in external.getvalue() for name in eval_only_events)
 
 
 def test_diagnostic_artifacts_stay_private_and_cannot_replace_files(evidence_root, tmp_path):
@@ -125,10 +174,16 @@ def test_started_case_and_failure_survive_interrupt_and_lock_releases(evidence_r
     assert any(r["kind"] == "case_started" for r in data)
     assert next(r for r in data if r["kind"] == "run_failed")["exit_code"] == 143
     assert not any(r["kind"] == "run_finished" for r in data)
-    from nora.subject.eval_evidence import validate_events
+    from nora.subject.eval_evidence import read_events, validate_events
     assert validate_events(data)["status"] == "ERROR"
     with eval_host_lock() as fd:
         assert os.fstat(fd).st_ino > 0
+    assert read_events(evidence.path) == data
+    record = evidence.path / "events.jsonl"
+    lines = record.read_bytes().splitlines(keepends=True)
+    record.write_bytes(b"".join(lines[:1] + lines[2:]))
+    with pytest.raises(EvidenceError, match="dropped_event"):
+        read_events(evidence.path)
 
 
 def test_unwritable_evidence_stops_before_work_and_never_finishes_ok(evidence_root, monkeypatch):
@@ -217,13 +272,14 @@ def test_cli_preparation_oserror_is_a_clean_refusal(
 
 
 def test_no_private_capture_event_outside_eval(evidence_root):
-    from nora.agent.telemetry import record_eval_model_request
+    from nora.agent.telemetry import record_eval_model_wire
 
     backbone._prefill_capture()
     exporter = backbone._prefill_capture()
     exporter.clear()
     with trace.get_tracer(__name__).start_as_current_span("ordinary-test"):
-        record_eval_model_request({"model": "generated", "tools": []})
+        record_eval_model_wire(b'{"model":"generated","tools":[]}',
+                               transport_attempt_id="generated")
     spans = exporter.get_finished_spans()
     assert spans
     assert not any(e.name == "nora.model.request" for span in spans for e in span.events)
@@ -280,8 +336,10 @@ def test_tag_and_cognition_factories_leave_capture_disabled(monkeypatch):
     factory.create_agent(**common, pre_fill=[])
     factory.create_dream_agent(**common)  # Cognition's production constructor
     assert len(seen) == 2
-    assert all(row["hooks"] == [guard] for row in seen)
+    assert all(row["hooks"][0] is guard for row in seen)
     assert not any(isinstance(h, ReplayHooks) for row in seen for h in row["hooks"])
+    from nora.agent.span_parity import SpanParityHooks
+    assert all(any(isinstance(h, SpanParityHooks) for h in row["hooks"]) for row in seen)
 
 
 async def test_structured_call_captures_beta_parse(evidence_root):
@@ -341,7 +399,7 @@ async def test_structured_call_captures_beta_parse(evidence_root):
     events = read_events(evidence.path)
     responses = [e for e in events if e["kind"] == "transport_response"]
     assert len(responses) == len(requests) == 2
-    assert responses[-1]["response"]["choices"][0]["message"]["parsed"] == {"value": 6}
+    assert responses[-1]["response"]["choices"][0]["message"]["content"] == '{"value":6}'
     assert all(e["headers"]["x-omniroute-model"] == "generated-structured" for e in responses)
     assert validate_events(events)["status"] == "PASS"
 
@@ -382,12 +440,14 @@ async def test_strip_detector_probes_are_not_dispatched_requests(evidence_root):
             await model_round_trip(requests, sentinel="Generated reasoning", reasoning_prefill=True)
     events = read_events(evidence.path)
     recorded = [e for e in events if e.get("name") == "nora.model.request"]
-    assert len(recorded) == len(requests) == 2
+    native = [event for row in events if row["kind"] == "span_finished"
+              for event in row["events"] if event["name"] == "nora.model.request"]
+    assert len(native) == len(recorded) == len(requests) == 2
     assert any(m.get("reasoning") == "Generated carried reasoning" for m in requests[0]["messages"])
     assert any(e["kind"] == "reasoning_carry" for e in events)
 
 
-@pytest.mark.parametrize("name", ["nora.proposal.sources", "nora.tools.surface",
+@pytest.mark.parametrize("name", ["nora.proposal.sources",
     "nora.session.instructions", "nora.session.started", "nora.session.terminal"])
 def test_private_eval_events_never_attach_bodies_to_spans(evidence_root, name):
     from nora.obs.tracing import record_eval_event
@@ -491,6 +551,77 @@ async def test_cancelled_model_pass_has_its_own_complete_lifecycle(
     assert len(attempts) == len(requests) + 1
 
 
+@pytest.mark.parametrize("nested", [True, False], ids=["nested", "reuse"])
+async def test_adverse_nested_and_reused_attribution(evidence_root, nested):
+    from nora.subject.eval_evidence import validate_events
+    from tests.integration.eval_observability_env import nested_or_reused
+
+    def native_for(name, attempt_id):
+        matches = [
+            (span, event["attributes"]) for span in events if span["kind"] == "span_finished"
+            for event in span["events"] if event["name"] == name
+            and event["attributes"].get("attempt_id") == attempt_id
+        ]
+        assert len(matches) == 1, (name, attempt_id, matches)
+        return matches[0]
+
+    with eval_host_lock() as fd:
+        evidence = capture(fd)
+        with evidence.capture(trace.get_tracer_provider()):
+            requests = await nested_or_reused(nested, adverse=True)
+    events = rows(evidence)
+    assert validate_events(events)["status"] == "PASS", validate_events(events)
+    starts = [row for row in events if row["kind"] == "invocation_started"]
+    first, second = (row["invocation_id"] for row in starts)
+
+    retry = next(row for row in events if row["kind"] == "call_finished" and row["retry"])
+    assert retry["invocation_id"] == first
+    assert retry["error_type"] == "ModelThrottledException"
+    span, native = native_for("call_finished", retry["attempt_id"])
+    assert span["name"] == "execute_event_loop_cycle"
+    for field in ("invocation_id", "attempt_id", "call_id", "retry", "error_type", "cancelled"):
+        assert native.get(field) == retry.get(field), field
+    transport_error = next(
+        row for row in events if row["kind"] == "transport_finished"
+        and row["attempt_id"] == retry["attempt_id"]
+    )
+    assert transport_error["error_type"] == "RateLimitError"
+    retried = next(
+        row for row in events if row["kind"] == "call_finished"
+        and row["invocation_id"] == first and not row["retry"]
+        and row["attempt_id"].startswith(first + ":0:")
+    )
+    assert retried["call_id"] == retry["call_id"]
+
+    cancelled = next(row for row in events if row["kind"] == "call_cancelled")
+    assert cancelled["invocation_id"] == second
+    finish = next(
+        row for row in events if row["kind"] == "call_finished"
+        and row["attempt_id"] == cancelled["attempt_id"]
+    )
+    assert finish["cancelled"] is True
+    _, native_finish = native_for("call_finished", finish["attempt_id"])
+    for field in ("invocation_id", "attempt_id", "call_id", "retry", "error_type", "cancelled"):
+        assert native_finish.get(field) == finish.get(field), field
+    assert not any(
+        row["kind"].startswith("transport_") and row["attempt_id"] == cancelled["attempt_id"]
+        for row in events
+    )
+
+    veto = next(
+        row for row in events if row["kind"] == "tool_started"
+        and row.get("tool", {}).get("name") == "blocked"
+    )
+    assert veto["invocation_id"] == first
+    assert veto["cancelled"] == "generated_adverse_veto"
+    _, native_veto = native_for("tool_started", veto["attempt_id"])
+    for field in ("invocation_id", "attempt_id", "cancelled"):
+        assert native_veto.get(field) == veto.get(field), field
+    assert json.loads(native_veto["tool"]) == veto["tool"]
+    assert "blocked handler executed" not in json.dumps(requests)
+    assert len(requests) == (6 if nested else 3)
+
+
 
 
 @pytest.mark.parametrize("nested", [True, False], ids=["nested", "reuse"])
@@ -510,6 +641,7 @@ async def test_sdk_invocation_attribution_and_windows(evidence_root, nested):
     first, second = (e["invocation_id"] for e in starts)
     assert starts[0]["parent_invocation_id"] is None
     assert starts[1]["parent_invocation_id"] == (first if nested else None)
+    spans = [row for row in events if row["kind"] == "span_finished"]
     if nested:
         assert len(requests) == 4
         tools = [e for e in events if e["kind"] in ("tool_started", "tool_finished")]
@@ -523,7 +655,13 @@ async def test_sdk_invocation_attribution_and_windows(evidence_root, nested):
         assert child_call["attempt_id"].startswith(second + ":")
         raw = next(e for e in events if e["kind"] == "transport_response"
                    and e["response"]["choices"][0]["message"].get("content") == "tool raw answer")
-        assert raw["invocation_id"] == first and raw["attempt_id"] == first_call["attempt_id"]
+        assert raw["invocation_id"] == first and raw["attempt_id"] != first_call["attempt_id"]
+        raw_native = next(
+            (span, event["attributes"]) for span in spans
+            for event in span["events"] if event["name"] == "transport_response"
+            and event["attributes"].get("attempt_id") == raw["attempt_id"]
+        )
+        assert raw_native[0]["name"] == "chat"
         terminal = terminal_response(events)
         assert terminal["status"] == "observed" and terminal["text"] == "parent answer"
         assert terminal["invocation_id"] == first
@@ -538,3 +676,59 @@ async def test_sdk_invocation_attribution_and_windows(evidence_root, nested):
             assert terminal["invocation_id"] == (first, second)[i]
             assert all(e["invocation_id"] == (first, second)[i] for e in window
                        if e["kind"] in ("call_started", "call_finished", "transport_response"))
+
+    for kind in ("call_started", "call_finished"):
+        for hook in (e for e in events if e["kind"] == kind):
+            matches = [(span, event["attributes"]) for span in spans
+                       for event in span["events"] if event["name"] == kind
+                       and event["attributes"].get("attempt_id") == hook["attempt_id"]]
+            assert len(matches) == 1, (kind, hook["attempt_id"])
+            span, native = matches[0]
+            assert span["name"] == "execute_event_loop_cycle"
+            for field in ("invocation_id", "attempt_id", "call_id", "retry", "error_type",
+                          "cancelled"):
+                if field in hook:
+                    assert native.get(field) == hook.get(field), (kind, field)
+            assert native["invocation_id"] == hook["invocation_id"]
+            assert native["attempt_id"].startswith(native["invocation_id"] + ":")
+
+
+async def test_stream_attempt_finalizes_on_dispatch_span_when_consumed_under_a_tool(evidence_root):
+    from tests.integration.eval_observability_env import consume_split_body_under_tool
+
+    evidence, wire, requests, chunks = await consume_split_body_under_tool()
+    assert wire.closed
+    assert [c.choices[0].delta.content for c in chunks] == ["first ", "second"]
+    spans = {r["name"]: r for r in rows(evidence) if r["kind"] == "span_finished"}
+    names = ["nora.model.request", "transport_started", "transport_response",
+             "model_response_choice", "transport_finished"]
+    events = [e for e in spans["chat"]["events"] if e["name"] in names]
+    assert [e["name"] for e in events] == names[:3] + names[2:]
+    assert not any(e["name"] in names for e in spans["execute_tool generated"]["events"])
+    assert events[0]["attributes"]["nora.model.request.body"] == requests[0]
+    assert events[-2]["attributes"]["content"] == "first second"
+    assert events[-1]["attributes"]["status"] == 200
+    assert events[-1]["attributes"]["body"] == b"".join(wire.parts).decode()
+    assert spans["chat"]["end_time"] < spans["eval.run"]["end_time"]
+
+
+async def test_canonical_judge_captures_one_physical_attempt(evidence_root):
+    from tests.unit.test_canonical_judge import answer, completion, run_judge
+
+    with eval_host_lock() as fd:
+        evidence = capture(fd)
+        with evidence.capture(trace.get_tracer_provider()):
+            result, (request,) = await run_judge(completion(json.dumps(answer())))
+    assert result.verdict == "met"
+    events = rows(evidence)
+    kinds = {"transport_started", "transport_response", "transport_finished"}
+    transport = [e for e in events if e["kind"] in kinds]
+    assert [e["kind"] for e in transport] == [
+        "transport_started", "transport_response", "transport_finished"]
+    assert len({e.get("transport_attempt_id") for e in transport}) == 1
+    assert transport[1].get("headers", {}).get("x-omniroute-model") == result.served_model
+    assert transport[2].get("status") == 200
+    chat, = [r for r in events if r["kind"] == "span_finished" and r["name"] == "chat"]
+    recorded, = [e for e in chat["events"] if e["name"] == "nora.model.request"]
+    assert recorded["attributes"]["nora.model.request.body"] == request.content.decode()
+    assert sum(e.get("name") == "nora.model.request" for e in events) == 1
