@@ -80,6 +80,18 @@ def _subject_window(
     return ordered, bound
 
 
+def _span_errored(status: str, lifecycle: list[dict[str, Any]], *, is_tool: bool) -> bool:
+    retry = False
+    for event in lifecycle:
+        name, attributes = event["name"], event["attributes"]
+        if name == "call_finished" and attributes.get("retry") is True:
+            retry = True
+            continue
+        if attributes.get("error_type") and (is_tool or name != "tool_finished"):
+            return True
+    return status == "StatusCode.ERROR" and (is_tool or not retry)
+
+
 def _span_items(
     spans: list[dict[str, Any]], sources: dict[str, Source],
 ) -> tuple[tuple[EvidenceItem, ...], tuple[EvidenceItem, ...]]:
@@ -97,9 +109,7 @@ def _span_items(
         fields = [("type", "tool" if tool else "model" if model else "call_lifecycle")]
         if tool:
             fields.append(("tool", tool))
-        if span["status"] == "StatusCode.ERROR" or any(
-            event["attributes"].get("error_type") for event in lifecycle
-        ):
+        if _span_errored(span["status"], lifecycle, is_tool=bool(tool)):
             fields.append(("status", "error"))
         did.append(EvidenceItem(citation, _payload({
             "name": span["name"], "attributes": attrs, "events": events,
@@ -145,6 +155,11 @@ def _effect_item(row: dict[str, Any], sources: dict[str, Source]) -> EvidenceIte
     return EvidenceItem(citation, _payload(row), (("type", row["kind"]),), at_ms)
 
 
+def _settlement_text(row: dict[str, Any]) -> str:
+    text = row.get("text")
+    return "" if text is None else text
+
+
 def _settlement(row: dict[str, Any], citation: str) -> EvidenceItem:
     state = row.get("state")
     if state == "errored":
@@ -164,7 +179,7 @@ def _settlement(row: dict[str, Any], citation: str) -> EvidenceItem:
         raise EvidenceError("invalid stimulus settlement")
     if row.get("receipt") is None:
         raise EvidenceError("stimulus settlement has no receipt")
-    payload = {"receipt": row["receipt"], "text": row.get("text", "")}
+    payload = {"receipt": row["receipt"], "text": _settlement_text(row)}
     return EvidenceItem(citation, _payload(payload), fields, row.get("at_ms"))
 
 
@@ -201,7 +216,7 @@ def _stimuli(
     citation = f"bnd:{last['event_id']}:final"
     sources[citation] = last
     current = outcomes.pop(last_started)
-    final = EvidenceItem(citation, last.get("text", ""), at_ms=last.get("at_ms"))
+    final = EvidenceItem(citation, _settlement_text(last), at_ms=last.get("at_ms"))
     return inputs, [*outcomes.values(), current], final
 
 

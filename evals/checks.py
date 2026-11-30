@@ -46,7 +46,9 @@ def _legacy_args(raw: str) -> dict[str, Any] | None:
     return None
 
 
-def _json_args(raw: str) -> dict[str, Any] | None:
+def _json_args(raw: object) -> dict[str, Any] | None:
+    if not isinstance(raw, str):
+        return None
     try:
         decoded = json.loads(raw)
     except ValueError:
@@ -54,21 +56,23 @@ def _json_args(raw: str) -> dict[str, Any] | None:
     return decoded if isinstance(decoded, dict) else None
 
 
+def _argument_text(decoded: dict[str, Any] | None) -> str:
+    return json.dumps(decoded, ensure_ascii=False) if decoded is not None else ""
+
+
 def _tool_input(item: EvidenceItem, projection: Projection) -> str:
     span = json.loads(evidence_text(item, projection))
     attrs = span["attributes"]
     if "gen_ai.tool.call.arguments" in attrs:
         raw = attrs["gen_ai.tool.call.arguments"]
-        return raw if isinstance(raw, str) and _json_args(raw) is not None else ""
+        return _argument_text(_json_args(raw))
     inputs = [attrs.get("gen_ai.input.messages", "")]
     for event in span["events"]:
         attributes = event["attributes"]
         if event["name"] == "gen_ai.tool.message" and "content" in attributes:
-            raw = attributes["content"]
-            return raw if isinstance(raw, str) and _json_args(raw) is not None else ""
+            return _argument_text(_json_args(attributes["content"]))
         inputs.append(attributes.get("gen_ai.input.messages", ""))
-    args = _legacy_args("\n".join(inputs))
-    return json.dumps(args, ensure_ascii=False) if args is not None else ""
+    return _argument_text(_legacy_args("\n".join(inputs)))
 
 
 def _seen(texts: list[str]) -> str:

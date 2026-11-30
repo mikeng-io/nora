@@ -6,7 +6,12 @@ from evals.checks import CheckResult
 from evals.judge import JudgeResult
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.projection import WORLD_UNAVAILABLE
-from evals.projection_schema import Projection
+from evals.projection_schema import EvidenceItem, Projection
+
+
+def _execution_error(item: EvidenceItem) -> bool:
+    fields = dict(item.fields)
+    return fields.get("type") in {"model", "call_lifecycle"} and fields.get("status") == "error"
 
 
 def roll_up(
@@ -22,7 +27,7 @@ def roll_up(
             or any(result.verdict not in {PASS, FAIL} for result in deterministic)
             or any(result.error or result.verdict not in {"met", "not_met", "cannot_tell"}
                    for result in semantic)
-            or any(dict(item.fields).get("status") == "error" for item in projection.did)):
+            or any(_execution_error(item) for item in projection.did)):
         return ERROR
     # ponytail: one unavailable hit masks independent failures, including safety.
     # Narrow to the owning stimulus or expectation when a case needs it.
