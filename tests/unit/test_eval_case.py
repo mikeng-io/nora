@@ -1,0 +1,234 @@
+"""The v1 case loader, identity bindings and ordered selectors."""
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+from evals import pseudonyms
+from evals.case import Anchor, load_corpus, load_suites, missing_suite_tags, select_cases
+from nora.domain.models import PersonRef
+
+_IDENTITY = Path(__file__).resolve().parents[2] / "identity.example.toml"
+_DEFAULT_ROOM_MEMBER = PersonRef("generated-member", "Generated Member")
+
+
+def _default_member(anchor: Anchor) -> PersonRef:
+    if anchor != Anchor("signal", "generated-room", 1000):
+        raise ValueError("unknown generated room")
+    return _DEFAULT_ROOM_MEMBER
+
+
+def _load(path, data):
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    return load_corpus(path, trigger="Nora", identity_path=_IDENTITY,
+                       default_member=_default_member)
+
+
+def _case(identifier, version, tags):
+    return {
+        "id": identifier, "version": version, "tags": tags,
+        "anchor": {"platform": "signal", "conversation_id": "generated-room", "before_ms": 1000},
+        "stimuli": [{"id": "start", "message": {"text": "generated input"}}],
+        "expect": [{"at": "start", "check": "outcome", "is": "delivered"}],
+    }
+
+
+def _corpus(name, *cases):
+    return {
+        "schema_version": 1, "corpus": name,
+        "defaults": {"k": 3, "bind": "pass_all"}, "cases": list(cases),
+    }
+
+
+def test_v1_corpus_round_trips_all_fields_and_yaml_aliases(tmp_path):
+    case = _case("generated.primary", 2, ["smoke", "routing"])
+    tools = {
+        "any": ["react", "search"], "all": ["recall"], "forbid": ["unused"],
+        "before": [["search", "react"]], "args_include": {"search": {"query": "sample"}},
+        "args_exclude": {"search": {"query": "different"}},
+        "args_last": {"react": {"emoji": "sample"}}, "args_date": {"search": {"date": 0}},
+    }
+    case.update(
+        requires=["subagent"],
+        counterfactual={"varies": "test-service", "why": "generated test"},
+        world={
+            "bindings": {"giphy.base_url": "gif"},
+            "endpoints": {"gif": [{"method": "GET", "path": "/sample", "outage": 502}]},
+            "transports": {"discord": "needs_a_person"}, "handles": {"instagram": "@example"},
+        },
+        seed={"notes": []},
+        facts={"snapshot_records": {"messages": [1]}, "presence_situation": True},
+        stimuli=[
+            {"id": "start", "message": {"from": "miles", "text": "{trigger} {trigger_split}",
+                                         "mention": True}},
+            {"id": "follow", "message": {"text": "generated follow-up"}},
+            {"id": "turn", "wait": "turn_settled"},
+            {"id": "participation", "wait": "participation_settled"},
+            {"id": "wake", "wait": "wake_closed"},
+        ],
+        expect=[
+            {"at": "start", "check": "outcome", "is": "delivered"},
+            {"at": "follow", "check": "outcome", "is": "silent:already_settled"},
+            {"at": "wake", "check": "outcome", "is": "declined_at_admission"},
+            {"at": "start", "check": "tools", **tools},
+            {"at": "start", "judge": "sample-rubric", "note": "generated note"},
+        ],
+    )
+    second = _case("generated.secondary", 1, [])
+    second["anchor"] = case["anchor"]
+    data = _corpus("generated", case, second)
+    path = tmp_path / "cases.yaml"
+    original = _load(path, data)
+    serialized = path.read_text(encoding="utf-8")
+    assert "&id001" in serialized and "*id001" in serialized
+    assert _load(path, yaml.safe_load(serialized)) == original
+    assert (original.schema_version, original.corpus) == (1, "generated")
+    assert (original.defaults.k, original.defaults.bind) == (3, "pass_all")
+    loaded, alias = original.cases
+    assert (loaded.id, loaded.version) == ("generated.primary", 2)
+    assert loaded.tags == ("smoke", "routing")
+    assert loaded.anchor == alias.anchor == Anchor("signal", "generated-room", 1000)
+    assert loaded.requires == ("subagent",)
+    assert loaded.counterfactual is not None
+    assert (loaded.counterfactual.varies, loaded.counterfactual.why) == (
+        "test-service", "generated test")
+    assert loaded.seed == {"notes": []}
+    assert loaded.facts == case["facts"]
+    assert loaded.world.http.bindings == case["world"]["bindings"]
+    assert loaded.world.endpoints == case["world"]["endpoints"]
+    assert loaded.world.transports == case["world"]["transports"]
+    assert loaded.world.handles == case["world"]["handles"]
+    explicit, default, *waits = loaded.stimuli
+    assert explicit.message is not None and default.message is not None
+    assert (explicit.id, explicit.message.sender.person_id, explicit.message.text,
+            explicit.message.mention) == ("start", "miles", "Nora N ora", True)
+    assert (default.id, default.message.sender, default.message.text, default.message.mention) == (
+        "follow", _DEFAULT_ROOM_MEMBER, "generated follow-up", False)
+    assert [(row.id, row.wait) for row in waits] == [
+        ("turn", "turn_settled"), ("participation", "participation_settled"),
+        ("wake", "wake_closed"),
+    ]
+    delivered, silent, declined, tool_check, judge = loaded.expect
+    assert [(row.at, row.check, row.spec["is"]) for row in (delivered, silent, declined)] == [
+        ("start", "outcome", "delivered"),
+        ("follow", "outcome", "silent:already_settled"),
+        ("wake", "outcome", "declined_at_admission"),
+    ]
+    assert (tool_check.at, tool_check.check, tool_check.spec) == ("start", "tools", tools)
+    assert isinstance(tool_check.spec, dict)
+    assert (judge.at, judge.judge, judge.note, judge.spec) == (
+        "start", "sample-rubric", "generated note", {})
+
+
+def test_delivery_sugar_preserves_other_tool_constraints(tmp_path):
+    case = _case("generated.delivery", 1, [])
+    case["expect"] = [
+        {"at": "start", "check": "tools", "delivered_via_send_reply": True},
+        {"at": "start", "check": "tools", "delivered_via_send_reply": True,
+         "all": ["search"], "args_last": {"send_reply": {"text": "generated"}, "search": {}}},
+    ]
+    plain, combined = _load(tmp_path / "cases.yaml", _corpus("generated", case)).cases[0].expect
+    assert plain.spec == {
+        "all": ["send_reply"], "args_last": {"send_reply": {"more": False, "heads_up": False}},
+    }
+    assert combined.spec == {
+        "all": ["search", "send_reply"],
+        "args_last": {"send_reply": {"text": "generated", "more": False, "heads_up": False},
+                      "search": {}},
+    }
+
+
+@pytest.mark.parametrize("layer", ["corpus", "case"])
+def test_unknown_corpus_and_case_keys_refuse(tmp_path, layer):
+    case = _case("generated.invalid", 1, [])
+    data = _corpus("generated", case)
+    (data if layer == "corpus" else case)["unrecognized"] = True
+    with pytest.raises(ValueError, match=f"unknown {layer} key"):
+        _load(tmp_path / "cases.yaml", data)
+
+
+def test_seed_requires_an_anchored_counterfactual(tmp_path):
+    case = _case("generated.invalid", 1, [])
+    case["seed"] = {}
+    path = tmp_path / "cases.yaml"
+    with pytest.raises(ValueError, match="seed requires counterfactual"):
+        _load(path, _corpus("generated", case))
+    case["counterfactual"] = {"varies": "input", "why": "generated variation"}
+    del case["anchor"]
+    with pytest.raises(ValueError, match="missing required case key"):
+        _load(path, _corpus("generated", case))
+
+
+def test_unknown_tools_key_refuses(tmp_path):
+    case = _case("generated.invalid", 1, [])
+    case["expect"] = [{"at": "start", "check": "tools", "args_includes": {}}]
+    with pytest.raises(ValueError, match="unknown tools key"):
+        _load(tmp_path / "cases.yaml", _corpus("generated", case))
+
+
+def test_expectation_refuses_a_missing_stimulus(tmp_path):
+    case = _case("generated.invalid", 1, [])
+    case["expect"][0]["at"] = "unseen"
+    with pytest.raises(ValueError, match="at names no stimulus"):
+        _load(tmp_path / "cases.yaml", _corpus("generated", case))
+
+
+def test_unknown_sender_pseudonym_refuses(tmp_path):
+    case = _case("generated.invalid", 1, [])
+    case["stimuli"][0]["message"]["from"] = "unregistered-sender"
+    with pytest.raises(ValueError, match="unknown case sender pseudonym"):
+        _load(tmp_path / "cases.yaml", _corpus("generated", case))
+
+
+def test_pseudonym_map_precedes_platform_identity_resolution(tmp_path, monkeypatch):
+    case = _case("generated.identity", 1, [])
+    case["anchor"]["conversation_id"] = "room-alias"
+    case["stimuli"][0]["message"]["from"] = "speaker-alias"
+    mapping = tmp_path / "map"
+    mapping.write_text(
+        "speaker-alias==>+85212345678\nroom-alias==>generated-room\n", encoding="utf-8",
+    )
+    monkeypatch.setenv(pseudonyms.ENV, str(mapping))
+    loaded = _load(tmp_path / "cases.yaml", _corpus("generated", case)).cases[0]
+    message = loaded.stimuli[0].message
+    assert loaded.anchor.conversation_id == "generated-room"
+    assert message is not None and message.sender.person_id == "miles"
+
+
+@pytest.mark.parametrize("field", ["transports", "handles"])
+def test_world_accepts_bridge_declarations_without_http(tmp_path, field):
+    case = _case("generated.bridge", 1, [])
+    case["world"] = {field: {"discord": "generated-value"}}
+    world = _load(tmp_path / "cases.yaml", _corpus("generated", case)).cases[0].world
+    assert getattr(world, field) == {"discord": "generated-value"}
+    assert world.http.bindings == {}
+
+
+def test_selectors_keep_the_loaded_case_and_version_order(tmp_path):
+    first = _load(tmp_path / "first.yaml", _corpus(
+        "corpus-a", _case("generated.z", 3, ["grounding", "shared"]),
+        _case("generated.a", 2, ["smoke", "shared"]), _case("generated.a", 1, ["safety"]),
+    ))
+    second = _load(tmp_path / "second.yaml", _corpus(
+        "generated.b", _case("generated.b", 4, ["voice"]),
+    ))
+    corpora = [first, second]
+    suites = load_suites()
+    assert set(suites) == {
+        "smoke", "safety", "routing", "grounding", "voice", "presence", "participation", "full",
+    }
+    a, b, c = first.cases
+    (d,) = second.cases
+    assert select_cases("generated.a", corpora, suites=suites) == [(b, 2), (c, 1)]
+    assert select_cases("corpus-a", corpora, suites=suites) == [(a, 3), (b, 2), (c, 1)]
+    assert select_cases("generated.z", corpora, suites=suites) == [(a, 3)]
+    assert select_cases("shared", corpora, suites=suites) == [(a, 3), (b, 2)]
+    assert select_cases("full", corpora, suites=suites) == [(a, 3), (b, 2), (c, 1), (d, 4)]
+    assert select_cases("participation", corpora, suites=suites) == []
+    assert missing_suite_tags(corpora, suites) == {
+        "routing": ("routing",), "presence": ("presence",), "participation": ("participation",),
+        "full": ("participation", "presence", "routing"),
+    }
+    with pytest.raises(ValueError, match="unknown case selector"):
+        select_cases("unknown-selector", corpora, suites=suites)

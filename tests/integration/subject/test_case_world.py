@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+from tempfile import TemporaryFile
 
 import aiohttp
 import pytest
+from opentelemetry.sdk.trace import TracerProvider
 
 from nora.subject.case_world import CaseWorld
-from nora.subject.eval_evidence import EvidenceError
+from nora.subject.environment import BoundaryEvidenceError, UnavailableHit
+from nora.subject.eval_evidence import EvidenceError, RunEvidence, read_events
 
 
 def _world(rows):
@@ -109,36 +112,66 @@ async def test_a_body_outside_match_is_refused():
                 assert response.status == 200
 
 
-async def test_the_request_log_keeps_a_refused_request():
+async def test_unavailable_records_a_typed_hit_and_event_without_a_denial(tmp_path):
+    reason = "the rehearsal has no roster evidence"
     rows = [{"method": "POST", "path": "/v1/reads", "match": {"op": "roster"},
-             "unavailable": "the rehearsal has no roster evidence"}]
+             "unavailable": reason}]
     plan = _world(rows)
-    with pytest.raises(EvidenceError, match="external_response_unavailable"):
-        async with plan.open("sqlite://") as env, aiohttp.ClientSession() as client:
-            base = env.urls["platforms.signal.base_url"]
-            async with client.post(
-                    base + "/v1/reads",
-                    json={"op": "roster", "params": {"conversation_id": "g1"}}) as response:
-                assert response.status == 503
+    with TemporaryFile() as lock:
+        evidence = RunEvidence(run_id="generated-world", metadata={}, lock_fd=lock.fileno(),
+                               private_root=tmp_path / "evidence")
+        with evidence.capture(TracerProvider()):
+            async with plan.open("sqlite://") as env, aiohttp.ClientSession() as client:
+                base = env.urls["platforms.signal.base_url"]
+                async with client.post(
+                        base + "/v1/reads",
+                        json={"op": "roster", "params": {"conversation_id": "g1"}}) as response:
+                    assert response.status == 503
+                assert env.world.unavailable_hits == (
+                    UnavailableHit("bridge", "POST", "/v1/reads", reason),
+                )
+                assert env.denied == []
+                env.check()
+            evidence.exit_code = 0
+    events = [row for row in read_events(evidence.path) if row["kind"] == "world.unavailable"]
+    assert len(events) == 1
+    envelope = {"kind", "run_id", "case_id", "time_ns", "trace_id", "span_id", "order", "event_id"}
+    assert {key: item for key, item in events[0].items() if key not in envelope} == {
+        "service": "bridge", "method": "POST", "path": "/v1/reads", "reason": reason,
+    }
     assert plan.request_log == [{
         "binding": "platforms.signal.base_url", "method": "POST",
         "path": "/v1/reads", "body_keys": ["op", "params"]}]
 
 
-async def test_exit_promotion_chains_the_boundary_cause_over_an_escaping_exception():
-    from nora.subject.environment import BoundaryEvidenceError
+@pytest.mark.parametrize("status", [400, 529, 599])
+async def test_outage_serves_its_declared_status_without_a_boundary_error(status):
+    plan = _world([{"method": "GET", "path": "/outage", "outage": status}])
+    async with plan.open("sqlite://") as env, aiohttp.ClientSession() as client:
+        async with client.get(env.urls["platforms.signal.base_url"] + "/outage") as response:
+            assert response.status == status
+        assert env.world.unavailable_hits == ()
+        env.check()
 
-    rows = [{"method": "POST", "path": "/v1/reads", "match": {"op": "roster"},
-             "unavailable": "the rehearsal has no roster evidence"}]
-    plan = _world(rows)
+
+@pytest.mark.parametrize("status", [399, 600, True, "503"])
+def test_outage_requires_an_integer_error_status(status):
+    with pytest.raises(ValueError, match="invalid world outage status"):
+        _world([{"method": "GET", "path": "/outage", "outage": status}])
+
+
+async def test_exit_promotion_chains_the_boundary_cause_over_an_escaping_exception():
+    plan = _world(_rows())
     fault = LookupError("generated non-boundary failure")
     with pytest.raises(BoundaryEvidenceError) as raised:
         async with plan.open("sqlite://") as env, aiohttp.ClientSession() as client:
             base = env.urls["platforms.signal.base_url"]
-            async with client.post(base + "/v1/reads", json={"op": "roster"}) as response:
-                assert response.status == 503
+            async with client.post(base + "/v1/reads", json={"op": "undeclared"}) as response:
+                assert response.status == 500
+            with pytest.raises(BoundaryEvidenceError, match="external_response_not_recorded"):
+                env.check()
             raise fault
-    assert raised.value.boundary_causes == ("external_response_unavailable",)
+    assert raised.value.boundary_causes == ("external_response_not_recorded",)
     assert raised.value.__cause__ is fault
 
 
