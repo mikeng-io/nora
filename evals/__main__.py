@@ -380,6 +380,9 @@ def main() -> int:
     """One run per host: the whole run, from its first line to its last, holds
     the host's eval lock (`eval_host_lock`). A run that finds it held is refused
     before it does anything, so no two runs share the shared template."""
+    if len(sys.argv) > 1 and sys.argv[1] == "run":
+        from evals.runner_cli import run_main
+        return run_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] in {"approve", "calibrate"}:
         from evals.cli import approve_main, calibrate_main
         return {"approve": approve_main, "calibrate": calibrate_main}[sys.argv[1]](sys.argv[2:])

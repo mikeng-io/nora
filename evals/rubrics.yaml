@@ -1,0 +1,3 @@
+# name: {text: <the criterion the judge applies>, gates: [<calibration family>, ...]}
+# The calibration families are evals.calibrate.REQUIRED_FAMILIES.
+{}

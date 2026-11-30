@@ -141,8 +141,13 @@ def facts(
     states: Mapping[str, str],
     shown: str | None,
     tools: Iterable[str] | None,
+    turn_lines: bool = True,
 ) -> str:
-    """The judge's ground truth for one turn. Labels only, never a room id."""
+    """The judge's ground truth for one turn. Labels only, never a room id.
+
+    `turn_lines=False` leaves out what the turn itself produced (what she was
+    shown, the tools she ran), for a caller whose projection already carries it.
+    """
     conversations = tomllib.loads(policy_toml).get("conversations") or []
     here = next(
         (c for c in conversations
@@ -183,13 +188,14 @@ def facts(
     lines.append("Her own public handles: " + "; ".join(
         f"{handle} on {', '.join(nets)}" for handle, nets in by_handle.items()
     ) + ".")
-    lines.append(
-        "What she was SHOWN about where she is this turn: "
-        + (shown if shown else "nothing that could be read back.")
-    )
-    ran = [t for t in (tools or ()) if t != "load_tools"]
-    lines.append(
-        "Tools she executed this turn, in order: "
-        + (", ".join(ran) if ran else "none") + "."
-    )
+    if turn_lines:
+        lines.append(
+            "What she was SHOWN about where she is this turn: "
+            + (shown if shown else "nothing that could be read back.")
+        )
+        ran = [t for t in (tools or ()) if t != "load_tools"]
+        lines.append(
+            "Tools she executed this turn, in order: "
+            + (", ".join(ran) if ran else "none") + "."
+        )
     return "\n".join(lines)

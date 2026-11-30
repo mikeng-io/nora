@@ -1,0 +1,301 @@
+"""Run one restored trial of one case through Nora's production front door.
+
+Restore the database as of the case's moment, compose the production subject
+over it with the semantic clock starting at that cut, send each stimulus through
+the journaled front door, settle it on its owner, then project, check and judge.
+Every refusal is an ERROR trial, never a skip and never a guess.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from aiohttp import web
+from opentelemetry import trace
+
+from evals import situation
+from evals.case import Case, Stimulus
+from evals.checks import CheckResult
+from evals.dispatch import Measured, dispatch, whole_trial
+from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
+from evals.judge import CanonicalJudge, JudgeResult
+from evals.outcome import ERROR
+from evals.projection import UNSETTLED_SPANS, TrialProjection, project
+from evals.projection_schema import EvidenceItem
+from evals.rollup import roll_up
+from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
+from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
+from nora.subject.bridge_stubs import BridgeStubs
+from nora.subject.effects import effect_boundary, effect_scope
+from nora.subject.environment import IsolatedServices
+from nora.subject.eval_evidence import EvidenceError, current
+from nora.subject.evidence import evidence_at
+from nora.subject.journey import JourneyDriver
+from nora.subject.obtain import Subject, SubjectSpec, build_config, obtain, surface_tool_names
+from nora.subject.sandbox import sandbox_as_of
+
+_LOG = logging.getLogger(__name__)
+#: Failures whose message is a fixed cause, never a private value.
+_NAMED = (EvidenceError, RunBudgetError)
+
+
+@dataclass(frozen=True, slots=True)
+class Trial:
+    """One trial's roll-up verdict and the evidence it was derived from."""
+
+    verdict: str
+    projections: tuple[TrialProjection, ...] = ()
+    checks: tuple[CheckResult, ...] = ()
+    judgments: tuple[JudgeResult, ...] = ()
+    error: str | None = None
+
+
+async def _facts(
+    case: Case, subject: Subject, cut: datetime, policy: str,
+) -> tuple[EvidenceItem, ...]:
+    """The case's declared fact resolvers, read through production's own readers."""
+    if case.facts.keys() - {"snapshot_records", "presence_situation"}:
+        raise ValueError("unknown fact resolver")
+    facts = []
+    if "snapshot_records" in case.facts:
+        records = case.facts["snapshot_records"]
+        if not isinstance(records, dict):
+            raise ValueError("snapshot_records must be a mapping")
+        held = asdict(await evidence_at(subject, at=cut, **records))
+        facts.extend(EvidenceItem(f"db:snapshot:{name}", json.dumps(value, default=str))
+                     for name, value in held.items() if name != "at" and value)
+    presence = case.facts.get("presence_situation", False)
+    if not isinstance(presence, bool):
+        raise ValueError("presence_situation must be a boolean")
+    if presence:
+        facts.append(EvidenceItem("db:situation", situation.facts(
+            policy_toml=policy, room=subject.room, handles=case.world.handles,
+            states=case.world.transports, shown=None, tools=None, turn_lines=False,
+        )))
+    return tuple(facts)
+
+
+def _require(case: Case, subject: Subject) -> None:
+    """Each required feature is a flag this deployment holds on, or a tool she is offered."""
+    features = {"subagent": subject.cfg.subagent.enabled,
+                "participation": subject.cfg.participation.enabled,
+                "relevance_gate": subject.cfg.relevance_gate.enabled}
+    features.update(dict.fromkeys(surface_tool_names(subject), True))
+    if any(not features.get(name, False) for name in case.requires):
+        raise EvidenceError("case requires an unknown or unavailable feature")
+
+
+def _applications(
+    case: Case, cfg: Any, bridge: BridgeStubs, model: Callable[..., Awaitable[web.StreamResponse]],
+) -> tuple[dict[str, web.Application], Any]:
+    """Every service binding of one trial: the world, the bridge stubs and the model."""
+    platforms = {f"platforms.{name}.base_url": name for name in type(cfg.platforms).model_fields
+                 if getattr(cfg.platforms, name).enabled}
+    playback = case.world.http.playback()
+    case.world.http.request_log = playback.request_log
+    served: dict[str, str] = {}
+    for path, service in playback.bindings.items():
+        if path in platforms:
+            if service in served:
+                raise ValueError("a world service serves one platform")
+            served[service] = platforms[path]
+
+    def routes(platform: str, app: web.Application) -> None:
+        direct = getattr(cfg.platforms, platform).mode == "direct"
+        bridge.add_routes(platform, app, direct=direct)
+
+    apps = playback.applications(
+        before=lambda service, app: routes(served[service], app) if service in served else None)
+    for path, platform in platforms.items():
+        if path not in apps:
+            apps[path] = app = web.Application()
+            routes(platform, app)
+    llm = web.Application()
+    llm.router.add_post("/v1/chat/completions", model)
+    for path in ("llm.base_url", *(f"providers.{name}.base_url" for name in cfg.providers)):
+        apps[path] = llm
+    return apps, playback
+
+
+class Runner:
+    """The isolated execution inputs one experiment's trials share.
+
+    `subject` carries the deployment's own composition inputs (config, policy,
+    identity, overrides); the runner replaces only what a trial owns: the
+    database, workdir, room, clock start and environment. `model` answers every
+    model dispatch inside the trial, the subject's and the judge's.
+    """
+
+    def __init__(
+        self, *, source_url: str, subject: SubjectSpec,
+        model: Callable[[web.Request], Awaitable[web.StreamResponse]],
+        judge_model: str, budget: RunBudget, rubrics: Path = REGISTRY,
+        wait_seconds: float = 60, template: str | None = None,
+    ) -> None:
+        self.source_url = source_url
+        self.spec = subject
+        self.model = model
+        self.judge_model = judge_model
+        self.budget = budget
+        self.rubrics = rubrics
+        self.wait_seconds = wait_seconds
+        self.template = template
+
+    async def run(self, case: Case) -> Trial:
+        """One trial; any refusal or failure is an ERROR trial."""
+        evidence = current()
+        if evidence is None:
+            return Trial(ERROR, error="no evidence run is capturing")
+        token = active_run_budget.set(self.budget)
+        try:
+            with evidence.case(case.id, input={"version": case.version}, metadata={}):
+                try:
+                    self.budget.would_admit()
+                    trial = await self._restore(case)
+                    self.budget.finished()
+                except Exception as exc:  # noqa: BLE001 -- the trial is the error boundary
+                    _LOG.warning("evaluation trial failed", exc_info=True)
+                    detail = f": {exc}" if isinstance(exc, _NAMED) else ""
+                    trial = Trial(ERROR, error=f"{type(exc).__name__}{detail}")
+                evidence.result({"verdict": trial.verdict, "error": trial.error})
+                return trial
+        finally:
+            active_run_budget.reset(token)
+
+    async def _restore(self, case: Case) -> Trial:
+        if case.seed:
+            raise EvidenceError("case seed execution is unavailable")
+        rubrics = load_rubrics(self.rubrics)
+        for row in case.expect:
+            if row.judge is not None:
+                rubric_for(rubrics, row.judge)
+        cut = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
+        bridge = BridgeStubs(case.world.transports, case.world.handles)
+        async with sandbox_as_of(self.source_url, cut, template=self.template) as (url, _):
+            with TemporaryDirectory(prefix="nora-eval-trial-") as workdir:
+                spec = replace(
+                    self.spec, database_url=url, workdir=Path(workdir),
+                    room=(case.anchor.platform, case.anchor.conversation_id),
+                    now=None, start=cut,
+                    overrides={**(self.spec.overrides or {}), **bridge.overrides(),
+                               "obs.metrics.port": 0},
+                )
+                return await self._compose(case, spec, bridge, rubrics, cut)
+
+    async def _compose(
+        self, case: Case, spec: SubjectSpec, bridge: BridgeStubs,
+        rubrics: dict[str, Rubric], cut: datetime,
+    ) -> Trial:
+        cfg = build_config(replace(spec, environment=IsolatedServices(
+            database_url=spec.database_url, applications={})))
+        policy = (spec.workdir / "policy.toml").read_text(encoding="utf-8")
+        apps, playback = _applications(case, cfg, bridge, self.model)
+        environment = IsolatedServices(
+            database_url=spec.database_url, applications=apps, redis=True, promote_denials=True)
+        playback.bind(environment)
+        bridge.environment = environment
+        async with environment:
+            subject = await obtain(replace(spec, environment=environment))
+            _require(case, subject)
+            driver = JourneyDriver(subject)
+            bridge.wire_actions(driver.runtime, driver.semantic_now_ms)
+            facts = await _facts(case, subject, cut, policy)
+            judge = CanonicalJudge(base_url=environment.urls["llm.base_url"] + "/v1",
+                                   api_key="local", model=self.judge_model)
+            try:
+                measured = await self._drive(case, driver, facts)
+                checked, judged = await dispatch(case.expect, measured, judge, rubrics)
+            finally:
+                await judge.aclose()
+        rows = list(measured.values())
+        return Trial(roll_up(whole_trial(rows), checked, judged),
+                     tuple(row.projection for row in rows), checked, judged)
+
+    async def _drive(
+        self, case: Case, driver: JourneyDriver, facts: tuple[EvidenceItem, ...],
+    ) -> dict[str, Measured]:
+        """Each stimulus in order, projected from its own window as it settles."""
+        evidence = current()
+        if evidence is None or not case.stimuli:
+            raise EvidenceError("a trial needs a capturing run and a stimulus")
+        tracer = trace.get_tracer(__name__)
+        measured: dict[str, Measured] = {}
+        admitted: Admitted | None = None
+        async with driver:
+            scope = effect_scope(driver.subject)
+            for index, stimulus in enumerate(case.stimuli):
+                cursor = evidence.cursor()
+                boundary = await effect_boundary(driver.engine)
+                with tracer.start_as_current_span("eval.stimulus") as span:
+                    admitted, settled = await self._stimulus(driver, stimulus, index, admitted)
+                projection = await self._project(
+                    driver, cursor, span.get_span_context(), boundary, scope, facts,
+                    binding(admitted, settled))
+                measured[stimulus.id] = Measured(projection, driver.semantic_now_ms())
+        return measured
+
+    async def _project(
+        self, driver: JourneyDriver, cursor: tuple[int, int], root: Any, boundary: Any,
+        scope: Any, facts: tuple[EvidenceItem, ...], bind: dict[str, str],
+    ) -> TrialProjection:
+        """Project a settled stimulus; work rows settle just before their own spans end."""
+        evidence = current()
+        assert evidence is not None
+        async with asyncio.timeout(self.wait_seconds):
+            while True:
+                try:
+                    return await project(
+                        evidence, cursor=cursor, root=root, engine=driver.engine,
+                        boundary=boundary, effect_scope=scope, facts=facts, bind=bind)
+                except EvidenceError as exc:
+                    if str(exc) != UNSETTLED_SPANS:
+                        raise
+                await asyncio.sleep(0.05)
+
+    async def _stimulus(
+        self, driver: JourneyDriver, stimulus: Stimulus, index: int, admitted: Admitted | None,
+    ) -> tuple[Admitted, Settled]:
+        """Start, enter or wait, and settle one stimulus; the caller holds its span."""
+        evidence = current()
+        assert evidence is not None
+        stamp = driver.semantic_now_ms()
+        if stimulus.message is not None:
+            message = stimulus.message
+            declared = {"from": message.sender.name, "text": message.text,
+                        "mention": message.mention, "sent_ms": stamp}
+        else:
+            declared = {"wait": stimulus.wait}
+        evidence.record("stimulus.started", stimulus_id=stimulus.id, input=declared, at_ms=stamp)
+        if stimulus.message is not None:
+            message = stimulus.message
+            envelope = driver.message_envelope(
+                message.sender, message.text, mention=message.mention,
+                event_id=f"eval-{index}", stamp=stamp)
+            incoming, event, work = await driver.ingress_declared(envelope)
+            admitted = Admitted(incoming, event, work)
+            evidence.record("stimulus.admitted", stimulus_id=stimulus.id, event=event["id"],
+                            state=event["state"], outcome=event.get("outcome"),
+                            work=[(row["kind"], row["state"]) for row in work],
+                            envelope=(event["payload"] or {}).get("envelope"))
+            settled = await settle_turn(driver, admitted, self.wait_seconds)
+        else:
+            if admitted is None:
+                raise EvidenceError("a wait requires a message before it")
+            settled = await SETTLERS[str(stimulus.wait)](driver, admitted, self.wait_seconds)
+        self._record_settled(driver, stimulus, settled)
+        return admitted, settled
+
+    @staticmethod
+    def _record_settled(driver: JourneyDriver, stimulus: Stimulus, settled: Settled) -> None:
+        evidence = current()
+        assert evidence is not None
+        evidence.record("stimulus.settled", stimulus_id=stimulus.id,
+                        at_ms=driver.semantic_now_ms(), **asdict(settled))
