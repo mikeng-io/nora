@@ -22,8 +22,9 @@ from dataclasses import replace
 from typing import Any
 
 import sqlalchemy as sa
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-from nora.domain.models import NormalizedMessage
+from nora.domain.models import NormalizedMessage, PersonRef
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import (
@@ -42,6 +43,10 @@ from nora.subject.effects import graph_wake_passes, prepare_effect_reads
 from nora.subject.eval_evidence import EvidenceError
 
 log = logging.getLogger(__name__)
+
+#: The typed `outcome` a declared input's event carries when admission itself
+#: declined it (`bridge_event.state == "intentional_skip"`).
+DECLINED_AT_ADMISSION = "declined_at_admission"
 
 
 def envelope(
@@ -62,6 +67,38 @@ def envelope(
         sent_ms=timestamp, received_ms=timestamp,
         queued_ms=int(time.time() * 1000),
         time_quality="upstream", message=message_to_dict(message), admission_rev=1)
+
+
+def message_envelope(
+    subject: Any, reader: Any, sender: PersonRef, text: str, *, mention: bool,
+    event_id: str, stamp: int,
+) -> Envelope:
+    """A resolved sender's message as the platform would journal it, at `stamp`.
+
+    Built for `ingress_declared`, never for the generated `envelope()` above:
+    sender, mention and clock are the case's own. The caller holds the
+    stimulus span current, so the carrier parents the bridge's spans to it.
+    """
+    platform, room = subject.room
+    ids = subject.deps.persons.platform_ids(platform, sender.person_id)
+    if not ids:
+        raise EvidenceError("the case sender has no account on the case platform")
+    account = min(ids, key=lambda value: (not value.startswith("+"), value))
+    mentions = (frozenset({subject.deps.registry.identity_for(platform).primary})
+                if mention else frozenset())
+    message = NormalizedMessage(
+        platform, room, "group", account, sender.name, stamp, text,
+        {"dataMessage": {"message": text}}, message_id=str(stamp), mentions=mentions)
+    carrier: dict[str, str] = {}
+    TraceContextTextMapPropagator().inject(carrier)
+    return Envelope(
+        platform=platform, account_key=reader._account_key, kind="message",
+        source_key=canonical_source_key(
+            platform, reader._account_key, room, "message", f"{stamp}:{event_id}"),
+        event_id=event_id, conversation_id=room, conversation_type="group",
+        sender_id=account, sender_name=sender.name, sent_ms=stamp, received_ms=stamp,
+        queued_ms=stamp, time_quality="upstream", message=message_to_dict(message),
+        admission_rev=1, trace=carrier)
 
 
 def declared_envelope(fields: Any) -> Envelope:
@@ -257,16 +294,32 @@ class JourneyDriver:
         """One declared production envelope through the same ingress: the
         reader that owns its (platform, account) stream, the journaled
         producer and the real admission settlement — its declared actor,
-        identity and sent/received/queued clock cross unsubstituted."""
+        identity and sent/received/queued clock cross unsubstituted. An
+        admission that declined the input returns its event with
+        `outcome == DECLINED_AT_ADMISSION`; any other state raises."""
         reader = self._declared_reader(declared)
         producer = StreamProducer(self.runtime.redis, reader.stream)
         _, canonical = await producer.enqueue(declared)
         if self.task is None:
             raise EvidenceError("the app never started for this journey")
         event, work = await settled_event(self.engine, canonical, self.task)
-        if event["state"] != "done":
+        admitted = dict(event)
+        if event["state"] == "intentional_skip":
+            admitted["outcome"] = DECLINED_AT_ADMISSION
+        elif event["state"] != "done":
             raise EvidenceError(f"bridge admission ended {event['state']!r}")
-        return declared, dict(event), [dict(row) for row in work]
+        return declared, admitted, [dict(row) for row in work]
+
+    def message_envelope(
+        self, sender: PersonRef, text: str, *, mention: bool, event_id: str, stamp: int,
+    ) -> Envelope:
+        """The case sender's message for this subject's Signal room and bridge reader."""
+        platform, _ = self.subject.room
+        reader = next((r for r in self.runtime.readers if r._platform == platform), None)
+        if reader is None:
+            raise EvidenceError("the subject composed no bridge reader for the case room")
+        return message_envelope(
+            self.subject, reader, sender, text, mention=mention, event_id=event_id, stamp=stamp)
 
     async def _owner_actions(self, owner: str) -> list[Any]:
         async with self.engine.connect() as conn:

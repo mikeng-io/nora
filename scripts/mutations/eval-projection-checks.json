@@ -93,8 +93,8 @@
   {
     "name": "projection reads another root in the same trace",
     "file": "evals/projection.py",
-    "old": "pending = [root_id]",
-    "new": "pending = [root_id, *children[spans[root_id][\"parent_span_id\"]]]",
+    "old": "pending = [root_id, *(key for key, row in spans.items() if row[\"trace_id\"] in bound)]",
+    "new": "pending = [root_id, *children[spans[root_id][\"parent_span_id\"]], *(key for key, row in spans.items() if row[\"trace_id\"] in bound)]",
     "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
   },
   {

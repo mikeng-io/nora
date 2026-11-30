@@ -232,3 +232,36 @@ def test_selectors_keep_the_loaded_case_and_version_order(tmp_path):
     }
     with pytest.raises(ValueError, match="unknown case selector"):
         select_cases("unknown-selector", corpora, suites=suites)
+
+
+def test_pseudonyms_resolve_every_string_of_a_case_but_its_id(tmp_path, monkeypatch):
+    case = _case("alias-id", 1, [])
+    case["counterfactual"] = {"varies": "alias-why", "why": "generated variation"}
+    case["world"] = {"handles": {"instagram": "@alias-handle"}}
+    case["seed"] = {"notes": ["alias-seed"]}
+    case["expect"] = [
+        {"at": "start", "check": "tools", "args_include": {"search": ["alias-spec"]}},
+        {"at": "start", "judge": "sample-rubric", "note": "alias-note"},
+    ]
+    mapping = tmp_path / "map"
+    mapping.write_text(
+        "alias-id==>real-id\nalias-why==>real-why\nalias-handle==>real-handle\n"
+        "alias-seed==>real-seed\nalias-spec==>real-spec\nalias-note==>real-note\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(pseudonyms.ENV, str(mapping))
+    loaded = _load(tmp_path / "cases.yaml", _corpus("generated", case)).cases[0]
+    tools_row, judge_row = loaded.expect
+    assert loaded.id == "alias-id"
+    assert loaded.world.handles == {"instagram": "@real-handle"}
+    assert loaded.seed == {"notes": ["real-seed"]}
+    assert loaded.counterfactual is not None and loaded.counterfactual.varies == "real-why"
+    assert tools_row.spec == {"args_include": {"search": ["real-spec"]}}
+    assert judge_row.note == "real-note"
+
+
+def test_a_selector_naming_both_a_corpus_and_a_suite_refuses(tmp_path):
+    loaded = _load(tmp_path / "cases.yaml", _corpus("smoke", _case("generated.a", 1, ["smoke"])))
+    with pytest.raises(ValueError, match="names both a corpus and a suite"):
+        select_cases("smoke", [loaded], suites=load_suites())
+    assert select_cases("generated.a", [loaded], suites=load_suites()) == [(loaded.cases[0], 1)]
