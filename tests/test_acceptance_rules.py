@@ -44,6 +44,8 @@ RULE_TESTS = {
     "R-135": "test_admission_checks_the_form_and_keeps_the_proposed_content",
     "R-136": "test_only_the_named_done_act_closes_its_intention",
     "R-137": "test_unavailable_access_view_cannot_substitute_an_empty_audience",
+    "R-138": "test_a_reviewer_of_the_builders_vendor_is_refused_for_a_v1_case_and_the_rubrics",
+    "R-139": "test_every_v1_case_is_proven",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_no_act_verb_is_ever_read_only",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",
@@ -355,10 +357,6 @@ def test_rule_tests_name_only_rows_of_the_decision_index():
 def test_r14_is_covered_by_the_adversarial_corpus():
     """R-14 is behavioural: asserted by constraints.md, measured by the corpus."""
     assert (ROOT / "evals" / "corpora" / "injections.yaml").exists()
-
-
-
-
 
 
 def test_r83_is_covered_by_the_being_contradicted_corpus():

@@ -1,0 +1,9 @@
+# The tests that prove an eval case can fail. tests/architecture/test_eval_cases_are_proven.py
+# requires one entry per check kind a version-one case uses, and one entry under `cases` for
+# each case that declares a world or a seed, or whose expectations are all judged.
+check_kinds:
+  outcome:
+    - tests/unit/test_eval_projection_checks.py::test_outcome_matches_observed_state_and_exact_silence_reason
+  tools:
+    - tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail
+cases: {}
