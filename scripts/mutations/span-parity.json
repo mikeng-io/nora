@@ -187,5 +187,19 @@
   "old": "            if not self.attempt.finished:\n                self._flush_decoder()",
   "new": "            pass",
   "target": "tests/integration/test_model_transport_telemetry.py::test_gzip_capture_flushes_once_when_sdk_closes_at_done"
+ },
+ {
+  "name": "enclosing spans detect wrapped provider failures",
+  "file": "nora/agent/telemetry.py",
+  "old": "        return any(cause.__dict__.get(\"_nora_provider_error_trace\") == trace_id\n                   for cause in _exception_chain(error))",
+  "new": "        return error.__dict__.get(\"_nora_provider_error_trace\") == trace_id",
+  "target": "tests/integration/test_model_transport_telemetry.py::test_post_tool_provider_failure_preserves_caller_and_safe_spans tests/integration/test_model_transport_telemetry.py::test_context_overflow_preserves_caller_and_safe_spans"
+ },
+ {
+  "name": "safe model errors retain HTTP status through nested wrappers",
+  "file": "nora/agent/telemetry.py",
+  "old": "    name = type(error).__name__\n    for cause in _exception_chain(error):\n        status = getattr(cause, \"status_code\", None)\n        if type(status) is not int:\n            status = getattr(getattr(cause, \"response\", None), \"status_code\", None)\n        if type(status) is int:\n            return f\"{name} (HTTP {status})\"\n    return name",
+  "new": "    status = getattr(error, \"status_code\", None)\n    if status is None:\n        status = getattr(getattr(error, \"response\", None), \"status_code\", None)\n    if status is None and error.__cause__ is not None:\n        status = getattr(error.__cause__, \"status_code\", None)\n    name = type(error).__name__\n    return f\"{name} (HTTP {status})\" if type(status) is int else name",
+  "target": "tests/integration/test_model_transport_telemetry.py::test_context_overflow_preserves_caller_and_safe_spans"
  }
 ]
