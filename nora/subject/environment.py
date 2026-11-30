@@ -14,6 +14,7 @@ import subprocess
 import uuid
 from collections.abc import Iterable, Mapping
 from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import TracebackType
@@ -27,7 +28,7 @@ from aiohttp import web
 from pydantic import BaseModel
 from sqlalchemy.engine import make_url
 
-from nora.subject.eval_evidence import EvidenceError
+from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.model_gateway import (
     _ADMITTED_DISPATCH,
     ModelGateway,
@@ -73,6 +74,14 @@ class BoundaryEvidenceError(EvidenceError):
         super().__init__(f"{message} ({detail})" if detail else message)
 
 
+@dataclass(frozen=True, slots=True)
+class UnavailableHit:
+    service: str
+    method: str
+    path: str
+    reason: str
+
+
 def _destination_category(value: Any) -> str:
     if isinstance(value, str):
         return "unix-path" if value.startswith("/") else "hostname"
@@ -107,6 +116,7 @@ class IsolatedServices:
         self.urls: dict[str, str] = {}
         self.redis_url = ""
         self.denied: list[dict[str, str]] = []
+        self.unavailable_hits: list[UnavailableHit] = []
         self._runners: list[web.AppRunner] = []
         self._process: asyncio.subprocess.Process | None = None
         self._directory: TemporaryDirectory[str] | None = None
@@ -138,10 +148,15 @@ class IsolatedServices:
         if not self.guarded:
             raise BoundaryEvidenceError(
                 ("external_dependency_not_isolated",), ("guard_uninstalled",))
+        if error := self._boundary_error():
+            raise error
+
+    def _boundary_error(self) -> BoundaryEvidenceError | None:
         if self.denied:
-            raise BoundaryEvidenceError(
+            return BoundaryEvidenceError(
                 (row["cause"] for row in self.denied), self._denial_diagnostics(),
             )
+        return None
 
     def _denial_diagnostics(self) -> tuple[str, ...]:
         return tuple(
@@ -149,8 +164,6 @@ class IsolatedServices:
         )
 
     def _record_mismatch(self, diagnostic: dict[str, str]) -> None:
-        from nora.subject.eval_evidence import current
-
         self.denied.append(diagnostic)
         if evidence := current():
             evidence.record("external_service_mismatch", **diagnostic)
@@ -165,12 +178,11 @@ class IsolatedServices:
 
     def unavailable_response(self, *, service: str, method: str, path: str,
                              reason: str) -> None:
-        """A declared-ungrounded response, with its reason kept private."""
-        diagnostic = {"operation": "unavailable_response",
-                      "cause": "external_response_unavailable",
-                      "service": service, "method": method, "path": path,
-                      "reason": reason}
-        self._record_mismatch(diagnostic)
+        """Record an unknown historical response at the world boundary."""
+        self.unavailable_hits.append(UnavailableHit(service, method, path, reason))
+        if evidence := current():
+            evidence.record("world.unavailable", service=service, method=method,
+                            path=path, reason=reason)
 
     def register_subject(self, subject: Any) -> None:
         self._subjects.append(subject)
@@ -602,9 +614,7 @@ class IsolatedServices:
             # first — must still unwind it, or the next case inherits the
             # refusals.
             self._unwind_guard()
-        if self._promote_denials and self.denied:
-            error = BoundaryEvidenceError(
-                (row["cause"] for row in self.denied), self._denial_diagnostics())
+        if self._promote_denials and (error := self._boundary_error()):
             if exc is not None:
                 raise error from exc
             raise error
