@@ -8,6 +8,7 @@ Every refusal is an ERROR trial, never a skip and never a guess.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -27,7 +28,7 @@ from evals.dispatch import Measured, dispatch, whole_trial
 from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
 from evals.judge import CanonicalJudge, JudgeResult
 from evals.outcome import ERROR
-from evals.projection import TrialProjection, project
+from evals.projection import UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
 from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
@@ -235,12 +236,33 @@ class Runner:
                 boundary = await effect_boundary(driver.engine)
                 with tracer.start_as_current_span("eval.stimulus") as span:
                     admitted, settled = await self._stimulus(driver, stimulus, index, admitted)
-                projection = await project(
-                    evidence, cursor=cursor, root=span.get_span_context(), engine=driver.engine,
-                    boundary=boundary, effect_scope=scope, facts=facts,
-                    bind=binding(admitted, settled))
+                projection = await self._project(
+                    driver, cursor, span.get_span_context(), boundary, scope, facts,
+                    binding(admitted, settled))
                 measured[stimulus.id] = Measured(projection, driver.semantic_now_ms())
         return measured
+
+    async def _project(
+        self, driver: JourneyDriver, cursor: tuple[int, int], root: Any, boundary: Any,
+        scope: Any, facts: tuple[EvidenceItem, ...], bind: dict[str, str],
+    ) -> TrialProjection:
+        """Project a settled stimulus once its work's own spans have finished.
+
+        Work rows settle a moment before the span that ran them ends; that gap is
+        the only reason to read again, and only for that one cause.
+        """
+        evidence = current()
+        assert evidence is not None
+        async with asyncio.timeout(self.wait_seconds):
+            while True:
+                try:
+                    return await project(
+                        evidence, cursor=cursor, root=root, engine=driver.engine,
+                        boundary=boundary, effect_scope=scope, facts=facts, bind=bind)
+                except EvidenceError as exc:
+                    if str(exc) != UNSETTLED_SPANS:
+                        raise
+                await asyncio.sleep(0.05)
 
     async def _stimulus(
         self, driver: JourneyDriver, stimulus: Stimulus, index: int, admitted: Admitted | None,
