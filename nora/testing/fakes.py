@@ -404,7 +404,6 @@ class FakeRecordStore:
         self, *, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
-        """Read human attachment rows, newest first, within the requested time bounds."""
         if self.fail_on_recent:
             raise RuntimeError("db down")
         if limit <= 0:
