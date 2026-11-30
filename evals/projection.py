@@ -303,11 +303,13 @@ async def project(
     optional reason/text) from its owner-bound settlement read. The cursor
     precedes the trial root. Scope and facts are resolved by the caller.
     """
-    spans, events = _subject_window(evidence.since(cursor), root)
+    window = evidence.since(cursor)
+    spans, events = _subject_window(window, root)
     sources: dict[str, Source] = {}
     inputs, outcomes, final = _stimuli(events, sources)
     shown, did = _span_items(spans, sources)
-    boundaries = tuple(_boundary_item(row, sources) for row in events
+    # The trial cursor also owns boundary events from outside the subject span tree.
+    boundaries = tuple(_boundary_item(row, sources) for row in window
                        if row["kind"] == WORLD_UNAVAILABLE)
     async with frozen_reads(engine) as reads:
         effects = await read_effects(

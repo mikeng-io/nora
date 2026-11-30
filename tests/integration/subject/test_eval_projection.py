@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from tempfile import TemporaryFile
 
 import pytest
+from opentelemetry.context import Context
 from opentelemetry.sdk.trace import TracerProvider
 
 from evals.checks import outcome, tools
@@ -92,7 +93,8 @@ async def test_trial_parts_trace_and_citations_are_bound_to_their_sources(tmp_pa
                 sent = _tool(tracer, "send_reply")
                 _settle(evidence, "first", "delivered", text="generated delivered text")
                 _start(evidence, "last")
-                evidence.record("world.unavailable", **WORLD)
+                with tracer.start_as_current_span("generated-boundary", context=Context()):
+                    evidence.record("world.unavailable", **WORLD)
                 _settle(evidence, "last", "silent", reason="generated_suppressed")
                 with tracer.start_as_current_span("chat", attributes={
                     "gen_ai.operation.name": "chat", "nora.model.role": "judge",
