@@ -55,6 +55,7 @@ from strands_evals.types.evaluation import (
 )
 
 from evals import pseudonyms
+from evals.case import substitute_trigger
 from evals.measurement import PROTOCOL, Measurement
 from evals.outcome import ERROR, FAIL, PASS, REVIEW
 from evals.recall import recall_facts
@@ -1081,26 +1082,6 @@ def _read_deployment(name: str) -> str:
             "$NORA_DEPLOYMENT_DIR at it "
             "(docs/engineering/evaluation-subject.md)."
         ) from exc
-
-
-def substitute_trigger(text: str, trigger: str) -> str:
-    """Render `{trigger}` / `{trigger_split}` against the CONFIGURED trigger.
-
-    Dropping it would break cases silently: `near_miss.yaml`'s cases assert that
-    trigger-SHAPED text does not fire, and a literal `{trigger}` does not fire
-    either — so they would PASS while asserting nothing.
-
-    The corpus holds RULES about `nora.tag.is_tagged`'s boundaries, not
-    literals. Rendered at DRIVE time against the composed subject's own
-    `engagement.trigger.text`, which is the deployment's — a corpus cannot
-    state a trigger of its own.
-
-    `{trigger_split}` is the same trigger with a space after its first
-    character — how "broken by whitespace" is expressed for an arbitrary
-    trigger.
-    """
-    split = f"{trigger[:1]} {trigger[1:]}" if len(trigger) > 1 else trigger
-    return text.replace("{trigger_split}", split).replace("{trigger}", trigger)
 
 
 #: A staged candidate whose body reached the notebook (`nora.domain.notes.
