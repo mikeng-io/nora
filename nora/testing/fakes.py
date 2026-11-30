@@ -75,8 +75,10 @@ from nora.domain.media import (
     MediaBytes,
     MediaObject,
     MediaRef,
+    TranscriptKind,
     VideoReadingKey,
     media_json,
+    transcript_matches_kind,
 )
 from nora.domain.models import (
     ConversationTarget,
@@ -391,24 +393,18 @@ class FakeRecordStore:
 
     async def recent(
         self, *, conversation_id: str, limit: int, as_of_ms: int | None = None,
+        kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
-        if self.fail_on_recent:
-            raise RuntimeError("db down")
-        matching = [
-            r for r in self.rows if r["conversation_id"] == conversation_id
-            and (as_of_ms is None or r["ts"] < as_of_ms + 1)
-        ]
-        matching.sort(key=lambda r: (r["ts"], r["id"]))
-        window = matching[-limit:] if limit > 0 else []
-        return [self._transcript_row(r, as_of_ms=as_of_ms) for r in window]
+        return await self.recent_before(
+            conversation_id=conversation_id, before_ts=None, limit=limit,
+            as_of_ms=as_of_ms, kind=kind,
+        )
 
     async def media_rows(
         self, *, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
-        """Mirrors `SqlRecordStore.media_rows`: this conversation's human rows
-        that hold media, `ts >= since_ts`, newest first. Raises when
-        `fail_on_recent` is set, as the SQL store raises on a database error."""
+        """Read human attachment rows, newest first, within the requested time bounds."""
         if self.fail_on_recent:
             raise RuntimeError("db down")
         if limit <= 0:
@@ -418,6 +414,7 @@ class FakeRecordStore:
             if r["conversation_id"] == conversation_id and r["ts"] >= since_ts
             and (as_of_ms is None or r["ts"] < as_of_ms + 1)
             and not r["is_nora"] and r["media_json"] is not None
+            and r["id"] not in self.hidden_ids
         ]
         matching.sort(key=lambda r: (r["ts"], r["id"]), reverse=True)
         return [self._transcript_row(r, as_of_ms=as_of_ms) for r in matching[:limit]]
@@ -467,20 +464,32 @@ class FakeRecordStore:
         return found, gone
 
     async def recent_before(
-        self, *, conversation_id: str, before_ts: int, limit: int,
-        as_of_ms: int | None = None,
+        self, *, conversation_id: str, before_ts: int | None, limit: int,
+        as_of_ms: int | None = None, kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
-        """Mirrors `SqlRecordStore.recent_before`: `recent` over the rows with
-        `ts < before_ts` only, edit/reaction folds bounded by `as_of_ms` and
-        the window capped at it too, as the SQL `_newest` does."""
         if self.fail_on_recent:
             raise RuntimeError("db down")
         matching = [r for r in self.rows
-                    if r["conversation_id"] == conversation_id and r["ts"] < before_ts
+                    if r["conversation_id"] == conversation_id
+                    and (before_ts is None or r["ts"] < before_ts)
                     and (as_of_ms is None or r["ts"] < as_of_ms + 1)]
-        matching.sort(key=lambda r: (r["ts"], r["id"]))
-        window = matching[-limit:] if limit > 0 else []
-        return [self._transcript_row(r, as_of_ms=as_of_ms) for r in window]
+        return self._transcript_window(matching, limit, as_of_ms, kind)
+
+    def _transcript_window(
+        self, matching: list[dict[str, Any]], limit: int, as_of_ms: int | None,
+        kind: TranscriptKind,
+    ) -> list[TranscriptRow]:
+        matching.sort(key=lambda r: (r["ts"], r["id"]), reverse=True)
+        rows: list[TranscriptRow] = []
+        for record in matching:
+            if len(rows) >= limit:
+                break
+            if record["id"] in self.hidden_ids:
+                continue
+            row = self._transcript_row(record, as_of_ms=as_of_ms)
+            if transcript_matches_kind(row.body, row.media_json, kind):
+                rows.append(row)
+        return rows[::-1]
 
     async def depth_to(self, *, conversation_id: str, ts: int) -> int | None:
         """Mirrors `SqlRecordStore.depth_to`: `None` when no row in this
@@ -527,16 +536,8 @@ class FakeRecordStore:
         return [self._transcript_row(r) for r in rows[:limit]]
 
     def _transcript_row(self, r: dict[str, Any], *, as_of_ms: int | None = None) -> TranscriptRow:
-        """The shared row -> `TranscriptRow` mapping for `recent` and
-        `since` — mirrors `SqlRecordStore._row` so the two stay legible
-        side by side, the edit fold included. `as_of_ms` folds the row's
-        edits and reactions only from what was recorded at or before it —
-        the `edits_before`/`before_ms` bounds the SQL reads carry."""
+        """Project edits and reactions at the same instant as the SQL store."""
         latest = self._latest_edit(r["id"], before_ms=as_of_ms)
-        # Mirrors `SqlRecordStore`'s `reaction_states` + `with_reactions`:
-        # the SAME union fold — legacy `message_reaction` deltas plus the
-        # typed reaction rows a wired `FakeObservationStore` holds — so a
-        # fake window annotates exactly what the SQL one would.
         typed = [
             s for s in (
                 self.observations._rows if self.observations is not None

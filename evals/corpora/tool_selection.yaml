@@ -1615,3 +1615,25 @@ cases:
     input: 搵張好笑嘅 reaction GIF send 出嚟，唔係 react 個 message
     metadata: {tools: [search_gifs], not_tools: [reaction_send]}
     snapshot: *room_a
+
+  - name: route_transcript_list_image_messages
+    entry: tag
+    expect: reply
+    mention: true
+    input: Which messages in this group contained a photo earlier? Tell me who posted each.
+    metadata:
+      tools: [load_transcript]
+      not_tools: [generate_image]
+      args_include: {load_transcript: [image]}
+    snapshot: *room_a
+
+  - name: route_media_search_by_picture_description
+    entry: tag
+    expect: reply
+    mention: true
+    input: Can you look for the photo showing red paper in someone's hands here?
+    metadata:
+      tools: [media_search]
+      not_tools: [generate_image]
+      args_include: {media_search: [room]}
+    snapshot: *room_a

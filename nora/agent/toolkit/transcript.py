@@ -13,6 +13,7 @@ from nora.domain.external_files import (
     render_file_links,
 )
 from nora.domain.media import LABELS as MEDIA_LABELS
+from nora.domain.media import TranscriptKind
 from nora.domain.models import (
     REACTION_PAIRS_MAX,
     TranscriptRow,
@@ -298,20 +299,23 @@ async def _read_window(
     asked: int,
     before_ts: int | None,
     as_of_ms: int | None = None,
+    kind: TranscriptKind = "all",
 ) -> tuple[list[TranscriptRow], bool]:
     """The newest `asked` rows (ending before `before_ts` when given), and"""
     fetch = asked + 1
     bound = before_ts
     if as_of_ms is not None:
         bound = as_of_ms + 1 if bound is None else min(bound, as_of_ms + 1)
+    filters = {"kind": kind} if kind != "all" else {}
     if bound is None:
-        rows = await store.recent(conversation_id=conversation_id, limit=fetch)
+        rows = await store.recent(conversation_id=conversation_id, limit=fetch, **filters)
     else:
         rows = await store.recent_before(
             conversation_id=conversation_id,
             before_ts=bound,
             limit=fetch,
             as_of_ms=as_of_ms,
+            **filters,
         )
     return _trim_window(rows, asked=asked)
 
@@ -333,12 +337,15 @@ def _trim_window(
     return kept, True
 
 
-def _older_note(rows: Sequence[TranscriptRow]) -> str:
+def _older_note(rows: Sequence[TranscriptRow], *, filtered: bool = False) -> str:
     """The paging hint, paid only when older rows exist (ADR 0015 §3). It"""
     oldest = datetime.fromtimestamp(rows[0].ts / 1000, tz=_HKT)
+    label = "matching messages" if filtered else "messages"
+    same_filter = " with the same filter" if filtered else ""
     return (
-        "Older messages exist before the first one here. To read further back, "
-        f'call again with before="{oldest:%Y-%m-%d %H:%M:%S}.{rows[0].ts % 1000:03d}".'
+        f"Older {label} exist before the first one here. To read further back, "
+        f'call again with before="{oldest:%Y-%m-%d %H:%M:%S}.{rows[0].ts % 1000:03d}"'
+        f"{same_filter}."
     )
 
 
