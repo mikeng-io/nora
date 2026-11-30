@@ -30,6 +30,10 @@ from nora.domain.ports import (
 log = logging.getLogger("nora.tools")
 
 
+class _IncompleteReferenceReadError(Exception):
+    pass
+
+
 def _make__serve_media(deps):
     content_checks = deps.content_checks
     metrics = deps.metrics
@@ -122,13 +126,13 @@ def _make__held_media(deps):
 
     async def _held_media(marker: str, tool: str) -> tuple[str, bytes, bool, str] | None:
         """`_held_image`'s custody check, with the blob's media type as the"""
+        truncated = False
         try:
             if tool == "generate_image":
                 reach = await room_sightings(
                     store, conversation_id=conversation_id, now_ms=now_ms(), window=_media_window,
                 )
-                if reach.truncated and len(marker) < 64:
-                    return None
+                truncated = reach.truncated
                 matches = {sha: sighting.media_type
                            for sha, sighting in code_matches(reach.sightings, marker).items()}
             else:
@@ -152,6 +156,8 @@ def _make__held_media(deps):
         else:
             canonical = await _canonical_self(marker, tool)
             if canonical is None:
+                if truncated:
+                    raise _IncompleteReferenceReadError
                 return None
             sha256, media_type = canonical, "image/*"
         if blob_store is None:
@@ -378,7 +384,13 @@ async def _generate_image__generate(c):
     resolved: dict[str, bytes] = {}
     for ref in c.refs:
         marker = ref.marker_code
-        held = await c._held_image(marker, "generate_image")
+        try:
+            held = await c._held_image(marker, "generate_image")
+        except _IncompleteReferenceReadError:
+            return True, None, {
+                "status": "unavailable",
+                "note": "The chat has older photos outside the lookup. No image was made.",
+            }
         if held is None:
             return True, None, {
                 "status": "nothing_found",

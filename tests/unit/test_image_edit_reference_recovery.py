@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs
-from nora.domain.media import MediaBlob, MediaObject
+from nora.domain.media import ROOM_MEDIA_ROWS, MediaBlob, MediaObject
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import ImageResult
 from nora.obs.metrics import Metrics
@@ -109,4 +109,15 @@ async def test_image_edit_reference_recovery(tmp_path):
     assert (await tools["generate_image"](prompt=prompt, reference_images=[recovered]))[
         "status"
     ] == "nothing_found"
+    assert provider.calls == []
+
+    for age in range(305, 306 + ROOM_MEDIA_ROWS):
+        await append("Older photo", age, digest="e1" * 32)
+    await append("Recent known photo", 1, digest=sha)
+    made = await tools["generate_image"](prompt=prompt, reference_images=[recovered])
+    assert made["status"] == "ok"
+    assert provider.calls == [(prompt, [ORIGINAL])]
+    provider.calls.clear()
+    missing = await tools["generate_image"](prompt=prompt, reference_images=["f1" * 3])
+    assert missing["status"] == "unavailable" and "outside" in missing["note"]
     assert provider.calls == []
