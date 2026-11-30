@@ -1,0 +1,219 @@
+[
+  {
+    "name": "a failed check no longer skips the judge",
+    "file": "evals/dispatch.py",
+    "old": "if row.judge is None or row.at in unmet:",
+    "new": "if row.judge is None:",
+    "target": "tests/unit/test_eval_dispatch.py::test_a_failed_check_skips_the_judge_for_its_stimulus"
+  },
+  {
+    "name": "a failed check anywhere skips every stimulus's judge",
+    "file": "evals/dispatch.py",
+    "old": "if row.judge is None or row.at in unmet:",
+    "new": "if row.judge is None or unmet:",
+    "target": "tests/unit/test_eval_dispatch.py::test_a_failed_check_at_one_stimulus_leaves_another_stimulus_judged"
+  },
+  {
+    "name": "a passing silent outcome no longer reaches the judge",
+    "file": "evals/dispatch.py",
+    "old": "if row.judge is None or row.at in unmet:",
+    "new": "if row.judge is None or row.at in unmet or dict(measured[row.at].projection.outcome.fields).get(\"type\") == \"silence\":",
+    "target": "tests/unit/test_eval_dispatch.py::test_a_passing_silent_outcome_still_calls_the_judge_with_rubric_and_note"
+  },
+  {
+    "name": "the judge criterion drops the case note",
+    "file": "evals/dispatch.py",
+    "old": "criterion = rubric.text if row.note is None else f\"{rubric.text}\\n\\n{row.note}\"",
+    "new": "criterion = rubric.text",
+    "target": "tests/unit/test_eval_dispatch.py::test_a_passing_silent_outcome_still_calls_the_judge_with_rubric_and_note"
+  },
+  {
+    "name": "the roll-up sees only the last stimulus's world evidence",
+    "file": "evals/dispatch.py",
+    "old": "happened=tuple(item for row in measured for item in row.projection.happened),",
+    "new": "happened=measured[-1].projection.happened,",
+    "target": "tests/unit/test_eval_dispatch.py::test_a_world_unavailable_hit_at_any_stimulus_makes_the_trial_unknown"
+  },
+  {
+    "name": "an unknown rubric is looked up without a refusal",
+    "file": "evals/rubrics.py",
+    "old": "if name not in rubrics:",
+    "new": "if False:",
+    "target": "tests/unit/test_eval_rubrics.py::test_an_unknown_rubric_is_refused"
+  },
+  {
+    "name": "an unknown gate is accepted",
+    "file": "evals/rubrics.py",
+    "old": "if set(gates) - set(REQUIRED_FAMILIES):",
+    "new": "if False:",
+    "target": "tests/unit/test_eval_rubrics.py::test_an_unknown_gate_is_refused"
+  },
+  {
+    "name": "the participation wait settles on the turn",
+    "file": "evals/frontdoor.py",
+    "old": "\"participation_settled\": settle_participation,",
+    "new": "\"participation_settled\": settle_turn,",
+    "target": "tests/integration/subject/test_eval_frontdoor.py::test_a_participation_wait_settles_on_its_fire_and_the_fires_actions"
+  },
+  {
+    "name": "the wake wait settles on the turn",
+    "file": "evals/frontdoor.py",
+    "old": "\"wake_closed\": settle_wake,",
+    "new": "\"wake_closed\": settle_turn,",
+    "target": "tests/integration/subject/test_eval_frontdoor.py::test_a_wake_wait_settles_on_the_claim_its_own_message_closes"
+  },
+  {
+    "name": "the turn wait settles on a wake claim",
+    "file": "evals/frontdoor.py",
+    "old": "\"turn_settled\": settle_turn,",
+    "new": "\"turn_settled\": settle_wake,",
+    "target": "tests/integration/subject/test_eval_frontdoor.py::test_a_turn_wait_settles_on_the_actions_its_own_work_owns"
+  },
+  {
+    "name": "a declined admission is read as a turn",
+    "file": "evals/frontdoor.py",
+    "old": "if admitted.event.get(\"outcome\") == DECLINED_AT_ADMISSION:",
+    "new": "if False:",
+    "target": "tests/integration/subject/test_eval_frontdoor.py::test_an_admission_that_declines_a_declared_input_is_typed_not_raised"
+  },
+  {
+    "name": "a declined declared input raises again",
+    "file": "nora/subject/journey.py",
+    "old": "if event[\"state\"] == \"intentional_skip\":",
+    "new": "if False:",
+    "target": "tests/integration/subject/test_eval_frontdoor.py::test_an_admission_that_declines_a_declared_input_is_typed_not_raised"
+  },
+  {
+    "name": "the stimulus is stamped with the wall clock",
+    "file": "nora/subject/journey.py",
+    "old": "queued_ms=stamp, time_quality=\"upstream\", message=message_to_dict(message),",
+    "new": "queued_ms=int(time.time() * 1000), time_quality=\"upstream\", message=message_to_dict(message),",
+    "target": "tests/integration/subject/test_eval_runner.py::test_each_case_is_rolled_up_from_a_message_that_entered_through_the_front_door"
+  },
+  {
+    "name": "every sender is the first generated account",
+    "file": "nora/subject/journey.py",
+    "old": "account = min(ids, key=lambda value: (not value.startswith(\"+\"), value))",
+    "new": "account = \"+852111\"",
+    "target": "tests/integration/subject/test_eval_runner.py::test_each_case_is_rolled_up_from_a_message_that_entered_through_the_front_door"
+  },
+  {
+    "name": "a seeded case runs",
+    "file": "evals/runner.py",
+    "old": "if case.seed:",
+    "new": "if False:",
+    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_a_seeded_case_is_an_error_because_seed_execution_is_unavailable"
+  },
+  {
+    "name": "an exhausted budget still admits a trial",
+    "file": "evals/runner.py",
+    "old": "self.budget.would_admit()",
+    "new": "pass",
+    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_an_exhausted_budget_makes_every_remaining_trial_an_error"
+  },
+  {
+    "name": "an unknown rubric is not refused before the trial",
+    "file": "evals/runner.py",
+    "old": "rubric_for(rubrics, row.judge)",
+    "new": "pass",
+    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_a_judge_row_naming_an_unknown_rubric_is_an_error"
+  },
+  {
+    "name": "the trial no longer converts a failure into ERROR",
+    "file": "evals/runner.py",
+    "old": "except Exception as exc:  # noqa: BLE001 -- the trial is the error boundary",
+    "new": "except KeyError as exc:  # noqa: BLE001",
+    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_a_seeded_case_is_an_error_because_seed_execution_is_unavailable"
+  },
+  {
+    "name": "an unmet requirement is accepted",
+    "file": "evals/runner.py",
+    "old": "if any(not features.get(name, False) for name in case.requires):",
+    "new": "if False:",
+    "target": "tests/integration/subject/test_eval_runner.py::test_an_unknown_or_unmet_requirement_is_an_error"
+  },
+  {
+    "name": "a stimulus is projected from the trace the root parents only",
+    "file": "evals/projection.py",
+    "old": "rows = [row for row in events if row.get(\"trace_id\") in bound | {trace_id}]",
+    "new": "rows = [row for row in events if row.get(\"trace_id\") == trace_id]",
+    "target": "tests/integration/subject/test_eval_runner.py::test_a_failed_check_skips_the_judge_and_is_scoped_to_its_own_stimulus"
+  },
+  {
+    "name": "a model span's input is repeated in did",
+    "file": "evals/projection.py",
+    "old": "for event in events if event[\"name\"] not in _INPUT_EVENTS]",
+    "new": "for event in events]",
+    "target": "tests/unit/test_eval_projection_inputs.py::test_a_model_spans_input_is_shown_once_and_not_repeated_in_did"
+  },
+  {
+    "name": "a settled wake is an invalid settlement",
+    "file": "evals/projection.py",
+    "old": "elif state == \"settled\":",
+    "new": "elif state == \"never\":",
+    "target": "tests/integration/subject/test_eval_frontdoor.py::test_a_wake_wait_settles_on_the_claim_its_own_message_closes"
+  },
+  {
+    "name": "an undeclared stub call is not recorded",
+    "file": "nora/subject/bridge_stubs.py",
+    "old": "self.environment.unrecorded_response(",
+    "new": "(lambda **_: None)(",
+    "target": "tests/integration/subject/test_bridge_stubs.py::test_a_malformed_action_is_an_undeclared_call_and_a_missing_ledger_is_unwired"
+  },
+  {
+    "name": "health ignores the declared transport",
+    "file": "nora/subject/bridge_stubs.py",
+    "old": "ok, degraded = _HEALTH[state]",
+    "new": "ok, degraded = _HEALTH[\"up\"]",
+    "target": "tests/integration/subject/test_bridge_stubs.py::test_health_and_identity_answer_from_the_declared_transport"
+  },
+  {
+    "name": "an instagram session is always authenticated",
+    "file": "nora/subject/bridge_stubs.py",
+    "old": "\"session\": \"authenticated\" if state == \"up\" else state,",
+    "new": "\"session\": \"authenticated\",",
+    "target": "tests/integration/subject/test_bridge_stubs.py::test_an_instagram_session_that_needs_a_person_is_not_authenticated"
+  },
+  {
+    "name": "signal serves no action route",
+    "file": "nora/subject/bridge_stubs.py",
+    "old": "app.router.add_post(\"/v1/actions\", self._signal_action)",
+    "new": "pass",
+    "target": "tests/integration/subject/test_bridge_stubs.py::test_a_malformed_action_is_an_undeclared_call_and_a_missing_ledger_is_unwired"
+  },
+  {
+    "name": "a not_running adapter stays enabled",
+    "file": "nora/subject/bridge_stubs.py",
+    "old": "for platform, state in self.transports.items() if state == \"not_running\"}",
+    "new": "for platform, state in self.transports.items() if state == \"none\"}",
+    "target": "tests/integration/subject/test_bridge_stubs.py::test_a_declaration_outside_the_known_transports_is_refused"
+  },
+  {
+    "name": "a pseudonym is resolved in the anchor and messages only",
+    "file": "evals/case.py",
+    "old": "resolved = pseudonyms.resolve(value)",
+    "new": "resolved = value",
+    "target": "tests/unit/test_eval_case.py::test_pseudonyms_resolve_every_string_of_a_case_but_its_id"
+  },
+  {
+    "name": "a name that is a corpus and a suite selects one",
+    "file": "evals/case.py",
+    "old": "if name in corpus_names and name in suites:",
+    "new": "if False:",
+    "target": "tests/unit/test_eval_case.py::test_a_selector_naming_both_a_corpus_and_a_suite_refuses"
+  },
+  {
+    "name": "run proceeds without an approval",
+    "file": "evals/runner_cli.py",
+    "old": "require_approval(\"plan\", digest)",
+    "new": "pass",
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_a_plan_nobody_approved"
+  },
+  {
+    "name": "run proceeds without a plan",
+    "file": "evals/runner_cli.py",
+    "old": "if args.plan is None:",
+    "new": "if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_without_a_run_plan"
+  }
+]

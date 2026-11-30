@@ -216,11 +216,11 @@ def _stimulus(
         raise ValueError("message requires string text and boolean mention")
     if "from" in message:
         pseudonym = _name(message["from"], "message.from")
-        sender = resolve(anchor.platform, pseudonyms.resolve(pseudonym))
+        sender = resolve(anchor.platform, pseudonym)
     else:
         sender = default_member(anchor)
     return Stimulus(identifier, message=Message(
-        sender, substitute_trigger(pseudonyms.resolve(text), trigger), mention,
+        sender, substitute_trigger(text, trigger), mention,
     ))
 
 
@@ -228,13 +228,17 @@ def _case(
     value: Any, trigger: str, resolve: Callable[[str, str], PersonRef],
     default_member: Callable[[Anchor], PersonRef],
 ) -> Case:
-    row = _mapping(value, "case", allowed=_CASE_KEYS,
+    # The whole case resolves once, here; its id stays the corpus's own name.
+    resolved = pseudonyms.resolve(value)
+    if isinstance(resolved, dict) and isinstance(value, dict) and "id" in value:
+        resolved["id"] = value["id"]
+    row = _mapping(resolved, "case", allowed=_CASE_KEYS,
                    required={"id", "version", "anchor", "stimuli", "expect"})
     anchor_keys = {"platform", "conversation_id", "before_ms"}
     at = _mapping(row["anchor"], "anchor", required=anchor_keys, allowed=anchor_keys)
     anchor = Anchor(
         _name(at["platform"], "anchor.platform"),
-        pseudonyms.resolve(_name(at["conversation_id"], "anchor.conversation_id")),
+        _name(at["conversation_id"], "anchor.conversation_id"),
         _positive_int(at["before_ms"], "anchor.before_ms"),
     )
     counterfactual = None
@@ -311,12 +315,22 @@ def missing_suite_tags(
     return {name: tuple(sorted(tags - loaded)) for name, tags in suites.items() if tags - loaded}
 
 
+def refuse_ambiguous_selector(
+    name: str, corpus_names: Set[str], suites: Mapping[str, Any],
+) -> None:
+    """A name that is both a corpus and a suite selects nothing until one is renamed."""
+    if name in corpus_names and name in suites:
+        raise ValueError("selector names both a corpus and a suite")
+
+
 def select_cases(
     name: str, corpora: Sequence[Corpus], *, suites: Mapping[str, frozenset[str]] | None = None,
 ) -> list[tuple[Case, int]]:
     """Select in load order, preferring a case id, then corpus, suite or tag."""
     if suites is None:
         suites = load_suites()
+    if not any(case.id == name for corpus in corpora for case in corpus.cases):
+        refuse_ambiguous_selector(name, {corpus.corpus for corpus in corpora}, suites)
     loaded = [case for corpus in corpora for case in corpus.cases]
     selected = [case for case in loaded if case.id == name]
     if selected:

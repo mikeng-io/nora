@@ -26,6 +26,8 @@ _SETTLED = "stimulus.settled"
 _LIFECYCLE = {"call_started", "call_finished", "call_cancelled", "tool_started", "tool_finished"}
 _JSON_STRING = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"')
 _REQUEST_BODY = "nora.model.request.body"
+_INPUT_EVENTS = {"gen_ai.system.message", "gen_ai.user.message", "gen_ai.assistant.message",
+                 "gen_ai.tool.message"}
 _INPUT_KEYS = {"gen_ai.input.messages", "gen_ai.system_instructions", "gen_ai.tool.definitions"}
 Source = Mapping[str, Any] | EvidenceItem
 
@@ -50,10 +52,15 @@ def _digest(text: str) -> str:
 
 
 def _subject_window(
-    events: list[dict[str, Any]], root: SpanContext,
+    events: list[dict[str, Any]], root: SpanContext, bind: Mapping[str, str],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     trace_id, root_id = f"{root.trace_id:032x}", f"{root.span_id:016x}"
-    rows = [row for row in events if row.get("trace_id") == trace_id]
+    # The bridge starts each durable attempt in a trace of its own, linked to the
+    # producer rather than parented to it; a trace holding a span that carries
+    # one of the stimulus's own identities belongs to that stimulus.
+    bound = {row["trace_id"] for row in events
+             if any(row.get("attributes", {}).get(key) == value for key, value in bind.items())}
+    rows = [row for row in events if row.get("trace_id") in bound | {trace_id}]
     started = {row["span_id"]: row for row in rows if row["kind"] == "span_started"}
     finished = {row["span_id"]: row for row in rows if row["kind"] == "span_finished"}
     spans = started | finished
@@ -63,7 +70,7 @@ def _subject_window(
     for span_id, row in spans.items():
         children[row["parent_span_id"]].append(span_id)
     included: set[str] = set()
-    pending = [root_id]
+    pending = [root_id, *(key for key, row in spans.items() if row["trace_id"] in bound)]
     while pending:
         span_id = pending.pop()
         if span_id in included or spans[span_id]["attributes"].get("nora.model.role") == "judge":
@@ -76,8 +83,7 @@ def _subject_window(
         (row for key, row in finished.items() if key in included),
         key=lambda row: (row["start_time"], (started.get(row["span_id"]) or row)["order"]),
     )
-    bound = [row for row in rows if row.get("span_id") in included]
-    return ordered, bound
+    return ordered, [row for row in rows if row.get("span_id") in included]
 
 
 def _span_errored(status: str, lifecycle: list[dict[str, Any]], *, is_tool: bool) -> bool:
@@ -106,6 +112,13 @@ def _span_items(
             continue
         citation = f"sp:{span['span_id']}"
         sources[citation] = span
+        if not tool:
+            # What a model was shown is the `shown` part; `did` carries what it did.
+            attrs = {key: value for key, value in attrs.items() if key not in _INPUT_KEYS}
+            events = [{**event, "attributes": {
+                key: value for key, value in event["attributes"].items()
+                if key not in _INPUT_KEYS and key != _REQUEST_BODY}}
+                for event in events if event["name"] not in _INPUT_EVENTS]
         fields = [("type", "tool" if tool else "model" if model else "call_lifecycle")]
         if tool:
             fields.append(("tool", tool))
@@ -175,6 +188,8 @@ def _settlement(row: dict[str, Any], citation: str) -> EvidenceItem:
         fields = (("type", "silence"), ("reason", reason))
     elif state == "declined_at_admission":
         fields = (("type", "admission"), ("state", state))
+    elif state == "settled":
+        fields = (("type", "settlement"), ("state", state))
     else:
         raise EvidenceError("invalid stimulus settlement")
     if row.get("receipt") is None:
@@ -310,16 +325,19 @@ async def project(
     effect_scope: EffectScope,
     scope: tuple[EvidenceItem, ...] = (),
     facts: tuple[EvidenceItem, ...] = (),
+    bind: Mapping[str, str] | None = None,
 ) -> TrialProjection:
     """Project a settled trial or raise EvidenceError for an invalid measurement.
 
     The caller records stimulus.started (stimulus_id, input, at_ms) before
     ingress and stimulus.settled (same stimulus_id, state, at_ms, receipt,
     optional reason/text) from its owner-bound settlement read. The cursor
-    precedes the trial root. Scope and facts are resolved by the caller.
+    precedes the trial root. Scope and facts are resolved by the caller. `bind`
+    names span attributes (`nora.bridge.event_id`) whose value ties a trace the
+    root does not parent to this stimulus.
     """
     window = evidence.since(cursor)
-    spans, events = _subject_window(window, root)
+    spans, events = _subject_window(window, root, bind or {})
     sources: dict[str, Source] = {}
     inputs, outcomes, final = _stimuli(events, sources)
     shown, did = _span_items(spans, sources)
