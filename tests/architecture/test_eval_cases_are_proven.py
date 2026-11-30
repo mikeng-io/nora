@@ -13,6 +13,7 @@ import yaml
 
 from evals.case import Case, load_corpus
 from nora.domain.models import PersonRef
+from scripts.check_contribution_content import CORPUS_PATH, V1_CORPUS
 from tests.architecture.test_decision_index_tests_exist import _qualified_names
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,11 +73,33 @@ def proof_nodes(entry: Any, label: str) -> tuple[list[str], list[str]]:
     return entry, []
 
 
+def form_problems(corpora: Path) -> list[str]:
+    """Corpora the PR review check can read: a safe name, and `schema_version: 1` written the
+    one way its regex matches. The check cannot parse YAML, so any other spelling of version
+    one would reach master with no cross-vendor review."""
+    found: list[str] = []
+    for path in sorted(corpora.iterdir()):
+        if not CORPUS_PATH.fullmatch(f"evals/corpora/{path.name}"):
+            found.append(f"{path.name}: a corpus file name is [a-z0-9_]+.yaml")
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+            document = yaml.safe_load(text)
+        except (UnicodeDecodeError, yaml.YAMLError) as error:
+            found.append(f"{path.name}: the corpus does not parse: {error}")
+            continue
+        version = document.get("schema_version") if isinstance(document, dict) else None
+        if type(version) is int and version == 1 and not V1_CORPUS.search(text):
+            found.append(f"{path.name}: write `schema_version: 1` in canonical block form")
+    return found
+
+
 def problems(
     corpora: Path, proofs: Mapping[str, Any], root: Path, identity: Path = IDENTITY
 ) -> list[str]:
     """One message per unproven check kind, unproven case, missing test or unloadable corpus."""
     cases, found = v1_cases(corpora, identity)
+    found.extend(form_problems(corpora))
     kinds = proofs.get("check_kinds") or {}
     by_case = proofs.get("cases") or {}
     used = {row.check: case.id for case in cases for row in case.expect if row.check}
@@ -203,3 +226,55 @@ def test_a_v1_corpus_that_does_not_load_is_a_problem_not_a_skip(tmp_path: Path) 
     _write(tmp_path, {"id": "broken"})
     [message] = problems(tmp_path, _PROOF, ROOT)
     assert message.startswith("generated.yaml: the corpus does not load")
+
+
+_CANONICAL = "schema_version: 1\ncorpus: x\ndefaults: {k: 3, bind: pass_k}\ncases: []\n"
+_ESCAPES = {
+    "quoted key": '"schema_version": 1\ncorpus: x\ndefaults: {k: 3, bind: pass_k}\ncases: []\n',
+    "flow mapping": "{schema_version: 1, corpus: x, defaults: {k: 3, bind: pass_k}, cases: []}\n",
+    "json mapping": '{"schema_version": 1, "corpus": "x", "defaults": {"k": 3, "bind": "pass_k"},'
+                    ' "cases": []}\n',
+    "indented top level": "  schema_version: 1\n  corpus: x\n  defaults: {k: 3, bind: pass_k}\n"
+                          "  cases: []\n",
+    "signed one": _CANONICAL.replace(": 1", ": +1", 1),
+    "zero-padded one": _CANONICAL.replace(": 1", ": 01", 1),
+    "hex one": _CANONICAL.replace(": 1", ": 0x1", 1),
+    "tagged one": _CANONICAL.replace(": 1", ": !!int 1", 1),
+    "byte-order mark": "\ufeff" + _CANONICAL,
+}
+
+
+def test_the_canonical_form_is_one_the_review_check_matches_and_the_loader_reads(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "generated.yaml").write_text(_CANONICAL, encoding="utf-8")
+    assert V1_CORPUS.search(_CANONICAL)
+    assert form_problems(tmp_path) == []
+    cases, found = v1_cases(tmp_path, IDENTITY)
+    assert (cases, found) == ([], [])
+
+
+@pytest.mark.parametrize("form", sorted(_ESCAPES))
+def test_a_v1_corpus_the_review_check_cannot_match_turns_the_gate_red(
+    tmp_path: Path, form: str
+) -> None:
+    text = _ESCAPES[form]
+    assert yaml.safe_load(text)["schema_version"] == 1, "the form must be one YAML reads as v1"
+    assert not V1_CORPUS.search(text)
+    (tmp_path / "generated.yaml").write_text(text, encoding="utf-8")
+    assert form_problems(tmp_path) == [
+        "generated.yaml: write `schema_version: 1` in canonical block form"
+    ]
+    assert problems(tmp_path, _PROOF, ROOT)
+
+
+@pytest.mark.parametrize("name", ["x y.yaml", "Upper.yaml", "x.yml", "x%41.yaml", "notes.md"])
+def test_an_unusual_corpus_file_name_turns_the_gate_red(tmp_path: Path, name: str) -> None:
+    (tmp_path / name).write_text("- id: legacy\n", encoding="utf-8")
+    assert form_problems(tmp_path) == [f"{name}: a corpus file name is [a-z0-9_]+.yaml"]
+
+
+def test_a_legacy_corpus_may_spell_its_version_any_way(tmp_path: Path) -> None:
+    legacy = _ESCAPES["quoted key"].replace(": 1", ": 2")
+    (tmp_path / "legacy.yaml").write_text(legacy, encoding="utf-8")
+    assert form_problems(tmp_path) == []
