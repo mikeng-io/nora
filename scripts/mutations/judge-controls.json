@@ -19,5 +19,12 @@
     "old": "max_tokens=self.max_tokens,",
     "new": "max_tokens=4096,",
     "target": "tests/integration/test_judge_controls.py::test_selected_triple_output_allowance_reaches_both_judge_paths"
+  },
+  {
+    "name": "Responses without usage are captured but refused before judge handoff",
+    "file": "nora/agent/run_budget_transport.py",
+    "old": "                raise budget._fail(\n                    \"run budget: response carried no usage\"\n                    f\" (status={status} content-type={ctype}\"\n                    f\" body={snippet!r})\")",
+    "new": "                return response",
+    "target": "tests/integration/test_judge_controls.py::test_frozen_controls_use_real_consumers_capture_and_shared_budget[unknown_usage-ERROR-1] tests/integration/test_judge_controls.py::test_frozen_controls_use_real_consumers_capture_and_shared_budget[schema_rejected-ERROR-1]"
   }
 ]
