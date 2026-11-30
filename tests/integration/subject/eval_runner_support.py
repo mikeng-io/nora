@@ -88,7 +88,9 @@ class GeneratedModel:
 
     def _judge(self, body: dict[str, Any]) -> web.Response:
         text = body["messages"][-1]["content"]
-        cited = re.findall(r'<item\s[^>]*\bid="([^"]+)"', text)[:1]
+        tag = re.search(r"<item\b([^>]*)>", text)
+        found = re.search(r'\bid="([^"]+)"', tag.group(1)) if tag else None
+        cited = [found.group(1)] if found else []
         answer = {"reasoning": "generated judgement", "verdict": self.verdict, "citations": cited}
         response = completion(JUDGE, json.dumps(answer))["response"]
         return web.json_response(response["json"], headers=response["headers"])
