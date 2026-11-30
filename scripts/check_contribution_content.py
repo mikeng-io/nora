@@ -6,6 +6,7 @@ spelling/style suggestions are advisory. No model or language service is called.
 
 from __future__ import annotations
 
+import base64
 import html
 import json
 import os
@@ -16,6 +17,7 @@ import sys
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from scripts.check_commit_subject import SUBJECT_RE, TYPES_RE, check_message, check_subject
 
@@ -135,7 +137,11 @@ def commit_problems(commits: list[dict]) -> list[str]:
 
 
 def pr_problems(
-    item: dict, repository: str, release_login: str = "", commits: list[dict] | None = None
+    item: dict,
+    repository: str,
+    release_login: str = "",
+    commits: list[dict] | None = None,
+    requires_cross_vendor_review: bool = False,
 ) -> list[str]:
     title, body = item["title"].strip(), item.get("body") or ""
     errors = []
@@ -203,7 +209,7 @@ def pr_problems(
         if not substantive(mapping.get(name, "")):
             errors.append(f"Fill in `## {name}` with actual information/results.")
     if "Produced by" in mapping:
-        errors.extend(producer_problems(mapping["Produced by"]))
+        errors.extend(producer_problems(mapping["Produced by"], requires_cross_vendor_review))
     if has_placeholders(title + "\n" + body) or PLACEHOLDER.fullmatch(
         title.partition(":")[2].strip()
     ):
@@ -213,9 +219,31 @@ def pr_problems(
 
 PRODUCER_COLUMNS = ["role", "Environment", "Agent", "Model"]
 PRODUCER_ROLES = {"builder", "reviewer"}
+# ponytail: the vendor is read from the Agent harness, not the Model, so a same-vendor model
+# behind another harness passes (docs/engineering/orchestration.md, Reviewer independence).
+AGENT_VENDORS = {
+    "Claude Code": "Anthropic",
+    "Codex": "OpenAI",
+    "Devin": "Cognition",
+    "Antigravity": "Google",
+    "Kimi": "Moonshot",
+    "Kimi Code": "Moonshot",
+    "human": "human",
+}
+# A change to either needs a reviewer of another vendor (docs/engineering/evaluation-coverage.md,
+# The case lifecycle). The workflow runs on master PRs, so it binds when the eval line lands there.
+RUBRICS_PATH = "evals/rubrics.yaml"
+CORPORA_DIR = "evals/corpora/"
+# The one name shape the check reads; any other path under the directory needs review unread,
+# so a name cannot steer the contents request to another file.
+CORPUS_PATH = re.compile(r"evals/corpora/[a-z0-9_]+\.yaml")
+# ponytail: stdlib only, the workflow runs bare python3, so this reads one canonical spelling.
+# tests/architecture/test_eval_cases_are_proven.py fails any corpus that YAML reads as version
+# one but this does not match, so a corpus written another way never reaches review unseen.
+V1_CORPUS = re.compile(r"^schema_version\s*:\s*1\s*(?:#.*)?$", re.M)
 
 
-def producer_problems(text: str) -> list[str]:
+def producer_problems(text: str, requires_cross_vendor_review: bool = False) -> list[str]:
     """`## Produced by` is a table: one complete row per builder and reviewer."""
     rows = [
         [cell.strip() for cell in line.strip().strip("|").split("|")]
@@ -235,7 +263,33 @@ def producer_problems(text: str) -> list[str]:
         for column, cell in zip(PRODUCER_COLUMNS[1:], row[1:]):
             if not cell.strip(" -—"):
                 errors.append(f"`## Produced by` {row[0]} row is missing its {column}.")
+    if requires_cross_vendor_review:
+        errors.extend(cross_vendor_problems(body))
     return errors
+
+
+def cross_vendor_problems(body: list[list[str]]) -> list[str]:
+    """A reviewer whose vendor differs from every builder's, with every agent known."""
+    rows = [row for row in body if len(row) == len(PRODUCER_COLUMNS) and row[0] in PRODUCER_ROLES]
+    unknown = sorted({row[2] for row in rows if row[2] and row[2] not in AGENT_VENDORS})
+    if unknown:
+        return [
+            f"`## Produced by` names agent(s) {unknown} with no known vendor; "
+            f"use one of {sorted(AGENT_VENDORS)}."
+        ]
+    builders = {AGENT_VENDORS[row[2]] for row in rows if row[0] == "builder" and row[2]}
+    reviewers = {AGENT_VENDORS[row[2]] for row in rows if row[0] == "reviewer" and row[2]}
+    if not reviewers:
+        return [
+            "This change needs a `reviewer` row in `## Produced by`: an eval case or "
+            "`evals/rubrics.yaml` is reviewed by another vendor."
+        ]
+    if not reviewers - builders:
+        return [
+            "The `reviewer` row shares a vendor with a `builder` row; an eval case or "
+            "`evals/rubrics.yaml` is reviewed by another vendor."
+        ]
+    return []
 
 
 def issue_problems(item: dict) -> list[str]:
@@ -315,6 +369,43 @@ def save_text(item: dict) -> None:
         )
 
 
+def contents_path(repository: str, path: str, ref: str) -> str:
+    """The contents request for `path` at `ref`, with the path quoted so it stays one segment run."""
+    return f"/repos/{repository}/contents/{quote(path, safe='/')}?ref={quote(ref, safe='')}"
+
+
+def requires_cross_vendor_review(github, repository: str, number: int, head_sha: str) -> bool:
+    """True when the PR changes `evals/rubrics.yaml`, a version-one eval corpus or any other
+    path under `evals/corpora/` than a `[a-z0-9_]+.yaml` file (its name is never read).
+
+    A removed file is a retirement, not a review. The head is never on disk, so a corpus's
+    version is read from its content at the head SHA; any read failure propagates and the
+    check publishes `failure`, never a pass.
+    """
+    page = 1
+    while page <= 30:
+        files = github("GET", f"/repos/{repository}/pulls/{number}/files?per_page=100&page={page}")
+        for changed in files:
+            path = changed["filename"]
+            if changed["status"] == "removed":
+                continue
+            if path == RUBRICS_PATH:
+                return True
+            if path.startswith(CORPORA_DIR) and not CORPUS_PATH.fullmatch(path):
+                return True
+            if CORPUS_PATH.fullmatch(path):
+                blob = github("GET", contents_path(repository, path, head_sha))
+                if blob.get("encoding") != "base64":
+                    raise ValueError(f"cannot read {path} at the head commit")
+                text = base64.b64decode(blob["content"]).decode("utf-8")
+                if V1_CORPUS.search(text):
+                    return True
+        if len(files) < 100:
+            return False
+        page += 1
+    raise ValueError("pull request changes more files than the check reads")
+
+
 def check_pr(github, repository: str, number: int, event_head: str = "") -> int:
     try:
         item = github("GET", f"/repos/{repository}/pulls/{number}")
@@ -369,7 +460,15 @@ def check_pr(github, repository: str, number: int, event_head: str = "") -> int:
             if len(batch) < 100:
                 break
             page += 1
-        errors = pr_problems(item, repository, release_login=login, commits=commits)
+        errors = pr_problems(
+            item,
+            repository,
+            release_login=login,
+            commits=commits,
+            requires_cross_vendor_review=requires_cross_vendor_review(
+                github, repository, number, item["head"]["sha"]
+            ),
+        )
         summary = (
             "\n".join(f"- {error}" for error in errors)
             or "Title and body follow the contribution rules."
