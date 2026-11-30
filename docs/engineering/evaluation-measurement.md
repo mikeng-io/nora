@@ -35,8 +35,11 @@ Its parts are `scope`, `stimulus`, `shown`, `facts`, `did`, `happened`,
 call in order, each with its arguments, its result or refusal, and its error or
 cancellation; `happened` holds the delivery or typed silence, the database
 effects and the boundary refusals. It is derived from Nora's spans under the
-trial root plus canonical effects in one repeatable-read cut; judge spans stay
-in the trace but outside the subject projection. Citations use typed ids for
+stimulus's root, the durable attempts the bridge starts for that stimulus in
+traces of their own (bound by the stimulus's event or wake identity), plus
+canonical effects in one repeatable-read cut; judge spans stay in the trace but
+outside the subject projection. What a model was shown is in `shown` once; `did`
+carries what it did. Citations use typed ids for
 spans (`sp:`), database rows (`db:`), boundary events (`bnd:`) and retained
 references (`ref:`), and every citation must resolve to evidence the consumer
 was shown.
