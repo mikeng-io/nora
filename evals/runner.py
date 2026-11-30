@@ -246,11 +246,7 @@ class Runner:
         self, driver: JourneyDriver, cursor: tuple[int, int], root: Any, boundary: Any,
         scope: Any, facts: tuple[EvidenceItem, ...], bind: dict[str, str],
     ) -> TrialProjection:
-        """Project a settled stimulus once its work's own spans have finished.
-
-        Work rows settle a moment before the span that ran them ends; that gap is
-        the only reason to read again, and only for that one cause.
-        """
+        """Project a settled stimulus; work rows settle just before their own spans end."""
         evidence = current()
         assert evidence is not None
         async with asyncio.timeout(self.wait_seconds):
