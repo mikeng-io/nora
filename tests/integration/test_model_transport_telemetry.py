@@ -14,6 +14,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from pydantic import BaseModel
 from strands import tool
 from strands.telemetry import tracer as sdk_telemetry
+from strands.types.exceptions import ContextWindowOverflowException, EventLoopException
 
 from nora.agent import factory
 from nora.app.raw_clients import _RelevanceGateModelClient
@@ -174,6 +175,73 @@ async def test_uncaptured_transport_adds_no_text_and_provider_errors_are_safe(ex
         assert errors.keys() == operations
         expected = "RuntimeError" if path == "stream-error" else "BadRequestError (HTTP 400)"
         assert all(status.description == expected for status in errors.values())
+
+
+def _assert_safe_wrapped_failure(exporter, wrapper, provider):
+    spans = exporter.get_finished_spans()
+    assert [span.name for span in spans if _ERROR in span.to_json()] == []
+    errors = {span.attributes.get(_OPER): span.status.description for span in spans
+              if span.status.status_code is trace.StatusCode.ERROR}
+    assert errors == {
+        "chat": f"{provider} (HTTP 400)",
+        "execute_event_loop_cycle": f"{provider} (HTTP 400)",
+        "invoke_agent": f"{wrapper} (HTTP 400)",
+    }
+
+
+async def test_post_tool_provider_failure_preserves_caller_and_safe_spans(exporter):
+    @tool
+    def return_result() -> str:
+        """Return a generated tool result."""
+        return "generated tool result"
+
+    failure = httpx.Response(400, json={"error": {"message": _ERROR}})
+    requests = []
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        if len(requests) == 1:
+            return _json_response("", tool_calls=[{
+                "id": "generated-call", "type": "function",
+                "function": {"name": "return_result", "arguments": "{}"},
+            }])
+        return failure
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        agent = _agent(_client(transport), [return_result], stream=False)
+        with pytest.raises(EventLoopException, match=_ERROR) as caught:
+            await agent.invoke_async(_PROMPT)
+    assert len(requests) == 2
+    assert requests[1]["messages"][-1]["role"] == "tool"
+    original = caught.value.original_exception
+    assert caught.value.__cause__ is original
+    assert isinstance(original, BadRequestError) and original.response is failure
+    _assert_safe_wrapped_failure(exporter, "EventLoopException", "BadRequestError")
+
+
+async def test_context_overflow_preserves_caller_and_safe_spans(exporter):
+    failure = httpx.Response(400, json={"error": {
+        "message": _ERROR, "code": "context_length_exceeded",
+    }})
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return failure
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        # A single pinned prompt leaves the real sliding window nothing to trim.
+        agent = _agent(_client(transport))
+        with pytest.raises(ContextWindowOverflowException, match="Unable to trim") as caught:
+            await agent.invoke_async(_PROMPT)
+    assert len(requests) == 1
+    overflow = caught.value.__cause__
+    assert isinstance(overflow, ContextWindowOverflowException)
+    original = overflow.__cause__
+    assert isinstance(original, BadRequestError) and original.response is failure
+    assert _ERROR in str(original)
+    _assert_safe_wrapped_failure(exporter, "ContextWindowOverflowException",
+                                 "ContextWindowOverflowException")
 
 
 async def test_raw_failure_retains_the_sdk_end_timestamp(exporter):

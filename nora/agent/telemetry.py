@@ -404,25 +404,40 @@ def use_model_span(span: Span | None) -> Iterator[None]:
         yield
 
 
+def _exception_chain(error: BaseException) -> Iterator[BaseException]:
+    """Visit each exception once, following explicit causes before contexts."""
+    pending: list[BaseException | None] = [error]
+    visited: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in visited:
+            continue
+        visited.add(id(current))
+        yield current
+        pending.extend((current.__context__, current.__cause__))
+
+
 def _model_error(error: BaseException) -> str:
-    status = getattr(error, "status_code", None)
-    if status is None:
-        status = getattr(getattr(error, "response", None), "status_code", None)
-    if status is None and error.__cause__ is not None:
-        status = getattr(error.__cause__, "status_code", None)
     name = type(error).__name__
-    return f"{name} (HTTP {status})" if type(status) is int else name
+    for cause in _exception_chain(error):
+        status = getattr(cause, "status_code", None)
+        if type(status) is not int:
+            status = getattr(getattr(cause, "response", None), "status_code", None)
+        if type(status) is int:
+            return f"{name} (HTTP {status})"
+    return name
 
 
 def _provider_span_failure(span: Span, error: BaseException) -> bool:
     operation = (getattr(span, "attributes", None) or {}).get("gen_ai.operation.name")
     trace_id = span.get_span_context().trace_id
     if operation == "chat":
-        # The SDK passes this same failure to the enclosing cycle and agent.
+        # The SDK may wrap this failure before ending the enclosing spans.
         error.__dict__["_nora_provider_error_trace"] = trace_id
         return True
     if operation in {"execute_event_loop_cycle", "invoke_agent"}:
-        return error.__dict__.get("_nora_provider_error_trace") == trace_id
+        return any(cause.__dict__.get("_nora_provider_error_trace") == trace_id
+                   for cause in _exception_chain(error))
     return False
 
 
