@@ -151,7 +151,7 @@
     "file": "evals/projection.py",
     "old": "elif state == \"settled\":",
     "new": "elif state == \"never\":",
-    "target": "tests/integration/subject/test_eval_frontdoor.py::test_a_wake_wait_settles_on_the_claim_its_own_message_closes"
+    "target": "tests/unit/test_eval_projection_inputs.py::test_a_closed_wake_settles_typed_and_an_unknown_settlement_is_refused"
   },
   {
     "name": "an undeclared stub call is not recorded",
