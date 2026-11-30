@@ -2,7 +2,10 @@
 
 import json
 
-from evals.projection import _span_items
+import pytest
+
+from evals.projection import _settlement, _span_items
+from nora.subject.eval_evidence import EvidenceError
 
 BODY = json.dumps({"messages": [{"role": "user", "content": "generated input " * 40}]})
 
@@ -40,3 +43,11 @@ def test_a_tool_spans_arguments_stay_in_did_for_the_tools_check():
     payload = json.loads(did[0].text)
     assert payload["attributes"]["gen_ai.tool.call.arguments"] == '{"q": 1}'
     assert [event["name"] for event in payload["events"]] == ["gen_ai.tool.message"]
+
+
+def test_a_closed_wake_settles_typed_and_an_unknown_settlement_is_refused():
+    row = {"state": "settled", "receipt": {"wake": "generated"}, "at_ms": 1}
+    item = _settlement(row, "bnd:generated")
+    assert dict(item.fields) == {"type": "settlement", "state": "settled"}
+    with pytest.raises(EvidenceError, match="invalid stimulus settlement"):
+        _settlement({**row, "state": "generated-state"}, "bnd:generated")

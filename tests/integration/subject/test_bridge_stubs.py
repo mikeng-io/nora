@@ -74,10 +74,12 @@ async def test_a_call_the_stub_does_not_serve_is_an_undeclared_world_call(clean_
         database_url=clean_pg_url,
         applications={"platforms.signal.base_url": _app(stubs, "signal")},
         promote_denials=True)
+    statuses = []
     with pytest.raises(BoundaryEvidenceError, match="external_response_not_recorded"):
         async with env:
             status, _ = await _get(env.urls["platforms.signal.base_url"], "/v1/reads")
-            assert status == 404
+            statuses.append(status)
+    assert statuses == [404]
     assert [row["cause"] for row in env.denied] == ["external_response_not_recorded"]
 
 
@@ -90,14 +92,16 @@ async def test_a_malformed_action_is_an_undeclared_call_and_a_missing_ledger_is_
         applications={"platforms.signal.base_url": _app(stubs, "signal")},
         promote_denials=True)
     stubs.environment = env
+    statuses = []
     with pytest.raises(BoundaryEvidenceError, match="external_response_not_recorded"):
         async with env:
             url = env.urls["platforms.signal.base_url"]
             async with aiohttp.ClientSession() as session:
-                async with session.post(url + "/v1/actions", data="not json") as response:
-                    assert response.status == 400
-                async with session.post(url + "/v1/actions", json={"op": "send"}) as response:
-                    assert response.status == 500
+                for payload in ({"data": "not json"}, {"json": {"op": "send"}}):
+                    async with session.post(url + "/v1/actions", **payload) as response:
+                        statuses.append(response.status)
+    # 400: refused and recorded as undeclared; 500: the route exists but no ledger is wired.
+    assert statuses == [400, 500]
 
 
 def test_a_transport_that_is_not_running_serves_no_route():
