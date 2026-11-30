@@ -33,7 +33,7 @@ IDENTITY = (
     '[persons.ada]\nname = "Ada"\n'
     '[[persons.ada.signal]]\nphone = "+852222"\n'
 )
-#: Only Miles is admitted to the room; Ada's messages are declined at admission.
+#: Only Miles may trigger her; Ada's messages settle as `silent:sender_not_allowed`.
 POLICY = (default_policy(ROOM, unit="generated-unit")
           .replace('persons = "*"', 'persons = ["miles_novak"]') + "home_room = true\n")
 WORLD = World({}, {}, {"signal": "up"}, {"signal": "generated-self"})

@@ -109,6 +109,11 @@ def test_a_transport_that_is_not_running_serves_no_route():
     assert list(app.router.routes()) == []
 
 
+def test_an_instagram_adapter_that_is_not_running_serves_no_health():
+    stubs = BridgeStubs({"instagram": "not_running"}, {"instagram": "generated.handle"})
+    assert list(_app(stubs, "instagram", direct=True).router.routes()) == []
+
+
 def test_a_declaration_outside_the_known_transports_is_refused():
     with pytest.raises(ValueError, match="invalid world transport declaration"):
         BridgeStubs({"signal": "generated-state"}, {})
