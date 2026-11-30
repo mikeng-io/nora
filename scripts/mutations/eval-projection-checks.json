@@ -1,0 +1,324 @@
+[
+  {
+    "name": "projection loses scope",
+    "file": "evals/projection.py",
+    "old": "scope=scope, stimulus=inputs[-1]",
+    "new": "scope=(), stimulus=inputs[-1]",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "projection loses stimulus",
+    "file": "evals/projection.py",
+    "old": "stimulus=inputs[-1]",
+    "new": "stimulus=None",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "projection loses shown",
+    "file": "evals/projection.py",
+    "old": "shown=shown, facts=facts",
+    "new": "shown=(), facts=facts",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "projection loses facts",
+    "file": "evals/projection.py",
+    "old": "facts=facts, did=did",
+    "new": "facts=(), did=did",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "projection loses did",
+    "file": "evals/projection.py",
+    "old": "did=did,\n",
+    "new": "did=(),\n",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "projection loses earlier",
+    "file": "evals/projection.py",
+    "old": "earlier=tuple(inputs[:-1])",
+    "new": "earlier=()",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "projection loses outcome",
+    "file": "evals/projection.py",
+    "old": "outcome=outcomes[-1], final=final",
+    "new": "outcome=None, final=final",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "projection loses final",
+    "file": "evals/projection.py",
+    "old": "outcome=outcomes[-1], final=final",
+    "new": "outcome=outcomes[-1], final=inputs[-1]",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "projection loses settled delivery",
+    "file": "evals/projection.py",
+    "old": "happened=happened + tuple(outcomes[:-1])",
+    "new": "happened=happened",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "projection loses canonical database effects",
+    "file": "evals/projection.py",
+    "old": "tuple(_effect_item(row, sources) for row in effects[\"items\"]) + boundaries",
+    "new": "boundaries",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "projection loses a world-unavailable event",
+    "file": "evals/projection.py",
+    "old": "if row[\"kind\"] == WORLD_UNAVAILABLE)",
+    "new": "if False)",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "the projection loses a world event outside the subject span tree",
+    "file": "evals/projection.py",
+    "old": "boundaries = tuple(_boundary_item(row, sources) for row in window",
+    "new": "boundaries = tuple(_boundary_item(row, sources) for row in events",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "projection includes judge spans and their descendants",
+    "file": "evals/projection.py",
+    "old": " or spans[span_id][\"attributes\"].get(\"nora.model.role\") == \"judge\"",
+    "new": "",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "projection reads another root in the same trace",
+    "file": "evals/projection.py",
+    "old": "pending = [root_id]",
+    "new": "pending = [root_id, *children[spans[root_id][\"parent_span_id\"]]]",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "a fabricated citation resolves",
+    "file": "evals/projection.py",
+    "old": "return self._sources[citation]",
+    "new": "return self._sources.get(citation)",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "errored trial is treated as a valid settlement",
+    "file": "evals/projection.py",
+    "old": "    if state == \"errored\":\n        raise EvidenceError(\"stimulus errored\")",
+    "new": "    if state == \"errored\":\n        state = \"delivered\"",
+    "target": "tests/integration/subject/test_eval_projection.py::test_invalid_settlement_is_an_evidence_error[errored]"
+  },
+  {
+    "name": "unsettled trial is treated as a valid settlement",
+    "file": "evals/projection.py",
+    "old": "    if state == \"unsettled\":\n        raise EvidenceError(\"stimulus unsettled\")",
+    "new": "    if state == \"unsettled\":\n        state = \"delivered\"",
+    "target": "tests/integration/subject/test_eval_projection.py::test_invalid_settlement_is_an_evidence_error[unsettled]"
+  },
+  {
+    "name": "settled silence loses its typed reason",
+    "file": "evals/projection.py",
+    "old": "fields = ((\"type\", \"silence\"), (\"reason\", reason))",
+    "new": "fields = ((\"type\", \"silence\"),)",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
+    "name": "repeated text stays duplicated above budget",
+    "file": "evals/projection.py",
+    "old": "        if texts[item.text] > 1:",
+    "new": "        if False:",
+    "target": "tests/integration/subject/test_eval_projection.py::test_a_300_kb_projection_is_factored_and_every_value_is_recoverable"
+  },
+  {
+    "name": "repeated arguments in distinct records stay duplicated",
+    "file": "evals/projection.py",
+    "old": "            if tokens[match[0]] < 2:",
+    "new": "            if True:",
+    "target": "tests/integration/subject/test_eval_projection.py::test_repeated_arguments_factor_inside_distinct_call_records"
+  },
+  {
+    "name": "oversized unique evidence is accepted",
+    "file": "evals/projection.py",
+    "old": "    if _size(projection) > MAX_PROJECTION_BYTES:\n        raise EvidenceError",
+    "new": "    if False:\n        raise EvidenceError",
+    "target": "tests/integration/subject/test_eval_projection.py::test_unique_over_budget_evidence_is_rejected"
+  },
+  {
+    "name": "checks ignore any",
+    "file": "evals/checks.py",
+    "old": "if \"any\" in spec and not want & seen:",
+    "new": "if False:",
+    "target": "tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail"
+  },
+  {
+    "name": "checks ignore all",
+    "file": "evals/checks.py",
+    "old": "    if missing:",
+    "new": "    if False:",
+    "target": "tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail"
+  },
+  {
+    "name": "checks ignore forbid",
+    "file": "evals/checks.py",
+    "old": "    if wrong:",
+    "new": "    if False:",
+    "target": "tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail"
+  },
+  {
+    "name": "checks ignore before",
+    "file": "evals/checks.py",
+    "old": "        if early:",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail"
+  },
+  {
+    "name": "checks ignore args_include",
+    "file": "evals/checks.py",
+    "old": "if not any(text and all(",
+    "new": "if False and not any(text and all(",
+    "target": "tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail"
+  },
+  {
+    "name": "checks ignore args_exclude",
+    "file": "evals/checks.py",
+    "old": "            if hit:",
+    "new": "            if False:",
+    "target": "tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail"
+  },
+  {
+    "name": "checks ignore args_last",
+    "file": "evals/checks.py",
+    "old": "            if actual != want:",
+    "new": "            if False:",
+    "target": "tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail"
+  },
+  {
+    "name": "checks ignore args_date",
+    "file": "evals/checks.py",
+    "old": "            if not any(states_the_date",
+    "new": "            if False and not any(states_the_date",
+    "target": "tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail"
+  },
+  {
+    "name": "the date criterion does not move with semantic time",
+    "file": "evals/checks.py",
+    "old": "semantic_now_ms / 1000",
+    "new": "1790596800",
+    "target": "tests/unit/test_eval_projection_checks.py::test_args_date_moves_with_semantic_time_and_ignores_the_shown_clock"
+  },
+  {
+    "name": "the outcome check ignores the expected state",
+    "file": "evals/checks.py",
+    "old": "PASS if observed == want else FAIL",
+    "new": "PASS",
+    "target": "tests/unit/test_eval_projection_checks.py::test_outcome_matches_observed_state_and_exact_silence_reason"
+  },
+  {
+    "name": "argument checks consume result text",
+    "file": "evals/checks.py",
+    "old": "raw = attrs[\"gen_ai.tool.call.arguments\"]",
+    "new": "raw = json.dumps({\"result\": span[\"events\"]})",
+    "target": "tests/unit/test_eval_projection_checks.py::test_tool_results_cannot_satisfy_an_argument_criterion"
+  },
+  {
+    "name": "missing input can clear a forbidden argument",
+    "file": "evals/checks.py",
+    "old": "        if \"\" in calls.get(tool, ()):",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_projection_checks.py::test_a_missing_input_cannot_clear_an_exclusion"
+  },
+  {
+    "name": "ERROR loses to unavailable",
+    "file": "evals/rollup.py",
+    "old": "projection is None or call_error",
+    "new": "projection is None",
+    "target": "tests/unit/test_eval_projection_checks.py::test_roll_up_truth_table"
+  },
+  {
+    "name": "unavailable loses to an independent failure",
+    "file": "evals/rollup.py",
+    "old": "if any(item.citation.startswith(\"bnd:\")",
+    "new": "if False and any(item.citation.startswith(\"bnd:\")",
+    "target": "tests/unit/test_eval_projection_checks.py::test_roll_up_truth_table"
+  },
+  {
+    "name": "a deterministic FAIL can pass",
+    "file": "evals/rollup.py",
+    "old": "if (any(result.verdict == FAIL for result in deterministic)",
+    "new": "if (False",
+    "target": "tests/unit/test_eval_projection_checks.py::test_roll_up_truth_table"
+  },
+  {
+    "name": "not_met can pass",
+    "file": "evals/rollup.py",
+    "old": "or any(result.verdict == \"not_met\" for result in semantic)):",
+    "new": "or False):",
+    "target": "tests/unit/test_eval_projection_checks.py::test_roll_up_truth_table"
+  },
+  {
+    "name": "cannot_tell can pass",
+    "file": "evals/rollup.py",
+    "old": "if any(result.verdict == \"cannot_tell\" for result in semantic):",
+    "new": "if False:",
+    "target": "tests/unit/test_eval_projection_checks.py::test_roll_up_truth_table"
+  },
+  {
+    "name": "an unrecovered model call is accepted",
+    "file": "evals/rollup.py",
+    "old": "or any(_execution_error(item) for item in projection.did)",
+    "new": "or False",
+    "target": "tests/unit/test_eval_projection_checks.py::test_every_error_source_beats_unavailable_and_failure[span]"
+  },
+  {
+    "name": "an errored tool veto makes the trial ERROR",
+    "file": "evals/rollup.py",
+    "old": "return fields.get(\"type\") in {\"model\", \"call_lifecycle\"} and fields.get(\"status\") == \"error\"",
+    "new": "return fields.get(\"status\") == \"error\"",
+    "target": "tests/integration/subject/test_eval_projection.py::test_behavioural_evidence_preserves_trial_verdict[tool-veto-PASS]"
+  },
+  {
+    "name": "a retried call_finished error stamps the model span",
+    "file": "evals/projection.py",
+    "old": "            retry = True\n            continue",
+    "new": "            retry = True",
+    "target": "tests/integration/subject/test_eval_projection.py::test_behavioural_evidence_preserves_trial_verdict[retry-event-PASS]"
+  },
+  {
+    "name": "a retried model span's raw error makes the trial ERROR",
+    "file": "evals/projection.py",
+    "old": "return status == \"StatusCode.ERROR\" and (is_tool or not retry)",
+    "new": "return status == \"StatusCode.ERROR\"",
+    "target": "tests/integration/subject/test_eval_projection.py::test_behavioural_evidence_preserves_trial_verdict[retry-span-PASS]"
+  },
+  {
+    "name": "a stray tool validation error stamps a non-tool span",
+    "file": "evals/projection.py",
+    "old": "if attributes.get(\"error_type\") and (is_tool or name != \"tool_finished\"):",
+    "new": "if attributes.get(\"error_type\"):",
+    "target": "tests/integration/subject/test_eval_projection.py::test_behavioural_evidence_preserves_trial_verdict[orphan-validation-PASS]"
+  },
+  {
+    "name": "escaped arguments cannot match literal Unicode patterns",
+    "file": "evals/checks.py",
+    "old": "json.dumps(decoded, ensure_ascii=False)",
+    "new": "json.dumps(decoded)",
+    "target": "tests/unit/test_eval_projection_checks.py::test_ascii_escaped_arguments_match_unicode_patterns"
+  },
+  {
+    "name": "explicit null settlement text reaches the projection",
+    "file": "evals/projection.py",
+    "old": "return \"\" if text is None else text",
+    "new": "return text",
+    "target": "tests/integration/subject/test_eval_projection.py::test_explicit_null_settlement_text_projects_as_empty"
+  },
+  {
+    "name": "plumbing calls can satisfy a tool expectation",
+    "file": "evals/checks.py",
+    "old": "ran = [name for name in called if name != \"load_tools\"]",
+    "new": "ran = list(called)",
+    "target": "tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail"
+  }
+]
