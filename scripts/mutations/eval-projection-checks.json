@@ -77,6 +77,13 @@
     "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
   },
   {
+    "name": "the projection loses a world event outside the subject span tree",
+    "file": "evals/projection.py",
+    "old": "boundaries = tuple(_boundary_item(row, sources) for row in window",
+    "new": "boundaries = tuple(_boundary_item(row, sources) for row in events",
+    "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
+  },
+  {
     "name": "projection includes judge spans and their descendants",
     "file": "evals/projection.py",
     "old": " or spans[span_id][\"attributes\"].get(\"nora.model.role\") == \"judge\"",
@@ -87,7 +94,7 @@
     "name": "projection reads another root in the same trace",
     "file": "evals/projection.py",
     "old": "pending = [root_id]",
-    "new": "pending = list(spans)",
+    "new": "pending = [root_id, *children[spans[root_id][\"parent_span_id\"]]]",
     "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
   },
   {
@@ -264,5 +271,12 @@
     "old": "or any(dict(item.fields).get(\"status\") == \"error\" for item in projection.did)",
     "new": "or False",
     "target": "tests/unit/test_eval_projection_checks.py::test_every_error_source_beats_unavailable_and_failure[span]"
+  },
+  {
+    "name": "plumbing calls can satisfy a tool expectation",
+    "file": "evals/checks.py",
+    "old": "ran = [name for name in called if name != \"load_tools\"]",
+    "new": "ran = list(called)",
+    "target": "tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail"
   }
 ]

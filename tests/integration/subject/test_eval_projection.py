@@ -128,10 +128,11 @@ async def test_trial_parts_trace_and_citations_are_bound_to_their_sources(tmp_pa
     assert render_user_input("generated expectation", measured).citation_ids == measured.emitted_ids
     assert sibling not in measured.emitted_ids and judge_child not in measured.emitted_ids
     assert f"sp:{judge.get_span_context().span_id:016x}" not in measured.emitted_ids
-    delivered, = [
+    deliveries = [
         item for item in measured.happened if dict(item.fields).get("state") == "delivered"
     ]
-    assert json.loads(delivered.text)["text"] == "generated delivered text"
+    assert len(deliveries) == 1
+    assert json.loads(deliveries[0].text)["text"] == "generated delivered text"
     boundary_items = [item for item in measured.happened if item.text == "world.unavailable"]
     assert len(boundary_items) == 1
     assert boundary_items[0].citation.startswith("bnd:")
