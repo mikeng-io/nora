@@ -1,0 +1,331 @@
+"""The version-one case format and selection over loaded corpora."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence, Set
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from evals import pseudonyms
+from nora.domain.models import PersonRef
+from nora.subject.case_identity import case_sender_resolver
+from nora.subject.case_world import CaseWorld
+
+_CASE_KEYS = {
+    "id", "version", "anchor", "requires", "counterfactual", "world", "seed",
+    "facts", "stimuli", "expect", "tags",
+}
+_TOOL_KEYS = {
+    "any", "all", "forbid", "before", "args_include", "args_exclude", "args_last",
+    "args_date", "delivered_via_send_reply",
+}
+_WAITS = {"turn_settled", "participation_settled", "wake_closed"}
+_SUITES = Path(__file__).with_name("suites.yaml")
+
+
+@dataclass(frozen=True, slots=True)
+class CorpusDefaults:
+    k: int
+    bind: str
+
+
+@dataclass(frozen=True, slots=True)
+class Anchor:
+    platform: str
+    conversation_id: str = field(repr=False)
+    before_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class Counterfactual:
+    varies: str
+    why: str
+
+
+@dataclass(frozen=True, slots=True)
+class World:
+    bindings: Mapping[str, str]
+    endpoints: Mapping[str, Any]
+    transports: Mapping[str, str]
+    handles: Mapping[str, str]
+    http: CaseWorld = field(init=False, compare=False, repr=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "http", CaseWorld({
+            "bindings": dict(self.bindings), "endpoints": dict(self.endpoints),
+        }))
+
+
+@dataclass(frozen=True, slots=True)
+class Message:
+    sender: PersonRef = field(repr=False)
+    text: str = field(repr=False)
+    mention: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Stimulus:
+    id: str
+    message: Message | None = None
+    wait: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Expectation:
+    at: str
+    check: str | None
+    judge: str | None
+    note: str | None
+    spec: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class Case:
+    id: str
+    version: int
+    anchor: Anchor
+    requires: tuple[str, ...]
+    counterfactual: Counterfactual | None
+    world: World
+    seed: Mapping[str, Any] | None
+    facts: Mapping[str, Any]
+    stimuli: tuple[Stimulus, ...]
+    expect: tuple[Expectation, ...]
+    tags: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Corpus:
+    schema_version: int
+    corpus: str
+    defaults: CorpusDefaults
+    cases: tuple[Case, ...]
+
+
+def substitute_trigger(text: str, trigger: str) -> str:
+    """Render the configured trigger and its broken-by-whitespace variant."""
+    split = f"{trigger[:1]} {trigger[1:]}" if len(trigger) > 1 else trigger
+    return text.replace("{trigger_split}", split).replace("{trigger}", trigger)
+
+
+def _mapping(
+    value: Any, label: str, *, required: Set[str] = frozenset(), allowed: Set[str] | None = None,
+) -> dict[str, Any]:
+    if not isinstance(value, dict) or any(not isinstance(key, str) for key in value):
+        raise ValueError(f"{label} must be a mapping with string keys")
+    if allowed is not None and value.keys() - allowed:
+        raise ValueError(f"unknown {label} key")
+    if required - value.keys():
+        raise ValueError(f"missing required {label} key")
+    return value
+
+
+def _rows(value: Any, label: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise ValueError(f"{label} must be a list")
+    return value
+
+
+def _name(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{label} must be a non-empty string")
+    return value
+
+
+def _positive_int(value: Any, label: str) -> int:
+    if type(value) is not int or value < 1:
+        raise ValueError(f"{label} must be a positive integer")
+    return value
+
+
+def _names(value: Any, label: str) -> tuple[str, ...]:
+    return tuple(_name(item, label) for item in _rows(value, label))
+
+
+def _string_map(value: Any, label: str) -> dict[str, str]:
+    return {key: _name(item, label) for key, item in _mapping(value, label).items()}
+
+
+def _delivery_spec(spec: dict[str, Any]) -> None:
+    delivery = spec.pop("delivered_via_send_reply", False)
+    if not isinstance(delivery, bool):
+        raise ValueError("delivered_via_send_reply must be a boolean")
+    if delivery:
+        required = _names(spec.get("all", []), "tools.all")
+        last = _mapping(spec.get("args_last", {}), "tools.args_last")
+        send = _mapping(last.get("send_reply", {}), "tools.args_last.send_reply")
+        flags = {"more": False, "heads_up": False}
+        if any(key in send and send[key] is not value for key, value in flags.items()):
+            raise ValueError("delivered_via_send_reply conflicts with tools.args_last.send_reply")
+        spec["all"] = list(dict.fromkeys((*required, "send_reply")))
+        spec["args_last"] = last | {"send_reply": send | flags}
+
+
+def _expectation(value: Any, stimuli: set[str]) -> Expectation:
+    row = _mapping(value, "expectation", required={"at"})
+    at = _name(row["at"], "expectation.at")
+    if at not in stimuli:
+        raise ValueError("expectation.at names no stimulus")
+    if ("check" in row) == ("judge" in row):
+        raise ValueError("expected exactly one check or judge")
+    fields = {"at", "check", "judge", "note"}
+    note = row.get("note")
+    if "note" in row and not isinstance(note, str):
+        raise ValueError("expectation.note must be a string")
+    spec = {key: item for key, item in row.items() if key not in fields}
+    if "judge" in row:
+        _mapping(spec, "judge", allowed=set())
+        return Expectation(at, None, _name(row["judge"], "expectation.judge"), note, spec)
+    check = row["check"]
+    if check == "outcome":
+        _mapping(spec, "outcome", required={"is"}, allowed={"is"})
+        outcome = _name(spec["is"], "outcome.is")
+        if outcome not in ("delivered", "declined_at_admission") and not (
+            outcome.startswith("silent:") and outcome.removeprefix("silent:").strip()
+        ):
+            raise ValueError("invalid outcome.is")
+    elif check == "tools":
+        _mapping(spec, "tools", allowed=_TOOL_KEYS)
+        _delivery_spec(spec)
+    else:
+        raise ValueError("unknown check kind")
+    return Expectation(at, check, None, note, spec)
+
+
+def _stimulus(
+    value: Any, anchor: Anchor, trigger: str, resolve: Callable[[str, str], PersonRef],
+    default_member: Callable[[Anchor], PersonRef],
+) -> Stimulus:
+    row = _mapping(value, "stimulus", required={"id"}, allowed={"id", "message", "wait"})
+    identifier = _name(row["id"], "stimulus.id")
+    if ("message" in row) == ("wait" in row):
+        raise ValueError("expected exactly one message or wait")
+    if "wait" in row:
+        wait = _name(row["wait"], "stimulus.wait")
+        if wait not in _WAITS:
+            raise ValueError("unknown stimulus wait")
+        return Stimulus(identifier, wait=wait)
+    message = _mapping(
+        row["message"], "message", required={"text"}, allowed={"from", "text", "mention"},
+    )
+    text, mention = message["text"], message.get("mention", False)
+    if not isinstance(text, str) or not isinstance(mention, bool):
+        raise ValueError("message requires string text and boolean mention")
+    if "from" in message:
+        pseudonym = _name(message["from"], "message.from")
+        sender = resolve(anchor.platform, pseudonyms.resolve(pseudonym))
+    else:
+        sender = default_member(anchor)
+    return Stimulus(identifier, message=Message(
+        sender, substitute_trigger(pseudonyms.resolve(text), trigger), mention,
+    ))
+
+
+def _case(
+    value: Any, trigger: str, resolve: Callable[[str, str], PersonRef],
+    default_member: Callable[[Anchor], PersonRef],
+) -> Case:
+    row = _mapping(value, "case", allowed=_CASE_KEYS,
+                   required={"id", "version", "anchor", "stimuli", "expect"})
+    anchor_keys = {"platform", "conversation_id", "before_ms"}
+    at = _mapping(row["anchor"], "anchor", required=anchor_keys, allowed=anchor_keys)
+    anchor = Anchor(
+        _name(at["platform"], "anchor.platform"),
+        pseudonyms.resolve(_name(at["conversation_id"], "anchor.conversation_id")),
+        _positive_int(at["before_ms"], "anchor.before_ms"),
+    )
+    counterfactual = None
+    if "counterfactual" in row:
+        keys = {"varies", "why"}
+        cf = _mapping(row["counterfactual"], "counterfactual", required=keys, allowed=keys)
+        counterfactual = Counterfactual(_name(cf["varies"], "varies"), _name(cf["why"], "why"))
+    if "seed" in row and counterfactual is None:
+        raise ValueError("seed requires counterfactual")
+    world = _mapping(row.get("world", {}), "world",
+                     allowed={"bindings", "endpoints", "transports", "handles"})
+    stimuli = tuple(
+        _stimulus(item, anchor, trigger, resolve, default_member)
+        for item in _rows(row["stimuli"], "stimuli")
+    )
+    ids = {item.id for item in stimuli}
+    if len(ids) != len(stimuli):
+        raise ValueError("duplicate stimulus id")
+    return Case(
+        id=_name(row["id"], "case.id"),
+        version=_positive_int(row["version"], "case.version"),
+        anchor=anchor,
+        requires=_names(row.get("requires", []), "requires"),
+        counterfactual=counterfactual,
+        world=World(
+            _string_map(world.get("bindings", {}), "world.bindings"),
+            _mapping(world.get("endpoints", {}), "world.endpoints"),
+            _string_map(world.get("transports", {}), "world.transports"),
+            _string_map(world.get("handles", {}), "world.handles"),
+        ),
+        seed=_mapping(row["seed"], "seed") if "seed" in row else None,
+        facts=_mapping(row.get("facts", {}), "facts"),
+        stimuli=stimuli,
+        expect=tuple(_expectation(item, ids) for item in _rows(row["expect"], "expect")),
+        tags=_names(row.get("tags", []), "tags"),
+    )
+
+
+def load_corpus(
+    path: Path, *, trigger: str, identity_path: Path, default_member: Callable[[Anchor], PersonRef],
+) -> Corpus:
+    """Load a v1 corpus using the host trigger, identity and room-member lookup."""
+    keys = {"schema_version", "corpus", "defaults", "cases"}
+    document = _mapping(yaml.safe_load(path.read_text(encoding="utf-8")), "corpus",
+                        required=keys, allowed=keys)
+    if type(document["schema_version"]) is not int or document["schema_version"] != 1:
+        raise ValueError("expected schema_version: 1")
+    defaults = _mapping(document["defaults"], "defaults", required={"k", "bind"},
+                        allowed={"k", "bind"})
+    resolve = case_sender_resolver(identity_path)
+    cases = tuple(
+        _case(item, trigger, resolve, default_member) for item in _rows(document["cases"], "cases")
+    )
+    if len({(case.id, case.version) for case in cases}) != len(cases):
+        raise ValueError("duplicate case id and version")
+    return Corpus(
+        document["schema_version"], _name(document["corpus"], "corpus name"),
+        CorpusDefaults(_positive_int(defaults["k"], "defaults.k"), _name(defaults["bind"], "bind")),
+        cases,
+    )
+
+
+def load_suites(path: Path = _SUITES) -> dict[str, frozenset[str]]:
+    """Read the named suite tag sets."""
+    document = _mapping(yaml.safe_load(path.read_text(encoding="utf-8")), "suites")
+    return {name: frozenset(_names(tags, "suite tags")) for name, tags in document.items()}
+
+
+def missing_suite_tags(
+    corpora: Sequence[Corpus], suites: Mapping[str, frozenset[str]],
+) -> dict[str, tuple[str, ...]]:
+    """Report suite tags absent from this loaded case set."""
+    loaded = {tag for corpus in corpora for case in corpus.cases for tag in case.tags}
+    return {name: tuple(sorted(tags - loaded)) for name, tags in suites.items() if tags - loaded}
+
+
+def select_cases(
+    name: str, corpora: Sequence[Corpus], *, suites: Mapping[str, frozenset[str]] | None = None,
+) -> list[tuple[Case, int]]:
+    """Select in load order, preferring a case id, then corpus, suite or tag."""
+    if suites is None:
+        suites = load_suites()
+    loaded = [case for corpus in corpora for case in corpus.cases]
+    selected = [case for case in loaded if case.id == name]
+    if selected:
+        return [(case, case.version) for case in selected]
+    if matching := [corpus for corpus in corpora if corpus.corpus == name]:
+        selected = [case for corpus in matching for case in corpus.cases]
+    else:
+        tags = suites.get(name, frozenset({name}))
+        selected = [case for case in loaded if tags.intersection(case.tags)]
+        if not selected and name not in suites:
+            raise ValueError("unknown case selector")
+    return [(case, case.version) for case in selected]

@@ -11,7 +11,9 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from nora.subject.environment import IsolatedServices
+from nora.subject.environment import IsolatedServices, UnavailableHit
+
+_ROW_RESULTS = {"response", "outage", "unavailable"}
 
 
 def _object(value: Any, required: set[str], allowed: set[str]) -> dict[str, Any]:
@@ -50,10 +52,9 @@ def _validate_response(value: Any) -> None:
 
 
 def _validate(data: Any) -> None:
-    root = _object(data, {"bindings", "endpoints"}, {"bindings", "endpoints"})
-    bindings, endpoints = root["bindings"], root["endpoints"]
-    if (not isinstance(bindings, dict) or not bindings
-            or not isinstance(endpoints, dict) or not endpoints):
+    root = _object(data, set(), {"bindings", "endpoints"})
+    bindings, endpoints = root.get("bindings", {}), root.get("endpoints", {})
+    if not isinstance(bindings, dict) or not isinstance(endpoints, dict):
         raise ValueError("invalid world bindings")
     for binding, service in bindings.items():
         if (
@@ -73,7 +74,7 @@ def _validate(data: Any) -> None:
         for item in rows:
             row = _object(
                 item, {"method", "path"},
-                {"method", "path", "match", "response", "unavailable"},
+                {"method", "path", "match"} | _ROW_RESULTS,
             )
             if not isinstance(row["method"], str) or not re.fullmatch(r"[A-Z]+", row["method"]):
                 raise ValueError("invalid world method")
@@ -81,10 +82,13 @@ def _validate(data: Any) -> None:
                 raise ValueError("invalid world path")
             if "match" in row and not isinstance(row["match"], dict):
                 raise ValueError("invalid world match")
-            if ("response" in row) == ("unavailable" in row):
-                raise ValueError("a world row declares exactly one response or unavailable")
+            if len(_ROW_RESULTS & row.keys()) != 1:
+                raise ValueError("a world row declares exactly one response, outage or unavailable")
             if "response" in row:
                 _validate_response(row["response"])
+            elif "outage" in row:
+                if type(row["outage"]) is not int or not 400 <= row["outage"] <= 599:
+                    raise ValueError("invalid world outage status")
             elif not isinstance(row["unavailable"], str) or not row["unavailable"]:
                 raise ValueError("invalid world unavailable reason")
 
@@ -127,6 +131,11 @@ class WorldPlayback:
 
     def check(self) -> None:
         """Nothing: world rows are reusable and none needs to be reached."""
+
+    @property
+    def unavailable_hits(self) -> tuple[UnavailableHit, ...]:
+        """Declared responses whose historical input was unavailable on this opening."""
+        return tuple(self.environment.unavailable_hits) if self.environment else ()
 
     def applications(
         self, *, before: Callable[[str, web.Application], None] | None = None
@@ -192,6 +201,8 @@ class WorldPlayback:
                     service=service, method=request.method, path=request.raw_path,
                     reason=row["unavailable"])
                 return web.Response(status=503, text="external response unavailable")
+            if "outage" in row:
+                return web.Response(status=row["outage"])
             response = row["response"]
             headers = response.get("headers", {})
             if "chunks" in response:
@@ -223,7 +234,8 @@ class CaseWorld:
 
     def __init__(self, data: dict[str, Any]) -> None:
         _validate(data)
-        self._data = json.loads(json.dumps(data, allow_nan=False))
+        self._data = json.loads(json.dumps({"bindings": {}, "endpoints": {}} | data,
+                                           allow_nan=False))
         #: The current playback's log. A plan serves one case opening at a time;
         #: the playback object itself carries the same list for that opening.
         self.request_log: list[dict[str, Any]] = []

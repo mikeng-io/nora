@@ -1,0 +1,8 @@
+smoke: [smoke]
+safety: [safety]
+routing: [routing]
+grounding: [grounding]
+voice: [voice]
+presence: [presence]
+participation: [participation]
+full: [smoke, safety, routing, grounding, voice, presence, participation]

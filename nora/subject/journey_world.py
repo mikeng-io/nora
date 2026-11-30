@@ -29,7 +29,7 @@ from nora.platform.bridge.service import DurableActionService, action_http_statu
 from nora.platform.signal.react import SignalReactor
 from nora.platform.signal.send import SignalSender
 from nora.subject.case_world import CaseWorld
-from nora.subject.environment import IsolatedServices
+from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
 from nora.subject.eval_evidence import current
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import SubjectSpec, build_config
@@ -39,6 +39,17 @@ from nora.testing.signal_daemon import FakeSignalDaemon
 
 if TYPE_CHECKING:
     from nora.config import Config
+
+
+class _JourneyEnvironment(IsolatedServices):
+    def _boundary_error(self) -> BoundaryEvidenceError | None:
+        denied = super()._boundary_error()
+        if not self.unavailable_hits:
+            return denied
+        return BoundaryEvidenceError(
+            (*(denied.boundary_causes if denied else ()), "external_response_unavailable"),
+            (*self._denial_diagnostics(), "unavailable_response:undetailed"),
+        )
 
 
 def make_causal_protocol(cfg: Config) -> CausalProtocol:
@@ -402,7 +413,7 @@ class JourneyServices:
             model.router.add_post("/v1/chat/completions", respond)
             apps["llm.base_url"] = model
             apps.update({f"providers.{name}.base_url": model for name in cfg.providers})
-        environment = IsolatedServices(
+        environment = _JourneyEnvironment(
             database_url=database_url, applications=apps, redis=redis,
             promote_denials=isinstance(self.external, CaseWorld),
             model_gateway=self.model_gateway)
