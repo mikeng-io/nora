@@ -263,7 +263,7 @@
     "file": "evals/projection.py",
     "old": "if not tool and (span[\"span_id\"] in captured if model else captured):",
     "new": "if not tool:",
-    "target": "tests/unit/test_eval_projection_inputs.py::test_a_chat_span_with_no_captured_input_keeps_whatever_it_carries_in_did"
+    "target": "tests/unit/test_eval_projection_inputs.py::test_a_lifecycle_spans_messages_are_dropped_only_where_a_model_span_showed_them"
   },
   {
     "name": "a not_running instagram adapter serves /health",
