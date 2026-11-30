@@ -68,6 +68,19 @@ def test_each_tools_criterion_distinguishes_pass_from_fail(projection, criterion
     assert tools(projection, {criterion: failing}, semantic_now_ms=NOW).verdict == FAIL
 
 
+@pytest.mark.parametrize("encoding", ["arguments", "tool-message"])
+def test_ascii_escaped_arguments_match_unicode_patterns(projection, encoding):
+    raw = json.dumps({"query": "香港"})
+    span = {
+        "attributes": {"gen_ai.tool.call.arguments": raw} if encoding == "arguments" else {},
+        "events": [{"name": "gen_ai.tool.message", "attributes": {"content": raw}}]
+        if encoding == "tool-message" else [],
+    }
+    measured = replace(projection, did=(replace(projection.did[1], text=json.dumps(span)),))
+    assert tools(measured, {"args_include": {"read_item": ["香港"]}},
+                 semantic_now_ms=NOW).verdict == PASS
+
+
 def test_args_date_moves_with_semantic_time_and_ignores_the_shown_clock(projection):
     spec = {"args_date": {"read_item": "tuesday"}}
     assert tools(projection, spec, semantic_now_ms=NOW).verdict == PASS
@@ -114,7 +127,7 @@ def test_roll_up_truth_table(projection):
         assert roll_up(measured, checks, judged, call_error=error) == expected, signals
 
 
-@pytest.mark.parametrize("error_from", ["projection", "check", "judge", "span"])
+@pytest.mark.parametrize("error_from", ["projection", "check", "judge", "span", "lifecycle"])
 def test_every_error_source_beats_unavailable_and_failure(projection, error_from):
     unavailable = EvidenceItem("bnd:world", "world.unavailable")
     measured = replace(projection, happened=(unavailable,))
@@ -124,8 +137,9 @@ def test_every_error_source_beats_unavailable_and_failure(projection, error_from
         checks.append(CheckResult(ERROR, "generated"))
     elif error_from == "judge":
         judged.append(JudgeResult.failure("generated"))
-    elif error_from == "span":
-        failed = EvidenceItem("sp:failed", "", (("status", "error"),))
+    elif error_from in {"span", "lifecycle"}:
+        span_type = "model" if error_from == "span" else "call_lifecycle"
+        failed = EvidenceItem("sp:failed", "", (("type", span_type), ("status", "error")))
         measured = replace(measured, did=(failed,))
     elif error_from == "projection":
         measured = None

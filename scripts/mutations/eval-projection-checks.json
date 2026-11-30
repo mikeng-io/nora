@@ -266,11 +266,53 @@
     "target": "tests/unit/test_eval_projection_checks.py::test_roll_up_truth_table"
   },
   {
-    "name": "an errored tool call is accepted",
+    "name": "an unrecovered model call is accepted",
     "file": "evals/rollup.py",
-    "old": "or any(dict(item.fields).get(\"status\") == \"error\" for item in projection.did)",
+    "old": "or any(_execution_error(item) for item in projection.did)",
     "new": "or False",
     "target": "tests/unit/test_eval_projection_checks.py::test_every_error_source_beats_unavailable_and_failure[span]"
+  },
+  {
+    "name": "an errored tool veto makes the trial ERROR",
+    "file": "evals/rollup.py",
+    "old": "return fields.get(\"type\") in {\"model\", \"call_lifecycle\"} and fields.get(\"status\") == \"error\"",
+    "new": "return fields.get(\"status\") == \"error\"",
+    "target": "tests/integration/subject/test_eval_projection.py::test_behavioural_evidence_preserves_trial_verdict[tool-veto-PASS]"
+  },
+  {
+    "name": "a retried call_finished error stamps the model span",
+    "file": "evals/projection.py",
+    "old": "            retry = True\n            continue",
+    "new": "            retry = True",
+    "target": "tests/integration/subject/test_eval_projection.py::test_behavioural_evidence_preserves_trial_verdict[retry-event-PASS]"
+  },
+  {
+    "name": "a retried model span's raw error makes the trial ERROR",
+    "file": "evals/projection.py",
+    "old": "return status == \"StatusCode.ERROR\" and (is_tool or not retry)",
+    "new": "return status == \"StatusCode.ERROR\"",
+    "target": "tests/integration/subject/test_eval_projection.py::test_behavioural_evidence_preserves_trial_verdict[retry-span-PASS]"
+  },
+  {
+    "name": "a stray tool validation error stamps a non-tool span",
+    "file": "evals/projection.py",
+    "old": "if attributes.get(\"error_type\") and (is_tool or name != \"tool_finished\"):",
+    "new": "if attributes.get(\"error_type\"):",
+    "target": "tests/integration/subject/test_eval_projection.py::test_behavioural_evidence_preserves_trial_verdict[orphan-validation-PASS]"
+  },
+  {
+    "name": "escaped arguments cannot match literal Unicode patterns",
+    "file": "evals/checks.py",
+    "old": "json.dumps(decoded, ensure_ascii=False)",
+    "new": "json.dumps(decoded)",
+    "target": "tests/unit/test_eval_projection_checks.py::test_ascii_escaped_arguments_match_unicode_patterns"
+  },
+  {
+    "name": "explicit null settlement text reaches the projection",
+    "file": "evals/projection.py",
+    "old": "return \"\" if text is None else text",
+    "new": "return text",
+    "target": "tests/integration/subject/test_eval_projection.py::test_explicit_null_settlement_text_projects_as_empty"
   },
   {
     "name": "plumbing calls can satisfy a tool expectation",

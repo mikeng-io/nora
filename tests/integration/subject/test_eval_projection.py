@@ -9,12 +9,14 @@ from tempfile import TemporaryFile
 import pytest
 from opentelemetry.context import Context
 from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.trace import Status, StatusCode
 
-from evals.checks import outcome, tools
+from evals.checks import CheckResult, outcome, tools
 from evals.judge import render_user_input
-from evals.outcome import PASS
+from evals.outcome import FAIL, PASS
 from evals.projection import MAX_PROJECTION_BYTES, evidence_text, project
 from evals.projection_schema import PARTS, EvidenceItem
+from evals.rollup import roll_up
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.memo import SqlMemoStore
 from nora.subject.effects import EffectScope, effect_boundary
@@ -68,6 +70,79 @@ async def _memo(engine, unit, title):
         unit=unit, platform="signal", conversation_id=ROOM, title=title,
         body="## Kept\n- Generated retained fact [1]", citations=("1",), mode="told",
         established_by="generated-cognition", model=None, now_ms=NOW,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verdict", [PASS, FAIL])
+@pytest.mark.parametrize(("operation", "tool", "event", "details", "span_error"), [
+    pytest.param("execute_tool", "send_reply", "tool_started", {"cancelled": "guard veto"},
+                 True, id="tool-veto"),
+    pytest.param("execute_tool", "generated_read", "tool_finished",
+                 {"error_type": "ValidationError",
+                  "argument_validation": "rejected_before_dispatch"},
+                 True, id="tool-error"),
+    pytest.param("chat", None, "call_finished", {"error_type": "TimeoutError", "retry": True},
+                 False, id="retry-event"),
+    pytest.param("chat", None, "call_finished", {"error_type": "TimeoutError", "retry": True},
+                 True, id="retry-span"),
+    pytest.param(None, None, "tool_finished",
+                 {"error_type": "ValidationError",
+                  "argument_validation": "rejected_before_dispatch"},
+                 False, id="orphan-validation"),
+])
+async def test_behavioural_evidence_preserves_trial_verdict(
+    tmp_path, clean_pg_url, verdict, operation, tool, event, details, span_error,
+):
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        boundary = await effect_boundary(engine)
+        with _trace(tmp_path) as (evidence, tracer):
+            cursor = evidence.cursor()
+            with tracer.start_as_current_span("generated-trial") as root:
+                _start(evidence, "first")
+                with tracer.start_as_current_span("generated-attempt") as attempt:
+                    if operation:
+                        attempt.set_attribute("gen_ai.operation.name", operation)
+                    if tool:
+                        attempt.set_attribute("gen_ai.tool.name", tool)
+                    attempt.add_event(event, details)
+                    if span_error:
+                        attempt.set_status(Status(StatusCode.ERROR))
+                with tracer.start_as_current_span("chat", attributes={
+                    "gen_ai.operation.name": "chat",
+                }) as retry:
+                    retry.add_event("call_finished", {"retry": False})
+                _settle(evidence, "first", "delivered", text="generated final")
+            measured = await _measure(evidence, cursor, root, engine, boundary)
+    finally:
+        await engine.dispose()
+
+    assert roll_up(measured, [CheckResult(verdict, "generated")], []) == verdict
+    citation = f"sp:{attempt.get_span_context().span_id:016x}"
+    item = next(item for item in measured.did if item.citation == citation)
+    payload = json.loads(evidence_text(item, measured))
+    assert payload["events"][0]["attributes"] == details
+    assert dict(item.fields).get("status") == ("error" if tool else None)
+
+
+@pytest.mark.asyncio
+async def test_explicit_null_settlement_text_projects_as_empty(tmp_path, clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        boundary = await effect_boundary(engine)
+        with _trace(tmp_path) as (evidence, tracer):
+            cursor = evidence.cursor()
+            with tracer.start_as_current_span("generated-trial") as root:
+                _start(evidence, "first")
+                _settle(evidence, "first", "silent", reason="generated_suppressed", text=None)
+            measured = await _measure(evidence, cursor, root, engine, boundary)
+    finally:
+        await engine.dispose()
+
+    assert measured.outcome is not None and measured.final is not None
+    assert (json.loads(evidence_text(measured.outcome, measured))["text"], measured.final.text) == (
+        "", "",
     )
 
 
