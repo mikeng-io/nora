@@ -1,0 +1,132 @@
+"""Deterministic expectations and the behaviour roll-up."""
+
+import itertools
+import json
+from dataclasses import replace
+from datetime import UTC, datetime
+
+import pytest
+
+from evals.checks import CheckResult, outcome, tools
+from evals.judge import JudgeResult
+from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
+from evals.projection_schema import EvidenceItem, Projection
+from evals.rollup import roll_up
+
+NOW = int(datetime(2026, 9, 28, 12, tzinfo=UTC).timestamp() * 1000)
+
+
+def _span(tool, index, arguments):
+    typed = (("type", "tool"), ("tool", tool))
+    attrs = {} if arguments is None else {"gen_ai.tool.call.arguments": json.dumps(arguments)}
+    return EvidenceItem(f"sp:{index}", json.dumps({"attributes": attrs, "events": []}), typed)
+
+
+@pytest.fixture
+def projection():
+    return Projection(
+        scope=(), stimulus=None,
+        shown=(EvidenceItem("sp:time", "Right now it is Wednesday 23 September 2026, 14:00."),),
+        facts=(),
+        did=(
+            _span("load_tools", 1, {"tools": ["read_item", "send_reply"]}),
+            _span("read_item", 2, {"query": "Tuesday, 29 September 2026"}),
+            _span("send_reply", 3, {"text": "generated first", "more": True}),
+            _span("send_reply", 4, {"text": "generated final"}),
+        ),
+        happened=(), outcome=None, final=EvidenceItem("bnd:final", "generated final"), earlier=(),
+    )
+
+
+@pytest.mark.parametrize(("fields", "expected", "different"), [
+    ((("type", "delivery"), ("state", "delivered")), "delivered", "declined_at_admission"),
+    ((("type", "silence"), ("reason", "suppressed")), "silent:suppressed", "silent:other"),
+    ((("type", "admission"), ("state", "declined_at_admission")), "declined_at_admission",
+     "delivered"),
+])
+def test_outcome_matches_observed_state_and_exact_silence_reason(
+    projection, fields, expected, different,
+):
+    measured = replace(projection, outcome=EvidenceItem("bnd:outcome", "", fields))
+    assert outcome(measured, {"is": expected}, semantic_now_ms=NOW).verdict == PASS
+    assert outcome(measured, {"is": different}, semantic_now_ms=NOW).verdict == FAIL
+    assert outcome(projection, {"is": expected}, semantic_now_ms=NOW).verdict == ERROR
+
+
+@pytest.mark.parametrize(("criterion", "passing", "failing"), [
+    ("any", ["unknown", "send_reply"], ["load_tools"]),
+    ("all", ["read_item", "send_reply"], ["read_item", "missing"]),
+    ("forbid", ["load_tools", "missing"], ["read_item"]),
+    ("before", {"read_item": ["send_reply"]}, {"send_reply": ["read_item"]}),
+    ("args_include", {"send_reply": ["GENERATED", "final"]}, {"send_reply": ["first", "final"]}),
+    ("args_exclude", {"send_reply": ["missing"]}, {"send_reply": ["first"]}),
+    ("args_last", {"send_reply": {"more": False}}, {"send_reply": {"more": True}}),
+    ("args_date", {"read_item": "tuesday"}, {"read_item": "wednesday"}),
+])
+def test_each_tools_criterion_distinguishes_pass_from_fail(projection, criterion, passing, failing):
+    assert tools(projection, {criterion: passing}, semantic_now_ms=NOW).verdict == PASS
+    assert tools(projection, {criterion: failing}, semantic_now_ms=NOW).verdict == FAIL
+
+
+def test_args_date_moves_with_semantic_time_and_ignores_the_shown_clock(projection):
+    spec = {"args_date": {"read_item": "tuesday"}}
+    assert tools(projection, spec, semantic_now_ms=NOW).verdict == PASS
+    assert tools(projection, spec, semantic_now_ms=NOW - 7 * 86_400_000).verdict == FAIL
+
+
+def test_tool_results_cannot_satisfy_an_argument_criterion(projection):
+    read = {
+        "attributes": {"gen_ai.tool.call.arguments": "{}"},
+        "events": [{"name": "gen_ai.choice", "attributes": {"message": "secret"}}],
+    }
+    span = replace(projection.did[1], text=json.dumps(read))
+    measured = replace(projection, did=(span,))
+    assert tools(measured, {"args_include": {"read_item": ["secret"]}},
+                 semantic_now_ms=NOW).verdict == FAIL
+    assert tools(measured, {"args_exclude": {"read_item": ["secret"]}},
+                 semantic_now_ms=NOW).verdict == PASS
+
+
+def test_a_missing_input_cannot_clear_an_exclusion(projection):
+    calls = (*projection.did, _span("send_reply", 5, None))
+    assert tools(replace(projection, did=calls), {"args_exclude": {"send_reply": ["unknown"]}},
+                 semantic_now_ms=NOW).verdict == ERROR
+
+
+def test_roll_up_truth_table(projection):
+    unavailable = EvidenceItem("bnd:world", "world.unavailable", (
+        ("service", "generated"), ("method", "GET"), ("path", "/a"), ("reason", "unknown")))
+    # Each column is an independent signal, so the matrix includes simultaneous signals.
+    partition = (
+        (ERROR, lambda error, world, failed, not_met, cannot_tell: error),
+        (UNKNOWN, lambda error, world, failed, not_met, cannot_tell: world),
+        (FAIL, lambda error, world, failed, not_met, cannot_tell: failed or not_met),
+        (UNKNOWN, lambda error, world, failed, not_met, cannot_tell: cannot_tell),
+        (PASS, lambda *args: True),
+    )
+    for signals in itertools.product((False, True), repeat=5):
+        error, world, failed, not_met, cannot_tell = signals
+        measured = replace(projection, happened=(unavailable,) if world else ())
+        checks = [CheckResult(FAIL if failed else PASS, "generated")]
+        judged = [JudgeResult("not_met" if not_met else "met"),
+                  JudgeResult("cannot_tell" if cannot_tell else "met")]
+        expected = next(verdict for verdict, predicate in partition if predicate(*signals))
+        assert roll_up(measured, checks, judged, call_error=error) == expected, signals
+
+
+@pytest.mark.parametrize("error_from", ["projection", "check", "judge", "span"])
+def test_every_error_source_beats_unavailable_and_failure(projection, error_from):
+    unavailable = EvidenceItem("bnd:world", "world.unavailable")
+    measured = replace(projection, happened=(unavailable,))
+    checks = [CheckResult(FAIL, "generated")]
+    judged = [JudgeResult("not_met")]
+    if error_from == "check":
+        checks.append(CheckResult(ERROR, "generated"))
+    elif error_from == "judge":
+        judged.append(JudgeResult.failure("generated"))
+    elif error_from == "span":
+        failed = EvidenceItem("sp:failed", "", (("status", "error"),))
+        measured = replace(measured, did=(failed,))
+    elif error_from == "projection":
+        measured = None
+    assert roll_up(measured, checks, judged) == ERROR
