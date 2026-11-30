@@ -135,10 +135,15 @@ def test_a_default_chat_span_without_the_nora_request_keeps_its_input_in_shown()
         "gen_ai.choice", "call_finished"]
 
 
-def test_a_chat_span_with_no_captured_input_keeps_whatever_it_carries_in_did():
-    span = {"span_id": "0000000000000008", "name": "chat", "status": "StatusCode.OK",
-            "attributes": {"gen_ai.operation.name": "chat"}, "start_time": 1, "end_time": 2,
-            "events": [{"name": "gen_ai.choice", "attributes": {"message": "generated answer"}}]}
-    shown, did = _span_items([span], {})
-    assert shown == ()
-    assert "generated answer" in did[0].text
+def _lifecycle(span_id: str) -> dict:
+    return {"span_id": span_id, "name": "cycle", "status": "StatusCode.OK", "start_time": 1,
+            "end_time": 2, "attributes": {}, "events": [
+                {"name": "gen_ai.user.message", "attributes": {"content": "generated user"}},
+                {"name": "call_finished", "attributes": {}}]}
+
+
+def test_a_lifecycle_spans_messages_are_dropped_only_where_a_model_span_showed_them():
+    alone = _span_items([_lifecycle("0000000000000008")], {})[1]
+    assert "generated user" in alone[0].text
+    paired = _span_items([_model("0000000000000009"), _lifecycle("000000000000000a")], {})[1]
+    assert "generated user" not in paired[1].text
