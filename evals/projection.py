@@ -21,6 +21,8 @@ from nora.subject.eval_evidence import EvidenceError, RunEvidence
 
 MAX_PROJECTION_BYTES = 256 * 1024
 WORLD_UNAVAILABLE = "world.unavailable"
+#: A span the subject started was not finished when the window was read.
+UNSETTLED_SPANS = "subject spans are unsettled"
 _STIMULUS = "stimulus.started"
 _SETTLED = "stimulus.settled"
 _LIFECYCLE = {"call_started", "call_finished", "call_cancelled", "tool_started", "tool_finished"}
@@ -78,7 +80,7 @@ def _subject_window(
         included.add(span_id)
         pending.extend(children[span_id])
     if started.keys() & (included - finished.keys() - {root_id}):
-        raise EvidenceError("subject spans are unsettled")
+        raise EvidenceError(UNSETTLED_SPANS)
     ordered = sorted(
         (row for key, row in finished.items() if key in included),
         key=lambda row: (row["start_time"], (started.get(row["span_id"]) or row)["order"]),

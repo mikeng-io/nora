@@ -215,5 +215,19 @@
     "old": "if args.plan is None:",
     "new": "if False:",
     "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_without_a_run_plan"
+  },
+  {
+    "name": "a stimulus whose span is still open is projected at once",
+    "file": "evals/runner.py",
+    "old": "if str(exc) != UNSETTLED_SPANS:",
+    "new": "if True:",
+    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_a_stimulus_is_projected_once_its_open_span_finishes"
+  },
+  {
+    "name": "any projection error is waited for",
+    "file": "evals/runner.py",
+    "old": "if str(exc) != UNSETTLED_SPANS:",
+    "new": "if False:",
+    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_only_an_unfinished_span_is_waited_for"
   }
 ]
