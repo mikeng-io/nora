@@ -23,6 +23,7 @@ from nora.subject.url_world import WORLD_FETCH, WORLD_UNAVAILABLE
 MAX_PROJECTION_BYTES = 256 * 1024
 #: A span the subject started was not finished when the window was read.
 UNSETTLED_SPANS = "subject spans are unsettled"
+SEED_WRITTEN = "seeded"
 _STIMULUS = "stimulus.started"
 _SETTLED = "stimulus.settled"
 _LIFECYCLE = {"call_started", "call_finished", "call_cancelled", "tool_started", "tool_finished"}
@@ -181,6 +182,13 @@ def _effect_item(row: dict[str, Any], sources: dict[str, Source]) -> EvidenceIte
     sources[citation] = row
     at_ms = int(datetime.fromisoformat(row["at"]).timestamp() * 1000)
     return EvidenceItem(citation, _payload(row), (("type", row["kind"]),), at_ms)
+
+
+def _seed_item(row: dict[str, Any], sources: dict[str, Source]) -> EvidenceItem:
+    citation = f"bnd:{row['event_id']}"
+    sources[citation] = row
+    fields = tuple((key, row[key]) for key in ("store", "row_id"))
+    return EvidenceItem(citation, SEED_WRITTEN, fields, row["at_ms"])
 
 
 def _settlement_text(row: dict[str, Any]) -> str:
@@ -364,7 +372,8 @@ async def project(
             reads, since=boundary, unit=effect_scope.unit, events=events,
             rooms=effect_scope.rooms, profile_keys=effect_scope.profile_keys,
         )
-    happened = tuple(_effect_item(row, sources) for row in effects["items"]) + boundaries
+    seeded = tuple(_seed_item(row, sources) for row in window if row["kind"] == SEED_WRITTEN)
+    happened = seeded + tuple(_effect_item(row, sources) for row in effects["items"]) + boundaries
     for item in (*scope, *facts):
         if item.citation in sources:
             raise EvidenceError("duplicate projection citation")

@@ -44,7 +44,11 @@ The case format is data only. It carries:
 - a **case world** declaring dependency bindings, endpoint behaviour,
   transports and handles;
 - optional **seed** state, permitted only on a counterfactual case and written
-  only through production store writers;
+  through production store writers after restore and before the first stimulus.
+  `documents` rows declare `id`, `title` and `body`. `compute_jobs` rows declare
+  `running` (stored as `firing`) or `delivered` (stored as `done` with its
+  completion time and optional `report` and `document_ids`). Successful seed
+  writes appear as `seeded` items in the first stimulus's `happened` evidence.
 - **facts resolvers**, never inline production rows;
 - ordered **case stimuli**, each either a front-door input or a wait for the
   settlement kind the sequence needs.
@@ -53,6 +57,11 @@ Loader substitutions are part of the format, so the input template has one
 rule. A sender names a pseudonym resolved on the host; when none is named, the
 stimulus comes from the case's default room member. Reused data may use the
 data format's own aliasing rather than a second templating language.
+
+Legacy `gif: unavailable` maps to a world binding for `tool_origins.giphy_url`.
+Legacy `reaction: unavailable` and `reaction: held` require per-action outcomes
+in the bridge stubs. A case about partial memory uses a real anchor where a
+correction happened. Local memory store outages are excluded from the suite.
 
 ## Expectations and order
 
