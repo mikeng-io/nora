@@ -88,10 +88,9 @@ config-path dependencies at their bindings. Other outbound HTTP uses one
 egress point inside isolation, where the case can declare generated responses
 by full URL (`world.urls`). The egress point records the attempted method and
 URL after removing user information and query values. The socket boundary
-refuses external connections outside the admitted gateway. WebSocket
-handshakes require a case-bound service. Browser navigation
-runs in the browser and computer service and belongs to that sandbox's
-separate egress boundary (S7c).
+admits declared dependencies and case-bound services. WebSocket handshakes
+require an owned service origin. Browser navigation runs inside the computer
+and belongs to its egress boundary.
 
 World responses cross the real dependency boundary, never a prompt block
 pretending to be a tool result. They are generated from what the case grounds:
@@ -111,6 +110,15 @@ fails or its evidence is missing, the boundary outcome is exactly one of three:
   that failure when the same attempt caused the unavailable response.
 - an **undeclared config-path dependency** is a configured call without a
   case binding or declared route. It makes the trial ERROR.
+
+A case that declares `requires: [computer]` binds every computer call in the
+trial to the run's [eval scope](../design/computer/README.md#scope), including
+worker and deferred calls. The runner checks the scope and boot identity before
+admitting its daemon endpoint for the trial. A missing or unready eval scope
+makes the case ERROR before driving. Computer cases run serially. The run
+operator provisions with `python -m evals computer-scope up`, passes the returned
+scope to `python -m evals run --computer-scope`, and calls
+`python -m evals computer-scope down` after the run, including after an error.
 
 When a required dependency or history cannot be reproduced, execution refuses
 or the affected claim is UNAVAILABLE. Declaring a divergence does not turn it

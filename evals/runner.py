@@ -34,8 +34,10 @@ from evals.projection_schema import EvidenceItem
 from evals.receipt import wire_usage
 from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
+from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.subject.bridge_stubs import BridgeStubs
+from nora.subject.computer_dependency import EvalComputer
 from nora.subject.effects import effect_boundary, effect_scope
 from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.environment import IsolatedServices
@@ -111,7 +113,8 @@ def _require(case: Case, subject: Subject) -> None:
     features = {"subagent": subject.cfg.subagent.enabled,
                 "participation": subject.cfg.participation.enabled,
                 "relevance_gate": subject.cfg.relevance_gate.enabled,
-                "text_trigger": subject.cfg.engagement.trigger.enabled}
+                "text_trigger": subject.cfg.engagement.trigger.enabled,
+                "computer": bool(subject.environment and subject.environment.computer_endpoint)}
     features.update(dict.fromkeys(surface_tool_names(subject, engagement=True), True))
     if any(not features.get(name, False) for name in case.requires):
         raise EvidenceError("case requires an unknown or unavailable feature")
@@ -170,7 +173,7 @@ class Runner:
         wait_seconds: float = 60, template: str | None = None,
         served_judge_model: str | None = None,
         model_gateway: ModelGateway | None = None,
-        embedder: EmbedderDependency | None = None,
+        embedder: EmbedderDependency | None = None, computer_scope: str | None = None,
     ) -> None:
         self.source_url = source_url
         self.spec = subject
@@ -179,6 +182,7 @@ class Runner:
         self.served_judge_model = served_judge_model
         self.model_gateway = model_gateway
         self.embedder = embedder
+        self.computer_scope = computer_scope
         self.budget = budget
         self.rubrics = rubrics
         self.wait_seconds = wait_seconds
@@ -215,6 +219,8 @@ class Runner:
             active_run_budget.reset(token)
 
     async def _restore(self, case: Case) -> Trial:
+        if "computer" in case.requires and not is_eval_computer_scope(self.computer_scope or ""):
+            raise EvidenceError("case requires a reserved eval computer scope")
         if case.seed:
             raise EvidenceError("case seed execution is unavailable")
         rubrics = load_rubrics(self.rubrics)
@@ -252,9 +258,13 @@ class Runner:
                                             now=cut),
             )
         apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)
+        computer = None
+        if "computer" in case.requires and self.computer_scope is not None:
+            computer = await EvalComputer.from_config(self.computer_scope, cfg)
         environment = IsolatedServices(
             database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
-            model_gateway=gateway, embedder=self.embedder, url_world=playback.url_world)
+            model_gateway=gateway, embedder=self.embedder, computer=computer,
+            url_world=playback.url_world)
         playback.bind(environment)
         bridge.environment = environment
         async with environment:

@@ -3,7 +3,8 @@ class: design
 subject: the computer, Nora's untrusted place for commands, files and a browser, owned by a scope
 owns:
   - computer: "the microVM where model-influenced commands, files and browser actions run, outside Nora's trust"
-  - computer scope: "the unit or private-DM binding that owns one computer's workspace, sessions and browser"
+  - computer scope: "the binding that owns one computer's workspace, sessions and browser"
+  - eval scope: "a disposable computer scope reserved for one evaluation run"
 area: computer
 links:
   - {to: docs/design/cognition/boundaries.md, rel: uses}
@@ -38,6 +39,10 @@ Documents are [documents](../documents/README.md)'s, and a long multi-step job i
   exists.
 - **A private DM has its own scope,** bound by [people](../people/README.md), and is never reachable
   from a group's computer.
+- **An eval scope belongs to one evaluation run.** It uses the reserved eight-hex prefix
+  `e7a1c0de`, which production scope derivation excludes. The eval host provisions it for
+  the run and destroys it afterward. Eval computers share one host port, so only one exists
+  at a time. The production lifecycle controller refuses eval scopes.
 - **Scope is resolved once, by code, from the admitted turn or job,** and carried through every
   call, handle, file path, tab and process. The model never names a scope, an owner or an endpoint.
   An unknown, conflicting or revoked scope is unavailable, with no shared fallback.

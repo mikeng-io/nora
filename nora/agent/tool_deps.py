@@ -161,7 +161,7 @@ class ToolDeps:
     browser: BrowserRunner | None = None
     computer_admission: Any = None
     browser_manager: Any = None
-    computer_dm_scope_for: Callable[[str, str], str | None] | None = None
+    computer_scope_for: Callable[..., str] | None = None
     computer_context_invalidate: Callable[[str], None] | None = None
     artifact_link_base: str = ""
     relay: Relay | None = None

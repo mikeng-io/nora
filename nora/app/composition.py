@@ -110,6 +110,7 @@ from nora.config import Config
 from nora.config_reload import ReloadFiles
 from nora.doctrine.loader import Doctrine, DoctrineStore
 from nora.domain.computer_exports import ComputerExportStore
+from nora.domain.computer_vms import ScopedEndpoint
 from nora.domain.documents import DocumentStore, RoomKey
 from nora.domain.media_join import MediaJoin
 from nora.domain.ports import (
@@ -395,6 +396,7 @@ async def build_dependencies(
     *,
     clock: Callable[[], datetime] = wall_clock,
     operational_clock: Callable[[], datetime] | None = None,
+    eval_computer: ScopedEndpoint | None = None,
 ) -> Dependencies:
     """Build the process graph from cfg and return its runtime Dependencies.
 
@@ -405,7 +407,6 @@ async def build_dependencies(
     `clock` sets the time that passes see. `operational_clock` defaults to it
     and drives deadlines, leases and idle expiry. The eval subject can freeze
     the time a pass sees while maintenance uses wall time.
-
     **Startup failure closes what it built.** Each acquisition registers
     with the `StartupOwner` before the next `await`; a raise or a cancel
     unwinds it in shutdown order and the ORIGINAL error propagates. A
@@ -413,14 +414,14 @@ async def build_dependencies(
     """
     return await StartupOwner.run(
         _compose_dependencies, cfg,
-        clock=clock, operational_clock=operational_clock,
-        )
+        clock=clock, operational_clock=operational_clock, eval_computer=eval_computer,
+    )
 
 
 async def _compose_dependencies(
     cfg: Config, *, clock: Callable[[], datetime],
     operational_clock: Callable[[], datetime] | None,
-    owner: StartupOwner,
+    eval_computer: ScopedEndpoint | None, owner: StartupOwner,
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
@@ -476,13 +477,12 @@ async def _compose_dependencies(
         allowlist=allowlist, background=lambda: background, cfg=cfg,
         clock=clock, compute_jobs=compute_jobs,
         computer_context=lambda: computer_context, engine=engine,
-        metrics=metrics, op_clock=op_clock, owner=owner,
+        metrics=metrics, op_clock=op_clock, owner=owner, eval_computer=eval_computer,
     )
     browser_manager = _computer.browser_manager
     computer = _computer.computer
     computer_admission = _computer.computer_admission
     computer_context = _computer.computer_context
-    computer_dm_scope_for = _computer.computer_dm_scope_for
     computer_events = _computer.computer_events
     computer_leases = _computer.computer_leases
     computer_probe = _computer.computer_probe
@@ -784,7 +784,7 @@ async def _compose_dependencies(
         cfg=cfg,
         clock=clock, computer=computer, computer_admission=computer_admission,
         computer_context=computer_context,
-        computer_dm_scope_for=computer_dm_scope_for, computer_events=computer_events,
+        computer_scope_for=computer_scope_for, computer_events=computer_events,
         computer_exports=computer_exports, computer_leases=computer_leases,
         computer_sessions=computer_sessions, computer_settings=computer_settings,
         content_checks=content_checks,
