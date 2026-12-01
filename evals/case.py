@@ -13,6 +13,7 @@ from evals import pseudonyms
 from nora.domain.models import PersonRef
 from nora.subject.case_identity import case_sender_resolver
 from nora.subject.case_world import CaseWorld
+from nora.subject.url_world import http_url
 
 _CASE_KEYS = {
     "id", "version", "anchor", "requires", "counterfactual", "world", "seed",
@@ -23,6 +24,7 @@ _TOOL_KEYS = {
     "args_date", "delivered_via_send_reply",
 }
 _WAITS = {"turn_settled", "wake_closed"}
+FETCHED_KEYS = {"all", "forbid", "only_declared"}
 _SUITES = Path(__file__).with_name("suites.yaml")
 
 
@@ -54,12 +56,13 @@ class World:
     endpoints: Mapping[str, Any]
     transports: Mapping[str, str]
     handles: Mapping[str, str]
+    urls: Mapping[str, Any] | None = field(default=None, repr=False)
     http: CaseWorld = field(init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "http", CaseWorld({
             "bindings": dict(self.bindings), "endpoints": dict(self.endpoints),
-        }))
+        } | ({"urls": dict(self.urls)} if self.urls is not None else {})))
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +196,13 @@ def _expectation(value: Any, stimuli: set[str]) -> Expectation:
     elif check == "tools":
         _mapping(spec, "tools", allowed=_TOOL_KEYS)
         _delivery_spec(spec)
+    elif check == "fetched":
+        _mapping(spec, "fetched", allowed=FETCHED_KEYS)
+        if "only_declared" in spec and not isinstance(spec["only_declared"], bool):
+            raise ValueError("fetched.only_declared must be a boolean")
+        for key in ("all", "forbid"):
+            for url in _names(spec.get(key, []), f"fetched.{key}"):
+                http_url(url)
     else:
         raise ValueError("unknown check kind")
     return Expectation(at, check, None, note, spec)
@@ -252,7 +262,7 @@ def _case(
     if "seed" in row and counterfactual is None:
         raise ValueError("seed requires counterfactual")
     world = _mapping(row.get("world", {}), "world",
-                     allowed={"bindings", "endpoints", "transports", "handles"})
+                     allowed={"bindings", "endpoints", "transports", "handles", "urls"})
     stimuli = tuple(
         _stimulus(item, anchor, trigger, resolve, default_member)
         for item in _rows(row["stimuli"], "stimuli")
@@ -271,6 +281,7 @@ def _case(
             _mapping(world.get("endpoints", {}), "world.endpoints"),
             _string_map(world.get("transports", {}), "world.transports"),
             _string_map(world.get("handles", {}), "world.handles"),
+            _mapping(world["urls"], "world.urls") if "urls" in world else None,
         ),
         seed=_mapping(row["seed"], "seed") if "seed" in row else None,
         facts=_mapping(row.get("facts", {}), "facts"),

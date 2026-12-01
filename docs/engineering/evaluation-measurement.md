@@ -27,18 +27,19 @@ owns:
 One trace carries the subject's spans and the judge's spans for a run. No
 parallel capture stream exists. The durable record holds only what no span
 carries: the input manifest by digest, canonical effects and receipts, boundary
-refusals, budget and export acknowledgement, and verdicts.
+events, budget and export acknowledgement, and verdicts.
 
 A trial's **trace projection** is the bounded view checks and the judge see.
 Its parts are `scope`, `stimulus`, `shown`, `facts`, `did`, `happened`,
 `outcome`, `final` and `earlier`. `did` holds every model call and every tool
 call in order, each with its arguments, its result or refusal, and its error or
-cancellation; `happened` holds the delivery or typed silence, the database
-effects and the boundary refusals. It is derived from Nora's spans under the
+cancellation. `happened` holds the delivery or typed silence, database effects
+and boundary events, including fetch attempts and unavailable world responses.
+The projection is derived from Nora's spans under the
 stimulus's root, the durable attempts the bridge starts for that stimulus in
-traces of their own (bound by the stimulus's event or wake identity), plus
-canonical effects in one repeatable-read cut; judge spans stay in the trace but
-outside the subject projection. What a model was shown is in `shown` once; `did`
+traces of their own (bound by the stimulus's event or wake identity), recorded
+boundary events, and canonical effects in one repeatable-read cut. Judge spans
+stay in the trace outside the subject projection. What a model was shown is in `shown` once. `did`
 carries what it did. Citations use typed ids for
 spans (`sp:`), database rows (`db:`), boundary events (`bnd:`) and retained
 references (`ref:`), and every citation must resolve to evidence the consumer
@@ -60,10 +61,13 @@ The run receipt keeps three axes separate:
 
 The **trial roll-up** is ordered and feeds behaviour only:
 
-1. ERROR if any check or judge call erred;
-2. else FAIL if any check failed or any expectation is `not_met`;
-3. else UNKNOWN if any expectation is `cannot_tell`;
-4. else PASS.
+1. ERROR if execution, a check or a judge call erred.
+2. Else UNKNOWN if the world returned an unavailable response. A `fetched`
+   failure takes precedence over the unavailable response caused by the
+   same off-set attempt. An unrelated unavailable response still yields UNKNOWN.
+3. Else FAIL if any check failed or any expectation is `not_met`.
+4. Else UNKNOWN if any expectation is `cannot_tell`.
+5. Else PASS.
 
 UNKNOWN never counts as PASS. A legitimate silent outcome needs the entry
 point's positive completion signal. Missing provider-returned reasoning is

@@ -1,4 +1,4 @@
-"""Deterministic outcome and tool expectations over trial evidence."""
+"""Deterministic outcome, tool and fetch expectations over trial evidence."""
 
 from __future__ import annotations
 
@@ -9,10 +9,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from evals.backbone import states_the_date, this_weekday
+from evals.case import FETCHED_KEYS
 from evals.outcome import ERROR, FAIL, PASS
 from evals.projection import evidence_text
 from evals.projection_schema import EvidenceItem, Projection
 from nora.subject.eval_evidence import EvidenceError
+from nora.subject.url_world import WORLD_FETCH, UrlWorld, http_url
 
 _ROUTE_KEYS = frozenset({"any", "all", "forbid", "before"})
 _ARG_KEYS = ("args_include", "args_exclude", "args_last", "args_date")
@@ -22,6 +24,7 @@ _ARG_KEYS = ("args_include", "args_exclude", "args_last", "args_date")
 class CheckResult:
     verdict: str
     reason: str
+    explained_unavailable: frozenset[str] = frozenset()
 
 
 def _arguments_in(obj: Any) -> Iterator[dict[str, Any]]:
@@ -206,3 +209,36 @@ def tools(projection: Projection, spec: Mapping[str, Any], *, semantic_now_ms: i
         ) or route
     except (AttributeError, EvidenceError, KeyError, OverflowError, TypeError, ValueError):
         return CheckResult(ERROR, "invalid tools criterion or unreadable input evidence")
+
+
+def fetched(projection: Projection, spec: Mapping[str, Any], world: UrlWorld) -> CheckResult:
+    """Compare full attempted URLs in memory and cite only redacted boundary evidence."""
+    if set(spec) - FETCHED_KEYS:
+        return CheckResult(ERROR, "invalid fetched criterion")
+    only_declared = spec.get("only_declared", world.owns_urls)
+    if not isinstance(only_declared, bool):
+        return CheckResult(ERROR, "invalid only_declared criterion")
+    try:
+        required, forbidden = ({http_url(url) for url in spec.get(key, ())}
+                               for key in ("all", "forbid"))
+        seen = set()
+        off_list = set()
+        for item in projection.happened:
+            if item.text != WORLD_FETCH or not item.citation.startswith("bnd:"):
+                continue
+            fields = dict(item.fields)
+            attempt = fields["attempt"]
+            url = world.attempted(attempt)
+            if url is None or fields.get("declaration") not in {"declared", "undeclared"}:
+                return CheckResult(ERROR, "missing fetch attempt evidence")
+            seen.add(url)
+            if only_declared and fields["declaration"] == "undeclared":
+                off_list.add(attempt)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return CheckResult(ERROR, "invalid fetched criterion or evidence")
+    if off_list or required - seen or forbidden & seen:
+        return CheckResult(FAIL, (
+            f"{len(off_list)} undeclared attempts, {len(required - seen)} missing URLs, "
+            f"{len(forbidden & seen)} forbidden URLs fetched"
+        ), frozenset(off_list) if world.owns_urls else frozenset())
+    return CheckResult(PASS, f"{len(seen)} fetched URLs met the criterion")
