@@ -236,18 +236,26 @@ def calibrate_main(argv: list[str]) -> int:
     """The live entry point: host lock, explicit finite dispatch budget, approval first."""
     import asyncio
 
+    from opentelemetry import trace
+
     from evals.approvals import ApprovalError, require_approval
+    from evals.backbone import _prefill_capture
     from evals.calibrate import (
+        CalibratedItem,
         CalibrationError,
         calibration_evidence_root,
         digest_bytes,
         parse_calibration_set,
+        receipt_payload,
         run_calibration,
+        write_receipt,
     )
     from evals.judge import CanonicalJudge
     from nora.domain.run_budget import active_run_budget
-    from nora.subject.obtain import model_endpoint
+    from nora.subject.eval_evidence import EvidenceError, RunEvidence
+    from nora.subject.obtain import MIN_REDACTABLE_CREDENTIAL, model_endpoint, read_eval_credentials
     from nora.subject.run_budget_transport import bounded_http_client
+    from nora.subject.run_id import new_run_id
     from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
 
     args = calibrate_parser().parse_args(argv)
@@ -259,25 +267,39 @@ def calibrate_main(argv: list[str]) -> int:
         if budget is None:
             raise ValueError("calibration requires --run-budget")
         base_url, api_key, effective = model_endpoint(args.config, "eval_judge", args.judge)
-        with eval_host_lock():
+        with eval_host_lock() as lock_fd:
+            _prefill_capture()
+            evidence_root = calibration_evidence_root().expanduser()
+            if api_key and len(api_key) < MIN_REDACTABLE_CREDENTIAL:
+                raise CalibrationError("a configured credential is too short to redact")
+            # The routed key can come from a secret file beside the supplied config.
+            secrets = [api_key, *read_eval_credentials(args.config)]
             token = active_run_budget.set(budget)
             try:
-                client = bounded_http_client()
-                judge = CanonicalJudge(
-                    base_url=base_url, api_key=api_key, model=effective, client=client)
+                evidence = RunEvidence(
+                    run_id=new_run_id(), lock_fd=lock_fd, private_root=evidence_root,
+                    metadata={"purpose": "calibration", "judge_alias": effective,
+                              "calibration_set_digest": calibration.digest},
+                    secrets=secrets,
+                )
 
-                async def run() -> dict:
-                    try:
+                async def run() -> tuple[str, list[CalibratedItem]]:
+                    async with bounded_http_client() as client:
+                        judge = CanonicalJudge(
+                            base_url=base_url, api_key=api_key, model=effective, client=client)
                         return await run_calibration(
-                            judge=judge, calibration=calibration,
-                            evidence_root=calibration_evidence_root())
-                    finally:
-                        await client.aclose()
+                            judge=judge, calibration=calibration, evidence=evidence, budget=budget)
 
-                receipt = asyncio.run(run())
+                with evidence.capture(trace.get_tracer_provider()):
+                    served, results = asyncio.run(run())
+                receipt = receipt_payload(
+                    set_digest=calibration.digest, served_model=served,
+                    evidence_run=evidence.path.name, results=results)
+                write_receipt(receipt, evidence_root)
             finally:
                 active_run_budget.reset(token)
-    except (ApprovalError, CalibrationError, EvalLockHeldError, ValueError, OSError) as exc:
+    except (ApprovalError, CalibrationError, EvalLockHeldError, EvidenceError, ValueError,
+            OSError) as exc:
         print(f"calibration refused: {exc}")
         return 2
     print(f"calibration receipt: {receipt['receipt_id']}")
