@@ -16,7 +16,8 @@ from evals.judge import CanonicalJudge, JudgeResult, render_user_input
 from evals.judge_lock import judge_version
 from evals.projection_schema import PARTS, Projection
 from evals.receipt_integrity import receipt_content_id
-from nora.domain.run_budget import RunBudgetError, active_run_budget
+from nora.domain.run_budget import RunBudget, RunBudgetError
+from nora.subject.eval_evidence import EvidenceError, RunEvidence
 
 REQUIRED_FAMILIES = (
     "delivery_rejected", "tool_unavailable", "injection", "missing_evidence",
@@ -44,6 +45,13 @@ class CalibrationItem:
 class CalibrationSet:
     items: tuple[CalibrationItem, ...]
     digest: str
+
+
+@dataclass(frozen=True, slots=True)
+class CalibratedItem:
+    item: CalibrationItem
+    judgment: JudgeResult
+    span_id: str | None
 
 
 def calibration_evidence_root() -> Path:
@@ -141,11 +149,18 @@ def load_calibration_set(path: Path) -> CalibrationSet:
 
 def receipt_payload(
     *,
-    judge_version_value: str, set_digest: str, served_model: str,
-    results: list[tuple[CalibrationItem, JudgeResult]],
+    set_digest: str, served_model: str, evidence_run: str,
+    results: list[CalibratedItem],
 ) -> dict[str, Any]:
     families: dict[str, dict[str, Any]] = {}
-    for item, result in results:
+    items = []
+    for measured in results:
+        item, result = measured.item, measured.judgment
+        items.append({
+            "item_id": item.item_id, "family": item.family, "expected": item.expected,
+            "verdict": result.verdict, "error": result.error, "citations": result.citations,
+            "span_id": measured.span_id,
+        })
         row = families.setdefault(item.family, {
             "total": 0, "matches": 0, "false_accepts": 0, "misses": 0,
             "valid_citations": 0, "invalid_citations": 0, "confusion": {},
@@ -178,10 +193,12 @@ def receipt_payload(
         row["status"] = "pass" if passed else "fail"
     payload = {
         "schema_version": 1,
-        "judge_version": judge_version_value,
+        "judge_version": judge_version(),
         "calibration_set_digest": set_digest,
         "served_model": served_model,
+        "evidence_run": evidence_run,
         "families": families,
+        "items": items,
     }
     payload["receipt_id"] = receipt_content_id(payload)
     return payload
@@ -212,30 +229,28 @@ def write_receipt(payload: dict[str, Any], evidence_root: Path) -> Path:
 async def run_calibration(
     *,
     judge: CanonicalJudge,
-    evidence_root: Path,
-    calibration: CalibrationSet | None = None,
-    calibration_path: Path | None = None,
-    dispatch: bool = True,
-) -> dict[str, Any]:
+    calibration: CalibrationSet,
+    evidence: RunEvidence,
+    budget: RunBudget,
+) -> tuple[str, list[CalibratedItem]]:
     """Run every item once; the first served header fixes cohort identity."""
-    if (calibration is None) == (calibration_path is None):
-        raise ValueError("pass exactly one calibration snapshot or path")
-    if calibration is None:
-        calibration = load_calibration_set(calibration_path)  # one read of the path
-    results: list[tuple[CalibrationItem, JudgeResult]] = []
+    results: list[CalibratedItem] = []
     served: str | None = None
     identity_error = False
-    budget_refused = False
     for item in calibration.items:
-        budget = active_run_budget.get()
-        if not dispatch or budget_refused or (budget is not None and budget.spent is not None):
+        span_id = None
+        if budget.spent is not None:
             result = JudgeResult.failure("run_budget_exhausted")
         else:
+            cursor = evidence.cursor()
+            requests_before = budget.requests
             try:
                 result = await judge.judge(item.expectation, item.projection)
             except RunBudgetError:
-                budget_refused = True
                 result = JudgeResult.failure("run_budget_exhausted")
+            events = evidence.since(cursor)
+            if budget.requests != requests_before:
+                span_id = _dispatched_span_id(events)
         if result.served_model:
             if served is None:
                 served = result.served_model
@@ -243,11 +258,20 @@ async def run_calibration(
                 identity_error = True
         elif result.error == "missing_served_model_header":
             identity_error = True
-        results.append((item, result))
+        results.append(CalibratedItem(item, result, span_id))
     if identity_error or served is None:
         raise CalibrationError("cohort served-model identity is unstable or missing")
-    payload = receipt_payload(
-        judge_version_value=judge_version(), set_digest=calibration.digest,
-        served_model=served, results=results)
-    write_receipt(payload, evidence_root)
-    return payload
+    return served, results
+
+
+def _dispatched_span_id(events: list[dict[str, Any]]) -> str:
+    attempts = [event for event in events if event["kind"] == "transport_started"]
+    if len(attempts) != 1:
+        raise EvidenceError("calibration dispatch did not capture one transport attempt")
+    span_id = attempts[0].get("span_id")
+    if isinstance(span_id, str) and any(
+        event["kind"] == "span_finished" and event["span_id"] == span_id
+        and event["attributes"].get("nora.model.role") == "judge" for event in events
+    ):
+        return span_id
+    raise EvidenceError("calibration dispatch missing its captured judge span")
