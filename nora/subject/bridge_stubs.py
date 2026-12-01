@@ -152,10 +152,11 @@ class BridgeStubs:
             app.router.add_get("/v1/self", identity)
         if platform == "signal":
             app.router.add_post("/v1/actions", self._signal_action)
-            if direct:
-                app.router.add_post("/api/v1/rpc", self._signal_directory)
-            else:
-                app.router.add_post("/v1/reads", self._bridge_roster)
+            if self._signal_roster is not None:
+                if direct:
+                    app.router.add_post("/api/v1/rpc", self._signal_directory)
+                else:
+                    app.router.add_post("/v1/reads", self._bridge_roster)
 
     @staticmethod
     def _instagram_health(state: str, handle: str) -> Callable[[web.Request], Any]:
