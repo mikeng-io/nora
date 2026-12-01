@@ -23,7 +23,7 @@ _TOOL_KEYS = {
     "any", "all", "forbid", "before", "args_include", "args_exclude", "args_last",
     "args_date", "delivered_via_send_reply",
 }
-_WAITS = {"turn_settled", "participation_settled", "wake_closed"}
+_WAITS = {"turn_settled", "wake_closed"}
 FETCHED_KEYS = {"all", "forbid", "only_declared"}
 _SUITES = Path(__file__).with_name("suites.yaml")
 

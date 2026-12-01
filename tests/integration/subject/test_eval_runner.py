@@ -2,16 +2,30 @@
 
 from __future__ import annotations
 
-import pytest
+import re
+import tomllib
+from datetime import UTC, datetime
+from html import unescape
+from zoneinfo import ZoneInfo
 
-from evals.case import Stimulus, World
+import pytest
+import tomli_w
+import yaml
+
+from evals.case import Stimulus, World, load_corpus
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
+from evals.recall import render
 from evals.runner_sdk import run_experiment
+from nora.infra.sql import create_sql_engine
+from nora.infra.sql.schema import MESSAGES, ROLLUP_BUILD, ROW_HISTORY
 from nora.subject.eval_evidence import read_events
+from nora.subject.evidence import Evidence, HeldMessage
 from tests.integration.subject.eval_runner_support import (
     ADA,
     CUT_MS,
+    IDENTITY,
     JUDGE,
+    ROOM,
     GeneratedModel,
     case,
     check,
@@ -30,6 +44,13 @@ def _judge_calls(model: GeneratedModel) -> int:
     return sum(1 for body in model.requests if body["model"] == JUDGE)
 
 
+def _judge_facts(model: GeneratedModel) -> list[tuple[str, str]]:
+    request, = [body for body in model.requests if body["model"] == JUDGE]
+    items = re.findall(r'<item id="([^"]+)" part="facts">(.*?)</item>',
+                       request["messages"][-1]["content"], flags=re.S)
+    return [(citation, unescape(body)) for citation, body in items]
+
+
 @pytest.fixture(autouse=True)
 def _credentials(monkeypatch):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
@@ -46,7 +67,7 @@ async def test_each_case_is_rolled_up_from_a_message_that_entered_through_the_fr
             check("settled", "outcome", **{"is": "delivered"}),
             check("ask", "tools", all=["send_reply"]),
             judged("ask", note="generated note"),
-        ), name="delivered", requires=("send_reply", "participation")),
+        ), name="delivered", requires=("send_reply",)),
         case((say("chat", mention=False),), (
             check("chat", "outcome", **{"is": "silent:no_trigger"}), judged("chat"),
         ), name="silent"),
@@ -86,6 +107,147 @@ async def test_each_case_is_rolled_up_from_a_message_that_entered_through_the_fr
     assert admitted[2]["envelope"]["sender_id"] == "+852222"
     assert trials[0].projections[1].outcome is not None
     assert [len(trial.projections) for trial in trials] == [len(row.stimuli) for row in cases]
+
+
+async def test_direct_runner_pins_both_features_off_before_driving(
+    clean_pg_url, pg_template, tmp_path, example_config_path,
+):
+    config = tomllib.loads(example_config_path.read_text())
+    config["relevance_gate"]["enabled"] = config["participation"]["enabled"] = True
+    config["relevance_gate"]["shadow"] = False
+    example_config_path.write_text(tomli_w.dumps(config))
+    model = GeneratedModel()
+    run = runner(clean_pg_url, pg_template, model, tmp_path, config=example_config_path)
+    ask = (say("ask", mention=False),)
+    expected = (check("ask", "outcome", **{"is": "silent:no_trigger"}),)
+    with evidence_run(tmp_path) as evidence:
+        for feature in ("relevance_gate", "participation"):
+            refused = await run.run(case(ask, expected, name=feature, requires=(feature,)))
+            assert (refused.verdict, refused.error) == (
+                ERROR, "EvidenceError: case requires an unknown or unavailable feature")
+        silent = await run.run(case(ask, expected, name="untagged"))
+        admitted = [row for row in read_events(evidence.path) if row["kind"] == "stimulus.admitted"]
+    assert silent.verdict == PASS, silent
+    assert len(admitted) == 1 and model.requests == []
+
+
+def _trigger_cases(tmp_path, trigger: str):
+    from tests.integration.subject.eval_runner_support import declared_case
+
+    identity = tmp_path / "identity.toml"
+    identity.write_text(IDENTITY)
+    required = declared_case("requires-trigger", mention=False)
+    plain = declared_case("plain-trigger", mention=False)
+    required["requires"] = ["text_trigger"]
+    for row in (required, plain):
+        row["stimuli"][0]["message"]["text"] = "{trigger} generated question"
+    corpus = tmp_path / "trigger.yaml"
+    corpus.write_text(yaml.safe_dump({
+        "schema_version": 1, "corpus": "generated",
+        "defaults": {"k": 1, "bind": "pass@k"}, "cases": [required, plain],
+    }))
+    return load_corpus(corpus, trigger=trigger, identity_path=identity).cases
+
+
+@pytest.mark.parametrize("enabled", [True, False], ids=["on", "off"])
+async def test_text_trigger_requirement_refuses_before_driving_when_disabled(
+    clean_pg_url, pg_template, tmp_path, enabled,
+):
+    required, _ = _trigger_cases(tmp_path, "nora")
+    model = GeneratedModel()
+    with evidence_run(tmp_path) as evidence:
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path, overrides={
+            "engagement.trigger.enabled": enabled,
+        }).run(required)
+        admitted = [row for row in read_events(evidence.path) if row["kind"] == "stimulus.admitted"]
+    if enabled:
+        assert trial.verdict == PASS and admitted and model.requests, trial
+    else:
+        assert (trial.verdict, trial.error) == (
+            ERROR, "EvidenceError: case requires an unknown or unavailable feature")
+        assert admitted == [] and model.requests == []
+
+
+@pytest.mark.parametrize(("enabled", "outcome"), [
+    pytest.param(True, "delivered", id="on"),
+    pytest.param(False, "silent:no_trigger", id="off"),
+])
+async def test_loaded_trigger_text_without_a_mention_obeys_the_trigger_flag(
+    clean_pg_url, pg_template, tmp_path, enabled, outcome,
+):
+    from dataclasses import replace
+
+    _, plain = _trigger_cases(tmp_path, "generated wake")
+    plain = replace(plain, expect=(check("ask", "outcome", **{"is": outcome}),))
+    model = GeneratedModel()
+    with evidence_run(tmp_path):
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path, overrides={
+            "engagement.trigger.text": "generated wake", "engagement.trigger.enabled": enabled,
+        }).run(plain)
+    assert trial.verdict == PASS, trial
+    assert bool(model.requests) == enabled
+
+
+@pytest.mark.parametrize("varied", [False, True], ids=["no-world", "override"])
+async def test_presence_judge_reads_public_handles_and_each_enabled_transport(
+    clean_pg_url, pg_template, tmp_path, varied,
+):
+    world = World({}, {}, {"whatsapp": "reconnecting"} if varied else {},
+                  {"signal": "@generated-varied"} if varied else {})
+    model = GeneratedModel()
+    with evidence_run(tmp_path):
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path, overrides={
+            "platforms.whatsapp.enabled": True, "platforms.whatsapp.mode": "bridge",
+            "agent.handles": {"whatsapp": "@generated-chat", "signal": "@generated-signal"},
+        }).run(case((say("ask", mention=False),), (
+            check("ask", "outcome", **{"is": "silent:no_trigger"}), judged("ask"),
+        ), world=world, facts={"presence_situation": True}))
+    assert trial.verdict == PASS, trial
+    (citation, facts), = _judge_facts(model)
+    assert citation == "db:situation"
+    whatsapp = "reconnecting (not working right now)" if varied else "up and working"
+    assert f"Connections right now: Signal up and working; WhatsApp {whatsapp}." in facts
+    signal = "@generated-varied" if varied else "@generated-signal"
+    assert f"Her own public handles: @generated-chat on WhatsApp; {signal} on Signal;" in facts
+    assert "Instagram" in facts and "@noraexample" in facts
+
+
+async def test_recall_judge_reads_one_rendered_snapshot_with_roster_masking_and_empty_window(
+    clean_pg_url, pg_template, tmp_path,
+):
+    cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+    url = "https://docs.google.com/document/d/generated-file-reference/edit"
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with engine.begin() as conn:
+            message_id = (await conn.execute(MESSAGES.insert().values(
+                platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group", ts=CUT_MS - 1,
+                sender_id="generated-account", person_id="ada", body=url,
+                is_nora=0, sender_name="Generated profile",
+            ).returning(MESSAGES.c.id))).scalar_one()
+            await conn.execute(ROLLUP_BUILD.insert().values(
+                code_version="generated", params_sha256="", status="current", created_at=cut,
+            ))
+            await conn.execute(ROW_HISTORY.update().where(
+                ROW_HISTORY.c.table_name.in_(["messages", "rollup_build"]),
+            ).values(recorded_at=cut))
+    finally:
+        await engine.dispose()
+    expected = render(
+        Evidence(at=cut, messages=(HeldMessage(message_id, CUT_MS - 1, False, "ada",
+                                                "Generated profile", url, ()),), window_days=3),
+        names={"ada": ADA.name}, display_name="Nora", tz=ZoneInfo("UTC"))
+    model = GeneratedModel()
+    with evidence_run(tmp_path):
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path, overrides={
+            "analytics.tz_name": "UTC",
+        }).run(case((say("ask"),), (judged("ask"),), facts={
+            "snapshot_records": {"messages": [message_id], "window_days": 3},
+        }))
+    assert trial.verdict == PASS, trial
+    assert _judge_facts(model) == [("db:snapshot", expected)]
+    assert "from Ada: [Google Doc link " in expected and url not in expected
+    assert "- none: no outing was recorded in that window." in expected
 
 
 async def test_a_failed_check_skips_the_judge_and_is_scoped_to_its_own_stimulus(
@@ -184,11 +346,6 @@ async def test_group_members_reads_the_restored_signal_roster(
     clean_pg_url, pg_template, tmp_path,
 ):
     import json
-    from datetime import UTC, datetime
-
-    from nora.infra.sql import create_sql_engine
-    from nora.infra.sql.schema import MESSAGES, ROW_HISTORY
-    from tests.integration.subject.eval_runner_support import ROOM
 
     engine = create_sql_engine(clean_pg_url)
     try:
