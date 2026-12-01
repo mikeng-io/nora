@@ -87,7 +87,9 @@ class _Rig:
             browser=FakeBrowserRunner(),
             computer_admission=self.admission,
             browser_manager=object(),
-            computer_dm_scope_for=lambda platform, cid: "dm-anchor-1",
+            computer_scope_for=lambda platform, cid, kind, **kwargs: (
+                computer_unit_scope(UNIT) if kind == "group" else computer_dm_scope("dm-anchor-1")
+            ),
             artifact_link_base="https://portal.test/",
         )
 

@@ -2,7 +2,7 @@
   {
     "name": "unit key uses the exact domain prefix",
     "file": "nora/domain/computer.py",
-    "old": "return hashlib.sha256(f\"unit:{unit}\".encode()).hexdigest()[:32]",
+    "old": "return _production_scope(f\"unit:{unit}\")",
     "new": "return hashlib.sha256(unit.encode()).hexdigest()[:32]",
     "target": "tests/unit/test_computer_unit_scope.py::test_the_unit_key_hashes_the_exact_domain_prefixed_policy_name"
   },

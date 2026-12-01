@@ -1,0 +1,156 @@
+[
+  {
+    "name": "Group, DM and worker tool specs use the live resolver",
+    "file": "nora/agent/computer_ctx.py",
+    "old": "elif c.computer_scope_for is not None:",
+    "new": "elif False:",
+    "target": "tests/integration/subject/test_eval_computer_scope.py::test_group_call_uses_the_eval_scope tests/integration/subject/test_eval_computer_scope.py::test_dm_call_uses_the_eval_scope tests/integration/subject/test_eval_computer_scope.py::test_subagent_staging_uses_the_eval_scope"
+  },
+  {
+    "name": "The runner binds the verified computer to the case environment",
+    "file": "evals/runner.py",
+    "old": "embedder=self.embedder, computer=computer,",
+    "new": "embedder=self.embedder, computer=None,",
+    "target": "tests/integration/subject/test_eval_computer_scope.py::test_runner_drives_a_case_with_its_verified_computer"
+  },
+  {
+    "name": "The environment endpoint reaches the composition root",
+    "file": "nora/subject/obtain.py",
+    "old": "eval_computer=environment.computer_endpoint",
+    "new": "eval_computer=None",
+    "target": "tests/integration/subject/test_eval_computer_scope.py::test_group_call_uses_the_eval_scope"
+  },
+  {
+    "name": "The eval pin is applied by the shared resolver",
+    "file": "nora/computer/wire.py",
+    "old": "        if eval_computer is not None:\n            return eval_computer.scope",
+    "new": "        if False:\n            return eval_computer.scope",
+    "target": "tests/integration/subject/test_eval_computer_scope.py::test_deferred_readmission_keeps_the_eval_scope"
+  },
+  {
+    "name": "Re-admission refuses a queued row carrying a production scope",
+    "file": "nora/app/computer_dispatch.py",
+    "old": "if current_scope != task.scope:",
+    "new": "if False:",
+    "target": "tests/integration/subject/test_eval_computer_scope.py::test_deferred_readmission_keeps_the_eval_scope"
+  },
+  {
+    "name": "The runner refuses a production-derived scope",
+    "file": "evals/runner.py",
+    "old": "if \"computer\" in case.requires and not is_eval_computer_scope(self.computer_scope or \"\"):",
+    "new": "if \"computer\" in case.requires and self.computer_scope is None:",
+    "target": "tests/integration/subject/test_eval_computer_scope.py::test_production_derived_scope_is_refused"
+  },
+  {
+    "name": "The runner refuses an absent eval scope before driving",
+    "file": "evals/runner.py",
+    "old": "if \"computer\" in case.requires and not is_eval_computer_scope(self.computer_scope or \"\"):",
+    "new": "if \"computer\" in case.requires and self.computer_scope and not is_eval_computer_scope(self.computer_scope):",
+    "target": "tests/integration/subject/test_eval_computer_scope.py::test_missing_eval_scope_errors_before_driving"
+  },
+  {
+    "name": "The scoped computer config cannot supply the pin",
+    "file": "nora/config.py",
+    "old": "    registry: str = \"\"\n    lifecycle_socket: str = \"\"",
+    "new": "    registry: str = \"\"\n    eval_computer: str = \"\"\n    lifecycle_socket: str = \"\"",
+    "target": "tests/unit/test_eval_computer_pin.py::test_no_config_path_sets_the_eval_pin"
+  },
+  {
+    "name": "A pinned runtime omits the host lifecycle client",
+    "file": "nora/computer/wire.py",
+    "old": "if scoped_cfg.lifecycle_socket and eval_computer is None",
+    "new": "if scoped_cfg.lifecycle_socket",
+    "target": "tests/integration/subject/test_eval_computer_scope.py::test_eval_call_bypasses_the_lifecycle_controller"
+  },
+  {
+    "name": "Eval scopes have a 96-bit random suffix",
+    "file": "evals/computer_scope.py",
+    "old": "EVAL_SCOPE_PREFIX + secrets.token_hex(12)",
+    "new": "EVAL_SCOPE_PREFIX + secrets.token_hex(8)",
+    "target": "tests/unit/test_eval_computer_namespace.py::test_generated_namespace_is_reserved_and_has_96_random_bits"
+  },
+  {
+    "name": "Provision completes before systemd start and readiness",
+    "file": "deploy/computer/nora-computer",
+    "old": "    (scope_provision \"$scope\") || exit $?\n    scope_lifetime service-start \"$scope\" || exit $?",
+    "new": "    scope_lifetime service-start \"$scope\" || exit $?\n    (scope_provision \"$scope\") || exit $?",
+    "target": "tests/unit/test_eval_computer_namespace.py::test_up_publishes_readiness_and_refuses_another_scope"
+  },
+  {
+    "name": "The shared eval port permits only one reserved scope",
+    "file": "deploy/computer/nora-computer",
+    "old": "    [ ! -e \"$reservation\" ] || { log \"an eval scope is already reserved\"; exit 4; }\n    for entry in \"$SCOPE_REGISTRY/$EVAL_SCOPE_PREFIX\"*.json \"$STATE_DIR/scope-owned-$EVAL_SCOPE_PREFIX\"*; do\n        [ ! -e \"$entry\" ] || { log \"an eval scope already exists\"; exit 4; }\n    done\n",
+    "new": "",
+    "target": "tests/unit/test_eval_computer_namespace.py::test_up_publishes_readiness_and_refuses_another_scope"
+  },
+  {
+    "name": "Systemd stays stopped and disabled before sandbox removal",
+    "file": "deploy/computer/nora-computer",
+    "old": "    systemctl --user disable \"$unit\" || exit 6\n    state=$(scope_state \"$scope\")\n    case \"$state\" in\n        running) sbx stop \"$box\" </dev/null || exit 6 ;;\n        stopped|absent) ;;\n        *) log \"eval sandbox state is unavailable\"; exit 4 ;;\n    esac",
+    "new": "    state=$(scope_state \"$scope\")\n    case \"$state\" in\n        running) sbx stop \"$box\" </dev/null || exit 6 ;;\n        stopped|absent) ;;\n        *) log \"eval sandbox state is unavailable\"; exit 4 ;;\n    esac\n    systemctl --user disable \"$unit\" || exit 6",
+    "target": "tests/unit/test_eval_computer_namespace.py::test_destroy_stops_and_disables_then_removes_eval_scope"
+  },
+  {
+    "name": "Destroy removes the host workspace and both ownership files",
+    "file": "deploy/computer/nora-computer",
+    "old": "    rm -rf -- \"$UNUSED_WORKSPACE-$box\" || exit 5\n    rm -f -- \"$record\" \"$intent\" || exit 5",
+    "new": "    :",
+    "target": "tests/unit/test_eval_computer_namespace.py::test_destroy_stops_and_disables_then_removes_eval_scope"
+  },
+  {
+    "name": "Destroy refuses a production scope before touching the host",
+    "file": "deploy/computer/nora-computer",
+    "old": "    eval_scope_valid \"$scope\" || { log \"expected a reserved eval scope\"; exit 2; }",
+    "new": "    scope_valid \"$scope\" || { log \"expected a reserved eval scope\"; exit 2; }",
+    "target": "tests/unit/test_eval_computer_namespace.py::test_destroy_refuses_production_scope_before_touching_host"
+  },
+  {
+    "name": "The production controller never owns eval scopes",
+    "file": "deploy/computer/lifecycle_controller.py",
+    "old": "r\"(?!e7a1c0de)[0-9a-f]{16,64}\"",
+    "new": "r\"[0-9a-f]{16,64}\"",
+    "target": "tests/integration/test_computer_lifecycle.py::test_controller_refuses_reserved_eval_scope_before_creating_state"
+  },
+  {
+    "name": "Both daemon identity fields are checked before admission",
+    "file": "nora/subject/computer_dependency.py",
+    "old": "        if (not isinstance(identity, dict) or identity.get(\"scope\") != self.endpoint.scope\n                or identity.get(\"instance\") != self.endpoint.instance):",
+    "new": "        if not isinstance(identity, dict):",
+    "target": "tests/integration/subject/test_eval_computer_admission.py::test_identity_verified_before_admission"
+  },
+  {
+    "name": "The verified endpoint is reachable for the lifetime of the trial",
+    "file": "nora/subject/environment.py",
+    "old": "                self._addresses.add(await self._computer.verify())",
+    "new": "                await self._computer.verify()",
+    "target": "tests/integration/subject/test_eval_computer_admission.py::test_ordinary_operation_admitted"
+  },
+  {
+    "name": "WebSocket ownership admits the HTTP origin via ws or wss",
+    "file": "nora/subject/url_world.py",
+    "old": "    scheme = {\"ws\": \"http\", \"wss\": \"https\"}.get(origin.scheme, origin.scheme)",
+    "new": "    scheme = origin.scheme",
+    "target": "tests/integration/subject/test_eval_computer_admission.py::test_browser_websocket_handshake_and_frames_admitted"
+  },
+  {
+    "name": "Only the selected scope can use the admitted origin",
+    "file": "nora/subject/environment.py",
+    "old": "                    if owns_computer and not computer.admits(prepared):",
+    "new": "                    if False:",
+    "target": "tests/integration/subject/test_eval_computer_admission.py::test_wrong_scope_refused"
+  },
+  {
+    "name": "Computer credentials cannot reach another host or port",
+    "file": "nora/subject/environment.py",
+    "old": "                    if not owns_computer and computer.sends_credentials_to(prepared):",
+    "new": "                    if False:",
+    "target": "tests/integration/subject/test_eval_computer_admission.py::test_other_host_or_port_refused"
+  },
+  {
+    "name": "Readiness requires persistence of the observed boot identity",
+    "file": "deploy/computer/nora-computer",
+    "old": "        (scope_observe \"$scope\"); rc=$?\n        case \"$rc\" in\n            0)\n                python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1])).get(\"instance\"))' \\\n                    \"$(scope_record \"$scope\")\" || { log \"eval scope identity was not published\"; return 5; }\n                return 0 ;;",
+    "new": "        (scope_observe \"$scope\"); rc=$?\n        case \"$rc\" in\n            0) return 0 ;;",
+    "target": "tests/unit/test_eval_computer_namespace.py::test_up_refuses_when_observed_identity_cannot_be_published"
+  }
+]

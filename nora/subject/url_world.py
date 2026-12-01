@@ -9,6 +9,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Any
+from urllib.parse import urlsplit
 
 import aiohttp
 from aiohttp.client_proto import ResponseHandler
@@ -23,6 +24,12 @@ WORLD_FETCH = "world.fetch"
 WORLD_UNAVAILABLE = "world.unavailable"
 # Public to the production address classifier. The isolation guard refuses it.
 SYNTHETIC_ADDRESS = "192.0.0.9"
+
+
+def http_origin(url: str) -> tuple[str, str]:
+    origin = urlsplit(url)
+    scheme = {"ws": "http", "wss": "https"}.get(origin.scheme, origin.scheme)
+    return scheme, origin.netloc
 
 
 def http_url(value: str) -> URL:

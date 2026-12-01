@@ -30,6 +30,8 @@ from pydantic import BaseModel
 from sqlalchemy.engine import make_url
 from yarl import URL
 
+from nora.domain.computer_vms import ScopedEndpoint
+from nora.subject.computer_dependency import EvalComputer
 from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency, ResolvedEmbedder
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.model_gateway import (
@@ -44,6 +46,7 @@ from nora.subject.url_world import (
     UrlWorld,
     aiohttp_response,
     endpoint_field,
+    http_origin,
     http_url,
     is_ip_literal,
 )
@@ -118,14 +121,14 @@ class IsolatedServices:
                  redis: bool = False,
                  model_gateway: ModelGateway | None = None,
                  embedder: EmbedderDependency | None = None,
-                 url_world: UrlWorld | None = None,
+                 url_world: UrlWorld | None = None, computer: EvalComputer | None = None,
                  promote_denials: bool = False) -> None:
         self.database_url = database_url
         self._applications = dict(applications)
         self._redis = redis
         self._gateway = model_gateway
         self._embedder = embedder
-        self._url_world = url_world
+        self._url_world, self._computer = url_world, computer
         self._embedder_egress: ResolvedEmbedder | None = None
         self._embedder_verified = False
         self._promote_denials = promote_denials
@@ -155,6 +158,10 @@ class IsolatedServices:
     @property
     def active(self) -> bool:
         return self._active
+
+    @property
+    def computer_endpoint(self) -> ScopedEndpoint | None:
+        return self._computer.endpoint if self._computer is not None and self.active else None
 
     @property
     def guarded(self) -> bool:
@@ -213,11 +220,10 @@ class IsolatedServices:
         await close_dependencies(subject.deps)
 
     def owns(self, url: str) -> bool:
-        origin = urlsplit(url)
-        scheme = {"ws": "http", "wss": "https"}.get(origin.scheme, origin.scheme)
+        origin = http_origin(url)
         return self.active and bool(url) and (
             url == self.redis_url or any(
-                (scheme, origin.netloc) == urlsplit(owned)[:2]
+                origin == http_origin(owned)
                 for owned in self.urls.values()))
 
     def bind_config(self, cfg: Any) -> Any:
@@ -401,6 +407,8 @@ class IsolatedServices:
                 self._egress = self._gateway.resolve()
             if self._embedder is not None:
                 self._embedder_egress = self._embedder.resolve()
+            if self._computer is not None:
+                self._addresses.add(await self._computer.verify())
             self._loop = asyncio.get_running_loop()
             self._guard_network()
             self._before_tasks = asyncio.all_tasks()
@@ -480,7 +488,7 @@ class IsolatedServices:
             "no_proxy": "127.0.0.1,localhost,::1",
         }))
         self._guard_requests()
-        if self._url_world is not None:
+        if self._url_world is not None or self._computer is not None:
             self._guard_aiohttp()
         if self._embedder_egress is not None:
             self._guard_embedder(self._embedder_egress)
@@ -628,6 +636,9 @@ class IsolatedServices:
             if self._released():
                 return await original(client, method, url, **kwargs)
             explicit_url = client._build_url(url)
+            computer = self._computer
+            if computer is not None and computer.owns(explicit_url):
+                kwargs["allow_redirects"] = False
 
             async def route(prepared: Any, send: Any) -> Any:
                 nonlocal explicit_url
@@ -635,8 +646,14 @@ class IsolatedServices:
                 if explicit_url.user is not None:
                     target = target.with_user(explicit_url.user).with_password(
                         explicit_url.password)
+                owns_computer = computer is not None and computer.owns(target)
+                if computer is not None:
+                    if owns_computer and not computer.admits(prepared):
+                        self._refuse("computer_scope")
+                    if not owns_computer and computer.sends_credentials_to(prepared):
+                        self._refuse("computer_origin")
                 admitted = _admitted_egress.get()
-                if self.owns(str(target)) or (
+                if owns_computer or self._url_world is None or self.owns(str(target)) or (
                     isinstance(admitted, ResolvedEmbedder)
                     and admitted.admits(prepared.method, str(target))
                 ):

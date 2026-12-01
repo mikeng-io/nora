@@ -2,7 +2,7 @@
   {
     "name": "aiohttp dispatch uses the URL world before transport",
     "file": "nora/subject/environment.py",
-    "old": "        if self._url_world is not None:\n            self._guard_aiohttp()\n",
+    "old": "        if self._url_world is not None or self._computer is not None:\n            self._guard_aiohttp()\n",
     "new": "",
     "target": "tests/integration/subject/test_egress_world.py::test_declared_media_fetch_url_is_served_through_production tests/integration/subject/test_egress_world.py::test_declared_giphy_media_url_is_served tests/integration/subject/test_egress_world.py::test_declared_car_park_site_url_is_served"
   },
@@ -78,9 +78,9 @@
   },
   {
     "name": "bound WebSocket handshakes use the matching HTTP service origin",
-    "file": "nora/subject/environment.py",
-    "old": "        scheme = {\"ws\": \"http\", \"wss\": \"https\"}.get(origin.scheme, origin.scheme)",
-    "new": "        scheme = origin.scheme",
+    "file": "nora/subject/url_world.py",
+    "old": "    scheme = {\"ws\": \"http\", \"wss\": \"https\"}.get(origin.scheme, origin.scheme)",
+    "new": "    scheme = origin.scheme",
     "target": "tests/integration/subject/test_egress_world.py::test_bound_browser_websocket_upgrades_and_carries_cdp_through_egress"
   },
   {

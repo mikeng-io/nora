@@ -59,7 +59,7 @@
 | computer | the microVM where model-influenced commands, files and browser actions run, outside Nora's trust |  | [design/computer/README.md](design/computer/README.md) |
 | computer backup | the host archives of every scope's workspace, taken on a schedule and before a destructive lifecycle action |  | [operations/computer-backup.md](operations/computer-backup.md) |
 | computer cutover | the paused, backed-up, verified move of room workspaces into unit workspaces |  | [engineering/computer-unit-migration.md](engineering/computer-unit-migration.md) |
-| computer scope | the unit or private-DM binding that owns one computer's workspace, sessions and browser |  | [design/computer/README.md](design/computer/README.md) |
+| computer scope | the binding that owns one computer's workspace, sessions and browser |  | [design/computer/README.md](design/computer/README.md) |
 | computer session | one task continuing across passes, derived from observed events and never model-written |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
 | context header | the authored framing that opens a pass's context, stating why the pass is awake and what context is already present |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | continuity | what carries a pass over a previous one is persisted context, never a retained agent |  | [design/agent/README.md](design/agent/README.md) |
@@ -101,6 +101,7 @@
 | entity | an anchor row for a person, room, unit, Nora, game, place or topic, computed when code resolves it and inferred when its identity is judged |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | entry points | every way something outside Nora can reach her, and who can use it |  | [operations/exposure.md](operations/exposure.md) |
 | episode emission |  |  | [design/presence/README.md](design/presence/README.md) |
+| eval scope | a disposable computer scope reserved for one evaluation run |  | [design/computer/README.md](design/computer/README.md) |
 | evaluation adapter | the one task that restores the subject, sends case inputs through the front door, waits for positive settlement and returns the trace projection with outcomes |  | [engineering/evaluation.md](engineering/evaluation.md) |
 | evaluation settlement | the positive end of a stimulus's work, proven by the appropriate close event and the actions bound to that work's owner |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | execution tier |  |  | [engineering/orchestration.md](engineering/orchestration.md) |

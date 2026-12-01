@@ -69,17 +69,33 @@ class ComputerCallObserver(Protocol):
     def probe(self, answered: bool) -> None: ...
 
 
+EVAL_SCOPE_PREFIX = "e7a1c0de"
+
+
+def is_eval_computer_scope(scope: str) -> bool:
+    return (
+        len(scope) == 32 and scope.startswith(EVAL_SCOPE_PREFIX)
+        and all(c in "0123456789abcdef" for c in scope)
+    )
+
+
+def _production_scope(key: str) -> str:
+    digest = hashlib.sha256(key.encode()).hexdigest()[:32]
+    while digest.startswith(EVAL_SCOPE_PREFIX):
+        digest = hashlib.sha256(digest.encode()).hexdigest()[:32]
+    return digest
+
+
 def computer_scope(platform: str, conversation_id: str) -> str:
     """Legacy room hash, retained only for migration and historical provenance.
     Group turns use computer_unit_scope; no raw platform ID reaches the VM.
     """
-    digest = hashlib.sha256(f"{platform}:{conversation_id}".encode()).hexdigest()
-    return digest[:32]
+    return _production_scope(f"{platform}:{conversation_id}")
 
 
 def computer_unit_scope(unit: str) -> str:
     """Opaque group workspace key, from the exact policy unit name."""
-    return hashlib.sha256(f"unit:{unit}".encode()).hexdigest()[:32]
+    return _production_scope(f"unit:{unit}")
 
 
 #: The namespace `dm_scope_id`s are minted under: a stable, opaque, canonical
@@ -108,7 +124,7 @@ def computer_dm_scope(dm_scope_id: str) -> str:
     lowercase hyphenated form. The `(person, anchor unit)` binding that
     produces `dm_scope_id` is DM admission's — it is resolved by the caller,
     never inferred here."""
-    return hashlib.sha256(f"dm:{dm_scope_id}".encode()).hexdigest()[:32]
+    return _production_scope(f"dm:{dm_scope_id}")
 
 
 @dataclass(frozen=True)

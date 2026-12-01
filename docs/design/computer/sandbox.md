@@ -25,7 +25,7 @@ links:
   absolute escape or link trick reaching another. Two scopes never share an abbreviated owner; an
   existing owner that is not provably the same scope refuses before anything is changed. There is no
   shared scratch space, and no scope inherits another's fallback.
-- **The host owns the lifecycle.** One host controller creates, restarts and stops computers, on a
+- **The host owns the lifecycle.** The controller creates, restarts and stops production computers on a
   narrow authenticated interface that accepts no free-form create parameters, shell or destroy. Work
   claims its scope's execution segment first and nested work inherits it; a stopped computer is
   restarted from its disk, never recreated. A computer stops only when positively quiet: no lease,
