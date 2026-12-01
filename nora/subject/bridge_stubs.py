@@ -14,6 +14,7 @@ from typing import Any
 
 from aiohttp import web
 
+from nora.domain.ports import RosterSource
 from nora.platform.bridge.service import (
     ActionReply,
     DurableActionService,
@@ -41,6 +42,7 @@ class BridgeStubs:
         self.handles = dict(handles)
         self.environment: IsolatedServices | None = None
         self._actions: DurableActionService | None = None
+        self._signal_roster: tuple[str, RosterSource] | None = None
 
     def overrides(self) -> dict[str, Any]:
         """A `not_running` adapter is absent from the composed registry."""
@@ -62,6 +64,50 @@ class BridgeStubs:
             store=runtime.store, platform="signal", account_key=reader._account_key,
             execute=execute, receipt_intents=frozenset, ops=_SIGNAL_OPS,
         )
+
+    def wire_signal_roster(self, room: str, source: RosterSource) -> None:
+        """Use the snapshot's roster for the case's Signal room."""
+        self._signal_roster = room, source
+
+    async def _roster_members(self, room: str) -> list[dict[str, str]] | None:
+        if (self._signal_roster is None or self._signal_roster[0] != room
+                or self.transports.get("signal", "up") != "up"):
+            return None
+        roster = await self._signal_roster[1].roster(conversation_id=room)
+        if not roster.available:
+            return None
+        return [
+            dict(zip(("number", "uuid", "username"), sorted(ids), strict=False))
+            for ids in roster.members
+        ]
+
+    async def _bridge_roster(self, request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except ValueError:
+            return self._undeclared(request)
+        if not isinstance(body, dict) or body.get("op") != "roster":
+            return self._undeclared(request)
+        params = body.get("params")
+        if not isinstance(params, dict) or not isinstance(params.get("conversation_id"), str):
+            return self._undeclared(request)
+        members = await self._roster_members(params["conversation_id"])
+        return web.json_response({"available": members is not None, "members": members or []})
+
+    async def _signal_directory(self, request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except ValueError:
+            return self._undeclared(request)
+        if not isinstance(body, dict) or body.get("method") != "listGroups":
+            return self._undeclared(request)
+        groups = []
+        if self._signal_roster is not None:
+            room = self._signal_roster[0]
+            members = await self._roster_members(room)
+            if members is not None:
+                groups.append({"id": room, "isMember": True, "members": members})
+        return web.json_response({"jsonrpc": "2.0", "id": body.get("id"), "result": groups})
 
     def _undeclared(self, request: web.Request) -> web.Response:
         if self.environment is None:
@@ -106,6 +152,10 @@ class BridgeStubs:
             app.router.add_get("/v1/self", identity)
         if platform == "signal":
             app.router.add_post("/v1/actions", self._signal_action)
+            if direct:
+                app.router.add_post("/api/v1/rpc", self._signal_directory)
+            else:
+                app.router.add_post("/v1/reads", self._bridge_roster)
 
     @staticmethod
     def _instagram_health(state: str, handle: str) -> Callable[[web.Request], Any]:

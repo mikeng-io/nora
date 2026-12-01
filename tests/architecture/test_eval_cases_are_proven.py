@@ -55,7 +55,7 @@ def v1_cases(corpora: Path) -> tuple[list[Case], list[str]]:
 
 
 def missing_node(node: str, root: Path) -> str | None:
-    """None when `path::test` or `path::Class::test` names a test that exists."""
+    """None when the test and any explicitly declared parameter id exist."""
     path, _, name = node.partition("::")
     if not name or not (root / path).is_file():
         return f"{node}: names no test file or no test"
@@ -275,3 +275,16 @@ def test_a_legacy_corpus_may_spell_its_version_any_way(tmp_path: Path) -> None:
     legacy = _ESCAPES["quoted key"].replace(": 1", ": 2")
     (tmp_path / "legacy.yaml").write_text(legacy, encoding="utf-8")
     assert form_problems(tmp_path) == []
+
+
+def test_a_world_proof_requires_a_declared_case_parameter(tmp_path: Path) -> None:
+    _write(tmp_path, _case("generated-giphy", [_OUTCOME], world=_BOUND))
+    test = ("tests/integration/subject/test_eval_runner.py::"
+            "test_each_declared_world_serves_its_case_and_is_required")
+    assert problems(tmp_path, _without(_PROOF, cases={"generated-giphy": [
+        f"{test}[generated-giphy]",
+    ]}), ROOT) == []
+    [message] = problems(tmp_path, _without(_PROOF, cases={"generated-giphy": [
+        f"{test}[generated-absent]",
+    ]}), ROOT)
+    assert message.endswith("[generated-absent]: no such test")

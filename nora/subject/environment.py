@@ -22,12 +22,14 @@ from typing import Any
 from unittest.mock import patch
 from urllib.parse import urlsplit, urlunsplit
 
+import aiohttp
 import httpx
 import httpx2
 from aiohttp import web
 from pydantic import BaseModel
 from sqlalchemy.engine import make_url
 
+from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency, ResolvedEmbedder
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.model_gateway import (
     _ADMITTED_DISPATCH,
@@ -38,7 +40,7 @@ from nora.subject.model_gateway import (
 #: The declared model upstream reachable for an in-flight admitted dispatch
 #: on this task — the only non-owned destination the process guard opens,
 #: and only for the duration of one admitted request.
-_admitted_egress: ContextVar[ResolvedGateway | None] = ContextVar(
+_admitted_egress: ContextVar[ResolvedGateway | ResolvedEmbedder | None] = ContextVar(
     "admitted_egress", default=None)
 
 #: Teardown's budget for the shielded close: a close that outlives it must
@@ -96,9 +98,7 @@ class IsolatedServices:
     Applications implement external services, never Nora's control loop.
     Missing routes retain their protocol errors. Unbound network destinations
     are refused, including clients which use a hard-coded remote endpoint.
-    A declared `model_gateway` is the one exception: dispatches naming the
-    declared identities are admitted to it, request by request, through the
-    installed run budget's bounded transport.
+    Declared model and embedder dependencies are admitted request by request.
     The context encloses composition, execution and dependency teardown.
     """
 
@@ -106,11 +106,15 @@ class IsolatedServices:
                  applications: Mapping[str, web.Application],
                  redis: bool = False,
                  model_gateway: ModelGateway | None = None,
+                 embedder: EmbedderDependency | None = None,
                  promote_denials: bool = False) -> None:
         self.database_url = database_url
         self._applications = dict(applications)
         self._redis = redis
         self._gateway = model_gateway
+        self._embedder = embedder
+        self._embedder_egress: ResolvedEmbedder | None = None
+        self._embedder_verified = False
         self._promote_denials = promote_denials
         self._egress: ResolvedGateway | None = None
         self.urls: dict[str, str] = {}
@@ -211,6 +215,11 @@ class IsolatedServices:
             # The gateway was resolved before the guard installed.
             cfg = _model_config_from_host(
                 cfg, docker_host_resolves=self._egress.host == _DOCKER_HOST)
+        if self._embedder is not None:
+            self._embedder.verify(cfg.memory.index)
+            if self._embedder.upstream is not None and EMBEDDER_PATH in self.urls:
+                raise ValueError("live embedder cannot bind to a recorded service")
+            self._embedder_verified = True
         for path, url in self.urls.items():
             node = cfg
             parts = path.split(".")
@@ -375,6 +384,8 @@ class IsolatedServices:
                 # Real resolution, before the guard installs: the declared
                 # upstream's addresses are pinned for the case's lifetime.
                 self._egress = self._gateway.resolve()
+            if self._embedder is not None:
+                self._embedder_egress = self._embedder.resolve()
             self._loop = asyncio.get_running_loop()
             self._guard_network()
             self._before_tasks = asyncio.all_tasks()
@@ -454,6 +465,8 @@ class IsolatedServices:
             "no_proxy": "127.0.0.1,localhost,::1",
         }))
         self._guard_requests()
+        if self._embedder_egress is not None:
+            self._guard_embedder(self._embedder_egress)
         self._guard_process()
         self._guard_sockets()
 
@@ -485,7 +498,7 @@ class IsolatedServices:
                         continue
                 if not result:
                     raise socket.gaierror(socket.EAI_NONAME,
-                                          "no owned address for model gateway")
+                                          "no pinned address for declared dependency")
                 return result
             addresses = {h for h, _ in self._addresses}
             if host not in addresses and host not in (None, "localhost"):
@@ -533,10 +546,10 @@ class IsolatedServices:
             # A socket bound to the declared upstream's address is the in-process
             # listener itself answering; its clients still had to connect under
             # an admitted dispatch, so replies flow without a standing exemption.
-            egress = self._egress
-            serving = (egress is not None and isinstance(local, tuple)
-                       and len(local) >= 2
-                       and (str(local[0]), int(local[1])) in egress.addresses)
+            serving = isinstance(local, tuple) and len(local) >= 2 and any(
+                egress is not None and (str(local[0]), int(local[1])) in egress.addresses
+                for egress in (self._egress, self._embedder_egress)
+            )
             if not self._allowed(peer) and not self._allowed(local) and not serving:
                 self._refuse("send", detail=(
                     _destination_category(peer) + "+" + _destination_category(local)))
@@ -564,6 +577,21 @@ class IsolatedServices:
             return original_sendto(sock, data, *args)
 
         self._patches.enter_context(patch.object(socket.socket, "sendto", sendto))
+
+    def _guard_embedder(self, embedder: ResolvedEmbedder) -> None:
+        original = aiohttp.ClientSession._request
+
+        async def request(client: Any, method: str, url: Any, **kwargs: Any) -> Any:
+            if (self._released() or not self._embedder_verified
+                    or not embedder.admits(method, str(url))):
+                return await original(client, method, url, **kwargs)
+            token = _admitted_egress.set(embedder)
+            try:
+                return await original(client, method, url, **(kwargs | {"allow_redirects": False}))
+            finally:
+                _admitted_egress.reset(token)
+
+        self._patches.enter_context(patch.object(aiohttp.ClientSession, "_request", request))
 
     def _guard_requests(self) -> None:
         # HTTPX2 may use a native transport; guard each dispatch, including

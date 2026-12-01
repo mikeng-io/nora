@@ -211,12 +211,13 @@ class GoogleGeocoder(CachingBilingualGeocoder):
     """
 
     def __init__(
-        self, *, api_key: str, timeout_seconds: float = 5.0,
+        self, *, api_key: str, url: str = GEOCODE_URL, timeout_seconds: float = 5.0,
         cache_store: GeocodeCacheStore | None = None,
         area_screen: AreaScreen | None = None,
     ) -> None:
         super().__init__(cache_store=cache_store, area_screen=area_screen)
         self._api_key = api_key
+        self._url = url
         self._timeout_seconds = timeout_seconds
 
     async def _fetch(self, lat: float, lng: float, language: str) -> Geocoded | None:
@@ -268,7 +269,7 @@ class GoogleGeocoder(CachingBilingualGeocoder):
             timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
             async with (
                 aiohttp.ClientSession(timeout=timeout) as session,
-                session.get(GEOCODE_URL, params=params) as response,
+                session.get(self._url, params=params) as response,
             ):
                 if response.status != 200:
                     # The key rides in the query; never log the URL or params.

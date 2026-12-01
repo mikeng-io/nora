@@ -15,8 +15,8 @@ from pathlib import Path
 
 from nora.domain.ports import ImageGenerator
 
-from .openai_api_adapter import OpenAIImageGenerator
-from .openai_codex_adapter import OpenAICodexImageGenerator
+from .openai_api_adapter import OPENAI_API_BASE_URL, OpenAIImageGenerator
+from .openai_codex_adapter import CODEX_BASE_URL, OpenAICodexImageGenerator
 from .openai_codex_oauth import OpenAICodexOAuth
 from .xai_adapter import XaiImageGenerator
 from .xai_oauth import XaiOAuth
@@ -36,6 +36,7 @@ def build_image_generator(
     high_quality: str = "high",
     max_reference_images: int | None = None,
     api_key: str = "",
+    base_url: str | None = None,
     max_gif_frames: int = 0,
 ) -> ImageGenerator | None:
     """Build the `ImageGenerator` the config selects.
@@ -55,6 +56,7 @@ def build_image_generator(
             return None
         return OpenAIImageGenerator(
             api_key=api_key,
+            base_url=base_url if base_url is not None else OPENAI_API_BASE_URL,
             model=model,
             standard_quality=standard_quality,
             high_quality=high_quality,
@@ -74,6 +76,7 @@ def build_image_generator(
             )
         return OpenAICodexImageGenerator(
             oauth=codex,
+            base_url=base_url if base_url is not None else CODEX_BASE_URL,
             model=model,
             responses_model=responses_model,
             standard_quality=standard_quality,

@@ -924,26 +924,44 @@ class MediaConfig(BaseModel):
 
 
 class RouteConfig(BaseModel):
-    """Google routing for the `route` tool (DEC-46).
-
-    **The whole section is optional and every field defaults**, like
-    `MediaConfig`: a `config.toml` without it keeps loading.
-
-    `enabled` defaults to **False** because `route` is the one grounding tool
-    that costs money and reaches a third party: it is off until an operator
-    turns it on, and while off the tool answers `unavailable` (the registry
-    holds no `RouteClient`), never silently empty.
-
-    `api_key_env` NAMES the environment variable holding the Google Maps
-    Platform key; the value is never in config (DEC-8), exactly as
-    `llm.api_key_env` names but never inlines the LLM key. The key must be
-    restricted at Google to Routes + Places + Geocoding.
-    """
+    """Google routing, enabled only with the Maps key named by api_key_env."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
     api_key_env: str = "GOOGLE_MAPS_API_KEY"
+    routes_url: str = "https://routes.googleapis.com/directions/v2:computeRoutes"
+    places_url: str = "https://places.googleapis.com/v1/places:searchText"
+
+
+class TransitConfig(BaseModel):
+    """Fixed endpoints for Hong Kong bus arrivals and their catalogues."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kmb_base_url: str = "https://data.etabus.gov.hk"
+    mtr_schedule_url: str = "https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule"
+    mtr_routes_url: str = "https://opendata.mtr.com.hk/data/mtr_bus_routes.csv"
+    mtr_stops_url: str = "https://opendata.mtr.com.hk/data/mtr_bus_stops.csv"
+
+
+class StreetParkingConfig(BaseModel):
+    """Transport Department space and occupancy feeds."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    spaces_url: str = "https://resource.data.one.gov.hk/td/psiparkingspaces/spaceinfo/parkingspaces.csv"
+    occupancy_url: str = (
+        "https://resource.data.one.gov.hk/td/psiparkingspaces/occupancystatus/occupancystatus.csv"
+    )
+
+
+class ToolOriginsConfig(BaseModel):
+    """Fixed origins for the public release and GIF catalogues."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    releases_url: str = "https://api.github.com/repos/mikeng-io/nora"
+    giphy_url: str = "https://api.giphy.com/v1/gifs"
 
 
 class PreviewConfig(BaseModel):
@@ -994,6 +1012,7 @@ class PresenceConfig(BaseModel):
     refresh_timeout_seconds: float = Field(default=8.0, ge=0.5)
     refresh_url: str = ""
     geocode_api_key_env: str = "GOOGLE_MAPS_API_KEY"
+    google_geocode_url: str = "https://maps.googleapis.com/maps/api/geocode/json"
     geocode_provider: Literal["google", "hkgov"] = "google"
     hkgov_geocode_url: str = ""
     hkgov_token_env: str = "HKGOV_MAPS_TOKEN"  # noqa: S105 — names an env var, not a secret
@@ -1011,31 +1030,13 @@ class PresenceConfig(BaseModel):
         return value
 
 class OnlineConfig(BaseModel):
-    """The `online_now` tool's Steam half.
-
-    **The whole section is optional and every field defaults, and `enabled`
-    defaults to False**, like `[search]`/`[route]`: the tool ships INERT. A
-    `config.toml` without an `[online]` section loads unchanged, and while off no
-    Steam client is constructed; the `online`/`playing` arms answer
-    `unavailable` (R-5), never a confident "everyone is offline". The `voice` arm
-    is NOT gated here: it reads the live Discord client Nora already holds and
-    needs no key, so it wires whenever the Discord platform is enabled.
-
-    The key is named, never inlined (DEC-8): `api_key_env` names the env var
-    holding the Steam Web API key; the composition root reads the VALUE from the
-    environment and a committed file never carries it. An enabled section with the
-    variable unset logs a warning and leaves the Steam half unwired: a wiring gap
-    is `unavailable`, never a 403 per call.
-
-    `timeout_seconds` bounds the one batched GetPlayerSummaries call a
-    question costs; it sits on the reply path, so a dead api.steampowered.com
-    must cost seconds and an `unavailable`, never a hung turn.
-    """
+    """Steam presence settings. Discord voice is wired by its platform."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
     api_key_env: str = "STEAM_WEB_API_KEY"
+    base_url: str = "https://api.steampowered.com"
     timeout_seconds: float = Field(default=8.0, gt=0)
 
 
@@ -2368,6 +2369,7 @@ class OpenAICodexImageGenConfig(_GptImageLaneConfig):
     """
 
     issuer_url: str = "https://auth.openai.com"
+    base_url: str = "https://chatgpt.com/backend-api/codex"
     responses_model: str = Field(default="gpt-5.5", min_length=1)
     refresh_token_env: str = Field(default="OPENAI_CODEX_REFRESH_TOKEN", min_length=1)
     keepalive: bool = True
@@ -2379,6 +2381,7 @@ class OpenAIImageGenConfig(_GptImageLaneConfig):
     project's enforced hard spend limit. `api_key_env` NAMES the key's env var, never the key."""
 
     api_key_env: str = Field(default="OPENAI_IMAGE_API_KEY", min_length=1)
+    base_url: str = "https://api.openai.com/v1"
 
 
 class ImageGenConfig(BaseModel):
@@ -2985,6 +2988,7 @@ class GoogleConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    token_url: str = "https://oauth2.googleapis.com/token"  # noqa: S105 - endpoint
     client_id_env: str = "GOOGLE_OAUTH_CLIENT_ID"
     client_secret_env: str = "GOOGLE_OAUTH_CLIENT_SECRET"  # noqa: S105 — names an env var, not a secret
     refresh_token_env: str = "GOOGLE_OAUTH_REFRESH_TOKEN"  # noqa: S105 — names an env var, not a secret
@@ -2992,20 +2996,14 @@ class GoogleConfig(BaseModel):
 
 
 class ExternalFilesConfig(BaseModel):
-    """Opening a shared file link.
-
-    **Ships OFF.** `enabled` is the OPEN tool's switch, and nothing else:
-    recording a link as a `[Google Doc link c41d09]` handle at ingest needs no account,
-    so it happens whatever this says. `sources` names the providers whose
-    adapters are built, in order; each must be one the codebase recognises
-    (`nora.domain.external_files.PROVIDERS`). A second provider is a new
-    adapter and a new entry here. Google's credentials are `[google]`'s,
-    shared with every other Google service."""
+    """Shared-file access. Link handles are recorded independently of this switch."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
     sources: list[str] = Field(default_factory=lambda: ["google_drive"])
+    drive_url: str = "https://www.googleapis.com/drive/v3/files"
+    sheets_url: str = "https://sheets.googleapis.com/v4/spreadsheets"
 
     @model_validator(mode="before")
     @classmethod
@@ -3385,6 +3383,9 @@ class Config(BaseModel):
     # Optional and defaulted — see `RouteConfig`. Off unless an operator turns
     # it on; a config.toml without a `[route]` section keeps loading.
     route: RouteConfig = RouteConfig()
+    transit: TransitConfig = TransitConfig()
+    street_parking: StreetParkingConfig = StreetParkingConfig()
+    tool_origins: ToolOriginsConfig = ToolOriginsConfig()
     # Optional and defaulted — see `PreviewConfig`. Off unless an operator turns
     # it on; off means a reply carrying a link goes out with no card.
     preview: PreviewConfig = PreviewConfig()

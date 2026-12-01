@@ -416,8 +416,8 @@ class Subject:
             await self.environment.close_subject(self)
 
 
-def surface_tool_names(subject: Subject) -> set[str]:
-    """The memory reads one ordinary tag surface would actually offer."""
+def surface_tool_names(subject: Subject, *, engagement: bool = False) -> set[str]:
+    """The native tools admitted in the subject room."""
     from nora.agent.room import Room
 
     deps = subject.deps
@@ -428,6 +428,7 @@ def surface_tool_names(subject: Subject) -> set[str]:
     surface = deps.engagement._tool_registry.surface(
         store=deps.audit, conversation_id=subject.room[1], conversation_type="group",
         persons=deps.persons, deliverer=None, metrics=deps.metrics, room=room,
+        engagement=engagement,
     )
     return set(surface.admitted)
 

@@ -36,6 +36,7 @@ from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.subject.bridge_stubs import BridgeStubs
 from nora.subject.effects import effect_boundary, effect_scope
+from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.evidence import evidence_at
@@ -50,6 +51,7 @@ from nora.subject.obtain import (
 )
 from nora.subject.run_budget_transport import bounded_http_client
 from nora.subject.sandbox import sandbox_as_of
+from nora.subject.sandbox_roster import RecordedRoster
 
 _LOG = logging.getLogger(__name__)
 #: Failures whose message is a fixed cause, never a private value.
@@ -98,7 +100,7 @@ def _require(case: Case, subject: Subject) -> None:
     features = {"subagent": subject.cfg.subagent.enabled,
                 "participation": subject.cfg.participation.enabled,
                 "relevance_gate": subject.cfg.relevance_gate.enabled}
-    features.update(dict.fromkeys(surface_tool_names(subject), True))
+    features.update(dict.fromkeys(surface_tool_names(subject, engagement=True), True))
     if any(not features.get(name, False) for name in case.requires):
         raise EvidenceError("case requires an unknown or unavailable feature")
 
@@ -155,6 +157,7 @@ class Runner:
         wait_seconds: float = 60, template: str | None = None,
         served_judge_model: str | None = None,
         model_gateway: ModelGateway | None = None,
+        embedder: EmbedderDependency | None = None,
     ) -> None:
         self.source_url = source_url
         self.spec = subject
@@ -162,6 +165,7 @@ class Runner:
         self.judge_model = judge_model
         self.served_judge_model = served_judge_model
         self.model_gateway = model_gateway
+        self.embedder = embedder
         self.budget = budget
         self.rubrics = rubrics
         self.wait_seconds = wait_seconds
@@ -225,15 +229,22 @@ class Runner:
             database_url=spec.database_url, applications={})))
         policy = (spec.workdir / "policy.toml").read_text(encoding="utf-8")
         gateway = self.model_gateway
+        if self.embedder is not None:
+            self.embedder.verify(cfg.memory.index)
         apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)
         environment = IsolatedServices(
             database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
-            model_gateway=gateway)
+            model_gateway=gateway, embedder=self.embedder)
         playback.bind(environment)
         bridge.environment = environment
         async with environment:
             subject = await obtain(replace(spec, environment=environment))
             _require(case, subject)
+            if spec.room[0] == "signal":
+                bridge.wire_signal_roster(
+                    spec.room[1], RecordedRoster(platform="signal", database_url=spec.database_url,
+                                                now=cut),
+                )
             driver = JourneyDriver(subject)
             bridge.wire_actions(driver.runtime, driver.semantic_now_ms)
             facts = await _facts(case, subject, cut, policy)

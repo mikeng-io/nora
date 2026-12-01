@@ -107,7 +107,7 @@ class GoogleCredentials:
 
     def __init__(
         self, *, client_id: str, client_secret: str, refresh_token: str,
-        metrics: Counter, timeout_seconds: float = 20.0,
+        metrics: Counter, token_url: str = TOKEN_URL, timeout_seconds: float = 20.0,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -115,6 +115,7 @@ class GoogleCredentials:
         self.__client_secret = client_secret
         self.__refresh_token = refresh_token
         self._metrics = metrics
+        self._token_url = token_url
         self._timeout = httpx.Timeout(timeout_seconds)
         self._transport = transport
         self._clock = clock
@@ -196,7 +197,7 @@ class GoogleCredentials:
                 # `identity`: httpx otherwise advertises gzip, Google then
                 # compresses the answer, and the raw bytes below are not JSON
                 # (the read fails with UnicodeDecodeError).
-                client.stream("POST", TOKEN_URL, data=form,
+                client.stream("POST", self._token_url, data=form,
                               headers={"Accept-Encoding": "identity"}) as resp,
             ):
                 body = await _capped_body(resp, _MAX_TOKEN_BODY)

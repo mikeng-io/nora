@@ -51,8 +51,9 @@ from evals.runner_sdk import run_experiment, trial_name
 from nora.domain.models import PersonRef
 from nora.domain.run_budget import RunBudget
 from nora.subject.case_identity import case_room_member
+from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.eval_evidence import CredentialRedactor, EvidenceError, RunEvidence
-from nora.subject.obtain import SubjectSpec, read_eval_credentials
+from nora.subject.obtain import SubjectSpec, read_eval_credentials, read_eval_model_config
 from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
 
 Model = Callable[[web.Request], Awaitable[web.StreamResponse]]
@@ -120,8 +121,12 @@ class OfflineRun:
             raise ValueError("judge lock hash changed")
         if clean_head(self.root) != plan.subject_sha:
             raise ValueError("subject SHA changed")
-        if plan.model_gateway is not None and live_gateway(args.config, lock) != plan.model_gateway:
+        cfg = read_eval_model_config(args.config, lock.subject_model)
+        live = plan.model_gateway is not None
+        if live and live_gateway(cfg, lock) != plan.model_gateway:
             raise ValueError("model gateway changed")
+        if EmbedderDependency.configured(cfg.memory.index, live=live) != plan.embedder:
+            raise ValueError("embedder dependency changed (URL or fingerprint)")
         if not args.source_url:
             raise ValueError("a source URL is required")
         if await self.read_cut(args.source_url) != plan.source_cut:
@@ -209,7 +214,8 @@ class OfflineRun:
         runner = Runner(source_url=source_url, subject=spec, model=self.model,
                         judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
                         template=self.template, served_judge_model=lock.served_model,
-                        model_gateway=plan.model_gateway.boundary() if plan.model_gateway else None)
+                        model_gateway=plan.model_gateway.boundary() if plan.model_gateway else None,
+                        embedder=plan.embedder)
         smoke = [trial for trial in prepared.trials if "smoke" in trial[1].tags]
         rest = [trial for trial in prepared.trials if "smoke" not in trial[1].tags]
         secrets = read_eval_credentials(spec.config) if spec.config else ()
