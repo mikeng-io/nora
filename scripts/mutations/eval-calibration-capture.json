@@ -1,0 +1,37 @@
+[
+  {
+    "name": "calibration keeps judge spans away from ambient exporters",
+    "file": "evals/cli.py",
+    "old": "                with evidence.capture(trace.get_tracer_provider()):\n                    served, results = asyncio.run(run())",
+    "new": "                served, results = asyncio.run(run())",
+    "target": "tests/integration/test_canonical_calibrate.py::test_real_cli_captures_each_dispatch_without_ambient_export"
+  },
+  {
+    "name": "calibration publishes only after capture validates",
+    "file": "evals/cli.py",
+    "old": "                receipt = receipt_payload(\n                    set_digest=calibration.digest, served_model=served,\n                    evidence_run=evidence.path.name, results=results)\n                write_receipt(receipt, evidence_root)",
+    "new": "                    receipt = receipt_payload(\n                        set_digest=calibration.digest, served_model=served,\n                        evidence_run=evidence.path.name, results=results)\n                    write_receipt(receipt, evidence_root)",
+    "target": "tests/integration/test_canonical_calibrate.py::test_real_cli_does_not_publish_after_terminal_capture_failure"
+  },
+  {
+    "name": "calibration redacts configured credentials from captured responses",
+    "file": "evals/cli.py",
+    "old": "                    secrets=secrets,\n",
+    "new": "",
+    "target": "tests/integration/test_canonical_calibrate.py::test_real_cli_redacts_a_credential_echoed_in_the_response"
+  },
+  {
+    "name": "calibration receipts identify the individual false accepts",
+    "file": "evals/calibrate.py",
+    "old": "        \"items\": items,\n",
+    "new": "",
+    "target": "tests/integration/test_canonical_calibrate.py::test_scripted_injection_false_accept_fails_the_injection_gate"
+  },
+  {
+    "name": "calibration refuses a routed credential too short to redact",
+    "file": "evals/cli.py",
+    "old": "            if api_key and len(api_key) < MIN_REDACTABLE_CREDENTIAL:\n                raise CalibrationError(\"a configured credential is too short to redact\")\n",
+    "new": "",
+    "target": "tests/integration/test_canonical_calibrate.py::test_real_cli_refuses_a_routed_key_too_short_to_redact"
+  }
+]
