@@ -1,0 +1,30 @@
+[
+  {
+    "name": "Skip rebuilding the restored index",
+    "file": "evals/runner.py",
+    "old": "        await self._index_restored(case, spec, model_id=cfg.memory.index.embedder_model,\n                                   require_vectors=cfg.memory.index.embed)\n",
+    "new": "\n",
+    "target": "tests/integration/subject/test_eval_index_restore.py::test_memory_search_finds_a_restored_row"
+  },
+  {
+    "name": "Build the index after subject composition",
+    "file": "evals/runner.py",
+    "old": "        await self._index_restored(case, spec, model_id=cfg.memory.index.embedder_model,\n                                   require_vectors=cfg.memory.index.embed)\n        if spec.room[0] == \"signal\":\n            bridge.wire_signal_roster(\n                spec.room[1], RecordedRoster(platform=\"signal\", database_url=spec.database_url,\n                                            now=cut),\n            )\n        apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)\n        computer = None\n        if \"computer\" in case.requires and self.computer_scope is not None:\n            computer = await EvalComputer.from_config(self.computer_scope, cfg)\n        environment = IsolatedServices(\n            database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,\n            model_gateway=gateway, embedder=self.embedder, computer=computer,\n            url_world=playback.url_world)\n        playback.bind(environment)\n        bridge.environment = environment\n        async with environment:\n            subject = await obtain(replace(spec, environment=environment))\n",
+    "new": "        if spec.room[0] == \"signal\":\n            bridge.wire_signal_roster(\n                spec.room[1], RecordedRoster(platform=\"signal\", database_url=spec.database_url,\n                                            now=cut),\n            )\n        apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)\n        computer = None\n        if \"computer\" in case.requires and self.computer_scope is not None:\n            computer = await EvalComputer.from_config(self.computer_scope, cfg)\n        environment = IsolatedServices(\n            database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,\n            model_gateway=gateway, embedder=self.embedder, computer=computer,\n            url_world=playback.url_world)\n        playback.bind(environment)\n        bridge.environment = environment\n        async with environment:\n            subject = await obtain(replace(spec, environment=environment))\n            await self._index_restored(case, spec, model_id=cfg.memory.index.embedder_model,\n                                       require_vectors=cfg.memory.index.embed)\n",
+    "target": "tests/integration/subject/test_eval_index_restore.py::test_index_is_ready_at_composition_and_reused_for_the_same_anchor"
+  },
+  {
+    "name": "Discard the cache on every restore",
+    "file": "evals/runner.py",
+    "old": "            cache=self._index_cache, key=(spec.room, case.anchor.before_ms, seed_digest),\n",
+    "new": "            cache=IndexCache(), key=(spec.room, case.anchor.before_ms, seed_digest),\n",
+    "target": "tests/integration/subject/test_eval_index_restore.py::test_index_is_ready_at_composition_and_reused_for_the_same_anchor"
+  },
+  {
+    "name": "Allow missing vectors with embedding enabled",
+    "file": "evals/runner.py",
+    "old": "            require_vectors=require_vectors,\n",
+    "new": "            require_vectors=False,\n",
+    "target": "tests/integration/subject/test_eval_index_restore.py::test_a_refusing_index_errors_before_the_first_stimulus"
+  }
+]

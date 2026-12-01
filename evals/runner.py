@@ -9,6 +9,8 @@ Every refusal is an ERROR trial, never a skip and never a guess.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field, replace
@@ -54,6 +56,7 @@ from nora.subject.obtain import (
 )
 from nora.subject.run_budget_transport import bounded_http_client
 from nora.subject.sandbox import sandbox_as_of
+from nora.subject.sandbox_index import IndexCache, index_sandbox
 from nora.subject.sandbox_roster import RecordedRoster
 from nora.subject.transport import held_states
 
@@ -187,6 +190,7 @@ class Runner:
         self.rubrics = rubrics
         self.wait_seconds = wait_seconds
         self.template = template
+        self._index_cache = IndexCache()
 
     async def run(self, case: Case) -> Trial:
         """One trial; any refusal or failure is an ERROR trial."""
@@ -242,6 +246,20 @@ class Runner:
                 )
                 return await self._compose(case, spec, bridge, rubrics, cut)
 
+    async def _index_restored(
+        self, case: Case, spec: SubjectSpec, *, model_id: str, require_vectors: bool,
+    ) -> None:
+        seed = json.dumps(case.seed or {}, sort_keys=True).encode()
+        seed_digest = hashlib.sha256(seed).hexdigest()
+        built = await index_sandbox(
+            spec.database_url, source_url=self.source_url, model_id=model_id,
+            cache=self._index_cache, key=(spec.room, case.anchor.before_ms, seed_digest),
+            require_vectors=require_vectors,
+        )
+        evidence = current()
+        assert evidence is not None
+        evidence.record("index.restored", summary=built.line())
+
     async def _compose(
         self, case: Case, spec: SubjectSpec, bridge: BridgeStubs,
         rubrics: dict[str, Rubric], cut: datetime,
@@ -252,6 +270,8 @@ class Runner:
         gateway = self.model_gateway
         if self.embedder is not None:
             self.embedder.verify(cfg.memory.index)
+        await self._index_restored(case, spec, model_id=cfg.memory.index.embedder_model,
+                                   require_vectors=cfg.memory.index.embed)
         if spec.room[0] == "signal":
             bridge.wire_signal_roster(
                 spec.room[1], RecordedRoster(platform="signal", database_url=spec.database_url,
