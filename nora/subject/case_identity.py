@@ -5,7 +5,7 @@ from pathlib import Path
 
 from nora.domain.models import PersonRef
 from nora.persons import Persons, PersonsError, load_persons
-from nora.policy import Policy
+from nora.policy import PolicyError, load_policy
 
 
 def case_sender_resolver(path: Path) -> Callable[[str, str], PersonRef]:
@@ -24,9 +24,13 @@ def case_sender_resolver(path: Path) -> Callable[[str, str], PersonRef]:
 
 
 
-def case_room_member(path: Path, policy: Policy) -> Callable[[str, str], PersonRef]:
+def case_room_member(path: Path, policy_path: Path) -> Callable[[str, str], PersonRef]:
     """Select a listed room member who has an account on the anchor platform."""
     persons = _load_roster(path)
+    try:
+        policy = load_policy(policy_path)
+    except PolicyError:
+        raise ValueError("case policy is malformed or unavailable") from None
 
     def member(platform: str, conversation_id: str) -> PersonRef:
         conversation = policy.conversation(platform, conversation_id)
