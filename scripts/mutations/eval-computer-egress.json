@@ -1,0 +1,44 @@
+[
+  {
+    "name": "Default deny leaves only the eval proxy",
+    "file": "deploy/computer/nora-computer",
+    "old": "        eval_egress \"$2\"",
+    "new": "        egress_apply && egress_check >/dev/null",
+    "target": "tests/unit/test_eval_computer_namespace.py::test_eval_policy_allows_only_the_manifest_proxy"
+  },
+  {
+    "name": "Eval computerd receives proxy and trust",
+    "file": "deploy/computer/nora-computer",
+    "old": "    if eval_scope_valid \"$scope\"; then\n        local values proxy ca=",
+    "new": "    if false; then\n        local values proxy ca=",
+    "target": "tests/unit/test_eval_computer_namespace.py::test_eval_scope_serve_passes_proxy_and_ca"
+  },
+  {
+    "name": "Chrome trusts the per-run CA",
+    "file": "deploy/computer/computerd.py",
+    "old": "                    f\"--ignore-certificate-errors-spki-list={spki}\",\n",
+    "new": "",
+    "target": "tests/integration/subject/test_eval_computer_egress.py::test_browser_fetch_of_a_declared_url_is_served"
+  },
+  {
+    "name": "Chrome disables background networking",
+    "file": "deploy/computer/computerd.py",
+    "old": "                    \"--disable-background-networking\",\n",
+    "new": "",
+    "target": "tests/integration/subject/test_eval_computer_egress.py::test_background_networking_is_not_counted"
+  },
+  {
+    "name": "Both guest clients fetch the full URL with its query",
+    "file": "nora/subject/computer_egress.py",
+    "old": "url = http_url(str(origin.origin()) + target)",
+    "new": "url = http_url(str(origin.origin()) + target.split(\"?\", 1)[0])",
+    "target": "tests/integration/subject/test_eval_computer_egress.py::test_browser_fetch_of_a_declared_url_is_served tests/integration/subject/test_eval_computer_egress.py::test_off_list_browser_fetch_fails_fetched tests/integration/subject/test_eval_computer_egress.py::test_incidental_browser_fetch_is_unknown tests/integration/subject/test_eval_computer_egress.py::test_computer_run_fetch_goes_through_the_world"
+  },
+  {
+    "name": "A different scope cannot use a run manifest",
+    "file": "nora/subject/computer_manifest.py",
+    "old": "            if row[\"scope\"] != scope:",
+    "new": "            if False:",
+    "target": "tests/unit/test_eval_computer_manifest.py::test_manifest_for_another_scope_is_refused"
+  }
+]

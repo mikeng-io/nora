@@ -57,9 +57,11 @@ Documents are [documents](../documents/README.md)'s, and a long multi-step job i
   escape is outside the claim, which is why the VM, not the path check, is the boundary.
 - A computer call is an effect: it passes the [act envelope](../cognition/acts.md), and an uncertain
   outcome is read back by identity, never replayed.
-- Default egress is denied except an admitted public path through one shared HTTP gateway that checks
+- Production default egress is denied except an admitted public path through one shared HTTP gateway that checks
   the destination when it connects; private ranges and Nora's services are refused, and a hostname
   that resolves to a private address does not get through.
+- An eval scope admits only the runner's [URL world proxy](../../engineering/evaluation-subject.md#the-world-boundary).
+  Its browser and commands share that path and trust the run's CA for its responses.
 - No credential for a third party sits in the computer; the host substitutes one for an intended
   destination only.
 - Exports are checked on Nora's side by size, content type and digest, never by the computer's

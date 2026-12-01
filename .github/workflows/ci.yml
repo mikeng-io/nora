@@ -401,11 +401,13 @@ jobs:
       - name: Selected backend acceptance
         if: github.event_name == 'workflow_dispatch'
         env:
+          NORA_TEST_CHROME_REQUIRED: '1'
           READERS: ${{ needs.classify.outputs.readers }}
           TESTMON: ${{ needs.classify.outputs.testmon }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
+          export NORA_TEST_CHROME="$(node -e 'process.stdout.write(require("./app/node_modules/playwright").chromium.executablePath())')"
           uv run python - <<'PYTEST'
           import json, os, subprocess, sys
           targets = json.loads(os.environ['READERS'])

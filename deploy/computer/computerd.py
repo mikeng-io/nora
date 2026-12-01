@@ -577,9 +577,8 @@ class Computer:
         return {"user": ids[0], "group": ids[1], "extra_groups": []}
 
     def _ensure_scope(self, scope: str) -> None:
-        """The scope directory and its `.tmp`, both `0o700` and the scope
-        user's. Re-asserted on every run, so a pre-existing directory is closed
-        and handed over too. Files inside it keep their owner."""
+        """Every run ensures the scope user owns its private directory and `.tmp`.
+        Files inside keep their owner."""
         with self._dir(scope, [".tmp"], create=True) as tmp_fd:
             os.fchmod(tmp_fd, 0o700)
             # Handed over as well: a `.tmp` owned by another user would leave
@@ -908,7 +907,7 @@ class Browser:
     async def _startup_command(
         self, method: str, params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """One browser-level CDP request at a time, under the startup deadline."""
+        """One browser-level CDP request at a time."""
         if self._reader is None or self._reader.done():
             raise OSError("Chrome's startup pipe is not running")
         self._startup_id += 1
@@ -1029,9 +1028,8 @@ CHROME_READY_SECONDS = 60.0
 X11_DIR = Path("/tmp/.X11-unix")  # noqa: S108
 # Chrome's own flags: headed (no --headless), the pipe and never a port, a
 # profile per room, no first-run UI. `--proxy-server` is added from the VM's
-# `https_proxy` when there is one (sbx's proxy). Driven over the
-# pipe, Chrome sets `navigator.webdriver` to true, the plainest bot signal
-# there is; AutomationControlled off clears it.
+# `https_proxy` when there is one (sbx's proxy). AutomationControlled off
+# clears the `navigator.webdriver` flag that the pipe would set.
 CHROME_FLAGS = (
     "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check",
     "--password-store=basic", "--window-size=1920,1080",
@@ -1135,13 +1133,8 @@ class Browsers:
             return browser
 
     def ensure_x11_dir(self) -> None:
-        """The X socket directory, `1777` and root's: Xvfb runs as a room's
-        user and cannot make it. Nothing here follows a link: `mkdir` fails on
-        an existing name, the directory is opened `O_NOFOLLOW` and changed
-        through that descriptor. As root, one that is not root's own (made by
-        a room's command before computerd) is refused, never adopted: a room
-        could otherwise point it anywhere and have root open it to everyone.
-        The image makes it (Dockerfile) and computerd checks it at start."""
+        """The image provides a root-owned X socket directory with mode 1777.
+        Verify ownership and mode through a no-follow descriptor."""
         with contextlib.suppress(FileExistsError):
             os.mkdir(self.x11_dir, 0o700)
         fd = os.open(self.x11_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -1154,11 +1147,8 @@ class Browsers:
             os.close(fd)
 
     async def _read_display(self, fd: int, xvfb: asyncio.subprocess.Process) -> int:
-        """The display number Xvfb wrote to `-displayfd` once it was listening.
-        Xvfb picks it: it skips any number whose socket, lock or abstract
-        name is already taken, and then holds all of them itself, so a room
-        cannot predict the number, block it, or answer in its place. Raises
-        `OSError` when none comes before the deadline."""
+        """Read Xvfb's selected display after it owns the socket and lock.
+        Raise `OSError` if no display arrives before the deadline."""
         os.set_blocking(fd, False)
         data = b""
         deadline = time.monotonic() + CHROME_START_SECONDS
@@ -1192,10 +1182,7 @@ class Browsers:
         await asyncio.to_thread(self.ensure_x11_dir)
         cookie = secrets.token_bytes(16)
         auth = await asyncio.to_thread(self._write_xauthority, scope, cookie)
-        # A FRESH anonymous profile per browser lifetime: no history, cookies
-        # or tabs restore across a restart (`no tab resurrection`). Stale
-        # profiles of earlier lifetimes are wiped before this one is made —
-        # the wipe runs through the same no-follow walk and refuses anything
+        # The anonymous profile's no-follow wipe refuses anything
         # that is not a plain profile-* directory a previous Chrome left.
         profile_name = await asyncio.to_thread(self._fresh_profile, scope)
         profile = self.computer.root / scope / "browser" / profile_name
@@ -1232,6 +1219,19 @@ class Browsers:
             proxy = os.environ.get("https_proxy") or os.environ.get("HTTPS_PROXY")
             if proxy:
                 flags.append(f"--proxy-server={proxy}")
+            if (self.computer.bound_scope or "").startswith("e7a1c0de"):
+                spki = os.environ.get("COMPUTERD_EVAL_CA_SPKI")
+                if not proxy or not spki:
+                    raise OSError("eval browser proxy trust is unavailable")
+                flags.extend((
+                    f"--ignore-certificate-errors-spki-list={spki}",
+                    "--disable-background-networking",
+                    "--disable-component-update", "--disable-sync", "--metrics-recording-only",
+                    "--disable-features=AimEnabled,AimEligibilityRefreshNavigationThrottle,"
+                    "AimServerEligibilityEnabled,OptimizationHints,"
+                    "SafeBrowsingHashPrefixRealTimeLookups,NetworkTimeServiceQuerying,CaptivePortal",
+                    "--proxy-bypass-list=<-loopback>",
+                ))
             # bash, not sh: the pipe's descriptors are usually above 9, and
             # dash (the VM's /bin/sh) only redirects single-digit ones, so it
             # exits 2 before Chrome starts.

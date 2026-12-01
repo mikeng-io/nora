@@ -38,6 +38,8 @@ from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.subject.bridge_stubs import BridgeStubs
 from nora.subject.computer_dependency import EvalComputer
+from nora.subject.computer_egress import serve_url_world
+from nora.subject.computer_manifest import ComputerManifest
 from nora.subject.effects import effect_boundary, effect_scope
 from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.environment import IsolatedServices
@@ -221,6 +223,9 @@ class Runner:
     async def _restore(self, case: Case) -> Trial:
         if "computer" in case.requires and not is_eval_computer_scope(self.computer_scope or ""):
             raise EvidenceError("case requires a reserved eval computer scope")
+        manifest = None
+        if "computer" in case.requires and self.computer_scope is not None:
+            manifest = ComputerManifest.read(self.computer_scope)
         if case.seed:
             raise EvidenceError("case seed execution is unavailable")
         rubrics = load_rubrics(self.rubrics)
@@ -240,11 +245,11 @@ class Runner:
                     now=None, start=cut,
                     overrides={**overrides, **bridge.overrides(), **pins, "obs.metrics.port": 0},
                 )
-                return await self._compose(case, spec, bridge, rubrics, cut)
+                return await self._compose(case, spec, bridge, rubrics, cut, manifest)
 
     async def _compose(
         self, case: Case, spec: SubjectSpec, bridge: BridgeStubs,
-        rubrics: dict[str, Rubric], cut: datetime,
+        rubrics: dict[str, Rubric], cut: datetime, manifest: ComputerManifest | None,
     ) -> Trial:
         cfg = build_config(replace(spec, environment=IsolatedServices(
             database_url=spec.database_url, applications={})))
@@ -264,10 +269,10 @@ class Runner:
         environment = IsolatedServices(
             database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
             model_gateway=gateway, embedder=self.embedder, computer=computer,
-            url_world=playback.url_world)
+            url_world=playback.url_world, computer_proxy_port=manifest.port if manifest else None)
         playback.bind(environment)
         bridge.environment = environment
-        async with environment:
+        async with environment, serve_url_world(manifest, playback.url_world):
             subject = await obtain(replace(spec, environment=environment))
             _require(case, subject)
             driver = JourneyDriver(subject)

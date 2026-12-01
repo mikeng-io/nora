@@ -122,7 +122,7 @@ class IsolatedServices:
                  model_gateway: ModelGateway | None = None,
                  embedder: EmbedderDependency | None = None,
                  url_world: UrlWorld | None = None, computer: EvalComputer | None = None,
-                 promote_denials: bool = False) -> None:
+                 promote_denials: bool = False, computer_proxy_port: int | None = None) -> None:
         self.database_url = database_url
         self._applications = dict(applications)
         self._redis = redis
@@ -144,6 +144,8 @@ class IsolatedServices:
         self._active = False
         self._loop: asyncio.AbstractEventLoop | None = None
         self._addresses: set[tuple[str, int]] = set()
+        if computer_proxy_port is not None:
+            self._addresses.add(("127.0.0.1", computer_proxy_port))
         self._database_alias: tuple[str, int] | None = None
         self._database_addresses: set[str] = set()
         self._unix: set[str] = set()
