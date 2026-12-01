@@ -239,7 +239,7 @@ class Runner:
         apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)
         environment = IsolatedServices(
             database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
-            model_gateway=gateway, embedder=self.embedder)
+            model_gateway=gateway, embedder=self.embedder, url_world=playback.url_world)
         playback.bind(environment)
         bridge.environment = environment
         async with environment:
@@ -256,7 +256,8 @@ class Runner:
                                    client=bounded_http_client() if gateway else None)
             try:
                 measured = await self._drive(case, driver, facts)
-                checked, judged = await dispatch(case.expect, measured, judge, rubrics)
+                checked, judged = await dispatch(
+                    case.expect, measured, judge, rubrics, url_world=playback.url_world)
             finally:
                 await judge.aclose()
         rows = list(measured.values())

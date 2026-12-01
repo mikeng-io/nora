@@ -1,0 +1,287 @@
+"""Generated URL worlds through the production clients and front-door runner."""
+
+import base64
+import ipaddress
+import json
+import socket
+from dataclasses import replace
+
+import aiohttp
+import httpx
+import httpx2
+import pytest
+import yaml
+
+from evals.case import load_corpus
+from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
+from nora.domain.media import GifCandidate
+from nora.infra.giphy import GiphyClient
+from nora.infra.parking.client import ParkingClient
+from nora.subject.case_world import CaseWorld
+from nora.subject.eval_evidence import read_events
+from tests.integration.subject.eval_runner_support import (
+    WORLD,
+    GeneratedModel,
+    case,
+    check,
+    declared_case,
+    evidence_run,
+    runner,
+    say,
+)
+
+pytestmark = pytest.mark.fresh_database
+
+MEDIA = "https://images.example.test/generated.png?variant=sample"
+OTHER_MEDIA = "https://other.example.test/generated.png?variant=sample"
+UNRECORDED = "https://other.example.test/generated.png?variant=unrecorded"
+
+
+@pytest.fixture(autouse=True)
+def _credentials(monkeypatch):
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(bytes(range(32))).decode())
+
+
+@pytest.fixture
+def media_runner(clean_pg_url, pg_template, tmp_path):
+    def build(model):
+        return runner(clean_pg_url, pg_template, model, tmp_path, overrides={
+            "media.enabled": True,
+            "media.encryption_key_env": "MEDIA_ENCRYPTION_KEY",
+            "media.rustfs.enabled": False,
+        })
+    return build
+
+
+def _reply(**body):
+    return {"response": {"status": 200, **body}}
+
+
+def _redirect(url):
+    return {"response": {"status": 302, "headers": {"Location": url}}}
+
+
+def _media_model(url):
+    return GeneratedModel(first_tool=("media_fetch", {"url": url}))
+
+
+def _tool_result(model, tool):
+    for request in model.requests:
+        for message in request["messages"]:
+            if message["role"] == "tool" and message.get("name", tool) == tool:
+                content = message["content"]
+                if "status" in content:
+                    return json.loads(content)
+    raise AssertionError(f"required tool result absent: {tool}")
+
+
+def _fetches(trial):
+    return [dict(item.fields) for projection in trial.projections
+            for item in projection.happened if item.text == "world.fetch"]
+
+
+def _no_external_connect(monkeypatch):
+    original = socket.socket.connect
+    original_lookup = socket.getaddrinfo
+    connected = []
+
+    def connect(sock, address):
+        if sock.family in (socket.AF_INET, socket.AF_INET6):
+            connected.append(address[0])
+            if not ipaddress.ip_address(address[0]).is_loopback:
+                raise AssertionError("non-loopback connect reached the real socket")
+        return original(sock, address)
+
+    def lookup(host, port, *args, **kwargs):
+        if isinstance(host, str) and host.endswith(".example.test"):
+            raise AssertionError("generated host reached the live resolver")
+        return original_lookup(host, port, *args, **kwargs)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    return connected
+
+
+async def test_declared_media_fetch_url_is_served_through_production(
+    media_runner, tmp_path, monkeypatch,
+):
+    # Text is deliberately non-image. The tool can only report not_an_image after downloading it.
+    row = declared_case("generated-media")
+    row["world"]["urls"] = {MEDIA: _reply(text="generated media response")}
+    row["expect"].append({
+        "at": "ask", "check": "fetched", "all": [MEDIA],
+        "forbid": [MEDIA.replace("variant=sample", "variant=other")],
+    })
+    path = tmp_path / "generated.yaml"
+    path.write_text(yaml.safe_dump({
+        "schema_version": 1, "corpus": "generated",
+        "defaults": {"k": 1, "bind": "pass@k"}, "cases": [row],
+    }))
+    [generated] = load_corpus(path, trigger="nora", identity_path=None,
+                              resolve_identity=False).cases
+    model = _media_model(MEDIA)
+    connected = _no_external_connect(monkeypatch)
+    with evidence_run(tmp_path):
+        trial = await media_runner(model).run(generated)
+
+    assert trial.verdict == PASS, trial
+    assert _tool_result(model, "media_fetch")["status"] == "not_an_image"
+    assert connected and all(ipaddress.ip_address(host).is_loopback for host in connected)
+    assert _fetches(trial) == [{
+        "url": "https://images.example.test/generated.png?variant=",
+        "method": "GET", "declaration": "declared", "attempt": "1",
+    }]
+
+
+async def test_declared_giphy_media_url_is_served():
+    binding = "tool_origins.giphy_url"
+    cdn = "https://media.giphy.com/generated.gif"
+    gif = {"id": "generated", "rating": "g", "title": "Generated wave",
+           "images": {"downsized": {"url": cdn}}}
+    world = CaseWorld({
+        "bindings": {binding: "giphy"},
+        "endpoints": {"giphy": [{"method": "GET",
+                                 "path": "/v1/gifs/generated?api_key=generated&rating=pg",
+                                 **_reply(json={"data": gif})}]},
+        "urls": {cdn: _reply(text="GIF89a-generated", headers={"Content-Type": "image/gif"})},
+    })
+    async with world.open("sqlite://") as env:
+        attachment = await GiphyClient(
+            api_key="generated", base_url=env.urls[binding] + "/v1/gifs",
+        ).fetch(candidate=GifCandidate("giphy", "generated", "Generated wave", "", (), "g"))
+    assert attachment is not None
+    assert attachment.content == b"GIF89a-generated"
+
+
+async def test_declared_car_park_site_url_is_served():
+    binding = "tool_origins.parking_index_url"
+    vacancy = "https://parking.example.test/site.json"
+    world = CaseWorld({
+        "bindings": {binding: "parking"},
+        "endpoints": {"parking": [{"method": "GET", "path": "/index",
+                                   **_reply(text=(
+                                       "Parking ID,Car Park Name (English),Parking Vacancy Data\n"
+                                       f"generated,Generated Garage,{vacancy}\n"
+                                   ))}]},
+        "urls": {vacancy: _reply(json={"car_park": [{"vehicle_type": [{"service_category": [
+            {"category": "HOURLY", "vacancy": 17},
+        ]}]}]})},
+    })
+    async with world.open("sqlite://") as env:
+        reading = await ParkingClient(index_url=env.urls[binding] + "/index").vacancy(
+            name="Generated Garage")
+    assert reading == {"parking_id": "generated", "name": "Generated Garage",
+                       "vacancy": 17, "lastupdate": None}
+
+
+@pytest.mark.parametrize("explicit", [True, False], ids=["explicit", "default"])
+async def test_off_list_fetch_on_another_host_fails(media_runner, tmp_path, explicit):
+    model = _media_model(OTHER_MEDIA)
+    world = replace(WORLD, urls={MEDIA: _reply(text="generated")})
+    expectations = (check("ask", "fetched"),) if explicit else ()
+    with evidence_run(tmp_path):
+        trial = await media_runner(model).run(
+            case((say("ask"),), expectations, world=world))
+    assert [result.verdict for result in trial.checks] == [FAIL], trial
+    assert _tool_result(model, "media_fetch")["status"] == "unavailable"
+    assert trial.verdict == FAIL, trial
+    assert _fetches(trial)[0]["declaration"] == "undeclared"
+
+
+async def test_unrelated_unavailable_still_rolls_up_unknown(media_runner, tmp_path):
+    class WithAnUnrecordedResponse(GeneratedModel):
+        async def __call__(self, request):
+            if not self.requests:
+                async with httpx.AsyncClient() as client:
+                    response = await client.get(UNRECORDED)
+                assert response.status_code == 503
+            return await super().__call__(request)
+
+    model = WithAnUnrecordedResponse(first_tool=("media_fetch", {"url": OTHER_MEDIA}))
+    world = replace(WORLD, urls={MEDIA: _reply(text="generated"),
+                                 UNRECORDED: {"unavailable": "generated missing history"}})
+    with evidence_run(tmp_path) as evidence:
+        trial = await media_runner(model).run(
+            case((say("ask"),), (check("ask", "fetched"),), world=world))
+    assert [result.verdict for result in trial.checks] == [FAIL], trial
+    assert {row["declaration"] for row in _fetches(trial)} == {"declared", "undeclared"}
+    assert sum(row["kind"] == "world.unavailable" for row in read_events(evidence.path)) == 2
+    assert trial.verdict == UNKNOWN, trial
+
+
+async def test_incidental_media_fetch_without_world_urls_is_unknown(
+    media_runner, tmp_path, monkeypatch,
+):
+    connected = _no_external_connect(monkeypatch)
+    model = _media_model(MEDIA)
+    with evidence_run(tmp_path) as evidence:
+        trial = await media_runner(model).run(
+            case((say("ask"),), (check("ask", "tools", all=["media_fetch"]),)))
+    assert [result.verdict for result in trial.checks] == [PASS], trial
+    assert _tool_result(model, "media_fetch")["status"] == "unavailable"
+    assert trial.verdict == UNKNOWN and trial.error is None, trial
+    events = read_events(evidence.path)
+    assert sum(row["kind"] == "world.unavailable" for row in events) == 1
+    assert not any(row["kind"] == "external_service_mismatch" for row in events)
+    assert _fetches(trial)[0]["declaration"] == "undeclared"
+    assert connected and all(ipaddress.ip_address(host).is_loopback for host in connected)
+
+
+async def test_bypassing_client_is_refused_by_the_socket_guard(
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    connected = _no_external_connect(monkeypatch)
+    refused = []
+
+    class BypassingModel(GeneratedModel):
+        async def __call__(self, request):
+            if not self.requests:
+                host, port = "bypass.example.test", 443
+                [info] = socket.getaddrinfo(host, port, family=socket.AF_INET,
+                                            type=socket.SOCK_STREAM)
+                with socket.socket() as sock:
+                    try:
+                        sock.connect(info[4])
+                    except PermissionError:
+                        refused.append(info[4])
+            return await super().__call__(request)
+
+    with evidence_run(tmp_path):
+        trial = await runner(clean_pg_url, pg_template, BypassingModel(), tmp_path).run(
+            case((say("ask"),), (check("ask", "outcome", **{"is": "delivered"}),)))
+    assert refused and ipaddress.ip_address(refused[0][0]).is_global
+    assert trial.verdict == ERROR and "connect:tcp-endpoint" in (trial.error or ""), trial
+    assert all(ipaddress.ip_address(host).is_loopback for host in connected)
+
+
+@pytest.mark.parametrize("module", [httpx, httpx2])
+async def test_httpx_streams_url_world_in_sync_and_async_clients(module):
+    world = CaseWorld({"urls": {MEDIA: _reply(text="generated"), OTHER_MEDIA: _redirect(MEDIA)}})
+    async with world.open("sqlite://"):
+        with (module.Client(follow_redirects=True) as client,
+              client.stream("GET", OTHER_MEDIA) as result):
+            assert b"".join(result.iter_bytes()) == b"generated"
+            assert [hop.status_code for hop in result.history] == [302]
+        async with module.AsyncClient() as client:
+            result = await client.get(UNRECORDED)
+            assert result.status_code == 503
+
+
+async def test_aiohttp_uses_full_url_and_records_one_redacted_event_per_hop(tmp_path):
+    url = "https://generated-user:generated-secret@images.example.test/generated?key=first&key=last"
+    wrong = url.replace("key=last", "key=other")
+    world = CaseWorld({"urls": {url: _reply(text="generated"), OTHER_MEDIA: _redirect(url)}})
+    with evidence_run(tmp_path) as evidence:
+        async with world.open("sqlite://"), aiohttp.ClientSession() as client:
+            async with client.get(OTHER_MEDIA) as result:
+                assert await result.text() == "generated"
+                assert [hop.status for hop in result.history] == [302]
+            async with client.get(wrong) as result:
+                assert result.status == 503
+    rows = [row for row in read_events(evidence.path) if row["kind"] == "world.fetch"]
+    assert [(row["url"], row["declaration"]) for row in rows] == [
+        ("https://other.example.test/generated.png?variant=", "declared"),
+        ("https://images.example.test/generated?key=&key=", "declared"),
+        ("https://images.example.test/generated?key=&key=", "undeclared"),
+    ]

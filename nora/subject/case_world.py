@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 from nora.subject.environment import IsolatedServices, UnavailableHit
+from nora.subject.url_world import UrlWorld, http_url
 
 _ROW_RESULTS = {"response", "outage", "unavailable"}
 _RESPONSE_BODIES = {"json", "chunks", "text"}
@@ -54,8 +55,28 @@ def _validate_response(value: Any) -> None:
         raise ValueError("invalid world response chunks")
 
 
+def _validate_result(row: dict[str, Any]) -> None:
+    if len(_ROW_RESULTS & row.keys()) != 1:
+        raise ValueError("a world row declares exactly one response, outage or unavailable")
+    if "response" in row:
+        _validate_response(row["response"])
+    elif "outage" in row:
+        if type(row["outage"]) is not int or not 400 <= row["outage"] <= 599:
+            raise ValueError("invalid world outage status")
+    elif not isinstance(row["unavailable"], str) or not row["unavailable"]:
+        raise ValueError("invalid world unavailable reason")
+
+
 def _validate(data: Any) -> None:
-    root = _object(data, set(), {"bindings", "endpoints"})
+    root = _object(data, set(), {"bindings", "endpoints", "urls"})
+    if "urls" in root:
+        urls = root["urls"]
+        if not isinstance(urls, dict) or any(not isinstance(url, str) for url in urls):
+            raise ValueError("world.urls must map HTTP URLs to results")
+        if len({http_url(url) for url in urls}) != len(urls):
+            raise ValueError("duplicate world URL")
+        for item in urls.values():
+            _validate_result(_object(item, set(), _ROW_RESULTS))
     bindings, endpoints = root.get("bindings", {}), root.get("endpoints", {})
     if not isinstance(bindings, dict) or not isinstance(endpoints, dict):
         raise ValueError("invalid world bindings")
@@ -85,15 +106,7 @@ def _validate(data: Any) -> None:
                 raise ValueError("invalid world path")
             if "match" in row and not isinstance(row["match"], dict):
                 raise ValueError("invalid world match")
-            if len(_ROW_RESULTS & row.keys()) != 1:
-                raise ValueError("a world row declares exactly one response, outage or unavailable")
-            if "response" in row:
-                _validate_response(row["response"])
-            elif "outage" in row:
-                if type(row["outage"]) is not int or not 400 <= row["outage"] <= 599:
-                    raise ValueError("invalid world outage status")
-            elif not isinstance(row["unavailable"], str) or not row["unavailable"]:
-                raise ValueError("invalid world unavailable reason")
+            _validate_result(row)
 
 
 def _json_equal(left: Any, right: Any) -> bool:
@@ -123,6 +136,7 @@ class WorldPlayback:
     def __init__(self, data: dict[str, Any]) -> None:
         self.bindings: dict[str, str] = dict(data["bindings"])
         self._endpoints = data["endpoints"]
+        self.url_world = UrlWorld(data.get("urls"))
         self.request_log: list[dict[str, Any]] = []
         self.environment: IsolatedServices | None = None
 
@@ -265,6 +279,7 @@ class CaseWorld:
             database_url=database_url,
             redis=redis,
             applications=playback.applications(),
+            url_world=playback.url_world,
             promote_denials=True,
         )
         playback.bind(environment)

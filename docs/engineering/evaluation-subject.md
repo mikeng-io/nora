@@ -83,9 +83,14 @@ The model gateway is the only live external dependency. When a run declares it,
 subject and judge dispatches reach that single configured upstream unchanged,
 are admitted on destination, method, route and declared model, are counted by
 the [run budget](evaluation-measurement.md), and can reach the upstream only
-while an admitted dispatch is in flight. Every other external effect is refused
-at the boundary; a declared endpoint is answered only inside the case's
-isolated world.
+while an admitted dispatch is in flight. The isolated world answers declared
+config-path dependencies at their bindings. Other outbound HTTP uses one
+egress point inside isolation, where the case can declare generated responses
+by full URL (`world.urls`). The egress point records the attempted method and
+URL after removing user information and query values. The socket boundary
+refuses external connections outside the admitted gateway. Browser navigation
+runs in the browser and computer service and belongs to that sandbox's
+separate egress boundary (S7c).
 
 World responses cross the real dependency boundary, never a prompt block
 pretending to be a tool result. They are generated from what the case grounds:
@@ -97,8 +102,13 @@ fails or its evidence is missing, the boundary outcome is exactly one of three:
 - an **outage** is a declared broken dependency. It tests Nora's failure
   handling, which can PASS or FAIL;
 - an **unavailable world response** means the historical response is unknown.
-  The dependent claim is UNAVAILABLE, never PASS or FAIL;
-- an **undeclared world call** is a boundary violation. The trial is ERROR.
+  An incidental URL with no URL set receives a typed unavailable response and
+  the trial rolls up UNKNOWN. A case that declares URLs owns the set. An
+  off-set fetch also receives a typed unavailable response, and the `fetched`
+  check fails. The [trial roll-up](evaluation-measurement.md#three-axes-and-the-trial-roll-up)
+  retains that failure alongside the unavailable response it caused;
+- an **undeclared config-path dependency** is a boundary violation. The trial
+  is ERROR.
 
 When a required dependency or history cannot be reproduced, execution refuses
 or the affected claim is UNAVAILABLE. Declaring a divergence does not turn it

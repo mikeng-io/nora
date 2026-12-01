@@ -29,9 +29,10 @@ def roll_up(
                    for result in semantic)
             or any(execution_error(item) for item in projection.did)):
         return ERROR
-    # ponytail: one unavailable hit masks independent failures, including safety.
-    # Narrow to the owning stimulus or expectation when a case needs it.
+    explained = {attempt for result in deterministic if result.verdict == FAIL
+                 for attempt in result.explained_unavailable}
     if any(item.citation.startswith("bnd:") and item.text == WORLD_UNAVAILABLE
+           and dict(item.fields).get("fetch_attempt") not in explained
            for item in projection.happened):
         return UNKNOWN
     if (any(result.verdict == FAIL for result in deterministic)

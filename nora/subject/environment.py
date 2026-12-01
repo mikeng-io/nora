@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import TracebackType
-from typing import Any
+from typing import Any, Never
 from unittest.mock import patch
 from urllib.parse import urlsplit, urlunsplit
 
@@ -28,6 +28,7 @@ import httpx2
 from aiohttp import web
 from pydantic import BaseModel
 from sqlalchemy.engine import make_url
+from yarl import URL
 
 from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency, ResolvedEmbedder
 from nora.subject.eval_evidence import EvidenceError, current
@@ -35,6 +36,16 @@ from nora.subject.model_gateway import (
     _ADMITTED_DISPATCH,
     ModelGateway,
     ResolvedGateway,
+)
+from nora.subject.url_world import (
+    SYNTHETIC_ADDRESS,
+    WORLD_UNAVAILABLE,
+    ReplayResponse,
+    UrlWorld,
+    aiohttp_response,
+    endpoint_field,
+    http_url,
+    is_ip_literal,
 )
 
 #: The declared model upstream reachable for an in-flight admitted dispatch
@@ -107,12 +118,14 @@ class IsolatedServices:
                  redis: bool = False,
                  model_gateway: ModelGateway | None = None,
                  embedder: EmbedderDependency | None = None,
+                 url_world: UrlWorld | None = None,
                  promote_denials: bool = False) -> None:
         self.database_url = database_url
         self._applications = dict(applications)
         self._redis = redis
         self._gateway = model_gateway
         self._embedder = embedder
+        self._url_world = url_world
         self._embedder_egress: ResolvedEmbedder | None = None
         self._embedder_verified = False
         self._promote_denials = promote_denials
@@ -185,7 +198,7 @@ class IsolatedServices:
         """Record an unknown historical response at the world boundary."""
         self.unavailable_hits.append(UnavailableHit(service, method, path, reason))
         if evidence := current():
-            evidence.record("world.unavailable", service=service, method=method,
+            evidence.record(WORLD_UNAVAILABLE, service=service, method=method,
                             path=path, reason=reason)
 
     def register_subject(self, subject: Any) -> None:
@@ -211,6 +224,8 @@ class IsolatedServices:
         from nora.subject.obtain import _DOCKER_HOST, _model_config_from_host, _with
 
         self.check()
+        if self._url_world is not None:
+            self._url_world.bind_config(cfg)
         if self._egress is not None:
             # The gateway was resolved before the guard installed.
             cfg = _model_config_from_host(
@@ -233,8 +248,7 @@ class IsolatedServices:
                         raise ValueError
                 field = parts[-1]
                 if (not isinstance(node, BaseModel) or field not in type(node).model_fields
-                        or not (field == "url" or field.endswith("_url") or field == "endpoint")
-                        or field.startswith("public_")):
+                        or not endpoint_field(field)):
                     raise ValueError
                 node = getattr(node, field)
                 original = urlsplit(node)
@@ -445,7 +459,7 @@ class IsolatedServices:
         return isinstance(address, str) and address in self._unix
 
     def _refuse(self, operation: str,
-                cause: str = "external_dependency_not_isolated", detail: str = "") -> None:
+                cause: str = "external_dependency_not_isolated", detail: str = "") -> Never:
         self.denied.append({"operation": operation, "cause": cause, "detail": detail})
         held = f" (guard held by {self._case})" if self._case else ""
         raise PermissionError(
@@ -465,6 +479,8 @@ class IsolatedServices:
             "no_proxy": "127.0.0.1,localhost,::1",
         }))
         self._guard_requests()
+        if self._url_world is not None:
+            self._guard_aiohttp()
         if self._embedder_egress is not None:
             self._guard_embedder(self._embedder_egress)
         self._guard_process()
@@ -502,6 +518,11 @@ class IsolatedServices:
                 return result
             addresses = {h for h, _ in self._addresses}
             if host not in addresses and host not in (None, "localhost"):
+                if (self._url_world is not None and isinstance(host, (str, bytes))
+                        and not is_ip_literal(host)
+                        and all(dependency is None or host != dependency.host
+                                for dependency in (self._egress, self._embedder_egress))):
+                    return original_lookup(SYNTHETIC_ADDRESS, port, *args, **kwargs)
                 self._refuse("resolve", detail=_destination_category(host))
             result = original_lookup(host, port, *args, **kwargs)
             if any(not self._allowed(item[4]) for item in result):
@@ -593,6 +614,49 @@ class IsolatedServices:
 
         self._patches.enter_context(patch.object(aiohttp.ClientSession, "_request", request))
 
+    def _url_response(self, method: str, url: URL) -> ReplayResponse:
+        world = self._url_world
+        if world is None or world.config_owns(url) or self._declared_endpoint(str(url)):
+            self._refuse("http", detail=_destination_category(url.host))
+        return world.fetch(method, url)
+
+    def _guard_aiohttp(self) -> None:
+        original = aiohttp.ClientSession._request
+
+        async def request(client: Any, method: str, url: Any, **kwargs: Any) -> Any:
+            if self._released():
+                return await original(client, method, url, **kwargs)
+            explicit_url = client._build_url(url)
+
+            async def route(prepared: Any, send: Any) -> Any:
+                nonlocal explicit_url
+                target = prepared.url
+                if explicit_url.user is not None:
+                    target = target.with_user(explicit_url.user).with_password(
+                        explicit_url.password)
+                admitted = _admitted_egress.get()
+                if self.owns(str(target)) or (
+                    isinstance(admitted, ResolvedEmbedder)
+                    and admitted.admits(prepared.method, str(target))
+                ):
+                    response = await send(prepared)
+                else:
+                    replay = self._url_response(prepared.method, http_url(str(target)))
+                    response = aiohttp_response(prepared, replay, client)
+                if response.status in {301, 302, 303, 307, 308}:
+                    explicit_url = URL(response.headers.get("Location")
+                                       or response.headers.get("URI") or "")
+                return response
+
+            middlewares = kwargs.get("middlewares")
+            if middlewares is None:
+                middlewares = client._middlewares
+            return await original(client, method, url, **(kwargs | {
+                "middlewares": (*middlewares, route),
+            }))
+
+        self._patches.enter_context(patch.object(aiohttp.ClientSession, "_request", request))
+
     def _guard_requests(self) -> None:
         # HTTPX2 may use a native transport; guard each dispatch, including
         # redirects, before either Python or native transport can send bytes.
@@ -601,11 +665,16 @@ class IsolatedServices:
             original_sync = module.Client._send_single_request
 
             async def request_async(client: Any, request: Any,
-                                    _original: Any = original_async) -> Any:
+                                    _original: Any = original_async, _module: Any = module) -> Any:
                 if self._released():
                     return await _original(client, request)
                 if self.owns(str(request.url)):
                     return await _original(client, request)
+                if (self._url_world is not None and not self._declared_endpoint(str(request.url))
+                        and not request.extensions.get(_ADMITTED_DISPATCH)):
+                    response = self._url_response(request.method, http_url(str(request.url)))
+                    return _module.Response(response.status, headers=response.headers,
+                                            content=response.body, request=request)
                 cause = await self._model_refusal_async(client, request)
                 if cause is None:
                     request.extensions[_ADMITTED_DISPATCH] = True
@@ -617,11 +686,16 @@ class IsolatedServices:
                 self._deny_dispatch(cause, request)
 
             def request_sync(client: Any, request: Any,
-                             _original: Any = original_sync) -> Any:
+                             _original: Any = original_sync, _module: Any = module) -> Any:
                 if self._released():
                     return _original(client, request)
                 if self.owns(str(request.url)):
                     return _original(client, request)
+                if (self._url_world is not None and not self._declared_endpoint(str(request.url))
+                        and not request.extensions.get(_ADMITTED_DISPATCH)):
+                    response = self._url_response(request.method, http_url(str(request.url)))
+                    return _module.Response(response.status, headers=response.headers,
+                                            content=response.body, request=request)
                 cause = self._model_refusal(client, request)
                 if cause is None:
                     request.extensions[_ADMITTED_DISPATCH] = True
