@@ -24,7 +24,7 @@ SELF = "tests/architecture/test_eval_cases_are_proven.py::test_every_v1_case_is_
 def per_case_reason(case: Case) -> str | None:
     """Why a case needs a proof of its own, or None when its check kinds' proofs suffice."""
     world = case.world
-    if (world.bindings or world.endpoints or world.transports or world.handles
+    if (world.bindings or world.endpoints or world.transports or world.handles or world.actions
             or world.urls is not None):
         return "declares a world"
     if case.seed:
@@ -187,11 +187,13 @@ def test_a_check_kind_without_proof_turns_the_gate_red(tmp_path: Path, kind: str
         (_case("handled", [_OUTCOME], world={"handles": {"a": "b"}}), "declares a world"),
         (_case("transported", [_OUTCOME], world={"transports": {"a": "b"}}), "declares a world"),
         (_case("urls", [_OUTCOME], world={"urls": {}}), "declares a world"),
+        (_case("action", [_OUTCOME], world={"actions": {"signal": {"react": "uncertain"}}}),
+         "declares a world"),
         (_case("seeded", [_OUTCOME], seed={"k": "v"}, counterfactual=_COUNTERFACTUAL),
          "declares a seed"),
         (_case("judged", [_JUDGE, dict(_JUDGE, note="m")]), "is judged throughout"),
     ],
-    ids=["bindings", "handles", "transports", "urls", "seed", "judge-only"],
+    ids=["bindings", "handles", "transports", "urls", "actions", "seed", "judge-only"],
 )
 def test_a_per_case_trigger_without_its_proof_turns_the_gate_red(
     tmp_path: Path, case: dict, reason: str

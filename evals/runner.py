@@ -271,7 +271,8 @@ class Runner:
             subject = await obtain(replace(spec, environment=environment))
             _require(case, subject)
             driver = JourneyDriver(subject)
-            bridge.wire_actions(driver.runtime, driver.semantic_now_ms)
+            bridge.wire_actions(
+                driver.runtime, driver.semantic_now_ms, case.world.actions.get("signal", {}))
             facts = await _facts(case, subject, cut, policy)
             base_url, api_key, model = (
                 subject.cfg.endpoint("eval_judge", self.judge_model) if gateway else (
