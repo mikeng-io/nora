@@ -128,19 +128,21 @@ async def test_only_an_unfinished_span_is_waited_for(clean_pg_url, tmp_path):
         await engine.dispose()
 
 
-async def test_the_presence_situation_fact_names_the_room_and_leaves_the_turn_to_the_projection():
+async def test_the_presence_situation_fact_names_the_room_and_leaves_the_turn_to_the_projection(
+    example_config,
+):
     from datetime import UTC, datetime
 
     from evals.runner import _facts
     from tests.integration.subject.eval_runner_support import POLICY, ROOM
 
-    subject = SimpleNamespace(room=ROOM)
+    subject = SimpleNamespace(room=ROOM, cfg=example_config)
     cut = datetime.fromtimestamp(1, UTC)
     row = case(ASK, DELIVERED, facts={"presence_situation": True})
     (fact,) = await _facts(row, subject, cut, POLICY)
     assert fact.citation == "db:situation"
     assert "Connections right now: Signal up and working." in fact.text
-    assert "Her own public handles: @generated-self on Signal." in fact.text
+    assert "Her own public handles: @generated-self on Signal;" in fact.text
     assert "SHOWN" not in fact.text and "Tools she executed" not in fact.text
     assert await _facts(case(ASK, DELIVERED, facts={"presence_situation": False}),
                         subject, cut, POLICY) == ()

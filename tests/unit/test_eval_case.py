@@ -64,7 +64,6 @@ def test_v1_corpus_round_trips_all_fields_and_yaml_aliases(tmp_path):
                                          "mention": True}},
             {"id": "follow", "message": {"text": "generated follow-up"}},
             {"id": "turn", "wait": "turn_settled"},
-            {"id": "participation", "wait": "participation_settled"},
             {"id": "wake", "wait": "wake_closed"},
         ],
         expect=[
@@ -106,8 +105,7 @@ def test_v1_corpus_round_trips_all_fields_and_yaml_aliases(tmp_path):
     assert (default.id, default.message.sender, default.message.text, default.message.mention) == (
         "follow", _DEFAULT_ROOM_MEMBER, "generated follow-up", False)
     assert [(row.id, row.wait) for row in waits] == [
-        ("turn", "turn_settled"), ("participation", "participation_settled"),
-        ("wake", "wake_closed"),
+        ("turn", "turn_settled"), ("wake", "wake_closed"),
     ]
     delivered, silent, declined, tool_check, judge = loaded.expect
     assert [(row.at, row.check, row.spec["is"]) for row in (delivered, silent, declined)] == [
@@ -119,6 +117,13 @@ def test_v1_corpus_round_trips_all_fields_and_yaml_aliases(tmp_path):
     assert isinstance(tool_check.spec, dict)
     assert (judge.at, judge.judge, judge.note, judge.spec) == (
         "start", "sample-rubric", "generated note", {})
+
+
+def test_loader_refuses_participation_settlement(tmp_path):
+    case = _case("generated.wait", 1, [])
+    case["stimuli"].append({"id": "wait", "wait": "participation_settled"})
+    with pytest.raises(ValueError, match="unknown stimulus wait"):
+        _load(tmp_path / "cases.yaml", _corpus("generated", case))
 
 
 def test_delivery_sugar_preserves_other_tool_constraints(tmp_path):

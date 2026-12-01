@@ -9,7 +9,6 @@ Every refusal is an ERROR trial, never a skip and never a guess.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field, replace
@@ -17,17 +16,19 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from aiohttp import web
 from opentelemetry import trace
 
-from evals import situation
+from evals import recall, situation
 from evals.case import Case, Stimulus
 from evals.checks import CheckResult
 from evals.dispatch import Measured, dispatch, whole_trial
 from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
 from evals.judge import CanonicalJudge, JudgeResult
 from evals.outcome import ERROR
+from evals.plan import SUBJECT_PINS
 from evals.projection import UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
 from evals.receipt import wire_usage
@@ -52,6 +53,7 @@ from nora.subject.obtain import (
 from nora.subject.run_budget_transport import bounded_http_client
 from nora.subject.sandbox import sandbox_as_of
 from nora.subject.sandbox_roster import RecordedRoster
+from nora.subject.transport import held_states
 
 _LOG = logging.getLogger(__name__)
 #: Failures whose message is a fixed cause, never a private value.
@@ -81,16 +83,25 @@ async def _facts(
         records = case.facts["snapshot_records"]
         if not isinstance(records, dict):
             raise ValueError("snapshot_records must be a mapping")
-        held = asdict(await evidence_at(subject, at=cut, **records))
-        facts.extend(EvidenceItem(f"db:snapshot:{name}", json.dumps(value, default=str))
-                     for name, value in held.items() if name != "at" and value)
+        held = await evidence_at(subject, at=cut, **records)
+        facts.append(EvidenceItem("db:snapshot", recall.render(
+            held, names={pid: ref.name for pid, ref in subject.deps.persons.by_person.items()},
+            display_name=subject.cfg.doctrine.display_name,
+            tz=ZoneInfo(subject.cfg.analytics.tz_name),
+        )))
     presence = case.facts.get("presence_situation", False)
     if not isinstance(presence, bool):
         raise ValueError("presence_situation must be a boolean")
     if presence:
+        platforms = subject.cfg.platforms
+        enabled = (name for name in type(platforms).model_fields
+                   if getattr(platforms, name).enabled)
+        handles = situation.deployment_handles({"agent": {"handles": subject.cfg.agent.handles}})
         facts.append(EvidenceItem("db:situation", situation.facts(
-            policy_toml=policy, room=subject.room, handles=case.world.handles,
-            states=case.world.transports, shown=None, tools=None, turn_lines=False,
+            policy_toml=policy, room=subject.room,
+            handles={**handles, **case.world.handles},
+            states=held_states(enabled, case.world.transports),
+            shown=None, tools=None, turn_lines=False, include_all_connections=True,
         )))
     return tuple(facts)
 
@@ -99,7 +110,8 @@ def _require(case: Case, subject: Subject) -> None:
     """Each required feature is a flag this deployment holds on, or a tool she is offered."""
     features = {"subagent": subject.cfg.subagent.enabled,
                 "participation": subject.cfg.participation.enabled,
-                "relevance_gate": subject.cfg.relevance_gate.enabled}
+                "relevance_gate": subject.cfg.relevance_gate.enabled,
+                "text_trigger": subject.cfg.engagement.trigger.enabled}
     features.update(dict.fromkeys(surface_tool_names(subject, engagement=True), True))
     if any(not features.get(name, False) for name in case.requires):
         raise EvidenceError("case requires an unknown or unavailable feature")
@@ -121,16 +133,17 @@ def _applications(
                 raise ValueError("a world service serves one platform")
             served[service] = platforms[path]
 
-    def routes(platform: str, app: web.Application) -> None:
+    def routes(platform: str, app: web.Application, *, fallback_handle: str | None = None) -> None:
         direct = getattr(cfg.platforms, platform).mode == "direct"
-        bridge.add_routes(platform, app, direct=direct)
+        bridge.add_routes(platform, app, direct=direct, fallback_handle=fallback_handle)
 
     apps = playback.applications(
         before=lambda service, app: routes(served[service], app) if service in served else None)
     for path, platform in platforms.items():
         if path not in apps:
             apps[path] = app = web.Application()
-            routes(platform, app)
+            routes(platform, app, fallback_handle=situation.LIVE_HANDLE_STANDINS.get(
+                platform, f"eval-self-{platform}"))
     model_paths = ("llm.base_url", *(f"providers.{name}.base_url" for name in cfg.providers))
     if model is not None:
         llm = web.Application()
@@ -212,12 +225,14 @@ class Runner:
         bridge = BridgeStubs(case.world.transports, case.world.handles)
         async with sandbox_as_of(self.source_url, cut, template=self.template) as (url, _):
             with TemporaryDirectory(prefix="nora-eval-trial-") as workdir:
+                pins = SUBJECT_PINS.overrides()
+                overrides = {key: value for key, value in (self.spec.overrides or {}).items()
+                             if key not in pins}
                 spec = replace(
                     self.spec, database_url=url, workdir=Path(workdir),
                     room=(case.anchor.platform, case.anchor.conversation_id),
                     now=None, start=cut,
-                    overrides={**(self.spec.overrides or {}), **bridge.overrides(),
-                               "obs.metrics.port": 0},
+                    overrides={**overrides, **bridge.overrides(), **pins, "obs.metrics.port": 0},
                 )
                 return await self._compose(case, spec, bridge, rubrics, cut)
 
