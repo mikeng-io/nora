@@ -128,6 +128,7 @@ async def _main(args: argparse.Namespace) -> int:
     from opentelemetry import trace
 
     from nora.subject.eval_evidence import RunEvidence, fingerprint, revision
+    from nora.subject.obtain import read_eval_credentials
     from nora.subject.recorded_services import RecordedServices
     from nora.subject.sandbox import eval_host_lock
 
@@ -138,7 +139,8 @@ async def _main(args: argparse.Namespace) -> int:
             metadata={"message_id": args.message_id, "at": at.isoformat(),
                       "config_sha256": fingerprint(in_force / "config.toml"),
                       **revision(REPO)},
-            lock_fd=lock_fd)
+            lock_fd=lock_fd,
+            secrets=read_eval_credentials(in_force / "config.toml"))
         _prefill_capture()
         with evidence.capture(trace.get_tracer_provider()):
             async with sandbox_as_of(args.source, at) as (url, report):

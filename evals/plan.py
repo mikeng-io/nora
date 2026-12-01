@@ -21,7 +21,7 @@ from evals.judge_lock import JudgeLock, LockError, file_digest, load_lock, lock_
 from nora.app.composition_media import _describe_models
 from nora.domain.models import PersonRef
 from nora.subject.model_gateway import ModelGateway
-from nora.subject.obtain import model_endpoint, read_eval_model_config
+from nora.subject.obtain import read_eval_model_config
 from nora.subject.source_cut import source_snapshot
 
 CORPORA = Path(__file__).with_name("corpora")
@@ -145,7 +145,7 @@ def live_model_names(cfg: Any, lock: JudgeLock) -> tuple[str, list[str]]:
     ]
     if cfg.media.comprehension_text_model:
         routes.append(("vision", cfg.media.comprehension_text_model))
-    endpoints = [tag, model_endpoint(cfg, "eval_judge", lock.judge_alias),
+    endpoints = [tag, cfg.endpoint("eval_judge", lock.judge_alias),
                  *(cfg.endpoint(purpose, model) for purpose, model in routes)]
     upstreams = {url for url, _, _ in endpoints}
     if len(upstreams) != 1:

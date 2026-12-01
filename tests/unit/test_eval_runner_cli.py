@@ -3,6 +3,7 @@
 import hashlib
 import json
 import stat
+import subprocess
 from dataclasses import replace
 
 import pytest
@@ -25,6 +26,7 @@ from tests.integration.subject.eval_runner_support import (
     check,
     configure_live_models,
     declared_case,
+    evidence_run,
     say,
 )
 from tests.integration.subject.eval_runner_support import (
@@ -275,6 +277,40 @@ def test_check_only_preflight_reaches_restore_and_stops_on_validity_fail(tmp_pat
     assert receipt["validity"] == {"restore_check": "fail"}
     assert receipt["stopped"] == {"reason": "restore_check_failed", "trial": "a@1/1"}
     assert receipt["trials"] == [] and model.requests == []
+
+
+def test_restore_diagnostic_redacts_output_before_retaining_log(tmp_path, inputs_for, monkeypatch):
+    inputs = inputs_for(declared_case("a", smoke=True))
+    _, options = declare_restore(tmp_path)
+    assert prepare(inputs, *options) == 0
+    approved(inputs)
+    sentinel = "generated-restore-key-sentinel"
+    monkeypatch.setenv("OMNIROUTE_API_KEY", sentinel)
+    real_run = subprocess.run
+
+    def run_diagnostic(command, **kwargs):
+        if command[1:3] != ["-m", "scripts.snapshot_block_equivalence"]:
+            return real_run(command, **kwargs)
+        output = f"restore unavailable for {sentinel}\n".encode()
+        stdout = kwargs["stdout"]
+        if stdout != subprocess.PIPE:
+            stdout.write(output)
+        return subprocess.CompletedProcess(command, 1, stdout=output)
+
+    monkeypatch.setattr(subprocess, "run", run_diagnostic)
+    assert run(inputs) == 1
+    [log] = inputs.evidence.glob("run-*/restore.log")
+    assert log.read_text() == "restore unavailable for ***REDACTED***\n"
+
+
+def test_retained_eval_diagnostic_redacts_json_escaped_credentials(tmp_path):
+    value = 'generated-"é"-sentinel'
+    with evidence_run(tmp_path) as evidence:
+        evidence.protect_credentials([value])
+        evidence.retain("diagnostic.json", json.dumps({"error": f"rejected {value}"}).encode())
+    assert json.loads((evidence.path / "diagnostic.json").read_bytes()) == {
+        "error": "rejected ***REDACTED***",
+    }
 
 
 def test_plan_loads_a_pseudonym_structurally_that_the_runner_refuses(inputs_for, capsys):

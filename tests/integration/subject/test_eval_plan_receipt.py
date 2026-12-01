@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import importlib
 import json
 
 import pytest
@@ -38,7 +39,7 @@ from tests.integration.subject.eval_runner_support import (
 pytestmark = pytest.mark.fresh_database
 
 
-async def _run(inputs, source, template, *, max_requests=20, live=False):
+async def _run(inputs, source, template, *, max_requests=20, live=False, expected_upstream=None):
     plan_argv = [
         "generated", "--out", str(inputs.plan), "--source-url", source,
         "--max-requests", str(max_requests), "--max-output-tokens", "400000",
@@ -47,6 +48,9 @@ async def _run(inputs, source, template, *, max_requests=20, live=False):
         plan_argv.extend(["--live", "--config", str(inputs.config)])
     assert await asyncio.to_thread(plan_main, plan_argv, root=inputs.root, corpora=inputs.corpora,
                                    lock_path=inputs.lock_path) == 0
+    if expected_upstream is not None:
+        gateway = json.loads(inputs.plan.read_bytes())["model_gateway"]
+        assert gateway["upstream"] == expected_upstream
     append_approval("plan", hashlib.sha256(inputs.plan.read_bytes()).hexdigest(),
                     path=inputs.approvals)
     model = GeneratedModel()
@@ -73,14 +77,22 @@ def _credentials(monkeypatch):
 
 
 @pytest.fixture
-async def model_upstream():
+async def model_upstream(request):
     model = GeneratedModel(judge_model=ROUTED_JUDGE)
     authenticated = []
     app = web.Application()
 
-    async def respond(request):
-        authenticated.append(request.headers.get("Authorization"))
-        return await model(request)
+    async def respond(http_request):
+        authorization = http_request.headers.get("Authorization")
+        authenticated.append(authorization)
+        if getattr(request, "param", None) == "reject_judge":
+            body = await http_request.json()
+            if body["model"] == ROUTED_JUDGE:
+                return web.json_response(
+                    {"error": {"message": f"rejected {authorization}", "code": "invalid_api_key"}},
+                    status=401,
+                )
+        return await model(http_request)
 
     app.router.add_post("/v1/chat/completions", respond)
     listener = web.AppRunner(app, access_log=None)
@@ -98,9 +110,12 @@ async def test_live_plan_admits_subject_and_judge_once_without_serializing_crede
 ):
     url, upstream, authenticated = model_upstream
     inputs = inputs_for(declared_case("live", judge=True))
-    configure_live_models(inputs.config, url)
+    deployment_url = url.replace("127.0.0.1", "host.docker.internal")
+    obtain_module = importlib.import_module("nora.subject.obtain")
+    monkeypatch.setattr(obtain_module, "_resolves", lambda _: False)
+    configure_live_models(inputs.config, deployment_url)
     with inputs.config.open("a") as config:
-        config.write(f'provider = "judge"\n[providers.judge]\nbase_url = "{url}"\n'
+        config.write(f'provider = "judge"\n[providers.judge]\nbase_url = "{deployment_url}"\n'
                      'api_key_env = "GENERATED_EVAL_JUDGE_KEY"\n'
                      '[providers.unused]\nbase_url = "http://127.0.0.1:1/v1"\n'
                      'api_key_env = "GENERATED_UNUSED_KEY"\n')
@@ -117,7 +132,7 @@ async def test_live_plan_admits_subject_and_judge_once_without_serializing_crede
 
     monkeypatch.setattr(runner_cli, "RunBudget", observe_budget)
     rc, receipt, local_requests, _, _ = await _run(
-        inputs, clean_pg_url, pg_template, live=True)
+        inputs, clean_pg_url, pg_template, live=True, expected_upstream=url)
     assert local_requests == []
     models = [row["model"] for row in upstream.requests]
     assert models == ["generated-subject", "generated-subject", ROUTED_JUDGE]
@@ -133,6 +148,37 @@ async def test_live_plan_admits_subject_and_judge_once_without_serializing_crede
         data = artifact.read_bytes()
         for field in (subject_key, judge_key, '"authorization"', '"api_key"'):
             assert field.encode() not in data.lower()
+
+
+@pytest.mark.parametrize("model_upstream", ["reject_judge"], indirect=True)
+async def test_live_auth_error_redacts_credential_from_all_evidence_and_output(
+    inputs_for, clean_pg_url, pg_template, model_upstream, monkeypatch, capfd,
+):
+    url, _, authenticated = model_upstream
+    inputs = inputs_for(declared_case("auth-error", judge=True))
+    configure_live_models(inputs.config, url)
+    with inputs.config.open("a") as config:
+        config.write(f'provider = "judge"\n[providers.judge]\nbase_url = "{url}"\n'
+                     'api_key_env = "GENERATED_EVAL_JUDGE_KEY"\n')
+    sentinel = "generated-echo-key-sentinel"
+    monkeypatch.setenv("GENERATED_EVAL_JUDGE_KEY", sentinel)
+    rc, receipt, _, _, _ = await _run(inputs, clean_pg_url, pg_template, live=True)
+    assert authenticated[-1] == f"Bearer {sentinel}"
+    assert rc == 1 and receipt["trials"][0]["behavior"] == ERROR
+    [events_path] = inputs.evidence.glob("run-*/*/events.jsonl")
+    events = read_events(events_path.parent)
+    [response] = [row["response"] for row in events
+                  if row["kind"] == "transport_response" and row["status"] == 401]
+    assert response["error"]["code"] == "invalid_api_key"
+    leaked_files = [path.name for path in inputs.evidence.rglob("*")
+                    if path.is_file() and sentinel.encode() in path.read_bytes()]
+    assert leaked_files == [], "configured credential was retained in evidence"
+    out, err = capfd.readouterr()
+    assert sentinel not in out and sentinel not in err
+    assert response["error"]["message"] == "rejected Bearer ***REDACTED***"
+    [body] = [row["body"] for row in events
+              if row["kind"] == "transport_finished" and row["status"] == 401]
+    assert json.loads(body) == response
 
 
 async def test_live_trial_is_error_when_subject_names_an_undeclared_model(
