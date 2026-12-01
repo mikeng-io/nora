@@ -13,6 +13,7 @@ from yarl import URL
 from nora.config import Config
 from nora.domain.computer import is_eval_computer_scope
 from nora.domain.computer_vms import FileScopeEndpoints, ScopedEndpoint
+from nora.infra.computer.browser import BrowserError, connect_browser_cdp
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.url_world import http_origin
 
@@ -71,6 +72,16 @@ class EvalComputer:
 
     def owns(self, url: URL) -> bool:
         return http_origin(str(url)) == http_origin(self.endpoint.base_url)
+
+    async def warm_browser(self) -> None:
+        try:
+            async with connect_browser_cdp(
+                base_url=self.endpoint.base_url, token=self.token,
+                scope=self.endpoint.scope, instance=self.endpoint.instance,
+            ):
+                pass
+        except BrowserError as exc:
+            raise EvidenceError("eval computer browser proxy is unavailable") from exc
 
     def sends_credentials_to(self, request: aiohttp.ClientRequest) -> bool:
         return request.headers.get("Authorization") == f"Bearer {self.token}"

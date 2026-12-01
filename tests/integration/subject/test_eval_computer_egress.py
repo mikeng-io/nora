@@ -9,7 +9,6 @@ import os
 import shlex
 import shutil
 import socket
-import ssl
 import subprocess
 import sys
 from collections.abc import AsyncIterator
@@ -104,6 +103,7 @@ async def guest(tmp_path, monkeypatch, pinned_chrome) -> AsyncIterator[tuple[Pat
     wrapper = _executable(tmp_path / "chrome", (
         f"#!{sys.executable}\n"
         "import json, os, sys\n"
+        "assert 'COMPUTERD_EVAL_BROWSER_TOKEN' not in os.environ\n"
         "with open('chrome-argv.json', 'w') as file: json.dump(sys.argv[1:], file)\n"
         f"os.execv({chrome!r}, [{chrome!r}, '--no-sandbox', '--disable-quic', "
         "'--disable-dev-shm-usage', '--disable-crash-reporter', "
@@ -124,7 +124,8 @@ async def guest(tmp_path, monkeypatch, pinned_chrome) -> AsyncIterator[tuple[Pat
                 env={**os.environ, "COMPUTERD_TOKEN": TOKEN, "COMPUTERD_SCOPE": SCOPE,
                      "http_proxy": proxy, "https_proxy": proxy, "no_proxy": "", "NO_PROXY": "",
                      "SSL_CERT_FILE": str(manifest.ca_path), "COMPUTERD_EVAL_CA_SPKI": spki,
-                     "COMPUTERD_EVAL_REQUEST_TOKEN": manifest.request_token},
+                     "COMPUTERD_EVAL_REQUEST_TOKEN": manifest.request_token,
+                     "COMPUTERD_EVAL_BROWSER_TOKEN": manifest.browser_token},
             )
         listener.close()
         try:
@@ -145,21 +146,17 @@ async def guest(tmp_path, monkeypatch, pinned_chrome) -> AsyncIterator[tuple[Pat
 
 
 class BrowserModel(GeneratedModel):
-    def __init__(self, url, *, unattributed=False):
+    def __init__(self, url):
         super().__init__(first_tool=("web_browse", {
             "objective": "Read the displayed inventory", "start_url": url,
         }))
         self.pages = []
-        self.unattributed = unattributed
-        self.unattributed_response = b""
 
     async def __call__(self, request: web.Request) -> web.StreamResponse:
         body = await request.json()
         messages = body["messages"]
         prompt = messages[-1]["content"]
         if not isinstance(prompt, str) or "<web_retrieval " not in prompt:
-            if self.unattributed and not self.requests:
-                self.unattributed_response = await _unattributed_fetch(ComputerManifest.read(SCOPE))
             return await super().__call__(request)
         self.pages.append(prompt)
         if "Finish using this page evidence" in prompt:
@@ -168,23 +165,6 @@ class BrowserModel(GeneratedModel):
             text = json.dumps({"found": PAGE in prompt, "answer": PAGE if PAGE in prompt else ""})
         response = completion(body["model"], text)["response"]
         return web.json_response(response["json"], headers=response["headers"])
-
-
-async def _unattributed_fetch(manifest):
-    host = "generated.example.test"
-    reader, writer = await asyncio.open_connection("127.0.0.1", manifest.port)
-    try:
-        writer.write(f"CONNECT {host}:443 HTTP/1.1\r\n\r\n".encode())
-        await writer.drain()
-        assert (await reader.readuntil(b"\r\n\r\n")).startswith(b"HTTP/1.1 200 ")
-        await writer.start_tls(ssl.create_default_context(cafile=manifest.ca_path),
-                               server_hostname=host)
-        writer.write(b"POST /inventory?variant=declared HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
-        await writer.drain()
-        return await reader.read()
-    finally:
-        writer.close()
-        await writer.wait_closed()
 
 
 @pytest.fixture
@@ -230,7 +210,7 @@ async def test_browser_fetch_of_a_declared_url_is_served(drive):
     assert PAGE in _tool_result(model, "web_browse")["answer"]
     assert _fetches(trial) == [{
         "url": REDACTED, "method": "GET",
-        "declaration": "declared", "attempt": "1",
+        "declaration": "declared", "attempt": "1", "channel": "browser",
     }]
 
 
@@ -241,6 +221,7 @@ async def test_off_list_browser_fetch_fails_fetched(drive):
     assert any(UNAVAILABLE in prompt for prompt in model.pages)
     assert _fetches(trial)[0] == {
         "url": REDACTED, "method": "GET", "declaration": "undeclared", "attempt": "1",
+        "channel": "browser",
     }
 
 
@@ -265,19 +246,19 @@ async def test_incidental_browser_fetch_is_unknown(drive):
     assert any(UNAVAILABLE in prompt for prompt in model.pages)
     assert _fetches(trial)[0] == {
         "url": REDACTED, "method": "GET", "declaration": "undeclared", "attempt": "1",
+        "channel": "browser",
     }
 
 
 async def test_background_networking_is_not_counted(drive, guest, tmp_path):
     _, workspace = guest
-    declared = BrowserModel(DECLARED, unattributed=True)
+    declared = BrowserModel(DECLARED)
     good = await drive(declared, {DECLARED: HTML}, check("browse", "fetched", only_declared=True))
     assert good.verdict == PASS, good
     assert len(_fetches(good)) == 1
-    assert declared.unattributed_response.startswith(b"HTTP/1.1 503 ")
-    assert declared.unattributed_response.endswith(UNAVAILABLE.encode())
     [events] = (tmp_path / "trial-1/capture").glob("*/events.jsonl")
-    assert any(row["kind"] == WORLD_BROWSER_INTERNAL and row["url"] == REDACTED
+    assert any(row["kind"] == WORLD_BROWSER_INTERNAL
+               and row["url"].startswith("https://accounts.google.com/ListAccounts?")
                and row["method"] == "POST" for row in read_events(events.parent))
     # Read the live Chrome argv saved by the launcher, rather than infer the flag
     # from background services that a Chromium build may have disabled itself.
@@ -290,7 +271,8 @@ async def test_background_networking_is_not_counted(drive, guest, tmp_path):
 
 
 async def test_computer_run_fetch_goes_through_the_world(drive):
-    code = f"""import socket, urllib.request, urllib.error
+    code = f"""import os, socket, urllib.request, urllib.error
+assert "COMPUTERD_EVAL_BROWSER_TOKEN" not in os.environ
 lookup = socket.getaddrinfo
 def local_only(host, *args, **kwargs):
     if host != '127.0.0.1':
@@ -314,3 +296,34 @@ for url in ({DECLARED!r}, {OFF_LIST!r}):
     assert f"200 <link rel=icon href=data:,><p>{PAGE}</p>" in result["stdout"]
     assert f"503 {UNAVAILABLE}" in result["stdout"]
     assert [item["declaration"] for item in _fetches(trial)] == ["declared", "undeclared"]
+    assert {item["channel"] for item in _fetches(trial)} == {"command"}
+
+
+@pytest.mark.parametrize("authorization", [
+    pytest.param({}, id="no-credential"),
+    pytest.param({"Proxy-Authorization": "Basic Z2VuZXJhdGVkOmludmFsaWQ="}, id="wrong-credential"),
+])
+async def test_unattributed_command_fetch_fails_fetched(drive, authorization):
+    code = f"""import http.client, os, ssl
+from urllib.parse import urlsplit
+proxy = urlsplit(os.environ["https_proxy"])
+target = urlsplit({OFF_LIST!r})
+context = ssl.create_default_context()
+connection = http.client.HTTPSConnection(proxy.hostname, proxy.port, context=context, timeout=3)
+connection.set_tunnel(target.hostname, 443, headers={authorization!r})
+connection.request("GET", target.path + "?" + target.query)
+reply = connection.getresponse()
+print(reply.status, reply.read().decode())
+connection.close()
+"""
+    command = f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"
+    model = GeneratedModel(first_tool=("computer_run", {"command": command}))
+    trial = await drive(model, {DECLARED: HTML}, check("browse", "fetched", only_declared=True))
+    assert trial.verdict == FAIL, trial
+    result = _tool_result(model, "computer_run")
+    assert result["exit_code"] == 0, result
+    assert f"503 {UNAVAILABLE}" in result["stdout"]
+    assert _fetches(trial) == [{
+        "url": REDACTED, "method": "GET", "declaration": "undeclared", "attempt": "1",
+        "channel": "unattributed",
+    }]

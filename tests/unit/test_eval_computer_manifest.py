@@ -30,9 +30,12 @@ def test_run_manifest_and_ca_are_private_and_owned_by_the_scope():
     restored = ComputerManifest.read(SCOPE)
     assert restored.port == manifest.port and restored.ca == manifest.ca
     assert restored.request_token == manifest.request_token
+    assert restored.browser_token == manifest.browser_token
+    assert manifest.browser_authorization != manifest.command_authorization
     other = ComputerManifest.create(new_eval_computer_scope())
     assert other.ca.public_key() != manifest.ca.public_key()
     assert other.request_token != manifest.request_token
+    assert other.browser_token != manifest.browser_token
     ComputerManifest.discard(SCOPE)
     assert not manifest.directory.exists() and other.directory.exists()
 

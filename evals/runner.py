@@ -272,7 +272,10 @@ class Runner:
             url_world=playback.url_world, computer_proxy_port=manifest.port if manifest else None)
         playback.bind(environment)
         bridge.environment = environment
-        async with environment, serve_url_world(manifest, playback.url_world):
+        warm_browser = computer.warm_browser if computer and cfg.computer.browse.enabled else None
+        async with environment, serve_url_world(
+            manifest, playback.url_world, warm_browser=warm_browser,
+        ):
             subject = await obtain(replace(spec, environment=environment))
             _require(case, subject)
             driver = JourneyDriver(subject)

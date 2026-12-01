@@ -42,11 +42,18 @@
     "target": "tests/unit/test_eval_computer_manifest.py::test_manifest_for_another_scope_is_refused"
   },
   {
-    "name": "Untagged proxy traffic never enters subject evidence",
+    "name": "Only authenticated unmarked browser traffic stays outside subject evidence",
     "file": "nora/subject/computer_egress.py",
-    "old": "    if command or controlled:",
-    "new": "    if True:",
+    "old": "    if browser and not controlled:",
+    "new": "    if False:",
     "target": "tests/integration/subject/test_eval_computer_egress.py::test_background_networking_is_not_counted"
+  },
+  {
+    "name": "Missing and wrong proxy credentials count as subject fetches",
+    "file": "nora/subject/computer_egress.py",
+    "old": "    if browser and not controlled:",
+    "new": "    if not (command or controlled):",
+    "target": "tests/integration/subject/test_eval_computer_egress.py::test_unattributed_command_fetch_fails_fetched"
   },
   {
     "name": "Computerd tags controlled targets",

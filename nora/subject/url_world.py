@@ -137,17 +137,22 @@ class UrlWorld:
     def attempted(self, attempt: str) -> URL | None:
         return self._attempts.get(attempt)
 
-    def fetch(self, method: str, url: URL) -> ReplayResponse:
+    def fetch(self, method: str, url: URL, *, channel: str = "") -> ReplayResponse:
         row = self._rows.get(url)
         safe = redacted_url(url)
         attempt = str(len(self._attempts) + 1)
         self._attempts[attempt] = url
         if evidence := current():
+            attribution = {"channel": channel} if channel else {}
             evidence.record(WORLD_FETCH, url=safe, method=method, attempt=attempt,
-                            declaration="declared" if row is not None else "undeclared")
-        if row is not None and "unavailable" not in row:
+                            declaration="declared" if row is not None else "undeclared",
+                            **attribution)
+        if channel == "unattributed":
+            reason = "computer proxy credentials unavailable"
+        elif row is not None and "unavailable" not in row:
             return _response(row, url)
-        reason = row["unavailable"] if row is not None else "URL response not declared"
+        else:
+            reason = row["unavailable"] if row is not None else "URL response not declared"
         if evidence:
             evidence.record(WORLD_UNAVAILABLE, service="url_world", method=method,
                             path=safe, reason=reason, fetch_attempt=attempt)

@@ -8,7 +8,7 @@ import hmac
 import ipaddress
 import re
 import ssl
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from http import HTTPStatus
 from tempfile import NamedTemporaryFile
 
@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from multidict import CIMultiDict
 
 from nora.subject.computer_manifest import (
+    BROWSER_PROXY_START,
     LOOPBACK,
     TARGET_HEADER,
     ComputerManifest,
@@ -38,18 +39,21 @@ from nora.subject.url_world import (
 @contextlib.asynccontextmanager
 async def serve_url_world(
     manifest: ComputerManifest | None, world: UrlWorld,
+    *, warm_browser: Callable[[], Awaitable[None]] | None = None,
 ) -> AsyncIterator[None]:
     """Open only while a case owns the URL world and network guard."""
     if manifest is None:
         yield
         return
-    async with _listen(manifest, world):
+    async with _listen(manifest, world, warm_browser):
         yield
 
 
 @contextlib.asynccontextmanager
-async def _listen(manifest: ComputerManifest, world: UrlWorld) -> AsyncIterator[None]:
+async def _listen(manifest: ComputerManifest, world: UrlWorld,
+                  warm_browser: Callable[[], Awaitable[None]] | None) -> AsyncIterator[None]:
     connections: set[asyncio.Task[None]] = set()
+    warming = warm_browser is not None
 
     async def accept(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         task = asyncio.current_task()
@@ -57,7 +61,7 @@ async def _listen(manifest: ComputerManifest, world: UrlWorld) -> AsyncIterator[
         connections.add(task)
         try:
             async with asyncio.timeout(10):
-                await _serve(reader, writer, manifest, world)
+                await _serve(reader, writer, manifest, world, lambda: warming)
         except (OSError, TimeoutError, ValueError, asyncio.IncompleteReadError,
                 asyncio.LimitOverrunError):
             pass
@@ -67,6 +71,9 @@ async def _listen(manifest: ComputerManifest, world: UrlWorld) -> AsyncIterator[
 
     server = await asyncio.start_server(accept, LOOPBACK, manifest.port)
     try:
+        if warm_browser is not None:
+            await warm_browser()
+        warming = False
         yield
     finally:
         server.close()
@@ -90,10 +97,19 @@ async def _request(reader: asyncio.StreamReader) -> tuple[str, str, CIMultiDict[
 
 
 async def _serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
-                 manifest: ComputerManifest, world: UrlWorld) -> None:
+                 manifest: ComputerManifest, world: UrlWorld,
+                 warming: Callable[[], bool]) -> None:
     method, target, headers = await _request(reader)
-    command = hmac.compare_digest(headers.get("Proxy-Authorization", "").encode("latin-1"),
-                                  manifest.command_authorization.encode())
+    authorization = headers.get("Proxy-Authorization", "").encode("latin-1")
+    browser = hmac.compare_digest(authorization, manifest.browser_authorization.encode())
+    command = hmac.compare_digest(authorization, manifest.command_authorization.encode())
+    if warming():
+        if method == "GET" and target == BROWSER_PROXY_START:
+            await _authenticate_browser(reader, writer, manifest, browser)
+            return
+        if not browser:
+            # The subject has not started. Cold Chrome connections cannot open a tunnel.
+            return
     if method == "CONNECT":
         origin = http_url(f"https://{target}")
         if origin != origin.origin():
@@ -114,13 +130,30 @@ async def _serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
             raise ValueError("HTTPS requires CONNECT")
     controlled = hmac.compare_digest(headers.get(TARGET_HEADER, "").encode("latin-1"),
                                      manifest.request_token.encode())
-    if command or controlled:
-        response = world.fetch(method, url)
-    else:
+    if browser and not controlled:
         if evidence := current():
             evidence.record(WORLD_BROWSER_INTERNAL, method=method, url=redacted_url(url))
         response = URL_UNAVAILABLE
+    else:
+        channel = "browser" if browser else "command" if command else "unattributed"
+        response = world.fetch(method, url, channel=channel)
     await _answer(writer, method, response)
+
+
+async def _authenticate_browser(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
+                                manifest: ComputerManifest, authenticated: bool) -> None:
+    if not authenticated:
+        writer.write(b'HTTP/1.1 407 Proxy Authentication Required\r\n'
+                     b'Proxy-Authenticate: Basic realm="Nora eval browser"\r\n'
+                     b'Content-Length: 0\r\n\r\n')
+        await writer.drain()
+        method, target, headers = await _request(reader)
+        if (method != "GET" or target != BROWSER_PROXY_START or not hmac.compare_digest(
+                headers.get("Proxy-Authorization", "").encode("latin-1"),
+                manifest.browser_authorization.encode())):
+            return
+    await _answer(writer, "GET", ReplayResponse(
+        200, {"Content-Type": "text/html"}, b'<link rel="icon" href="data:,">Proxy ready'))
 
 
 def _tls_context(manifest: ComputerManifest, host: str) -> ssl.SSLContext:

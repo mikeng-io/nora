@@ -516,6 +516,7 @@ class Computer:
         workdir = self.root / scope
         env = {k: v for k, v in os.environ.items() if k != TOKEN_ENV}
         if (self.bound_scope or "").startswith("e7a1c0de"):
+            env.pop("COMPUTERD_EVAL_BROWSER_TOKEN", None)
             marker = env.pop("COMPUTERD_EVAL_REQUEST_TOKEN", "")
             if marker and not browser:
                 for name in ("http_proxy", "https_proxy"):
@@ -721,17 +722,10 @@ def xauthority_entry(cookie: bytes) -> bytes:
 
 
 class Browser:
-    """One room's Chrome: headed on its own Xvfb display, both running as the
-    room's user, driven over `--remote-debugging-pipe`. There is no debugging
-    TCP port, so no other room's command, and no command at all, can attach:
-    the pipe's two file descriptors are held by computerd alone. The display
-    needs the cookie in the room's own `browser/.Xauthority` (`0o600`),
-    so another room cannot read the screen.
+    """Run a room's Chrome and Xvfb as its user with a private Xauthority.
 
-    Chrome speaks CDP on the pipe as NUL-terminated JSON: commands in on fd 3,
-    answers and events out on fd 4. One websocket client at a time; the
-    reader runs whether or not one is attached, so Chrome never blocks on a
-    full pipe."""
+    Computerd owns the debugging pipe and drains NUL-framed CDP continuously.
+    """
 
     def __init__(self, scope: str, display: int, *, eval_marker: str = "") -> None:
         self.scope = scope
@@ -746,14 +740,7 @@ class Browser:
         # One writer at a time: two frames written at once could interleave
         # on the pipe and break its NUL framing.
         self._write_lock = asyncio.Lock()
-        # Only used before the browser is published to a websocket client.
-        self._startup_id = 0
-        self._startup_reply: asyncio.Future[dict[str, Any]] | None = None
-        # The page targets that existed when target discovery was armed
-        # (`Target.getTargets` at start), plus every target born since:
-        # `Target.targetCreated` replays existing targets, so a targetId
-        # here is never re-closed, and a born-while-attached one is the
-        # admitted client's to own.
+        # Discovery replays existing pages; the admitted client owns new ones.
         self._page_targets: set[str] = set()
         # CDP calls computerd makes for itself after publication: negative
         # ids cannot collide with a client's, and their replies are
@@ -762,6 +749,7 @@ class Browser:
         self._own_pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._client_pending: set[tuple[int, str | None]] = set()
         self._eval_marker = eval_marker
+        self._proxy_auth: tuple[str, str] | None = None
         self._eval_sessions: set[str] = set()
         self._eval_tasks: set[asyncio.Task[None]] = set()
 
@@ -821,18 +809,6 @@ class Browser:
                     del buffer[:end + 1]
                     scan = 0
                     self.last_used = time.monotonic()
-                    if self._startup_reply is not None:
-                        try:
-                            reply = json.loads(message)
-                        except (ValueError, UnicodeDecodeError):
-                            return
-                        if not isinstance(reply, dict):
-                            return
-                        if (reply.get("id") == self._startup_id
-                                and reply.get("sessionId") is None):
-                            if not self._startup_reply.done():
-                                self._startup_reply.set_result(reply)
-                            continue
                     # Only control events and pending replies need inspecting.
                     if (self._client_pending or b'"id":-' in message or b'"id": -' in message
                             or b'"method"' in message):
@@ -855,30 +831,10 @@ class Browser:
                             await client.send_str(message.decode("utf-8", errors="replace"))
         finally:
             os.close(fd)
-            if self._startup_reply is not None and not self._startup_reply.done():
-                self._startup_reply.set_exception(OSError("Chrome closed its startup pipe"))
             for pending in self._own_pending.values():
                 if not pending.done():
                     pending.set_exception(OSError("Chrome closed its pipe"))
             self._own_pending.clear()
-
-    async def _startup_command(
-        self, method: str, params: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """One browser-level CDP request at a time."""
-        if self._reader is None or self._reader.done():
-            raise OSError("Chrome's startup pipe is not running")
-        self._startup_id += 1
-        self._startup_reply = asyncio.get_running_loop().create_future()
-        request = {"id": self._startup_id, "method": method, "params": params or {}}
-        try:
-            await self.send(json.dumps(request))
-            reply = await self._startup_reply
-            if "error" in reply:
-                raise OSError(f"Chrome startup: {method} failed")
-            return reply["result"]
-        finally:
-            self._startup_reply = None
 
     def _route_own_reply(self, frame: dict[str, Any]) -> bool:
         """Match a reply to a call computerd made for itself: its negative
@@ -925,7 +881,8 @@ class Browser:
                   flush=True)
 
     async def _own_command(self, method: str, params: dict[str, Any], *,
-                           session: str | None = None) -> dict[str, Any]:
+                           session: str | None = None,
+                           timeout: float | None = None) -> dict[str, Any]:
         """One CDP call on the pipe that is not a client's: a negative id
         cannot collide with the client's stream, the reply routes back to
         this future, and the write shares the one pipe lock."""
@@ -938,7 +895,7 @@ class Browser:
             if session is not None:
                 message["sessionId"] = session
             await self.send(json.dumps(message))
-            answered = await asyncio.wait_for(reply, CHROME_START_SECONDS)
+            answered = await asyncio.wait_for(reply, timeout or CHROME_START_SECONDS)
             if "error" in answered:
                 raise OSError(f"Chrome: {method} failed")
             return answered.get("result") or {}
@@ -955,6 +912,8 @@ class Browser:
         elif method == "Target.detachedFromTarget" and params.get("sessionId") in self._eval_sessions:
             self._eval_sessions.discard(params["sessionId"])
             return True
+        elif method == "Fetch.authRequired" and parent in self._eval_sessions:
+            work = self._answer_proxy_challenge(parent, params)
         elif method == "Fetch.requestPaused" and parent in self._eval_sessions:
             work = self._tag_eval_request(parent, params)
         else:
@@ -963,6 +922,35 @@ class Browser:
         self._eval_tasks.add(task)
         task.add_done_callback(self._eval_tasks.discard)
         return True
+
+    async def _authenticate_eval_proxy(self, target: str, proxy: str, password: str) -> None:
+        attached = await self._own_command("Target.attachToTarget", {"targetId": target, "flatten": True})
+        session = attached["sessionId"]
+        self._eval_sessions.add(session)
+        self._proxy_auth = proxy, password
+        try:
+            await self._own_command("Fetch.enable", {"handleAuthRequests": True}, session=session)
+            reply = await self._own_command("Page.navigate", {"url": EVAL_PROXY_START}, session=session)
+            if reply.get("errorText") or self._proxy_auth is not None:
+                raise OSError("eval browser proxy authentication did not complete")
+            await self._own_command("Page.navigate", {"url": "about:blank"}, session=session)
+        finally:
+            self._proxy_auth = None
+            await self._own_command("Target.detachFromTarget", {"sessionId": session})
+
+    async def _answer_proxy_challenge(self, session: str, params: dict[str, Any]) -> None:
+        response = {"response": "CancelAuth"}
+        challenge = params["authChallenge"]
+        auth = self._proxy_auth
+        if (auth and challenge["source"] == "Proxy" and challenge["origin"] == auth[0]
+                and challenge["realm"] == "Nora eval browser" and challenge["scheme"] == "basic"
+                and params["request"]["url"] == EVAL_PROXY_START):
+            self._proxy_auth = None
+            response = {"response": "ProvideCredentials", "username": "browser", "password": auth[1]}
+        with contextlib.suppress(OSError, TimeoutError):
+            await self._own_command("Fetch.continueWithAuth", {
+                "requestId": params["requestId"], "authChallengeResponse": response,
+            }, session=session)
 
     async def _tag_eval_request(self, session: str, params: dict[str, Any] | None = None) -> None:
         try:
@@ -1017,6 +1005,7 @@ MAX_BROWSERS = 2
 BROWSER_IDLE_SECONDS = 600.0
 CHROME_START_SECONDS = 10.0
 CHROME_READY_SECONDS = 60.0
+EVAL_PROXY_START = "http://nora-eval-proxy.invalid/"
 EVAL_AUTO_ATTACH = {
     "autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True,
     "filter": [{"type": kind} for kind in ("page", "iframe", "worker", "shared_worker",
@@ -1190,6 +1179,7 @@ class Browsers:
         user = self.computer._user(scope)
         marker = (os.environ.get("COMPUTERD_EVAL_REQUEST_TOKEN", "")
                   if (self.computer.bound_scope or "").startswith("e7a1c0de") else "")
+        password = os.environ.get("COMPUTERD_EVAL_BROWSER_TOKEN", "") if marker else ""
         browser = Browser(scope, display=-1, eval_marker=marker)
         display_r, display_w = os.pipe()
         try:
@@ -1222,7 +1212,7 @@ class Browsers:
                 flags.append(f"--proxy-server={proxy}")
             if (self.computer.bound_scope or "").startswith("e7a1c0de"):
                 spki = os.environ.get("COMPUTERD_EVAL_CA_SPKI")
-                if not proxy or not spki or not marker:
+                if not proxy or not spki or not marker or not password:
                     raise OSError("eval browser proxy trust is unavailable")
                 flags.extend((
                     f"--ignore-certificate-errors-spki-list={spki}",
@@ -1260,16 +1250,19 @@ class Browsers:
         browser._reader = asyncio.create_task(browser._read(out_r))
         try:
             async with asyncio.timeout(CHROME_READY_SECONDS):
-                await browser._startup_command("Browser.getVersion")
+                await browser._own_command("Browser.getVersion", {}, timeout=CHROME_READY_SECONDS)
                 # Seed ownership before discovery replays the existing targets.
-                targets = await browser._startup_command("Target.getTargets")
+                targets = await browser._own_command("Target.getTargets", {})
                 browser._page_targets.update(
                     str(t.get("targetId")) for t in targets.get("targetInfos", [])
                     if isinstance(t, dict) and t.get("type") == "page")
-                await browser._startup_command(
+                if marker and proxy and browser._page_targets:
+                    await browser._authenticate_eval_proxy(
+                        next(iter(browser._page_targets)), proxy, password)
+                await browser._own_command(
                     "Target.setDiscoverTargets", {"discover": True})
                 if marker:
-                    await browser._startup_command("Target.setAutoAttach", EVAL_AUTO_ATTACH)
+                    await browser._own_command("Target.setAutoAttach", EVAL_AUTO_ATTACH)
         except BaseException as exc:
             await browser.stop()
             if isinstance(exc, (TimeoutError, ValueError, KeyError, TypeError)):

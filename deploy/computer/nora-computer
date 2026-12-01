@@ -883,14 +883,16 @@ try:
         if info.st_mode != mode or info.st_uid != os.getuid():
             sys.exit(1)
     row = json.loads((directory / "proxy.json").read_text())
-    port, spki, token = row["port"], row["spki"], row["request_token"]
+    port, spki = row["port"], row["spki"]
+    token, browser = row["request_token"], row["browser_token"]
     if (row["scope"] != scope or type(port) is not int or not 1024 <= port <= 65535
             or not re.fullmatch(r"[A-Za-z0-9+/]{43}=", spki)
-            or not re.fullmatch(r"[0-9a-f]{64}", token)):
+            or token == browser
+            or any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in (token, browser))):
         sys.exit(1)
 except (OSError, ValueError, KeyError, TypeError):
     sys.exit(1)
-print(port, spki, token)
+print(port, spki, token, browser)
 EOF
 }
 
@@ -1114,12 +1116,13 @@ scope_serve() {
     if eval_scope_valid "$scope"; then
         local values port spki proxy ca=/etc/nora-eval-ca.pem
         values=$(eval_proxy_values "$scope") || exit 4
-        read -r port spki COMPUTERD_EVAL_REQUEST_TOKEN <<<"$values"
-        export COMPUTERD_EVAL_REQUEST_TOKEN
+        read -r port spki COMPUTERD_EVAL_REQUEST_TOKEN COMPUTERD_EVAL_BROWSER_TOKEN <<<"$values"
+        export COMPUTERD_EVAL_REQUEST_TOKEN COMPUTERD_EVAL_BROWSER_TOKEN
         proxy="http://host.docker.internal:$port"
         sbx cp "$STATE_DIR/eval-runs/$scope/ca.pem" "$box:$ca" </dev/null || exit 5
         sbx exec -u root "$box" chmod 644 "$ca" </dev/null || exit 5
-        env_args+=(-e http_proxy="$proxy" -e https_proxy="$proxy" -e COMPUTERD_EVAL_REQUEST_TOKEN
+        env_args+=(-e http_proxy="$proxy" -e https_proxy="$proxy"
+            -e COMPUTERD_EVAL_REQUEST_TOKEN -e COMPUTERD_EVAL_BROWSER_TOKEN
             -e no_proxy= -e NO_PROXY= -e SSL_CERT_FILE="$ca" -e COMPUTERD_EVAL_CA_SPKI="$spki")
     fi
     load_token
