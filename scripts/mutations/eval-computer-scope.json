@@ -107,8 +107,8 @@
   {
     "name": "The production controller never owns eval scopes",
     "file": "deploy/computer/lifecycle_controller.py",
-    "old": "                or body[\"scope\"].startswith(\"e7a1c0de\")\n",
-    "new": "",
+    "old": "r\"(?!e7a1c0de)[0-9a-f]{16,64}\"",
+    "new": "r\"[0-9a-f]{16,64}\"",
     "target": "tests/integration/test_computer_lifecycle.py::test_controller_refuses_reserved_eval_scope_before_creating_state"
   },
   {
