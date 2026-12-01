@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast, get_args
 
 import yaml
 
@@ -26,10 +26,13 @@ _WAITS = {"turn_settled", "participation_settled", "wake_closed"}
 _SUITES = Path(__file__).with_name("suites.yaml")
 
 
+Bind = Literal["pass@k", "pass^k", "majority"]
+
+
 @dataclass(frozen=True, slots=True)
 class CorpusDefaults:
     k: int
-    bind: str
+    bind: Bind
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,11 +229,11 @@ def _stimulus(
 
 def _case(
     value: Any, trigger: str, resolve: Callable[[str, str], PersonRef],
-    default_member: Callable[[Anchor], PersonRef],
+    default_member: Callable[[Anchor], PersonRef], *, resolve_identity: bool,
 ) -> Case:
     # The whole case resolves once, here; its id stays the corpus's own name.
-    resolved = pseudonyms.resolve(value)
-    if isinstance(resolved, dict) and isinstance(value, dict) and "id" in value:
+    resolved = pseudonyms.resolve(value) if resolve_identity else value
+    if resolved is not value and isinstance(resolved, dict) and "id" in value:
         resolved["id"] = value["id"]
     row = _mapping(resolved, "case", allowed=_CASE_KEYS,
                    required={"id", "version", "anchor", "stimuli", "expect"})
@@ -278,7 +281,8 @@ def _case(
 
 
 def load_corpus(
-    path: Path, *, trigger: str, identity_path: Path, default_member: Callable[[Anchor], PersonRef],
+    path: Path, *, trigger: str, identity_path: Path | None,
+    default_member: Callable[[Anchor], PersonRef] | None = None, resolve_identity: bool = True,
 ) -> Corpus:
     """Load a v1 corpus using the host trigger, identity and room-member lookup."""
     keys = {"schema_version", "corpus", "defaults", "cases"}
@@ -288,15 +292,30 @@ def load_corpus(
         raise ValueError("expected schema_version: 1")
     defaults = _mapping(document["defaults"], "defaults", required={"k", "bind"},
                         allowed={"k", "bind"})
-    resolve = case_sender_resolver(identity_path)
+    bind = _name(defaults["bind"], "bind")
+    if bind not in get_args(Bind):
+        raise ValueError("defaults.bind must be pass@k, pass^k or majority")
+
+    def missing_member(_anchor: Anchor) -> PersonRef:
+        raise ValueError("message requires a sender or a known default room member")
+
+    if resolve_identity:
+        if identity_path is None:
+            raise ValueError("identity is required to resolve case senders")
+        resolve = case_sender_resolver(identity_path)
+        member = default_member or missing_member
+    else:
+        resolve = lambda _platform, name: PersonRef(person_id=name, name=name)  # noqa: E731
+        member = lambda _: PersonRef(person_id="member", name="Member")  # noqa: E731
     cases = tuple(
-        _case(item, trigger, resolve, default_member) for item in _rows(document["cases"], "cases")
+        _case(item, trigger, resolve, member, resolve_identity=resolve_identity)
+        for item in _rows(document["cases"], "cases")
     )
     if len({(case.id, case.version) for case in cases}) != len(cases):
         raise ValueError("duplicate case id and version")
     return Corpus(
         document["schema_version"], _name(document["corpus"], "corpus name"),
-        CorpusDefaults(_positive_int(defaults["k"], "defaults.k"), _name(defaults["bind"], "bind")),
+        CorpusDefaults(_positive_int(defaults["k"], "defaults.k"), cast(Bind, bind)),
         cases,
     )
 

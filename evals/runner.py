@@ -12,7 +12,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -30,6 +30,7 @@ from evals.judge import CanonicalJudge, JudgeResult
 from evals.outcome import ERROR
 from evals.projection import UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
+from evals.receipt import wire_usage
 from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
@@ -56,6 +57,7 @@ class Trial:
     checks: tuple[CheckResult, ...] = ()
     judgments: tuple[JudgeResult, ...] = ()
     error: str | None = None
+    usage: dict[str, int | None] = field(default_factory=dict)
 
 
 async def _facts(
@@ -139,11 +141,13 @@ class Runner:
         model: Callable[[web.Request], Awaitable[web.StreamResponse]],
         judge_model: str, budget: RunBudget, rubrics: Path = REGISTRY,
         wait_seconds: float = 60, template: str | None = None,
+        served_judge_model: str | None = None,
     ) -> None:
         self.source_url = source_url
         self.spec = subject
         self.model = model
         self.judge_model = judge_model
+        self.served_judge_model = served_judge_model
         self.budget = budget
         self.rubrics = rubrics
         self.wait_seconds = wait_seconds
@@ -154,6 +158,7 @@ class Runner:
         evidence = current()
         if evidence is None:
             return Trial(ERROR, error="no evidence run is capturing")
+        cursor = evidence.cursor()
         token = active_run_budget.set(self.budget)
         try:
             with evidence.case(case.id, input={"version": case.version}, metadata={}):
@@ -165,8 +170,13 @@ class Runner:
                     _LOG.warning("evaluation trial failed", exc_info=True)
                     detail = f": {exc}" if isinstance(exc, _NAMED) else ""
                     trial = Trial(ERROR, error=f"{type(exc).__name__}{detail}")
+                events = evidence.since(cursor)
+                if trial.verdict != ERROR and any(
+                        row["kind"] == "call_finished" and row.get("error_type")
+                        and not row.get("retry") for row in events):
+                    trial = replace(trial, verdict=ERROR, error="model_error")
                 evidence.result({"verdict": trial.verdict, "error": trial.error})
-                return trial
+                return replace(trial, usage=wire_usage(events))
         finally:
             active_run_budget.reset(token)
 
@@ -209,7 +219,8 @@ class Runner:
             bridge.wire_actions(driver.runtime, driver.semantic_now_ms)
             facts = await _facts(case, subject, cut, policy)
             judge = CanonicalJudge(base_url=environment.urls["llm.base_url"] + "/v1",
-                                   api_key="local", model=self.judge_model)
+                                   api_key="local", model=self.judge_model,
+                                   served_model=self.served_judge_model)
             try:
                 measured = await self._drive(case, driver, facts)
                 checked, judged = await dispatch(case.expect, measured, judge, rubrics)
