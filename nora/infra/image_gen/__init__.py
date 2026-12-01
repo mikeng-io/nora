@@ -18,7 +18,7 @@ from nora.domain.ports import ImageGenerator
 from .openai_api_adapter import OPENAI_API_BASE_URL, OpenAIImageGenerator
 from .openai_codex_adapter import CODEX_BASE_URL, OpenAICodexImageGenerator
 from .openai_codex_oauth import OpenAICodexOAuth
-from .xai_adapter import XaiImageGenerator
+from .xai_adapter import XAI_API_BASE, XaiImageGenerator
 from .xai_oauth import XaiOAuth
 
 
@@ -97,6 +97,7 @@ def build_image_generator(
             )
         return XaiImageGenerator(
             oauth=lane,
+            base_url=base_url if base_url is not None else XAI_API_BASE,
             model=model,
             quality_model=quality_model,
             timeout_seconds=timeout_seconds,

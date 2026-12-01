@@ -131,5 +131,33 @@
     "old": "if name not in _qualified_names(root / path):",
     "new": "if name.partition(\"[\")[0] not in _qualified_names(root / path):",
     "target": "tests/architecture/test_eval_cases_are_proven.py::test_a_world_proof_requires_a_declared_case_parameter"
+  },
+  {
+    "name": "Car-park index reaches the configured case world",
+    "file": "nora/app/composition_agent.py",
+    "old": "ParkingClient(index_url=cfg.tool_origins.parking_index_url)",
+    "new": "ParkingClient()",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_fixed_entries_can_follow_world_owned_response_urls[car-park]"
+  },
+  {
+    "name": "xAI composition forwards the configured API base",
+    "file": "nora/app/composition_media.py",
+    "old": "                base_url=xai_cfg.base_url,\n",
+    "new": "",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_fixed_entries_can_follow_world_owned_response_urls[xai]"
+  },
+  {
+    "name": "xAI factory forwards the configured API base",
+    "file": "nora/infra/image_gen/__init__.py",
+    "old": "            base_url=base_url if base_url is not None else XAI_API_BASE,\n",
+    "new": "",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_fixed_entries_can_follow_world_owned_response_urls[xai]"
+  },
+  {
+    "name": "Car-park CSV follow-up URLs resolve to the owned service",
+    "file": "nora/subject/case_world.py",
+    "old": "text=response[\"text\"].replace(\"${service_origin}\", str(request.url.origin())),",
+    "new": "text=response[\"text\"],",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_fixed_entries_can_follow_world_owned_response_urls[car-park]"
   }
 ]

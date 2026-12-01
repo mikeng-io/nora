@@ -12,6 +12,9 @@ from nora.infra.google.auth import TOKEN_URL
 from nora.infra.image_gen.openai_api_adapter import OPENAI_API_BASE_URL
 from nora.infra.image_gen.openai_codex_adapter import CODEX_BASE_URL
 from nora.infra.image_gen.openai_codex_oauth import OPENAI_AUTH_ISSUER
+from nora.infra.image_gen.xai_adapter import XAI_API_BASE
+from nora.infra.image_gen.xai_oauth import XAI_OAUTH_ISSUER
+from nora.infra.parking.client import INDEX_URL
 from nora.infra.parking.street import OCCUPANCY_URL, SPACES_URL
 from nora.infra.releases import REPOSITORY
 from nora.infra.routes.client import ROUTES_URL
@@ -34,6 +37,8 @@ MEDIA = "nora/app/composition_media.py"
      "cfg.transit.mtr_stops_url"),
     ("transit.mtr_schedule_url", MTR_SCHEDULE_URL, AGENT, "TransitClient", "mtr_schedule_url",
      "cfg.transit.mtr_schedule_url"),
+    ("tool_origins.parking_index_url", INDEX_URL, AGENT, "ParkingClient", "index_url",
+     "cfg.tool_origins.parking_index_url"),
     ("street_parking.spaces_url", SPACES_URL, AGENT, "StreetParkingClient", "spaces_url",
      "cfg.street_parking.spaces_url"),
     ("street_parking.occupancy_url", OCCUPANCY_URL, AGENT, "StreetParkingClient", "occupancy_url",
@@ -56,6 +61,10 @@ MEDIA = "nora/app/composition_media.py"
      "codex_cfg.base_url"),
     ("image_gen.openai_codex.issuer_url", OPENAI_AUTH_ISSUER, MEDIA, "OpenAICodexOAuth", "issuer",
      "codex_cfg.issuer_url"),
+    ("image_gen.xai.base_url", XAI_API_BASE, MEDIA, "build_image_generator", "base_url",
+     "xai_cfg.base_url"),
+    ("image_gen.xai.issuer_url", XAI_OAUTH_ISSUER, MEDIA, "XaiOAuth", "issuer",
+     "xai_cfg.issuer_url"),
     ("google.token_url", TOKEN_URL, READERS, "GoogleCredentials", "token_url",
      "cfg.google.token_url"),
     ("external_files.drive_url", DRIVE_URL, READERS, "GoogleDriveSource", "drive_url",

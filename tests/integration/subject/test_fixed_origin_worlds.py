@@ -20,6 +20,7 @@ from nora.infra.external_files.google_drive import DRIVE_SCOPE
 from nora.location.wire import route
 from nora.obs.metrics import Metrics
 from nora.people.wire import steam
+from nora.subject.case_world import CaseWorld
 from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
 from nora.subject.obtain import _with
 
@@ -28,7 +29,7 @@ _FILE = ExternalFileRef("google_drive", "generated-file", "")
 _METRIC_NAMES = (
     "GIPHY_API_KEY", "GOOGLE_MAPS_API_KEY", "STEAM_WEB_API_KEY", "GOOGLE_OAUTH_CLIENT_ID",
     "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_OAUTH_REFRESH_TOKEN", "OPENAI_IMAGE_API_KEY",
-    "OPENAI_CODEX_REFRESH_TOKEN",
+    "OPENAI_CODEX_REFRESH_TOKEN", "XAI_OAUTH_REFRESH_TOKEN",
 )
 
 
@@ -47,6 +48,12 @@ def _lookup(cfg):
         "relay", "route_client", "search_client", "social_client", "version_manifest",
         "vision_client",
     )))
+
+
+def _model_apps(cfg):
+    model = web.Application()
+    return {"llm.base_url": model, **dict.fromkeys(
+        (f"providers.{name}.base_url" for name in cfg.providers), model)}
 
 
 async def _transit(cfg, _tmp_path):
@@ -82,7 +89,7 @@ async def _giphy(cfg, _tmp_path):
 async def _image(cfg, tmp_path):
     generator, _ = _image_gen_wiring(cfg, Metrics(), cfg.credentials, state_dir=tmp_path)
     assert generator is not None
-    await generator.generate(prompt="A generated pond")
+    return await generator.generate(prompt="A generated pond")
 
 
 async def _drive(cfg, _tmp_path):
@@ -164,9 +171,7 @@ async def test_each_origin_serves_the_client_and_is_required(
 
     async def exercise(missing: str | None) -> None:
         calls = set()
-        model = web.Application()
-        apps = {"llm.base_url": model, **dict.fromkeys(
-            (f"providers.{name}.base_url" for name in cfg.providers), model)}
+        apps = _model_apps(cfg)
         apps.update({path: web.Application() for path in paths if path != missing})
         for reply in replies:
             if reply.binding not in apps:
@@ -192,3 +197,104 @@ async def test_each_origin_serves_the_client_and_is_required(
     for missing in sorted(paths):
         with pytest.raises(BoundaryEvidenceError, match="external_dependency_not_isolated"):
             await exercise(missing)
+
+
+async def _car_park(cfg, _tmp_path):
+    result = await _lookup(cfg)["parking"].vacancy(name="Generated Garage")
+    return None if result is None else (result["vacancy"], result["address"])
+
+
+async def _xai(cfg, tmp_path):
+    image = await _image(cfg, tmp_path)
+    return image.status, image.raw
+
+
+_PARKING_INDEX = (
+    "Parking ID,Car Park Name (English),Parking Vacancy Data,Basic Information\n"
+    "generated,Generated Garage,${service_origin}/vacancy,${service_origin}/basic\n"
+)
+
+
+@pytest.mark.parametrize("probe,overrides,bindings,endpoints,expected", [
+    pytest.param(_car_park, {}, {"tool_origins.parking_index_url": "parking"}, {
+        "parking": [
+            {"method": "GET", "path": "/td/parking-vacancy/dataspec/car_park_list.csv",
+             "response": {"status": 200, "headers": {"Content-Type": "text/csv"},
+                          "text": _PARKING_INDEX}},
+            {"method": "GET", "path": "/vacancy", "response": {"status": 200, "json": {
+                "car_park": [{"vehicle_type": [{"service_category": [
+                    {"category": "HOURLY", "vacancy": 7},
+                ]}]}],
+            }}},
+            {"method": "GET", "path": "/basic", "response": {"status": 200, "json": {
+                "car_park": [{"displayAddress_en": "Generated Road"}],
+            }}},
+        ],
+    }, (7, "Generated Road"), id="car-park"),
+    pytest.param(_xai, {"image_gen.enabled": True, "image_gen.provider": "xai"}, {
+        "image_gen.xai.issuer_url": "issuer",
+        "image_gen.xai.base_url": "images",
+    }, {
+        "issuer": [
+            {"method": "GET", "path": "/.well-known/openid-configuration",
+             "response": {"status": 200, "json": {
+                 "token_endpoint": "${service_origin}/generated-token",
+             }}},
+            {"method": "POST", "path": "/generated-token", "response": {
+                "status": 200, "json": {"access_token": "generated-access", "expires_in": 7200},
+            }},
+        ],
+        "images": [
+            {"method": "POST", "path": "/v1/images/generations",
+             "match": {"prompt": "A generated pond", "response_format": "b64_json"},
+             "response": {"status": 200, "json": {"data": [{"b64_json": "Z2VuZXJhdGVk"}]}}},
+        ],
+    }, ("ok", b"generated"), id="xai"),
+])
+async def test_fixed_entries_can_follow_world_owned_response_urls(
+    example_config, monkeypatch, tmp_path, probe, overrides, bindings, endpoints, expected,
+):
+    monkeypatch.setenv("XAI_OAUTH_REFRESH_TOKEN", _CREDENTIAL)
+    cfg = example_config
+    for path, value in overrides.items():
+        cfg = _with(cfg, path, value)
+
+    async def exercise(missing: str | None) -> None:
+        active = {path: service for path, service in bindings.items() if path != missing}
+        playback = CaseWorld({
+            "bindings": active, "endpoints": {name: endpoints[name] for name in active.values()},
+        }).playback()
+        apps = _model_apps(cfg) | playback.applications()
+        env = IsolatedServices(database_url="sqlite://", applications=apps, promote_denials=True)
+        playback.bind(env)
+        async with env:
+            folder = tmp_path / (missing or "bound")
+            folder.mkdir()
+            result = await probe(env.bind_config(cfg), folder)
+            if missing is None:
+                assert result == expected
+                assert {(row["binding"], row["method"], row["path"])
+                        for row in playback.request_log} == {
+                    (path, row["method"], row["path"])
+                    for path, service in bindings.items() for row in endpoints[service]
+                }
+
+    await exercise(None)
+    for missing in bindings:
+        with pytest.raises(BoundaryEvidenceError, match="external_dependency_not_isolated"):
+            await exercise(missing)
+
+
+@pytest.mark.parametrize("bad_body,expected", [
+    ({"text": ["generated"]}, "invalid world response text"),
+    ({"text": "generated", "json": {}}, "ambiguous world response"),
+    ({"text": "generated", "chunks": []}, "ambiguous world response"),
+])
+def test_world_text_requires_a_string_and_excludes_other_bodies(bad_body, expected):
+    with pytest.raises(ValueError, match=expected):
+        CaseWorld({
+            "bindings": {"tool_origins.parking_index_url": "parking"},
+            "endpoints": {"parking": [
+                {"method": "GET", "path": "/index", "response": {"status": 200, **bad_body}},
+            ]},
+        })
