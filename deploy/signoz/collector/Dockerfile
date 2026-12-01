@@ -5,7 +5,7 @@
 # the cursor survives restart via the file_storage extension.
 # Local Docker Desktop has no journald — the filelog receiver path in
 # ingester.yaml is the local proof; this image is the Linux-host input.
-FROM signoz/signoz-otel-collector:v0.144.18@sha256:9f414a1217a832410928853e538929ee33dfd28b39bd5603a015f15fa843b39e
+FROM signoz/signoz-otel-collector:v0.144.19@sha256:0d1fbafa9ee8aecc9fead3d577362d04a771158f3622d0e3fcde792017f5faae
 USER root
 RUN if command -v microdnf >/dev/null 2>&1; then microdnf install -y systemd-libs systemd-udev && microdnf clean all; \
     elif command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get install -y --no-install-recommends systemd && rm -rf /var/lib/apt/lists/*; \

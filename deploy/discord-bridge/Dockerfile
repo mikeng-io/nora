@@ -2,7 +2,7 @@
 # on the repo's own image approach (../../Dockerfile,
 # deploy/bridge-projection/Dockerfile): pinned python:3.12-slim-trixie, the
 # pinned uv binary, and a FROZEN `uv sync`.
-FROM python:3.12-slim-trixie@sha256:cb33f7f771ecec2ef1225cf39b159591a040391bd73e4c01f00fdfc4c47611d2
+FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
 # curl runs the compose healthcheck; ffmpeg is the playback transcoder the
 # owned music path needs (same package deploy/stt and the app image install).
