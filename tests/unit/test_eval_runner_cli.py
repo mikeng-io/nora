@@ -255,6 +255,17 @@ def test_run_refuses_missing_calibration_evidence(inputs_for, capsys, missing):
     assert not list(inputs.evidence.glob("run-*"))
 
 
+def test_run_refuses_a_credential_too_short_to_redact(inputs_for, capsys, monkeypatch):
+    inputs = inputs_for(declared_case("a", smoke=True))
+    assert prepare(inputs) == 0
+    approved(inputs)
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "a")
+    model = GeneratedModel()
+    assert run(inputs, model=model) == 2
+    assert "too short to redact" in capsys.readouterr().err
+    assert model.requests == [] and not list(inputs.evidence.glob("run-*/receipt.json"))
+
+
 def test_check_only_preflight_reaches_restore_and_stops_on_validity_fail(tmp_path, inputs_for):
     inputs = inputs_for(declared_case("a", smoke=True), family_status="fail")
     prefill, options = declare_restore(tmp_path)

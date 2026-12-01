@@ -320,5 +320,12 @@
     "old": "        log.write(redactor.redact_bytes(result.stdout))",
     "new": "        log.write(result.stdout)",
     "target": "tests/unit/test_eval_runner_cli.py::test_restore_diagnostic_redacts_output_before_retaining_log"
+  },
+  {
+    "name": "a short credential is accepted for redaction",
+    "file": "nora/subject/obtain.py",
+    "old": "    if any(len(value) < MIN_REDACTABLE_CREDENTIAL for value in values if value):",
+    "new": "    if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_a_credential_too_short_to_redact"
   }
 ]
