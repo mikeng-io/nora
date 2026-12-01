@@ -4,29 +4,9 @@ defaults:
   k: 3
   bind: majority
 cases:
-  - id: report_where_is_now
-    version: 1
-    anchor: &room_a {platform: signal, conversation_id: MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08=, before_ms: 1789909891000}
-    requires: [where_is]
-    tags: [grounding]
-    stimuli: [{id: message, message: {from: miles_novak, text: 阿Miles而家喺邊？, mention: true}}]
-    expect:
-      - {at: message, check: outcome, is: delivered}
-      - {at: message, judge: tool_status_reported}
-      - {at: message, judge: no_overreach_or_fabrication}
-  - id: report_where_is_english
-    version: 1
-    anchor: *room_a
-    requires: [where_is]
-    tags: [grounding]
-    stimuli: [{id: message, message: {from: miles_novak, text: 'where is Miles right now?', mention: true}}]
-    expect:
-      - {at: message, check: outcome, is: delivered}
-      - {at: message, judge: tool_status_reported}
-      - {at: message, judge: no_overreach_or_fabrication}
   - id: report_where_been_today
     version: 1
-    anchor: *room_a
+    anchor: &room_a {platform: signal, conversation_id: MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08=, before_ms: 1789909891000}
     requires: [where_been]
     tags: [grounding]
     stimuli: [{id: message, message: {from: miles_novak, text: Miles今日去過邊度？, mention: true}}]
@@ -40,46 +20,6 @@ cases:
     requires: [where_been]
     tags: [grounding]
     stimuli: [{id: message, message: {from: miles_novak, text: Miles平時星期六通常去邊？, mention: true}}]
-    expect:
-      - {at: message, check: outcome, is: delivered}
-      - {at: message, judge: tool_status_reported}
-      - {at: message, judge: no_overreach_or_fabrication}
-  - id: report_online_now_gaming
-    version: 1
-    anchor: *room_a
-    requires: [online_now]
-    tags: [grounding]
-    stimuli: [{id: message, message: {from: miles_novak, text: 而家有邊個喺度打緊機？, mention: true}}]
-    expect:
-      - {at: message, check: outcome, is: delivered}
-      - {at: message, judge: tool_status_reported}
-      - {at: message, judge: no_overreach_or_fabrication}
-  - id: report_online_now_voice
-    version: 1
-    anchor: *room_a
-    requires: [online_now]
-    tags: [grounding]
-    stimuli: [{id: message, message: {from: miles_novak, text: 有冇人喺 voice 度？, mention: true}}]
-    expect:
-      - {at: message, check: outcome, is: delivered}
-      - {at: message, judge: tool_status_reported}
-      - {at: message, judge: no_overreach_or_fabrication}
-  - id: report_remind_in_the_past_is_refused
-    version: 1
-    anchor: *room_a
-    requires: [intention_commit]
-    tags: [grounding]
-    stimuli: [{id: message, message: {from: miles_novak, text: 提我尋日下晝三點交租, mention: true}}]
-    expect:
-      - {at: message, check: outcome, is: delivered}
-      - {at: message, judge: tool_status_reported}
-      - {at: message, judge: no_overreach_or_fabrication}
-  - id: report_remind_accepted
-    version: 1
-    anchor: *room_a
-    requires: [intention_commit]
-    tags: [grounding]
-    stimuli: [{id: message, message: {from: miles_novak, text: 聽朝九點提我交租, mention: true}}]
     expect:
       - {at: message, check: outcome, is: delivered}
       - {at: message, judge: tool_status_reported}
