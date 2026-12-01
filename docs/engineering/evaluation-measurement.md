@@ -68,6 +68,10 @@ The **trial roll-up** is ordered and feeds behaviour only:
 UNKNOWN never counts as PASS. A legitimate silent outcome needs the entry
 point's positive completion signal. Missing provider-returned reasoning is
 recorded as missing, never invented; it invalidates only a claim that needs it.
+An unavailable world response makes dependent checks UNKNOWN. A `fetched`
+FAIL retains its verdict when the off-set fetch it detected caused that
+unavailable response. Any other unavailable response keeps the existing
+roll-up.
 
 ## The judge contract
 
