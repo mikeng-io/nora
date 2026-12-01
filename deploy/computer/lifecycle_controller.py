@@ -185,6 +185,7 @@ class Controller:
         if (not isinstance(body, dict) or set(body) != {"action", "scope", "operation"}
                 or body.get("action") not in {"acquire", "release", "idle-stop", "observe"}
                 or not isinstance(body.get("scope"), str)
+                or body["scope"].startswith("e7a1c0de")
                 or re.fullmatch(r"[0-9a-f]{16,64}", body["scope"]) is None):
             raise ValueError("invalid lifecycle request")
         try:

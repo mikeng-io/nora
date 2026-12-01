@@ -380,6 +380,9 @@ def main() -> int:
     """One run per host: the whole run, from its first line to its last, holds
     the host's eval lock (`eval_host_lock`). A run that finds it held is refused
     before it does anything, so no two runs share the shared template."""
+    if len(sys.argv) > 1 and sys.argv[1] == "computer-scope":
+        from evals.computer_scope import computer_scope_main
+        return computer_scope_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "plan":
         from evals.plan import plan_main
         return plan_main(sys.argv[2:])

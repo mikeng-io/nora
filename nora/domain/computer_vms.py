@@ -67,10 +67,13 @@ class FileScopeEndpoints:
     route to a destroyed VM). A malformed record is logged and skipped, never
     trusted."""
 
-    def __init__(self, directory: str | Path) -> None:
+    def __init__(self, directory: str | Path, *, pin: ScopedEndpoint | None = None) -> None:
         self._dir = Path(directory)
+        self._pin = pin
 
     async def resolve(self, scope: str) -> ScopedEndpoint | None:
+        if self._pin is not None:
+            return self._pin if scope == self._pin.scope else None
         if not scope or not all(c in "0123456789abcdef" for c in scope):
             return None
         try:
@@ -116,6 +119,8 @@ class FileScopeEndpoints:
         return {"state": "live", "scopes": scopes, "detail": ""}
 
     async def registered(self) -> tuple[str, ...]:
+        if self._pin is not None:
+            return (self._pin.scope,)
         try:
             names = sorted(p.name for p in self._dir.glob("*.json"))
         except OSError:
