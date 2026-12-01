@@ -138,9 +138,11 @@ def runner(
     source_url: str, template: str, model: GeneratedModel, tmp_path: Path, *,
     budget: RunBudget | None = None, wait_seconds: float = 30,
     overrides: dict[str, Any] | None = None, gates: str = "[controls]",
+    config: Path | None = None,
 ) -> Runner:
     spec = SubjectSpec(
         database_url="", workdir=tmp_path / "unused", policy=POLICY, identity=IDENTITY,
+        config=config,
         overrides={"platforms.signal.mode": "bridge", "platforms.signal.enabled": True,
                    **(overrides or {})},
     )
