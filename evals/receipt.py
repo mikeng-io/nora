@@ -104,6 +104,14 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
     }
 
 
+def case_statistics(passed: int, recorded: int, k: int) -> tuple[bool | None, bool | None]:
+    """Return pass@k and pass^k when the recorded trials establish them."""
+    complete = recorded == k
+    pass_at_k = passed > 0 if passed or complete else None
+    pass_hat_k = passed == recorded if passed < recorded or complete else None
+    return pass_at_k, pass_hat_k
+
+
 def _case_rows(
     plan: Plan, records: Sequence[RecordedTrial],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -112,15 +120,15 @@ def _case_rows(
         grouped[record.corpus, case_version(record.case)].append(record)
     cases, corpora = [], []
     for corpus in plan.corpora:
-        bound = True
+        case_bounds: list[bool | None] = []
         for identifier in corpus.cases:
             trials = grouped[corpus.corpus, identifier]
             if not trials:
-                bound = False
+                case_bounds.append(None)
                 continue
             case = trials[0].case
             passed = sum(row.result.verdict == PASS for row in trials)
-            pass_at_k, pass_hat_k = passed > 0, passed == corpus.k
+            pass_at_k, pass_hat_k = case_statistics(passed, len(trials), corpus.k)
             silence = any(row.check == "outcome" and (
                 row.spec.get("is") == "declined_at_admission"
                 or str(row.spec.get("is")).startswith("silent:")
@@ -130,13 +138,18 @@ def _case_rows(
             elif corpus.bind == "pass@k":
                 accepted = pass_at_k
             else:
-                accepted = 2 * passed > corpus.k
-            bound = bound and accepted
+                majority = 2 * passed > corpus.k
+                possible_majority = 2 * (passed + corpus.k - len(trials)) > corpus.k
+                accepted = majority if majority == possible_majority else None
+            case_bounds.append(accepted)
             cases.append({
                 "id": identifier, "corpus": corpus.corpus,
                 "group": "counterfactual" if case.counterfactual else "anchored",
                 "pass_at_k": pass_at_k, "pass_hat_k": pass_hat_k,
             })
+        bound = None if None in case_bounds else True
+        if False in case_bounds:
+            bound = False
         corpora.append({
             "corpus": corpus.corpus, "k": corpus.k, "bind": corpus.bind, "bound": bound,
         })

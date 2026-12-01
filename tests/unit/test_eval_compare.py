@@ -32,7 +32,8 @@ QUIET = ("alpha", "quiet@1")
 
 @pytest.fixture
 def arm(tmp_path):
-    def write(*, sha=LEFT_SHA, fault=None, mixed=(), failed=(), bind="pass@k", missing=()):
+    def write(*, sha=LEFT_SHA, fault=None, mixed=(), failed=(), bind="pass@k", missing=(),
+              partial=()):
         sample = case((say("input"),), (check("input", "outcome", **{"is": "delivered"}),),
                       name="sample")
         quiet = replace(
@@ -68,12 +69,13 @@ def arm(tmp_path):
                 key = planned.corpus, case_version(item)
                 if key in missing:
                     continue
-                for index in range(1, planned.k + 1):
+                trial_count = 1 if key in partial else planned.k
+                for index in range(1, trial_count + 1):
                     result = errored if key in failed or (key in mixed and index == 2) else passed
                     records.append(
                         RecordedTrial(trial_name(item, index), planned.corpus, item, result))
         directory = ReceiptDirectory(tmp_path / "evidence")
-        stopped = {"reason": "smoke_error", "trial": "sample@1/1"} if missing else None
+        stopped = {"reason": "smoke_error", "trial": "sample@1/1"} if missing or partial else None
         directory.write(plan, records, restore_check="not_run", stopped=stopped)
         return directory.path
 
@@ -188,6 +190,51 @@ def test_compare_preserves_missing_measurements_after_an_early_stop(arm, capsys)
     assert report["unmeasured"] == [{"corpus": "beta", "id": "sample@1",
                                      "left": None, "right": None}]
     assert report["disagreements"] == []
+
+
+@pytest.mark.parametrize("legacy_receipt", [False, True], ids=["nullable", "legacy"])
+def test_compare_excludes_unknown_statistics_from_disagreement(arm, capsys, legacy_receipt):
+    left = arm(mixed=(ALPHA,))
+    right = arm(sha=RIGHT_SHA, failed=(ALPHA,), missing=(QUIET, BETA), partial=(ALPHA,))
+    if legacy_receipt:
+        path = right / "receipt.json"
+        receipt = json.loads(path.read_bytes())
+        receipt["cases"][0]["pass_at_k"] = False
+        receipt["receipt_id"] = receipt_content_id(receipt)
+        path.write_bytes(canonical_bytes(receipt))
+
+    assert compare_main([str(left), str(right)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    alpha, _ = report["anchored"]
+    assert alpha["left"]["pass@k"] is True and alpha["left"]["pass^k"] is False
+    assert set(alpha["right"]["trials"]) == {"sample@1/1"}
+    assert alpha["right"]["pass@k"] is None
+    assert alpha["right"]["pass^k"] is False
+    assert report["disagreements"] == []
+
+
+@pytest.mark.parametrize(("bind", "failed", "missing", "statistics", "bound"), [
+    pytest.param("pass@k", (ALPHA,), (), (None, False), None, id="unknown-any"),
+    pytest.param("pass^k", (), (), (True, None), None, id="unknown-all"),
+    pytest.param("pass^k", (ALPHA,), (), (None, False), False, id="known-failure"),
+    pytest.param("pass^k", (QUIET,), (), (True, None), False, id="false-before-null"),
+    pytest.param("majority", (), (), (True, None), None, id="unknown-majority"),
+    pytest.param("majority", (ALPHA,), (), (None, False), False, id="impossible-majority"),
+    pytest.param("pass@k", (), (ALPHA,), None, None, id="no-trials"),
+])
+def test_receipt_establishes_only_statistics_supported_by_recorded_trials(
+    arm, bind, failed, missing, statistics, bound,
+):
+    path = arm(bind=bind, failed=failed, missing=missing, partial=(ALPHA,))
+    receipt = json.loads((path / "receipt.json").read_bytes())
+    assert len([row for row in receipt["trials"] if row["corpus"] == "alpha"
+                and row["id"].startswith("sample@1/")]) == (0 if missing else 1)
+    measured = [(row["pass_at_k"], row["pass_hat_k"]) for row in receipt["cases"]
+                if (row["corpus"], row["id"]) == ALPHA]
+    assert measured == ([] if statistics is None else [statistics])
+    assert {row["corpus"]: row["bound"] for row in receipt["corpora"]} == {
+        "alpha": bound, "beta": True,
+    }
 
 
 def test_compare_verifies_single_arm_before_printing_no_improvement(arm, capsys):

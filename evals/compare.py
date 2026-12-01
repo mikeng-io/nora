@@ -15,7 +15,9 @@ from typing import Literal
 from pydantic import BaseModel, ValidationError
 
 from evals.case import Bind
+from evals.outcome import PASS
 from evals.plan import Plan, SourceCut
+from evals.receipt import case_statistics
 from evals.receipt_integrity import receipt_content_id
 from evals.terminal import safe_print as print
 
@@ -26,8 +28,8 @@ class _CaseRow(BaseModel, strict=True):
     id: str
     corpus: str
     group: Literal["anchored", "counterfactual"]
-    pass_at_k: bool
-    pass_hat_k: bool
+    pass_at_k: bool | None
+    pass_hat_k: bool | None
 
 
 class _TrialRow(BaseModel, strict=True):
@@ -113,6 +115,13 @@ def _load_arm(directory: Path) -> _Arm:
             raise ValueError("receipt trial ids must identify distinct trials of recorded cases")
         trials[key][row.id] = {"execution": row.execution, "validity": row.validity,
                                "behavior": row.behavior}
+    for key, row in cases.items():
+        recorded = trials.get(key, {})
+        k = k_by_corpus[key[0]]
+        # Older receipts stored booleans even when the trial prefix was inconclusive.
+        if len(recorded) < k and row.pass_at_k is not None and row.pass_hat_k is not None:
+            passed = sum(trial["behavior"] == PASS for trial in recorded.values())
+            row.pass_at_k, row.pass_hat_k = case_statistics(passed, len(recorded), k)
     return _Arm(plan, receipt, planned_cases, k_by_corpus, cases, trials)
 
 
@@ -134,6 +143,10 @@ def _measurement(arm: _Arm, key: CaseKey, group: str) -> dict[str, object] | Non
     return {"pass@k": row.pass_at_k, "pass^k": row.pass_hat_k, "trials": arm.trials.get(key, {})}
 
 
+def _differs(left: bool | None, right: bool | None) -> bool:
+    return left is not None and right is not None and left != right
+
+
 def _report(left: _Arm, right: _Arm) -> dict[str, object]:
     groups: dict[str, list[dict[str, object]]] = {"anchored": [], "counterfactual": []}
     disagreements = []
@@ -147,7 +160,8 @@ def _report(left: _Arm, right: _Arm) -> dict[str, object]:
         left_row, right_row = left.cases.get(key), right.cases.get(key)
         identity = {"corpus": corpus, "id": case}
         if left_row is not None and right_row is not None and (
-            (left_row.pass_at_k, left_row.pass_hat_k) != (right_row.pass_at_k, right_row.pass_hat_k)
+            _differs(left_row.pass_at_k, right_row.pass_at_k)
+            or _differs(left_row.pass_hat_k, right_row.pass_hat_k)
         ):
             disagreements.append(identity)
         recorded_groups = {row.group for row in (left_row, right_row) if row is not None}
