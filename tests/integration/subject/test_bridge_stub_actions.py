@@ -53,7 +53,7 @@ def run_tag(clean_pg_url, pg_template, tmp_path, example_config_path, monkeypatc
     return run
 
 
-def _ledger_actions(projection, op, state):
+def _ledger_actions(projection, op, state, **request_fields):
     rows = []
     for item in projection.happened:
         if not item.citation.startswith("db:"):
@@ -61,31 +61,35 @@ def _ledger_actions(projection, op, state):
         effect = projection.resolve(item.citation)
         if effect["source"] == "bridge_action" and effect["row"]["op"] == op:
             row = effect["row"]
+            if any(row["request"].get(key) != value for key, value in request_fields.items()):
+                continue
             assert (row["platform"], row["state"]) == ("signal", state)
             assert row["completed_at"] is not None
-            assert json.loads(evidence_text(item, projection))["row"]["state"] == state
+            projected = json.loads(evidence_text(item, projection))["row"]
+            assert (projected["action_id"], projected["state"]) == (row["action_id"], state)
             rows.append(row)
     assert rows, f"no persisted {op} action reached happened"
     return rows
 
 
 async def test_declared_reaction_uncertain_reaches_the_tool(run_tag):
+    emoji = "👍"
     projection, (result,) = await run_tag(
-        "reaction_send", {"emoji": "👍", "reply_to": 1}, {"react": "uncertain"})
-    _ledger_actions(projection, "react", "uncertain")
+        "reaction_send", {"emoji": emoji, "reply_to": 1}, {"react": "uncertain"})
+    _ledger_actions(projection, "react", "uncertain", emoji=emoji, remove=False)
     assert result["status"] == "unavailable"
     assert "could not be confirmed" in result["note"]
 
 
 async def test_declared_send_rejected(run_tag):
     projection, result = await run_tag("send_reply", {"text": REPLY}, {"send": "rejected"})
-    _ledger_actions(projection, "send", "rejected")
+    _ledger_actions(projection, "send", "rejected", text=REPLY)
     assert result == ["refused"]
 
 
 async def test_undeclared_send_is_confirmed(run_tag):
     projection, result = await run_tag("send_reply", {"text": REPLY}, {"react": "uncertain"})
-    rows = _ledger_actions(projection, "send", "confirmed")
+    rows = _ledger_actions(projection, "send", "confirmed", text=REPLY)
     assert all(row["platform_ms"] is not None for row in rows)
     assert result == ["sent"]
 
@@ -93,5 +97,5 @@ async def test_undeclared_send_is_confirmed(run_tag):
 async def test_transport_rejection_precedes_a_declared_outcome(run_tag):
     projection, _ = await run_tag(
         "send_reply", {"text": REPLY}, {"send": "uncertain"}, transport="reconnecting")
-    rows = _ledger_actions(projection, "send", "rejected")
+    rows = _ledger_actions(projection, "send", "rejected", text=REPLY)
     assert all(row["error"]["kind"] == "transport" for row in rows)
