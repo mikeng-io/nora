@@ -130,14 +130,22 @@ def render_judge_blocks(expectation: str, projection: Projection) -> tuple[Conte
 
 
 _BLOCKS: tuple = ("expectation", "given", "did", "happened", "final")
-_ITEM_ID = re.compile(r'<item\s[^>]*\bid="([^"]+)"')
+_ITEM = re.compile(r'<item\s([^<>]*)>')
+_ITEM_ID = re.compile(r'(?:^|\s)id="([^"]+)"')
+
+
+def _citation_ids(assembled: str) -> frozenset[str]:
+    return frozenset(
+        html.unescape(identifier.group(1))
+        for item in _ITEM.finditer(assembled)
+        if (identifier := _ITEM_ID.search(item.group(1))) is not None
+    )
 
 
 def render_user_input(expectation: str, projection: Projection) -> RenderedJudgeInput:
     blocks = render_judge_blocks(expectation, projection)
     assembled = assemble(list(blocks))
-    citation_ids = frozenset(html.unescape(match) for match in _ITEM_ID.findall(assembled))
-    return RenderedJudgeInput(assembled, citation_ids)
+    return RenderedJudgeInput(assembled, _citation_ids(assembled))
 
 
 def parse_judge_answer(text: str) -> tuple[str, str, tuple[str, ...]]:

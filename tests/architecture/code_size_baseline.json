@@ -49,11 +49,9 @@
     "internal_docstrings": 7
   },
   "evals/__main__.py": {
-    "file_lines": 830,
     "comment_blocks": 9,
     "functions": {
-      "_execute": 151,
-      "_main": 130
+      "_execute": 151
     },
     "internal_docstrings": 4
   },
@@ -68,9 +66,6 @@
   "evals/pseudonyms.py": {
     "internal_docstrings": 2
   },
-  "evals/rebuilt/domain.py": {
-    "comment_blocks": 17
-  },
   "evals/rebuilt/entry.py": {
     "comment_blocks": 7
   },
@@ -78,7 +73,6 @@
     "comment_blocks": 4
   },
   "evals/rebuilt/judge.py": {
-    "comment_blocks": 1,
     "internal_docstrings": 1
   },
   "evals/rebuilt/rubric.py": {
@@ -86,10 +80,6 @@
   },
   "evals/recall.py": {
     "comment_blocks": 2,
-    "internal_docstrings": 1
-  },
-  "evals/scenarios.py": {
-    "comment_blocks": 6,
     "internal_docstrings": 1
   },
   "evals/situation.py": {
@@ -2649,7 +2639,6 @@
     "internal_docstrings": 5
   },
   "tests/unit/test_eval_backbone.py": {
-    "file_lines": 834,
     "comment_blocks": 3,
     "internal_docstrings": 1
   },

@@ -4,12 +4,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 from nora.domain.models import PersonRef
-from nora.persons import load_persons
+from nora.persons import Persons, PersonsError, load_persons
+from nora.policy import PolicyError, load_policy
 
 
 def case_sender_resolver(path: Path) -> Callable[[str, str], PersonRef]:
     """Load identities once and resolve a sender on the case's platform."""
-    persons = load_persons(path)
+    persons = _load_roster(path)
 
     def resolve(platform: str, sender: str) -> PersonRef:
         if person := persons.resolve(platform, sender):
@@ -20,3 +21,30 @@ def case_sender_resolver(path: Path) -> Callable[[str, str], PersonRef]:
         raise ValueError("unknown case sender pseudonym on the anchor platform")
 
     return resolve
+
+
+
+def case_room_member(path: Path, policy_path: Path) -> Callable[[str, str], PersonRef]:
+    """Select a listed room member who has an account on the anchor platform."""
+    persons = _load_roster(path)
+    try:
+        policy = load_policy(policy_path)
+    except PolicyError:
+        raise ValueError("case policy is malformed or unavailable") from None
+
+    def member(platform: str, conversation_id: str) -> PersonRef:
+        conversation = policy.conversation(platform, conversation_id)
+        if conversation is not None:
+            for person in persons.room_members(conversation.persons):
+                if persons.platform_ids(platform, person.person_id):
+                    return person
+        raise ValueError("case has no known default room member")
+
+    return member
+
+
+def _load_roster(path: Path) -> Persons:
+    try:
+        return load_persons(path)
+    except PersonsError:
+        raise ValueError("case identity is malformed or unavailable") from None
