@@ -48,7 +48,6 @@ from evals.runner import Runner
 from evals.runner_sdk import run_experiment, trial_name
 from nora.domain.models import PersonRef
 from nora.domain.run_budget import RunBudget
-from nora.policy import PolicyError, load_policy
 from nora.subject.case_identity import case_room_member
 from nora.subject.eval_evidence import EvidenceError, RunEvidence
 from nora.subject.obtain import SubjectSpec
@@ -143,7 +142,7 @@ class OfflineRun:
         identity = args.identity
         policy_path = args.policy
         config = args.config
-        member = case_room_member(identity, load_policy(policy_path))
+        member = case_room_member(identity, policy_path)
         trigger = tomllib.loads(config.read_text(encoding="utf-8"))["engagement"]["trigger"]["text"]
 
         def default_member(anchor: Anchor) -> PersonRef:
@@ -255,7 +254,7 @@ def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return asyncio.run((offline or OfflineRun()).run(args))
-    except (OSError, KeyError, yaml.YAMLError, PolicyError):
+    except (OSError, KeyError, yaml.YAMLError):
         message = "required run inputs are malformed or unavailable"
     except (ValueError, ApprovalError, LockError, EvidenceError, EvalLockHeldError) as exc:
         message = str(exc)
