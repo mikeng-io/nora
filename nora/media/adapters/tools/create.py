@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -18,6 +17,9 @@ from nora.domain.media import (
     HANDLE_CHARS,
     MediaBlob,
     MediaObject,
+    blobs_from_media_json,
+    code_matches,
+    room_sightings,
 )
 from nora.domain.ports import (
     ImageReference,
@@ -26,6 +28,10 @@ from nora.domain.ports import (
 )
 
 log = logging.getLogger("nora.tools")
+
+
+class _IncompleteReferenceReadError(Exception):
+    pass
 
 
 def _make__serve_media(deps):
@@ -116,32 +122,29 @@ def _make__held_media(deps):
     store = deps.store
     _canonical_self = _make__canonical_self(deps)
     _media_window = deps._media_window
+    now_ms = deps._now_ms
 
     async def _held_media(marker: str, tool: str) -> tuple[str, bytes, bool, str] | None:
         """`_held_image`'s custody check, with the blob's media type as the"""
+        truncated = False
         try:
-            rows = await store.recent(
-                conversation_id=conversation_id,
-                limit=_media_window,
-            )
+            if tool == "generate_image":
+                reach = await room_sightings(
+                    store, conversation_id=conversation_id, now_ms=now_ms(), window=_media_window,
+                )
+                truncated = reach.truncated
+                matches = {sha: sighting.media_type
+                           for sha, sighting in code_matches(reach.sightings, marker).items()}
+            else:
+                rows = await store.recent(conversation_id=conversation_id, limit=_media_window)
+                matches = {
+                    blob.sha256: blob.media_type
+                    for row in rows for blob in blobs_from_media_json(row.media_json)
+                    if blob.sha256.startswith(marker)
+                }
         except Exception:
             log.exception("%s could not read the transcript", tool)
             return None
-        hex_handle = marker
-        matches: dict[str, str] = {}
-        for row in rows:
-            if not row.media_json:
-                continue
-            try:
-                blobs = json.loads(row.media_json)
-            except (ValueError, TypeError):
-                continue
-            for blob in blobs if isinstance(blobs, list) else ():
-                if not isinstance(blob, dict):
-                    continue
-                sha = str(blob.get("sha256", ""))
-                if sha.startswith(hex_handle):
-                    matches.setdefault(sha, str(blob.get("media_type", "")))
         if len(matches) > 1:
             # Ambiguous — "not a resolvable reference for this edit"
             # (never pick the first, and never fall through to the
@@ -151,8 +154,10 @@ def _make__held_media(deps):
         if matches:
             sha256, media_type = next(iter(matches.items()))
         else:
-            canonical = await _canonical_self(hex_handle, tool)
+            canonical = await _canonical_self(marker, tool)
             if canonical is None:
+                if truncated:
+                    raise _IncompleteReferenceReadError
                 return None
             sha256, media_type = canonical, "image/*"
         if blob_store is None:
@@ -360,16 +365,6 @@ async def _generate_image__prepare(c):
 
     c._made_note = _made_note
 
-    async def resolve(marker: str) -> bytes | None:
-        held = await c._held_image(marker, "generate_image")
-        if held is None:
-            return None
-        sha256, data, from_room = held
-        if from_room:
-            c.room_photos.append(sha256)
-        return data
-
-    c.resolve = resolve
     return (False, None, None)
 
 
@@ -386,13 +381,36 @@ async def _generate_image__gif(c):
 
 
 async def _generate_image__generate(c):
+    resolved: dict[str, bytes] = {}
+    for ref in c.refs:
+        marker = ref.marker_code
+        try:
+            held = await c._held_image(marker, "generate_image")
+        except _IncompleteReferenceReadError:
+            return True, None, {
+                "status": "unavailable",
+                "note": "The chat has older photos outside the lookup. No image was made.",
+            }
+        if held is None:
+            return True, None, {
+                "status": "nothing_found",
+                "note": "I couldn't open that reference photo here. No image was made.",
+            }
+        sha256, data, from_room = held
+        resolved[marker] = data
+        if from_room:
+            c.room_photos.append(sha256)
+
+    async def resolve(marker: str) -> bytes | None:
+        return resolved.get(marker)
+
     try:
         c.result = await c.image_generator.generate(
             prompt=c.prompt,
             reference_images=c.refs if c.refs else None,
             size=c.image_size,
             quality=c.quality_kind,
-            reference_resolver=c.resolve if c.refs else None,
+            reference_resolver=resolve if c.refs else None,
             gif_frames=c.gif_frames,
         )
     except Exception:

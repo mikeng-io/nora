@@ -188,6 +188,7 @@ from nora.domain.media import MediaBlob as MediaBlob
 from nora.domain.media import MediaBytes as MediaBytes
 from nora.domain.media import MediaObject as MediaObject
 from nora.domain.media import MediaRef as MediaRef
+from nora.domain.media import TranscriptKind as TranscriptKind
 from nora.domain.media import VideoReadingKey as VideoReadingKey
 from nora.domain.models import (
     ConversationTarget,
@@ -782,7 +783,8 @@ class RecordStore(Protocol):
     ) -> int: ...
 
     async def recent(
-        self, *, conversation_id: str, limit: int, as_of_ms: int | None = None,
+        self, *, conversation_id: str, limit: int,
+        as_of_ms: int | None = None, kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]: ...
 
     async def media_rows(
@@ -817,7 +819,7 @@ class RecordStore(Protocol):
 
     async def recent_before(
         self, *, conversation_id: str, before_ts: int, limit: int,
-        as_of_ms: int | None = None,
+        as_of_ms: int | None = None, kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
         """`recent`, ending before a moment: the newest `limit` rows with
         `ts < before_ts`, returned oldest-first, with the same over-fetch, edit
@@ -826,10 +828,7 @@ class RecordStore(Protocol):
         `SqlRecordQuery.by_refs` carries): an earlier `before_ts` stays the
         window's own end.
 
-        One caller family: the transcript tools' `before`, which reads
-        «yesterday» in a room that has said more than a window's worth since.
-        Same `idx_messages_conv_ts`
-        seek as `recent`, with one more predicate.
+        The transcript tools page this window with the same index as `recent`.
         """
         ...
 
