@@ -398,6 +398,17 @@ jobs:
         run: |
           npm ci --prefix app
           npm exec --prefix app -- playwright install --with-deps chromium
+      - name: Install the eval guest's pinned Chrome stable
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          version=$(sed -n 's/^ARG CHROME_VERSION=//p' deploy/computer/Dockerfile)
+          sha=$(sed -n 's/^ARG CHROME_SHA256=//p' deploy/computer/Dockerfile)
+          deb="$RUNNER_TEMP/google-chrome-stable.deb"
+          curl -fsSL --retry 3 -o "$deb" \
+            "https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-stable/google-chrome-stable_${version}_amd64.deb"
+          echo "$sha  $deb" | sha256sum -c -
+          sudo apt-get install -y --allow-downgrades --no-install-recommends "$deb" xvfb
+          test "$(dpkg-query -W -f='${Version}' google-chrome-stable)" = "$version"
       - name: Selected backend acceptance
         if: github.event_name == 'workflow_dispatch'
         env:

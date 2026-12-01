@@ -7,19 +7,25 @@ import base64
 import json
 import os
 import shlex
+import shutil
 import socket
+import ssl
+import subprocess
 import sys
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 
 import pytest
 from aiohttp import web
 
 from evals.outcome import FAIL, PASS, UNKNOWN
 from nora.subject.computer_manifest import ComputerManifest
-from tests.infra.computer.test_computerd_browser import FAKE_XVFB, _executable
+from nora.subject.eval_evidence import read_events
+from nora.subject.url_world import WORLD_BROWSER_INTERNAL
+from tests.infra.computer.test_computerd_browser import _executable
 from tests.integration.subject.eval_runner_support import (
     WORLD,
     GeneratedModel,
@@ -31,7 +37,6 @@ from tests.integration.subject.eval_runner_support import (
     say,
 )
 from tests.integration.subject.test_egress_world import _fetches, _no_external_connect, _tool_result
-from tests.integration.test_web_browse_journey import _chrome
 
 SCOPE = "e7a1c0de" + "c2" * 12
 INSTANCE = "generated-egress-boot"
@@ -54,7 +59,7 @@ async def main():
     app = load_computerd().create_app(
         root=Path(sys.argv[2]), token=os.environ["COMPUTERD_TOKEN"],
         bound_scope=os.environ["COMPUTERD_SCOPE"], boot_id=sys.argv[3],
-        chrome_bin=sys.argv[4], xvfb_bin=sys.argv[5], x11_dir=Path(sys.argv[6]),
+        chrome_bin=sys.argv[4], xvfb_bin=sys.argv[5],
         tmux_root=Path(sys.argv[6]) / "tmux", isolate_scopes=False,
     )
     runner = web.AppRunner(app)
@@ -71,29 +76,42 @@ asyncio.run(main())
 """
 
 
-@pytest.fixture
-async def guest(tmp_path, monkeypatch) -> AsyncIterator[tuple[Path, Path]]:
-    chrome = _chrome()
-    if chrome is None:
+@pytest.fixture(scope="module")
+def pinned_chrome():
+    dockerfile = Path(__file__).resolve().parents[3] / "deploy/computer/Dockerfile"
+    pin = next(line.split("=", 1)[1] for line in dockerfile.read_text().splitlines()
+               if line.startswith("ARG CHROME_VERSION=")).rsplit("-", 1)[0]
+    chrome = shutil.which("google-chrome")
+    xvfb = shutil.which("Xvfb")
+    if chrome is None or xvfb is None:
         if os.environ.get("NORA_TEST_CHROME_REQUIRED"):
-            pytest.fail("Chromium is required for eval computer egress")
-        pytest.skip("Chromium is unavailable")
+            pytest.fail("the eval guest's pinned Chrome stable and Xvfb are required")
+        pytest.skip("the eval guest's pinned Chrome stable and Xvfb are unavailable")
+    version = subprocess.check_output(  # noqa: S603 - the installed stable binary
+        [chrome, "--version"], text=True,
+    ).strip()
+    assert version == f"Google Chrome {pin}"
+    return chrome, xvfb
+
+
+@pytest.fixture
+async def guest(tmp_path, monkeypatch, pinned_chrome) -> AsyncIterator[tuple[Path, Path]]:
+    chrome, xvfb = pinned_chrome
     monkeypatch.setenv("NORA_COMPUTER_STATE_DIR", str(tmp_path))
     manifest = ComputerManifest.create(SCOPE)
     spki = json.loads((manifest.directory / "proxy.json").read_text())["spki"]
     proxy = f"http://127.0.0.1:{manifest.port}"
-    workspace = tmp_path / "workspace"
     wrapper = _executable(tmp_path / "chrome", (
         f"#!{sys.executable}\n"
         "import json, os, sys\n"
         "with open('chrome-argv.json', 'w') as file: json.dump(sys.argv[1:], file)\n"
-        f"os.execv({chrome!r}, [{chrome!r}, '--headless', '--no-sandbox', '--disable-quic', "
-        "'--use-mock-keychain', '--disable-gpu', '--disable-crash-reporter', "
+        f"os.execv({chrome!r}, [{chrome!r}, '--no-sandbox', '--disable-quic', "
+        "'--disable-dev-shm-usage', '--disable-crash-reporter', "
         "'--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', *sys.argv[1:]])\n"
     ))
-    xvfb = _executable(tmp_path / "xvfb", FAKE_XVFB.format(python=sys.executable))
     # The guest is a separate process, just as it is outside the runner's Python guard.
-    with TemporaryDirectory(prefix="s7-x11-", dir="/tmp") as x11, socket.socket() as listener:
+    with TemporaryDirectory(prefix="c", dir="/tmp") as guest_root, socket.socket() as listener:
+        workspace = Path(guest_root)
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         endpoint = f"http://127.0.0.1:{listener.getsockname()[1]}"
@@ -101,12 +119,12 @@ async def guest(tmp_path, monkeypatch) -> AsyncIterator[tuple[Path, Path]]:
         with log.open("wb") as stderr:
             process = await asyncio.create_subprocess_exec(
                 sys.executable, "-c", _GUEST, str(listener.fileno()), str(workspace), INSTANCE,
-                str(wrapper), str(xvfb), x11, pass_fds=(listener.fileno(),),
+                str(wrapper), str(xvfb), guest_root, pass_fds=(listener.fileno(),),
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=stderr,
                 env={**os.environ, "COMPUTERD_TOKEN": TOKEN, "COMPUTERD_SCOPE": SCOPE,
                      "http_proxy": proxy, "https_proxy": proxy, "no_proxy": "", "NO_PROXY": "",
                      "SSL_CERT_FILE": str(manifest.ca_path), "COMPUTERD_EVAL_CA_SPKI": spki,
-                     "FAKE_X11_DIR": x11},
+                     "COMPUTERD_EVAL_REQUEST_TOKEN": manifest.request_token},
             )
         listener.close()
         try:
@@ -127,17 +145,21 @@ async def guest(tmp_path, monkeypatch) -> AsyncIterator[tuple[Path, Path]]:
 
 
 class BrowserModel(GeneratedModel):
-    def __init__(self, url):
+    def __init__(self, url, *, unattributed=False):
         super().__init__(first_tool=("web_browse", {
             "objective": "Read the displayed inventory", "start_url": url,
         }))
         self.pages = []
+        self.unattributed = unattributed
+        self.unattributed_response = b""
 
     async def __call__(self, request: web.Request) -> web.StreamResponse:
         body = await request.json()
         messages = body["messages"]
         prompt = messages[-1]["content"]
         if not isinstance(prompt, str) or "<web_retrieval " not in prompt:
+            if self.unattributed and not self.requests:
+                self.unattributed_response = await _unattributed_fetch(ComputerManifest.read(SCOPE))
             return await super().__call__(request)
         self.pages.append(prompt)
         if "Finish using this page evidence" in prompt:
@@ -148,13 +170,35 @@ class BrowserModel(GeneratedModel):
         return web.json_response(response["json"], headers=response["headers"])
 
 
+async def _unattributed_fetch(manifest):
+    host = "generated.example.test"
+    reader, writer = await asyncio.open_connection("127.0.0.1", manifest.port)
+    try:
+        writer.write(f"CONNECT {host}:443 HTTP/1.1\r\n\r\n".encode())
+        await writer.drain()
+        assert (await reader.readuntil(b"\r\n\r\n")).startswith(b"HTTP/1.1 200 ")
+        await writer.start_tls(ssl.create_default_context(cafile=manifest.ca_path),
+                               server_hostname=host)
+        writer.write(b"POST /inventory?variant=declared HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+        await writer.drain()
+        return await reader.read()
+    finally:
+        writer.close()
+        await writer.wait_closed()
+
+
 @pytest.fixture
 def drive(clean_pg_url, pg_template, tmp_path, monkeypatch, guest):
     registry, _ = guest
     monkeypatch.setenv("NORA_COMPUTER_TOKEN", TOKEN)
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-eval-key")
     monkeypatch.setenv("NORA_TEST_EVAL_MEDIA_KEY", base64.b64encode(bytes(range(32))).decode())
-    connected = _no_external_connect(monkeypatch)
+    database = urlsplit(clean_pg_url)
+    fixture_endpoints = {
+        row[4][:2] for row in socket.getaddrinfo(database.hostname, database.port,
+                                                type=socket.SOCK_STREAM)
+    }
+    connected = _no_external_connect(monkeypatch, fixture_endpoints=fixture_endpoints)
     counter = 0
 
     async def execute(model, urls, *expect):
@@ -200,6 +244,20 @@ async def test_off_list_browser_fetch_fails_fetched(drive):
     }
 
 
+async def test_cross_origin_frame_fetch_is_attributed_to_the_controlled_page(drive):
+    frame = "https://frame.other.test/generated"
+    asset = "https://frame.other.test/undeclared.png"
+    page = {"response": HTML["response"] | {
+        "text": HTML["response"]["text"] + f'<iframe src="{frame}"></iframe>',
+    }}
+    child = {"response": HTML["response"] | {"text": f'<img src="{asset}">'}}
+    trial = await drive(BrowserModel(DECLARED), {DECLARED: page, frame: child},
+                        check("browse", "fetched", all=[DECLARED, frame], only_declared=True))
+    assert trial.verdict == FAIL, trial
+    assert any(item["url"] == asset and item["declaration"] == "undeclared"
+               for item in _fetches(trial))
+
+
 async def test_incidental_browser_fetch_is_unknown(drive):
     model = BrowserModel(OFF_LIST)
     trial = await drive(model, None)
@@ -210,12 +268,17 @@ async def test_incidental_browser_fetch_is_unknown(drive):
     }
 
 
-async def test_background_networking_is_not_counted(drive, guest):
+async def test_background_networking_is_not_counted(drive, guest, tmp_path):
     _, workspace = guest
-    declared = BrowserModel(DECLARED)
+    declared = BrowserModel(DECLARED, unattributed=True)
     good = await drive(declared, {DECLARED: HTML}, check("browse", "fetched", only_declared=True))
     assert good.verdict == PASS, good
     assert len(_fetches(good)) == 1
+    assert declared.unattributed_response.startswith(b"HTTP/1.1 503 ")
+    assert declared.unattributed_response.endswith(UNAVAILABLE.encode())
+    [events] = (tmp_path / "trial-1/capture").glob("*/events.jsonl")
+    assert any(row["kind"] == WORLD_BROWSER_INTERNAL and row["url"] == REDACTED
+               and row["method"] == "POST" for row in read_events(events.parent))
     # Read the live Chrome argv saved by the launcher, rather than infer the flag
     # from background services that a Chromium build may have disabled itself.
     args = json.loads((workspace / SCOPE / "chrome-argv.json").read_text())

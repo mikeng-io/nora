@@ -101,7 +101,7 @@ while True:
         elif method == "Target.getTargets":
             result = {{"targetInfos": [{{"targetId": tid, "type": "page"}}
                                       for tid in pages]}}
-        elif method == "Target.setDiscoverTargets":
+        elif method in ("Target.setDiscoverTargets", "Target.setAutoAttach"):
             result = {{}}
         elif method == "Target.closeTarget":
             pages.pop(p["targetId"], None)

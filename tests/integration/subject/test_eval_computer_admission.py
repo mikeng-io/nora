@@ -79,6 +79,7 @@ async def test_browser_websocket_handshake_and_frames_admitted(
     manifest = ComputerManifest.create(SCOPE)
     monkeypatch.setenv("https_proxy", f"http://127.0.0.1:{manifest.port}")
     monkeypatch.setenv("COMPUTERD_EVAL_CA_SPKI", manifest.spki)
+    monkeypatch.setenv("COMPUTERD_EVAL_REQUEST_TOKEN", manifest.request_token)
     server = await _serve(fakes, bound_scope=SCOPE, boot_id=INSTANCE, isolate_scopes=False)
     endpoint = _computer(server).endpoint
     computer = EvalComputer(endpoint, BROWSER_TOKEN)

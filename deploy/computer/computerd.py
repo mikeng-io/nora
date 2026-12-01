@@ -1,60 +1,9 @@
-"""computerd — the API Nora's computer serves.
+"""Serve Nora's computer API inside the microVM using stdlib and aiohttp.
 
-It runs INSIDE the microVM, the less-trusted side, and Nora is its only
-client. `nora.infra.computer.client.ComputerdRuntime` is the other half of
-this protocol. Calls only go one way: Nora calls in, and nothing here calls
-Nora. The VM's egress policy (sbx deny-all) is what makes that true; this file
-has no client credentials to misuse.
-
-Who runs as whom (ADR 0019):
-
-- **computerd runs as root, and every command runs as its scope's own user.**
-  Each scope gets a system user `c-<first 12 hex of the scope>`, created on
-  first use (`useradd --system --no-create-home`); its directory is `0o700`
-  and owned by that user, and its commands run as it, with `HOME` the scope
-  directory and `TMPDIR` its `.tmp`. So one room's command cannot read
-  another room's files, and no command can read computerd's token
-  (`/proc/<pid>/environ` is owner-only), kill it, or bind its port. The image
-  listens on port 80, which only root may bind, so a command cannot put an
-  impostor in its place either. The image's `computer` user is for an
-  operator's interactive `sbx exec`, not for commands. Run as a normal user
-  (the tests do), computerd runs commands as itself.
-
-What it guarantees, whatever the caller sends:
-
-- **One directory per scope.** A scope is a lowercase hex key (Nora derives it
-  by hashing the room), never a raw platform id.
-- **The file operations never follow a symlink.** Every path is walked one
-  component at a time from the scope directory with `O_NOFOLLOW`, and writes
-  go to a fresh temp file in that same directory handle. Neither a planted
-  link nor a directory swapped mid-call can redirect a read or a root-owned
-  write. A command can still create links; the file operations refuse to
-  cross them, and `computer_run` is the tool that can.
-  Between rooms the boundary is the per-scope user and the `0o700`
-  directory: one kernel, so a kernel or root escalation crosses it.
-- **Bounded answers.** Command output goes to temp files, not pipes, so
-  computerd waits on the process alone. A backgrounded or escaped child can
-  neither hang a call nor grow this process. Reads, listings and transfers
-  are capped.
-- **Four statuses, the R-27 shape.** `ok`, `nothing_found`, `denied` (refused
-  as asked: an escaping path, an ambiguous edit, too large) and `unavailable`
-  (could not be done: a timeout, an OS error). A non-zero exit code is an `ok`
-  run that carries its exit code. A bad token is HTTP 401, not a `denied`: it
-  is a configuration fault, never an answer.
-
-- **What the computer holds, read fresh** (`/v1/state`): a
-  scope's newest files (path, size, mtime; never through a link) and its
-  tmux sessions, listed as the scope's own user on the scope's own socket,
-  which is where every `run` puts a `tmux new`. A session is `running` when
-  a pane runs a non-shell command OR its process has any child: a `bash
-  train.sh`, a `bash -c` chain or a backgrounded server all show `bash` as
-  the foreground command. And every process the scope's user owns, read
-  from `/proc` without following a link (pid, command cut to 80 characters,
-  start and elapsed seconds, the newest 20): a `nohup … &` job has no tmux
-  session and is still running. Nothing here kills a session or a process,
-  or deletes a file.
-
-Dependencies: the standard library and aiohttp, nothing from `nora`.
+Commands and file operations are confined to the scope's workspace and user.
+Computerd owns the local browser pipe, bounds command and file results, and
+observes the scope's files, tmux sessions and processes. The VM network policy
+controls guest egress.
 """
 
 from __future__ import annotations
@@ -556,7 +505,7 @@ class Computer:
             else:
                 self._runs.pop(scope, None)
 
-    def _env(self, scope: str) -> dict[str, str]:
+    def _env(self, scope: str, *, browser: bool = False) -> dict[str, str]:
         """A command's environment: computerd's own minus its token. HOME is
         the room's own directory, so a profile or cache one room's command
         writes is not read by every other room's; TMUX_TMPDIR is the room's
@@ -566,6 +515,13 @@ class Computer:
         exits at once and takes its server with it."""
         workdir = self.root / scope
         env = {k: v for k, v in os.environ.items() if k != TOKEN_ENV}
+        if (self.bound_scope or "").startswith("e7a1c0de"):
+            marker = env.pop("COMPUTERD_EVAL_REQUEST_TOKEN", "")
+            if marker and not browser:
+                for name in ("http_proxy", "https_proxy"):
+                    if proxy := env.get(name):
+                        auth = proxy.replace("http://", f"http://eval:{marker}@", 1)
+                        env[name] = env[name.upper()] = auth
         env.update(HOME=str(workdir), PWD=str(workdir), TMPDIR=str(workdir / ".tmp"),
                    TMUX_TMPDIR=str(self.tmux_root / scope), SHELL="/bin/bash")
         return env
@@ -777,7 +733,7 @@ class Browser:
     reader runs whether or not one is attached, so Chrome never blocks on a
     full pipe."""
 
-    def __init__(self, scope: str, display: int) -> None:
+    def __init__(self, scope: str, display: int, *, eval_marker: str = "") -> None:
         self.scope = scope
         self.display = display
         self.chrome: asyncio.subprocess.Process | None = None
@@ -805,6 +761,9 @@ class Browser:
         self._own_next = 0
         self._own_pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._client_pending: set[tuple[int, str | None]] = set()
+        self._eval_marker = eval_marker
+        self._eval_sessions: set[str] = set()
+        self._eval_tasks: set[asyncio.Task[None]] = set()
 
     @property
     def alive(self) -> bool:
@@ -874,10 +833,7 @@ class Browser:
                             if not self._startup_reply.done():
                                 self._startup_reply.set_result(reply)
                             continue
-                    # computerd's own calls and the target events discovery
-                    # armed are parsed here — events are small; command
-                    # replies also retire admitted client commands. Unsolicited
-                    # frames without a method or pending command need no parse.
+                    # Only control events and pending replies need inspecting.
                     if (self._client_pending or b'"id":-' in message or b'"id": -' in message
                             or b'"method"' in message):
                         try:
@@ -886,6 +842,8 @@ class Browser:
                             frame = None
                         if isinstance(frame, dict):
                             if self._route_own_reply(frame):
+                                continue
+                            if self._eval_marker and self._route_eval_request(frame):
                                 continue
                             if "id" in frame:
                                 self._client_pending.discard(
@@ -935,17 +893,10 @@ class Browser:
         return True
 
     def _route_target_event(self, frame: dict[str, Any]) -> None:
-        """Page-target supervision for the browser's WHOLE retained
-        lifetime: `Target.setDiscoverTargets` armed at start keeps events
-        flowing on the pipe with or without a websocket client, so a page
-        target born while none is attached — a timer's popup between
-        objectives — is seen here, not on a later sweep.
+        """Close orphan page targets so the retained browser keeps its ownership rules.
 
-        A page with no client is an orphan: nothing can own it on the one
-        admitted connection, so it is closed at birth — the orphan rule
-        and the four-target cap hold between objectives. While a client
-        IS attached its own reconcile/adopt watch owns the decision, and
-        computerd only records the birth."""
+        Discovery replays known targets. During a connection the client owns new pages.
+        """
         method = frame.get("method")
         params = frame.get("params")
         if not isinstance(params, dict):
@@ -973,7 +924,8 @@ class Browser:
             print(f"computerd: orphan page target {target_id} close failed: {exc}",
                   flush=True)
 
-    async def _own_command(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+    async def _own_command(self, method: str, params: dict[str, Any], *,
+                           session: str | None = None) -> dict[str, Any]:
         """One CDP call on the pipe that is not a client's: a negative id
         cannot collide with the client's stream, the reply routes back to
         this future, and the write shares the one pipe lock."""
@@ -982,7 +934,10 @@ class Browser:
         reply: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
         self._own_pending[mid] = reply
         try:
-            await self.send(json.dumps({"id": mid, "method": method, "params": params}))
+            message = {"id": mid, "method": method, "params": params}
+            if session is not None:
+                message["sessionId"] = session
+            await self.send(json.dumps(message))
             answered = await asyncio.wait_for(reply, CHROME_START_SECONDS)
             if "error" in answered:
                 raise OSError(f"Chrome: {method} failed")
@@ -990,7 +945,46 @@ class Browser:
         finally:
             self._own_pending.pop(mid, None)
 
+    def _route_eval_request(self, frame: dict[str, Any]) -> bool:
+        method, params = frame.get("method"), frame.get("params", {})
+        parent = frame.get("sessionId")
+        if method == "Target.attachedToTarget" and params.get("waitingForDebugger"):
+            session = params["sessionId"]
+            self._eval_sessions.add(session)
+            work = self._tag_eval_request(session)
+        elif method == "Target.detachedFromTarget" and params.get("sessionId") in self._eval_sessions:
+            self._eval_sessions.discard(params["sessionId"])
+            return True
+        elif method == "Fetch.requestPaused" and parent in self._eval_sessions:
+            work = self._tag_eval_request(parent, params)
+        else:
+            return parent in self._eval_sessions
+        task = asyncio.create_task(work)
+        self._eval_tasks.add(task)
+        task.add_done_callback(self._eval_tasks.discard)
+        return True
+
+    async def _tag_eval_request(self, session: str, params: dict[str, Any] | None = None) -> None:
+        try:
+            if params is None:
+                await self._own_command("Fetch.enable", {}, session=session)
+                await self._own_command("Target.setAutoAttach", EVAL_AUTO_ATTACH, session=session)
+                await self._own_command("Runtime.runIfWaitingForDebugger", {}, session=session)
+            else:
+                headers = [{"name": k, "value": v} for k, v in params["request"]["headers"].items()
+                           if k.lower() != "x-nora-eval-target"]
+                headers.append({"name": "X-Nora-Eval-Target", "value": self._eval_marker})
+                await self._own_command("Fetch.continueRequest", {
+                    "requestId": params["requestId"], "headers": headers,
+                }, session=session)
+        except (OSError, TimeoutError):
+            if session in self._eval_sessions:
+                await self.stop()
+
     async def stop(self) -> None:
+        for task in self._eval_tasks:
+            if task is not asyncio.current_task():
+                task.cancel()
         for proc in (self.chrome, self.xvfb):
             if proc is not None and proc.returncode is None:
                 with contextlib.suppress(ProcessLookupError):
@@ -1023,6 +1017,11 @@ MAX_BROWSERS = 2
 BROWSER_IDLE_SECONDS = 600.0
 CHROME_START_SECONDS = 10.0
 CHROME_READY_SECONDS = 60.0
+EVAL_AUTO_ATTACH = {
+    "autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True,
+    "filter": [{"type": kind} for kind in ("page", "iframe", "worker", "shared_worker",
+                                         "service_worker")] + [{"exclude": True}],
+}
 # X's own socket directory: a fixed path every X client looks in, so not a
 # temp file; the image makes it, root's and sticky (Browsers.ensure_x11_dir).
 X11_DIR = Path("/tmp/.X11-unix")  # noqa: S108
@@ -1186,10 +1185,12 @@ class Browsers:
         # that is not a plain profile-* directory a previous Chrome left.
         profile_name = await asyncio.to_thread(self._fresh_profile, scope)
         profile = self.computer.root / scope / "browser" / profile_name
-        env = self.computer._env(scope)
+        env = self.computer._env(scope, browser=True)
         env.update(XAUTHORITY=str(auth))
         user = self.computer._user(scope)
-        browser = Browser(scope, display=-1)
+        marker = (os.environ.get("COMPUTERD_EVAL_REQUEST_TOKEN", "")
+                  if (self.computer.bound_scope or "").startswith("e7a1c0de") else "")
+        browser = Browser(scope, display=-1, eval_marker=marker)
         display_r, display_w = os.pipe()
         try:
             browser.xvfb = await asyncio.create_subprocess_exec(
@@ -1221,7 +1222,7 @@ class Browsers:
                 flags.append(f"--proxy-server={proxy}")
             if (self.computer.bound_scope or "").startswith("e7a1c0de"):
                 spki = os.environ.get("COMPUTERD_EVAL_CA_SPKI")
-                if not proxy or not spki:
+                if not proxy or not spki or not marker:
                     raise OSError("eval browser proxy trust is unavailable")
                 flags.extend((
                     f"--ignore-certificate-errors-spki-list={spki}",
@@ -1260,18 +1261,15 @@ class Browsers:
         try:
             async with asyncio.timeout(CHROME_READY_SECONDS):
                 await browser._startup_command("Browser.getVersion")
-                # Arm page-target supervision for the browser's whole
-                # retained lifetime: discovery replays every EXISTING
-                # target, so the set is seeded first — otherwise the
-                # replay of any existing startup targets would
-                # read as orphans born while no client is attached and be
-                # closed at birth.
+                # Seed ownership before discovery replays the existing targets.
                 targets = await browser._startup_command("Target.getTargets")
                 browser._page_targets.update(
                     str(t.get("targetId")) for t in targets.get("targetInfos", [])
                     if isinstance(t, dict) and t.get("type") == "page")
                 await browser._startup_command(
                     "Target.setDiscoverTargets", {"discover": True})
+                if marker:
+                    await browser._startup_command("Target.setAutoAttach", EVAL_AUTO_ATTACH)
         except BaseException as exc:
             await browser.stop()
             if isinstance(exc, (TimeoutError, ValueError, KeyError, TypeError)):

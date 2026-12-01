@@ -6,6 +6,7 @@ import sys
 
 import pytest
 
+from evals import computer_scope
 from evals.__main__ import main
 from evals.computer_scope import new_eval_computer_scope
 from nora.subject.computer_manifest import ComputerManifest, computer_run_directory
@@ -28,8 +29,10 @@ def test_run_manifest_and_ca_are_private_and_owned_by_the_scope():
     }
     restored = ComputerManifest.read(SCOPE)
     assert restored.port == manifest.port and restored.ca == manifest.ca
+    assert restored.request_token == manifest.request_token
     other = ComputerManifest.create(new_eval_computer_scope())
     assert other.ca.public_key() != manifest.ca.public_key()
+    assert other.request_token != manifest.request_token
     ComputerManifest.discard(SCOPE)
     assert not manifest.directory.exists() and other.directory.exists()
 
@@ -74,3 +77,27 @@ def test_run_entrypoint_refuses_a_missing_manifest_before_loading_the_plan(monke
     ])
     assert main() == 2
     assert "eval computer proxy manifest is unavailable" in capsys.readouterr().err
+
+
+def test_scope_cli_creates_manifest_on_up_and_discards_key_on_down(tmp_path, monkeypatch, capsys):
+    wrapper = tmp_path / "scope-wrapper"
+    wrapper.write_text("""#!/bin/sh
+key="$NORA_COMPUTER_STATE_DIR/eval-runs/$3/ca-key.pem"
+case "$1:$2" in
+    scope:eval-up) [ -f "$key" ] && printf '%s\\n' "$3" > "$NORA_COMPUTER_STATE_DIR/active" ;;
+    scope:destroy) [ -f "$key" ] && [ "$(cat "$NORA_COMPUTER_STATE_DIR/active")" = "$3" ] &&
+                   rm "$NORA_COMPUTER_STATE_DIR/active" ;;
+    *) exit 2 ;;
+esac
+""")
+    wrapper.chmod(0o700)
+    monkeypatch.setattr(computer_scope, "_WRAPPER", wrapper)
+    assert computer_scope.computer_scope_main(["up"]) == 0
+    scope = capsys.readouterr().out.strip()
+    manifest = ComputerManifest.read(scope)
+    assert (tmp_path / "active").read_text().strip() == scope
+    key = manifest.directory / "ca-key.pem"
+    assert key.is_file()
+    assert computer_scope.computer_scope_main(["down", scope]) == 0
+    assert not key.exists() and not manifest.directory.exists()
+    assert not (tmp_path / "active").exists()

@@ -883,13 +883,14 @@ try:
         if info.st_mode != mode or info.st_uid != os.getuid():
             sys.exit(1)
     row = json.loads((directory / "proxy.json").read_text())
-    port, spki = row["port"], row["spki"]
+    port, spki, token = row["port"], row["spki"], row["request_token"]
     if (row["scope"] != scope or type(port) is not int or not 1024 <= port <= 65535
-            or not re.fullmatch(r"[A-Za-z0-9+/]{43}=", spki)):
+            or not re.fullmatch(r"[A-Za-z0-9+/]{43}=", spki)
+            or not re.fullmatch(r"[0-9a-f]{64}", token)):
         sys.exit(1)
 except (OSError, ValueError, KeyError, TypeError):
     sys.exit(1)
-print(port, spki)
+print(port, spki, token)
 EOF
 }
 
@@ -1111,13 +1112,15 @@ scope_serve() {
     scope_egress "$box" "$scope" || { log "sandbox $box is $state and its egress policy does not read back; refusing to serve"; exit 4; }
     local env_args=(-e COMPUTERD_TOKEN -e COMPUTERD_SCOPE="$scope")
     if eval_scope_valid "$scope"; then
-        local values proxy ca=/etc/nora-eval-ca.pem
+        local values port spki proxy ca=/etc/nora-eval-ca.pem
         values=$(eval_proxy_values "$scope") || exit 4
-        proxy="http://host.docker.internal:${values%% *}"
+        read -r port spki COMPUTERD_EVAL_REQUEST_TOKEN <<<"$values"
+        export COMPUTERD_EVAL_REQUEST_TOKEN
+        proxy="http://host.docker.internal:$port"
         sbx cp "$STATE_DIR/eval-runs/$scope/ca.pem" "$box:$ca" </dev/null || exit 5
         sbx exec -u root "$box" chmod 644 "$ca" </dev/null || exit 5
-        env_args+=(-e http_proxy="$proxy" -e https_proxy="$proxy"
-            -e no_proxy= -e NO_PROXY= -e SSL_CERT_FILE="$ca" -e COMPUTERD_EVAL_CA_SPKI="${values#* }")
+        env_args+=(-e http_proxy="$proxy" -e https_proxy="$proxy" -e COMPUTERD_EVAL_REQUEST_TOKEN
+            -e no_proxy= -e NO_PROXY= -e SSL_CERT_FILE="$ca" -e COMPUTERD_EVAL_CA_SPKI="$spki")
     fi
     load_token
     sbx exec -u root "$box" pkill -f /opt/computerd/computerd.py </dev/null >/dev/null 2>&1 || true

@@ -90,9 +90,11 @@ by full URL (`world.urls`). The egress point records the attempted method and
 URL after removing user information and query values. The socket boundary
 admits declared dependencies and case-bound services. WebSocket handshakes
 require an owned service origin. An eval computer denies direct egress. Its
-only outbound path is the runner's private proxy, which serves the same URL
-world and records fetch evidence for browser navigation and commands alike.
-The proxy answers from the active case and has no upstream connection.
+only outbound path is the runner's private proxy. Computerd attributes
+controlled browser requests and commands to the run, and the proxy serves
+those requests from the same URL world with fetch evidence. The proxy
+records browser service traffic separately and answers it unavailable.
+The proxy has no upstream connection.
 
 World responses cross the real dependency boundary, never a prompt block
 pretending to be a tool result. They are generated from what the case grounds:

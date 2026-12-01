@@ -6,9 +6,11 @@ import base64
 import hashlib
 import json
 import os
+import re
+import secrets
 import socket
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,6 +23,7 @@ from nora.domain.computer import is_eval_computer_scope
 from nora.subject.eval_evidence import EvidenceError
 
 LOOPBACK = "127.0.0.1"
+TARGET_HEADER = "X-Nora-Eval-Target"
 _CA_NAME = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Nora eval run CA")])
 
 
@@ -57,6 +60,12 @@ class ComputerManifest:
     directory: Path
     ca: x509.Certificate
     key: ec.EllipticCurvePrivateKey
+    request_token: str = field(repr=False)
+
+    @property
+    def command_authorization(self) -> str:
+        encoded = base64.b64encode(f"eval:{self.request_token}".encode()).decode()
+        return f"Basic {encoded}"
 
     @property
     def ca_path(self) -> Path:
@@ -88,11 +97,12 @@ class ComputerManifest:
                     crl_sign=True, encipher_only=False, decipher_only=False,
                 ), critical=True)
                 .sign(key, hashes.SHA256()))
-            manifest = cls(scope, port, directory, ca, key)
+            manifest = cls(scope, port, directory, ca, key, secrets.token_hex(32))
             _write(directory / "ca-key.pem", private_key_pem(key))
             _write(manifest.ca_path, ca.public_bytes(serialization.Encoding.PEM))
             _write(directory / "proxy.json", json.dumps({
                 "scope": scope, "port": port, "spki": manifest.spki,
+                "request_token": manifest.request_token,
             }).encode())
             return manifest
         except BaseException:
@@ -118,7 +128,10 @@ class ComputerManifest:
             if (not isinstance(key, ec.EllipticCurvePrivateKey)
                     or ca.public_key() != key.public_key()):
                 raise ValueError
-            manifest = cls(scope, port, directory, ca, key)
+            token = row["request_token"]
+            if not re.fullmatch(r"[0-9a-f]{64}", token):
+                raise ValueError
+            manifest = cls(scope, port, directory, ca, key, token)
             if row["spki"] != manifest.spki:
                 raise ValueError
             return manifest

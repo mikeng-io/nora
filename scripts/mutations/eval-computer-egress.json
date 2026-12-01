@@ -9,8 +9,8 @@
   {
     "name": "Eval computerd receives proxy and trust",
     "file": "deploy/computer/nora-computer",
-    "old": "    if eval_scope_valid \"$scope\"; then\n        local values proxy ca=",
-    "new": "    if false; then\n        local values proxy ca=",
+    "old": "    if eval_scope_valid \"$scope\"; then\n        local values port spki proxy ca=",
+    "new": "    if false; then\n        local values port spki proxy ca=",
     "target": "tests/unit/test_eval_computer_namespace.py::test_eval_scope_serve_passes_proxy_and_ca"
   },
   {
@@ -40,5 +40,47 @@
     "old": "            if row[\"scope\"] != scope:",
     "new": "            if False:",
     "target": "tests/unit/test_eval_computer_manifest.py::test_manifest_for_another_scope_is_refused"
+  },
+  {
+    "name": "Untagged proxy traffic never enters subject evidence",
+    "file": "nora/subject/computer_egress.py",
+    "old": "    if command or controlled:",
+    "new": "    if True:",
+    "target": "tests/integration/subject/test_eval_computer_egress.py::test_background_networking_is_not_counted"
+  },
+  {
+    "name": "Computerd tags controlled targets",
+    "file": "deploy/computer/computerd.py",
+    "old": "                headers.append({\"name\": \"X-Nora-Eval-Target\", \"value\": self._eval_marker})\n",
+    "new": "",
+    "target": "tests/integration/subject/test_eval_computer_egress.py::test_browser_fetch_of_a_declared_url_is_served"
+  },
+  {
+    "name": "Command proxy credentials identify command traffic",
+    "file": "deploy/computer/computerd.py",
+    "old": "            if marker and not browser:",
+    "new": "            if False:",
+    "target": "tests/integration/subject/test_eval_computer_egress.py::test_computer_run_fetch_goes_through_the_world"
+  },
+  {
+    "name": "Scope CLI creates the manifest before up",
+    "file": "evals/computer_scope.py",
+    "old": "            if args.action == \"up\":\n                ComputerManifest.create(scope)",
+    "new": "            if args.action == \"up\":\n                pass",
+    "target": "tests/unit/test_eval_computer_manifest.py::test_scope_cli_creates_manifest_on_up_and_discards_key_on_down"
+  },
+  {
+    "name": "Scope CLI discards the CA key after down",
+    "file": "evals/computer_scope.py",
+    "old": "            if args.action == \"down\" and result.returncode == 0:\n                ComputerManifest.discard(scope)",
+    "new": "            if args.action == \"down\" and result.returncode == 0:\n                pass",
+    "target": "tests/unit/test_eval_computer_manifest.py::test_scope_cli_creates_manifest_on_up_and_discards_key_on_down"
+  },
+  {
+    "name": "Computerd follows cross-origin child targets",
+    "file": "deploy/computer/computerd.py",
+    "old": "                await self._own_command(\"Target.setAutoAttach\", EVAL_AUTO_ATTACH, session=session)\n",
+    "new": "",
+    "target": "tests/integration/subject/test_eval_computer_egress.py::test_cross_origin_frame_fetch_is_attributed_to_the_controlled_page"
   }
 ]

@@ -22,6 +22,7 @@ from nora.subject.eval_evidence import current
 
 WORLD_FETCH = "world.fetch"
 WORLD_UNAVAILABLE = "world.unavailable"
+WORLD_BROWSER_INTERNAL = "world.browser_internal"
 # Public to the production address classifier. The isolation guard refuses it.
 SYNTHETIC_ADDRESS = "192.0.0.9"
 
@@ -37,6 +38,10 @@ def http_url(value: str) -> URL:
     if url.scheme not in {"http", "https"} or not url.host:
         raise ValueError("expected an absolute HTTP URL")
     return url.with_fragment(None)
+
+
+def redacted_url(url: URL) -> str:
+    return str(url.with_user(None).with_query([(key, "") for key in url.query]))
 
 
 def endpoint_field(name: str) -> bool:
@@ -86,6 +91,9 @@ class ReplayResponse:
     body_bytes: bytes
 
 
+URL_UNAVAILABLE = ReplayResponse(503, {}, b"external response unavailable")
+
+
 def _response(row: dict[str, Any], url: URL) -> ReplayResponse:
     if "outage" in row:
         return ReplayResponse(row["outage"], {}, b"")
@@ -131,19 +139,19 @@ class UrlWorld:
 
     def fetch(self, method: str, url: URL) -> ReplayResponse:
         row = self._rows.get(url)
-        safe = url.with_user(None).with_query([(key, "") for key in url.query])
+        safe = redacted_url(url)
         attempt = str(len(self._attempts) + 1)
         self._attempts[attempt] = url
         if evidence := current():
-            evidence.record(WORLD_FETCH, url=str(safe), method=method, attempt=attempt,
+            evidence.record(WORLD_FETCH, url=safe, method=method, attempt=attempt,
                             declaration="declared" if row is not None else "undeclared")
         if row is not None and "unavailable" not in row:
             return _response(row, url)
         reason = row["unavailable"] if row is not None else "URL response not declared"
         if evidence:
             evidence.record(WORLD_UNAVAILABLE, service="url_world", method=method,
-                            path=str(safe), reason=reason, fetch_attempt=attempt)
-        return ReplayResponse(503, {}, b"external response unavailable")
+                            path=safe, reason=reason, fetch_attempt=attempt)
+        return URL_UNAVAILABLE
 
 
 def aiohttp_response(request: aiohttp.ClientRequest, response: ReplayResponse,

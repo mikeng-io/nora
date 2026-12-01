@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import ipaddress
 import re
 import ssl
@@ -17,12 +18,21 @@ from multidict import CIMultiDict
 
 from nora.subject.computer_manifest import (
     LOOPBACK,
+    TARGET_HEADER,
     ComputerManifest,
     certificate,
     new_key,
     private_key_pem,
 )
-from nora.subject.url_world import ReplayResponse, UrlWorld, http_url
+from nora.subject.eval_evidence import current
+from nora.subject.url_world import (
+    URL_UNAVAILABLE,
+    WORLD_BROWSER_INTERNAL,
+    ReplayResponse,
+    UrlWorld,
+    http_url,
+    redacted_url,
+)
 
 
 @contextlib.asynccontextmanager
@@ -66,19 +76,24 @@ async def _listen(manifest: ComputerManifest, world: UrlWorld) -> AsyncIterator[
         await server.wait_closed()
 
 
-async def _request(reader: asyncio.StreamReader) -> tuple[str, str]:
+async def _request(reader: asyncio.StreamReader) -> tuple[str, str, CIMultiDict[str]]:
     head = await reader.readuntil(b"\r\n\r\n")
-    method, target, version = head.split(b"\r\n", 1)[0].decode("ascii").split(" ")
+    start, *fields = head[:-4].decode("latin-1").split("\r\n")
+    method, target, version = start.split(" ")
     if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", method) or version not in {
         "HTTP/1.0", "HTTP/1.1",
     }:
         raise ValueError("unsupported proxy request")
-    return method, target
+    headers = CIMultiDict((name, value.strip()) for name, value in
+                          (field.split(":", 1) for field in fields))
+    return method, target, headers
 
 
 async def _serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
                  manifest: ComputerManifest, world: UrlWorld) -> None:
-    method, target = await _request(reader)
+    method, target, headers = await _request(reader)
+    command = hmac.compare_digest(headers.get("Proxy-Authorization", "").encode("latin-1"),
+                                  manifest.command_authorization.encode())
     if method == "CONNECT":
         origin = http_url(f"https://{target}")
         if origin != origin.origin():
@@ -89,7 +104,7 @@ async def _serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
         writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
         await writer.drain()
         await writer.start_tls(context)
-        method, target = await _request(reader)
+        method, target, headers = await _request(reader)
         if not target.startswith("/"):
             raise ValueError("expected an origin-form target")
         url = http_url(str(origin.origin()) + target)
@@ -97,7 +112,15 @@ async def _serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
         url = http_url(target)
         if url.scheme != "http":
             raise ValueError("HTTPS requires CONNECT")
-    await _answer(writer, method, world.fetch(method, url))
+    controlled = hmac.compare_digest(headers.get(TARGET_HEADER, "").encode("latin-1"),
+                                     manifest.request_token.encode())
+    if command or controlled:
+        response = world.fetch(method, url)
+    else:
+        if evidence := current():
+            evidence.record(WORLD_BROWSER_INTERNAL, method=method, url=redacted_url(url))
+        response = URL_UNAVAILABLE
+    await _answer(writer, method, response)
 
 
 def _tls_context(manifest: ComputerManifest, host: str) -> ssl.SSLContext:

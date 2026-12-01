@@ -28,6 +28,9 @@ def _host(tmp_path, scope=SCOPE):
         'case "$1" in', '''case "$1" in
   stop) echo stopped > "$STUB_DIR/sandbox"; exit 0 ;;
   exec)
+      if [[ "$*" == *" -e COMPUTERD_EVAL_REQUEST_TOKEN "* ]]; then
+          [[ "${COMPUTERD_EVAL_REQUEST_TOKEN:-}" =~ ^[0-9a-f]{64}$ ]] || exit 7
+      fi
       if [[ "$*" == *"chmod 644 /etc/nora-eval-ca.pem" ]]; then exit 0; fi
       if [[ "$*" == */proc/sys/kernel/random/boot_id ]]; then echo generated-boot; exit 0; fi ;;
   cp) [ -f "$2" ] && [[ "$3" == *:/etc/nora-eval-ca.pem ]]; exit $? ;;
@@ -148,7 +151,8 @@ def test_eval_scope_serve_passes_proxy_and_ca(tmp_path, monkeypatch):
     assert host.sbx_calls("cp") == [f"cp {manifest.ca_path} {BOX}:/etc/nora-eval-ca.pem"]
     assert host.sbx_calls("exec -u root -e") == [
         f"exec -u root -e COMPUTERD_TOKEN -e COMPUTERD_SCOPE={SCOPE} "
-        f"-e http_proxy={proxy} -e https_proxy={proxy} -e no_proxy= -e NO_PROXY= "
+        f"-e http_proxy={proxy} -e https_proxy={proxy} -e COMPUTERD_EVAL_REQUEST_TOKEN "
+        "-e no_proxy= -e NO_PROXY= "
         f"-e SSL_CERT_FILE=/etc/nora-eval-ca.pem -e COMPUTERD_EVAL_CA_SPKI={spki} "
         f"{BOX} /opt/computerd/venv/bin/python /opt/computerd/computerd.py "
         "--root /workspace --port 80"
