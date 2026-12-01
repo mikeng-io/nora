@@ -869,6 +869,65 @@ scope_state() {
     sandbox_state_for "$(scope_sandbox "$1")"
 }
 
+eval_proxy_values() {
+    python3 - "$STATE_DIR/eval-runs/$1" "$1" <<'EOF'
+import json, os, re, stat, sys
+from pathlib import Path
+
+directory, scope = Path(sys.argv[1]), sys.argv[2]
+try:
+    for path, mode in ((directory, stat.S_IFDIR | 0o700),
+                       (directory / "proxy.json", stat.S_IFREG | 0o600),
+                       (directory / "ca.pem", stat.S_IFREG | 0o600)):
+        info = path.lstat()
+        if info.st_mode != mode or info.st_uid != os.getuid():
+            sys.exit(1)
+    row = json.loads((directory / "proxy.json").read_text())
+    port, spki = row["port"], row["spki"]
+    token, browser = row["request_token"], row["browser_token"]
+    if (row["scope"] != scope or type(port) is not int or not 1024 <= port <= 65535
+            or not re.fullmatch(r"[A-Za-z0-9+/]{43}=", spki)
+            or token == browser
+            or any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in (token, browser))):
+        sys.exit(1)
+except (OSError, ValueError, KeyError, TypeError):
+    sys.exit(1)
+print(port, spki, token, browser)
+EOF
+}
+
+eval_policy() {
+    local endpoint=$1 require_allow=$2
+    sbx policy ls --json </dev/null | python3 -c '
+import json, sys
+box, endpoint, required = sys.argv[1:]
+try:
+    rules = [r for r in json.load(sys.stdin)["rules"] if r["resource_type"] == "network"]
+    default_deny = any(r["decision"] == "deny" and r["scope"] == "global"
+                       and "**" in r["resources"] for r in rules)
+    allows = [r for r in rules if r["decision"] == "allow"
+              and (r["scope"] == "global" or r.get("applies_to") == box)]
+    exact = all(r.get("applies_to") == box and r["resources"] == [endpoint] for r in allows)
+    sys.exit(not (default_deny and exact and (required == "0" or len(allows) == 1)))
+except (KeyError, TypeError, ValueError):
+    sys.exit(2)' "sandbox:$NAME" "$endpoint" "$require_allow"
+}
+
+eval_egress() {
+    local values endpoint next_port
+    values=$(eval_proxy_values "$1") || { log "eval proxy manifest is unavailable"; return 2; }
+    endpoint="host.docker.internal:${values%% *}"
+    eval_policy "$endpoint" 0 || return 1
+    if ! egress_listed allow "$endpoint"; then
+        sbx policy allow network --sandbox "$NAME" "$endpoint" </dev/null >/dev/null || return 1
+    fi
+    next_port=$((${values%% *} % 65535 + 1))
+    eval_policy "$endpoint" 1 &&
+        [ "$(egress_verdict "$endpoint")" = allowed ] &&
+        [ "$(egress_verdict "host.docker.internal:$next_port")" = denied ] &&
+        [ "$(egress_verdict example.com:443)" = denied ]
+}
+
 scope_egress() {
     # Apply and read back the DEC-289 policy against the scope's sandbox, the
     # same fail-closed pair `serve` runs for the shared VM: denies BEFORE the
@@ -877,7 +936,11 @@ scope_egress() {
     # and an unreadable verdict is NOT a pass.
     local NAME_saved=$NAME
     NAME=$1
-    egress_apply && egress_check >/dev/null
+    if eval_scope_valid "$2"; then
+        eval_egress "$2"
+    else
+        egress_apply && egress_check >/dev/null
+    fi
     local rc=$?
     NAME=$NAME_saved
     return "$rc"
@@ -965,7 +1028,7 @@ scope_provision() {
         elif [ "$state" != running ]; then
             echo "scope: sandbox $box is $state (not verifiably running)" >&2; exit 4
         fi
-        scope_egress "$box" || {
+        scope_egress "$box" "$scope" || {
             echo "scope: the egress policy is NOT in place or does not read back on $box" >&2; exit 4; }
         printf '%s\n' "$record"; exit 0
     fi
@@ -979,7 +1042,7 @@ scope_provision() {
         if [[ "$owned_boot" != "$box "* ]] || [ -z "${owned_boot#"$box "}" ]; then
             log "conflicting partial scope ownership"; exit 4
         fi
-        scope_egress "$box" || exit 4
+        scope_egress "$box" "$scope" || exit 4
         sbx start "$box" </dev/null || exit 6
         live_boot=$(sbx exec -u root "$box" cat /proc/sys/kernel/random/boot_id </dev/null) || exit 5
         [ -n "$live_boot" ] || exit 5
@@ -1017,7 +1080,7 @@ scope_provision() {
     # resolves is only written after every deny reads back before the
     # wildcard allow. On failure the sandbox stays (nothing is deleted or
     # recreated to escape the refusal) and NO record exists to resolve.
-    if ! scope_egress "$box"; then
+    if ! scope_egress "$box" "$scope"; then
         rc=$?
         record_event scope_provision refused scope="$scope" rc="$rc"
         echo "scope: the egress policy is NOT in place or does not read back on $box — no record published" >&2
@@ -1048,12 +1111,25 @@ scope_serve() {
     [ "$state" != absent ] || { log "sandbox $box is absent; provision first"; exit 6; }
     # computerd only serves behind the policy it publishes under: verify the
     # denies read back BEFORE starting — `unknown` is not a pass.
-    scope_egress "$box" || { log "sandbox $box is $state and its egress policy does not read back; refusing to serve"; exit 4; }
+    scope_egress "$box" "$scope" || { log "sandbox $box is $state and its egress policy does not read back; refusing to serve"; exit 4; }
+    local env_args=(-e COMPUTERD_TOKEN -e COMPUTERD_SCOPE="$scope")
+    if eval_scope_valid "$scope"; then
+        local values port spki proxy ca=/etc/nora-eval-ca.pem
+        values=$(eval_proxy_values "$scope") || exit 4
+        read -r port spki COMPUTERD_EVAL_REQUEST_TOKEN COMPUTERD_EVAL_BROWSER_TOKEN <<<"$values"
+        export COMPUTERD_EVAL_REQUEST_TOKEN COMPUTERD_EVAL_BROWSER_TOKEN
+        proxy="http://host.docker.internal:$port"
+        sbx cp "$STATE_DIR/eval-runs/$scope/ca.pem" "$box:$ca" </dev/null || exit 5
+        sbx exec -u root "$box" chmod 644 "$ca" </dev/null || exit 5
+        env_args+=(-e http_proxy="$proxy" -e https_proxy="$proxy"
+            -e COMPUTERD_EVAL_REQUEST_TOKEN -e COMPUTERD_EVAL_BROWSER_TOKEN
+            -e no_proxy= -e NO_PROXY= -e SSL_CERT_FILE="$ca" -e COMPUTERD_EVAL_CA_SPKI="$spki")
+    fi
     load_token
     sbx exec -u root "$box" pkill -f /opt/computerd/computerd.py </dev/null >/dev/null 2>&1 || true
     record_event scope_computerd_start ok scope="$scope" name="$box"
     log "serving computerd for scope $scope in the foreground"
-    exec sbx exec -u root -e COMPUTERD_TOKEN -e COMPUTERD_SCOPE="$scope" "$box" \
+    exec sbx exec -u root "${env_args[@]}" "$box" \
         /opt/computerd/venv/bin/python /opt/computerd/computerd.py --root /workspace --port 80 \
         </dev/null
 }
@@ -1383,7 +1459,7 @@ scope_lifetime() {
     state=$(scope_state "$scope")
     case "$action:$state" in
         start:stopped)
-            scope_egress "$box" || exit 4
+            scope_egress "$box" "$scope" || exit 4
             sbx start "$box" </dev/null || exit 6 ;;
         start:running) ;;
         stop:running)
@@ -1408,6 +1484,7 @@ scope_eval_up() {
     for entry in "$SCOPE_REGISTRY/$EVAL_SCOPE_PREFIX"*.json "$STATE_DIR/scope-owned-$EVAL_SCOPE_PREFIX"*; do
         [ ! -e "$entry" ] || { log "an eval scope already exists"; exit 4; }
     done
+    eval_proxy_values "$scope" >/dev/null || { log "eval proxy manifest is unavailable"; exit 4; }
     printf '%s\n' "$scope" > "$reservation" || exit 5
     (scope_provision "$scope") || exit $?
     scope_lifetime service-start "$scope" || exit $?

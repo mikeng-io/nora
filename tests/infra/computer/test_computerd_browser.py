@@ -101,7 +101,7 @@ while True:
         elif method == "Target.getTargets":
             result = {{"targetInfos": [{{"targetId": tid, "type": "page"}}
                                       for tid in pages]}}
-        elif method == "Target.setDiscoverTargets":
+        elif method in ("Target.setDiscoverTargets", "Target.setAutoAttach"):
             result = {{}}
         elif method == "Target.closeTarget":
             pages.pop(p["targetId"], None)
@@ -164,9 +164,9 @@ def fakes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     }
 
 
-async def _serve(fakes: dict[str, Any], **kwargs: Any) -> TestServer:
+async def _serve(fakes: dict[str, Any], *, daemon: Any = None, **kwargs: Any) -> TestServer:
     fakes["root"].mkdir(exist_ok=True)
-    app = load_computerd().create_app(
+    app = (daemon or load_computerd()).create_app(
         root=fakes["root"], token=TOKEN, tmux_root=short_tmux_root(),
         chrome_bin=str(fakes["chrome"]), xvfb_bin=str(fakes["xvfb"]), x11_dir=fakes["x11"],
         **kwargs,

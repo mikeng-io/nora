@@ -12,6 +12,7 @@ from nora.domain.computer_vms import ScopedEndpoint
 from nora.infra.computer.browser import connect_browser_cdp
 from nora.infra.computer.scoped import ScopedComputerdRuntime
 from nora.subject.computer_dependency import EvalComputer
+from nora.subject.computer_manifest import ComputerManifest
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.url_world import UrlWorld
@@ -69,10 +70,25 @@ async def test_ordinary_operation_admitted(server, tmp_path):
     assert (tmp_path / SCOPE / "readback.txt").read_text() == "generated"
 
 
-async def test_browser_websocket_handshake_and_frames_admitted(fakes):  # noqa: F811
+async def test_browser_websocket_handshake_and_frames_admitted(
+    fakes, tmp_path, monkeypatch,  # noqa: F811
+):
     from tests.infra.computer.test_computerd_browser import TOKEN as BROWSER_TOKEN
 
-    server = await _serve(fakes, bound_scope=SCOPE, boot_id=INSTANCE, isolate_scopes=False)
+    monkeypatch.setenv("NORA_COMPUTER_STATE_DIR", str(tmp_path))
+    manifest = ComputerManifest.create(SCOPE)
+    monkeypatch.setenv("https_proxy", f"http://127.0.0.1:{manifest.port}")
+    monkeypatch.setenv("COMPUTERD_EVAL_CA_SPKI", manifest.spki)
+    monkeypatch.setenv("COMPUTERD_EVAL_REQUEST_TOKEN", manifest.request_token)
+    monkeypatch.setenv("COMPUTERD_EVAL_BROWSER_TOKEN", manifest.browser_token)
+    daemon = load_computerd()
+
+    async def authenticate(_browser, _target, _proxy, _password):
+        pass
+
+    monkeypatch.setattr(daemon.Browser, "_authenticate_eval_proxy", authenticate)
+    server = await _serve(fakes, daemon=daemon, bound_scope=SCOPE,
+                          boot_id=INSTANCE, isolate_scopes=False)
     endpoint = _computer(server).endpoint
     computer = EvalComputer(endpoint, BROWSER_TOKEN)
 

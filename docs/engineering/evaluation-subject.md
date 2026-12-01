@@ -89,8 +89,16 @@ egress point inside isolation, where the case can declare generated responses
 by full URL (`world.urls`). The egress point records the attempted method and
 URL after removing user information and query values. The socket boundary
 admits declared dependencies and case-bound services. WebSocket handshakes
-require an owned service origin. Browser navigation runs inside the computer
-and belongs to its egress boundary.
+require an owned service origin. An eval computer denies direct egress. Its
+only outbound path is the runner's private proxy. Before the subject starts,
+computerd authenticates Chrome to that proxy through CDP. The browser and
+command channels have separate run credentials. Within the authenticated
+browser channel, computerd marks controlled targets so their requests count
+as subject fetches. Unmarked authenticated browser traffic is recorded
+separately and answered unavailable. Missing or unrecognised credentials
+count as an unattributed subject fetch and receive an unavailable response.
+The proxy serves authenticated subject fetches from the same URL world and
+has no upstream connection.
 
 World responses cross the real dependency boundary, never a prompt block
 pretending to be a tool result. They are generated from what the case grounds:
@@ -116,8 +124,10 @@ trial to the run's [eval scope](../design/computer/README.md#scope), including
 worker and deferred calls. The runner checks the scope and boot identity before
 admitting its daemon endpoint for the trial. A missing or unready eval scope
 makes the case ERROR before driving. Computer cases run serially. The run
-operator provisions with `python -m evals computer-scope up`, passes the returned
-scope to `python -m evals run --computer-scope`, and calls
+operator provisions with `python -m evals computer-scope up`, which creates
+the run's private proxy manifest and trust material. The operator passes the
+returned scope to `python -m evals run --computer-scope`. The runner requires
+the manifest owned by that scope, and the operator calls
 `python -m evals computer-scope down` after the run, including after an error.
 
 When a required dependency or history cannot be reproduced, execution refuses

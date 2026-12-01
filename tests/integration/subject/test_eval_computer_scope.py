@@ -21,6 +21,7 @@ from nora.domain.computer import computer_unit_scope
 from nora.domain.computer_tasks import ComputerTask
 from nora.subject.bridge_stubs import BridgeStubs
 from nora.subject.computer_dependency import EvalComputer
+from nora.subject.computer_manifest import ComputerManifest
 from nora.subject.environment import IsolatedServices
 from nora.subject.obtain import Subject, build_config, obtain
 from nora.testing import FakeSandboxRuntime
@@ -249,6 +250,8 @@ async def test_runner_drives_a_case_with_its_verified_computer(
 ):
     model = GeneratedModel(first_tool=("computer_write", FILE_ARGS))
     run, _ = _runner(clean_pg_url, pg_template, model, tmp_path, monkeypatch, guest[0])
+    monkeypatch.setenv("NORA_COMPUTER_STATE_DIR", str(tmp_path))
+    ComputerManifest.create(SCOPE)
     asks_for_write = replace(ASK, expect=(check("ask", "tools", all=["computer_write"]),))
     with evidence_run(tmp_path):
         trial = await run.run(asks_for_write)

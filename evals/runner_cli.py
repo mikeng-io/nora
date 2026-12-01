@@ -52,6 +52,7 @@ from evals.runner_sdk import run_experiment, trial_name
 from nora.domain.models import PersonRef
 from nora.domain.run_budget import RunBudget
 from nora.subject.case_identity import case_room_member
+from nora.subject.computer_manifest import ComputerManifest
 from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.eval_evidence import CredentialRedactor, EvidenceError, RunEvidence
 from nora.subject.obtain import SubjectSpec, read_eval_credentials, read_eval_model_config
@@ -184,6 +185,9 @@ class OfflineRun:
         return subject, trials
 
     async def run(self, args: argparse.Namespace) -> int:
+        scope = getattr(args, "computer_scope", None)
+        if scope is not None:
+            ComputerManifest.read(scope)
         prepared = await self.preflight(args)
         plan = prepared.plan
         directory = ReceiptDirectory(args.evidence_root)
@@ -201,7 +205,7 @@ class OfflineRun:
                 stopped = {"reason": "restore_check_failed", "trial": trial_name(case, number)}
         if stopped is None:
             records, stopped = await self._run_trials(
-                prepared, args.source_url, directory.path, getattr(args, "computer_scope", None))
+                prepared, args.source_url, directory.path, scope)
         receipt = directory.write(plan, records, restore_check=restore_status, stopped=stopped)
         print(f"receipt: {directory.path / 'receipt.json'}")
         return int(stopped is not None
@@ -225,6 +229,8 @@ class OfflineRun:
         rest = [trial for trial in prepared.trials if "smoke" not in trial[1].tags]
         secrets = read_eval_credentials(spec.config) if spec.config else ()
         with eval_host_lock() as lock_fd:
+            if computer_scope is not None:
+                ComputerManifest.read(computer_scope)
             _prefill_capture()
             evidence = RunEvidence(
                 run_id=directory.name, lock_fd=lock_fd, private_root=directory,

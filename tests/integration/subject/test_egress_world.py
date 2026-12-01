@@ -98,7 +98,7 @@ class _NonLoopbackAttempt(AssertionError):
     """The test transport intercepted an attempt before a socket was opened."""
 
 
-def _no_external_connect(monkeypatch):
+def _no_external_connect(monkeypatch, *, fixture_endpoints=()):
     original = socket.socket.connect
     original_lookup = socket.getaddrinfo
     connected = []
@@ -106,8 +106,10 @@ def _no_external_connect(monkeypatch):
     def connect(sock, address):
         if sock.family in (socket.AF_INET, socket.AF_INET6):
             connected.append(address[0])
-            if not ipaddress.ip_address(address[0]).is_loopback:
-                raise _NonLoopbackAttempt("isolation let a non-loopback connection reach transport")
+            allowed = (ipaddress.ip_address(address[0]).is_loopback
+                       or address[:2] in fixture_endpoints)
+            if not allowed:
+                raise _NonLoopbackAttempt("isolation let an unowned connection reach transport")
         return original(sock, address)
 
     def lookup(host, port, *args, **kwargs):

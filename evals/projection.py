@@ -168,6 +168,8 @@ def _boundary_item(row: dict[str, Any], sources: dict[str, Source]) -> EvidenceI
         "service", "method", "path", "reason")
     if kind == WORLD_UNAVAILABLE and "fetch_attempt" in row:
         keys += ("fetch_attempt",)
+    if kind == WORLD_FETCH and "channel" in row:
+        keys += ("channel",)
     fields = []
     for key in keys:
         if not isinstance(row.get(key), str) or not row[key]:
