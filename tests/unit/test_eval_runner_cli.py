@@ -4,9 +4,11 @@ import hashlib
 import json
 import stat
 import subprocess
+import tomllib
 from dataclasses import replace
 
 import pytest
+import tomli_w
 
 from evals import runner_cli
 from evals.approvals import append_approval
@@ -78,16 +80,22 @@ def declare_restore(tmp_path):
 
 def test_plan_is_canonical_and_keeps_the_corpus_without_dispatch(tmp_path, inputs_for, capsys):
     inputs = inputs_for(declared_case("z"), declared_case("a", judge=True), k=2)
+    config = tomllib.loads(inputs.config.read_text())
+    config["relevance_gate"]["enabled"] = config["participation"]["enabled"] = True
+    config["relevance_gate"]["shadow"] = False
+    inputs.config.write_text(tomli_w.dumps(config))
     alt = tmp_path / "another.json"
-    assert prepare(inputs) == prepare(inputs, out=alt) == 0
+    options = ("--config", str(inputs.config))
+    assert prepare(inputs, *options) == prepare(inputs, *options, out=alt) == 0
     data = alt.read_bytes()
     assert data == inputs.plan.read_bytes()
     plan = json.loads(data)
     assert data == (json.dumps(plan, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
                                allow_nan=False) + "\n").encode()
-    assert set(plan) == {"schema_version", "subject_sha", "lock_hash", "source_cut", "budget",
-                         "model_gateway", "corpora", "restore_check"}
-    assert plan["schema_version"] == 1 and plan["model_gateway"] is plan["restore_check"] is None
+    assert set(plan) == {"schema_version", "subject_sha", "subject_pins", "lock_hash", "source_cut",
+                         "budget", "model_gateway", "corpora", "restore_check"}
+    assert plan["schema_version"] == 2 and plan["model_gateway"] is plan["restore_check"] is None
+    assert plan["subject_pins"] == {"relevance_gate": False, "participation": False}
     assert plan["source_cut"] == CUT.model_dump()
     assert plan["budget"] == {
         "estimated_requests": 6, "max_requests": 6, "max_output_tokens": 40_000}
@@ -206,11 +214,12 @@ def test_run_refuses_a_plan_nobody_approved(inputs_for, capsys, approval):
 @pytest.mark.parametrize(("changes", "error"), [
     ({"lock_hash": "f" * 64}, "lock hash changed"),
     ({"subject_sha": "f" * 40}, "subject SHA changed"),
+    ({"subject_pins": {"relevance_gate": True, "participation": False}}, "subject pins changed"),
     ({"source_cut": CUT.model_dump() | {"watermark_ms": 43}}, "source cut changed"),
     ({"source_cut": CUT.model_dump() | {"alembic_head": "other"}}, "source cut changed"),
     ({"model_gateway": {"upstream": "generated", "models": {}}},
      "run plan is malformed or noncanonical"),
-], ids=["lock", "sha", "watermark", "alembic", "gateway"])
+], ids=["lock", "sha", "pins", "watermark", "alembic", "gateway"])
 def test_run_refuses_a_mismatching_plan(inputs_for, capsys, changes, error):
     inputs = inputs_for(declared_case("a"))
     assert prepare(inputs) == 0

@@ -11,8 +11,7 @@ import sqlalchemy as sa
 
 from evals.frontdoor import SETTLERS, Admitted, settle_turn
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, GRAPH_STIMULUS_CLAIM, REGISTRY
-from nora.infra.sql.schema import MESSAGES, PARTICIPATION_WINDOW_STATE
-from nora.subject.eval_evidence import EvidenceError
+from nora.infra.sql.schema import MESSAGES
 from nora.subject.journey import DECLINED_AT_ADMISSION, JourneyDriver, envelope
 from tests.integration.subject.test_front_door_settlement import _action, _driver, _work
 from tests.integration.subject.test_journey_declared_inputs import _running, _world
@@ -26,9 +25,9 @@ def _admitted(event=None, work=()) -> Admitted:
     return Admitted(incoming, event or {"id": "generated-event", "state": "done"}, list(work))
 
 
-async def test_the_three_wait_kinds_are_each_bound_to_a_settler():
-    assert set(SETTLERS) == {"turn_settled", "participation_settled", "wake_closed"}
-    assert len(set(SETTLERS.values())) == 3
+async def test_the_two_wait_kinds_are_each_bound_to_a_settler():
+    assert set(SETTLERS) == {"turn_settled", "wake_closed"}
+    assert len(set(SETTLERS.values())) == 2
 
 
 async def test_a_turn_wait_settles_on_the_actions_its_own_work_owns(clean_pg_url):
@@ -58,29 +57,6 @@ async def test_a_rejected_send_is_a_typed_silence_not_an_error(clean_pg_url):
                                     "result": {"disposition": "send_reply"}}])
         settled = await settle_turn(driver, admitted, 1)
         assert (settled.state, settled.reason) == ("silent", "delivery_rejected")
-    finally:
-        await driver.engine.dispose()
-
-
-async def test_a_participation_wait_settles_on_its_fire_and_the_fires_actions(clean_pg_url):
-    driver = _driver(clean_pg_url)
-    try:
-        async with driver.engine.begin() as conn:
-            candidate = await _work(conn, kind="participation", result={
-                "candidate": {"noted_ms": 900, "folded_ms": 1000}})
-            fire = await _work(conn, kind="participation_fire", payload={"window_end_ms": 1000},
-                               result={"outcome": "sent"})
-            await conn.execute(sa.insert(PARTICIPATION_WINDOW_STATE).values(
-                platform="signal", conversation_id="g1", last_window_end_at=2000))
-            await _action(conn, fire)
-        admitted = _admitted(work=[{"id": candidate, "kind": "participation", "state": "done",
-                                    "platform": "signal", "conversation_id": "g1",
-                                    "result": {"candidate": {"folded_ms": 1000}}}])
-        settled = await SETTLERS["participation_settled"](driver, admitted, 1)
-        assert settled.state == "delivered"
-        assert settled.receipt["fire"] == fire and settled.receipt["candidate"] == candidate
-        with pytest.raises(EvidenceError, match="participation work"):
-            await SETTLERS["participation_settled"](driver, _admitted(), 1)
     finally:
         await driver.engine.dispose()
 

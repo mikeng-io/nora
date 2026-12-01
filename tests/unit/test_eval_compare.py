@@ -19,6 +19,7 @@ from evals.plan import (
     PlannedCorpus,
     PlannedGateway,
     SourceCut,
+    SubjectPins,
     canonical_bytes,
     case_version,
 )
@@ -58,7 +59,8 @@ def arm(tmp_path):
         if fault == "corpus-set":
             del by_corpus["beta"]
         plan = Plan(
-            schema_version=1, subject_sha=sha,
+            schema_version=2, subject_sha=sha,
+            subject_pins=SubjectPins(relevance_gate=False, participation=fault == "pins"),
             lock_hash="4" * 64 if fault == "lock" else LOCK,
             source_cut=CUT.model_copy(update={"watermark_ms": 43}) if fault == "source" else CUT,
             budget=Budget(estimated_requests=6, max_requests=8, max_output_tokens=100),
@@ -113,6 +115,7 @@ def test_compare_requires_the_same_embedder_fingerprint(arm, capsys):
     pytest.param("corpus-set", "corpus k mapping differs", id="corpus-set"),
     pytest.param("k", "corpus k mapping differs", id="k"),
     pytest.param("lock", "lock_hash differs", id="lock"),
+    pytest.param("pins", "subject pins differ", id="pins"),
     pytest.param("source", "source_cut differs", id="source"),
 ])
 def test_compare_refuses_incomparable_arms(arm, fault, check_name, capsys):

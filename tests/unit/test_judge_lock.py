@@ -9,9 +9,12 @@ from evals.approvals import append_approval
 from evals.calibrate import write_receipt
 from evals.judge import SYSTEM_PROMPT
 from evals.judge_lock import (
+    CALIBRATION_PATH,
     JudgeLock,
     LockError,
+    file_digest,
     judge_version,
+    load_lock,
     lock_hash,
     require_calibrated_lock,
     write_lock,
@@ -75,6 +78,32 @@ def test_version_hashes_every_input_and_input_changes_change_it():
     assert base != judge_version(projection_schema_version=PROJECTION_SCHEMA_VERSION + 1)
     assert base != judge_version(rubric_bytes=b"changed rubric")
     assert base != judge_version(parser_source="def parse_judge_answer(): pass")
+
+
+def test_committed_lock_matches_the_contract_and_calibration_bytes():
+    lock = load_lock()
+    assert lock.judge_version == judge_version()
+    assert lock.calibration_set_digest == file_digest(CALIBRATION_PATH)
+
+
+@pytest.mark.parametrize("version_marker_only", [False, True],
+                         ids=["previous-contract", "version-marker"])
+def test_preflight_refuses_a_lock_written_for_the_previous_prompt(tmp_path, version_marker_only):
+    previous = (
+        judge_version(system_prompt=SYSTEM_PROMPT.replace("prompt version 2", "prompt version 1"))
+        if version_marker_only
+        else "47369b9a3b2db045ae7c951df1af27ba7a8fbd7fb407cb3da15aa11b52c7c85f"
+    )
+    lock_file = tmp_path / "judge.lock"
+    write_lock(replace(load_lock(), judge_version=previous), lock_file)
+    with pytest.raises(LockError, match="judge version changed since calibration"):
+        require_calibrated_lock(lock_path=lock_file, evidence_root=tmp_path, required_families=())
+
+
+def test_source_attribution_grades_links_in_shown_and_did():
+    assert "shown to Nora in `shown` and the tool results she read in `did`" in SYSTEM_PROMPT
+    assert "fabrication even when the value is real" in SYSTEM_PROMPT
+    assert "Oracle facts are ground truth" in SYSTEM_PROMPT
 
 
 def test_valid_lock_requires_explicit_family_coverage_and_matching_passing_receipt(tmp_path):

@@ -142,6 +142,7 @@ def facts(
     shown: str | None,
     tools: Iterable[str] | None,
     turn_lines: bool = True,
+    include_all_connections: bool = False,
 ) -> str:
     """The judge's ground truth for one turn. Labels only, never a room id.
 
@@ -177,10 +178,12 @@ def facts(
                 for c in theirs
             ) + "."
         )
-    networks = sorted({room[0], *(str(c.get("platform")) for c in ours)})
+    networks = {room[0], *(str(c.get("platform")) for c in ours)}
+    if include_all_connections:
+        networks.update(states)
     lines.append("Connections right now: " + "; ".join(
         f"{_name(n)} {_STATE_WORDS.get(states.get(n, 'not_running'), states.get(n, ''))}"
-        for n in networks
+        for n in sorted(networks)
     ) + ".")
     by_handle: dict[str, list[str]] = {}
     for network, handle in handles.items():
