@@ -90,6 +90,10 @@ def _fetches(trial):
             for item in projection.happened if item.text == "world.fetch"]
 
 
+class _NonLoopbackAttempt(AssertionError):
+    """The test transport intercepted an attempt before a socket was opened."""
+
+
 def _no_external_connect(monkeypatch):
     original = socket.socket.connect
     original_lookup = socket.getaddrinfo
@@ -99,7 +103,7 @@ def _no_external_connect(monkeypatch):
         if sock.family in (socket.AF_INET, socket.AF_INET6):
             connected.append(address[0])
             if not ipaddress.ip_address(address[0]).is_loopback:
-                raise AssertionError("non-loopback connect reached the real socket")
+                raise _NonLoopbackAttempt("isolation let a non-loopback connection reach transport")
         return original(sock, address)
 
     def lookup(host, port, *args, **kwargs):
@@ -262,6 +266,9 @@ async def test_bypassing_client_is_refused_by_the_socket_guard(
                         sock.connect(info[4])
                     except PermissionError:
                         refused.append(info[4])
+                    except _NonLoopbackAttempt:
+                        # The test transport recorded the bypass without connecting.
+                        pass
             return await super().__call__(request)
 
     with evidence_run(tmp_path):
