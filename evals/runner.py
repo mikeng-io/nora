@@ -45,7 +45,6 @@ from nora.subject.obtain import (
     Subject,
     SubjectSpec,
     build_config,
-    model_endpoint,
     obtain,
     surface_tool_names,
 )
@@ -230,7 +229,6 @@ class Runner:
         environment = IsolatedServices(
             database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
             model_gateway=gateway)
-        endpoint = model_endpoint(cfg, "eval_judge", self.judge_model) if gateway else None
         playback.bind(environment)
         bridge.environment = environment
         async with environment:
@@ -239,8 +237,9 @@ class Runner:
             driver = JourneyDriver(subject)
             bridge.wire_actions(driver.runtime, driver.semantic_now_ms)
             facts = await _facts(case, subject, cut, policy)
-            base_url, api_key, model = endpoint or (
-                environment.urls["llm.base_url"] + "/v1", "local", self.judge_model)
+            base_url, api_key, model = (
+                subject.cfg.endpoint("eval_judge", self.judge_model) if gateway else (
+                    environment.urls["llm.base_url"] + "/v1", "local", self.judge_model))
             judge = CanonicalJudge(base_url=base_url, api_key=api_key, model=model,
                                    served_model=self.served_judge_model,
                                    client=bounded_http_client() if gateway else None)

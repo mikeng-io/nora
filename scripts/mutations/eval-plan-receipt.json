@@ -121,8 +121,8 @@
   {
     "name": "live judge uses the tag route",
     "file": "evals/runner.py",
-    "old": "        endpoint = model_endpoint(cfg, \"eval_judge\", self.judge_model) if gateway else None",
-    "new": "        endpoint = model_endpoint(cfg, \"tag\", self.judge_model) if gateway else None",
+    "old": "                subject.cfg.endpoint(\"eval_judge\", self.judge_model) if gateway else (",
+    "new": "                subject.cfg.endpoint(\"tag\", self.judge_model) if gateway else (",
     "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_plan_admits_subject_and_judge_once_without_serializing_credentials"
   },
   {
@@ -285,5 +285,40 @@
     "old": "(SELECT coalesce(max(ts), 0) FROM messages) AS watermark_ms",
     "new": "0 AS watermark_ms",
     "target": "tests/integration/subject/test_eval_plan_receipt.py::test_source_cut_reads_database_name_revision_and_watermark"
+  },
+  {
+    "name": "planning leaves model endpoints on the Docker host alias",
+    "file": "nora/subject/obtain.py",
+    "old": "    return _model_config_from_host(_with(_read_eval_config(path), \"llm.model\", subject_model))",
+    "new": "    return _with(_read_eval_config(path), \"llm.model\", subject_model)",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_plan_admits_subject_and_judge_once_without_serializing_credentials"
+  },
+  {
+    "name": "live subject binds model endpoints before normalizing the Docker host alias",
+    "file": "nora/subject/environment.py",
+    "old": "            cfg = _model_config_from_host(\n                cfg, docker_host_resolves=self._egress.host == _DOCKER_HOST)",
+    "new": "            pass",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_plan_admits_subject_and_judge_once_without_serializing_credentials"
+  },
+  {
+    "name": "eval events serialize an echoed model credential",
+    "file": "nora/subject/eval_evidence.py",
+    "old": "            if self._redactor:\n                row = {key: self._redacted(value) for key, value in row.items()}",
+    "new": "            pass",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_auth_error_redacts_credential_from_all_evidence_and_output"
+  },
+  {
+    "name": "retained eval artifacts serialize an escaped credential",
+    "file": "nora/subject/eval_evidence.py",
+    "old": "            file.write(self._redactor.redact_bytes(data))",
+    "new": "            file.write(data)",
+    "target": "tests/unit/test_eval_runner_cli.py::test_retained_eval_diagnostic_redacts_json_escaped_credentials"
+  },
+  {
+    "name": "restore log writes the subprocess credential verbatim",
+    "file": "evals/runner_cli.py",
+    "old": "        log.write(redactor.redact_bytes(result.stdout))",
+    "new": "        log.write(result.stdout)",
+    "target": "tests/unit/test_eval_runner_cli.py::test_restore_diagnostic_redacts_output_before_retaining_log"
   }
 ]

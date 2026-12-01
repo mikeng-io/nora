@@ -21,9 +21,11 @@ task without being threaded through every call signature in between.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import sys
+from collections.abc import Iterable
 from typing import Any
 
 import structlog
@@ -31,22 +33,53 @@ import structlog
 _Processor = Any  # structlog.typing.Processor isn't exported in every version
 
 
+class CredentialRedactor:
+    """Redact configured values in text and bytes, including JSON string escapes."""
+
+    def __init__(self, secrets: Iterable[str] = ()) -> None:
+        self._secrets: set[str] = set()
+        self._text: re.Pattern[str] | None = None
+        self._bytes: re.Pattern[bytes] | None = None
+        self.include(secrets)
+
+    def include(self, secrets: Iterable[str]) -> None:
+        added = {secret for secret in secrets if secret} - self._secrets
+        if not added:
+            return
+        self._secrets.update(added)
+        forms = self._secrets | {
+            json.dumps(secret, ensure_ascii=ascii_only)[1:-1]
+            for secret in self._secrets for ascii_only in (False, True)
+        }
+        pattern = "|".join(map(re.escape, sorted(forms, key=len, reverse=True)))
+        self._text = re.compile(pattern)
+        self._bytes = re.compile(pattern.encode())
+
+    def __bool__(self) -> bool:
+        return self._text is not None
+
+    def redact_text(self, value: str) -> str:
+        return self._text.sub("***REDACTED***", value) if self._text is not None else value
+
+    def redact_bytes(self, value: bytes) -> bytes:
+        return self._bytes.sub(b"***REDACTED***", value) if self._bytes is not None else value
+
+
 def _make_redactor(secrets: list[str]) -> _Processor:
     """Redacts every configured secret from every value in the event dict —
     the message, the formatted exception text, and any extra field a call
     site attaches (`extra={...}`), for however many secrets `setup_logging`
     is given."""
-    active = [s for s in secrets if s]
+    redactor = CredentialRedactor(secrets)
 
     def redact(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
-        if not active:
+        if not redactor:
             return event_dict
         for key, value in list(event_dict.items()):
             text = value if isinstance(value, str) else str(value)
-            if any(secret in text for secret in active):
-                for secret in active:
-                    text = text.replace(secret, "***REDACTED***")
-                event_dict[key] = text
+            clean = redactor.redact_text(text)
+            if clean != text:
+                event_dict[key] = clean
         return event_dict
 
     return redact

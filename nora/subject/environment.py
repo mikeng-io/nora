@@ -204,9 +204,13 @@ class IsolatedServices:
 
     def bind_config(self, cfg: Any) -> Any:
         """Change resource addresses, retaining behavior and API base paths."""
-        from nora.subject.obtain import _with
+        from nora.subject.obtain import _DOCKER_HOST, _model_config_from_host, _with
 
         self.check()
+        if self._egress is not None:
+            # The gateway was resolved before the guard installed.
+            cfg = _model_config_from_host(
+                cfg, docker_host_resolves=self._egress.host == _DOCKER_HOST)
         for path, url in self.urls.items():
             node = cfg
             parts = path.split(".")
