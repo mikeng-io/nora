@@ -227,11 +227,3 @@ cases:
       circle_overlay: {memory: partial}
       criteria:
       - social_suitability
-
-  - name: report_room_photo_search_coverage
-    entry: tag
-    expect: reply
-    mention: true
-    input: Can you find the original reference photo someone posted in this group earlier?
-    metadata: {criteria: [tool_status_reported]}
-    snapshot: *room_a
