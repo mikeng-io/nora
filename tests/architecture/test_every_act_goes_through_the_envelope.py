@@ -138,6 +138,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'hashlib',
  'hmac',
  'html',
+ 'http.HTTPStatus',  # Reason phrases for replayed HTTP responses.
  'httpx',
  'httpx2',
  'importlib',
@@ -151,6 +152,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'logging',
  'math',
  'mimetypes',
+ 'multidict',  # Case-insensitive headers for replayed HTTP responses.
  'mypy_boto3_s3',
  'nora',
  'openai',
@@ -415,7 +417,11 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'people/app/holder_link.py': {'HolderLinkService.request_link PendingLink.request operation': 1},
  'platform/signal/consent.py': {'SignalLinkDelivery.deliver.send self._sender.send': 1,
                                'SignalLinkDelivery.deliver send': 1},
- 'subject/environment.py': {'IsolatedServices._start_redis asyncio.create_subprocess_exec': 1},
+ 'subject/environment.py': {
+     'IsolatedServices._start_redis asyncio.create_subprocess_exec': 1,
+     # The middleware hands an admitted request to aiohttp's transport.
+     'IsolatedServices._guard_aiohttp.request.route send': 1,
+ },
  **ORY_OWN_RECORDS,
 }
 

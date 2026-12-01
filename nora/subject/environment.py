@@ -678,7 +678,7 @@ class IsolatedServices:
                         and not request.extensions.get(_ADMITTED_DISPATCH)):
                     response = self._url_response(request.method, http_url(str(request.url)))
                     return _module.Response(response.status, headers=response.headers,
-                                            content=response.body, request=request)
+                                            content=response.body_bytes, request=request)
                 cause = await self._model_refusal_async(client, request)
                 if cause is None:
                     request.extensions[_ADMITTED_DISPATCH] = True
@@ -699,7 +699,7 @@ class IsolatedServices:
                         and not request.extensions.get(_ADMITTED_DISPATCH)):
                     response = self._url_response(request.method, http_url(str(request.url)))
                     return _module.Response(response.status, headers=response.headers,
-                                            content=response.body, request=request)
+                                            content=response.body_bytes, request=request)
                 cause = self._model_refusal(client, request)
                 if cause is None:
                     request.extensions[_ADMITTED_DISPATCH] = True

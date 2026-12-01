@@ -9,14 +9,14 @@
   {
     "name": "httpx and httpx2 sync dispatch use the URL world before transport",
     "file": "nora/subject/environment.py",
-    "old": "                if (self._url_world is not None and not self._declared_endpoint(str(request.url))\n                        and not request.extensions.get(_ADMITTED_DISPATCH)):\n                    response = self._url_response(request.method, http_url(str(request.url)))\n                    return _module.Response(response.status, headers=response.headers,\n                                            content=response.body, request=request)\n                cause = self._model_refusal(client, request)",
+    "old": "                if (self._url_world is not None and not self._declared_endpoint(str(request.url))\n                        and not request.extensions.get(_ADMITTED_DISPATCH)):\n                    response = self._url_response(request.method, http_url(str(request.url)))\n                    return _module.Response(response.status, headers=response.headers,\n                                            content=response.body_bytes, request=request)\n                cause = self._model_refusal(client, request)",
     "new": "                cause = self._model_refusal(client, request)",
     "target": "tests/integration/subject/test_egress_world.py::test_httpx_streams_url_world_in_sync_and_async_clients"
   },
   {
     "name": "httpx and httpx2 async dispatch use the URL world before transport",
     "file": "nora/subject/environment.py",
-    "old": "                if (self._url_world is not None and not self._declared_endpoint(str(request.url))\n                        and not request.extensions.get(_ADMITTED_DISPATCH)):\n                    response = self._url_response(request.method, http_url(str(request.url)))\n                    return _module.Response(response.status, headers=response.headers,\n                                            content=response.body, request=request)\n                cause = await self._model_refusal_async(client, request)",
+    "old": "                if (self._url_world is not None and not self._declared_endpoint(str(request.url))\n                        and not request.extensions.get(_ADMITTED_DISPATCH)):\n                    response = self._url_response(request.method, http_url(str(request.url)))\n                    return _module.Response(response.status, headers=response.headers,\n                                            content=response.body_bytes, request=request)\n                cause = await self._model_refusal_async(client, request)",
     "new": "                cause = await self._model_refusal_async(client, request)",
     "target": "tests/integration/subject/test_egress_world.py::test_httpx_streams_url_world_in_sync_and_async_clients"
   },
