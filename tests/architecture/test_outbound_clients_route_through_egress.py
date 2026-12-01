@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parents[2] / "nora"
 # Imports alone cannot establish that traffic takes a seam. The subject
 # integration tests drive the dynamic HTTP clients through the actual guard.
 SEAMS = {
-    "aiohttp": "per-request middleware: URL world, bound HTTP, admitted embedder; "
-               "bridge and computerd WebSocket handshakes require their bound service",
+    "aiohttp": "per-request middleware: URL-world HTTP, bound HTTP and WebSocket upgrades, "
+               "admitted embedder; unbound WebSocket upgrades are refused",
     "httpx": "sync and async send seam: URL world, bound HTTP, admitted gateway",
     "httpx2": "sync and async send seam before the native transport: same policy as httpx",
     "openai": "httpx or httpx2 send seam for the model and media SDK",
