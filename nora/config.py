@@ -3380,8 +3380,7 @@ class Config(BaseModel):
     store: StoreConfig
     # Optional, and defaulted — see `MediaConfig`.
     media: MediaConfig = MediaConfig()
-    # Optional and defaulted — see `RouteConfig`. Off unless an operator turns
-    # it on; a config.toml without a `[route]` section keeps loading.
+    # Routing is off until enabled with a Maps key.
     route: RouteConfig = RouteConfig()
     transit: TransitConfig = TransitConfig()
     street_parking: StreetParkingConfig = StreetParkingConfig()
