@@ -82,24 +82,6 @@ async def settle_turn(driver: JourneyDriver, admitted: Admitted, seconds: float)
     return Settled("silent", receipt, reason=str(reason))
 
 
-async def settle_participation(
-    driver: JourneyDriver, admitted: Admitted, seconds: float,
-) -> Settled:
-    """The admitted candidate's fold, its room watermark and the fire it owns."""
-    candidate = next((row for row in admitted.work if row["kind"] == "participation"), None)
-    if candidate is None:
-        raise EvidenceError("a participation wait requires the message's participation work")
-    settled = await driver.wait_participation_settled(candidate, seconds=seconds)
-    fire, actions = settled["fire"], settled["actions"]
-    receipt = {"candidate": settled["candidate_id"], "fire": fire["id"],
-               "window_end_ms": settled["window_end_ms"],
-               "actions": [row["action_id"] for row in actions]}
-    if (delivered := _delivery(actions, receipt)) is not None:
-        return delivered
-    return Settled("silent", receipt,
-                   reason=str((fire["result"] or {}).get("outcome") or fire["state"]))
-
-
 async def settle_wake(driver: JourneyDriver, admitted: Admitted, seconds: float) -> Settled:
     """The message's own graph wake claim, closed."""
     envelope = admitted.envelope
@@ -130,6 +112,5 @@ def binding(admitted: Admitted, settled: Settled) -> dict[str, str]:
 #: A wait stimulus's kind -> the owner whose rows prove the message settled.
 SETTLERS: Mapping[str, Callable[[JourneyDriver, Admitted, float], Awaitable[Settled]]] = {
     "turn_settled": settle_turn,
-    "participation_settled": settle_participation,
     "wake_closed": settle_wake,
 }
