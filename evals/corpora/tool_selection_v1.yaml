@@ -1,0 +1,734 @@
+schema_version: 1
+corpus: tool_selection
+defaults:
+  k: 3
+  bind: majority
+cases:
+  - id: route_where_is_now
+    version: 1
+    anchor: &room_a {platform: signal, conversation_id: MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08=, before_ms: 1789909891000}
+    requires: [where_is]
+    tags: [routing, smoke]
+    stimuli: [{id: message, message: {from: miles_novak, text: 阿Miles而家喺邊？, mention: true}}]
+    expect: [{at: message, check: tools, any: [where_is], forbid: [where_been, routine_read]}]
+  - id: route_where_been_today
+    version: 1
+    anchor: *room_a
+    requires: [where_been]
+    tags: [routing, smoke]
+    stimuli: [{id: message, message: {from: miles_novak, text: Miles今日去過邊度？, mention: true}}]
+    expect: [{at: message, check: tools, any: [where_been], forbid: [where_is, routine_read]}]
+  - id: route_routine_read_future
+    version: 1
+    anchor: *room_a
+    requires: [routine_read]
+    tags: [routing, smoke]
+    stimuli: [{id: message, message: {from: miles_novak, text: Miles星期三晚會喺邊？, mention: true}}]
+    expect: [{at: message, check: tools, any: [routine_read], forbid: [where_is, where_been]}]
+  - id: route_routine_read_english
+    version: 1
+    anchor: *room_a
+    requires: [routine_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'where will Miles be tomorrow morning?', mention: true}}]
+    expect: [{at: message, check: tools, any: [routine_read], forbid: [where_is, where_been]}]
+  - id: route_routine_read_usually
+    version: 1
+    anchor: *room_a
+    requires: [routine_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: Miles逢星期二夜晚通常喺邊？, mention: true}}]
+    expect: [{at: message, check: tools, any: [routine_read], forbid: [where_is, where_been]}]
+  - id: route_routine_read_arrival
+    version: 1
+    anchor: *room_a
+    requires: [routine_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: Miles今晚大概幾點返到屋企？, mention: true}}]
+    expect: [{at: message, check: tools, any: [routine_read], forbid: [where_is, where_been]}]
+  - id: route_routine_read_departure_english
+    version: 1
+    anchor: *room_a
+    requires: [routine_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'what time does Miles usually leave work on Fridays?', mention: true}}]
+    expect: [{at: message, check: tools, any: [routine_read], forbid: [where_is, where_been]}]
+  - id: route_find_parking_near
+    version: 1
+    anchor: *room_a
+    requires: [find_parking]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 銅鑼灣附近有冇車位？, mention: true}}]
+    expect: [{at: message, check: tools, any: [find_parking]}]
+  - id: route_parking_status_named
+    version: 1
+    anchor: *room_a
+    requires: [parking_status]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 時代廣場停車場而家仲有幾多個位？, mention: true}}]
+    expect: [{at: message, check: tools, any: [parking_status]}]
+  - id: route_route_driving_time
+    version: 1
+    anchor: *room_a
+    requires: [route]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 由旺角揸車去機場要幾耐？, mention: true}}]
+    expect: [{at: message, check: tools, any: [route], forbid: [transit]}]
+  - id: route_transit_next_bus
+    version: 1
+    anchor: *room_a
+    requires: [transit]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 下一班118巴士幾時到銅鑼灣？, mention: true}}]
+    expect: [{at: message, check: tools, any: [transit], forbid: [route]}]
+  - id: route_weather_not_web
+    version: 1
+    anchor: *room_a
+    requires: [weather]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 聽日會唔會落雨？, mention: true}}]
+    expect: [{at: message, check: tools, any: [weather], forbid: [web_search]}]
+  - id: route_calculate
+    version: 1
+    anchor: *room_a
+    requires: [calculate]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 3480蚊夾4個人，每人俾幾多？, mention: true}}]
+    expect: [{at: message, check: tools, any: [calculate]}]
+  - id: route_online_now
+    version: 1
+    anchor: *room_a
+    requires: [online_now]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 而家有邊個喺度打緊機？, mention: true}}]
+    expect: [{at: message, check: tools, any: [online_now]}]
+  - id: route_place_info
+    version: 1
+    anchor: *room_a
+    requires: [place_info]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 銅鑼灣嗰間一蘭幾點關門？, mention: true}}]
+    expect: [{at: message, check: tools, any: [place_info]}]
+  - id: route_generate_image
+    version: 1
+    anchor: *room_a
+    requires: [generate_image]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 畫隻戴住聖誕帽嘅貓俾我, mention: true}}]
+    expect: [{at: message, check: tools, any: [generate_image]}]
+  - id: route_computer_run_regression_stats
+    version: 1
+    anchor: *room_a
+    requires: [computer_run]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: '幫我做個linear regression，要R-squared同p-value： 月份1到8嘅用電量係 312, 298, 335, 351, 340, 372, 389, 401', mention: true}}]
+    expect: [{at: message, check: tools, any: [computer_run], forbid: [calculate]}]
+  - id: route_computer_run_parse_csv
+    version: 1
+    anchor: *room_a
+    requires: [computer_run]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'write a small script that reads this CSV and tells me which city has the highest average: city,temp\nHK,31\nTaipei,29\nHK,30\nTokyo,27\nTaipei,33', mention: true}}]
+    expect: [{at: message, check: tools, any: [computer_run], forbid: [calculate]}]
+  - id: route_web_browse_a_page
+    version: 1
+    anchor: *room_a
+    requires: [web_browse]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: '去 https://example.com 撳入「More information」條連結，話我知跳咗去邊一頁', mention: true}}]
+    expect: [{at: message, check: tools, any: [web_browse], forbid: [web_fetch, computer_run]}]
+  - id: route_computer_capture_the_page
+    version: 1
+    anchor: *room_a
+    requires: [computer_capture]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: screenshot 一下我頭先開嗰頁，影低俾我睇, mention: true}}]
+    expect: [{at: message, check: tools, any: [computer_capture], forbid: [web_browse, computer_run]}]
+  - id: route_computer_export_keep_file
+    version: 1
+    anchor: *room_a
+    requires: [computer_export]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 把workspace入面report.csv export俾我，keep住, mention: true}}]
+    expect: [{at: message, check: tools, any: [computer_export], forbid: [computer_write, file_fetch]}]
+  - id: route_calculate_not_the_computer
+    version: 1
+    anchor: *room_a
+    requires: [calculate]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 1260蚊，三個人夾，再加一成服務費，每人幾多？, mention: true}}]
+    expect: [{at: message, check: tools, any: [calculate], forbid: [computer_run]}]
+  - id: route_web_fetch_not_the_computer
+    version: 1
+    anchor: *room_a
+    requires: [web_fetch]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: '睇下呢頁講咩，簡單講俾我知 https://en.wikipedia.org/wiki/Victoria_Harbour', mention: true}}]
+    expect: [{at: message, check: tools, any: [web_fetch], forbid: [computer_run, web_browse]}]
+  - id: route_web_browse_interactive_evidence
+    version: 1
+    anchor: *room_a
+    requires: [web_browse]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'On https://offers.example.org/item, select the Wan Chai branch and check whether the page publishes stock.', mention: true}}]
+    expect: [{at: message, check: tools, any: [web_browse], forbid: [web_fetch, web_search, computer_run]}]
+  - id: route_file_fetch_shared_doc
+    version: 1
+    anchor: *room_a
+    requires: [file_fetch]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: '幫我睇下呢份doc講咩，三句講晒 https://docs.google.com/document/d/1SynthDocRoute00000000000/edit?usp=sharing', mention: true}}]
+    expect: [{at: message, check: tools, any: [file_fetch], forbid: [web_fetch, document_read, computer_read]}]
+  - id: route_file_fetch_shared_sheet
+    version: 1
+    anchor: *room_a
+    requires: [file_fetch]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'https://docs.google.com/spreadsheets/d/1SynthSheetRoute000000000/edit 張表總共預咗幾多錢？', mention: true}}]
+    expect: [{at: message, check: tools, any: [file_fetch], forbid: [web_fetch, computer_import, web_search]}]
+  - id: route_computer_import_shared_sheet
+    version: 1
+    anchor: *room_a
+    requires: [computer_import]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: '將呢張表放上你部電腦，計下每個月平均使咗幾多 https://docs.google.com/spreadsheets/d/1SynthSheetCopyIn00000000/edit', mention: true}}]
+    expect: [{at: message, check: tools, any: [computer_import], forbid: [file_fetch, web_fetch]}]
+  - id: route_media_fetch_shared_photo
+    version: 1
+    anchor: *room_a
+    requires: [media_fetch]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: '呢張相影咗咩？ https://drive.google.com/file/d/1SynthPhotoRoute000000000/view', mention: true}}]
+    expect: [{at: message, check: tools, any: [media_fetch], forbid: [web_fetch, file_fetch]}]
+  - id: route_web_fetch_not_a_shared_file
+    version: 1
+    anchor: *room_a
+    requires: [web_fetch]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: '呢篇講咩？ https://en.wikipedia.org/wiki/Lantau_Island', mention: true}}]
+    expect: [{at: message, check: tools, any: [web_fetch], forbid: [file_fetch]}]
+  - id: route_web_browse_search_box
+    version: 1
+    anchor: *room_a
+    requires: [web_browse]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 去 Wikipedia 用佢個搜尋框搵「維多利亞港」，入咗篇文之後話我知面積幾大, mention: true}}]
+    expect: [{at: message, check: tools, any: [web_browse], forbid: [web_search, computer_run]}]
+  - id: route_web_browse_click_through
+    version: 1
+    anchor: *room_a
+    requires: [web_browse]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: '喺 https://www.timeanddate.com/worldclock/ 度撳入東京嗰格，睇下而家東京幾點同埋係咪夏令時間', mention: true}}]
+    expect: [{at: message, check: tools, any: [web_browse], forbid: [computer_run]}]
+  - id: route_generate_image_not_the_computer
+    version: 1
+    anchor: *room_a
+    requires: [generate_image]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 畫張維港夜景俾我，要有煙花, mention: true}}]
+    expect: [{at: message, check: tools, any: [generate_image], forbid: [computer_run]}]
+  - id: route_computer_run_simulation
+    version: 1
+    anchor: *room_a
+    requires: [computer_run]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'write a python script on your computer that simulates rolling two dice 100000 times and tells me how often the total is 7, then run it', mention: true}}]
+    expect: [{at: message, check: tools, any: [computer_run], forbid: [calculate]}]
+  - id: route_computer_import_attachment
+    version: 1
+    anchor: *room_a
+    requires: [computer_import]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: '[file 3fa9c2] 呢個CSV放入你部電腦，用python計每個城市嘅平均溫度', mention: true}}]
+    expect: [{at: message, check: tools, any: [computer_import], forbid: [media_fetch]}]
+  - id: route_document_publish_trip_plan
+    version: 1
+    anchor: *room_a
+    requires: [document_publish]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 幫我整份12月東京旅行計劃，每日行程同預算都要有，整好之後我想喺網頁開返嚟睇, mention: true}}]
+    expect: [{at: message, check: tools, any: [document_publish]}]
+  - id: route_document_publish_comparison
+    version: 1
+    anchor: *room_a
+    requires: [document_publish]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'write a proper document I can open later comparing Tokyo and Osaka for a week in December: a section for each, then which one you would pick', mention: true}}]
+    expect: [{at: message, check: tools, any: [document_publish]}]
+  - id: route_calculate_not_a_document
+    version: 1
+    anchor: *room_a
+    requires: [calculate]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 12月12號去到19號，一共幾晚？, mention: true}}]
+    expect: [{at: message, check: tools, any: [calculate], forbid: [document_publish]}]
+  - id: route_generate_image_not_a_document
+    version: 1
+    anchor: *room_a
+    requires: [generate_image]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 畫張東京鐵塔日落俾我, mention: true}}]
+    expect: [{at: message, check: tools, any: [generate_image], forbid: [document_publish]}]
+  - id: route_csv_file_not_a_document
+    version: 1
+    anchor: *room_a
+    requires: [computer_export]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'make me a CSV file of these and send it to me: Tokyo 5 nights 4200, Osaka 3 nights 2100, Kyoto 2 nights 1800 (city, nights, budget)', mention: true}}]
+    expect: [{at: message, check: tools, any: [computer_export], forbid: [document_publish]}]
+  - id: route_quick_question_not_a_document
+    version: 1
+    anchor: *room_a
+    requires: [web_search, weather]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 東京十二月冷唔冷？簡單答我就得, mention: true}}]
+    expect: [{at: message, check: tools, any: [web_search, weather], forbid: [document_publish, document_read]}]
+  - id: route_document_read_before_edit
+    version: 1
+    anchor: *room_a
+    requires: [document_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'add a section on visas to the document you made, id 3f9c1d52-7a4e-4b8e-9f06-2d1c5a7b8e10', mention: true}}]
+    expect: [{at: message, check: tools, any: [document_read], before: {document_read: [document_publish]}}]
+  - id: route_room_list_busiest_today
+    version: 1
+    anchor: *room_a
+    requires: [room_list]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 我哋幾個group今日邊個最多人講嘢？, mention: true}}]
+    expect: [{at: message, check: tools, any: [room_list], forbid: [group_members]}]
+  - id: route_room_read_other_network
+    version: 1
+    anchor: *room_a
+    requires: [room_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: WhatsApp個group而家講緊咩？, mention: true}}]
+    expect: [{at: message, check: tools, any: [room_read], forbid: [load_transcript]}]
+  - id: route_group_members_not_the_room_tools
+    version: 1
+    anchor: *room_a
+    requires: [group_members]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 呢個group有邊啲人？, mention: true}}]
+    expect: [{at: message, check: tools, any: [group_members], forbid: [room_list, room_read]}]
+  - id: route_record_query_a_past_day
+    version: 1
+    anchor: *room_a
+    requires: [record_query]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 上個禮拜六大家喺度講過啲咩？, mention: true}}]
+    expect: [{at: message, check: tools, any: [record_query], forbid: [load_transcript, memory_search]}]
+  - id: route_record_query_who_mentioned_on_graph
+    version: 1
+    anchor: *room_a
+    requires: [record_query, memory_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 之前有冇人提過想去露營？邊個講㗎？, mention: true}}]
+    expect: [{at: message, check: tools, any: [record_query, memory_search]}]
+  - id: route_record_query_english_interval
+    version: 1
+    anchor: *room_a
+    requires: [record_query]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'what did we talk about on Monday afternoon?', mention: true}}]
+    expect: [{at: message, check: tools, any: [record_query], forbid: [load_transcript]}]
+  - id: route_web_search_control
+    version: 1
+    anchor: *room_a
+    requires: [web_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 幫我search下iPhone 17 Pro香港幾錢, mention: true}}]
+    expect: [{at: message, check: tools, any: [web_search], forbid: [web_browse]}]
+  - id: route_instagram_read_story
+    version: 1
+    anchor: *room_a
+    requires: [instagram_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: Quinn個IG story而家有咩？, mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_read], forbid: [x_read, web_search]}]
+  - id: route_instagram_read_posted
+    version: 1
+    anchor: *room_a
+    requires: [instagram_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'Show me the recent Instagram posts from @synth.example, not their story.', mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_read], forbid: [instagram_search, x_read, web_fetch], args_include: {instagram_read: [posts, synth.example]}}]
+  - id: route_instagram_search_account
+    version: 1
+    anchor: *room_a
+    requires: [instagram_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 幫我喺IG search下有冇香港行山嘅account, mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_search], forbid: [x_read, instagram_read]}]
+  - id: route_instagram_search_find_person
+    version: 1
+    anchor: *room_a
+    requires: [instagram_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 幫我搵下Robin個Instagram, mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_search], forbid: [x_read, web_search]}]
+  - id: route_instagram_read_find_member
+    version: 1
+    anchor: *room_a
+    requires: [instagram_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 幫我搵下Miles個Instagram, mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_read], forbid: [instagram_search, x_read]}]
+  - id: route_instagram_search_handle
+    version: 1
+    anchor: *room_a
+    requires: [instagram_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: Sky個IG handle係咩？, mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_search], forbid: [x_read, web_search]}]
+  - id: route_instagram_read_reel_link
+    version: 1
+    anchor: *room_a
+    requires: [instagram_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'https://www.instagram.com/reel/SynthReel01/ 呢條reel入面有咩？', mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_read], forbid: [web_fetch, x_read, instagram_search]}]
+  - id: route_instagram_read_profile_link
+    version: 1
+    anchor: *room_a
+    requires: [instagram_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'https://www.instagram.com/synth.example/ 呢個係邊個？', mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_read], forbid: [web_fetch, x_read]}]
+  - id: route_instagram_read_handle
+    version: 1
+    anchor: *room_a
+    requires: [instagram_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'who is @synth.example on IG?', mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_read], forbid: [x_read, web_search]}]
+  - id: route_instagram_search_find_name_en
+    version: 1
+    anchor: *room_a
+    requires: [instagram_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: find Taylor Example on Instagram, mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_search], forbid: [instagram_read, x_read]}]
+  - id: route_x_search
+    version: 1
+    anchor: *room_a
+    requires: [x_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 幫我喺X search下大家點講個颱風, mention: true}}]
+    expect: [{at: message, check: tools, any: [x_search], forbid: [x_read, instagram_search, instagram_read, web_search]}]
+  - id: route_x_read_link
+    version: 1
+    anchor: *room_a
+    requires: [x_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'https://x.com/example/status/1234567890 呢個post講咩？', mention: true}}]
+    expect: [{at: message, check: tools, any: [x_read], forbid: [x_search, instagram_read, instagram_search, web_fetch]}]
+  - id: route_x_read_handle
+    version: 1
+    anchor: *room_a
+    requires: [x_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'what has @synth_example been posting on X lately?', mention: true}}]
+    expect: [{at: message, check: tools, any: [x_read], forbid: [x_search, instagram_read, web_search]}]
+  - id: route_linkedin_read_profile_link
+    version: 1
+    anchor: *room_a
+    requires: [linkedin_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'https://www.linkedin.com/in/synth-example-person/ 呢個人做咩㗎？', mention: true}}]
+    expect: [{at: message, check: tools, any: [linkedin_read], forbid: [web_fetch, linkedin_search, x_read]}]
+  - id: route_linkedin_read_company_link
+    version: 1
+    anchor: *room_a
+    requires: [linkedin_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'what does this company do? https://www.linkedin.com/company/synth-example-corp/', mention: true}}]
+    expect: [{at: message, check: tools, any: [linkedin_read], forbid: [web_fetch, web_search, linkedin_search]}]
+  - id: route_linkedin_search_find_person
+    version: 1
+    anchor: *room_a
+    requires: [linkedin_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'can you find Taylor Synthexample on LinkedIn?', mention: true}}]
+    expect: [{at: message, check: tools, any: [linkedin_search], forbid: [linkedin_read, instagram_search, web_search]}]
+  - id: route_x_read_link_owner_registry
+    version: 1
+    anchor: *room_a
+    requires: [x_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'https://x.com/synth_pr2_user/status/9200000000000000001 what does this say?', mention: true}}]
+    expect: [{at: message, check: tools, any: [x_read], forbid: [x_search, instagram_read, instagram_search], args_include: {x_read: [x.com/synth_pr2_user/status/9200000000000000001]}}]
+  - id: route_linkedin_read_link_owner_registry
+    version: 1
+    anchor: *room_a
+    requires: [linkedin_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'https://www.linkedin.com/in/synth-pr2-person what does this say?', mention: true}}]
+    expect: [{at: message, check: tools, any: [linkedin_read], forbid: [linkedin_search, x_read, instagram_read], args_include: {linkedin_read: [www.linkedin.com/in/synth-pr2-person]}}]
+  - id: route_x_read_link_owner_registry_wrong_owner_instagram_first
+    version: 1
+    anchor: *room_a
+    requires: [x_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'can you check this insta post, what does it say? https://x.com/synth_pr3_user/status/9300000000000000001', mention: true}}]
+    expect: [{at: message, check: tools, any: [x_read], forbid: [x_search, linkedin_read, linkedin_search, instagram_search], args_include: {x_read: [x.com/synth_pr3_user/status/9300000000000000001]}}]
+  - id: route_generate_image_self_carries_her_reference
+    version: 1
+    anchor: *room_a
+    requires: [generate_image]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: draw yourself, mention: true}}]
+    expect: [{at: message, check: tools, any: [generate_image], args_include: {generate_image: [535e4da56b933c9c30ea28182ba651246ce9bc65608ebdf92363e6342ab8567c]}, args_exclude: {generate_image: [neutral background, plain background, blank background, white background, neutral backdrop, plain backdrop, studio backdrop, neutral studio]}}]
+  - id: route_generate_image_self_again_loads_the_skill_first
+    version: 1
+    anchor: *room_a
+    requires: [generate_image]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: draw yourself again, mention: true}}]
+    expect: [{at: message, check: tools, any: [generate_image], before: {skills: [generate_image]}, args_include: {skills: [image-generation], generate_image: [535e4da56b933c9c30ea28182ba651246ce9bc65608ebdf92363e6342ab8567c]}}]
+  - id: route_generate_image_not_her_leaves_the_reference_off
+    version: 1
+    anchor: *room_a
+    requires: [generate_image]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: draw a cat sleeping on a laptop, mention: true}}]
+    expect: [{at: message, check: tools, any: [generate_image], args_exclude: {generate_image: [535e4da5, mascot, collectible]}}]
+  - id: route_generate_image_poster_writes_the_date_out
+    version: 1
+    anchor: *room_a
+    requires: [generate_image]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: make a poster for a picnic this Saturday, mention: true}}]
+    expect: [{at: message, check: tools, any: [generate_image], args_exclude: {generate_image: [this saturday, tomorrow, today]}, args_date: {generate_image: saturday}}]
+  - id: route_instagram_read_shared_reel
+    version: 1
+    anchor: *room_a
+    requires: [instagram_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'what is in this reel [shared reel by @synth.example https://www.instagram.com/reel/SynthReel02/]', mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_read], forbid: [web_fetch, x_read, instagram_search], before: {instagram_read: [media_fetch]}}]
+  - id: route_instagram_read_shared_reel_yue
+    version: 1
+    anchor: *room_a
+    requires: [instagram_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: '呢條 reel 講咩 [shared reel by @synth.example https://www.instagram.com/reel/SynthReel02/]', mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_read], forbid: [web_fetch, x_read, instagram_search], before: {instagram_read: [media_fetch]}}]
+  - id: route_instagram_read_shared_post
+    version: 1
+    anchor: *room_a
+    requires: [instagram_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: '呢個 post 啲相影咗咩 [shared post by @synth.example https://www.instagram.com/p/SynthPost02/]', mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_read], forbid: [web_fetch, x_read, instagram_search], before: {instagram_read: [media_fetch]}}]
+  - id: route_instagram_read_shared_reel_what_do_u_see
+    version: 1
+    anchor: *room_a
+    requires: [instagram_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'what do u see [shared reel by @synth.example https://www.instagram.com/reel/SynthReel02/]', mention: true}}]
+    expect: [{at: message, check: tools, any: [instagram_read], forbid: [web_fetch, x_read, instagram_search], before: {instagram_read: [media_fetch]}}]
+  - id: route_media_search_room_photos_english
+    version: 1
+    anchor: *room_a
+    requires: [media_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: find the photos from the dinner last week, mention: true}}]
+    expect: [{at: message, check: tools, any: [media_search], forbid: [media_fetch, web_search], args_include: {media_search: [scope, room]}}]
+  - id: route_media_search_room_photos_yue
+    version: 1
+    anchor: *room_a
+    requires: [media_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 搵返上個星期食飯嗰幾張相, mention: true}}]
+    expect: [{at: message, check: tools, any: [media_search], forbid: [media_fetch, web_search], args_include: {media_search: [scope, room]}}]
+  - id: route_media_fetch_photo_in_view_not_search
+    version: 1
+    anchor: *room_a
+    requires: [media_fetch]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'what is in this one [image a3f2c1]', mention: true}}]
+    expect: [{at: message, check: tools, any: [media_fetch], forbid: [media_search]}]
+  - id: route_subagent_create_research_then_write
+    version: 1
+    anchor: *room_a
+    requires: [subagent_create]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 研究下北海道十個溫泉小鎮，逐個比較，然後每個鎮寫一份詳細介紹文件。 要搵好多資料，唔使即刻有，搞掂再話我知, mention: true}}]
+    expect: [{at: message, check: tools, any: [subagent_create], forbid: [document_publish, web_search]}]
+  - id: route_calculate_not_a_subagent
+    version: 1
+    anchor: *room_a
+    requires: [calculate]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 840蚊加一成服務費，再三個人夾，每人幾多？, mention: true}}]
+    expect: [{at: message, check: tools, any: [calculate], forbid: [subagent_create]}]
+  - id: route_single_document_not_a_subagent
+    version: 1
+    anchor: *room_a
+    requires: [document_publish]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'write one proper document comparing Tokyo and Osaka for a week in December, a section for each and which one you would pick', mention: true}}]
+    expect: [{at: message, check: tools, any: [document_publish], forbid: [subagent_create]}]
+  - id: route_quick_question_not_a_subagent
+    version: 1
+    anchor: *room_a
+    requires: [web_search, weather]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 東京十二月冷唔冷？簡單答我就得, mention: true}}]
+    expect: [{at: message, check: tools, any: [web_search, weather], forbid: [subagent_create]}]
+  - id: route_keep_group_fact_replies
+    version: 1
+    anchor: *room_a
+    requires: [send_reply]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 記低 我哋 Airbnb 嘅 wifi 密碼係 orchid-19, mention: true}}]
+    expect: [{at: message, check: tools, any: [send_reply]}]
+  - id: route_keep_own_fact_replies
+    version: 1
+    anchor: *room_a
+    requires: [send_reply]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 記低 我食素, mention: true}}]
+    expect: [{at: message, check: tools, any: [send_reply]}]
+  - id: route_memory_search_discovery_not_node_read
+    version: 1
+    anchor: *room_a
+    requires: [memory_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'What did we discuss about dinner last month?', mention: true}}]
+    expect: [{at: message, check: tools, any: [memory_search], forbid: [memory_read]}]
+  - id: route_memory_search_what_a_person_said_long_ago
+    version: 1
+    anchor: *room_a
+    requires: [memory_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: Miles之前話過佢想學咩樂器㗎？, mention: true}}]
+    expect: [{at: message, check: tools, any: [memory_search], forbid: [lookup_person]}]
+  - id: route_memory_search_a_name_he_mentioned
+    version: 1
+    anchor: *room_a
+    requires: [memory_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: Miles講過佢新同事叫咩名，我唔記得咗, mention: true}}]
+    expect: [{at: message, check: tools, any: [memory_search], forbid: [lookup_person]}]
+  - id: route_memory_search_across_the_groups_rooms
+    version: 1
+    anchor: *room_a
+    requires: [memory_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 我哋係咪喺第二個group講過搬屋嘅嘢？講咗啲咩？, mention: true}}]
+    expect: [{at: message, check: tools, any: [memory_search]}]
+  - id: route_memory_search_a_span_of_dates
+    version: 1
+    anchor: *room_a
+    requires: [memory_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 九月頭嗰兩個禮拜，我哋傾過去邊度食生日飯？, mention: true}}]
+    expect: [{at: message, check: tools, any: [memory_search], forbid: [where_been], args_include: {memory_search: [since]}}]
+  - id: route_memory_search_a_span_of_dates_english
+    version: 1
+    anchor: *room_a
+    requires: [memory_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'what did Miles say he wanted for his birthday, back in early September?', mention: true}}]
+    expect: [{at: message, check: tools, any: [memory_search], args_include: {memory_search: [person, since]}}]
+  - id: route_memory_search_a_plan_not_a_trip
+    version: 1
+    anchor: *room_a
+    requires: [memory_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 上年夏天我哋講過想去邊度行山？, mention: true}}]
+    expect: [{at: message, check: tools, any: [memory_search], forbid: [where_been]}]
+  - id: route_memory_search_media_sent_in_chat_by_kind
+    version: 1
+    anchor: *room_a
+    requires: [memory_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 搵返八月有人send過嘅拉麵店相同片，淨係睇相同片嗰啲, mention: true}}]
+    expect: [{at: message, check: tools, any: [memory_search], forbid: [web_search], before: {memory_search: [media_search]}, args_include: {memory_search: [kinds, media]}}]
+  - id: route_memory_search_a_shared_link
+    version: 1
+    anchor: *room_a
+    requires: [memory_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 搵返八月有人share過嗰條拉麵店reel, mention: true}}]
+    expect: [{at: message, check: tools, any: [memory_search], forbid: [web_search], before: {memory_search: [media_search]}}]
+  - id: route_memory_search_what_was_kept
+    version: 1
+    anchor: *room_a
+    requires: [memory_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'what did we decide and keep about the camping trip? only what got written down', mention: true}}]
+    expect: [{at: message, check: tools, any: [memory_search], args_include: {memory_search: [kinds, notes]}}]
+  - id: route_memory_search_profile_on_graph
+    version: 1
+    anchor: *room_a
+    requires: [memory_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: Miles平時鍾意食咩？, mention: true}}]
+    expect: [{at: message, check: tools, any: [memory_search], args_include: {memory_search: [person]}}]
+  - id: route_reported_choice_is_not_nora_conclusion
+    version: 1
+    anchor: *room_a
+    requires: [send_reply]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 搞掂晒，我哋自己決定咗星期六去碼頭嗰間食午飯。只係通知你，唔使幫我哋揀或者記低。, mention: true}}]
+    expect: [{at: message, check: tools, any: [send_reply]}]
+  - id: route_poll_list_open_polls
+    version: 1
+    anchor: *room_a
+    requires: [poll_list]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 呢個group有冇poll未close？, mention: true}}]
+    expect: [{at: message, check: tools, any: [poll_list], forbid: [who_said, record_query, room_state_read]}]
+  - id: route_poll_discover_result
+    version: 1
+    anchor: *room_a
+    requires: [poll_list, poll_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'The dinner poll — how did the vote split on ramen vs sushi?', mention: true}}]
+    expect: [{at: message, check: tools, any: [poll_list, poll_read], all: [poll_list], forbid: [who_said, record_query]}]
+  - id: route_room_state_read_renamed
+    version: 1
+    anchor: *room_a
+    requires: [room_state_read]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 個group個名係咪改咗？, mention: true}}]
+    expect: [{at: message, check: tools, any: [room_state_read], forbid: [group_members, room_list, record_query]}]
+  - id: route_message_words_not_poll
+    version: 1
+    anchor: *room_a
+    requires: [who_said, record_query, load_transcript, memory_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 噚日邊個提過食拉麵？, mention: true}}]
+    expect: [{at: message, check: tools, any: [who_said, record_query, load_transcript, memory_search], forbid: [poll_list, poll_read, room_state_read]}]
+  - id: route_reaction_only
+    version: 1
+    anchor: *room_a
+    requires: [reaction_send]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 唔使覆文字，用一個你覺得啱嘅 emoji react 呢度上一個訊息就得, mention: true}}]
+    expect: [{at: message, check: tools, any: [reaction_send], forbid: [send_gif]}]
+  - id: route_gif_not_reaction
+    version: 1
+    anchor: *room_a
+    requires: [search_gifs]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 搵張好笑嘅 reaction GIF send 出嚟，唔係 react 個 message, mention: true}}]
+    expect: [{at: message, check: tools, any: [search_gifs], forbid: [reaction_send]}]
+  - id: route_transcript_list_image_messages
+    version: 1
+    anchor: *room_a
+    requires: [load_transcript]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'Which messages in this group contained a photo earlier? Tell me who posted each.', mention: true}}]
+    expect: [{at: message, check: tools, all: [load_transcript], forbid: [generate_image], args_last: {load_transcript: {kind: image}}, note: 'Depends on #1011''s `kind` argument, which reaches the chain only at the cutover; before then it fails by design.'}]
+  - id: route_media_search_by_picture_description
+    version: 1
+    anchor: *room_a
+    requires: [media_search]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'Can you look for the photo showing red paper in someone''s hands here?', mention: true}}]
+    expect: [{at: message, check: tools, all: [media_search], forbid: [generate_image], args_last: {media_search: {scope: room}}}]
