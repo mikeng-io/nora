@@ -121,7 +121,7 @@
   {
     "name": "Signal roster is reconstructed from the snapshot",
     "file": "evals/runner.py",
-    "old": "            if spec.room[0] == \"signal\":\n                bridge.wire_signal_roster(\n                    spec.room[1], RecordedRoster(platform=\"signal\", database_url=spec.database_url,\n                                                now=cut),\n                )\n",
+    "old": "        if spec.room[0] == \"signal\":\n            bridge.wire_signal_roster(\n                spec.room[1], RecordedRoster(platform=\"signal\", database_url=spec.database_url,\n                                            now=cut),\n            )\n",
     "new": "",
     "target": "tests/integration/subject/test_eval_runner.py::test_group_members_reads_the_restored_signal_roster"
   },

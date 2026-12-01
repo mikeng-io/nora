@@ -231,6 +231,11 @@ class Runner:
         gateway = self.model_gateway
         if self.embedder is not None:
             self.embedder.verify(cfg.memory.index)
+        if spec.room[0] == "signal":
+            bridge.wire_signal_roster(
+                spec.room[1], RecordedRoster(platform="signal", database_url=spec.database_url,
+                                            now=cut),
+            )
         apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)
         environment = IsolatedServices(
             database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
@@ -240,11 +245,6 @@ class Runner:
         async with environment:
             subject = await obtain(replace(spec, environment=environment))
             _require(case, subject)
-            if spec.room[0] == "signal":
-                bridge.wire_signal_roster(
-                    spec.room[1], RecordedRoster(platform="signal", database_url=spec.database_url,
-                                                now=cut),
-                )
             driver = JourneyDriver(subject)
             bridge.wire_actions(driver.runtime, driver.semantic_now_ms)
             facts = await _facts(case, subject, cut, policy)
