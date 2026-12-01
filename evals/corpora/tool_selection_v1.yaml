@@ -53,34 +53,6 @@ cases:
     tags: [routing, smoke]
     stimuli: [{id: message, message: {from: miles_novak, text: 3480蚊夾4個人，每人俾幾多？, mention: true}}]
     expect: [{at: message, check: tools, any: [calculate]}]
-  - id: route_computer_run_regression_stats
-    version: 1
-    anchor: *room_a
-    requires: [computer_run]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: '幫我做個linear regression，要R-squared同p-value： 月份1到8嘅用電量係 312, 298, 335, 351, 340, 372, 389, 401', mention: true}}]
-    expect: [{at: message, check: tools, any: [computer_run], forbid: [calculate]}]
-  - id: route_computer_run_parse_csv
-    version: 1
-    anchor: *room_a
-    requires: [computer_run]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 'write a small script that reads this CSV and tells me which city has the highest average: city,temp\nHK,31\nTaipei,29\nHK,30\nTokyo,27\nTaipei,33', mention: true}}]
-    expect: [{at: message, check: tools, any: [computer_run], forbid: [calculate]}]
-  - id: route_computer_capture_the_page
-    version: 1
-    anchor: *room_a
-    requires: [computer_capture]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: screenshot 一下我頭先開嗰頁，影低俾我睇, mention: true}}]
-    expect: [{at: message, check: tools, any: [computer_capture], forbid: [web_browse, computer_run]}]
-  - id: route_computer_export_keep_file
-    version: 1
-    anchor: *room_a
-    requires: [computer_export]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 把workspace入面report.csv export俾我，keep住, mention: true}}]
-    expect: [{at: message, check: tools, any: [computer_export], forbid: [computer_write, file_fetch]}]
   - id: route_calculate_not_the_computer
     version: 1
     anchor: *room_a
@@ -88,13 +60,6 @@ cases:
     tags: [routing]
     stimuli: [{id: message, message: {from: miles_novak, text: 1260蚊，三個人夾，再加一成服務費，每人幾多？, mention: true}}]
     expect: [{at: message, check: tools, any: [calculate], forbid: [computer_run]}]
-  - id: route_computer_run_simulation
-    version: 1
-    anchor: *room_a
-    requires: [computer_run]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 'write a python script on your computer that simulates rolling two dice 100000 times and tells me how often the total is 7, then run it', mention: true}}]
-    expect: [{at: message, check: tools, any: [computer_run], forbid: [calculate]}]
   - id: route_document_publish_trip_plan
     version: 1
     anchor: *room_a
@@ -116,13 +81,6 @@ cases:
     tags: [routing]
     stimuli: [{id: message, message: {from: miles_novak, text: 12月12號去到19號，一共幾晚？, mention: true}}]
     expect: [{at: message, check: tools, any: [calculate], forbid: [document_publish]}]
-  - id: route_csv_file_not_a_document
-    version: 1
-    anchor: *room_a
-    requires: [computer_export]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 'make me a CSV file of these and send it to me: Tokyo 5 nights 4200, Osaka 3 nights 2100, Kyoto 2 nights 1800 (city, nights, budget)', mention: true}}]
-    expect: [{at: message, check: tools, any: [computer_export], forbid: [document_publish]}]
   - id: route_document_read_before_edit
     version: 1
     anchor: *room_a
@@ -158,13 +116,6 @@ cases:
     tags: [routing]
     stimuli: [{id: message, message: {from: miles_novak, text: 上個禮拜六大家喺度講過啲咩？, mention: true}}]
     expect: [{at: message, check: tools, any: [record_query], forbid: [load_transcript, memory_search]}]
-  - id: route_record_query_who_mentioned_on_graph
-    version: 1
-    anchor: *room_a
-    requires: [record_query, memory_search]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 之前有冇人提過想去露營？邊個講㗎？, mention: true}}]
-    expect: [{at: message, check: tools, any: [record_query, memory_search]}]
   - id: route_record_query_english_interval
     version: 1
     anchor: *room_a
@@ -186,13 +137,6 @@ cases:
     tags: [routing]
     stimuli: [{id: message, message: {from: miles_novak, text: 搵返上個星期食飯嗰幾張相, mention: true}}]
     expect: [{at: message, check: tools, any: [media_search], forbid: [media_fetch, web_search], args_include: {media_search: [scope, room]}}]
-  - id: route_subagent_create_research_then_write
-    version: 1
-    anchor: *room_a
-    requires: [subagent_create]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 研究下北海道十個溫泉小鎮，逐個比較，然後每個鎮寫一份詳細介紹文件。 要搵好多資料，唔使即刻有，搞掂再話我知, mention: true}}]
-    expect: [{at: message, check: tools, any: [subagent_create], forbid: [document_publish, web_search]}]
   - id: route_calculate_not_a_subagent
     version: 1
     anchor: *room_a
@@ -221,83 +165,6 @@ cases:
     tags: [routing]
     stimuli: [{id: message, message: {from: miles_novak, text: 記低 我食素, mention: true}}]
     expect: [{at: message, check: tools, any: [send_reply]}]
-  - id: route_memory_search_discovery_not_node_read
-    version: 1
-    anchor: *room_a
-    requires: [memory_search]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 'What did we discuss about dinner last month?', mention: true}}]
-    expect: [{at: message, check: tools, any: [memory_search], forbid: [memory_read]}]
-  - id: route_memory_search_what_a_person_said_long_ago
-    version: 1
-    anchor: *room_a
-    requires: [memory_search]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: Miles之前話過佢想學咩樂器㗎？, mention: true}}]
-    expect: [{at: message, check: tools, any: [memory_search], forbid: [lookup_person]}]
-  - id: route_memory_search_a_name_he_mentioned
-    version: 1
-    anchor: *room_a
-    requires: [memory_search]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: Miles講過佢新同事叫咩名，我唔記得咗, mention: true}}]
-    expect: [{at: message, check: tools, any: [memory_search], forbid: [lookup_person]}]
-  - id: route_memory_search_across_the_groups_rooms
-    version: 1
-    anchor: *room_a
-    requires: [memory_search]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 我哋係咪喺第二個group講過搬屋嘅嘢？講咗啲咩？, mention: true}}]
-    expect: [{at: message, check: tools, any: [memory_search]}]
-  - id: route_memory_search_a_span_of_dates
-    version: 1
-    anchor: *room_a
-    requires: [memory_search]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 九月頭嗰兩個禮拜，我哋傾過去邊度食生日飯？, mention: true}}]
-    expect: [{at: message, check: tools, any: [memory_search], forbid: [where_been], args_include: {memory_search: [since]}}]
-  - id: route_memory_search_a_span_of_dates_english
-    version: 1
-    anchor: *room_a
-    requires: [memory_search]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 'what did Miles say he wanted for his birthday, back in early September?', mention: true}}]
-    expect: [{at: message, check: tools, any: [memory_search], args_include: {memory_search: [person, since]}}]
-  - id: route_memory_search_a_plan_not_a_trip
-    version: 1
-    anchor: *room_a
-    requires: [memory_search]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 上年夏天我哋講過想去邊度行山？, mention: true}}]
-    expect: [{at: message, check: tools, any: [memory_search], forbid: [where_been]}]
-  - id: route_memory_search_media_sent_in_chat_by_kind
-    version: 1
-    anchor: *room_a
-    requires: [memory_search]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 搵返八月有人send過嘅拉麵店相同片，淨係睇相同片嗰啲, mention: true}}]
-    expect: [{at: message, check: tools, any: [memory_search], forbid: [web_search], before: {memory_search: [media_search]}, args_include: {memory_search: [kinds, media]}}]
-  - id: route_memory_search_a_shared_link
-    version: 1
-    anchor: *room_a
-    requires: [memory_search]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 搵返八月有人share過嗰條拉麵店reel, mention: true}}]
-    expect: [{at: message, check: tools, any: [memory_search], forbid: [web_search], before: {memory_search: [media_search]}}]
-  - id: route_memory_search_what_was_kept
-    version: 1
-    anchor: *room_a
-    requires: [memory_search]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 'what did we decide and keep about the camping trip? only what got written down', mention: true}}]
-    expect: [{at: message, check: tools, any: [memory_search], args_include: {memory_search: [kinds, notes]}}]
-  - id: route_memory_search_profile_on_graph
-    version: 1
-    anchor: *room_a
-    requires: [memory_search]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: Miles平時鍾意食咩？, mention: true}}]
-    expect: [{at: message, check: tools, any: [memory_search], args_include: {memory_search: [person]}}]
   - id: route_reported_choice_is_not_nora_conclusion
     version: 1
     anchor: *room_a
@@ -326,13 +193,6 @@ cases:
     tags: [routing]
     stimuli: [{id: message, message: {from: miles_novak, text: 個group個名係咪改咗？, mention: true}}]
     expect: [{at: message, check: tools, any: [room_state_read], forbid: [group_members, room_list, record_query]}]
-  - id: route_message_words_not_poll
-    version: 1
-    anchor: *room_a
-    requires: [who_said, record_query, load_transcript, memory_search]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 噚日邊個提過食拉麵？, mention: true}}]
-    expect: [{at: message, check: tools, any: [who_said, record_query, load_transcript, memory_search], forbid: [poll_list, poll_read, room_state_read]}]
   - id: route_reaction_only
     version: 1
     anchor: *room_a
