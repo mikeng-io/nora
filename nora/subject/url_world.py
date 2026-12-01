@@ -76,7 +76,7 @@ def decode_base64_body(value: Any) -> bytes:
 class ReplayResponse:
     status: int
     headers: Mapping[str, str]
-    body: bytes
+    body_bytes: bytes
 
 
 def _response(row: dict[str, Any], url: URL) -> ReplayResponse:
@@ -155,12 +155,12 @@ def aiohttp_response(request: aiohttp.ClientRequest, response: ReplayResponse,
         result.reason = ""
     result.version = aiohttp.HttpVersion11
     headers = CIMultiDict(response.headers)
-    headers.setdefault("Content-Length", str(len(response.body)))
+    headers.setdefault("Content-Length", str(len(response.body_bytes)))
     result._headers = CIMultiDictProxy(headers)
     result._raw_headers = tuple((key.encode(), value.encode()) for key, value in headers.items())
     result._raw_cookie_headers = tuple(headers.getall("Set-Cookie", ())) or None
     result.content = aiohttp.StreamReader(protocol, limit=2**16, loop=request.loop)
     if request.method != "HEAD":
-        result.content.feed_data(response.body)
+        result.content.feed_data(response.body_bytes)
     result.content.feed_eof()
     return result
