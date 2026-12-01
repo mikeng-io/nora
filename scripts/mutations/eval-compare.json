@@ -107,15 +107,15 @@
   {
     "name": "only pass at k disagreement is reported",
     "file": "evals/compare.py",
-    "old": "            (left_row.pass_at_k, left_row.pass_hat_k) != (right_row.pass_at_k, right_row.pass_hat_k)",
-    "new": "            left_row.pass_at_k != right_row.pass_at_k",
+    "old": "            _differs(left_row.pass_at_k, right_row.pass_at_k)\n            or _differs(left_row.pass_hat_k, right_row.pass_hat_k)",
+    "new": "            _differs(left_row.pass_at_k, right_row.pass_at_k)",
     "target": "tests/unit/test_eval_compare.py::test_compare_lists_disagreement_and_reports_bind_difference"
   },
   {
     "name": "only pass hat k disagreement is reported",
     "file": "evals/compare.py",
-    "old": "            (left_row.pass_at_k, left_row.pass_hat_k) != (right_row.pass_at_k, right_row.pass_hat_k)",
-    "new": "            left_row.pass_hat_k != right_row.pass_hat_k",
+    "old": "            _differs(left_row.pass_at_k, right_row.pass_at_k)\n            or _differs(left_row.pass_hat_k, right_row.pass_hat_k)",
+    "new": "            _differs(left_row.pass_hat_k, right_row.pass_hat_k)",
     "target": "tests/unit/test_eval_compare.py::test_compare_lists_disagreement_and_reports_bind_difference"
   },
   {
@@ -145,5 +145,61 @@
     "old": "        return compare_main(sys.argv[2:])",
     "new": "        return 2",
     "target": "tests/unit/test_eval_compare.py::test_compare_reports_distinct_shas_statistics_trials_and_groups"
+  },
+  {
+    "name": "partial pass at k defaults to false",
+    "file": "evals/receipt.py",
+    "old": "    pass_at_k = passed > 0 if passed or complete else None",
+    "new": "    pass_at_k = passed > 0",
+    "target": "tests/unit/test_eval_compare.py::test_receipt_establishes_only_statistics_supported_by_recorded_trials[unknown-any]"
+  },
+  {
+    "name": "partial pass hat k defaults to false",
+    "file": "evals/receipt.py",
+    "old": "    pass_hat_k = passed == recorded if passed < recorded or complete else None",
+    "new": "    pass_hat_k = passed == k",
+    "target": "tests/unit/test_eval_compare.py::test_receipt_establishes_only_statistics_supported_by_recorded_trials[unknown-all]"
+  },
+  {
+    "name": "unmeasured case is treated as a failed binding",
+    "file": "evals/receipt.py",
+    "old": "                case_bounds.append(None)",
+    "new": "                case_bounds.append(False)",
+    "target": "tests/unit/test_eval_compare.py::test_receipt_establishes_only_statistics_supported_by_recorded_trials[no-trials]"
+  },
+  {
+    "name": "partial majority defaults to false",
+    "file": "evals/receipt.py",
+    "old": "                accepted = majority if majority == possible_majority else None",
+    "new": "                accepted = majority",
+    "target": "tests/unit/test_eval_compare.py::test_receipt_establishes_only_statistics_supported_by_recorded_trials[unknown-majority]"
+  },
+  {
+    "name": "unknown corpus binding defaults to false",
+    "file": "evals/receipt.py",
+    "old": "        bound = None if None in case_bounds else True",
+    "new": "        bound = all(case_bounds)",
+    "target": "tests/unit/test_eval_compare.py::test_receipt_establishes_only_statistics_supported_by_recorded_trials[unknown-all]"
+  },
+  {
+    "name": "unknown binding hides a definite failure",
+    "file": "evals/receipt.py",
+    "old": "        if False in case_bounds:",
+    "new": "        if False in case_bounds and None not in case_bounds:",
+    "target": "tests/unit/test_eval_compare.py::test_receipt_establishes_only_statistics_supported_by_recorded_trials[false-before-null]"
+  },
+  {
+    "name": "legacy receipt trusts an inconclusive boolean",
+    "file": "evals/compare.py",
+    "old": "        if len(recorded) < k and row.pass_at_k is not None and row.pass_hat_k is not None:",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_compare.py::test_compare_excludes_unknown_statistics_from_disagreement[legacy]"
+  },
+  {
+    "name": "an unknown statistic counts as a disagreement",
+    "file": "evals/compare.py",
+    "old": "    return left is not None and right is not None and left != right",
+    "new": "    return left != right",
+    "target": "tests/unit/test_eval_compare.py::test_compare_excludes_unknown_statistics_from_disagreement[nullable]"
   }
 ]
