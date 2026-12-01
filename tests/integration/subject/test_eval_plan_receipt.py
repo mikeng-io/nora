@@ -7,15 +7,29 @@ import hashlib
 import json
 
 import pytest
+from aiohttp import web
 
+from evals import runner_cli
 from evals.approvals import append_approval
 from evals.outcome import ERROR, FAIL, PASS
 from evals.plan import plan_main, read_source_cut
+from evals.runner import Runner
 from evals.runner_cli import OfflineRun, run_main
-from nora.subject.eval_evidence import read_events
+from nora.domain.run_budget import RunBudget
+from nora.subject.eval_evidence import EvidenceError, read_events
+from nora.subject.model_gateway import ModelGateway
+from nora.subject.obtain import SubjectSpec
 from tests.integration.subject.eval_runner_support import (
+    IDENTITY,
+    POLICY,
+    ROUTED_JUDGE,
     GeneratedModel,
+    case,
+    check,
+    configure_live_models,
     declared_case,
+    evidence_run,
+    say,
 )
 from tests.integration.subject.eval_runner_support import (
     inputs_for as inputs_for,
@@ -24,11 +38,13 @@ from tests.integration.subject.eval_runner_support import (
 pytestmark = pytest.mark.fresh_database
 
 
-async def _run(inputs, source, template, *, max_requests=20):
+async def _run(inputs, source, template, *, max_requests=20, live=False):
     plan_argv = [
         "generated", "--out", str(inputs.plan), "--source-url", source,
         "--max-requests", str(max_requests), "--max-output-tokens", "400000",
     ]
+    if live:
+        plan_argv.extend(["--live", "--config", str(inputs.config)])
     assert await asyncio.to_thread(plan_main, plan_argv, root=inputs.root, corpora=inputs.corpora,
                                    lock_path=inputs.lock_path) == 0
     append_approval("plan", hashlib.sha256(inputs.plan.read_bytes()).hexdigest(),
@@ -54,6 +70,93 @@ async def _run(inputs, source, template, *, max_requests=20):
 @pytest.fixture(autouse=True)
 def _credentials(monkeypatch):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+
+
+@pytest.fixture
+async def model_upstream():
+    model = GeneratedModel(judge_model=ROUTED_JUDGE)
+    authenticated = []
+    app = web.Application()
+
+    async def respond(request):
+        authenticated.append(request.headers.get("Authorization"))
+        return await model(request)
+
+    app.router.add_post("/v1/chat/completions", respond)
+    listener = web.AppRunner(app, access_log=None)
+    await listener.setup()
+    try:
+        await web.TCPSite(listener, "127.0.0.1", 0).start()
+        port = listener.addresses[0][1]
+        yield f"http://127.0.0.1:{port}/v1", model, authenticated
+    finally:
+        await listener.cleanup()
+
+
+async def test_live_plan_admits_subject_and_judge_once_without_serializing_credentials(
+    inputs_for, clean_pg_url, pg_template, model_upstream, monkeypatch,
+):
+    url, upstream, authenticated = model_upstream
+    inputs = inputs_for(declared_case("live", judge=True))
+    configure_live_models(inputs.config, url)
+    with inputs.config.open("a") as config:
+        config.write(f'provider = "judge"\n[providers.judge]\nbase_url = "{url}"\n'
+                     'api_key_env = "GENERATED_EVAL_JUDGE_KEY"\n'
+                     '[providers.unused]\nbase_url = "http://127.0.0.1:1/v1"\n'
+                     'api_key_env = "GENERATED_UNUSED_KEY"\n')
+    subject_key = "generated-subject-key-sentinel"
+    judge_key = "generated-judge-key-sentinel"
+    monkeypatch.setenv("OMNIROUTE_API_KEY", subject_key)
+    monkeypatch.setenv("GENERATED_EVAL_JUDGE_KEY", judge_key)
+    budgets = []
+
+    def observe_budget(**kwargs):
+        budget = RunBudget(**kwargs)
+        budgets.append(budget)
+        return budget
+
+    monkeypatch.setattr(runner_cli, "RunBudget", observe_budget)
+    rc, receipt, local_requests, _, _ = await _run(
+        inputs, clean_pg_url, pg_template, live=True)
+    assert local_requests == []
+    models = [row["model"] for row in upstream.requests]
+    assert models == ["generated-subject", "generated-subject", ROUTED_JUDGE]
+    assert authenticated == [
+        f"Bearer {subject_key}", f"Bearer {subject_key}", f"Bearer {judge_key}",
+    ]
+    assert rc == 0 and [row["behavior"] for row in receipt["trials"]] == [PASS]
+    assert budgets[0].requests == receipt["usage"]["requests"] == len(models)
+    [receipt_path] = inputs.evidence.glob("run-*/receipt.json")
+    retained = receipt_path.with_name("plan.json")
+    assert retained.read_bytes() == inputs.plan.read_bytes()
+    for artifact in (inputs.plan, retained, receipt_path):
+        data = artifact.read_bytes()
+        for field in (subject_key, judge_key, '"authorization"', '"api_key"'):
+            assert field.encode() not in data.lower()
+
+
+async def test_live_trial_is_error_when_subject_names_an_undeclared_model(
+    tmp_path, inputs_for, clean_pg_url, pg_template, model_upstream,
+):
+    url, upstream, _ = model_upstream
+    inputs = inputs_for(declared_case("denied"))
+    configure_live_models(inputs.config, url)
+    budget = RunBudget(max_requests=20, max_output_tokens=400_000)
+    runner = Runner(
+        source_url=clean_pg_url, subject=SubjectSpec(
+            database_url="", workdir=tmp_path / "unused", config=inputs.config,
+            policy=POLICY, identity=IDENTITY, overrides={"llm.model": "generated-undeclared"}),
+        model=GeneratedModel(), judge_model=ROUTED_JUDGE, rubrics=inputs.rubrics,
+        budget=budget, template=pg_template,
+        model_gateway=ModelGateway(url, frozenset({ROUTED_JUDGE})),
+    )
+    stimulus = say("ask")
+    trial_case = case((stimulus,), (check(stimulus.id, "outcome", **{"is": "delivered"}),))
+    with pytest.raises(EvidenceError, match=r"^model_error$"), evidence_run(tmp_path):
+        trial = await runner.run(trial_case)
+        assert trial.verdict == ERROR
+        assert "model_identity_undeclared" in (trial.error or "")
+        assert not upstream.requests and budget.requests == 0
 
 
 @pytest.mark.parametrize("smoke_fails", [False, True], ids=["passes", "fails"])

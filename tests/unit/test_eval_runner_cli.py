@@ -18,9 +18,12 @@ from evals.receipt_integrity import receipt_content_id
 from evals.runner import Trial
 from evals.runner_sdk import trial_name
 from tests.integration.subject.eval_runner_support import (
+    MODEL_UPSTREAM,
+    ROUTED_JUDGE,
     GeneratedModel,
     case,
     check,
+    configure_live_models,
     declared_case,
     say,
 )
@@ -94,6 +97,61 @@ def test_plan_is_canonical_and_keeps_the_corpus_without_dispatch(tmp_path, input
     assert not list(inputs.evidence.glob("run-*"))
 
 
+def test_live_plan_names_the_route_models(inputs_for):
+    inputs = inputs_for(declared_case("a", judge=True))
+    configure_live_models(inputs.config)
+    text = inputs.config.read_text()
+    text = text.replace('comprehension_text_model = ""',
+                        'comprehension_text_model = "generated-comprehension"')
+    text = text.replace(
+        '[media.describe.image]\nenabled = true\nmodel = "ollamacloud/glm-5.3-flash"',
+        '[media.describe.image]\nenabled = true\nmodel = "generated-describer"')
+    inputs.config.write_text(text)
+    assert prepare(inputs, "--live", "--config", str(inputs.config)) == 0
+    assert json.loads(inputs.plan.read_bytes())["model_gateway"] == {
+        "upstream": MODEL_UPSTREAM,
+        "models": [
+            "generated-comprehension", "generated-describer", "generated-routed-judge",
+            "generated-subject",
+            "mimo-v2.6-flash", "nora-gate", "nora-judge", "ollamacloud/deepseek-v4-flash:0731",
+            "ollamacloud/glm-5.3-flash",
+        ],
+    }
+
+
+def test_live_plan_refuses_two_upstreams(inputs_for, capsys):
+    inputs = inputs_for(declared_case("a"))
+    configure_live_models(inputs.config)
+    with inputs.config.open("a") as config:
+        config.write('provider = "other"\n[providers.other]\n'
+                     'base_url = "http://127.0.0.1:1/v1"\napi_key_env = "GENERATED_OTHER_KEY"\n')
+    assert prepare(inputs, "--live", "--config", str(inputs.config)) == 2
+    assert "requires one model gateway upstream" in capsys.readouterr().err
+    assert not inputs.plan.exists()
+
+
+def test_live_plan_refuses_direct_provider_media(inputs_for, capsys):
+    inputs = inputs_for(declared_case("a"))
+    assert prepare(inputs, "--live", "--config", str(inputs.config)) == 2
+    assert "direct-provider media lane" in capsys.readouterr().err
+    assert not inputs.plan.exists()
+
+
+@pytest.mark.parametrize("change", ["route", "upstream"])
+def test_run_refuses_changed_live_gateway(tmp_path, inputs_for, capsys, change):
+    inputs = inputs_for(declared_case("a", judge=True))
+    configure_live_models(inputs.config)
+    _, options = declare_restore(tmp_path)
+    assert prepare(inputs, "--live", "--config", str(inputs.config), *options) == 0
+    approved(inputs)
+    original = ROUTED_JUDGE if change == "route" else MODEL_UPSTREAM
+    changed = "generated-new-route" if change == "route" else "http://127.0.0.1:1/v1"
+    inputs.config.write_text(inputs.config.read_text().replace(original, changed))
+    assert run(inputs, diagnose=lambda *_: False) == 2
+    assert "model gateway changed" in capsys.readouterr().err
+    assert not list(inputs.evidence.glob("run-*"))
+
+
 def test_plan_refuses_legacy_only_corpora(inputs_for, capsys):
     inputs = inputs_for()
     (inputs.corpora / "generated.yaml").write_text("cases: []\n")
@@ -148,7 +206,8 @@ def test_run_refuses_a_plan_nobody_approved(inputs_for, capsys, approval):
     ({"subject_sha": "f" * 40}, "subject SHA changed"),
     ({"source_cut": CUT.model_dump() | {"watermark_ms": 43}}, "source cut changed"),
     ({"source_cut": CUT.model_dump() | {"alembic_head": "other"}}, "source cut changed"),
-    ({"model_gateway": {"upstream": "generated", "models": {}}}, "model_gateway must be null"),
+    ({"model_gateway": {"upstream": "generated", "models": {}}},
+     "run plan is malformed or noncanonical"),
 ], ids=["lock", "sha", "watermark", "alembic", "gateway"])
 def test_run_refuses_a_mismatching_plan(inputs_for, capsys, changes, error):
     inputs = inputs_for(declared_case("a"))

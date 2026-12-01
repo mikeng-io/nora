@@ -234,7 +234,16 @@ class IsolatedServices:
             replacement = urlsplit(url)
             cfg = _with(cfg, path, urlunsplit((replacement.scheme, replacement.netloc,
                                               original.path, original.query, "")))
-        model_urls = [cfg.llm.base_url, *(provider.base_url for provider in cfg.providers.values())]
+        providers = set(cfg.providers)
+        if self._gateway is not None:
+            providers = {cfg.llm.provider, *(route.provider for route in cfg.model_routes.values())}
+            providers.update(
+                describer.provider for modality in ("image", "audio", "video")
+                if (describer := cfg.media.describer_for(modality)) is not None
+                and describer.enabled
+            )
+            providers.intersection_update(cfg.providers)
+        model_urls = [cfg.llm.base_url, *(cfg.providers[name].base_url for name in providers)]
         if any(url and not self.owns(url) and not self._declared_endpoint(url)
                for url in model_urls):
             raise ValueError("model dispatch requires a case-owned service boundary")

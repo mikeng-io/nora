@@ -84,11 +84,74 @@
     "target": "tests/unit/test_eval_case.py::test_v1_corpus_refuses_an_invalid_binding"
   },
   {
-    "name": "offline path accepts model gateway",
+    "name": "changed model gateway proceeds",
     "file": "evals/runner_cli.py",
-    "old": "        if plan.model_gateway is not None:",
+    "old": "        if plan.model_gateway is not None and live_gateway(args.config, lock) != plan.model_gateway:",
     "new": "        if False:",
-    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_a_mismatching_plan[gateway]"
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_changed_live_gateway"
+  },
+  {
+    "name": "live plan omits a vision model",
+    "file": "evals/plan.py",
+    "old": "        routes.append((\"vision\", cfg.media.comprehension_text_model))",
+    "new": "        pass",
+    "target": "tests/unit/test_eval_runner_cli.py::test_live_plan_names_the_route_models"
+  },
+  {
+    "name": "live plan accepts multiple upstreams",
+    "file": "evals/plan.py",
+    "old": "    if len(upstreams) != 1:",
+    "new": "    if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_live_plan_refuses_two_upstreams"
+  },
+  {
+    "name": "live plan accepts a direct-provider media lane",
+    "file": "evals/plan.py",
+    "old": "        if describer is not None and describer.enabled and describer.provider != \"omniroute\":",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_live_plan_refuses_direct_provider_media"
+  },
+  {
+    "name": "an unlisted endpoint call enters composition",
+    "file": "nora/app/composition_models.py",
+    "old": "    url, api_key, _ = cfg.endpoint(\"tag\")",
+    "new": "    cfg.endpoint(\"tag\")\n    url, api_key, _ = cfg.endpoint(\"tag\")",
+    "target": "tests/architecture/test_eval_model_route_census.py::test_live_plan_censuses_model_route_call_sites"
+  },
+  {
+    "name": "live judge uses the tag route",
+    "file": "evals/runner.py",
+    "old": "        endpoint = model_endpoint(cfg, \"eval_judge\", self.judge_model) if gateway else None",
+    "new": "        endpoint = model_endpoint(cfg, \"tag\", self.judge_model) if gateway else None",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_plan_admits_subject_and_judge_once_without_serializing_credentials"
+  },
+  {
+    "name": "live subject uses the local model app",
+    "file": "evals/runner.py",
+    "old": "        apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)",
+    "new": "        apps, playback = _applications(case, cfg, bridge, self.model)",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_plan_admits_subject_and_judge_once_without_serializing_credentials"
+  },
+  {
+    "name": "each admitted dispatch is counted twice",
+    "file": "nora/domain/run_budget.py",
+    "old": "        self.requests += 1",
+    "new": "        self.requests += 2",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_plan_admits_subject_and_judge_once_without_serializing_credentials"
+  },
+  {
+    "name": "gateway admits an undeclared subject model",
+    "file": "nora/subject/model_gateway.py",
+    "old": "        if not isinstance(body, dict) or body.get(\"model\") not in self.models:",
+    "new": "        if not isinstance(body, dict):",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_trial_is_error_when_subject_names_an_undeclared_model"
+  },
+  {
+    "name": "receipt serializes a judge credential",
+    "file": "evals/receipt.py",
+    "old": "        receipt[\"receipt_id\"] = receipt_content_id(receipt)",
+    "new": "        receipt[\"api_key\"] = os.environ[\"GENERATED_EVAL_JUDGE_KEY\"]\n        receipt[\"receipt_id\"] = receipt_content_id(receipt)",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_plan_admits_subject_and_judge_once_without_serializing_credentials"
   },
   {
     "name": "missing calibration receipt or failed gate proceeds",

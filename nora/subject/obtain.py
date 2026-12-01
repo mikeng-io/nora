@@ -23,7 +23,7 @@ from typing import Any, Union, get_args, get_origin
 from pydantic import BaseModel, TypeAdapter
 
 from nora.app.composition import Dependencies, build_dependencies, wall_clock
-from nora.config import Config
+from nora.config import Config, ConfigError
 from nora.config import load as _load_config
 from nora.policy import Conversation, Policy
 
@@ -103,6 +103,15 @@ def model_endpoint(path: Path | Config, purpose: str, model: str = "") -> tuple[
     if (f"//{_DOCKER_HOST}:" in url or f"//{_DOCKER_HOST}/" in url) and not _resolves(_DOCKER_HOST):
         url = _from_host(url)
     return url, key, name
+
+
+def read_eval_model_config(path: Path, subject_model: str) -> Config:
+    """Read model settings with the same locked tier that the trial composes."""
+    try:
+        cfg = _load_config(path, require_secrets=False)
+    except (ConfigError, OSError, ValueError):
+        raise ValueError("model configuration is malformed or unavailable") from None
+    return _with(cfg, "llm.model", subject_model)
 
 
 class _Unresolved:
