@@ -27,7 +27,7 @@ from nora.agent.guards import ReplyGuard
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.app.computer_queue import ComputerAdmission
-from nora.domain.computer import ComputerToolSettings, computer_unit_scope
+from nora.domain.computer import ComputerToolSettings, computer_dm_scope, computer_unit_scope
 from nora.domain.computer_leases import ComputerLeases
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
@@ -99,7 +99,9 @@ def _rig(persons):
             clock=lambda: NOW,
             reconcile=lambda scope: asyncio.sleep(0, "quiet")),
         browser_manager=object(),
-        computer_dm_scope_for=lambda platform, cid: "dm-anchor-1",
+        computer_scope_for=lambda platform, cid, kind, **kwargs: (
+            computer_unit_scope(UNIT) if kind == "group" else computer_dm_scope("dm-anchor-1")
+        ),
         artifact_link_base="https://portal.test/",
     )
     surface = registry.surface(

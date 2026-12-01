@@ -15,12 +15,18 @@ from nora.app.computer_metrics import ComputerMetrics
 from nora.app.computer_sweeper import ComputerSessionSweeper, SweepRules
 from nora.app.startup import StartupError
 from nora.computer.adapters.tools import build as _build
-from nora.domain.computer import ComputerToolSettings
+from nora.domain.computer import (
+    ComputerToolSettings,
+    computer_dm_scope,
+    computer_unit_scope,
+    dm_scope_id,
+)
 from nora.domain.computer_context import ComputerContextCaps
 from nora.domain.computer_events import ComputerEvent, ComputerEventStore
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.computer_leases import ComputerLeases
 from nora.domain.computer_sessions import ComputerSessionStore
+from nora.domain.computer_vms import FileScopeEndpoints, ScopedEndpoint
 from nora.domain.ports import SandboxRuntime
 from nora.engagement.computer_context import ComputerContextReader
 from nora.infra.computer.probe import ComputerdProbe
@@ -107,7 +113,6 @@ class ScopedWiring:
     browser_tabs: Any
     computer: Any
     computer_admission: Any
-    computer_dm_scope_for: Any
     computer_probe: Any
     computer_queue_runner: Any
     computer_scope_for: Any
@@ -120,16 +125,16 @@ async def scoped(
     cfg: Any, clock: Any, compute_jobs: Any, computer: Any,
     computer_events: Any, computer_metrics: Any, computer_probe: Any,
     computer_token: Any, engine: Any, metrics: Any, op_clock: Any,
-    owner: Any = None,
+    owner: Any = None, eval_computer: ScopedEndpoint | None = None,
 ) -> ScopedWiring:
     """The scoped computer's wiring — every queue field empty while it is off."""
     browser_manager = computer_queue_runner = None
     browser_tabs = computer_admission = computer_tasks = None
-    computer_scope_for = computer_task_backend = computer_dm_scope_for = None
+    computer_scope_for = computer_task_backend = None
     if cfg.computer.enabled and cfg.computer.scoped.enabled:
         rt = _scoped_computer_runtime(
             cfg=cfg, computer_metrics=computer_metrics,
-            computer_token=computer_token, engine=engine,
+            computer_token=computer_token, engine=engine, eval_computer=eval_computer,
         )
         if owner is not None:
             # Redis, the journal flock and the lifecycle socket exist NOW —
@@ -154,15 +159,12 @@ async def scoped(
         computer_admission = queues.computer_admission
         computer_queue_runner = queues.computer_queue_runner
         computer_task_backend = queues.computer_task_backend
-        resolvers = _computer_scope_resolvers(allowlist)
-        computer_dm_scope_for = resolvers.computer_dm_scope_for
-        computer_scope_for = resolvers.computer_scope_for
+        computer_scope_for = _computer_scope_resolver(allowlist, eval_computer)
     return ScopedWiring(
         browser_manager=browser_manager,
         browser_tabs=browser_tabs,
         computer=computer,
         computer_admission=computer_admission,
-        computer_dm_scope_for=computer_dm_scope_for,
         computer_probe=computer_probe,
         computer_queue_runner=computer_queue_runner,
         computer_scope_for=computer_scope_for,
@@ -184,6 +186,7 @@ class ScopedRuntimeWiring:
 
 def _scoped_computer_runtime(
     cfg: Any, computer_metrics: Any, computer_token: Any, engine: Any,
+    eval_computer: ScopedEndpoint | None = None,
 ) -> ScopedRuntimeWiring:
 
     """The scoped-computer daemon handle plus the stores and registries it drives."""
@@ -201,14 +204,13 @@ def _scoped_computer_runtime(
         )
     import nora.memory as memory
     from nora.app.computer_queue import SegmentRegistry
-    from nora.domain.computer_vms import FileScopeEndpoints
     from nora.infra.computer.lifecycle import HostLifecycleClient
     from nora.infra.computer.scoped import ScopedComputerdRuntime
     from nora.infra.sql.browser_tabs import SqlBrowserTabStore
     from nora.infra.sql.computer_tasks import SqlComputerTaskStore
 
     effects = memory.EffectRecorder(memory.wire.act_envelope(engine))
-    endpoints = FileScopeEndpoints(scoped_cfg.registry)
+    endpoints = FileScopeEndpoints(scoped_cfg.registry, pin=eval_computer)
     registry = endpoints.status()
     if registry["state"] != "live":
         # Not fatal: the rest of Nora serves, and every scope reads as unavailable. Loud,
@@ -234,7 +236,7 @@ def _scoped_computer_runtime(
             HostLifecycleClient(
                 socket=scoped_cfg.lifecycle_socket, token=computer_token, effects=effects,
             )
-            if scoped_cfg.lifecycle_socket
+            if scoped_cfg.lifecycle_socket and eval_computer is None
             else None
         ),
     )
@@ -422,38 +424,25 @@ def _computer_event_callbacks(
     return _queue_audit, _browser_event
 
 
-@dataclass(frozen=True)
-class ScopeResolversWiring:
-    computer_dm_scope_for: Any
-    computer_scope_for: Any
-
-
-def _computer_scope_resolvers(allowlist: Any)-> ScopeResolversWiring:
-
-    """Room -> the canonical VM scope it is pinned to (DM pair or unit)."""
-    from nora.domain.computer import computer_dm_scope, computer_unit_scope, dm_scope_id
-
-    def computer_dm_scope_for(platform: str, conversation_id: str)-> str | None:
-
-        convo = allowlist.conversation(platform, conversation_id)
-        if convo is None or convo.persons is None or len(convo.persons) != 1:
-            return None
-        return dm_scope_id(next(iter(convo.persons)), convo.unit)
+def _computer_scope_resolver(allowlist: Any, eval_computer: ScopedEndpoint | None):
+    unit_for = _note_unit_of(allowlist)
 
     def computer_scope_for(
         platform: str, conversation_id: str, conversation_type: str,
+        *, supplied_unit: str | None = None,
     ) -> str:
+        if eval_computer is not None:
+            return eval_computer.scope
         if conversation_type == "group":
-            unit = _note_unit_of(allowlist)(platform, conversation_id)
+            unit = supplied_unit or unit_for(platform, conversation_id)
             return computer_unit_scope(unit) if unit else ""
-        scope_id = computer_dm_scope_for(platform, conversation_id)
+        convo = allowlist.conversation(platform, conversation_id)
+        if convo is None or convo.persons is None or len(convo.persons) != 1:
+            return ""
+        scope_id = dm_scope_id(next(iter(convo.persons)), convo.unit)
         return computer_dm_scope(scope_id) if scope_id else ""
 
-    return ScopeResolversWiring(
-        computer_dm_scope_for=computer_dm_scope_for,
-        computer_scope_for=computer_scope_for,
-    )
-
+    return computer_scope_for
 
 
 @dataclass(frozen=True)

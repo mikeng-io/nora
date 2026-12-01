@@ -200,7 +200,8 @@ class OfflineRun:
                 _, case, number = prepared.trials[0]
                 stopped = {"reason": "restore_check_failed", "trial": trial_name(case, number)}
         if stopped is None:
-            records, stopped = await self._run_trials(prepared, args.source_url, directory.path)
+            records, stopped = await self._run_trials(
+                prepared, args.source_url, directory.path, getattr(args, "computer_scope", None))
         receipt = directory.write(plan, records, restore_check=restore_status, stopped=stopped)
         print(f"receipt: {directory.path / 'receipt.json'}")
         return int(stopped is not None
@@ -209,6 +210,7 @@ class OfflineRun:
 
     async def _run_trials(
         self, prepared: _Preflight, source_url: str, directory: Path,
+        computer_scope: str | None = None,
     ) -> tuple[list[RecordedTrial], dict[str, str] | None]:
         plan, lock = prepared.plan, prepared.lock
         budget = RunBudget(max_requests=plan.budget.max_requests,
@@ -218,7 +220,7 @@ class OfflineRun:
                         judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
                         template=self.template, served_judge_model=lock.served_model,
                         model_gateway=plan.model_gateway.boundary() if plan.model_gateway else None,
-                        embedder=plan.embedder)
+                        embedder=plan.embedder, computer_scope=computer_scope)
         smoke = [trial for trial in prepared.trials if "smoke" in trial[1].tags]
         rest = [trial for trial in prepared.trials if "smoke" not in trial[1].tags]
         secrets = read_eval_credentials(spec.config) if spec.config else ()
@@ -266,6 +268,7 @@ async def _execute(
 def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals run")
     parser.add_argument("--plan", type=Path, required=True)
+    parser.add_argument("--computer-scope", help="the ready scope returned by computer-scope up")
     source_option(parser)
     config_option(parser)
     parser.add_argument("--identity", type=Path, default=Path("identity.toml"))

@@ -28,7 +28,10 @@ import httpx2
 from aiohttp import web
 from pydantic import BaseModel
 from sqlalchemy.engine import make_url
+from yarl import URL
 
+from nora.domain.computer_vms import ScopedEndpoint
+from nora.subject.computer_dependency import EvalComputer
 from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency, ResolvedEmbedder
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.model_gateway import (
@@ -107,12 +110,14 @@ class IsolatedServices:
                  redis: bool = False,
                  model_gateway: ModelGateway | None = None,
                  embedder: EmbedderDependency | None = None,
+                 computer: EvalComputer | None = None,
                  promote_denials: bool = False) -> None:
         self.database_url = database_url
         self._applications = dict(applications)
         self._redis = redis
         self._gateway = model_gateway
         self._embedder = embedder
+        self._computer = computer
         self._embedder_egress: ResolvedEmbedder | None = None
         self._embedder_verified = False
         self._promote_denials = promote_denials
@@ -142,6 +147,10 @@ class IsolatedServices:
     @property
     def active(self) -> bool:
         return self._active
+
+    @property
+    def computer_endpoint(self) -> ScopedEndpoint | None:
+        return self._computer.endpoint if self._computer is not None and self.active else None
 
     @property
     def guarded(self) -> bool:
@@ -386,6 +395,8 @@ class IsolatedServices:
                 self._egress = self._gateway.resolve()
             if self._embedder is not None:
                 self._embedder_egress = self._embedder.resolve()
+            if self._computer is not None:
+                self._addresses.add(await self._computer.verify())
             self._loop = asyncio.get_running_loop()
             self._guard_network()
             self._before_tasks = asyncio.all_tasks()
@@ -465,6 +476,8 @@ class IsolatedServices:
             "no_proxy": "127.0.0.1,localhost,::1",
         }))
         self._guard_requests()
+        if self._computer is not None:
+            self._guard_computer(self._computer)
         if self._embedder_egress is not None:
             self._guard_embedder(self._embedder_egress)
         self._guard_process()
@@ -590,6 +603,32 @@ class IsolatedServices:
                 return await original(client, method, url, **(kwargs | {"allow_redirects": False}))
             finally:
                 _admitted_egress.reset(token)
+
+        self._patches.enter_context(patch.object(aiohttp.ClientSession, "_request", request))
+
+    def _guard_computer(self, computer: EvalComputer) -> None:
+        original = aiohttp.ClientSession._request
+
+        async def request(client: Any, method: str, url: Any, **kwargs: Any) -> Any:
+            if self._released():
+                return await original(client, method, url, **kwargs)
+
+            async def route(prepared: aiohttp.ClientRequest, forward: Any) -> Any:
+                if computer.owns(prepared.url):
+                    if not computer.admits(prepared):
+                        self._refuse("computer_scope")
+                elif computer.sends_credentials_to(prepared):
+                    self._refuse("computer_origin")
+                return await forward(prepared)
+
+            middlewares = kwargs.get("middlewares")
+            if middlewares is None:
+                middlewares = client._middlewares
+            if computer.owns(client._build_url(URL(url))):
+                kwargs["allow_redirects"] = False
+            return await original(client, method, url, **(kwargs | {
+                "middlewares": (*middlewares, route),
+            }))
 
         self._patches.enter_context(patch.object(aiohttp.ClientSession, "_request", request))
 

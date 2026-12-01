@@ -414,3 +414,15 @@ async def test_empty_sweeps_claim_only_when_host_idle_is_eligible(host, monkeypa
     row = next(iter(store.rows.values()))
     assert row.kind == "maintenance" and row.status == "done"
     assert ctl.inventory()["nora-computer-" + SCOPE[:12]] == "stopped"
+
+
+async def test_controller_refuses_reserved_eval_scope_before_creating_state(host):
+    ctl, client, _ = host
+    scope = "e7a1c0de" + "a" * 24
+    operation = str(uuid.uuid4())
+    for action in ("acquire", "observe", "release", "idle-stop"):
+        reply = await client.request(action, scope, operation)
+        assert reply["status"] == "unavailable"
+    assert not (ctl.state / f"{scope}.json").exists()
+    assert not (ctl.state.parent / "calls").exists()
+    assert (await client.request("acquire", SCOPE, operation))["status"] == "ok"

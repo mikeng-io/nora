@@ -101,7 +101,7 @@ class RegistryWiring:
 def build_registry(
     allowlist: Any, blobs: Any, browser: Any, browser_manager: Any,
     cfg: Any, clock: Any, computer: Any, computer_admission: Any,
-    computer_context: Any, computer_dm_scope_for: Any, computer_events: Any,
+    computer_context: Any, computer_scope_for: Any, computer_events: Any,
     computer_exports: Any, computer_leases: Any, computer_sessions: Any,
     computer_settings: Any, content_checks: Any, profile_reader: Any, discord_presence: Any,
     document_service: Any, engine: Any, fetch_client: Any,
@@ -123,7 +123,7 @@ def build_registry(
         room_management=room_management,
         allowlist=allowlist, blobs=blobs, browser=browser, browser_manager=browser_manager,
         cfg=cfg, clock=clock, computer=computer, computer_admission=computer_admission,
-        computer_context=computer_context, computer_dm_scope_for=computer_dm_scope_for,
+        computer_context=computer_context, computer_scope_for=computer_scope_for,
         computer_events=computer_events, computer_exports=computer_exports,
         computer_leases=computer_leases, computer_sessions=computer_sessions,
         computer_settings=computer_settings, content_checks=content_checks,
@@ -159,7 +159,7 @@ def _build_tool_registry(
     computer_admission: Any, computer_sessions: Any, video_desk: Any, fetch_client: Any,
     persons: Any, computer_leases: Any, media_descriptions: Any, media_join: Any,
     geocoder: Any, metrics: Any, media_objects: Any,
-    computer_dm_scope_for: Any, content_checks: Any, profile_reader: Any,
+    computer_scope_for: Any, content_checks: Any, profile_reader: Any,
     subagent_desk: Any, giphy_client: Any, discord_presence: Any, computer: Any,
     presence_store: Any, mcp_tool_groups: Any, image_generator: Any,
     observation_store: Any,
@@ -216,7 +216,7 @@ def _build_tool_registry(
             browser=browser, browser_manager=browser_manager, cfg=cfg,
             computer=computer, computer_admission=computer_admission,
             computer_context=computer_context,
-            computer_dm_scope_for=computer_dm_scope_for,
+            computer_scope_for=computer_scope_for,
             computer_events=computer_events, computer_exports=computer_exports,
             computer_leases=computer_leases, computer_sessions=computer_sessions,
             computer_settings=computer_settings,
@@ -323,7 +323,7 @@ def _media_tool_args(
 
 def _computer_tool_args(
     browser: Any, browser_manager: Any, cfg: Any, computer: Any,
-    computer_admission: Any, computer_context: Any, computer_dm_scope_for: Any,
+    computer_admission: Any, computer_context: Any, computer_scope_for: Any,
     computer_events: Any, computer_exports: Any, computer_leases: Any,
     computer_sessions: Any, computer_settings: Any,
 ) -> Any:
@@ -347,7 +347,7 @@ def _computer_tool_args(
         # The canonical-DM resolver and the context cache's invalidation —
         # the SAME scope resolution the queue and the context block use, so
         # tools, block and worker jobs land on one VM.
-        "computer_dm_scope_for": computer_dm_scope_for,
+        "computer_scope_for": computer_scope_for,
         "computer_context_invalidate": (
             computer_context.invalidate if computer_context is not None else None
         ),

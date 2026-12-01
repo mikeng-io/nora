@@ -295,7 +295,7 @@ class ToolRegistry:
         # room's `(person, anchor unit)` scope id — process-lifetime because
         # it is the policy, not the turn. `None` leaves DM computer calls
         # `unavailable` (fail-closed, never a group VM for a DM).
-        computer_dm_scope_for: Callable[[str, str], str | None] | None = None,
+        computer_scope_for: Callable[..., str] | None = None,
         # The context block's cache invalidation: a mutating segment calls
         # it with the scope so the next turn re-reads the machine.
         computer_context_invalidate: Callable[[str], None] | None = None,
@@ -505,7 +505,7 @@ class ToolRegistry:
         self._computer = computer
         self._computer_admission = computer_admission
         self._browser_manager = browser_manager
-        self._computer_dm_scope_for = computer_dm_scope_for
+        self._computer_scope_for = computer_scope_for
         self._computer_context_invalidate = computer_context_invalidate
         self._computer_events = computer_events
         self._computer_settings = computer_settings
@@ -1053,7 +1053,7 @@ class ToolRegistry:
             browser=self._browser,
             computer_admission=self._computer_admission,
             browser_manager=self._browser_manager,
-            computer_dm_scope_for=self._computer_dm_scope_for,
+            computer_scope_for=self._computer_scope_for,
             computer_context_invalidate=self._computer_context_invalidate,
             artifact_link_base=self._artifact_link_base,
             music=self._music,

@@ -302,12 +302,8 @@ def build_tool_specs(
     # `computer_capture`/`computer_cancel` `unavailable`.
     computer_admission: Any = None,
     browser_manager: Any = None,
-    # The canonical-DM scope resolver (`docs/design/people/direct-messages.md`):
-    # `(platform, conversation_id)` → the DM scope id (the `(person, anchor
-    # unit)` binding), hashed here to the workspace key. `None` — DM admission
-    # is not wired — leaves DM-turn computer calls `unavailable`; never a
-    # group unit, never a person-only key, never a shared fallback.
-    computer_dm_scope_for: Callable[[str, str], str | None] | None = None,
+    # Scoped mode binds tools to the same workspace as the queue and context.
+    computer_scope_for: Callable[..., str] | None = None,
     # Called with the scope after a mutating segment lands, so the context
     # block's cache cannot serve the turn a stale workspace/browser view.
     computer_context_invalidate: Callable[[str], None] | None = None,
@@ -473,7 +469,7 @@ def build_tool_specs(
         browser=browser,
         computer_admission=computer_admission,
         browser_manager=browser_manager,
-        computer_dm_scope_for=computer_dm_scope_for,
+        computer_scope_for=computer_scope_for,
         computer_context_invalidate=computer_context_invalidate,
         artifact_link_base=artifact_link_base,
         relay=relay,
