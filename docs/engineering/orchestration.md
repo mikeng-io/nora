@@ -97,9 +97,9 @@ head blocks when the diff causes it, or when it repeats: in a second run at the
 same head or a rerun of the failed job. A one-off that passes on rerun is
 noise and goes to the flake ledger, never a waiver. The orchestrator owns the
 comparison; a builder dispatches the run and hands back.
-A change that touches only eval case data (`evals/corpora/`, `evals/rubrics.yaml`,
-`evals/suites.yaml`) or documentation needs no hosted comparison: its required
-PR checks, its own gates and its review decide.
+A change that touches only eval case data (the corpora under `evals/corpora/`,
+and the eval rubric and suite registries) or documentation needs no hosted
+comparison: its required PR checks, its own gates and its review decide.
 
 ## Intent, evidence and completion
 
