@@ -268,7 +268,7 @@
   {
     "name": "an unrecovered model call is accepted",
     "file": "evals/rollup.py",
-    "old": "or any(_execution_error(item) for item in projection.did)",
+    "old": "or any(execution_error(item) for item in projection.did)",
     "new": "or False",
     "target": "tests/unit/test_eval_projection_checks.py::test_every_error_source_beats_unavailable_and_failure[span]"
   },

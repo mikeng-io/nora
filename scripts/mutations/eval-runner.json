@@ -205,15 +205,15 @@
   {
     "name": "run proceeds without an approval",
     "file": "evals/runner_cli.py",
-    "old": "require_approval(\"plan\", digest)",
+    "old": "require_approval(\"plan\", digest, path=self.approvals_path)",
     "new": "pass",
     "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_a_plan_nobody_approved"
   },
   {
     "name": "run proceeds without a plan",
     "file": "evals/runner_cli.py",
-    "old": "if args.plan is None:",
-    "new": "if False:",
+    "old": "parser.add_argument(\"--plan\", type=Path, required=True)",
+    "new": "parser.add_argument(\"--plan\", type=Path, default=Path(\"generated-unprovided-plan\"))",
     "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_without_a_run_plan"
   },
   {

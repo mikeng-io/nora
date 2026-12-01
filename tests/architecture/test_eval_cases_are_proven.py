@@ -12,14 +12,12 @@ import pytest
 import yaml
 
 from evals.case import Case, load_corpus
-from nora.domain.models import PersonRef
 from scripts.check_contribution_content import CORPUS_PATH, V1_CORPUS
 from tests.architecture.test_decision_index_tests_exist import _qualified_names
 
 ROOT = Path(__file__).resolve().parents[2]
 CORPORA = ROOT / "evals" / "corpora"
 PROOFS = ROOT / "evals" / "proofs.yaml"
-IDENTITY = ROOT / "identity.example.toml"
 SELF = "tests/architecture/test_eval_cases_are_proven.py::test_every_v1_case_is_proven"
 
 
@@ -35,7 +33,7 @@ def per_case_reason(case: Case) -> str | None:
     return None
 
 
-def v1_cases(corpora: Path, identity: Path) -> tuple[list[Case], list[str]]:
+def v1_cases(corpora: Path) -> tuple[list[Case], list[str]]:
     """The cases of each version-one corpus under `corpora`, and a problem per failing one."""
     cases: list[Case] = []
     problems: list[str] = []
@@ -47,8 +45,7 @@ def v1_cases(corpora: Path, identity: Path) -> tuple[list[Case], list[str]]:
             continue
         try:
             corpus = load_corpus(
-                path, trigger="nora", identity_path=identity,
-                default_member=lambda _: PersonRef(person_id="member", name="Member"),
+                path, trigger="nora", identity_path=None, resolve_identity=False,
             )
         except (ValueError, KeyError) as error:
             problems.append(f"{path.name}: the corpus does not load: {error}")
@@ -95,10 +92,10 @@ def form_problems(corpora: Path) -> list[str]:
 
 
 def problems(
-    corpora: Path, proofs: Mapping[str, Any], root: Path, identity: Path = IDENTITY
+    corpora: Path, proofs: Mapping[str, Any], root: Path
 ) -> list[str]:
     """One message per unproven check kind, unproven case, missing test or unloadable corpus."""
-    cases, found = v1_cases(corpora, identity)
+    cases, found = v1_cases(corpora)
     found.extend(form_problems(corpora))
     kinds = proofs.get("check_kinds") or {}
     by_case = proofs.get("cases") or {}
@@ -153,7 +150,7 @@ _PROOF = {"check_kinds": {"outcome": [SELF], "tools": [SELF]}, "cases": {}}
 
 def _write(directory: Path, *cases: dict, version: int = 1) -> Path:
     document = {"schema_version": version, "corpus": "generated",
-                "defaults": {"k": 3, "bind": "pass_k"}, "cases": list(cases)}
+                "defaults": {"k": 3, "bind": "pass@k"}, "cases": list(cases)}
     (directory / "generated.yaml").write_text(yaml.safe_dump(document), encoding="utf-8")
     return directory
 
@@ -228,13 +225,13 @@ def test_a_v1_corpus_that_does_not_load_is_a_problem_not_a_skip(tmp_path: Path) 
     assert message.startswith("generated.yaml: the corpus does not load")
 
 
-_CANONICAL = "schema_version: 1\ncorpus: x\ndefaults: {k: 3, bind: pass_k}\ncases: []\n"
+_CANONICAL = "schema_version: 1\ncorpus: x\ndefaults: {k: 3, bind: pass@k}\ncases: []\n"
 _ESCAPES = {
-    "quoted key": '"schema_version": 1\ncorpus: x\ndefaults: {k: 3, bind: pass_k}\ncases: []\n',
-    "flow mapping": "{schema_version: 1, corpus: x, defaults: {k: 3, bind: pass_k}, cases: []}\n",
-    "json mapping": '{"schema_version": 1, "corpus": "x", "defaults": {"k": 3, "bind": "pass_k"},'
+    "quoted key": '"schema_version": 1\ncorpus: x\ndefaults: {k: 3, bind: pass@k}\ncases: []\n',
+    "flow mapping": "{schema_version: 1, corpus: x, defaults: {k: 3, bind: pass@k}, cases: []}\n",
+    "json mapping": '{"schema_version": 1, "corpus": "x", "defaults": {"k": 3, "bind": "pass@k"},'
                     ' "cases": []}\n',
-    "indented top level": "  schema_version: 1\n  corpus: x\n  defaults: {k: 3, bind: pass_k}\n"
+    "indented top level": "  schema_version: 1\n  corpus: x\n  defaults: {k: 3, bind: pass@k}\n"
                           "  cases: []\n",
     "signed one": _CANONICAL.replace(": 1", ": +1", 1),
     "zero-padded one": _CANONICAL.replace(": 1", ": 01", 1),
@@ -250,7 +247,7 @@ def test_the_canonical_form_is_one_the_review_check_matches_and_the_loader_reads
     (tmp_path / "generated.yaml").write_text(_CANONICAL, encoding="utf-8")
     assert V1_CORPUS.search(_CANONICAL)
     assert form_problems(tmp_path) == []
-    cases, found = v1_cases(tmp_path, IDENTITY)
+    cases, found = v1_cases(tmp_path)
     assert (cases, found) == ([], [])
 
 

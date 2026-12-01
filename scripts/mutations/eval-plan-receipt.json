@@ -1,0 +1,226 @@
+[
+  {
+    "name": "plan bytes are not canonical",
+    "file": "evals/plan.py",
+    "old": "        args.out.write_bytes(data)",
+    "new": "        args.out.write_bytes(data + b\" \")",
+    "target": "tests/unit/test_eval_runner_cli.py::test_plan_is_canonical_and_keeps_the_corpus_without_dispatch"
+  },
+  {
+    "name": "legacy files enter v1 discovery",
+    "file": "evals/plan.py",
+    "old": "        if type(version) is not int or version != 1:",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_plan_refuses_legacy_only_corpora"
+  },
+  {
+    "name": "ambiguous selector proceeds",
+    "file": "evals/case.py",
+    "old": "    if name in corpus_names and name in suites:",
+    "new": "    if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_plan_refuses_a_name_that_is_both_a_corpus_and_suite"
+  },
+  {
+    "name": "dirty checkout proceeds",
+    "file": "evals/plan.py",
+    "old": "        if status:",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_dirty_checkout_refuses_plan_and_run"
+  },
+  {
+    "name": "run proceeds without exact plan approval",
+    "file": "evals/runner_cli.py",
+    "old": "        require_approval(\"plan\", digest, path=self.approvals_path)",
+    "new": "        pass",
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_a_plan_nobody_approved"
+  },
+  {
+    "name": "lock approval is ignored",
+    "file": "evals/judge_lock.py",
+    "old": "        require_approval(\"lock\", lock_hash(lock), path=approvals_path)",
+    "new": "        pass",
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_a_plan_nobody_approved[plan_only]"
+  },
+  {
+    "name": "changed lock hash proceeds",
+    "file": "evals/runner_cli.py",
+    "old": "        if lock_hash(lock) != plan.lock_hash:",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_a_mismatching_plan[lock]"
+  },
+  {
+    "name": "changed subject SHA proceeds",
+    "file": "evals/runner_cli.py",
+    "old": "        if clean_head(self.root) != plan.subject_sha:",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_a_mismatching_plan[sha]"
+  },
+  {
+    "name": "changed source cut proceeds",
+    "file": "evals/runner_cli.py",
+    "old": "        if await self.read_cut(args.source_url) != plan.source_cut:",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_a_mismatching_plan"
+  },
+  {
+    "name": "unreachable source cut proceeds",
+    "file": "evals/runner_cli.py",
+    "old": "        if await self.read_cut(args.source_url) != plan.source_cut:",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_an_unreachable_cut"
+  },
+  {
+    "name": "changed restore input proceeds",
+    "file": "evals/runner_cli.py",
+    "old": "            plan.restore_check.verify()",
+    "new": "            pass",
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_changed_restore_input"
+  },
+  {
+    "name": "invalid corpus binding proceeds",
+    "file": "evals/case.py",
+    "old": "    if bind not in get_args(Bind):",
+    "new": "    if False:",
+    "target": "tests/unit/test_eval_case.py::test_v1_corpus_refuses_an_invalid_binding"
+  },
+  {
+    "name": "offline path accepts model gateway",
+    "file": "evals/runner_cli.py",
+    "old": "        if plan.model_gateway is not None:",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_a_mismatching_plan[gateway]"
+  },
+  {
+    "name": "missing calibration receipt or failed gate proceeds",
+    "file": "evals/runner_cli.py",
+    "old": "        calibrated = require_calibrated_lock(\n            lock_path=self.lock_path, calibration_path=self.calibration_path,\n            evidence_root=args.evidence_root, approvals_path=self.approvals_path,\n            required_families=tuple(sorted(families)))",
+    "new": "        calibrated = lock",
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_missing_calibration_evidence"
+  },
+  {
+    "name": "check-only run requires an unused family",
+    "file": "evals/judge_lock.py",
+    "old": "    if required_families is None:",
+    "new": "    if not required_families:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_check_only_preflight_reaches_restore_and_stops_on_validity_fail"
+  },
+  {
+    "name": "failing restore still enters case execution",
+    "file": "evals/runner_cli.py",
+    "old": "        if stopped is None:",
+    "new": "        if True:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_check_only_preflight_reaches_restore_and_stops_on_validity_fail"
+  },
+  {
+    "name": "restore failure is recorded as a passed diagnostic",
+    "file": "evals/runner_cli.py",
+    "old": "            restore_status = \"pass\" if restored else \"fail\"",
+    "new": "            restore_status = \"pass\"",
+    "target": "tests/unit/test_eval_runner_cli.py::test_check_only_preflight_reaches_restore_and_stops_on_validity_fail"
+  },
+  {
+    "name": "regular cases run before smoke",
+    "file": "evals/runner_cli.py",
+    "old": "    records = []\n    for index, trial in enumerate(smoke):",
+    "new": "    records = await record(rest)\n    rest = []\n    for index, trial in enumerate(smoke):",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_smoke_runs_first_and_failure_stops_the_remaining_cases[passes]"
+  },
+  {
+    "name": "smoke FAIL does not stop the run",
+    "file": "evals/runner_cli.py",
+    "old": "        if result.result.verdict in {ERROR, FAIL}:",
+    "new": "        if result.result.verdict == ERROR:",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_smoke_runs_first_and_failure_stops_the_remaining_cases[fails]"
+  },
+  {
+    "name": "budget exhausted trial still starts a stimulus",
+    "file": "evals/runner.py",
+    "old": "                    self.budget.would_admit()",
+    "new": "                    pass",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_exhaustion_makes_every_remaining_trial_error"
+  },
+  {
+    "name": "ordinary trial is retried with budget left",
+    "file": "evals/runner_cli.py",
+    "old": "    records.extend(await record(rest))\n    return records, None",
+    "new": "    records.extend(await record(rest))\n    records.extend(await record(rest))\n    return records, None",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_a_failed_case_has_one_trial_even_with_budget_left"
+  },
+  {
+    "name": "silence can bind on pass at k",
+    "file": "evals/receipt.py",
+    "old": "            if silence or corpus.bind == \"pass^k\":",
+    "new": "            if corpus.bind == \"pass^k\":",
+    "target": "tests/unit/test_eval_runner_cli.py::test_silence_binds_only_if_every_planned_trial_passes"
+  },
+  {
+    "name": "ERROR and UNKNOWN count as passes",
+    "file": "evals/receipt.py",
+    "old": "            passed = sum(row.result.verdict == PASS for row in trials)",
+    "new": "            passed = sum(row.result.verdict in {PASS, ERROR, UNKNOWN} for row in trials)",
+    "target": "tests/unit/test_eval_runner_cli.py::test_silence_binds_only_if_every_planned_trial_passes"
+  },
+  {
+    "name": "one behaviour verdict overwrites every axis",
+    "file": "evals/receipt.py",
+    "old": "        \"execution\": execution, \"validity\": validity, \"behavior\": trial.verdict,",
+    "new": "        \"execution\": trial.verdict, \"validity\": trial.verdict, \"behavior\": trial.verdict,",
+    "target": "tests/unit/test_eval_runner_cli.py::test_silence_binds_only_if_every_planned_trial_passes"
+  },
+  {
+    "name": "counterfactual cases lose their group",
+    "file": "evals/receipt.py",
+    "old": "                \"group\": \"counterfactual\" if case.counterfactual else \"anchored\",",
+    "new": "                \"group\": \"anchored\",",
+    "target": "tests/unit/test_eval_runner_cli.py::test_silence_binds_only_if_every_planned_trial_passes"
+  },
+  {
+    "name": "unmeasured usage becomes zero",
+    "file": "evals/receipt.py",
+    "old": "        \"usage\": {key: trial.usage.get(key) for key in USAGE},",
+    "new": "        \"usage\": {key: trial.usage.get(key, 0) for key in USAGE},",
+    "target": "tests/unit/test_eval_runner_cli.py::test_silence_binds_only_if_every_planned_trial_passes"
+  },
+  {
+    "name": "receipt digest does not bind retained plan",
+    "file": "evals/receipt.py",
+    "old": "            \"plan_digest\": hashlib.sha256(plan_data).hexdigest(),",
+    "new": "            \"plan_digest\": plan.lock_hash,",
+    "target": "tests/unit/test_eval_runner_cli.py::test_silence_binds_only_if_every_planned_trial_passes"
+  },
+  {
+    "name": "receipt id does not bind receipt",
+    "file": "evals/receipt.py",
+    "old": "        receipt[\"receipt_id\"] = receipt_content_id(receipt)",
+    "new": "        receipt[\"receipt_id\"] = plan.lock_hash",
+    "target": "tests/unit/test_eval_runner_cli.py::test_silence_binds_only_if_every_planned_trial_passes"
+  },
+  {
+    "name": "run receipts can be written in a checkout",
+    "file": "evals/receipt.py",
+    "old": "        if _checkout_local(root / \"run-receipt\"):",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_receipt_path_inside_checkout_is_refused"
+  },
+  {
+    "name": "plan preview requires resolved identity",
+    "file": "evals/plan.py",
+    "old": "default_member=default_member, resolve_identity=names is not None)",
+    "new": "default_member=default_member, resolve_identity=True)",
+    "target": "tests/unit/test_eval_runner_cli.py::test_plan_loads_a_pseudonym_structurally_that_the_runner_refuses"
+  },
+  {
+    "name": "malformed item openers trigger quadratic scanning",
+    "file": "evals/judge.py",
+    "old": "    return frozenset(\n        html.unescape(identifier.group(1))\n        for item in _ITEM.finditer(assembled)\n        if (identifier := _ITEM_ID.search(item.group(1))) is not None\n    )",
+    "new": "    return frozenset(html.unescape(match) for match in\n                     re.findall(r'<item\\s[^>]*\\bid=\"([^\"]+)\"', assembled))",
+    "target": "tests/unit/test_canonical_judge.py::test_malformed_item_openers_do_not_scan_across_tags"
+  },
+  {
+    "name": "source cut loses the newest message time",
+    "file": "nora/subject/source_cut.py",
+    "old": "(SELECT coalesce(max(ts), 0) FROM messages) AS watermark_ms",
+    "new": "0 AS watermark_ms",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_source_cut_reads_database_name_revision_and_watermark"
+  }
+]

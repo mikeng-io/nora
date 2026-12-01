@@ -37,7 +37,7 @@ def _case(identifier, version, tags):
 def _corpus(name, *cases):
     return {
         "schema_version": 1, "corpus": name,
-        "defaults": {"k": 3, "bind": "pass_all"}, "cases": list(cases),
+        "defaults": {"k": 3, "bind": "pass^k"}, "cases": list(cases),
     }
 
 
@@ -84,7 +84,7 @@ def test_v1_corpus_round_trips_all_fields_and_yaml_aliases(tmp_path):
     assert "&id001" in serialized and "*id001" in serialized
     assert _load(path, yaml.safe_load(serialized)) == original
     assert (original.schema_version, original.corpus) == (1, "generated")
-    assert (original.defaults.k, original.defaults.bind) == (3, "pass_all")
+    assert (original.defaults.k, original.defaults.bind) == (3, "pass^k")
     loaded, alias = original.cases
     assert (loaded.id, loaded.version) == ("generated.primary", 2)
     assert loaded.tags == ("smoke", "routing")
@@ -265,3 +265,18 @@ def test_a_selector_naming_both_a_corpus_and_a_suite_refuses(tmp_path):
     with pytest.raises(ValueError, match="names both a corpus and a suite"):
         select_cases("smoke", [loaded], suites=load_suites())
     assert select_cases("generated.a", [loaded], suites=load_suites()) == [(loaded.cases[0], 1)]
+
+
+def test_v1_corpus_refuses_an_invalid_binding(tmp_path):
+    manifest = _corpus("generated", _case("a", 1, []))
+    manifest["defaults"]["bind"] = "invalid"
+    with pytest.raises(ValueError, match=r"defaults\.bind"):
+        _load(tmp_path / "generated.yaml", manifest)
+
+
+def test_identity_is_required_for_nonstructural_loading(tmp_path):
+    path = tmp_path / "generated.yaml"
+    path.write_text(yaml.safe_dump(_corpus("generated", _case("a", 1, []))))
+    assert load_corpus(path, trigger="Nora", identity_path=None, resolve_identity=False).cases
+    with pytest.raises(ValueError, match="identity is required"):
+        load_corpus(path, trigger="Nora", identity_path=None)

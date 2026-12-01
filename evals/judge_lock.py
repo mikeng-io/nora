@@ -162,10 +162,11 @@ def require_calibrated_lock(
     families = receipt.get("families")
     if not isinstance(families, dict):
         raise LockError("calibration receipt has no family results")
-    if not required_families:
+    if required_families is None:
         raise LockError("judge preflight requires explicit family coverage")
     for family in required_families:
-        if families.get(family, {}).get("status") != "pass":
+        result = families.get(family)
+        if not isinstance(result, dict) or result.get("status") != "pass":
             raise LockError(f"calibration family failed or is missing: {family}")
     try:
         require_approval("lock", lock_hash(lock), path=approvals_path)

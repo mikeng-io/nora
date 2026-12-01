@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from evals.judge import CanonicalJudge, parse_judge_answer, render_user_input
+from evals.judge import CanonicalJudge, _citation_ids, parse_judge_answer, render_user_input
 from evals.projection_schema import EvidenceItem as E
 from evals.projection_schema import Projection
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
@@ -300,3 +300,12 @@ async def test_trace_error_path_closes_one_error_span(monkeypatch, failure):
     assert spans[0].status.status_code == StatusCode.ERROR
     assert private_body not in (spans[0].status.description or "")
     assert all(private_body not in str(event.attributes) for event in spans[0].events)
+
+
+def test_malformed_item_openers_do_not_scan_across_tags():
+    from time import perf_counter
+
+    assert _citation_ids('<item id="sp:visible">evidence</item>') == {"sp:visible"}
+    start = perf_counter()
+    assert _citation_ids("<item " * 4000) == set()
+    assert perf_counter() - start < 0.05
