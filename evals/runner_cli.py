@@ -1,4 +1,4 @@
-"""Run the approved offline plan and retain its private receipt."""
+"""Run the approved plan and retain its private receipt."""
 
 from __future__ import annotations
 
@@ -38,7 +38,9 @@ from evals.plan import (
     SourceCut,
     case_version,
     clean_head,
+    config_option,
     discover_corpora,
+    live_gateway,
     read_source_cut,
     source_option,
 )
@@ -85,7 +87,7 @@ class _Preflight:
 
 
 class OfflineRun:
-    """The production runner with local model and restore diagnostic collaborators."""
+    """Run approved plans with local model and restore diagnostic collaborators."""
 
     def __init__(
         self, *, model: Model = _unavailable_model, diagnose: Diagnostic = _diagnose,
@@ -110,13 +112,13 @@ class OfflineRun:
         digest = hashlib.sha256(data).hexdigest()
         require_approval("plan", digest, path=self.approvals_path)
         plan = Plan.read(data)
-        if plan.model_gateway is not None:
-            raise ValueError("model_gateway must be null for an offline run")
         lock = load_lock(self.lock_path)
         if lock_hash(lock) != plan.lock_hash:
             raise ValueError("judge lock hash changed")
         if clean_head(self.root) != plan.subject_sha:
             raise ValueError("subject SHA changed")
+        if plan.model_gateway is not None and live_gateway(args.config, lock) != plan.model_gateway:
+            raise ValueError("model gateway changed")
         if not args.source_url:
             raise ValueError("a source URL is required")
         if await self.read_cut(args.source_url) != plan.source_cut:
@@ -201,7 +203,8 @@ class OfflineRun:
         spec = replace(prepared.subject, overrides={"llm.model": lock.subject_model})
         runner = Runner(source_url=source_url, subject=spec, model=self.model,
                         judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
-                        template=self.template, served_judge_model=lock.served_model)
+                        template=self.template, served_judge_model=lock.served_model,
+                        model_gateway=plan.model_gateway.boundary() if plan.model_gateway else None)
         smoke = [trial for trial in prepared.trials if "smoke" in trial[1].tags]
         rest = [trial for trial in prepared.trials if "smoke" not in trial[1].tags]
         with eval_host_lock() as lock_fd:
@@ -246,7 +249,7 @@ def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals run")
     parser.add_argument("--plan", type=Path, required=True)
     source_option(parser)
-    parser.add_argument("--config", type=Path, default=Path("config.example.toml"))
+    config_option(parser)
     parser.add_argument("--identity", type=Path, default=Path("identity.toml"))
     parser.add_argument("--policy", type=Path, default=Path("policy.toml"))
     parser.add_argument("--evidence-root", type=Path, default=Path(
