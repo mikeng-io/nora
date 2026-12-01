@@ -14,7 +14,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from evals.outcome import ERROR
+from evals.outcome import ERROR, PASS
 from evals.runner import _applications
 from nora.agent.room import Room
 from nora.domain.computer import computer_unit_scope
@@ -30,6 +30,7 @@ from tests.integration.subject.eval_runner_support import (
     ROOM,
     GeneratedModel,
     case,
+    check,
     evidence_run,
     runner,
     say,
@@ -85,10 +86,8 @@ async def guest(tmp_path, monkeypatch):
         yield registry, workspace, calls, vm
 
 
-@asynccontextmanager
-async def _subject(db, tmp_path, monkeypatch, registry, *, lifecycle="") -> AsyncIterator[Subject]:
-    model = GeneratedModel()
-    run = runner(db, "", model, tmp_path, overrides={
+def _runner(db, template, model, tmp_path, monkeypatch, registry, *, lifecycle=""):
+    run = runner(db, template, model, tmp_path, overrides={
         "computer.enabled": True, "computer.scoped.enabled": True,
         "computer.scoped.registry": str(registry),
         "computer.scoped.lifecycle_socket": lifecycle,
@@ -102,6 +101,14 @@ async def _subject(db, tmp_path, monkeypatch, registry, *, lifecycle="") -> Asyn
     for cfg_model in (cfg.llm, *cfg.providers.values()):
         monkeypatch.setenv(cfg_model.api_key_env, "synthetic-model-credential")
     monkeypatch.setenv(cfg.media.encryption_key_env, base64.b64encode(bytes(range(32))).decode())
+    run.computer_scope = SCOPE
+    return run, cfg
+
+
+@asynccontextmanager
+async def _subject(db, tmp_path, monkeypatch, registry, *, lifecycle="") -> AsyncIterator[Subject]:
+    model = GeneratedModel()
+    run, cfg = _runner(db, "", model, tmp_path, monkeypatch, registry, lifecycle=lifecycle)
     bridge = BridgeStubs(ASK.world.transports, ASK.world.handles)
     apps, playback = _applications(ASK, cfg, bridge, model)
     computer = await EvalComputer.from_config(SCOPE, cfg)
@@ -227,3 +234,16 @@ async def test_subagent_staging_uses_the_eval_scope(clean_pg_url, tmp_path, monk
         assert staged
         assert guest[3].runs == [(SCOPE, STAGING)]
         assert ("/v1/run", SCOPE) in guest[2]
+
+
+async def test_runner_drives_a_case_with_its_verified_computer(
+    clean_pg_url, pg_template, tmp_path, monkeypatch, guest,
+):
+    model = GeneratedModel(first_tool=("computer_write", FILE_ARGS))
+    run, _ = _runner(clean_pg_url, pg_template, model, tmp_path, monkeypatch, guest[0])
+    asks_for_write = replace(ASK, expect=(check("ask", "tools", all=["computer_write"]),))
+    with evidence_run(tmp_path):
+        trial = await run.run(asks_for_write)
+    assert trial.verdict == PASS, trial
+    assert model.requests
+    _assert_write(guest)

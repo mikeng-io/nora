@@ -7,6 +7,13 @@
     "target": "tests/integration/subject/test_eval_computer_scope.py::test_group_call_uses_the_eval_scope tests/integration/subject/test_eval_computer_scope.py::test_dm_call_uses_the_eval_scope tests/integration/subject/test_eval_computer_scope.py::test_subagent_staging_uses_the_eval_scope"
   },
   {
+    "name": "The runner binds the verified computer to the case environment",
+    "file": "evals/runner.py",
+    "old": "embedder=self.embedder, computer=computer)",
+    "new": "embedder=self.embedder, computer=None)",
+    "target": "tests/integration/subject/test_eval_computer_scope.py::test_runner_drives_a_case_with_its_verified_computer"
+  },
+  {
     "name": "The environment endpoint reaches the composition root",
     "file": "nora/subject/obtain.py",
     "old": "eval_computer=environment.computer_endpoint",
