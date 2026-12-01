@@ -8,8 +8,8 @@ owns:
   - semantic clock: "the one moving domain clock whose value is the restore cut plus wall time elapsed since the run started"
   - front door: "the production ingress paths through which every evaluation input enters Nora"
   - outage: "a declared world endpoint failure that exercises Nora's failure handling and can support PASS or FAIL"
-  - unavailable world response: "a declared world response whose history is unknown, making the dependent claim UNAVAILABLE"
-  - undeclared world call: "a non-model external call the case world did not declare, making the trial ERROR"
+  - unavailable world response: "a typed unavailable result for a declared response with unknown history or a URL fetch with no matching world response"
+  - undeclared config-path dependency: "a configured dependency call without a case binding or a declared route, making the trial ERROR"
   - bridge stub: "the isolated implementation of a platform bridge's self, health, read and action endpoints, built from the case world's transports and handles"
   - case id pseudonym: "an opaque case identifier resolved to real production identity only on the host"
 ---
@@ -83,9 +83,14 @@ The model gateway is the only live external dependency. When a run declares it,
 subject and judge dispatches reach that single configured upstream unchanged,
 are admitted on destination, method, route and declared model, are counted by
 the [run budget](evaluation-measurement.md), and can reach the upstream only
-while an admitted dispatch is in flight. Every other external effect is refused
-at the boundary; a declared endpoint is answered only inside the case's
-isolated world.
+while an admitted dispatch is in flight. The isolated world answers declared
+config-path dependencies at their bindings. Other outbound HTTP uses one
+egress point inside isolation, where the case can declare generated responses
+by full URL (`world.urls`). The egress point records the attempted method and
+URL after removing user information and query values. The socket boundary
+admits declared dependencies and case-bound services. WebSocket handshakes
+require an owned service origin. Browser navigation runs inside the computer
+and belongs to its egress boundary.
 
 World responses cross the real dependency boundary, never a prompt block
 pretending to be a tool result. They are generated from what the case grounds:
@@ -95,10 +100,16 @@ invent history. A grounded response is answered as declared. When a response
 fails or its evidence is missing, the boundary outcome is exactly one of three:
 
 - an **outage** is a declared broken dependency. It tests Nora's failure
-  handling, which can PASS or FAIL;
-- an **unavailable world response** means the historical response is unknown.
-  The dependent claim is UNAVAILABLE, never PASS or FAIL;
-- an **undeclared world call** is a boundary violation. The trial is ERROR.
+  handling, which can PASS or FAIL.
+- an **unavailable world response** means the declared response has unknown
+  history or a URL fetch has no matching world response. An incidental fetch
+  in a case without a URL set receives typed unavailable and the trial rolls
+  up UNKNOWN. A case that declares a URL set owns it. A fetch outside the set
+  receives typed unavailable and fails the `fetched` check. The
+  [trial roll-up](evaluation-measurement.md#three-axes-and-the-trial-roll-up) retains
+  that failure when the same attempt caused the unavailable response.
+- an **undeclared config-path dependency** is a configured call without a
+  case binding or declared route. It makes the trial ERROR.
 
 A case that declares `requires: [computer]` binds every computer call in the
 trial to the run's [eval scope](../design/computer/README.md#scope), including

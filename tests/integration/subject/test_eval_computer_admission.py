@@ -14,6 +14,7 @@ from nora.infra.computer.scoped import ScopedComputerdRuntime
 from nora.subject.computer_dependency import EvalComputer
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError
+from nora.subject.url_world import UrlWorld
 from nora.testing import FakeScopeEndpoints
 from tests.contract.test_sandbox_runtime_contract import load_computerd
 from tests.infra.computer.test_computerd_browser import _serve, fakes  # noqa: F401
@@ -34,7 +35,8 @@ async def server(tmp_path):
 
 def _environment(computer, *, applications=None, **kwargs):
     return IsolatedServices(
-        database_url="postgresql:///", applications=applications or {}, computer=computer, **kwargs)
+        database_url="postgresql:///", applications=applications or {},
+        computer=computer, url_world=UrlWorld({}), **kwargs)
 
 
 def _computer(server) -> EvalComputer:

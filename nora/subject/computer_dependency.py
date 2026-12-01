@@ -14,8 +14,7 @@ from nora.config import Config
 from nora.domain.computer import is_eval_computer_scope
 from nora.domain.computer_vms import FileScopeEndpoints, ScopedEndpoint
 from nora.subject.eval_evidence import EvidenceError
-
-_HTTP_SCHEME = {"ws": "http", "wss": "https"}
+from nora.subject.url_world import http_origin
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,11 +70,7 @@ class EvalComputer:
         return address
 
     def owns(self, url: URL) -> bool:
-        scheme = _HTTP_SCHEME.get(url.scheme, url.scheme)
-        try:
-            return url.with_scheme(scheme).origin() == URL(self.endpoint.base_url).origin()
-        except ValueError:
-            return False
+        return http_origin(str(url)) == http_origin(self.endpoint.base_url)
 
     def sends_credentials_to(self, request: aiohttp.ClientRequest) -> bool:
         return request.headers.get("Authorization") == f"Bearer {self.token}"

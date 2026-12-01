@@ -2,6 +2,9 @@
 # requires one entry per check kind a version-one case uses, and one entry under `cases` for
 # each case that declares a world or a seed, or whose expectations are all judged.
 check_kinds:
+  fetched:
+    - tests/integration/subject/test_egress_world.py::test_off_list_fetch_on_another_host_fails
+    - tests/integration/subject/test_egress_world.py::test_declared_media_fetch_url_is_served_through_production
   outcome:
     - tests/unit/test_eval_projection_checks.py::test_outcome_matches_observed_state_and_exact_silence_reason
   tools:

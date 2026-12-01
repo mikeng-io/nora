@@ -72,8 +72,8 @@
   {
     "name": "projection loses a world-unavailable event",
     "file": "evals/projection.py",
-    "old": "if row[\"kind\"] == WORLD_UNAVAILABLE)",
-    "new": "if False)",
+    "old": "if row[\"kind\"] in {WORLD_FETCH, WORLD_UNAVAILABLE})",
+    "new": "if row[\"kind\"] == WORLD_FETCH)",
     "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
   },
   {

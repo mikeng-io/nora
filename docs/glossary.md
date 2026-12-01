@@ -268,8 +268,8 @@
 | trial | one execution of one case under one run plan |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | trial roll-up | the ordered reduction of one trial's check and judge outcomes to ERROR, FAIL, UNKNOWN or PASS |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | turn | one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result |  | [design/cognition/loop.md](design/cognition/loop.md) |
-| unavailable world response | a declared world response whose history is unknown, making the dependent claim UNAVAILABLE |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
-| undeclared world call | a non-model external call the case world did not declare, making the trial ERROR |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
+| unavailable world response | a typed unavailable result for a declared response with unknown history or a URL fetch with no matching world response |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
+| undeclared config-path dependency | a configured dependency call without a case binding or a declared route, making the trial ERROR |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | unit | the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates |  | [design/people/rooms.md](design/people/rooms.md) |
 | unlink |  |  | [design/people/linking.md](design/people/linking.md) |
 | unmapped sender | an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it |  | [design/people/identity.md](design/people/identity.md) |

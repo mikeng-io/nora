@@ -263,7 +263,8 @@ class Runner:
             computer = await EvalComputer.from_config(self.computer_scope, cfg)
         environment = IsolatedServices(
             database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
-            model_gateway=gateway, embedder=self.embedder, computer=computer)
+            model_gateway=gateway, embedder=self.embedder, computer=computer,
+            url_world=playback.url_world)
         playback.bind(environment)
         bridge.environment = environment
         async with environment:
@@ -280,7 +281,8 @@ class Runner:
                                    client=bounded_http_client() if gateway else None)
             try:
                 measured = await self._drive(case, driver, facts)
-                checked, judged = await dispatch(case.expect, measured, judge, rubrics)
+                checked, judged = await dispatch(
+                    case.expect, measured, judge, rubrics, url_world=playback.url_world)
             finally:
                 await judge.aclose()
         rows = list(measured.values())

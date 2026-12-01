@@ -11,6 +11,7 @@ from evals.judge import CanonicalJudge, JudgeResult
 from evals.outcome import PASS
 from evals.projection_schema import Projection
 from evals.rubrics import Rubric, rubric_for
+from nora.subject.url_world import UrlWorld
 
 _CHECKS: Mapping[str, Callable[..., checks.CheckResult]] = {
     "outcome": checks.outcome,
@@ -41,6 +42,7 @@ def whole_trial(measured: Sequence[Measured]) -> Projection:
 async def dispatch(
     expect: Sequence[Expectation], measured: Mapping[str, Measured],
     judge: CanonicalJudge, rubrics: Mapping[str, Rubric],
+    *, url_world: UrlWorld,
 ) -> tuple[tuple[checks.CheckResult, ...], tuple[JudgeResult, ...]]:
     """Run the check rows, then the judge rows whose stimulus had no failing check.
 
@@ -50,14 +52,27 @@ async def dispatch(
     """
     results = []
     unmet: set[str] = set()
+    ownership_checks: set[str] = set()
     for row in expect:
         if row.check is None:
             continue
         at = measured[row.at]
-        result = _CHECKS[row.check](at.projection, row.spec, semantic_now_ms=at.now_ms)
+        if row.check == "fetched":
+            result = checks.fetched(at.projection, row.spec, url_world)
+            if row.spec.get("only_declared", url_world.owns_urls):
+                ownership_checks.add(row.at)
+        else:
+            result = _CHECKS[row.check](at.projection, row.spec, semantic_now_ms=at.now_ms)
         results.append(result)
         if result.verdict != PASS:
             unmet.add(row.at)
+    if url_world.owns_urls:
+        for stimulus, at in measured.items():
+            if stimulus not in ownership_checks:
+                result = checks.fetched(at.projection, {}, url_world)
+                results.append(result)
+                if result.verdict != PASS:
+                    unmet.add(stimulus)
     judged = []
     for row in expect:
         if row.judge is None or row.at in unmet:
