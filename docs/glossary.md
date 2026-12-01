@@ -55,7 +55,7 @@
 | cognition | the Cognitive Graph worked by its two loops; the graph alone neither thinks nor acts |  | [design/cognition/README.md](design/cognition/README.md) |
 | cognition journey | a canonical case whose front-door stimuli and production timers measure continuity across engagement and reflection |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | Cognitive Graph | Nora's one cognitive state and only memory: rows and edges, each with a basis, a scope and provenance |  | [design/cognition/README.md](design/cognition/README.md) |
-| comparability keys | the case versions, judge lock, k, source cut and subject SHAs that must be equal before two runs can be compared |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
+| comparability keys | the case versions, judge lock, k and source cut that must be equal across compared runs, together with each arm's subject SHA bound to its own approved plan |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | computer | the microVM where model-influenced commands, files and browser actions run, outside Nora's trust |  | [design/computer/README.md](design/computer/README.md) |
 | computer backup | the host archives of every scope's workspace, taken on a schedule and before a destructive lifecycle action |  | [operations/computer-backup.md](operations/computer-backup.md) |
 | computer cutover | the paused, backed-up, verified move of room workspaces into unit workspaces |  | [engineering/computer-unit-migration.md](engineering/computer-unit-migration.md) |

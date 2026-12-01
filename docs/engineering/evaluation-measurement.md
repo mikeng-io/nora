@@ -13,7 +13,7 @@ owns:
   - run plan: "the approved binding of case versions, corpus trial counts and bindings, judge lock, subject SHA, source cut and budget"
   - run receipt: "the per-run report of execution, measurement validity, behaviour, counts and spend"
   - approval: "the operator's host-local authorization of a run plan or judge lock, held outside every agent worktree"
-  - comparability keys: "the case versions, judge lock, k, source cut and subject SHAs that must be equal before two runs can be compared"
+  - comparability keys: "the case versions, judge lock, k and source cut that must be equal across compared runs, together with each arm's subject SHA bound to its own approved plan"
   - pass@k: "the statistic for whether at least one of k trials passes"
   - pass^k: "the statistic for whether every one of k trials passes"
   - trial roll-up: "the ordered reduction of one trial's check and judge outcomes to ERROR, FAIL, UNKNOWN or PASS"
@@ -128,9 +128,11 @@ is not permission to retry or rescore, and unknown usage remains unknown.
 Latency, tokens, cache use, external work and database read cost accompany
 quality; a cheaper failed path is not an improvement.
 
-Comparison is valid only when all comparability keys are equal: case versions,
-judge lock, k, source cut and subject SHAs. A comparison whose keys differ is
-refused. Repeated trials retain unique identities; disagreement is reported
+Comparison is valid only when the shared comparability keys are equal across both arms —
+case versions, judge lock, k and source cut — and each arm's subject SHA matches its own
+approved run plan. The subject SHA is the variable under test; both arm SHAs are reported,
+and any mismatch in the shared keys or between an arm and its plan is refused.
+Repeated trials retain unique identities; disagreement is reported
 rather than averaged away. **pass@k** and **pass^k** are both reported, and a
 silence expectation binds on pass^k. A single arm claims no improvement.
 

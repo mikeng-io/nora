@@ -1,0 +1,149 @@
+[
+  {
+    "name": "case version is ignored",
+    "file": "evals/compare.py",
+    "old": "    if left.planned_cases != right.planned_cases:",
+    "new": "    if ({(corpus, case.rpartition('@')[0]) for corpus, case in left.planned_cases}\n            != {(corpus, case.rpartition('@')[0]) for corpus, case in right.planned_cases}):",
+    "target": "tests/unit/test_eval_compare.py::test_compare_refuses_incomparable_arms[case-version]"
+  },
+  {
+    "name": "case identity drops its corpus",
+    "file": "evals/compare.py",
+    "old": "    if left.planned_cases != right.planned_cases:",
+    "new": "    if {case for _, case in left.planned_cases} != {case for _, case in right.planned_cases}:",
+    "target": "tests/unit/test_eval_compare.py::test_compare_refuses_incomparable_arms[case-corpus]"
+  },
+  {
+    "name": "k comparison ignores corpus membership",
+    "file": "evals/compare.py",
+    "old": "    if left.k_by_corpus != right.k_by_corpus:",
+    "new": "    if set(left.k_by_corpus.values()) != set(right.k_by_corpus.values()):",
+    "target": "tests/unit/test_eval_compare.py::test_compare_refuses_incomparable_arms[corpus-set]"
+  },
+  {
+    "name": "k comparison ignores counts",
+    "file": "evals/compare.py",
+    "old": "    if left.k_by_corpus != right.k_by_corpus:",
+    "new": "    if left.k_by_corpus.keys() != right.k_by_corpus.keys():",
+    "target": "tests/unit/test_eval_compare.py::test_compare_refuses_incomparable_arms[k]"
+  },
+  {
+    "name": "judge lock may vary",
+    "file": "evals/compare.py",
+    "old": "    if left.plan.lock_hash != right.plan.lock_hash:",
+    "new": "    if False:",
+    "target": "tests/unit/test_eval_compare.py::test_compare_refuses_incomparable_arms[lock]"
+  },
+  {
+    "name": "source cut may vary",
+    "file": "evals/compare.py",
+    "old": "    if left.plan.source_cut != right.plan.source_cut:",
+    "new": "    if False:",
+    "target": "tests/unit/test_eval_compare.py::test_compare_refuses_incomparable_arms[source]"
+  },
+  {
+    "name": "file read errors are reported as malformed JSON",
+    "file": "evals/compare.py",
+    "old": "        raise ValueError(f\"{path.name} is missing or unreadable\") from None",
+    "new": "        return b'{'",
+    "target": "tests/unit/test_eval_compare.py::test_compare_refuses_invalid_arm[missing-plan] tests/unit/test_eval_compare.py::test_compare_refuses_invalid_arm[unreadable-plan] tests/unit/test_eval_compare.py::test_compare_refuses_invalid_arm[missing-receipt]"
+  },
+  {
+    "name": "malformed plan reaches an unrelated digest refusal",
+    "file": "evals/compare.py",
+    "old": "        raise ValueError(\"plan.json is malformed or noncanonical\") from None",
+    "new": "        raise ValueError(\"plan_digest does not match plan.json\") from None",
+    "target": "tests/unit/test_eval_compare.py::test_compare_refuses_invalid_arm[malformed-plan]"
+  },
+  {
+    "name": "malformed receipt reaches an unrelated integrity refusal",
+    "file": "evals/compare.py",
+    "old": "        raise ValueError(\"receipt.json is malformed\") from None",
+    "new": "        raise ValueError(\"receipt_id does not match receipt contents\") from None",
+    "target": "tests/unit/test_eval_compare.py::test_compare_refuses_invalid_arm[malformed-receipt]"
+  },
+  {
+    "name": "plan bytes are unbound",
+    "file": "evals/compare.py",
+    "old": "    if hashlib.sha256(data).hexdigest() != receipt.plan_digest:",
+    "new": "    if False:",
+    "target": "tests/unit/test_eval_compare.py::test_compare_refuses_invalid_arm[plan-digest]"
+  },
+  {
+    "name": "arm subject is unbound",
+    "file": "evals/compare.py",
+    "old": "    if receipt.subject_sha != plan.subject_sha:",
+    "new": "    if False:",
+    "target": "tests/unit/test_eval_compare.py::test_compare_refuses_invalid_arm[subject-sha]"
+  },
+  {
+    "name": "tampered receipt is accepted",
+    "file": "evals/compare.py",
+    "old": "    if receipt_content_id(payload) != receipt.receipt_id:",
+    "new": "    if False:",
+    "target": "tests/unit/test_eval_compare.py::test_compare_refuses_invalid_arm[receipt-id]"
+  },
+  {
+    "name": "comparison omits the right subject SHA",
+    "file": "evals/compare.py",
+    "old": "\"right\": right.plan.subject_sha",
+    "new": "\"right\": left.plan.subject_sha",
+    "target": "tests/unit/test_eval_compare.py::test_compare_reports_distinct_shas_statistics_trials_and_groups"
+  },
+  {
+    "name": "case report drops statistics and trial rows",
+    "file": "evals/compare.py",
+    "old": "    return {\"pass@k\": row.pass_at_k, \"pass^k\": row.pass_hat_k, \"trials\": arm.trials.get(key, {})}",
+    "new": "    return {}",
+    "target": "tests/unit/test_eval_compare.py::test_compare_reports_distinct_shas_statistics_trials_and_groups"
+  },
+  {
+    "name": "counterfactual cases lose their group",
+    "file": "evals/compare.py",
+    "old": "        recorded_groups = {row.group for row in (left_row, right_row) if row is not None}",
+    "new": "        recorded_groups = {\"anchored\"}",
+    "target": "tests/unit/test_eval_compare.py::test_compare_reports_distinct_shas_statistics_trials_and_groups"
+  },
+  {
+    "name": "only pass at k disagreement is reported",
+    "file": "evals/compare.py",
+    "old": "            (left_row.pass_at_k, left_row.pass_hat_k) != (right_row.pass_at_k, right_row.pass_hat_k)",
+    "new": "            left_row.pass_at_k != right_row.pass_at_k",
+    "target": "tests/unit/test_eval_compare.py::test_compare_lists_disagreement_and_reports_bind_difference"
+  },
+  {
+    "name": "only pass hat k disagreement is reported",
+    "file": "evals/compare.py",
+    "old": "            (left_row.pass_at_k, left_row.pass_hat_k) != (right_row.pass_at_k, right_row.pass_hat_k)",
+    "new": "            left_row.pass_hat_k != right_row.pass_hat_k",
+    "target": "tests/unit/test_eval_compare.py::test_compare_lists_disagreement_and_reports_bind_difference"
+  },
+  {
+    "name": "bind change is omitted",
+    "file": "evals/compare.py",
+    "old": "        **groups, \"disagreements\": disagreements, \"bind_differences\": bind_differences,",
+    "new": "        **groups, \"disagreements\": disagreements, \"bind_differences\": {},",
+    "target": "tests/unit/test_eval_compare.py::test_compare_lists_disagreement_and_reports_bind_difference"
+  },
+  {
+    "name": "unmeasured cases are omitted",
+    "file": "evals/compare.py",
+    "old": "    for key in sorted(left.planned_cases):",
+    "new": "    for key in sorted(left.cases.keys() & right.cases.keys()):",
+    "target": "tests/unit/test_eval_compare.py::test_compare_preserves_missing_measurements_after_an_early_stop"
+  },
+  {
+    "name": "one arm claims an improvement",
+    "file": "evals/compare.py",
+    "old": "        print(\"single_arm_no_improvement\")",
+    "new": "        print(\"improvement\")",
+    "target": "tests/unit/test_eval_compare.py::test_compare_verifies_single_arm_before_printing_no_improvement"
+  },
+  {
+    "name": "compare rejects its CLI entry point",
+    "file": "evals/__main__.py",
+    "old": "        return compare_main(sys.argv[2:])",
+    "new": "        return 2",
+    "target": "tests/unit/test_eval_compare.py::test_compare_reports_distinct_shas_statistics_trials_and_groups"
+  }
+]
