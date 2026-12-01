@@ -129,10 +129,13 @@ class BridgeStubs:
         wire = action_response(str(body.get("action_id", "")), reply)
         return web.json_response(wire, status=action_http_status(reply))
 
-    def add_routes(self, platform: str, app: web.Application, *, direct: bool) -> None:
+    def add_routes(
+        self, platform: str, app: web.Application, *,
+        direct: bool, fallback_handle: str | None = None,
+    ) -> None:
         """The platform's declared responses, ahead of any recorded catch-all."""
         state = self.transports.get(platform, "up")
-        handle = self.handles.get(platform)
+        handle = self.handles.get(platform, fallback_handle)
         if state not in _HEALTH:  # `not_running`: the adapter is absent, nothing answers
             return
         if platform == "instagram" and direct:

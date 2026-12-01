@@ -49,13 +49,6 @@
     "target": "tests/unit/test_eval_rubrics.py::test_an_unknown_gate_is_refused"
   },
   {
-    "name": "the participation wait settles on the turn",
-    "file": "evals/frontdoor.py",
-    "old": "\"participation_settled\": settle_participation,",
-    "new": "\"participation_settled\": settle_turn,",
-    "target": "tests/integration/subject/test_eval_frontdoor.py::test_a_participation_wait_settles_on_its_fire_and_the_fires_actions"
-  },
-  {
     "name": "the wake wait settles on the turn",
     "file": "evals/frontdoor.py",
     "old": "\"wake_closed\": settle_wake,",

@@ -89,9 +89,23 @@ class RestoreCheck(_PlanRecord):
         raise ValueError("restore check inputs changed or are unreadable")
 
 
+class SubjectPins(_PlanRecord):
+    model_config = ConfigDict(frozen=True)
+
+    relevance_gate: bool
+    participation: bool
+
+    def overrides(self) -> dict[str, bool]:
+        return {f"{name}.enabled": value for name, value in self}
+
+
+SUBJECT_PINS = SubjectPins(relevance_gate=False, participation=False)
+
+
 class Plan(_PlanRecord):
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     subject_sha: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
+    subject_pins: SubjectPins
     lock_hash: Digest
     source_cut: SourceCut
     budget: Budget
@@ -282,7 +296,8 @@ def plan_main(
         restore = (RestoreCheck(argv=args.restore_check, inputs=restore_inputs(args.restore_check))
                    if args.restore_check is not None else None)
         plan = Plan(
-            schema_version=1, subject_sha=sha, lock_hash=lock_hash(lock), source_cut=cut,
+            schema_version=2, subject_sha=sha, subject_pins=SUBJECT_PINS,
+            lock_hash=lock_hash(lock), source_cut=cut,
             budget=Budget(estimated_requests=estimate,
                           max_requests=max(1, estimate) if args.max_requests is None
                           else args.max_requests, max_output_tokens=args.max_output_tokens),
