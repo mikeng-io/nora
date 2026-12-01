@@ -14,7 +14,7 @@ import pytest
 from aiohttp import web
 from opentelemetry import trace
 
-from evals.case import Anchor, Case, Counterfactual, Expectation, Message, Stimulus, World
+from evals.case import Anchor, Case, Counterfactual, Expectation, Message, Seed, Stimulus, World
 from evals.runner import Runner
 from nora.domain.models import PersonRef
 from nora.domain.run_budget import RunBudget
@@ -45,7 +45,7 @@ REPLY = "Generated reply for the case."
 
 def case(
     stimuli: tuple[Stimulus, ...], expect: tuple[Expectation, ...], *, name: str = "generated",
-    world: World = WORLD, requires: tuple[str, ...] = (), seed: dict[str, Any] | None = None,
+    world: World = WORLD, requires: tuple[str, ...] = (), seed: Seed | None = None,
     facts: dict[str, Any] | None = None,
 ) -> Case:
     return Case(

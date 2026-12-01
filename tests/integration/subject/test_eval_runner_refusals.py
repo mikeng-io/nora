@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from opentelemetry import trace
 
+from evals.case import Seed
 from evals.outcome import ERROR
 from nora.domain.run_budget import RunBudget
 from nora.infra.sql.engine import create_sql_engine
@@ -23,7 +26,7 @@ from tests.integration.subject.eval_runner_support import (
     say,
 )
 
-SOURCE = "postgresql://generated/never-opened"
+SOURCE = "postgresql://127.0.0.1:1/never-opened"
 ASK = (say("ask"),)
 DELIVERED = (check("ask", "outcome", **{"is": "delivered"}),)
 
@@ -32,11 +35,18 @@ def _runner(tmp_path, **kwargs):
     return runner(SOURCE, "never-cloned", GeneratedModel(), tmp_path, **kwargs)
 
 
-async def test_a_seeded_case_is_an_error_because_seed_execution_is_unavailable(tmp_path):
-    with evidence_run(tmp_path):
-        trial = await _runner(tmp_path).run(case(ASK, DELIVERED, seed={"notes": []}))
-    assert (trial.verdict, trial.error) == (
-        ERROR, "EvidenceError: case seed execution is unavailable")
+@pytest.mark.parametrize(("row", "cause"), [
+    (replace(case(ASK, DELIVERED, seed=Seed()), counterfactual=None),
+     "seed requires counterfactual"),
+    (case(ASK, DELIVERED, seed=cast(Seed, {"computer_tasks": []})), "invalid case seed"),
+], ids=["no-counterfactual", "unknown-kind"])
+async def test_an_invalid_seed_is_an_error_before_the_first_stimulus(tmp_path, row, cause):
+    with evidence_run(tmp_path) as evidence:
+        trial = await _runner(tmp_path).run(row)
+        events = evidence.since((0, 0))
+    assert (trial.verdict, trial.error) == (ERROR, f"EvidenceError: {cause}")
+    assert any(event["kind"] == "case_started" for event in events)
+    assert all(event["kind"] != "stimulus.started" for event in events)
 
 
 async def test_a_judge_row_naming_an_unknown_rubric_is_an_error(tmp_path):

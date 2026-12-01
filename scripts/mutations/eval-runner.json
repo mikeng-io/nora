@@ -91,13 +91,6 @@
     "target": "tests/integration/subject/test_eval_runner.py::test_each_case_is_rolled_up_from_a_message_that_entered_through_the_front_door"
   },
   {
-    "name": "a seeded case runs",
-    "file": "evals/runner.py",
-    "old": "if case.seed:",
-    "new": "if False:",
-    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_a_seeded_case_is_an_error_because_seed_execution_is_unavailable"
-  },
-  {
     "name": "an exhausted budget still admits a trial",
     "file": "evals/runner.py",
     "old": "self.budget.would_admit()",
@@ -116,7 +109,7 @@
     "file": "evals/runner.py",
     "old": "except Exception as exc:  # noqa: BLE001 -- the trial is the error boundary",
     "new": "except KeyError as exc:  # noqa: BLE001",
-    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_a_seeded_case_is_an_error_because_seed_execution_is_unavailable"
+    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_an_invalid_seed_is_an_error_before_the_first_stimulus[unknown-kind]"
   },
   {
     "name": "an unmet requirement is accepted",
