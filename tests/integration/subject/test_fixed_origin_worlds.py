@@ -11,6 +11,8 @@ import jwt
 import pytest
 from aiohttp import web
 
+from nora.agent.registry import ToolRegistry
+from nora.agent.room import Room
 from nora.app.composition_agent import _lookup_tool_args
 from nora.app.composition_media import _image_gen_wiring
 from nora.app.composition_readers import external_files_source, google_credentials, reverse_geocoder
@@ -197,6 +199,24 @@ async def test_each_origin_serves_the_client_and_is_required(
     for missing in sorted(paths):
         with pytest.raises(BoundaryEvidenceError, match="external_dependency_not_isolated"):
             await exercise(missing)
+
+
+@pytest.mark.parametrize("tool,arguments", [
+    ("transit", {"route": "K1"}),
+    ("parking_status", {"name": "Generated Garage"}),
+])
+async def test_unwired_registry_tools_report_unavailable_without_egress(tool, arguments):
+    registry = ToolRegistry(transit=None, parking=None, street_parking=None)
+    specs = registry.specs(
+        store=None, conversation_id="generated", conversation_type="group",
+        persons=None, deliverer=None, metrics=Metrics(),
+        room=Room(platform="signal", conversation_id="generated", roster_source=None, persons=None),
+    )
+    spec = next(spec for spec in specs if spec.name == tool)
+    async with IsolatedServices(database_url="sqlite://", applications={}, promote_denials=True):
+        result = await spec.call(**arguments)
+    assert result["status"] == "unavailable"
+    assert "couldn't check" in result["note"]
 
 
 async def _car_park(cfg, _tmp_path):

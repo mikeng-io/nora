@@ -25,7 +25,7 @@ import logging
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from strands.tools.decorator import FunctionToolMetadata
 from strands.types._events import ToolResultEvent
@@ -81,10 +81,8 @@ from ..domain.ports import (
     VoicePresenceSource,
     WeatherProvider,
 )
-from ..infra.parking import ParkingClient, StreetParkingClient
 from ..infra.releases import GithubReleases
 from ..infra.routes import RouteClient
-from ..infra.transit import TransitClient
 from ..infra.version import VersionManifest
 from ..infra.vision import VisionCache, VisionClient
 from ..infra.vision.preprocess import VIDEO_CHUNK_SECONDS, VIDEO_MAX_CHUNKS
@@ -107,6 +105,9 @@ from .surface import (
 )
 from .video_desk import VideoDesk
 from .whereis import Circle, PresenceReader
+
+if TYPE_CHECKING:
+    from ..infra.transit import TransitClient
 
 log = logging.getLogger("nora.agent.registry")
 
@@ -212,13 +213,8 @@ class ToolRegistry:
     CLAUDE.md's test-seam policy forbids and
     `tests/architecture/test_no_module_level_mutable_singletons.py` enforces.
 
-    It is DEFAULT-CONSTRUCTED rather than required. `nora.app.eval_support`
-    builds throwaway registries purely to read `budgets()` and `tool_names()`,
-    neither of which touches a socket, and a required parameter there would
-    either force those to invent one or tempt an optional `None` that
-    silently makes `transit` answer `unavailable` forever. Constructing one
-    costs nothing: no session opens and no catalogue is fetched until a tool
-    is actually called.
+    Composition supplies the transit and parking providers. Without them the
+    registry still describes their tools, but has no feed to query.
     """
 
     def __init__(
@@ -395,27 +391,12 @@ class ToolRegistry:
         self._subagent = subagent
         self._video = video
         self._video_ref_kinds = video_ref_kinds
-        self._transit = transit if transit is not None else TransitClient()
-        # `parking` is keyless like `transit` (the TD open-data feed needs no
-        # key), so the same default-construct argument applies: a required
-        # parameter would force offline/eval compositions to invent one, and
-        # constructing a `ParkingClient` costs nothing (no session, no index
-        # fetch until a tool is called).
-        self._parking = parking if parking is not None else ParkingClient()
-        # `street_parking` is the same keyless TD feed family (the metered
-        # on-street spaces) and default-constructs for the same reasons as
-        # `parking`: no key, no cost until a tool calls it.
-        self._street_parking = (
-            street_parking if street_parking is not None else StreetParkingClient()
-        )
-        # `route` is NOT default-constructed: unlike `TransitClient`, a
-        # `RouteClient` needs a Google API key, and there is no keyless default
-        # to fall back to. When it is None (every composition that has not
-        # wired a key, including `nora.app.offline` and the eval registries)
-        # the `route` tool answers `unavailable`, the honest state for
-        # "routing is not configured" (R-5). The composition root passes one
-        # built from the resolved `[route]` key (DEC-8); until then, `route` is
-        # present in the catalogue and refuses to leak, but cannot travel.
+        self._transit = transit
+        self._parking = parking
+        self._street_parking = street_parking
+        # Without a configured Google API key the `route` tool stays in the
+        # catalogue and answers `unavailable` (R-5). Composition supplies the
+        # client built from the resolved `[route]` key (DEC-8).
         self._route = route
         # `vision`/`blobs` are the `media_fetch` collaborators (DEC-56), wired
         # together and only when custody is on (`[media] enabled` + key -> a blob
