@@ -48,7 +48,7 @@ def reactions(cfg, content_checks, doctrine_store, metrics) -> ReactionsWiring:
     if giphy_key := cfg.credentials.get("GIPHY_API_KEY"):
         from nora.infra.giphy import GiphyClient
 
-        giphy_client = GiphyClient(api_key=giphy_key)
+        giphy_client = GiphyClient(api_key=giphy_key, base_url=cfg.tool_origins.giphy_url)
     reaction_picker = None
     if cfg.reaction.enabled and giphy_client is not None:
         from nora.agent.reaction import ReactionPicker

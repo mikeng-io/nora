@@ -290,7 +290,8 @@ class GoogleDriveSource:
     name = "google_drive"
 
     def __init__(
-        self, *, credentials: GoogleCredentials, part_chars: int = PART_CHARS,
+        self, *, credentials: GoogleCredentials, drive_url: str = DRIVE_URL,
+        sheets_url: str = SHEETS_URL, part_chars: int = PART_CHARS,
         max_bytes: int = MAX_BYTES, timeout_seconds: float = 20.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
@@ -298,6 +299,8 @@ class GoogleDriveSource:
         # asks it for an access token for `DRIVE_SCOPE` and never holds the
         # client secret or the refresh token.
         self._credentials = credentials
+        self._drive_url = drive_url.rstrip('/')
+        self._sheets_url = sheets_url.rstrip('/')
         self._part_chars = part_chars
         self._max_bytes = max_bytes
         self._timeout = httpx.Timeout(timeout_seconds)
@@ -359,7 +362,7 @@ class GoogleDriveSource:
 
     async def _meta(self, ref: ExternalFileRef) -> dict[str, Any]:
         body = await self._get(
-            ref, f"{DRIVE_URL}/{quote(ref.file_id, safe='')}",
+            ref, f"{self._drive_url}/{quote(ref.file_id, safe='')}",
             {"fields": _FIELDS, "supportsAllDrives": "true"},
         )
         meta = self._json(body)
@@ -397,20 +400,20 @@ class GoogleDriveSource:
 
     async def _export(self, ref: ExternalFileRef, mime: str) -> bytes:
         return await self._get(
-            ref, f"{DRIVE_URL}/{quote(ref.file_id, safe='')}/export",
+            ref, f"{self._drive_url}/{quote(ref.file_id, safe='')}/export",
             {"mimeType": mime, "supportsAllDrives": "true"},
         )
 
     async def _download(self, ref: ExternalFileRef) -> bytes:
         return await self._get(
-            ref, f"{DRIVE_URL}/{quote(ref.file_id, safe='')}",
+            ref, f"{self._drive_url}/{quote(ref.file_id, safe='')}",
             {"alt": "media", "supportsAllDrives": "true"},
         )
 
     async def _sheet(self, ref: ExternalFileRef) -> str:
         """Every tab, in order, each as its name and a table. A CSV export
         would return the first tab only."""
-        base = f"{SHEETS_URL}/{quote(ref.file_id, safe='')}"
+        base = f"{self._sheets_url}/{quote(ref.file_id, safe='')}"
         try:
             book = self._json(await self._get(
                 ref, base, {"fields": "sheets.properties(title,sheetType)"},

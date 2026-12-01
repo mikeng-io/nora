@@ -15,12 +15,14 @@ from nora.app.subagent_backend import SubagentBackend
 from nora.app.subagent_wiring import build_subagent_backend
 from nora.domain.ports import ComputeBackend
 from nora.domain.subagent import SUBAGENT_KIND
+from nora.infra.parking import StreetParkingClient
 from nora.infra.releases import GithubReleases
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
 from nora.infra.sql.record_query import SqlRecordQuery
 from nora.infra.sql.rollup_read import SqlRollupRead
 from nora.infra.sql.social_stream import readable_social_store
 from nora.infra.sql.video_readings import SqlVideoReadingStore
+from nora.infra.transit.client import TransitClient
 from nora.infra.version import VersionManifest
 
 """Agent surface wiring steps: registry, MCP, backends."""
@@ -387,6 +389,16 @@ def _lookup_tool_args(
 ) -> Any:
     """The outbound-lookup tools: search, fetch, route, vision, social, media lookups."""
     return {
+        "transit": TransitClient(
+            kmb_base_url=cfg.transit.kmb_base_url,
+            mtr_schedule_url=cfg.transit.mtr_schedule_url,
+            mtr_routes_url=cfg.transit.mtr_routes_url,
+            mtr_stops_url=cfg.transit.mtr_stops_url,
+        ),
+        "street_parking": StreetParkingClient(
+            spaces_url=cfg.street_parking.spaces_url,
+            occupancy_url=cfg.street_parking.occupancy_url,
+        ),
         "route": route_client,
         "vision": vision_client,
         "search": search_client,
@@ -399,7 +411,7 @@ def _lookup_tool_args(
         "relay": relay,
         "refresher": refresher,
         "versions": version_manifest,
-        "releases": GithubReleases(),
+        "releases": GithubReleases(base_url=cfg.tool_origins.releases_url),
         "giphy": giphy_client,
         "reaction": reaction_picker,
         "music": music_bridge,
