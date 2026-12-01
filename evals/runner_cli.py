@@ -1,4 +1,4 @@
-"""Run the approved offline plan and retain its private receipt."""
+"""Run the approved plan and retain its private receipt."""
 
 from __future__ import annotations
 
@@ -38,7 +38,9 @@ from evals.plan import (
     SourceCut,
     case_version,
     clean_head,
+    config_option,
     discover_corpora,
+    live_gateway,
     read_source_cut,
     source_option,
 )
@@ -49,8 +51,8 @@ from evals.runner_sdk import run_experiment, trial_name
 from nora.domain.models import PersonRef
 from nora.domain.run_budget import RunBudget
 from nora.subject.case_identity import case_room_member
-from nora.subject.eval_evidence import EvidenceError, RunEvidence
-from nora.subject.obtain import SubjectSpec
+from nora.subject.eval_evidence import CredentialRedactor, EvidenceError, RunEvidence
+from nora.subject.obtain import SubjectSpec, read_eval_credentials
 from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
 
 Model = Callable[[web.Request], Awaitable[web.StreamResponse]]
@@ -61,19 +63,22 @@ async def _unavailable_model(_request: web.Request) -> web.StreamResponse:
     raise web.HTTPServiceUnavailable(text="no offline model supplied")
 
 
-def _diagnose(check: RestoreCheck, source_url: str, run_dir: Path) -> bool:
+def _diagnose(check: RestoreCheck, source_url: str, run_dir: Path, config: Path) -> bool:
+    redactor = CredentialRedactor(read_eval_credentials(config))
     env = os.environ | {"NORA_EVAL_EXCHANGES": str(run_dir)}
     argv = list(check.argv)
     for index, flag in enumerate(argv[::2]):
         if flag in check.inputs:
             argv[index * 2 + 1] = str(Path(argv[index * 2 + 1]).resolve())
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "scripts.snapshot_block_equivalence",
+         "--source", source_url, "--workdir", str(run_dir / "restore"), *argv],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, cwd=REPO, check=False,
+    )
     fd = os.open(run_dir / "restore.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as log:
-        return subprocess.run(  # noqa: S603
-            [sys.executable, "-m", "scripts.snapshot_block_equivalence",
-             "--source", source_url, "--workdir", str(run_dir / "restore"), *argv],
-            stdout=log, stderr=subprocess.STDOUT, env=env, cwd=REPO, check=False,
-        ).returncode == 0
+        log.write(redactor.redact_bytes(result.stdout))
+    return result.returncode == 0
 
 
 @dataclass(frozen=True)
@@ -85,10 +90,10 @@ class _Preflight:
 
 
 class OfflineRun:
-    """The production runner with local model and restore diagnostic collaborators."""
+    """Run approved plans with local model and restore diagnostic collaborators."""
 
     def __init__(
-        self, *, model: Model = _unavailable_model, diagnose: Diagnostic = _diagnose,
+        self, *, model: Model = _unavailable_model, diagnose: Diagnostic | None = None,
         root: Path = REPO, corpora: Path = CORPORA, rubrics: Path = REGISTRY,
         lock_path: Path = LOCK_PATH, calibration_path: Path = CALIBRATION_PATH,
         approvals_path: Path | None = None, template: str | None = None,
@@ -110,13 +115,13 @@ class OfflineRun:
         digest = hashlib.sha256(data).hexdigest()
         require_approval("plan", digest, path=self.approvals_path)
         plan = Plan.read(data)
-        if plan.model_gateway is not None:
-            raise ValueError("model_gateway must be null for an offline run")
         lock = load_lock(self.lock_path)
         if lock_hash(lock) != plan.lock_hash:
             raise ValueError("judge lock hash changed")
         if clean_head(self.root) != plan.subject_sha:
             raise ValueError("subject SHA changed")
+        if plan.model_gateway is not None and live_gateway(args.config, lock) != plan.model_gateway:
+            raise ValueError("model gateway changed")
         if not args.source_url:
             raise ValueError("a source URL is required")
         if await self.read_cut(args.source_url) != plan.source_cut:
@@ -177,7 +182,9 @@ class OfflineRun:
         restore_status, stopped, records = "not_run", None, []
         if plan.restore_check is not None:
             try:
-                restored = self.diagnose(plan.restore_check, args.source_url, directory.path)
+                restored = (self.diagnose(plan.restore_check, args.source_url, directory.path)
+                            if self.diagnose is not None else _diagnose(
+                                plan.restore_check, args.source_url, directory.path, args.config))
             except (OSError, subprocess.SubprocessError):
                 restored = False
             restore_status = "pass" if restored else "fail"
@@ -201,13 +208,18 @@ class OfflineRun:
         spec = replace(prepared.subject, overrides={"llm.model": lock.subject_model})
         runner = Runner(source_url=source_url, subject=spec, model=self.model,
                         judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
-                        template=self.template, served_judge_model=lock.served_model)
+                        template=self.template, served_judge_model=lock.served_model,
+                        model_gateway=plan.model_gateway.boundary() if plan.model_gateway else None)
         smoke = [trial for trial in prepared.trials if "smoke" in trial[1].tags]
         rest = [trial for trial in prepared.trials if "smoke" not in trial[1].tags]
+        secrets = read_eval_credentials(spec.config) if spec.config else ()
         with eval_host_lock() as lock_fd:
             _prefill_capture()
-            evidence = RunEvidence(run_id=directory.name, lock_fd=lock_fd, private_root=directory,
-                                   metadata={"subject_sha": plan.subject_sha})
+            evidence = RunEvidence(
+                run_id=directory.name, lock_fd=lock_fd, private_root=directory,
+                metadata={"subject_sha": plan.subject_sha},
+                secrets=secrets,
+            )
             records: list[RecordedTrial] = []
             try:
                 with evidence.capture(trace.get_tracer_provider()):
@@ -246,7 +258,7 @@ def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals run")
     parser.add_argument("--plan", type=Path, required=True)
     source_option(parser)
-    parser.add_argument("--config", type=Path, default=Path("config.example.toml"))
+    config_option(parser)
     parser.add_argument("--identity", type=Path, default=Path("identity.toml"))
     parser.add_argument("--policy", type=Path, default=Path("policy.toml"))
     parser.add_argument("--evidence-root", type=Path, default=Path(

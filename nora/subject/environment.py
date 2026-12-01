@@ -204,9 +204,13 @@ class IsolatedServices:
 
     def bind_config(self, cfg: Any) -> Any:
         """Change resource addresses, retaining behavior and API base paths."""
-        from nora.subject.obtain import _with
+        from nora.subject.obtain import _DOCKER_HOST, _model_config_from_host, _with
 
         self.check()
+        if self._egress is not None:
+            # The gateway was resolved before the guard installed.
+            cfg = _model_config_from_host(
+                cfg, docker_host_resolves=self._egress.host == _DOCKER_HOST)
         for path, url in self.urls.items():
             node = cfg
             parts = path.split(".")
@@ -234,7 +238,16 @@ class IsolatedServices:
             replacement = urlsplit(url)
             cfg = _with(cfg, path, urlunsplit((replacement.scheme, replacement.netloc,
                                               original.path, original.query, "")))
-        model_urls = [cfg.llm.base_url, *(provider.base_url for provider in cfg.providers.values())]
+        providers = set(cfg.providers)
+        if self._gateway is not None:
+            providers = {cfg.llm.provider, *(route.provider for route in cfg.model_routes.values())}
+            providers.update(
+                describer.provider for modality in ("image", "audio", "video")
+                if (describer := cfg.media.describer_for(modality)) is not None
+                and describer.enabled
+            )
+            providers.intersection_update(cfg.providers)
+        model_urls = [cfg.llm.base_url, *(cfg.providers[name].base_url for name in providers)]
         if any(url and not self.owns(url) and not self._declared_endpoint(url)
                for url in model_urls):
             raise ValueError("model dispatch requires a case-owned service boundary")

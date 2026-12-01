@@ -28,6 +28,8 @@ CUT_MS = 1_760_000_000_000
 MILES = PersonRef("miles_novak", "Miles")
 ADA = PersonRef("ada", "Ada")
 JUDGE = "generated-judge"
+ROUTED_JUDGE = "generated-routed-judge"
+MODEL_UPSTREAM = "http://localhost:20128/v1"
 IDENTITY = (
     '[persons.miles_novak]\nname = "Miles"\n'
     '[[persons.miles_novak.signal]]\nphone = "+852111"\n'
@@ -70,14 +72,16 @@ class GeneratedModel:
     """The subject's and the judge's model endpoint: each answer from its own request."""
 
     def __init__(self, *, verdict: str = "met", reply: str = REPLY,
-                 first_tool: tuple[str, dict[str, Any]] | None = None) -> None:
+                 first_tool: tuple[str, dict[str, Any]] | None = None,
+                 judge_model: str = JUDGE) -> None:
         self.verdict, self.reply, self.first_tool = verdict, reply, first_tool
+        self.judge_model = judge_model
         self.requests: list[dict[str, Any]] = []
 
     async def __call__(self, request: web.Request) -> web.StreamResponse:
         body = await request.json()
         self.requests.append(body)
-        if body["model"] == JUDGE:
+        if body["model"] == self.judge_model:
             return self._judge(body)
         tools = {tool["function"]["name"] for tool in body.get("tools", [])}
         answered = any(message["role"] == "tool" for message in body["messages"])
@@ -242,3 +246,12 @@ def declared_case(
     if judge:
         row["expect"].append({"at": "ask", "judge": "generated-rubric"})
     return row
+
+
+def configure_live_models(path: Path, upstream: str = MODEL_UPSTREAM) -> None:
+    """Use the template's model settings with all describers on the one gateway."""
+    text = path.read_text(encoding="utf-8")
+    text = text.replace(MODEL_UPSTREAM, upstream).replace(
+        'provider = "opencode-go"', 'provider = "omniroute"')
+    path.write_text(text + f'\n[model_routes.eval_judge]\nmodel = "{ROUTED_JUDGE}"\n',
+                    encoding="utf-8")

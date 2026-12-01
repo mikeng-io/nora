@@ -40,7 +40,15 @@ from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.evidence import evidence_at
 from nora.subject.journey import JourneyDriver
-from nora.subject.obtain import Subject, SubjectSpec, build_config, obtain, surface_tool_names
+from nora.subject.model_gateway import ModelGateway
+from nora.subject.obtain import (
+    Subject,
+    SubjectSpec,
+    build_config,
+    obtain,
+    surface_tool_names,
+)
+from nora.subject.run_budget_transport import bounded_http_client
 from nora.subject.sandbox import sandbox_as_of
 
 _LOG = logging.getLogger(__name__)
@@ -96,7 +104,8 @@ def _require(case: Case, subject: Subject) -> None:
 
 
 def _applications(
-    case: Case, cfg: Any, bridge: BridgeStubs, model: Callable[..., Awaitable[web.StreamResponse]],
+    case: Case, cfg: Any, bridge: BridgeStubs,
+    model: Callable[..., Awaitable[web.StreamResponse]] | None,
 ) -> tuple[dict[str, web.Application], Any]:
     """Every service binding of one trial: the world, the bridge stubs and the model."""
     platforms = {f"platforms.{name}.base_url": name for name in type(cfg.platforms).model_fields
@@ -120,10 +129,13 @@ def _applications(
         if path not in apps:
             apps[path] = app = web.Application()
             routes(platform, app)
-    llm = web.Application()
-    llm.router.add_post("/v1/chat/completions", model)
-    for path in ("llm.base_url", *(f"providers.{name}.base_url" for name in cfg.providers)):
-        apps[path] = llm
+    model_paths = ("llm.base_url", *(f"providers.{name}.base_url" for name in cfg.providers))
+    if model is not None:
+        llm = web.Application()
+        llm.router.add_post("/v1/chat/completions", model)
+        apps.update(dict.fromkeys(model_paths, llm))
+    elif set(model_paths).intersection(apps):
+        raise EvidenceError("live model routes cannot bind to a recorded service")
     return apps, playback
 
 
@@ -133,7 +145,7 @@ class Runner:
     `subject` carries the deployment's own composition inputs (config, policy,
     identity, overrides); the runner replaces only what a trial owns: the
     database, workdir, room, clock start and environment. `model` answers every
-    model dispatch inside the trial, the subject's and the judge's.
+    model dispatch in offline trials. Live trials use the declared gateway.
     """
 
     def __init__(
@@ -142,12 +154,14 @@ class Runner:
         judge_model: str, budget: RunBudget, rubrics: Path = REGISTRY,
         wait_seconds: float = 60, template: str | None = None,
         served_judge_model: str | None = None,
+        model_gateway: ModelGateway | None = None,
     ) -> None:
         self.source_url = source_url
         self.spec = subject
         self.model = model
         self.judge_model = judge_model
         self.served_judge_model = served_judge_model
+        self.model_gateway = model_gateway
         self.budget = budget
         self.rubrics = rubrics
         self.wait_seconds = wait_seconds
@@ -167,7 +181,10 @@ class Runner:
                     trial = await self._restore(case)
                     self.budget.finished()
                 except Exception as exc:  # noqa: BLE001 -- the trial is the error boundary
-                    _LOG.warning("evaluation trial failed", exc_info=True)
+                    if self.model_gateway is None:
+                        _LOG.warning("evaluation trial failed", exc_info=True)
+                    else:
+                        _LOG.warning("evaluation trial failed: %s", type(exc).__name__)
                     detail = f": {exc}" if isinstance(exc, _NAMED) else ""
                     trial = Trial(ERROR, error=f"{type(exc).__name__}{detail}")
                 events = evidence.since(cursor)
@@ -207,9 +224,11 @@ class Runner:
         cfg = build_config(replace(spec, environment=IsolatedServices(
             database_url=spec.database_url, applications={})))
         policy = (spec.workdir / "policy.toml").read_text(encoding="utf-8")
-        apps, playback = _applications(case, cfg, bridge, self.model)
+        gateway = self.model_gateway
+        apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)
         environment = IsolatedServices(
-            database_url=spec.database_url, applications=apps, redis=True, promote_denials=True)
+            database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
+            model_gateway=gateway)
         playback.bind(environment)
         bridge.environment = environment
         async with environment:
@@ -218,9 +237,12 @@ class Runner:
             driver = JourneyDriver(subject)
             bridge.wire_actions(driver.runtime, driver.semantic_now_ms)
             facts = await _facts(case, subject, cut, policy)
-            judge = CanonicalJudge(base_url=environment.urls["llm.base_url"] + "/v1",
-                                   api_key="local", model=self.judge_model,
-                                   served_model=self.served_judge_model)
+            base_url, api_key, model = (
+                subject.cfg.endpoint("eval_judge", self.judge_model) if gateway else (
+                    environment.urls["llm.base_url"] + "/v1", "local", self.judge_model))
+            judge = CanonicalJudge(base_url=base_url, api_key=api_key, model=model,
+                                   served_model=self.served_judge_model,
+                                   client=bounded_http_client() if gateway else None)
             try:
                 measured = await self._drive(case, driver, facts)
                 checked, judged = await dispatch(case.expect, measured, judge, rubrics)

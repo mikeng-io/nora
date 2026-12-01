@@ -13,7 +13,15 @@ from evals.__main__ import main
 from evals.case import Counterfactual
 from evals.compare import compare_main
 from evals.outcome import ERROR, PASS, UNKNOWN
-from evals.plan import Budget, Plan, PlannedCorpus, SourceCut, canonical_bytes, case_version
+from evals.plan import (
+    Budget,
+    Plan,
+    PlannedCorpus,
+    PlannedGateway,
+    SourceCut,
+    canonical_bytes,
+    case_version,
+)
 from evals.projection_schema import EvidenceItem, Projection
 from evals.receipt import ReceiptDirectory, RecordedTrial
 from evals.receipt_integrity import receipt_content_id
@@ -33,7 +41,7 @@ QUIET = ("alpha", "quiet@1")
 @pytest.fixture
 def arm(tmp_path):
     def write(*, sha=LEFT_SHA, fault=None, mixed=(), failed=(), bind="pass@k", missing=(),
-              partial=()):
+              partial=(), gateway=None):
         sample = case((say("input"),), (check("input", "outcome", **{"is": "delivered"}),),
                       name="sample")
         quiet = replace(
@@ -53,7 +61,7 @@ def arm(tmp_path):
             lock_hash="4" * 64 if fault == "lock" else LOCK,
             source_cut=CUT.model_copy(update={"watermark_ms": 43}) if fault == "source" else CUT,
             budget=Budget(estimated_requests=6, max_requests=8, max_output_tokens=100),
-            model_gateway=None, restore_check=None,
+            model_gateway=gateway, restore_check=None,
             corpora=[
                 PlannedCorpus(corpus=corpus, k=3 if fault == "k" and corpus == "alpha" else 2,
                               cases=sorted(map(case_version, cases)), bind=bind)
@@ -80,6 +88,13 @@ def arm(tmp_path):
         return directory.path
 
     return write
+
+
+def test_compare_verifies_live_plans_without_using_gateway_as_a_comparability_key(arm):
+    left = arm()
+    right = arm(sha=RIGHT_SHA, gateway=PlannedGateway(
+        upstream="http://127.0.0.1:1/v1", models=["generated-judge", "generated-subject"]))
+    assert compare_main([str(left), str(right)]) == 0
 
 
 @pytest.mark.parametrize(("fault", "check_name"), [
