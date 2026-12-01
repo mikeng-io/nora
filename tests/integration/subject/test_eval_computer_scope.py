@@ -117,7 +117,14 @@ async def _subject(db, tmp_path, monkeypatch, registry, *, lifecycle="") -> Asyn
     bridge.environment = env
     playback.bind(env)
     async with env:
-        yield await obtain(replace(run.spec, database_url=db, room=ROOM, environment=env))
+        subject = await obtain(replace(run.spec, database_url=db, room=ROOM, environment=env))
+        lifecycle = subject.deps.computer_lifecycle
+        assert lifecycle is not None
+        # Direct tool probes drive the queue and sweeper explicitly.
+        for loop in lifecycle._loops:
+            loop.cancel()
+        await asyncio.gather(*lifecycle._loops, return_exceptions=True)
+        yield subject
         env.check()
     assert not model.requests
 

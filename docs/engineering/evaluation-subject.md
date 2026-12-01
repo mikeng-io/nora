@@ -105,8 +105,9 @@ trial to the run's [eval scope](../design/computer/README.md#scope), including
 worker and deferred calls. The runner checks the scope and boot identity before
 admitting its daemon endpoint for the trial. A missing or unready eval scope
 makes the case ERROR before driving. Computer cases run serially. The run
-operator uses `evals computer-scope up`, passes its scope to `evals run
---computer-scope`, then uses `evals computer-scope down` even if the run fails.
+operator provisions with `python -m evals computer-scope up`, passes the returned
+scope to `python -m evals run --computer-scope`, and calls
+`python -m evals computer-scope down` after the run, including after an error.
 
 When a required dependency or history cannot be reproduced, execution refuses
 or the affected claim is UNAVAILABLE. Declaring a divergence does not turn it
