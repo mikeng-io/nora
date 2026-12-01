@@ -27,7 +27,7 @@ from nora.subject.eval_evidence import EvidenceError
 #: A transport state -> the `/v1/health` body (`ok`, `degraded`) the client reads.
 _HEALTH = {"up": (True, False), "reconnecting": (False, False), "needs_a_person": (False, True)}
 _PLATFORMS = frozenset({"signal", "discord", "whatsapp", "instagram"})
-_SIGNAL_OPS = frozenset({"send", "react"})
+SIGNAL_OPS = frozenset({"send", "react"})
 
 
 class BridgeStubs:
@@ -49,7 +49,9 @@ class BridgeStubs:
         return {f"platforms.{platform}.enabled": False
                 for platform, state in self.transports.items() if state == "not_running"}
 
-    def wire_actions(self, runtime: Any, clock_ms: Callable[[], int]) -> None:
+    def wire_actions(
+        self, runtime: Any, clock_ms: Callable[[], int], outcomes: Mapping[str, str],
+    ) -> None:
         """Bind Signal's `/v1/actions` to the composed runtime's own ledger."""
         reader = next((r for r in runtime.readers if r._platform == "signal"), None)
         if reader is None:
@@ -58,11 +60,13 @@ class BridgeStubs:
         async def execute(action: Mapping[str, Any]) -> ActionReply:
             if self.transports.get("signal", "up") != "up":
                 return ActionReply("rejected", kind="transport", message="Signal is not up")
+            if action["op"] in outcomes:
+                return ActionReply(outcomes[action["op"]])
             return ActionReply("confirmed", platform_ms=clock_ms())
 
         self._actions = DurableActionService(
             store=runtime.store, platform="signal", account_key=reader._account_key,
-            execute=execute, receipt_intents=frozenset, ops=_SIGNAL_OPS,
+            execute=execute, receipt_intents=frozenset, ops=SIGNAL_OPS,
         )
 
     def wire_signal_roster(self, room: str, source: RosterSource) -> None:
