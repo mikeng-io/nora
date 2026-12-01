@@ -9,8 +9,8 @@
   {
     "name": "The runner binds the verified computer to the case environment",
     "file": "evals/runner.py",
-    "old": "embedder=self.embedder, computer=computer)",
-    "new": "embedder=self.embedder, computer=None)",
+    "old": "embedder=self.embedder, computer=computer,",
+    "new": "embedder=self.embedder, computer=None,",
     "target": "tests/integration/subject/test_eval_computer_scope.py::test_runner_drives_a_case_with_its_verified_computer"
   },
   {
@@ -127,23 +127,23 @@
   },
   {
     "name": "WebSocket ownership admits the HTTP origin via ws or wss",
-    "file": "nora/subject/computer_dependency.py",
-    "old": "_HTTP_SCHEME = {\"ws\": \"http\", \"wss\": \"https\"}",
-    "new": "_HTTP_SCHEME: dict[str, str] = {}",
+    "file": "nora/subject/url_world.py",
+    "old": "    scheme = {\"ws\": \"http\", \"wss\": \"https\"}.get(origin.scheme, origin.scheme)",
+    "new": "    scheme = origin.scheme",
     "target": "tests/integration/subject/test_eval_computer_admission.py::test_browser_websocket_handshake_and_frames_admitted"
   },
   {
     "name": "Only the selected scope can use the admitted origin",
     "file": "nora/subject/environment.py",
-    "old": "                    if not computer.admits(prepared):",
+    "old": "                    if owns_computer and not computer.admits(prepared):",
     "new": "                    if False:",
     "target": "tests/integration/subject/test_eval_computer_admission.py::test_wrong_scope_refused"
   },
   {
     "name": "Computer credentials cannot reach another host or port",
     "file": "nora/subject/environment.py",
-    "old": "                elif computer.sends_credentials_to(prepared):",
-    "new": "                elif False:",
+    "old": "                    if not owns_computer and computer.sends_credentials_to(prepared):",
+    "new": "                    if False:",
     "target": "tests/integration/subject/test_eval_computer_admission.py::test_other_host_or_port_refused"
   },
   {

@@ -113,7 +113,8 @@ async def _subject(db, tmp_path, monkeypatch, registry, *, lifecycle="") -> Asyn
     apps, playback = _applications(ASK, cfg, bridge, model)
     computer = await EvalComputer.from_config(SCOPE, cfg)
     env = IsolatedServices(
-        database_url=db, applications=apps, redis=True, computer=computer, promote_denials=True)
+        database_url=db, applications=apps, redis=True, computer=computer,
+        url_world=playback.url_world, promote_denials=True)
     bridge.environment = env
     playback.bind(env)
     async with env:

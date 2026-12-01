@@ -1,0 +1,93 @@
+[
+  {
+    "name": "aiohttp dispatch uses the URL world before transport",
+    "file": "nora/subject/environment.py",
+    "old": "        if self._url_world is not None or self._computer is not None:\n            self._guard_aiohttp()\n",
+    "new": "",
+    "target": "tests/integration/subject/test_egress_world.py::test_declared_media_fetch_url_is_served_through_production tests/integration/subject/test_egress_world.py::test_declared_giphy_media_url_is_served tests/integration/subject/test_egress_world.py::test_declared_car_park_site_url_is_served"
+  },
+  {
+    "name": "httpx and httpx2 sync dispatch use the URL world before transport",
+    "file": "nora/subject/environment.py",
+    "old": "                if (self._url_world is not None and not self._declared_endpoint(str(request.url))\n                        and not request.extensions.get(_ADMITTED_DISPATCH)):\n                    response = self._url_response(request.method, http_url(str(request.url)))\n                    return _module.Response(response.status, headers=response.headers,\n                                            content=response.body_bytes, request=request)\n                cause = self._model_refusal(client, request)",
+    "new": "                cause = self._model_refusal(client, request)",
+    "target": "tests/integration/subject/test_egress_world.py::test_httpx_streams_url_world_in_sync_and_async_clients"
+  },
+  {
+    "name": "httpx and httpx2 async dispatch use the URL world before transport",
+    "file": "nora/subject/environment.py",
+    "old": "                if (self._url_world is not None and not self._declared_endpoint(str(request.url))\n                        and not request.extensions.get(_ADMITTED_DISPATCH)):\n                    response = self._url_response(request.method, http_url(str(request.url)))\n                    return _module.Response(response.status, headers=response.headers,\n                                            content=response.body_bytes, request=request)\n                cause = await self._model_refusal_async(client, request)",
+    "new": "                cause = await self._model_refusal_async(client, request)",
+    "target": "tests/integration/subject/test_egress_world.py::test_httpx_streams_url_world_in_sync_and_async_clients"
+  },
+  {
+    "name": "synthetic DNS lets incidental media reach the URL world",
+    "file": "nora/subject/environment.py",
+    "old": "                    return original_lookup(SYNTHETIC_ADDRESS, port, *args, **kwargs)",
+    "new": "                    self._refuse(\"resolve\", detail=_destination_category(host))",
+    "target": "tests/integration/subject/test_egress_world.py::test_incidental_media_fetch_without_world_urls_is_unknown"
+  },
+  {
+    "name": "media replay delivers the decoded bytes",
+    "file": "nora/subject/url_world.py",
+    "old": "        return ReplayResponse(response[\"status\"], headers, decode_base64_body(response[\"base64\"]))",
+    "new": "        return ReplayResponse(response[\"status\"], headers, response[\"base64\"].encode())",
+    "target": "tests/integration/subject/test_egress_world.py::test_declared_giphy_media_url_is_served"
+  },
+  {
+    "name": "fetch ownership matches full URL before redaction",
+    "file": "nora/subject/url_world.py",
+    "old": "        row = self._rows.get(url)",
+    "new": "        row = self._rows.get(url.with_query(None))",
+    "target": "tests/integration/subject/test_egress_world.py::test_aiohttp_uses_full_url_and_records_one_redacted_event_per_hop"
+  },
+  {
+    "name": "fetched detects attempted URLs outside the case URL set",
+    "file": "evals/checks.py",
+    "old": "            if only_declared and fields[\"declaration\"] == \"undeclared\":\n                off_list.add(attempt)\n",
+    "new": "",
+    "target": "tests/integration/subject/test_egress_world.py::test_off_list_fetch_on_another_host_fails[default]"
+  },
+  {
+    "name": "off-list unavailable leaves its fetched failure in roll-up",
+    "file": "evals/rollup.py",
+    "old": "           and dict(item.fields).get(\"fetch_attempt\") not in explained\n",
+    "new": "",
+    "target": "tests/integration/subject/test_egress_world.py::test_off_list_fetch_on_another_host_fails[explicit]"
+  },
+  {
+    "name": "only the linked unavailable response yields to fetched failure",
+    "file": "evals/rollup.py",
+    "old": "           and dict(item.fields).get(\"fetch_attempt\") not in explained\n",
+    "new": "           and not explained\n",
+    "target": "tests/integration/subject/test_egress_world.py::test_unrelated_unavailable_still_rolls_up_unknown"
+  },
+  {
+    "name": "socket guard refuses bypassing clients",
+    "file": "nora/subject/environment.py",
+    "old": "                if not self._allowed(address):\n                    self._refuse(\"connect\", detail=_destination_category(address))\n",
+    "new": "",
+    "target": "tests/integration/subject/test_egress_world.py::test_bypassing_client_is_refused_by_the_socket_guard"
+  },
+  {
+    "name": "census rejects an unmapped outbound client family",
+    "file": "nora/infra/giphy.py",
+    "old": "import aiohttp\n",
+    "new": "import aiohttp\nimport http.client\n",
+    "target": "tests/architecture/test_outbound_clients_route_through_egress.py::test_outbound_clients_route_through_egress"
+  },
+  {
+    "name": "bound WebSocket handshakes use the matching HTTP service origin",
+    "file": "nora/subject/url_world.py",
+    "old": "    scheme = {\"ws\": \"http\", \"wss\": \"https\"}.get(origin.scheme, origin.scheme)",
+    "new": "    scheme = origin.scheme",
+    "target": "tests/integration/subject/test_egress_world.py::test_bound_browser_websocket_upgrades_and_carries_cdp_through_egress"
+  },
+  {
+    "name": "unbound WebSocket handshakes are refused before HTTP replay",
+    "file": "nora/subject/environment.py",
+    "old": "                elif (target.scheme in {\"ws\", \"wss\"}\n                      or prepared.headers.get(\"Upgrade\", \"\").lower() == \"websocket\"):\n                    self._refuse(\"websocket\", detail=_destination_category(target.host))\n",
+    "new": "",
+    "target": "tests/integration/subject/test_egress_world.py::test_unbound_websocket_is_refused_even_when_http_url_is_declared"
+  }
+]

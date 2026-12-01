@@ -11,6 +11,7 @@ from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.projection_schema import EvidenceItem, Projection
 from evals.rollup import roll_up
 from evals.rubrics import Rubric
+from nora.subject.url_world import UrlWorld
 
 RUBRICS = {"generated-rubric": Rubric("Generated criterion.", ("controls",))}
 NOW = 1_700_000_000_000
@@ -56,7 +57,7 @@ async def test_a_failed_check_skips_the_judge_for_its_stimulus():
     measured = {"a": Measured(_projection("a", DELIVERED), NOW)}
     expect = [_row("a", "outcome", **{"is": "silent:no_trigger"}),
               _row("a", judge="generated-rubric")]
-    checked, judged = await dispatch(expect, measured, judge, RUBRICS)
+    checked, judged = await dispatch(expect, measured, judge, RUBRICS, url_world=UrlWorld(None))
     assert [result.verdict for result in checked] == [FAIL]
     assert judged == () and judge.calls == []
 
@@ -66,7 +67,7 @@ async def test_a_passing_silent_outcome_still_calls_the_judge_with_rubric_and_no
     measured = {"a": Measured(_projection("a", SILENT), NOW)}
     expect = [_row("a", "outcome", **{"is": "silent:no_trigger"}),
               _row("a", judge="generated-rubric", note="generated note")]
-    checked, judged = await dispatch(expect, measured, judge, RUBRICS)
+    checked, judged = await dispatch(expect, measured, judge, RUBRICS, url_world=UrlWorld(None))
     assert [result.verdict for result in checked] == [PASS]
     assert [result.verdict for result in judged] == ["met"]
     assert judge.calls == [("Generated criterion.\n\ngenerated note", "a")]
@@ -78,14 +79,17 @@ async def test_a_failed_check_at_one_stimulus_leaves_another_stimulus_judged():
                 "b": Measured(_projection("b", SILENT), NOW)}
     expect = [_row("a", "outcome", **{"is": "silent:no_trigger"}),
               _row("a", judge="generated-rubric"), _row("b", judge="generated-rubric")]
-    _, judged = await dispatch(expect, measured, judge, RUBRICS)
+    _, judged = await dispatch(expect, measured, judge, RUBRICS, url_world=UrlWorld(None))
     assert judge.calls == [("Generated criterion.", "b")] and len(judged) == 1
 
 
 async def test_an_unknown_rubric_is_refused():
     measured = {"a": Measured(_projection("a", SILENT), NOW)}
     with pytest.raises(ValueError, match="unknown rubric"):
-        await dispatch([_row("a", judge="missing")], measured, RecordingJudge(), RUBRICS)
+        await dispatch(
+            [_row("a", judge="missing")], measured, RecordingJudge(), RUBRICS,
+            url_world=UrlWorld(None),
+        )
 
 
 async def test_nora_tool_errors_are_evidence_and_a_model_call_error_is_an_error():
@@ -93,7 +97,7 @@ async def test_nora_tool_errors_are_evidence_and_a_model_call_error_is_an_error(
     vetoed = _projection("a", DELIVERED, did=[_tool("send_reply", status="error")])
     measured = {"a": Measured(vetoed, NOW)}
     expect = [_row("a", "tools", all=["send_reply"]), _row("a", judge="generated-rubric")]
-    checked, judged = await dispatch(expect, measured, judge, RUBRICS)
+    checked, judged = await dispatch(expect, measured, judge, RUBRICS, url_world=UrlWorld(None))
     assert [result.verdict for result in checked] == [PASS] and len(judged) == 1
     assert roll_up(whole_trial(list(measured.values())), checked, judged) == PASS
     broken = _projection("a", DELIVERED, did=[EvidenceItem(
@@ -106,7 +110,9 @@ async def test_a_world_unavailable_hit_at_any_stimulus_makes_the_trial_unknown()
     measured = {"a": Measured(_projection("a", DELIVERED, happened=[hit]), NOW),
                 "b": Measured(_projection("b", DELIVERED), NOW)}
     expect = [_row(at, "outcome", **{"is": "delivered"}) for at in ("a", "b")]
-    checked, judged = await dispatch(expect, measured, RecordingJudge(), RUBRICS)
+    checked, judged = await dispatch(
+        expect, measured, RecordingJudge(), RUBRICS, url_world=UrlWorld(None),
+    )
     assert [result.verdict for result in checked] == [PASS, PASS]
     assert roll_up(whole_trial(list(measured.values())), checked, judged) == UNKNOWN
     assert roll_up(measured["b"].projection, checked, judged) == PASS

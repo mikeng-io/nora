@@ -18,9 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from evals.projection_schema import PARTS, EvidenceItem, Projection
 from nora.subject.effects import EffectBoundary, EffectScope, frozen_reads, read_effects
 from nora.subject.eval_evidence import EvidenceError, RunEvidence
+from nora.subject.url_world import WORLD_FETCH, WORLD_UNAVAILABLE
 
 MAX_PROJECTION_BYTES = 256 * 1024
-WORLD_UNAVAILABLE = "world.unavailable"
 #: A span the subject started was not finished when the window was read.
 UNSETTLED_SPANS = "subject spans are unsettled"
 _STIMULUS = "stimulus.started"
@@ -163,12 +163,17 @@ def _shown_items(span: dict[str, Any], sources: dict[str, Source]) -> list[Evide
 def _boundary_item(row: dict[str, Any], sources: dict[str, Source]) -> EvidenceItem:
     citation = f"bnd:{row['event_id']}"
     sources[citation] = row
+    kind = row["kind"]
+    keys = ("url", "method", "declaration", "attempt") if kind == WORLD_FETCH else (
+        "service", "method", "path", "reason")
+    if kind == WORLD_UNAVAILABLE and "fetch_attempt" in row:
+        keys += ("fetch_attempt",)
     fields = []
-    for key in ("service", "method", "path", "reason"):
+    for key in keys:
         if not isinstance(row.get(key), str) or not row[key]:
-            raise EvidenceError("invalid world.unavailable evidence")
+            raise EvidenceError("invalid world boundary evidence")
         fields.append((key, row[key]))
-    return EvidenceItem(citation, WORLD_UNAVAILABLE, tuple(fields))
+    return EvidenceItem(citation, kind, tuple(fields))
 
 
 def _effect_item(row: dict[str, Any], sources: dict[str, Source]) -> EvidenceItem:
@@ -353,7 +358,7 @@ async def project(
     shown, did = _span_items(spans, sources)
     # The trial cursor also owns boundary events from outside the subject span tree.
     boundaries = tuple(_boundary_item(row, sources) for row in window
-                       if row["kind"] == WORLD_UNAVAILABLE)
+                       if row["kind"] in {WORLD_FETCH, WORLD_UNAVAILABLE})
     async with frozen_reads(engine) as reads:
         effects = await read_effects(
             reads, since=boundary, unit=effect_scope.unit, events=events,
