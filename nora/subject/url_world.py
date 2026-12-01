@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 import json
 from collections.abc import Iterator, Mapping
@@ -62,6 +63,15 @@ def is_ip_literal(host: str | bytes) -> bool:
     return True
 
 
+def decode_base64_body(value: Any) -> bytes:
+    if isinstance(value, str):
+        try:
+            return base64.b64decode(value, validate=True)
+        except ValueError:
+            pass
+    raise ValueError("invalid world response base64")
+
+
 @dataclass(frozen=True, slots=True)
 class ReplayResponse:
     status: int
@@ -74,6 +84,9 @@ def _response(row: dict[str, Any], url: URL) -> ReplayResponse:
         return ReplayResponse(row["outage"], {}, b"")
     response = row["response"]
     headers = CIMultiDict(response.get("headers", {}))
+    if "base64" in response:
+        headers.setdefault("Content-Type", "application/octet-stream")
+        return ReplayResponse(response["status"], headers, decode_base64_body(response["base64"]))
     body = ""
     if "json" in response:
         headers.setdefault("Content-Type", "application/json")
