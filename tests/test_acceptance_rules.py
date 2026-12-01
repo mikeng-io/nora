@@ -31,8 +31,7 @@ from nora.testing import (
 _R90_BYTES = b"\x89PNG r-89 pixels"
 _R90_SHA = hashlib.sha256(_R90_BYTES).hexdigest()
 _R90_PERSONS = Persons(
-    by_person={"miles": PersonRef(
-        person_id="miles", name="Miles")},
+    by_person={"miles": PersonRef(person_id="miles", name="Miles")},
     index={("signal", "+85212345678"): "miles"},
 )
 
@@ -48,6 +47,7 @@ RULE_TESTS = {
     "R-139": "test_every_v1_case_is_proven",
     "R-140": "test_run_refuses_a_plan_nobody_approved",
     "R-141": "test_exhaustion_makes_every_remaining_trial_error",
+    "R-142": "test_compare_refuses_incomparable_arms",
     "R-143": "test_silence_binds_only_if_every_planned_trial_passes",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_no_act_verb_is_ever_read_only",
