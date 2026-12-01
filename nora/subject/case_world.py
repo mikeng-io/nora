@@ -12,10 +12,10 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 from nora.subject.environment import IsolatedServices, UnavailableHit
-from nora.subject.url_world import UrlWorld, http_url
+from nora.subject.url_world import UrlWorld, decode_base64_body, http_url
 
 _ROW_RESULTS = {"response", "outage", "unavailable"}
-_RESPONSE_BODIES = {"json", "chunks", "text"}
+_RESPONSE_BODIES = {"json", "chunks", "text", "base64"}
 
 
 def _object(value: Any, required: set[str], allowed: set[str]) -> dict[str, Any]:
@@ -40,6 +40,8 @@ def _validate_response(value: Any) -> None:
         raise ValueError("ambiguous world response")
     if "text" in response and not isinstance(response["text"], str):
         raise ValueError("invalid world response text")
+    if "base64" in response:
+        decode_base64_body(response["base64"])
     headers = response.get("headers", {})
     if not isinstance(headers, dict) or any(
         not isinstance(k, str)
@@ -222,6 +224,11 @@ class WorldPlayback:
                 return web.Response(status=row["outage"])
             response = row["response"]
             headers = response.get("headers", {})
+            if "base64" in response:
+                return web.Response(
+                    body=decode_base64_body(response["base64"]),
+                    status=response["status"], headers=headers,
+                )
             if "chunks" in response:
                 stream = web.StreamResponse(status=response["status"], headers=headers)
                 stream.headers.setdefault("Content-Type", "text/event-stream")

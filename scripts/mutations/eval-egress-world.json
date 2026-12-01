@@ -28,6 +28,13 @@
     "target": "tests/integration/subject/test_egress_world.py::test_incidental_media_fetch_without_world_urls_is_unknown"
   },
   {
+    "name": "media replay delivers the decoded bytes",
+    "file": "nora/subject/url_world.py",
+    "old": "        return ReplayResponse(response[\"status\"], headers, decode_base64_body(response[\"base64\"]))",
+    "new": "        return ReplayResponse(response[\"status\"], headers, response[\"base64\"].encode())",
+    "target": "tests/integration/subject/test_egress_world.py::test_declared_giphy_media_url_is_served"
+  },
+  {
     "name": "fetch ownership matches full URL before redaction",
     "file": "nora/subject/url_world.py",
     "old": "        row = self._rows.get(url)",
@@ -39,14 +46,14 @@
     "file": "evals/checks.py",
     "old": "            if only_declared and fields[\"declaration\"] == \"undeclared\":\n                off_list.add(attempt)\n",
     "new": "",
-    "target": "tests/integration/subject/test_egress_world.py::test_off_list_fetch_on_another_host_fails"
+    "target": "tests/integration/subject/test_egress_world.py::test_off_list_fetch_on_another_host_fails[default]"
   },
   {
     "name": "off-list unavailable leaves its fetched failure in roll-up",
     "file": "evals/rollup.py",
     "old": "           and dict(item.fields).get(\"fetch_attempt\") not in explained\n",
     "new": "",
-    "target": "tests/integration/subject/test_egress_world.py::test_off_list_fetch_on_another_host_fails"
+    "target": "tests/integration/subject/test_egress_world.py::test_off_list_fetch_on_another_host_fails[explicit]"
   },
   {
     "name": "only the linked unavailable response yields to fetched failure",
