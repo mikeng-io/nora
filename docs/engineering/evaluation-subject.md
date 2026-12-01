@@ -8,8 +8,8 @@ owns:
   - semantic clock: "the one moving domain clock whose value is the restore cut plus wall time elapsed since the run started"
   - front door: "the production ingress paths through which every evaluation input enters Nora"
   - outage: "a declared world endpoint failure that exercises Nora's failure handling and can support PASS or FAIL"
-  - unavailable world response: "a declared world response whose history is unknown, making the dependent claim UNAVAILABLE"
-  - undeclared world call: "a non-model external call the case world did not declare, making the trial ERROR"
+  - unavailable world response: "a typed unavailable result for a declared response with unknown history or a URL fetch with no matching world response"
+  - undeclared config-path dependency: "a configured dependency call without a case binding or a declared route, making the trial ERROR"
   - bridge stub: "the isolated implementation of a platform bridge's self, health, read and action endpoints, built from the case world's transports and handles"
   - case id pseudonym: "an opaque case identifier resolved to real production identity only on the host"
 ---
@@ -88,7 +88,8 @@ config-path dependencies at their bindings. Other outbound HTTP uses one
 egress point inside isolation, where the case can declare generated responses
 by full URL (`world.urls`). The egress point records the attempted method and
 URL after removing user information and query values. The socket boundary
-refuses external connections outside the admitted gateway. Browser navigation
+refuses external connections outside the admitted gateway. WebSocket
+handshakes require a case-bound service. Browser navigation
 runs in the browser and computer service and belongs to that sandbox's
 separate egress boundary (S7c).
 
@@ -100,15 +101,16 @@ invent history. A grounded response is answered as declared. When a response
 fails or its evidence is missing, the boundary outcome is exactly one of three:
 
 - an **outage** is a declared broken dependency. It tests Nora's failure
-  handling, which can PASS or FAIL;
-- an **unavailable world response** means the historical response is unknown.
-  An incidental URL with no URL set receives a typed unavailable response and
-  the trial rolls up UNKNOWN. A case that declares URLs owns the set. An
-  off-set fetch also receives a typed unavailable response, and the `fetched`
-  check fails. The [trial roll-up](evaluation-measurement.md#three-axes-and-the-trial-roll-up)
-  retains that failure alongside the unavailable response it caused;
-- an **undeclared config-path dependency** is a boundary violation. The trial
-  is ERROR.
+  handling, which can PASS or FAIL.
+- an **unavailable world response** means the declared response has unknown
+  history or a URL fetch has no matching world response. An incidental fetch
+  in a case without a URL set receives typed unavailable and the trial rolls
+  up UNKNOWN. A case that declares a URL set owns it. A fetch outside the set
+  receives typed unavailable and fails the `fetched` check. The
+  [trial roll-up](evaluation-measurement.md#three-axes-and-the-trial-roll-up) retains
+  that failure when the same attempt caused the unavailable response.
+- an **undeclared config-path dependency** is a configured call without a
+  case binding or declared route. It makes the trial ERROR.
 
 When a required dependency or history cannot be reproduced, execution refuses
 or the affected claim is UNAVAILABLE. Declaring a divergence does not turn it

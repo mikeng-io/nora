@@ -214,9 +214,10 @@ class IsolatedServices:
 
     def owns(self, url: str) -> bool:
         origin = urlsplit(url)
+        scheme = {"ws": "http", "wss": "https"}.get(origin.scheme, origin.scheme)
         return self.active and bool(url) and (
             url == self.redis_url or any(
-                origin.scheme == "http" and origin.netloc == urlsplit(owned).netloc
+                (scheme, origin.netloc) == urlsplit(owned)[:2]
                 for owned in self.urls.values()))
 
     def bind_config(self, cfg: Any) -> Any:
@@ -640,6 +641,9 @@ class IsolatedServices:
                     and admitted.admits(prepared.method, str(target))
                 ):
                     response = await send(prepared)
+                elif (target.scheme in {"ws", "wss"}
+                      or prepared.headers.get("Upgrade", "").lower() == "websocket"):
+                    self._refuse("websocket", detail=_destination_category(target.host))
                 else:
                     replay = self._url_response(prepared.method, http_url(str(target)))
                     response = aiohttp_response(prepared, replay, client)

@@ -12,16 +12,20 @@ import httpx
 import httpx2
 import pytest
 import yaml
+from aiohttp import web
 from PIL import Image
 
 from evals.case import load_corpus
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from nora.domain.media import GifCandidate
+from nora.infra.computer.browser import connect_browser_cdp
 from nora.infra.giphy import GiphyClient
 from nora.infra.parking.client import ParkingClient
 from nora.infra.vision.preprocess import download_media
 from nora.subject.case_world import CaseWorld
+from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
 from nora.subject.eval_evidence import read_events
+from nora.subject.url_world import UrlWorld
 from tests.integration.subject.eval_runner_support import (
     WORLD,
     GeneratedModel,
@@ -309,3 +313,48 @@ async def test_aiohttp_uses_full_url_and_records_one_redacted_event_per_hop(tmp_
         ("https://images.example.test/generated?key=&key=", "declared"),
         ("https://images.example.test/generated?key=&key=", "undeclared"),
     ]
+
+
+async def test_bound_browser_websocket_upgrades_and_carries_cdp_through_egress():
+    bearer = "generated-token"
+    scope = "generated-scope"
+
+    async def handle(request):
+        if (request.query.get("scope") != scope
+                or request.headers.get("Authorization") != f"Bearer {bearer}"):
+            raise web.HTTPForbidden
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        command = await ws.receive_json()
+        if command["method"] == "Browser.getVersion":
+            await ws.send_json({"id": command["id"], "result": {"product": "Generated/1"}})
+        await ws.close()
+        return ws
+
+    app = web.Application()
+    app.router.add_get("/v1/browser", handle)
+    async with (
+        IsolatedServices(
+            database_url="sqlite://", applications={"computer.base_url": app},
+            url_world=UrlWorld({}), promote_denials=True,
+        ) as env,
+        connect_browser_cdp(
+            base_url=env.urls["computer.base_url"], token=bearer, scope=scope,
+        ) as browser,
+    ):
+        assert await browser.call("Browser.getVersion") == {"product": "Generated/1"}
+
+
+@pytest.mark.parametrize("scheme", ["ws", "wss", "http", "https"])
+async def test_unbound_websocket_is_refused_even_when_http_url_is_declared(scheme, monkeypatch):
+    connected = _no_external_connect(monkeypatch)
+    uri = "outside.example.test/v1/browser"
+    world = CaseWorld({"urls": {
+        f"http://{uri}": _reply(text="recorded HTTP"),
+        f"https://{uri}": _reply(text="recorded HTTPS"),
+    }})
+    with pytest.raises(BoundaryEvidenceError, match="websocket:hostname"):
+        async with world.open("sqlite://"), aiohttp.ClientSession() as client:
+            with pytest.raises(PermissionError, match="evaluation dependency is not isolated"):
+                await client.ws_connect(f"{scheme}://{uri}")
+    assert connected == []

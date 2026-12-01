@@ -75,5 +75,19 @@
     "old": "import aiohttp\n",
     "new": "import aiohttp\nimport http.client\n",
     "target": "tests/architecture/test_outbound_clients_route_through_egress.py::test_outbound_clients_route_through_egress"
+  },
+  {
+    "name": "bound WebSocket handshakes use the matching HTTP service origin",
+    "file": "nora/subject/environment.py",
+    "old": "        scheme = {\"ws\": \"http\", \"wss\": \"https\"}.get(origin.scheme, origin.scheme)",
+    "new": "        scheme = origin.scheme",
+    "target": "tests/integration/subject/test_egress_world.py::test_bound_browser_websocket_upgrades_and_carries_cdp_through_egress"
+  },
+  {
+    "name": "unbound WebSocket handshakes are refused before HTTP replay",
+    "file": "nora/subject/environment.py",
+    "old": "                elif (target.scheme in {\"ws\", \"wss\"}\n                      or prepared.headers.get(\"Upgrade\", \"\").lower() == \"websocket\"):\n                    self._refuse(\"websocket\", detail=_destination_category(target.host))\n",
+    "new": "",
+    "target": "tests/integration/subject/test_egress_world.py::test_unbound_websocket_is_refused_even_when_http_url_is_declared"
   }
 ]
