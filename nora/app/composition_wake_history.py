@@ -89,7 +89,10 @@ async def replay_dependencies(
             models=dreamer_model_source(cfg, cfg.llm, model, client),
             metrics=metrics,
             tools=RegistryToolSource(
-                registry=ToolRegistry(content_checks=content_checks),
+                registry=ToolRegistry(
+                    content_checks=content_checks,
+                    transit=None, parking=None, street_parking=None,
+                ),
                 store=None, persons=persons, metrics=metrics, access=access,
             ),
             retry=factory.build_retry_policy(timeout_seconds=cfg.llm.timeout_seconds),

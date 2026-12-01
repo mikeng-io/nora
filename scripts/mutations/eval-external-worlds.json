@@ -159,5 +159,26 @@
     "old": "text=response[\"text\"].replace(\"${service_origin}\", str(request.url.origin())),",
     "new": "text=response[\"text\"],",
     "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_fixed_entries_can_follow_world_owned_response_urls[car-park]"
+  },
+  {
+    "name": "The executable registry cannot fall back to the car-park origin",
+    "file": "nora/agent/registry.py",
+    "old": "        self._parking = parking\n",
+    "new": "        from ..infra.parking import ParkingClient\n\n        self._parking = parking if parking is not None else ParkingClient()\n",
+    "target": "tests/architecture/test_external_origins_are_wired.py::test_registry_clients_never_fall_back_to_default_origins[parking]"
+  },
+  {
+    "name": "The executable registry cannot fall back to the transit origins",
+    "file": "nora/agent/registry.py",
+    "old": "        self._transit = transit\n",
+    "new": "        from ..infra.transit import TransitClient\n\n        self._transit = transit if transit is not None else TransitClient()\n",
+    "target": "tests/architecture/test_external_origins_are_wired.py::test_registry_clients_never_fall_back_to_default_origins[transit]"
+  },
+  {
+    "name": "The executable registry cannot fall back to the street-parking origins",
+    "file": "nora/agent/registry.py",
+    "old": "        self._street_parking = street_parking\n",
+    "new": "        from ..infra.parking import StreetParkingClient\n\n        self._street_parking = street_parking if street_parking is not None else StreetParkingClient()\n",
+    "target": "tests/architecture/test_external_origins_are_wired.py::test_registry_clients_never_fall_back_to_default_origins[street-parking]"
   }
 ]
