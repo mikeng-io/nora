@@ -212,12 +212,13 @@ class OfflineRun:
                         model_gateway=plan.model_gateway.boundary() if plan.model_gateway else None)
         smoke = [trial for trial in prepared.trials if "smoke" in trial[1].tags]
         rest = [trial for trial in prepared.trials if "smoke" not in trial[1].tags]
+        secrets = read_eval_credentials(spec.config) if spec.config else ()
         with eval_host_lock() as lock_fd:
             _prefill_capture()
             evidence = RunEvidence(
                 run_id=directory.name, lock_fd=lock_fd, private_root=directory,
                 metadata={"subject_sha": plan.subject_sha},
-                secrets=read_eval_credentials(spec.config) if spec.config else (),
+                secrets=secrets,
             )
             records: list[RecordedTrial] = []
             try:

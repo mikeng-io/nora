@@ -142,9 +142,16 @@ def read_eval_model_config(path: Path, subject_model: str) -> Config:
     return _model_config_from_host(_with(_read_eval_config(path), "llm.model", subject_model))
 
 
+#: A shorter credential would redact ordinary words out of the evidence it guards.
+MIN_REDACTABLE_CREDENTIAL = 8
+
+
 def read_eval_credentials(path: Path) -> list[str]:
     """Return configured values to redact from eval evidence and diagnostics."""
-    return _read_eval_config(path).redaction_values()
+    values = _read_eval_config(path).redaction_values()
+    if any(len(value) < MIN_REDACTABLE_CREDENTIAL for value in values if value):
+        raise ValueError("a configured credential is too short to redact from eval evidence")
+    return values
 
 
 class _Unresolved:
