@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.21.11](https://github.com/mikeng-io/nora/compare/v7.21.10...v7.21.11) (2026-12-01)
+
+
+### Bug Fixes
+
+* **media:** recover original photos outside the chat window ([eac1d79](https://github.com/mikeng-io/nora/commit/eac1d798304fca8841f83fa6ad7337f6d662b977))
+* **media:** resolve known photo references in busy chats ([96979f0](https://github.com/mikeng-io/nora/commit/96979f052d0aba71295d140cdd28e121e5c1b127))
+
 ## [7.21.10](https://github.com/mikeng-io/nora/compare/v7.21.9...v7.21.10) (2026-11-29)
 
 
