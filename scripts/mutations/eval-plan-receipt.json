@@ -86,7 +86,7 @@
   {
     "name": "changed model gateway proceeds",
     "file": "evals/runner_cli.py",
-    "old": "        if plan.model_gateway is not None and live_gateway(args.config, lock) != plan.model_gateway:",
+    "old": "        if live and live_gateway(cfg, lock) != plan.model_gateway:",
     "new": "        if False:",
     "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_changed_live_gateway"
   },
