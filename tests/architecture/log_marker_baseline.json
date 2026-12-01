@@ -92,7 +92,7 @@
   "nora/app/subagent_runner.py": 5,
   "nora/app/summons.py": 4,
   "nora/computer/wire.py": 5,
-  "nora/config.py": 91,
+  "nora/config.py": 87,
   "nora/conversation/adapters/tools/replies.py": 2,
   "nora/conversation/wire.py": 3,
   "nora/doctrine/loader.py": 5,

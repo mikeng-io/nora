@@ -132,6 +132,10 @@ def _check_comparability(left: _Arm, right: _Arm) -> None:
         raise ValueError("corpus-qualified case versions differ")
     if left.plan.lock_hash != right.plan.lock_hash:
         raise ValueError("lock_hash differs")
+    left_embedder, right_embedder = left.plan.embedder, right.plan.embedder
+    if (left_embedder.fingerprint if left_embedder else None) != (
+            right_embedder.fingerprint if right_embedder else None):
+        raise ValueError("embedder fingerprint differs")
     if left.plan.source_cut != right.plan.source_cut:
         raise ValueError("source_cut differs")
 

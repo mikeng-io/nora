@@ -165,3 +165,126 @@ async def test_a_projection_over_the_evidence_budget_is_an_error(
             (say("ask", text="x" * 300_000),), (check("ask", "outcome", **{"is": "delivered"}),)))
     assert trial.verdict == ERROR
     assert trial.error == "EvidenceError: projection exceeds the evidence budget"
+
+
+async def test_preflight_requires_tools_admitted_by_the_engagement_surface(
+    clean_pg_url, pg_template, tmp_path,
+):
+    turn = (say("ask"),)
+    expected = (check("ask", "outcome", **{"is": "delivered"}),)
+    run = runner(clean_pg_url, pg_template, GeneratedModel(), tmp_path)
+    with evidence_run(tmp_path):
+        admitted = await run.run(case(turn, expected, requires=("intention_commit",)))
+        omitted = await run.run(case(turn, expected, requires=("load_tools",)))
+    assert admitted.verdict == PASS, admitted
+    assert omitted.verdict == ERROR and "unavailable feature" in omitted.error
+
+
+async def test_group_members_reads_the_restored_signal_roster(
+    clean_pg_url, pg_template, tmp_path,
+):
+    import json
+    from datetime import UTC, datetime
+
+    from nora.infra.sql import create_sql_engine
+    from nora.infra.sql.schema import MESSAGES, ROW_HISTORY
+    from tests.integration.subject.eval_runner_support import ROOM
+
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(MESSAGES.insert().values(
+                platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group", ts=CUT_MS - 1,
+                sender_id="+852222", person_id="ada", body="generated prior message",
+                is_nora=0, sender_name="Ada",
+            ))
+            await conn.execute(ROW_HISTORY.update().where(
+                ROW_HISTORY.c.table_name == "messages",
+            ).values(recorded_at=datetime.fromtimestamp((CUT_MS - 1) / 1000, UTC)))
+    finally:
+        await engine.dispose()
+    model = GeneratedModel(first_tool=("group_members", {}))
+    with evidence_run(tmp_path):
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case(
+            (say("ask"),), (check("ask", "tools", all=["group_members", "send_reply"]),)))
+    assert trial.verdict == PASS, trial
+    results = [json.loads(msg["content"]) for body in model.requests for msg in body["messages"]
+               if msg["role"] == "tool"]
+    assert any(result.get("status") == "ok" and result.get("members") == ["Ada"]
+               for result in results), results
+
+
+@pytest.mark.parametrize("case_id,tool,arguments", [
+    pytest.param("generated-giphy", "search_gifs", {"query": "generated wave"},
+                 id="generated-giphy"),
+])
+async def test_each_declared_world_serves_its_case_and_is_required(
+    case_id, tool, arguments, clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    from dataclasses import replace
+
+    import yaml
+
+    from evals.plan import CORPORA, discover_corpora
+    from tests.integration.subject.eval_runner_support import declared_case
+
+    monkeypatch.setenv("GIPHY_API_KEY", "generated-token")
+    if case_id == "generated-giphy":
+        row = declared_case(case_id)
+        row["expect"].append({"at": "ask", "check": "tools", "all": [tool, "send_reply"]})
+        row["world"].update(
+            bindings={"tool_origins.giphy_url": "gif_api"},
+            endpoints={"gif_api": [{
+                "method": "GET", "path": "/v1/gifs/search"
+                "?api_key=generated-token&q=generated+wave&limit=8&rating=pg",
+                "response": {"status": 200, "json": {"data": [
+                    {"id": "generated", "rating": "g", "title": "A wave"},
+                ]}},
+            }]},
+        )
+        (tmp_path / "generated.yaml").write_text(yaml.safe_dump({
+            "schema_version": 1, "corpus": "generated",
+            "defaults": {"k": 1, "bind": "pass@k"}, "cases": [row],
+        }))
+    corpora = discover_corpora(tmp_path if case_id == "generated-giphy" else CORPORA)
+    [row] = [row for corpus in corpora for row in corpus.cases if row.id == case_id]
+    without_http = World({}, {}, row.world.transports, row.world.handles)
+    run = runner(clean_pg_url, pg_template, GeneratedModel(first_tool=(tool, arguments)), tmp_path)
+    with evidence_run(tmp_path):
+        served = await run.run(row)
+        denied = await run.run(replace(row, world=without_http))
+    assert served.verdict == PASS, served
+    assert {hit["binding"] for hit in row.world.http.request_log} == set(row.world.bindings)
+    assert row.world.http.request_log
+    assert denied.verdict == ERROR
+    assert denied.error is not None and "external_dependency_not_isolated" in denied.error
+
+
+async def test_memory_search_reaches_the_declared_embedder(clean_pg_url, pg_template, tmp_path):
+    from nora.infra.embedder import DIMENSIONS, fingerprint
+    from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency
+
+    model_id = "generated.gguf@123456789abc"
+    world = World(
+        {EMBEDDER_PATH: "embedder"}, {"embedder": [
+            {"method": "GET", "path": "/props", "response": {
+                "status": 200, "json": {"model_path": "/models/generated.gguf"},
+            }},
+            {"method": "POST", "path": "/embedding", "response": {
+                "status": 200, "json": [{"embedding": [1.0] * DIMENSIONS}],
+            }},
+        ]}, {"signal": "up"}, {"signal": "generated-self"},
+    )
+    model = GeneratedModel(first_tool=("memory_search", {"query": "generated query"}))
+    run = runner(clean_pg_url, pg_template, model, tmp_path, overrides={
+        "memory.index.embed": True, "memory.index.embedder_model": model_id,
+    })
+    run.embedder = EmbedderDependency(fingerprint(model_id))
+    with evidence_run(tmp_path):
+        trial = await run.run(case(
+            (say("ask"),), (check("ask", "tools", all=["memory_search", "send_reply"]),),
+            world=world))
+    assert trial.verdict == PASS, trial
+    assert [(hit["method"], hit["path"]) for hit in world.http.request_log] == [
+        ("GET", "/props"), ("POST", "/embedding"),
+    ]

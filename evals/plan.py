@@ -20,6 +20,7 @@ from evals.case import Anchor, Bind, Case, Corpus, load_corpus, load_suites, sel
 from evals.judge_lock import JudgeLock, LockError, file_digest, load_lock, lock_hash
 from nora.app.composition_media import _describe_models
 from nora.domain.models import PersonRef
+from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import read_eval_model_config
 from nora.subject.source_cut import source_snapshot
@@ -97,9 +98,11 @@ class Plan(_PlanRecord):
     model_gateway: PlannedGateway | None
     corpora: Annotated[list[PlannedCorpus], Field(min_length=1)]
     restore_check: RestoreCheck | None
+    embedder: EmbedderDependency | None = None
 
     def canonical(self) -> bytes:
-        return canonical_bytes(self.model_dump())
+        omitted = {"embedder"} if self.embedder is None else None
+        return canonical_bytes(self.model_dump(exclude=omitted))
 
     @classmethod
     def read(cls, data: bytes) -> Plan:
@@ -155,8 +158,7 @@ def live_model_names(cfg: Any, lock: JudgeLock) -> tuple[str, list[str]]:
     return upstreams.pop(), sorted(models)
 
 
-def live_gateway(path: Path, lock: JudgeLock) -> PlannedGateway:
-    cfg = read_eval_model_config(path, lock.subject_model)
+def live_gateway(cfg: Any, lock: JudgeLock) -> PlannedGateway:
     upstream, models = live_model_names(cfg, lock)
     return PlannedGateway(upstream=upstream, models=models)
 
@@ -271,7 +273,9 @@ def plan_main(
         sha = clean_head(root)
         planned, estimate = _selection(args.selector, discover_corpora(corpora))
         lock = load_lock(lock_path) if lock_path is not None else load_lock()
-        gateway = live_gateway(args.config, lock) if args.live else None
+        cfg = read_eval_model_config(args.config, lock.subject_model)
+        gateway = live_gateway(cfg, lock) if args.live else None
+        embedder = EmbedderDependency.configured(cfg.memory.index, live=args.live)
         if not args.source_url:
             raise ValueError("a source URL is required")
         cut = asyncio.run(read_cut(args.source_url))
@@ -282,7 +286,7 @@ def plan_main(
             budget=Budget(estimated_requests=estimate,
                           max_requests=max(1, estimate) if args.max_requests is None
                           else args.max_requests, max_output_tokens=args.max_output_tokens),
-            model_gateway=gateway, corpora=planned, restore_check=restore)
+            model_gateway=gateway, corpora=planned, restore_check=restore, embedder=embedder)
         data = plan.canonical()
         args.out.write_bytes(data)
     except (OSError, ValidationError, yaml.YAMLError):

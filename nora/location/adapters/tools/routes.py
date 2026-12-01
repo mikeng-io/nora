@@ -44,6 +44,13 @@ def _make_transit(deps):
                     or scan_outside(near, content_checks=content_checks)):
             _record(metrics, "transit", "unavailable", reason=kind)
             return {"status": "unavailable", "note": "Give a public bus route and stop name."}
+        if transit_source is None:
+            _record(metrics, "transit", "unavailable")
+            return {
+                "status": "unavailable",
+                "note": "Transit isn't set up here. Say you couldn't check, "
+                "and don't guess a time.",
+            }
         try:
             out = await transit_source.arrivals(route, near=near)
         except Exception:
