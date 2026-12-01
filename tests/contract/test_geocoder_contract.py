@@ -26,7 +26,6 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from nora.domain.ports import PlaceArea, ReverseGeocoder
-from nora.infra import geocode
 from nora.infra.geocode import GoogleGeocoder
 from nora.infra.geocode_hkgov import HKGovGeocoder
 from nora.testing import FakeGeocodeCacheStore, FakeReverseGeocoder
@@ -41,7 +40,7 @@ def _keep(area: PlaceArea) -> PlaceArea:
 class _GoogleAdapter:
     """`GoogleGeocoder` against a fake Google Geocoding host (language=zh-HK|en)."""
 
-    async def start(self, monkeypatch) -> None:
+    async def start(self) -> None:
         self.requests: list[str] = []
         self._ok = True
 
@@ -65,10 +64,10 @@ class _GoogleAdapter:
         app.router.add_get("/geo", handler)
         self._server = TestServer(app)
         await self._server.start_server()
-        monkeypatch.setattr(geocode, "GEOCODE_URL", str(self._server.make_url("/geo")))
-        self.geocoder = GoogleGeocoder(api_key="k")
+        url = str(self._server.make_url("/geo"))
+        self.geocoder = GoogleGeocoder(api_key="k", url=url)
         self.with_store = lambda store, screen=_keep: GoogleGeocoder(
-            api_key="k", cache_store=store, area_screen=screen,
+            api_key="k", url=url, cache_store=store, area_screen=screen,
         )
 
     async def stop(self) -> None:
@@ -81,7 +80,7 @@ class _GoogleAdapter:
 class _HKGovAdapter:
     """`HKGovGeocoder` against a fake Esri reverseGeocode host (langCode=zh|en)."""
 
-    async def start(self, monkeypatch) -> None:
+    async def start(self) -> None:
         self.requests: list[str] = []
         self._ok = True
 
@@ -118,7 +117,7 @@ class _FakeAdapter:
     """`FakeReverseGeocoder`, in the same harness shape as the two backends so
     the port-level tests below read identically across all three."""
 
-    async def start(self, monkeypatch) -> None:
+    async def start(self) -> None:
         self.geocoder = FakeReverseGeocoder("元朗形點 / Yoho Mall")
 
     async def stop(self) -> None:
@@ -132,19 +131,19 @@ _BACKENDS = {"google": _GoogleAdapter, "hkgov": _HKGovAdapter}
 
 
 @pytest.fixture(params=["google", "hkgov"])
-async def adapter(request, monkeypatch):
+async def adapter(request):
     """The two REAL backends — for the base-class behaviours (join, memo)."""
     a = _BACKENDS[request.param]()
-    await a.start(monkeypatch)
+    await a.start()
     yield a
     await a.stop()
 
 
 @pytest.fixture(params=["google", "hkgov", "fake"])
-async def geocoder(request, monkeypatch):
+async def geocoder(request):
     """Every implementation of the PORT, the shared fake included."""
     a = {**_BACKENDS, "fake": _FakeAdapter}[request.param]()
-    await a.start(monkeypatch)
+    await a.start()
     yield a
     await a.stop()
 
