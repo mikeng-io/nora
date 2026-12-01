@@ -1,46 +1,263 @@
-"""`python -m evals run`: select cases and refuse unless an approved run plan binds the run."""
+"""Run the approved offline plan and retain its private receipt."""
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
+import os
+import subprocess
 import sys
-from collections.abc import Sequence
+import tomllib
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from evals.approvals import ApprovalError, require_approval
-from evals.case import load_suites, refuse_ambiguous_selector
+import yaml
+from aiohttp import web
+from opentelemetry import trace
 
-_CORPORA = Path(__file__).with_name("corpora")
+from evals.approvals import ApprovalError, require_approval, trusted_path
+from evals.backbone import _prefill_capture
+from evals.case import Anchor, Case
+from evals.judge_lock import (
+    CALIBRATION_PATH,
+    LOCK_PATH,
+    JudgeLock,
+    LockError,
+    load_lock,
+    lock_hash,
+    require_calibrated_lock,
+)
+from evals.outcome import ERROR, FAIL
+from evals.plan import (
+    CORPORA,
+    REPO,
+    Plan,
+    RestoreCheck,
+    SourceCut,
+    case_version,
+    clean_head,
+    discover_corpora,
+    read_source_cut,
+    source_option,
+)
+from evals.receipt import ReceiptDirectory, RecordedTrial
+from evals.rubrics import REGISTRY, load_rubrics, rubric_for
+from evals.runner import Runner
+from evals.runner_sdk import run_experiment, trial_name
+from nora.domain.models import PersonRef
+from nora.domain.run_budget import RunBudget
+from nora.policy import PolicyError, load_policy
+from nora.subject.case_identity import case_room_member
+from nora.subject.eval_evidence import EvidenceError, RunEvidence
+from nora.subject.obtain import SubjectSpec
+from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
+
+Model = Callable[[web.Request], Awaitable[web.StreamResponse]]
+Diagnostic = Callable[[RestoreCheck, str, Path], bool]
 
 
-def _refuse(message: str) -> int:
+async def _unavailable_model(_request: web.Request) -> web.StreamResponse:
+    raise web.HTTPServiceUnavailable(text="no offline model supplied")
+
+
+def _diagnose(check: RestoreCheck, source_url: str, run_dir: Path) -> bool:
+    env = os.environ | {"NORA_EVAL_EXCHANGES": str(run_dir)}
+    argv = list(check.argv)
+    for index, flag in enumerate(argv[::2]):
+        if flag in check.inputs:
+            argv[index * 2 + 1] = str(Path(argv[index * 2 + 1]).resolve())
+    fd = os.open(run_dir / "restore.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as log:
+        return subprocess.run(  # noqa: S603
+            [sys.executable, "-m", "scripts.snapshot_block_equivalence",
+             "--source", source_url, "--workdir", str(run_dir / "restore"), *argv],
+            stdout=log, stderr=subprocess.STDOUT, env=env, cwd=REPO, check=False,
+        ).returncode == 0
+
+
+@dataclass(frozen=True)
+class _Preflight:
+    plan: Plan
+    lock: JudgeLock
+    subject: SubjectSpec
+    trials: list[tuple[str, Case, int]]
+
+
+class OfflineRun:
+    """The production runner with local model and restore diagnostic collaborators."""
+
+    def __init__(
+        self, *, model: Model = _unavailable_model, diagnose: Diagnostic = _diagnose,
+        root: Path = REPO, corpora: Path = CORPORA, rubrics: Path = REGISTRY,
+        lock_path: Path = LOCK_PATH, calibration_path: Path = CALIBRATION_PATH,
+        approvals_path: Path | None = None, template: str | None = None,
+        read_cut: Callable[[str], Awaitable[SourceCut]] = read_source_cut,
+    ) -> None:
+        self.model = model
+        self.diagnose = diagnose
+        self.root = root
+        self.corpora = corpora
+        self.rubrics = rubrics
+        self.lock_path = lock_path
+        self.calibration_path = calibration_path
+        self.approvals_path = approvals_path
+        self.template = template
+        self.read_cut = read_cut
+
+    async def preflight(self, args: argparse.Namespace) -> _Preflight:
+        data = args.plan.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        require_approval("plan", digest, path=self.approvals_path)
+        plan = Plan.read(data)
+        if plan.model_gateway is not None:
+            raise ValueError("model_gateway must be null for an offline run")
+        lock = load_lock(self.lock_path)
+        if lock_hash(lock) != plan.lock_hash:
+            raise ValueError("judge lock hash changed")
+        if clean_head(self.root) != plan.subject_sha:
+            raise ValueError("subject SHA changed")
+        if not args.source_url:
+            raise ValueError("a source URL is required")
+        if await self.read_cut(args.source_url) != plan.source_cut:
+            raise ValueError("source cut changed")
+        if plan.restore_check is not None:
+            plan.restore_check.verify()
+        subject, trials = self._load_trials(plan, args)
+        rubrics = load_rubrics(self.rubrics)
+        families = {gate for _, case, _ in trials for row in case.expect if row.judge is not None
+                    for gate in rubric_for(rubrics, row.judge).gates}
+        calibrated = require_calibrated_lock(
+            lock_path=self.lock_path, calibration_path=self.calibration_path,
+            evidence_root=args.evidence_root, approvals_path=self.approvals_path,
+            required_families=tuple(sorted(families)))
+        if calibrated != lock:
+            raise LockError("judge lock changed during preflight")
+        trials.sort(key=lambda trial: "smoke" not in trial[1].tags)
+        return _Preflight(plan, lock, subject, trials)
+
+    def _load_trials(
+        self, plan: Plan, args: argparse.Namespace,
+    ) -> tuple[SubjectSpec, list[tuple[str, Case, int]]]:
+        identity = args.identity
+        policy_path = args.policy
+        config = args.config
+        member = case_room_member(identity, load_policy(policy_path))
+        trigger = tomllib.loads(config.read_text(encoding="utf-8"))["engagement"]["trigger"]["text"]
+
+        def default_member(anchor: Anchor) -> PersonRef:
+            return member(anchor.platform, anchor.conversation_id)
+
+        names = {row.corpus for row in plan.corpora}
+        corpora = {row.corpus: row for row in discover_corpora(
+            self.corpora, identity_path=identity, default_member=default_member,
+            trigger=trigger, names=names)}
+        if set(corpora) != names or len(names) != len(plan.corpora):
+            raise ValueError("plan names missing or duplicate corpora")
+        trials = []
+        for row in plan.corpora:
+            corpus = corpora[row.corpus]
+            if (row.k, row.bind) != (corpus.defaults.k, corpus.defaults.bind):
+                raise ValueError("plan corpus defaults changed")
+            versions = {case_version(case): case for case in corpus.cases}
+            if set(row.cases) - versions.keys() or len(set(row.cases)) != len(row.cases):
+                raise ValueError("plan names missing or duplicate case versions")
+            trials.extend((row.corpus, versions[key], n) for key in row.cases
+                          for n in range(1, row.k + 1))
+        subject = SubjectSpec(
+            database_url="", workdir=args.evidence_root, config=config,
+            identity=identity.read_text(encoding="utf-8"), policy=policy_path.read_text(
+                encoding="utf-8"))
+        return subject, trials
+
+    async def run(self, args: argparse.Namespace) -> int:
+        prepared = await self.preflight(args)
+        plan = prepared.plan
+        directory = ReceiptDirectory(args.evidence_root)
+        restore_status, stopped, records = "not_run", None, []
+        if plan.restore_check is not None:
+            try:
+                restored = self.diagnose(plan.restore_check, args.source_url, directory.path)
+            except (OSError, subprocess.SubprocessError):
+                restored = False
+            restore_status = "pass" if restored else "fail"
+            if not restored:
+                _, case, number = prepared.trials[0]
+                stopped = {"reason": "restore_check_failed", "trial": trial_name(case, number)}
+        if stopped is None:
+            records, stopped = await self._run_trials(prepared, args.source_url, directory.path)
+        receipt = directory.write(plan, records, restore_check=restore_status, stopped=stopped)
+        print(f"receipt: {directory.path / 'receipt.json'}")
+        return int(stopped is not None
+                   or any(row.result.verdict == ERROR for row in records)
+                   or not all(row["bound"] for row in receipt["corpora"]))
+
+    async def _run_trials(
+        self, prepared: _Preflight, source_url: str, directory: Path,
+    ) -> tuple[list[RecordedTrial], dict[str, str] | None]:
+        plan, lock = prepared.plan, prepared.lock
+        budget = RunBudget(max_requests=plan.budget.max_requests,
+                           max_output_tokens=plan.budget.max_output_tokens)
+        spec = replace(prepared.subject, overrides={"llm.model": lock.subject_model})
+        runner = Runner(source_url=source_url, subject=spec, model=self.model,
+                        judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
+                        template=self.template, served_judge_model=lock.served_model)
+        smoke = [trial for trial in prepared.trials if "smoke" in trial[1].tags]
+        rest = [trial for trial in prepared.trials if "smoke" not in trial[1].tags]
+        with eval_host_lock() as lock_fd:
+            _prefill_capture()
+            evidence = RunEvidence(run_id=directory.name, lock_fd=lock_fd, private_root=directory,
+                                   metadata={"subject_sha": plan.subject_sha})
+            records: list[RecordedTrial] = []
+            try:
+                with evidence.capture(trace.get_tracer_provider()):
+                    records, stopped = await _execute(runner, smoke, rest)
+            except EvidenceError as exc:
+                # Capture retains its model-error terminal; affected trials keep their ERROR.
+                if str(exc) != "model_error" or not any(
+                        row.result.verdict == ERROR for row in records):
+                    raise
+            return records, stopped
+
+
+async def _execute(
+    runner: Runner, smoke: list[tuple[str, Case, int]], rest: list[tuple[str, Case, int]],
+) -> tuple[list[RecordedTrial], dict[str, str] | None]:
+    async def record(batch: list[tuple[str, Case, int]]) -> list[RecordedTrial]:
+        if not batch:
+            return []
+        _, results = await run_experiment(runner, [(case, n) for _, case, n in batch])
+        return [RecordedTrial(trial_name(case, n), corpus, case, result)
+                for (corpus, case, n), result in zip(batch, results, strict=True)]
+
+    records = []
+    for index, trial in enumerate(smoke):
+        result, = await record([trial])
+        records.append(result)
+        if result.result.verdict in {ERROR, FAIL}:
+            if runner.budget.spent:
+                records.extend(await record(smoke[index + 1:] + rest))
+            return records, {"reason": f"smoke_{result.result.verdict.lower()}", "trial": result.id}
+    records.extend(await record(rest))
+    return records, None
+
+
+def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m evals run")
+    parser.add_argument("--plan", type=Path, required=True)
+    source_option(parser)
+    parser.add_argument("--config", type=Path, default=Path("config.example.toml"))
+    parser.add_argument("--identity", type=Path, default=Path("identity.toml"))
+    parser.add_argument("--policy", type=Path, default=Path("policy.toml"))
+    parser.add_argument("--evidence-root", type=Path, default=Path(
+        os.environ.get("NORA_EVAL_EXCHANGES", str(trusted_path().parent))))
+    args = parser.parse_args(argv)
+    try:
+        return asyncio.run((offline or OfflineRun()).run(args))
+    except (OSError, KeyError, yaml.YAMLError, PolicyError):
+        message = "required run inputs are malformed or unavailable"
+    except (ValueError, ApprovalError, LockError, EvidenceError, EvalLockHeldError) as exc:
+        message = str(exc)
     print(f"refusing to run: {message}", file=sys.stderr)
     return 2
-
-
-def run_main(argv: Sequence[str]) -> int:
-    """Validate the selector, then require a run plan an operator approved by its digest.
-
-    There is no flag that skips the plan or its approval.
-    """
-    parser = argparse.ArgumentParser(prog="python -m evals run")
-    selection = parser.add_mutually_exclusive_group(required=True)
-    selection.add_argument("--case")
-    selection.add_argument("--suite")
-    parser.add_argument("--plan", type=Path)
-    args = parser.parse_args(argv)
-    if args.suite is not None:
-        try:
-            refuse_ambiguous_selector(
-                args.suite, {path.stem for path in _CORPORA.glob("*.yaml")}, load_suites())
-        except ValueError as exc:
-            parser.error(str(exc))
-    if args.plan is None:
-        return _refuse("a run plan and an operator approval of it are required")
-    try:
-        digest = hashlib.sha256(args.plan.read_bytes()).hexdigest()
-        require_approval("plan", digest)
-    except (OSError, ApprovalError) as exc:
-        return _refuse(f"the run plan is not approved ({type(exc).__name__})")
-    return _refuse("executing an approved run plan belongs to the run-plan stage")

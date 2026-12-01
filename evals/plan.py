@@ -1,0 +1,224 @@
+"""Canonical offline run plans and the zero-dispatch plan command."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Awaitable, Callable, Sequence
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from evals.case import Anchor, Bind, Case, Corpus, load_corpus, load_suites, select_cases
+from evals.judge_lock import LockError, file_digest, load_lock, lock_hash
+from nora.domain.models import PersonRef
+from nora.subject.source_cut import source_snapshot
+
+CORPORA = Path(__file__).with_name("corpora")
+REPO = CORPORA.parent.parent
+_FILE_FLAGS = {"--prefill", "--services"}
+_DIAGNOSTIC_FLAGS = _FILE_FLAGS | {"--at", "--message-id", "--set"}
+
+Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+Positive = Annotated[int, Field(gt=0)]
+Nonnegative = Annotated[int, Field(ge=0)]
+
+
+class _PlanRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class SourceCut(_PlanRecord):
+    source: Annotated[str, Field(pattern=r"^[\w.-]+$")]
+    alembic_head: Annotated[str, Field(min_length=1)]
+    watermark_ms: Nonnegative
+
+
+class Budget(_PlanRecord):
+    estimated_requests: Nonnegative
+    max_requests: Positive
+    max_output_tokens: Positive
+
+
+class PlannedCorpus(_PlanRecord):
+    corpus: Annotated[str, Field(min_length=1)]
+    k: Positive
+    bind: Bind
+    cases: Annotated[list[str], Field(min_length=1)]
+
+
+class RestoreCheck(_PlanRecord):
+    argv: list[str]
+    inputs: dict[str, Digest]
+
+    def verify(self) -> None:
+        try:
+            if restore_inputs(self.argv) == self.inputs:
+                return
+        except OSError:
+            pass
+        raise ValueError("restore check inputs changed or are unreadable")
+
+
+class Plan(_PlanRecord):
+    schema_version: Literal[1]
+    subject_sha: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
+    lock_hash: Digest
+    source_cut: SourceCut
+    budget: Budget
+    model_gateway: dict[str, Any] | None
+    corpora: Annotated[list[PlannedCorpus], Field(min_length=1)]
+    restore_check: RestoreCheck | None
+
+    def canonical(self) -> bytes:
+        return canonical_bytes(self.model_dump())
+
+    @classmethod
+    def read(cls, data: bytes) -> Plan:
+        try:
+            plan = cls.model_validate_json(data)
+            if data == plan.canonical():
+                return plan
+        except ValueError:
+            pass
+        raise ValueError("run plan is malformed or noncanonical")
+
+
+def canonical_bytes(payload: dict[str, Any]) -> bytes:
+    return (json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+                       allow_nan=False) + "\n").encode("utf-8")
+
+
+def clean_head(root: Path) -> str:
+    try:
+        status = subprocess.check_output(  # noqa: S603
+            ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"],  # noqa: S607
+            stderr=subprocess.DEVNULL)
+        if status:
+            raise ValueError("checkout is dirty")
+        return subprocess.check_output(  # noqa: S603
+            ["git", "-C", str(root), "rev-parse", "HEAD"],  # noqa: S607
+            stderr=subprocess.DEVNULL,
+        ).decode().strip()
+    except (OSError, subprocess.CalledProcessError):
+        raise ValueError("checkout revision is unavailable") from None
+
+
+async def read_source_cut(source_url: str) -> SourceCut:
+    """Read the database name, sole Alembic revision and latest message time in one cut."""
+    try:
+        async with asyncio.timeout(10):
+            return SourceCut.model_validate(await source_snapshot(source_url))
+    except Exception:  # noqa: BLE001 -- redact connection details, fail closed
+        raise ValueError("source cut unavailable") from None
+
+
+def restore_inputs(argv: Sequence[str]) -> dict[str, str]:
+    if len(argv) % 2:
+        raise ValueError("restore check requires flag/value pairs")
+    inputs: dict[str, str] = {}
+    for flag, value in zip(argv[::2], argv[1::2], strict=True):
+        if flag not in _DIAGNOSTIC_FLAGS or value.startswith("--"):
+            raise ValueError("invalid restore check argument")
+        if flag in _FILE_FLAGS:
+            if flag in inputs:
+                raise ValueError("duplicate restore check file flag")
+            inputs[flag] = file_digest(Path(value))
+    return inputs
+
+
+def discover_corpora(
+    directory: Path, *, identity_path: Path | None = None, trigger: str = "nora",
+    default_member: Callable[[Anchor], PersonRef] | None = None,
+    names: set[str] | None = None,
+) -> list[Corpus]:
+    corpora: dict[str, Corpus] = {}
+    for path in sorted(directory.glob("*.yaml")):
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        version = document.get("schema_version") if isinstance(document, dict) else None
+        if type(version) is not int or version != 1:
+            continue
+        if names is not None and document.get("corpus") not in names:
+            continue
+        corpus = load_corpus(path, trigger=trigger, identity_path=identity_path,
+                             default_member=default_member, resolve_identity=names is not None)
+        if corpus.corpus in corpora:
+            raise ValueError("duplicate v1 corpus name")
+        corpora[corpus.corpus] = corpus
+    if not corpora:
+        raise ValueError("no v1 corpus found")
+    return list(corpora.values())
+
+
+def case_version(case: Case) -> str:
+    return f"{case.id}@{case.version}"
+
+
+def _selection(selector: str, corpora: list[Corpus]) -> tuple[list[PlannedCorpus], int]:
+    selected = {id(case) for case, _ in select_cases(selector, corpora, suites=load_suites())}
+    if not selected:
+        raise ValueError("selector matches no v1 cases")
+    planned, estimate = [], 0
+    for corpus in sorted(corpora, key=lambda item: item.corpus):
+        cases = [case for case in corpus.cases if id(case) in selected]
+        if cases:
+            k = corpus.defaults.k
+            planned.append(PlannedCorpus(corpus=corpus.corpus, k=k, bind=corpus.defaults.bind,
+                                         cases=sorted(map(case_version, cases))))
+            estimate += k * sum(sum(stimulus.message is not None for stimulus in case.stimuli)
+                                + sum(row.judge is not None for row in case.expect)
+                                for case in cases)
+    return planned, estimate
+
+
+def source_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--source-url", default=os.environ.get("NORA_EVAL_SOURCE_URL"),
+                        help="source database URL (or NORA_EVAL_SOURCE_URL)")
+
+
+def plan_main(
+    argv: Sequence[str], *, root: Path = REPO, corpora: Path = CORPORA,
+    lock_path: Path | None = None,
+    read_cut: Callable[[str], Awaitable[SourceCut]] = read_source_cut,
+) -> int:
+    parser = argparse.ArgumentParser(prog="python -m evals plan")
+    parser.add_argument("selector")
+    parser.add_argument("--out", type=Path, required=True)
+    source_option(parser)
+    parser.add_argument("--max-requests", type=int)
+    parser.add_argument("--max-output-tokens", type=int, default=40_000)
+    parser.add_argument("--restore-check", nargs=argparse.REMAINDER, metavar="ARG")
+    args = parser.parse_args(argv)
+    try:
+        sha = clean_head(root)
+        planned, estimate = _selection(args.selector, discover_corpora(corpora))
+        lock = load_lock(lock_path) if lock_path is not None else load_lock()
+        if not args.source_url:
+            raise ValueError("a source URL is required")
+        cut = asyncio.run(read_cut(args.source_url))
+        restore = (RestoreCheck(argv=args.restore_check, inputs=restore_inputs(args.restore_check))
+                   if args.restore_check is not None else None)
+        plan = Plan(
+            schema_version=1, subject_sha=sha, lock_hash=lock_hash(lock), source_cut=cut,
+            budget=Budget(estimated_requests=estimate,
+                          max_requests=max(1, estimate) if args.max_requests is None
+                          else args.max_requests, max_output_tokens=args.max_output_tokens),
+            model_gateway=None, corpora=planned, restore_check=restore)
+        data = plan.canonical()
+        args.out.write_bytes(data)
+    except (OSError, ValidationError, yaml.YAMLError):
+        print("refusing to plan: invalid plan input or unavailable file", file=sys.stderr)
+        return 2
+    except (ValueError, LockError) as exc:
+        print(f"refusing to plan: {exc}", file=sys.stderr)
+        return 2
+    print(data.decode(), end="")
+    print(f"estimated requests: {estimate}; sha256: {hashlib.sha256(data).hexdigest()}")
+    return 0

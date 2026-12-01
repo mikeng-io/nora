@@ -24,7 +24,7 @@ def _body(*rows):
 CLAUDE = "| builder | T3 Code | Claude Code | claude-sonnet-5-5 |"
 CLAUDE_REVIEW = "| reviewer | T3 Code | Claude Code | claude-opus-5-5 |"
 CODEX_REVIEW = "| reviewer | T3 Code | Codex | gpt-6.2-sol |"
-V1 = "schema_version: 1\ncorpus: x\ndefaults: {k: 3, bind: pass_k}\ncases: []\n"
+V1 = "schema_version: 1\ncorpus: x\ndefaults: {k: 3, bind: pass@k}\ncases: []\n"
 V1_ROWS = {
     "evals/corpora/new.yaml": V1,
     "evals/rubrics.yaml": "rubrics: {}\n",

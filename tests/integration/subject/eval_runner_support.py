@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from aiohttp import web
 from opentelemetry import trace
 
@@ -164,3 +165,80 @@ def evidence_run(tmp_path: Path) -> Iterator[RunEvidence]:
 def trace_names(events: list[dict[str, Any]]) -> SimpleNamespace:
     """The finished spans of a window, by name."""
     return SimpleNamespace(names=[row["name"] for row in events if row["kind"] == "span_finished"])
+
+
+def _run_inputs(tmp_path: Path, *cases: dict, config: Path, k: int, family_status: str):
+    """Generated plan inputs, a private calibration receipt and its test-only lock approval."""
+    import hashlib
+    import subprocess
+    from dataclasses import replace
+
+    import yaml
+
+    from evals.approvals import append_approval
+    from evals.calibrate import write_receipt
+    from evals.judge_lock import JudgeLock, judge_version, lock_hash, write_lock
+    from evals.receipt_integrity import receipt_content_id
+
+    root = tmp_path / "checkout"
+    subprocess.run(["git", "init", "-q", str(root)], check=True)  # noqa: S603
+    subprocess.run(  # noqa: S603
+        ["git", "-C", str(root), "-c", "user.name=Generated",
+         "-c", "user.email=generated@example.test", "-c", "commit.gpgsign=false",
+         "commit", "-qm", "generated test revision", "--allow-empty"], check=True)
+    corpora = tmp_path / "corpora"
+    corpora.mkdir()
+    manifest = {"schema_version": 1, "corpus": "generated", "defaults": {"k": k, "bind": "pass@k"},
+                "cases": list(cases)}
+    (corpora / "generated.yaml").write_text(yaml.safe_dump(manifest))
+    identity, policy, calibration = (tmp_path / name for name in ("identity", "policy", "set"))
+    identity.write_text(IDENTITY)
+    policy.write_text(POLICY)
+    calibration.write_text("generated calibration")
+    evidence = tmp_path / "evidence"
+    evidence.mkdir(mode=0o700)
+    approvals_dir = tmp_path / "approvals"
+    approvals_dir.mkdir(mode=0o700)
+    approvals = approvals_dir / "approvals.jsonl"
+    version = judge_version()
+    calibration_digest = hashlib.sha256(calibration.read_bytes()).hexdigest()
+    payload = {
+        "judge_version": version, "calibration_set_digest": calibration_digest,
+        "served_model": JUDGE + "-served", "families": {"controls": {"status": family_status}},
+    }
+    payload["receipt_id"] = receipt_content_id(payload)
+    calibration_receipt = write_receipt(payload, evidence)
+    lock = JudgeLock(1, version, JUDGE, JUDGE + "-served", "generated-subject",
+                     calibration_digest, 256 * 1024, payload["receipt_id"], None)
+    lock = replace(lock, operator_approval=f"lock:{lock_hash(lock)}")
+    lock_path = tmp_path / "judge.lock"
+    write_lock(lock, lock_path)
+    append_approval("lock", lock_hash(lock), path=approvals)
+    return SimpleNamespace(
+        root=root, corpora=corpora, lock_path=lock_path, calibration=calibration,
+        approvals=approvals, calibration_receipt=calibration_receipt, evidence=evidence,
+        plan=tmp_path / "plan.json", identity=identity, policy=policy,
+        config=config, rubrics=rubrics(tmp_path))
+
+
+@pytest.fixture
+def inputs_for(tmp_path, example_config_path):
+    def build(*cases, k=1, family_status="pass"):
+        return _run_inputs(tmp_path, *cases, config=example_config_path, k=k,
+                           family_status=family_status)
+    return build
+
+
+def declared_case(
+    name: str, *, outcome: str = "delivered", smoke: bool = False,
+    judge: bool = False, sender: str = "miles_novak", mention: bool = True,
+) -> dict[str, Any]:
+    row = {"id": name, "version": 1, "tags": ["smoke"] if smoke else [],
+           "anchor": {"platform": ROOM[0], "conversation_id": ROOM[1], "before_ms": CUT_MS},
+           "world": {"transports": dict(WORLD.transports), "handles": dict(WORLD.handles)},
+           "stimuli": [{"id": "ask", "message": {
+               "from": sender, "mention": mention, "text": name}}],
+           "expect": [{"at": "ask", "check": "outcome", "is": outcome}]}
+    if judge:
+        row["expect"].append({"at": "ask", "judge": "generated-rubric"})
+    return row
