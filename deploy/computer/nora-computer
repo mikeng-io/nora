@@ -1414,7 +1414,10 @@ scope_eval_up() {
     for ((attempt=0; attempt<12; attempt++)); do
         (scope_observe "$scope"); rc=$?
         case "$rc" in
-            0) return 0 ;;
+            0)
+                python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1])).get("instance"))' \
+                    "$(scope_record "$scope")" || { log "eval scope identity was not published"; return 5; }
+                return 0 ;;
             2|9) sleep 1 ;;
             *) return "$rc" ;;
         esac
