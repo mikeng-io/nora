@@ -19,16 +19,18 @@ from datetime import datetime
 from pathlib import Path
 from types import UnionType
 from typing import Any, Union, get_args, get_origin
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, TypeAdapter
 
 from nora.app.composition import Dependencies, build_dependencies, wall_clock
-from nora.config import Config
+from nora.config import Config, ConfigError
 from nora.config import load as _load_config
 from nora.policy import Conversation, Policy
 
 from .circle import CircleMemory, CircleOverlay
 from .environment import IsolatedServices
+from .eval_evidence import current
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -83,9 +85,33 @@ def _from_host(url: str) -> str:
     that name on loopback, where they publish; without this the host would
     try to resolve a name it cannot, and every model call would be unreachable.
     """
-    return url.replace(f"//{_DOCKER_HOST}:", f"//{_LOOPBACK}:").replace(
-        f"//{_DOCKER_HOST}/", f"//{_LOOPBACK}/"
-    )
+    if _DOCKER_HOST not in url.lower():
+        return url
+    parts = urlsplit(url)
+    if parts.hostname != _DOCKER_HOST:
+        return url
+    userinfo, separator, host_port = parts.netloc.rpartition("@")
+    _, colon, port = host_port.partition(":")
+    return parts._replace(netloc=f"{userinfo}{separator}{_LOOPBACK}{colon}{port}").geturl()
+
+
+def _model_config_from_host(
+    cfg: Config, *, docker_host_resolves: bool | None = None,
+) -> Config:
+    urls = (cfg.llm.base_url, *(provider.base_url for provider in cfg.providers.values()))
+    if not any(_from_host(url) != url for url in urls):
+        return cfg
+    if docker_host_resolves is None:
+        docker_host_resolves = _resolves(_DOCKER_HOST)
+    if docker_host_resolves:
+        return cfg
+    return cfg.model_copy(update={
+        "llm": cfg.llm.model_copy(update={"base_url": _from_host(cfg.llm.base_url)}),
+        "providers": {
+            name: provider.model_copy(update={"base_url": _from_host(provider.base_url)})
+            for name, provider in cfg.providers.items()
+        },
+    })
 
 
 def resolve_credentials(path: Path) -> dict[str, str]:
@@ -99,10 +125,33 @@ def model_endpoint(path: Path | Config, purpose: str, model: str = "") -> tuple[
     """Resolve a measurement route through the application's configuration,
     reachable from where the measurer runs (the subject's own rewrite)."""
     cfg = path if isinstance(path, Config) else _load_config(path, require_secrets=False)
-    url, key, name = cfg.endpoint(purpose, model)
-    if (f"//{_DOCKER_HOST}:" in url or f"//{_DOCKER_HOST}/" in url) and not _resolves(_DOCKER_HOST):
-        url = _from_host(url)
-    return url, key, name
+    return _model_config_from_host(cfg).endpoint(purpose, model)
+
+
+def _read_eval_config(path: Path) -> Config:
+    try:
+        cfg = _load_config(path, require_secrets=False)
+    except (ConfigError, OSError, ValueError):
+        raise ValueError("model configuration is malformed or unavailable") from None
+    cfg._secret_path = _TEMPLATE.parent / "secret.toml"
+    return cfg
+
+
+def read_eval_model_config(path: Path, subject_model: str) -> Config:
+    """Read the trial's locked model settings as reachable from the eval host."""
+    return _model_config_from_host(_with(_read_eval_config(path), "llm.model", subject_model))
+
+
+#: A shorter credential would redact ordinary words out of the evidence it guards.
+MIN_REDACTABLE_CREDENTIAL = 8
+
+
+def read_eval_credentials(path: Path) -> list[str]:
+    """Return configured values to redact from eval evidence and diagnostics."""
+    values = _read_eval_config(path).redaction_values()
+    if any(len(value) < MIN_REDACTABLE_CREDENTIAL for value in values if value):
+        raise ValueError("a configured credential is too short to redact from eval evidence")
+    return values
 
 
 class _Unresolved:
@@ -459,13 +508,8 @@ def build_config(spec: SubjectSpec) -> Config:
                     getattr(cfg, name).model_dump(mode="python"),
                     context={"base": spec.workdir})
     # A case-owned environment binds origins itself without DNS discovery.
-    if spec.environment is None and not _resolves(_DOCKER_HOST):
-        cfg = _with(cfg, "llm.base_url", _from_host(cfg.llm.base_url))
-        # Named model endpoints carry their own URL; a route through one would
-        # otherwise still dial the container-only name.
-        cfg = cfg.model_copy(update={"providers": {
-            name: p.model_copy(update={"base_url": _from_host(p.base_url)})
-            for name, p in cfg.providers.items()}})
+    if spec.environment is None:
+        cfg = _model_config_from_host(cfg)
     policy = spec.policy or default_policy(spec.room)
     (spec.workdir / "policy.toml").write_text(policy, encoding="utf-8")
     return cfg
@@ -509,6 +553,8 @@ async def obtain(spec: SubjectSpec) -> Subject:
         raise ValueError("scenario responses require case-owned service bindings; "
                          "composition substitutions are not production equivalence")
     cfg = environment.bind_config(build_config(spec))
+    if (evidence := current()) is not None:
+        evidence.protect_credentials(cfg.redaction_values())
     if spec.now is not None and spec.start is not None:
         raise ValueError("a subject cannot declare both exact-cut `now` and journey `start`")
     if spec.now is not None:

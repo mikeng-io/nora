@@ -84,11 +84,74 @@
     "target": "tests/unit/test_eval_case.py::test_v1_corpus_refuses_an_invalid_binding"
   },
   {
-    "name": "offline path accepts model gateway",
+    "name": "changed model gateway proceeds",
     "file": "evals/runner_cli.py",
-    "old": "        if plan.model_gateway is not None:",
+    "old": "        if plan.model_gateway is not None and live_gateway(args.config, lock) != plan.model_gateway:",
     "new": "        if False:",
-    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_a_mismatching_plan[gateway]"
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_changed_live_gateway"
+  },
+  {
+    "name": "live plan omits a vision model",
+    "file": "evals/plan.py",
+    "old": "        routes.append((\"vision\", cfg.media.comprehension_text_model))",
+    "new": "        pass",
+    "target": "tests/unit/test_eval_runner_cli.py::test_live_plan_names_the_route_models"
+  },
+  {
+    "name": "live plan accepts multiple upstreams",
+    "file": "evals/plan.py",
+    "old": "    if len(upstreams) != 1:",
+    "new": "    if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_live_plan_refuses_two_upstreams"
+  },
+  {
+    "name": "live plan accepts a direct-provider media lane",
+    "file": "evals/plan.py",
+    "old": "        if describer is not None and describer.enabled and describer.provider != \"omniroute\":",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_live_plan_refuses_direct_provider_media"
+  },
+  {
+    "name": "an unlisted endpoint call enters composition",
+    "file": "nora/app/composition_models.py",
+    "old": "    url, api_key, _ = cfg.endpoint(\"tag\")",
+    "new": "    cfg.endpoint(\"tag\")\n    url, api_key, _ = cfg.endpoint(\"tag\")",
+    "target": "tests/architecture/test_eval_model_route_census.py::test_live_plan_censuses_model_route_call_sites"
+  },
+  {
+    "name": "live judge uses the tag route",
+    "file": "evals/runner.py",
+    "old": "                subject.cfg.endpoint(\"eval_judge\", self.judge_model) if gateway else (",
+    "new": "                subject.cfg.endpoint(\"tag\", self.judge_model) if gateway else (",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_plan_admits_subject_and_judge_once_without_serializing_credentials"
+  },
+  {
+    "name": "live subject uses the local model app",
+    "file": "evals/runner.py",
+    "old": "        apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)",
+    "new": "        apps, playback = _applications(case, cfg, bridge, self.model)",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_plan_admits_subject_and_judge_once_without_serializing_credentials"
+  },
+  {
+    "name": "each admitted dispatch is counted twice",
+    "file": "nora/domain/run_budget.py",
+    "old": "        self.requests += 1",
+    "new": "        self.requests += 2",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_plan_admits_subject_and_judge_once_without_serializing_credentials"
+  },
+  {
+    "name": "gateway admits an undeclared subject model",
+    "file": "nora/subject/model_gateway.py",
+    "old": "        if not isinstance(body, dict) or body.get(\"model\") not in self.models:",
+    "new": "        if not isinstance(body, dict):",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_trial_is_error_when_subject_names_an_undeclared_model"
+  },
+  {
+    "name": "receipt serializes a judge credential",
+    "file": "evals/receipt.py",
+    "old": "        receipt[\"receipt_id\"] = receipt_content_id(receipt)",
+    "new": "        receipt[\"api_key\"] = os.environ[\"GENERATED_EVAL_JUDGE_KEY\"]\n        receipt[\"receipt_id\"] = receipt_content_id(receipt)",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_plan_admits_subject_and_judge_once_without_serializing_credentials"
   },
   {
     "name": "missing calibration receipt or failed gate proceeds",
@@ -222,5 +285,47 @@
     "old": "(SELECT coalesce(max(ts), 0) FROM messages) AS watermark_ms",
     "new": "0 AS watermark_ms",
     "target": "tests/integration/subject/test_eval_plan_receipt.py::test_source_cut_reads_database_name_revision_and_watermark"
+  },
+  {
+    "name": "planning leaves model endpoints on the Docker host alias",
+    "file": "nora/subject/obtain.py",
+    "old": "    return _model_config_from_host(_with(_read_eval_config(path), \"llm.model\", subject_model))",
+    "new": "    return _with(_read_eval_config(path), \"llm.model\", subject_model)",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_plan_admits_subject_and_judge_once_without_serializing_credentials"
+  },
+  {
+    "name": "live subject binds model endpoints before normalizing the Docker host alias",
+    "file": "nora/subject/environment.py",
+    "old": "            cfg = _model_config_from_host(\n                cfg, docker_host_resolves=self._egress.host == _DOCKER_HOST)",
+    "new": "            pass",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_plan_admits_subject_and_judge_once_without_serializing_credentials"
+  },
+  {
+    "name": "eval events serialize an echoed model credential",
+    "file": "nora/subject/eval_evidence.py",
+    "old": "            if self._redactor:\n                row = {key: self._redacted(value) for key, value in row.items()}",
+    "new": "            pass",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_live_auth_error_redacts_credential_from_all_evidence_and_output"
+  },
+  {
+    "name": "retained eval artifacts serialize an escaped credential",
+    "file": "nora/subject/eval_evidence.py",
+    "old": "            file.write(self._redactor.redact_bytes(data))",
+    "new": "            file.write(data)",
+    "target": "tests/unit/test_eval_runner_cli.py::test_retained_eval_diagnostic_redacts_json_escaped_credentials"
+  },
+  {
+    "name": "restore log writes the subprocess credential verbatim",
+    "file": "evals/runner_cli.py",
+    "old": "        log.write(redactor.redact_bytes(result.stdout))",
+    "new": "        log.write(result.stdout)",
+    "target": "tests/unit/test_eval_runner_cli.py::test_restore_diagnostic_redacts_output_before_retaining_log"
+  },
+  {
+    "name": "a short credential is accepted for redaction",
+    "file": "nora/subject/obtain.py",
+    "old": "    if any(len(value) < MIN_REDACTABLE_CREDENTIAL for value in values if value):",
+    "new": "    if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_a_credential_too_short_to_redact"
   }
 ]

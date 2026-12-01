@@ -1,4 +1,4 @@
-"""Canonical offline run plans and the zero-dispatch plan command."""
+"""Canonical run plans and the zero-dispatch plan command."""
 
 from __future__ import annotations
 
@@ -14,11 +14,14 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from evals.case import Anchor, Bind, Case, Corpus, load_corpus, load_suites, select_cases
-from evals.judge_lock import LockError, file_digest, load_lock, lock_hash
+from evals.judge_lock import JudgeLock, LockError, file_digest, load_lock, lock_hash
+from nora.app.composition_media import _describe_models
 from nora.domain.models import PersonRef
+from nora.subject.model_gateway import ModelGateway
+from nora.subject.obtain import read_eval_model_config
 from nora.subject.source_cut import source_snapshot
 
 CORPORA = Path(__file__).with_name("corpora")
@@ -47,6 +50,24 @@ class Budget(_PlanRecord):
     max_output_tokens: Positive
 
 
+class PlannedGateway(_PlanRecord):
+    upstream: str
+    models: Annotated[list[str], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def _validate_gateway(self) -> PlannedGateway:
+        self.boundary()
+        if self.models != sorted(set(self.models)):
+            raise ValueError("model gateway identities must be unique and sorted")
+        return self
+
+    def boundary(self) -> ModelGateway:
+        try:
+            return ModelGateway(self.upstream, frozenset(self.models))
+        except ValueError:
+            raise ValueError("invalid model gateway upstream or identities") from None
+
+
 class PlannedCorpus(_PlanRecord):
     corpus: Annotated[str, Field(min_length=1)]
     k: Positive
@@ -73,7 +94,7 @@ class Plan(_PlanRecord):
     lock_hash: Digest
     source_cut: SourceCut
     budget: Budget
-    model_gateway: dict[str, Any] | None
+    model_gateway: PlannedGateway | None
     corpora: Annotated[list[PlannedCorpus], Field(min_length=1)]
     restore_check: RestoreCheck | None
 
@@ -94,6 +115,50 @@ class Plan(_PlanRecord):
 def canonical_bytes(payload: dict[str, Any]) -> bytes:
     return (json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
                        allow_nan=False) + "\n").encode("utf-8")
+
+
+def live_model_names(cfg: Any, lock: JudgeLock) -> tuple[str, list[str]]:
+    """The single upstream and request names from the compose-time call-site census."""
+    for modality in ("image", "audio", "video"):
+        describer = cfg.media.describer_for(modality)
+        if describer is not None and describer.enabled and describer.provider != "omniroute":
+            raise ValueError("live plan cannot use a direct-provider media lane")
+
+    tier = cfg.llm.model
+    dream = cfg.dreamer_model()
+    tag = cfg.endpoint("tag", tier)
+    routes = [
+        ("participation", tier),
+        ("proactive", tier),
+        ("summons", tier),
+        ("summons", tag[2]),  # public_summons uses the composed tag model
+        ("browse", cfg.computer.browse.model),
+        ("vision", cfg.media.vision_model),
+        ("speech_format", cfg.speech.tts.format.model or tier),
+        ("reaction", cfg.reaction.model or tier),
+        ("standing", cfg.standing.model or tier),
+        ("relevance_gate", cfg.relevance_gate.model),
+        ("lesson_check", cfg.judge.model),
+        ("dreamer", dream),
+        ("subagent", tier),
+        ("subagent", dream),
+    ]
+    if cfg.media.comprehension_text_model:
+        routes.append(("vision", cfg.media.comprehension_text_model))
+    endpoints = [tag, cfg.endpoint("eval_judge", lock.judge_alias),
+                 *(cfg.endpoint(purpose, model) for purpose, model in routes)]
+    upstreams = {url for url, _, _ in endpoints}
+    if len(upstreams) != 1:
+        raise ValueError("live plan requires one model gateway upstream")
+    # ponytail: a dispatch naming an unlisted model is refused and the trial is ERROR.
+    models = {model for _, _, model in endpoints} | set(_describe_models(cfg).values())
+    return upstreams.pop(), sorted(models)
+
+
+def live_gateway(path: Path, lock: JudgeLock) -> PlannedGateway:
+    cfg = read_eval_model_config(path, lock.subject_model)
+    upstream, models = live_model_names(cfg, lock)
+    return PlannedGateway(upstream=upstream, models=models)
 
 
 def clean_head(root: Path) -> str:
@@ -183,6 +248,10 @@ def source_option(parser: argparse.ArgumentParser) -> None:
                         help="source database URL (or NORA_EVAL_SOURCE_URL)")
 
 
+def config_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--config", type=Path, default=Path("config.example.toml"))
+
+
 def plan_main(
     argv: Sequence[str], *, root: Path = REPO, corpora: Path = CORPORA,
     lock_path: Path | None = None,
@@ -192,6 +261,8 @@ def plan_main(
     parser.add_argument("selector")
     parser.add_argument("--out", type=Path, required=True)
     source_option(parser)
+    config_option(parser)
+    parser.add_argument("--live", action="store_true", help="plan the configured model gateway")
     parser.add_argument("--max-requests", type=int)
     parser.add_argument("--max-output-tokens", type=int, default=40_000)
     parser.add_argument("--restore-check", nargs=argparse.REMAINDER, metavar="ARG")
@@ -200,6 +271,7 @@ def plan_main(
         sha = clean_head(root)
         planned, estimate = _selection(args.selector, discover_corpora(corpora))
         lock = load_lock(lock_path) if lock_path is not None else load_lock()
+        gateway = live_gateway(args.config, lock) if args.live else None
         if not args.source_url:
             raise ValueError("a source URL is required")
         cut = asyncio.run(read_cut(args.source_url))
@@ -210,7 +282,7 @@ def plan_main(
             budget=Budget(estimated_requests=estimate,
                           max_requests=max(1, estimate) if args.max_requests is None
                           else args.max_requests, max_output_tokens=args.max_output_tokens),
-            model_gateway=None, corpora=planned, restore_check=restore)
+            model_gateway=gateway, corpora=planned, restore_check=restore)
         data = plan.canonical()
         args.out.write_bytes(data)
     except (OSError, ValidationError, yaml.YAMLError):
