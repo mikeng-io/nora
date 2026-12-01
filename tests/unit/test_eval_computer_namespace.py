@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 
 from evals.computer_scope import new_eval_computer_scope
 from nora.domain.computer import computer_unit_scope, is_eval_computer_scope
@@ -65,6 +66,19 @@ def test_up_publishes_readiness_and_refuses_another_scope(tmp_path):
     refused = host.run("scope", "eval-up", second, STUB_SCOPE=second)
     assert refused.returncode == 4
     assert host.calls() == calls
+
+
+def test_up_refuses_when_observed_identity_cannot_be_published(tmp_path):
+    host = _host(tmp_path)
+    host._install("python3", f'''#!/bin/bash
+if [[ "$1" = "-" && "$#" = 4 && "$3" = "generated-boot" ]]; then exit 7; fi
+exec "{sys.executable}" "$@"
+''')
+    result = host.run("scope", "eval-up", SCOPE, STUB_SCOPE=SCOPE)
+    assert "curl identity" in host.calls()
+    assert result.returncode == 5, result.stderr
+    record = host.state_dir / "scope-endpoints" / f"{SCOPE}.json"
+    assert json.loads(record.read_text())["instance"] == ""
 
 
 def test_destroy_stops_and_disables_then_removes_eval_scope(tmp_path):

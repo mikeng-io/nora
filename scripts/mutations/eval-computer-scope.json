@@ -145,5 +145,12 @@
     "old": "                elif computer.sends_credentials_to(prepared):",
     "new": "                elif False:",
     "target": "tests/integration/subject/test_eval_computer_admission.py::test_other_host_or_port_refused"
+  },
+  {
+    "name": "Readiness requires persistence of the observed boot identity",
+    "file": "deploy/computer/nora-computer",
+    "old": "        (scope_observe \"$scope\"); rc=$?\n        case \"$rc\" in\n            0)\n                python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1])).get(\"instance\"))' \\\n                    \"$(scope_record \"$scope\")\" || { log \"eval scope identity was not published\"; return 5; }\n                return 0 ;;",
+    "new": "        (scope_observe \"$scope\"); rc=$?\n        case \"$rc\" in\n            0) return 0 ;;",
+    "target": "tests/unit/test_eval_computer_namespace.py::test_up_refuses_when_observed_identity_cannot_be_published"
   }
 ]
