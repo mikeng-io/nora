@@ -1,0 +1,184 @@
+[
+  {
+    "name": "Transit origins",
+    "file": "nora/app/composition_agent.py",
+    "old": "TransitClient(\n            kmb_base_url=cfg.transit.kmb_base_url,\n            mtr_schedule_url=cfg.transit.mtr_schedule_url,\n            mtr_routes_url=cfg.transit.mtr_routes_url,\n            mtr_stops_url=cfg.transit.mtr_stops_url,\n        )",
+    "new": "TransitClient()",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_each_origin_serves_the_client_and_is_required[transit]"
+  },
+  {
+    "name": "Street parking origins",
+    "file": "nora/app/composition_agent.py",
+    "old": "StreetParkingClient(\n            spaces_url=cfg.street_parking.spaces_url,\n            occupancy_url=cfg.street_parking.occupancy_url,\n        )",
+    "new": "StreetParkingClient()",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_each_origin_serves_the_client_and_is_required[street-parking]"
+  },
+  {
+    "name": "Google Routes and Places origins",
+    "file": "nora/location/wire.py",
+    "old": "RouteClient(\n                api_key=route_key, routes_url=cfg.route.routes_url,\n                places_url=cfg.route.places_url,\n            )",
+    "new": "RouteClient(api_key=route_key)",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_each_origin_serves_the_client_and_is_required[routes-and-places]"
+  },
+  {
+    "name": "Reverse geocoding origin",
+    "file": "nora/app/composition_readers.py",
+    "old": "            url=cfg.presence.google_geocode_url,\n",
+    "new": "",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_each_origin_serves_the_client_and_is_required[geocode]"
+  },
+  {
+    "name": "Steam origin",
+    "file": "nora/people/wire.py",
+    "old": "                base_url=cfg.online.base_url,\n",
+    "new": "",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_each_origin_serves_the_client_and_is_required[steam]"
+  },
+  {
+    "name": "GitHub releases origin",
+    "file": "nora/app/composition_agent.py",
+    "old": "GithubReleases(base_url=cfg.tool_origins.releases_url)",
+    "new": "GithubReleases()",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_each_origin_serves_the_client_and_is_required[releases]"
+  },
+  {
+    "name": "Giphy origin through the offline runner",
+    "file": "nora/conversation/wire.py",
+    "old": "GiphyClient(api_key=giphy_key, base_url=cfg.tool_origins.giphy_url)",
+    "new": "GiphyClient(api_key=giphy_key)",
+    "target": "tests/integration/subject/test_eval_runner.py::test_each_declared_world_serves_its_case_and_is_required[generated-giphy]"
+  },
+  {
+    "name": "OpenAI Images origin",
+    "file": "nora/app/composition_media.py",
+    "old": "            base_url=api_cfg.base_url,\n",
+    "new": "",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_each_origin_serves_the_client_and_is_required[openai-image]"
+  },
+  {
+    "name": "Codex Images origin",
+    "file": "nora/app/composition_media.py",
+    "old": "                base_url=codex_cfg.base_url,\n",
+    "new": "",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_each_origin_serves_the_client_and_is_required[codex-image-and-oauth]"
+  },
+  {
+    "name": "Codex OAuth issuer flows through composition",
+    "file": "nora/app/composition_media.py",
+    "old": "            issuer=codex_cfg.issuer_url,\n",
+    "new": "",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_each_origin_serves_the_client_and_is_required[codex-image-and-oauth]"
+  },
+  {
+    "name": "Google OAuth endpoint",
+    "file": "nora/app/composition_readers.py",
+    "old": "        token_url=cfg.google.token_url,\n",
+    "new": "",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_each_origin_serves_the_client_and_is_required[drive-sheets-and-oauth]"
+  },
+  {
+    "name": "Drive and Sheets origins",
+    "file": "nora/app/composition_readers.py",
+    "old": "GoogleDriveSource(\n        credentials=google, drive_url=cfg.external_files.drive_url,\n        sheets_url=cfg.external_files.sheets_url,\n    )",
+    "new": "GoogleDriveSource(credentials=google)",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_each_origin_serves_the_client_and_is_required[drive-sheets-and-oauth]"
+  },
+  {
+    "name": "Embedder protocol is admitted at its declared endpoint",
+    "file": "nora/subject/environment.py",
+    "old": "        if self._embedder_egress is not None:\n            self._guard_embedder(self._embedder_egress)\n",
+    "new": "",
+    "target": "tests/integration/subject/test_embedder_boundary.py::test_embedder_admits_only_the_declared_endpoint_and_fingerprint"
+  },
+  {
+    "name": "Embedder fingerprint is checked at the boundary",
+    "file": "nora/subject/environment.py",
+    "old": "            self._embedder.verify(cfg.memory.index)\n",
+    "new": "",
+    "target": "tests/integration/subject/test_embedder_boundary.py::test_embedder_admits_only_the_declared_endpoint_and_fingerprint"
+  },
+  {
+    "name": "Run plan refuses changed embedder fingerprint",
+    "file": "evals/runner_cli.py",
+    "old": "        if EmbedderDependency.configured(cfg.memory.index, live=live) != plan.embedder:\n            raise ValueError(\"embedder dependency changed (URL or fingerprint)\")\n",
+    "new": "",
+    "target": "tests/unit/test_eval_embedder_plan.py::test_run_plan_refuses_embedder_fingerprint_drift_before_reading_the_source"
+  },
+  {
+    "name": "Run comparison requires equal embedding fingerprints",
+    "file": "evals/compare.py",
+    "old": "    left_embedder, right_embedder = left.plan.embedder, right.plan.embedder\n    if (left_embedder.fingerprint if left_embedder else None) != (\n            right_embedder.fingerprint if right_embedder else None):\n        raise ValueError(\"embedder fingerprint differs\")\n",
+    "new": "",
+    "target": "tests/unit/test_eval_compare.py::test_compare_requires_the_same_embedder_fingerprint"
+  },
+  {
+    "name": "Preflight uses the engagement surface",
+    "file": "evals/runner.py",
+    "old": "surface_tool_names(subject, engagement=True)",
+    "new": "surface_tool_names(subject)",
+    "target": "tests/integration/subject/test_eval_runner.py::test_preflight_requires_tools_admitted_by_the_engagement_surface"
+  },
+  {
+    "name": "Signal roster is reconstructed from the snapshot",
+    "file": "evals/runner.py",
+    "old": "        if spec.room[0] == \"signal\":\n            bridge.wire_signal_roster(\n                spec.room[1], RecordedRoster(platform=\"signal\", database_url=spec.database_url,\n                                            now=cut),\n            )\n",
+    "new": "",
+    "target": "tests/integration/subject/test_eval_runner.py::test_group_members_reads_the_restored_signal_roster"
+  },
+  {
+    "name": "World proof parameter must exist",
+    "file": "tests/architecture/test_eval_cases_are_proven.py",
+    "old": "if name not in _qualified_names(root / path):",
+    "new": "if name.partition(\"[\")[0] not in _qualified_names(root / path):",
+    "target": "tests/architecture/test_eval_cases_are_proven.py::test_a_world_proof_requires_a_declared_case_parameter"
+  },
+  {
+    "name": "Car-park index reaches the configured case world",
+    "file": "nora/app/composition_agent.py",
+    "old": "ParkingClient(index_url=cfg.tool_origins.parking_index_url)",
+    "new": "ParkingClient()",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_fixed_entries_can_follow_world_owned_response_urls[car-park]"
+  },
+  {
+    "name": "xAI composition forwards the configured API base",
+    "file": "nora/app/composition_media.py",
+    "old": "                base_url=xai_cfg.base_url,\n",
+    "new": "",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_fixed_entries_can_follow_world_owned_response_urls[xai]"
+  },
+  {
+    "name": "xAI factory forwards the configured API base",
+    "file": "nora/infra/image_gen/__init__.py",
+    "old": "            base_url=base_url if base_url is not None else XAI_API_BASE,\n",
+    "new": "",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_fixed_entries_can_follow_world_owned_response_urls[xai]"
+  },
+  {
+    "name": "Car-park CSV follow-up URLs resolve to the owned service",
+    "file": "nora/subject/case_world.py",
+    "old": "text=response[\"text\"].replace(\"${service_origin}\", str(request.url.origin())),",
+    "new": "text=response[\"text\"],",
+    "target": "tests/integration/subject/test_fixed_origin_worlds.py::test_fixed_entries_can_follow_world_owned_response_urls[car-park]"
+  },
+  {
+    "name": "The executable registry cannot fall back to the car-park origin",
+    "file": "nora/agent/registry.py",
+    "old": "        self._parking = parking\n",
+    "new": "        from ..infra.parking import ParkingClient\n\n        self._parking = parking if parking is not None else ParkingClient()\n",
+    "target": "tests/architecture/test_external_origins_are_wired.py::test_registry_clients_never_fall_back_to_default_origins[parking]"
+  },
+  {
+    "name": "The executable registry cannot fall back to the transit origins",
+    "file": "nora/agent/registry.py",
+    "old": "        self._transit = transit\n",
+    "new": "        from ..infra.transit import TransitClient\n\n        self._transit = transit if transit is not None else TransitClient()\n",
+    "target": "tests/architecture/test_external_origins_are_wired.py::test_registry_clients_never_fall_back_to_default_origins[transit]"
+  },
+  {
+    "name": "The executable registry cannot fall back to the street-parking origins",
+    "file": "nora/agent/registry.py",
+    "old": "        self._street_parking = street_parking\n",
+    "new": "        from ..infra.parking import StreetParkingClient\n\n        self._street_parking = street_parking if street_parking is not None else StreetParkingClient()\n",
+    "target": "tests/architecture/test_external_origins_are_wired.py::test_registry_clients_never_fall_back_to_default_origins[street-parking]"
+  }
+]

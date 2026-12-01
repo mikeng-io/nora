@@ -117,6 +117,7 @@ def steam(cfg) -> SteamWiring:
 
             steam_client = SteamPresenceClient(
                 api_key=steam_key,
+                base_url=cfg.online.base_url,
                 timeout_seconds=cfg.online.timeout_seconds,
             )
         else:

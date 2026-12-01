@@ -27,6 +27,7 @@ from evals.receipt import ReceiptDirectory, RecordedTrial
 from evals.receipt_integrity import receipt_content_id
 from evals.runner import Trial
 from evals.runner_sdk import trial_name
+from nora.subject.embedder_dependency import EmbedderDependency
 from tests.integration.subject.eval_runner_support import case, check, say
 
 LEFT_SHA = "1" * 40
@@ -41,7 +42,7 @@ QUIET = ("alpha", "quiet@1")
 @pytest.fixture
 def arm(tmp_path):
     def write(*, sha=LEFT_SHA, fault=None, mixed=(), failed=(), bind="pass@k", missing=(),
-              partial=(), gateway=None):
+              partial=(), gateway=None, embedder=None):
         sample = case((say("input"),), (check("input", "outcome", **{"is": "delivered"}),),
                       name="sample")
         quiet = replace(
@@ -61,7 +62,7 @@ def arm(tmp_path):
             lock_hash="4" * 64 if fault == "lock" else LOCK,
             source_cut=CUT.model_copy(update={"watermark_ms": 43}) if fault == "source" else CUT,
             budget=Budget(estimated_requests=6, max_requests=8, max_output_tokens=100),
-            model_gateway=gateway, restore_check=None,
+            model_gateway=gateway, restore_check=None, embedder=embedder,
             corpora=[
                 PlannedCorpus(corpus=corpus, k=3 if fault == "k" and corpus == "alpha" else 2,
                               cases=sorted(map(case_version, cases)), bind=bind)
@@ -95,6 +96,15 @@ def test_compare_verifies_live_plans_without_using_gateway_as_a_comparability_ke
     right = arm(sha=RIGHT_SHA, gateway=PlannedGateway(
         upstream="http://127.0.0.1:1/v1", models=["generated-judge", "generated-subject"]))
     assert compare_main([str(left), str(right)]) == 0
+
+
+def test_compare_requires_the_same_embedder_fingerprint(arm, capsys):
+    first = EmbedderDependency("generated-fingerprint")
+    second = EmbedderDependency("other-fingerprint")
+    left = arm(embedder=first)
+    assert compare_main([str(left), str(arm(sha=RIGHT_SHA, embedder=first))]) == 0
+    assert compare_main([str(left), str(arm(sha=RIGHT_SHA, embedder=second))]) == 2
+    assert "embedder fingerprint differs" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(("fault", "check_name"), [

@@ -55,7 +55,10 @@ def route(cfg) -> RouteWiring:
         if route_key:
             from nora.infra.routes.client import RouteClient
 
-            route_client = RouteClient(api_key=route_key)
+            route_client = RouteClient(
+                api_key=route_key, routes_url=cfg.route.routes_url,
+                places_url=cfg.route.places_url,
+            )
         else:
             log.warning(
                 "route enabled but the variable [route] api_key_env names is unset — "

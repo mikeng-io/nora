@@ -14,6 +14,7 @@ from aiohttp import web
 from nora.subject.environment import IsolatedServices, UnavailableHit
 
 _ROW_RESULTS = {"response", "outage", "unavailable"}
+_RESPONSE_BODIES = {"json", "chunks", "text"}
 
 
 def _object(value: Any, required: set[str], allowed: set[str]) -> dict[str, Any]:
@@ -30,12 +31,14 @@ def _valid_path(path: Any) -> bool:
 
 
 def _validate_response(value: Any) -> None:
-    response = _object(value, {"status"}, {"status", "headers", "json", "chunks"})
+    response = _object(value, {"status"}, {"status", "headers"} | _RESPONSE_BODIES)
     status = response["status"]
     if type(status) is not int or not 200 <= status <= 599:
         raise ValueError("invalid world response status")
-    if "json" in response and "chunks" in response:
+    if len(_RESPONSE_BODIES & response.keys()) > 1:
         raise ValueError("ambiguous world response")
+    if "text" in response and not isinstance(response["text"], str):
+        raise ValueError("invalid world response text")
     headers = response.get("headers", {})
     if not isinstance(headers, dict) or any(
         not isinstance(k, str)
@@ -224,6 +227,11 @@ class WorldPlayback:
                 )
                 result.headers.setdefault("Content-Type", "application/json")
                 return result
+            if "text" in response:
+                return web.Response(
+                    text=response["text"].replace("${service_origin}", str(request.url.origin())),
+                    status=response["status"], headers=headers,
+                )
             return web.Response(status=response["status"], headers=headers)
 
         return handle
