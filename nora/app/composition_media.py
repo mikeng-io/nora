@@ -229,6 +229,7 @@ def _image_gen_wiring(
             build_image_generator(
                 provider=cfg.image_gen.provider,
                 oauth=xai_lane,
+                base_url=xai_cfg.base_url,
                 model=xai_cfg.model,
                 quality_model=xai_cfg.quality_model,
                 timeout_seconds=xai_cfg.timeout_seconds,

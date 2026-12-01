@@ -924,7 +924,7 @@ class MediaConfig(BaseModel):
 
 
 class RouteConfig(BaseModel):
-    """Google routing, enabled only with the Maps key named by api_key_env."""
+    """Google routing. Restrict the named Maps key to Routes, Places and Geocoding."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -957,11 +957,12 @@ class StreetParkingConfig(BaseModel):
 
 
 class ToolOriginsConfig(BaseModel):
-    """Fixed origins for the public release and GIF catalogues."""
+    """Fixed origins for shared tool catalogues."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     releases_url: str = "https://api.github.com/repos/mikeng-io/nora"
     giphy_url: str = "https://api.giphy.com/v1/gifs"
+    parking_index_url: str = "https://static.data.gov.hk/td/parking-vacancy/dataspec/car_park_list.csv"
 
 
 class PreviewConfig(BaseModel):
@@ -2330,6 +2331,7 @@ class XaiImageGenConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     issuer_url: str = "https://auth.x.ai"
+    base_url: str = "https://api.x.ai"
     model: str = "grok-imagine-image"
     quality_model: str = "grok-imagine-image-quality"
     timeout_seconds: float = 90.0
@@ -3378,9 +3380,7 @@ class Config(BaseModel):
     llm: LLMConfig
     memory: MemoryConfig = MemoryConfig()
     store: StoreConfig
-    # Optional, and defaulted — see `MediaConfig`.
     media: MediaConfig = MediaConfig()
-    # Routing is off until enabled with a Maps key.
     route: RouteConfig = RouteConfig()
     transit: TransitConfig = TransitConfig()
     street_parking: StreetParkingConfig = StreetParkingConfig()

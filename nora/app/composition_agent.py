@@ -15,7 +15,7 @@ from nora.app.subagent_backend import SubagentBackend
 from nora.app.subagent_wiring import build_subagent_backend
 from nora.domain.ports import ComputeBackend
 from nora.domain.subagent import SUBAGENT_KIND
-from nora.infra.parking import StreetParkingClient
+from nora.infra.parking import ParkingClient, StreetParkingClient
 from nora.infra.releases import GithubReleases
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
 from nora.infra.sql.record_query import SqlRecordQuery
@@ -395,6 +395,7 @@ def _lookup_tool_args(
             mtr_routes_url=cfg.transit.mtr_routes_url,
             mtr_stops_url=cfg.transit.mtr_stops_url,
         ),
+        "parking": ParkingClient(index_url=cfg.tool_origins.parking_index_url),
         "street_parking": StreetParkingClient(
             spaces_url=cfg.street_parking.spaces_url,
             occupancy_url=cfg.street_parking.occupancy_url,
