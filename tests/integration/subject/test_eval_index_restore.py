@@ -6,14 +6,12 @@ import json
 from datetime import UTC, datetime
 
 import pytest
-import sqlalchemy as sa
 
-from evals import runner as runner_module
 from evals.case import World
 from evals.outcome import ERROR, PASS
 from nora.infra.embedder import DIMENSIONS, fingerprint
 from nora.infra.sql import create_sql_engine, graph_search_embed
-from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.schema import MESSAGES, ROW_HISTORY
 from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency
 from nora.subject.eval_evidence import read_events
@@ -117,37 +115,24 @@ async def test_memory_search_finds_a_restored_row(clean_pg_url, pg_template, tmp
     assert "graph search index:" not in json.dumps(judge["messages"])
 
 
-async def test_index_is_ready_at_composition_and_reused_for_the_same_anchor(
-    clean_pg_url, pg_template, tmp_path, monkeypatch,
+async def test_index_is_ready_before_ingress_and_reused_for_the_same_anchor(
+    clean_pg_url, pg_template, tmp_path,
 ):
     await _source_message(clean_pg_url)
-    run, row, _ = _search_trial(clean_pg_url, pg_template, tmp_path)
-    real_obtain = runner_module.obtain
-    vectors_at_composition = []
-
-    async def observe_composition(spec):
-        engine = create_sql_engine(spec.database_url)
-        try:
-            async with engine.connect() as conn:
-                vectors_at_composition.append(await conn.scalar(
-                    sa.select(GRAPH_SEARCH.c.embedding_model)
-                    .where(GRAPH_SEARCH.c.graph_id == GRAPH_ID)
-                ))
-        finally:
-            await engine.dispose()
-        return await real_obtain(spec)
-
-    monkeypatch.setattr(runner_module, "obtain", observe_composition)
+    model = GeneratedModel()
+    run = runner(clean_pg_url, pg_template, model, tmp_path)
+    row = case((say("ask"),), (check("ask", "tools", all=["send_reply"]),))
     with evidence_run(tmp_path) as evidence:
         first = await run.run(row)
         second = await run.run(row)
         events = read_events(evidence.path)
 
     assert (first.verdict, second.verdict) == (PASS, PASS), (first, second)
-    assert vectors_at_composition == [fingerprint(MODEL)] * 2
-    built, reused = [event["summary"] for event in events if event["kind"] == "index.restored"]
-    assert ", built in " in built
-    assert ", reused in " in reused
+    relevant = [event for event in events
+                if event["kind"] in {"index.restored", "stimulus.started"}]
+    assert [event["kind"] for event in relevant] == ["index.restored", "stimulus.started"] * 2
+    assert ", built in " in relevant[0]["summary"]
+    assert ", reused in " in relevant[2]["summary"]
 
 
 async def test_a_refusing_index_errors_before_the_first_stimulus(
