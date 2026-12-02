@@ -9,6 +9,8 @@ Every refusal is an ERROR trial, never a skip and never a guess.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field, replace
@@ -54,6 +56,7 @@ from nora.subject.obtain import (
 )
 from nora.subject.run_budget_transport import bounded_http_client
 from nora.subject.sandbox import sandbox_as_of
+from nora.subject.sandbox_index import IndexCache, index_sandbox
 from nora.subject.sandbox_roster import RecordedRoster
 from nora.subject.seed import seed_compute_job, seed_document
 from nora.subject.transport import held_states
@@ -217,6 +220,7 @@ class Runner:
         self.rubrics = rubrics
         self.wait_seconds = wait_seconds
         self.template = template
+        self._index_cache = IndexCache()
 
     async def run(self, case: Case) -> Trial:
         """One trial; any refusal or failure is an ERROR trial."""
@@ -274,6 +278,22 @@ class Runner:
                 )
                 return await self._compose(case, spec, bridge, rubrics, cut)
 
+    async def _index_restored(
+        self, case: Case, subject: Subject,
+    ) -> None:
+        seed = asdict(case.seed) if case.seed is not None else None
+        serialized = json.dumps(seed, sort_keys=True, separators=(",", ":"), default=str)
+        seed_digest = hashlib.sha256(serialized.encode()).hexdigest()
+        index = subject.cfg.memory.index
+        built = await index_sandbox(
+            subject.database_url, source_url=self.source_url, model_id=index.embedder_model,
+            cache=self._index_cache, key=(subject.room, case.anchor.before_ms, seed_digest),
+            require_vectors=index.embed,
+        )
+        evidence = current()
+        assert evidence is not None
+        evidence.record("index.restored", summary=built.line())
+
     async def _compose(
         self, case: Case, spec: SubjectSpec, bridge: BridgeStubs,
         rubrics: dict[str, Rubric], cut: datetime,
@@ -303,6 +323,7 @@ class Runner:
             subject = await obtain(replace(spec, environment=environment))
             _require(case, subject)
             seed_cursor = await _write_seed(case, subject, cut)
+            await self._index_restored(case, subject)
             driver = JourneyDriver(subject)
             bridge.wire_actions(
                 driver.runtime, driver.semantic_now_ms, case.world.actions.get("signal", {}))
