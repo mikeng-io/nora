@@ -171,7 +171,7 @@ class _ControlledAssembler:
         self.mode = mode
         self.advanced_seconds = 0.0
 
-    async def assemble(self, *args: Any, **kwargs: Any) -> Any:
+    async def assemble(self, pass_name: Any, data: Any, floor: Any, scope: Any, now: Any) -> Any:
         if self.mode == "never":
             beyond = snap.OFFLINE_GRAPH_READ_TIMEOUT_SECONDS + 1.0
             self.advanced_seconds += beyond
@@ -181,7 +181,7 @@ class _ControlledAssembler:
             self.advanced_seconds += _SLOW_READ_SECONDS
             self._clock.advance(_SLOW_READ_SECONDS)
             await asyncio.sleep(0)
-        return await self._inner.assemble(*args, **kwargs)
+        return await self._inner.assemble(pass_name, data, floor, scope, now)
 
 
 class _GraphReadControls:
