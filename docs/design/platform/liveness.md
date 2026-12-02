@@ -86,8 +86,8 @@ identity is never reused, because a re-paired account can be a different one.
 ## Measuring liveness
 
 Each measurement has an owner and a freshness bound. The process supervisor
-measures whether the bridge process is running and its endpoint can be scraped;
-the bridge's upstream session owner measures connection and authentication;
+measures whether the bridge process is running. The scraper measures endpoint
+reachability. The bridge's upstream session owner measures connection and authentication;
 the capture owner measures whether its receiver and journal can accept and
 commit input; the queue reader and journal publisher measure drain progress
 against outstanding work. A process or successful scrape proves neither a
