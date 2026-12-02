@@ -113,6 +113,7 @@ from dataclasses import dataclass, replace
 from datetime import tzinfo
 from typing import Any, Protocol
 
+from opentelemetry import trace as otel_trace
 from opentelemetry.util.types import AttributeValue
 
 from nora.agent.dream_screen import screen
@@ -144,7 +145,6 @@ from nora.engagement.debrief_render import (
 )
 from nora.infra.sql.standing_revise import standing_revise
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import annotate
 
 log = logging.getLogger("nora.engagement.debrief")
 
@@ -1216,7 +1216,7 @@ async def run(
         # getter here would escape `run`, which the module docstring promises
         # can never happen. The model name is on the generation children, where
         # a raise is inside the guarded region.
-        annotate(**{"nora.debrief.outcome": outcome})
+        otel_trace.get_current_span().set_attributes({"nora.debrief.outcome": outcome})
 
 
 def _truncated(completion: Completion, tag_id: str, *, what: str) -> bool:

@@ -18,7 +18,7 @@ from nora.agent.telemetry import (
 def _strands_provider(monkeypatch):
     """An in-memory provider behind Strands' own tracer lookup.
 
-    `exported_spans` patches `nora.obs.tracing`'s `trace.get_tracer`; Strands'
+    `exported_spans` patches `OpenTelemetry`'s `trace.get_tracer`; Strands'
     `Tracer` resolves the provider through `trace_api.get_tracer_provider` and
     caches it in `_tracer_instance`, so it needs its own seam — the same one
     the issue's synthetic probe used.
@@ -97,10 +97,10 @@ def test_log_lines_carry_trace_ids_only_inside_a_span(exported_spans):
     """Finding 4: JSON lines had tag_id/severity but no trace correlation.
     `_trace_ids` stamps the live span's ids; a line outside one gets none —
     absent means "no recording span", never an invented id."""
-    from nora.obs.logging import _trace_ids
-    from nora.obs.tracing import span as traced
+    from opentelemetry import trace as otel_trace
 
-    with traced("the.test.span"):
+    from nora.obs.logging import _trace_ids
+    with otel_trace.get_tracer(__name__).start_as_current_span("the.test.span"):
         inside = _trace_ids(None, "", {})
         assert inside.get("trace_id") and inside.get("span_id")
     assert _trace_ids(None, "", {}) == {}

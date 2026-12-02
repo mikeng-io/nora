@@ -29,6 +29,9 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
+from opentelemetry import trace as otel_trace
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
+
 from nora.access import IdentityAccess
 from nora.domain.managed import Verdict
 from nora.domain.models import EditedMessage, NormalizedMessage, PersonRef, Touch
@@ -43,7 +46,6 @@ from nora.domain.ports import (
 )
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stickers import StickerReader
-from nora.obs.tracing import annotate, span
 from nora.platform.registry import MediaSourceRegistry
 from nora.policy import Policy
 
@@ -75,7 +77,7 @@ log = logging.getLogger("nora.ingest.pipeline")
 #: The ambient path has five endings: the two refusals stop early, and the
 #: third `return` covers the three dispositions a message that got all the way
 #: through can have. An exception is not an ending here on purpose:
-#: `nora.obs.tracing.span` already stamps `nora.outcome` with the exception's
+#: the OpenTelemetry API already stamps `nora.outcome` with the exception's
 #: type name and sets the span status to ERROR, and a name this module also
 #: owned would let a crash be reported as one of these.
 IngestOutcome = Literal[
@@ -112,7 +114,7 @@ def _outcome(metrics: Any, message: NormalizedMessage, value: IngestOutcome) -> 
     as well.
 
     THE COUNTER IS THE LIVE ONE (R-76). An ingest contains no model call, so its
-    trace is plumbing and `nora.obs.tracing`'s sampler drops it before it
+    trace is plumbing and the OpenTelemetry API's sampler drops it before it
     reaches the collector; «how many messages ended each way, on which platform,
     in which kind of room» is a Prometheus question and this is where it is
     answered. `platform` and `conversation_type` ride along because they are the
@@ -154,7 +156,7 @@ def _outcome(metrics: Any, message: NormalizedMessage, value: IngestOutcome) -> 
         )
     except Exception:  # an observation must never stop an ingest
         log.debug("ingest outcome %r not counted", value, exc_info=True)
-    annotate(**{"nora.outcome": value})
+    otel_trace.get_current_span().set_attributes({"nora.outcome": value})
 
 
 @dataclass(frozen=True)
@@ -265,92 +267,57 @@ class IngestPipeline:
         loop, via `nora.app.dispatch.Dispatcher.on_message`) never hands this a
         `None`. The `nora_messages_total` increment happens here, once per
         normalized message."""
-        # THE ROOT, and what it carries is the point: without these attributes an
-        # ambient message would render in Langfuse as a trace with six named
-        # children and no statement of what the ingest DID.
-        # These four are what tell one ingest from another WITHOUT expanding a
-        # child, and `nora.outcome` joins them on the way out.
-        #
-        # R-73 — A TRACE IS AN EGRESS. Everything here is a room-scoped or
-        # structural fact: no sender id, no display name, no message body, no
-        # coordinate. `conversation_id` is the one borderline value and it is the
-        # repo's own definition that settles it (`scan_identifiers` returns None
-        # for both the Signal base64 and the Discord snowflake form); a test
-        # asserts that of every attribute on every span this opens.
-        #
-        # `nora.attachments` is what the PLATFORM said arrived, read before
-        # custody runs — so a slow `ingest.media` child explains itself, and a
-        # trace where custody dropped everything is distinguishable from one that
-        # had nothing to fetch.
-        #
-        # AND IT DECLARES ITSELF PLUMBING (R-76), which is what stops all six of
-        # these spans reaching Langfuse. There is no model call anywhere under
-        # this root — six deterministic stages, a row, a feed — and Langfuse is
-        # for traces that contain a generation. Ingest is the highest-volume
-        # entry point in the system, and most of its messages are ones Nora was
-        # never going to answer, so this one attribute is the difference
-        # between a collector an operator can read and one swamped by them. What
-        # the trace would carry lives in `nora_ingest_outcomes_total`, which
-        # `_outcome` writes on every exit. The declaration must be passed HERE,
-        # at span start, because a sampler cannot see an attribute set later.
-        with span(
+        # Carry structural and room-scoped facts on the ingest span.
+        with otel_trace.get_tracer(__name__).start_as_current_span(
             "ingest",
-            **{"nora.platform": message.platform,
-               "nora.conversation_id": message.conversation_id,
+            attributes={"nora.platform": message.platform,
+               GEN_AI_CONVERSATION_ID: message.conversation_id,
                "nora.conversation_type": message.conversation_type,
                "nora.attachments": len(message.media)},
         ):
-            return await self._run(message=message, tx_hook=tx_hook,
-                               durable=durable)
+            try:
+                return await self._run(message=message, tx_hook=tx_hook, durable=durable)
+            except Exception as exc:
+                otel_trace.get_current_span().set_attribute("error.type", type(exc).__qualname__)
+                raise
 
     async def _run(self, *, message: NormalizedMessage,
                    tx_hook: Any = None, durable: bool = False) -> IngestResult:
-        """The body, so the root span in `run` wraps EVERY exit including the
-        early returns. Splitting it is what makes `nora.outcome` reachable from
-        each `return` without a `try/finally` that would have to re-derive which
-        exit it was.
-
-        Every `_outcome` and `annotate` below sits OUTSIDE the stage's own `with
-        span(...)`, so the span they land on is the root this method runs inside
-        — the one the operator reads first. A `finally` here would be the wrong
-        shape twice over: it could not name which of the three returns it was
-        without re-deriving it, and it would also swallow the exception ending
-        that `span` already records for itself."""
+        """Run ingest inside the caller span."""
         m = self._metrics
-        # Messages and edits. A reaction or a delete is not a message: it is
-        # counted on `nora_ingest_outcomes_total` (`reaction_*`, `delete_*`),
-        # never here.
+        tracer = otel_trace.get_tracer(__name__)
         if message.touch is None:
             m.inc("nora_messages_total", platform=message.platform)
 
         # The ROOM gate, before anything is written: a conversation the
         # operator has not allowlisted is not recorded at all.
-        with span("ingest.scope"):
-            admitted = await scope_stage.run(
-                message=message, policy=self._allowlist, access=self._access, metrics=m,
-            )
+        with tracer.start_as_current_span("ingest.scope") as otel_span:
+            try:
+                admitted = await scope_stage.run(
+                    message=message, policy=self._allowlist, access=self._access, metrics=m,
+                )
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
         if not admitted:
-            # Ends here, and ENDS VISIBLY: without the attribute an unallowlisted
-            # room is a trace that simply stops, indistinguishable from a crash.
             _outcome(m, message, "scope_refused")
             return IngestResult(message=None, decision=None,
                                 outcome="scope_refused")
-        # Whether this room's traffic is absorbed into memory/ambient
-        # processing (Honcho feed, stimulus). `Conversation.absorbed` is the
-        # one definition — a mention-only server-entry channel answers tags
-        # and keeps its transcript without either side effect.
         room = self._allowlist.conversation(message.platform, message.conversation_id)
         absorbed = room is not None and room.absorbed
 
-        # AN EDIT takes its own path from here: it is recorded beside the
-        # message it changes, never as a message of its own — and an edit of
-        # nothing on record is dropped, not ingested.
         if message.edit_of is not None:
-            with span("ingest.edit_target"):
-                found = await edit_target_stage.run(
-                    message=message, target=message.edit_of, audit=self._audit,
-                    access=self._access, metrics=m,
-                )
+            with tracer.start_as_current_span("ingest.edit_target") as otel_span:
+                try:
+                    found = await edit_target_stage.run(
+                        message=message, target=message.edit_of, audit=self._audit,
+                        access=self._access, metrics=m,
+                    )
+                except BaseException as exc:
+                    otel_span.set_attribute("error.type", type(exc).__qualname__)
+                    otel_span.set_status(otel_trace.StatusCode.ERROR)
+                    raise
             if found.ending is not None or found.original is None:
                 _outcome(m, message, found.ending or "edit_orphaned")
                 return IngestResult(message=None, decision=None,
@@ -359,91 +326,97 @@ class IngestPipeline:
                 message=found.message, original=found.original,
             )
 
-        # A REACTION or a DELETE:
-        # recorded beside the message it touches, never as a message, and
-        # never a turn — a reaction is not an utterance, a delete says nothing.
         if message.touch is not None:
             return await self._run_touch(message=message, touch=message.touch)
 
         # Resolve once through the selected backend before the audit INSERT.
-        with span("ingest.identity"):
-            person = await identity_stage.run(
-                message=message, access=self._access, metrics=m
-            )
+        with tracer.start_as_current_span("ingest.identity") as otel_span:
+            try:
+                person = await identity_stage.run(
+                    message=message, access=self._access, metrics=m
+                )
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
         # R-73 records resolution as a boolean, never as a person identifier.
-        annotate(**{"nora.person_known": person is not None})
-        # Custody BEFORE the record, not after it (A9, DEC-43). This is the one
-        # stage that returns a new message: the body gains the durable handle
-        # for every attachment whose bytes are now Nora's, so the row and the
-        # blob it names are committed by the same INSERT. See that module for
-        # why it is inline rather than spawned like `memory_feed`.
-        with span("ingest.media"):
-            message = await media_stage.run(
-                message=message, sources=self._media_sources, blobs=self._blobs,
-                media_store=self._media_store, metrics=m,
-                stickers=self._stickers, transcriber=self._transcriber,
-                comprehension=self._comprehension,
-                # `person` is resolved above and rides in ONLY so a spawned
-                # comprehension can be fed to Honcho under the sender's own
-                # peer (D6, mapped senders only). The custody stage neither
-                # resolves identity nor reads it for anything else.
-                person=person, language=self._language,
-            )
-        # Shared file links become handles in the record: pure, no network, on
-        # every platform, and before the audit so the refs land in the same
-        # INSERT as the row.
-        with span("ingest.external_files"):
-            message = await external_files_stage.run(message=message)
-        # A reply to an EDITED message quotes the revision's timestamp on
-        # Signal; point it at the row the transcript holds before it is
-        # written, so every reader resolves the parent against the transcript.
-        with span("ingest.quote_target"):
-            message = await quote_target_stage.run(
-                message=message, audit=self._audit, metrics=m,
-            )
+        otel_trace.get_current_span().set_attributes({"nora.person_known": person is not None})
+        # Attachment handles must be available before the audit commit.
+        with tracer.start_as_current_span("ingest.media") as media_span:
+            try:
+                message = await media_stage.run(
+                    message=message, sources=self._media_sources, blobs=self._blobs,
+                    media_store=self._media_store, metrics=m,
+                    stickers=self._stickers, transcriber=self._transcriber,
+                    comprehension=self._comprehension,
+                    person=person, language=self._language,
+                )
+            except Exception as exc:
+                media_span.set_attribute("error.type", type(exc).__qualname__)
+                raise
+        with tracer.start_as_current_span("ingest.external_files") as otel_span:
+            try:
+                message = await external_files_stage.run(message=message)
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
+        with tracer.start_as_current_span("ingest.quote_target") as otel_span:
+            try:
+                message = await quote_target_stage.run(
+                    message=message, audit=self._audit, metrics=m,
+                )
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
         decision: EngageDecision | None = None
         if durable:
-            # Under `durable` the gate runs BEFORE the audit: the caller's
-            # `tx_hook` writes its handoff snapshot inside the row's own
-            # commit, and the snapshot must carry the admission decision —
-            # otherwise a crash between audit and handoff could only resume by
-            # re-deciding (a second model admission). The gate is a pure
-            # function of the message and policy — nothing it reads exists
-            # only after the row — so the order is interchangeable here.
+
+            # The handoff stores the gate result in the audit transaction.
             decision = await self._decide(message=message, person=person, m=m)
             if decision.reason == "sender_unavailable":
                 return IngestResult(message=None, decision=decision,
                                     outcome="sender_unavailable")
-        with span("ingest.audit"):
-            row_id = await audit_stage.run(
-                message=message, audit=self._audit, metrics=m, person=person,
-                tx_hook=tx_hook, absorbed=absorbed, decision=decision,
-                unit=room.unit if room is not None else None,
-            )
+        with tracer.start_as_current_span("ingest.audit") as otel_span:
+            try:
+                row_id = await audit_stage.run(
+                    message=message, audit=self._audit, metrics=m, person=person,
+                    tx_hook=tx_hook, absorbed=absorbed, decision=decision,
+                    unit=room.unit if room is not None else None,
+                )
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
         if row_id is None:
             _outcome(m, message, "audit_refused")
             return IngestResult(message=None, decision=None,
                                 outcome="audit_refused")
-        # The STIMULUS, right behind the Record row it names. Inside the
-        # guard: a span for a stage that cannot run would claim work that never
-        # happened.
-        # Under `durable` these two stages are NOT run inline: the caller
-        # (bridge WorkRunner) persists them as obligations in the same commit
-        # that retires the ingest work, so the post-audit crash window cannot
-        # silently lose them. Inline stays the non-bridge behaviour.
+        # Durable delivery resumes the two post-commit stages from its persisted work.
         if not durable:
             if self._stimulus_wiring is not None and absorbed:
-                with span("ingest.stimulus"):
-                    await stimulus_stage.run(
-                        message=message, item="message", row_id=row_id,
-                        person_id=person.person_id if person else None,
-                        wiring=self._stimulus_wiring, metrics=m,
+                with tracer.start_as_current_span("ingest.stimulus") as otel_span:
+                    try:
+                        await stimulus_stage.run(
+                            message=message, item="message", row_id=row_id,
+                            person_id=person.person_id if person else None,
+                            wiring=self._stimulus_wiring, metrics=m,
+                        )
+                    except BaseException as exc:
+                        otel_span.set_attribute("error.type", type(exc).__qualname__)
+                        otel_span.set_status(otel_trace.StatusCode.ERROR)
+                        raise
+            with tracer.start_as_current_span("ingest.memory_feed") as otel_span:
+                try:
+                    await memory_feed_stage.run(
+                        message=message, person=person, memory=self._memory,
+                        metrics=m, spawn=self._spawn, absorbed=absorbed,
                     )
-            with span("ingest.memory_feed"):
-                await memory_feed_stage.run(
-                    message=message, person=person, memory=self._memory,
-                    metrics=m, spawn=self._spawn, absorbed=absorbed,
-                )
+                except BaseException as exc:
+                    otel_span.set_attribute("error.type", type(exc).__qualname__)
+                    otel_span.set_status(otel_trace.StatusCode.ERROR)
+                    raise
 
             decision = await self._decide(message=message, person=person, m=m)
         if decision is None:
@@ -458,25 +431,19 @@ class IngestPipeline:
                       person: PersonRef | None, m: Any) -> EngageDecision:
         """The gate plus the SENDER gate — one decision, called once per run
         whether it sits before the audit (durable) or after it (inline)."""
-        with span("ingest.gate"):
-            decision = await gate_stage.run(
-                message=message, policy=self._policy, metrics=m
-            )
-        # The GATE'S OWN answer, kept apart from the outcome on purpose. The
-        # sender gate below REPLACES `decision`, so recording only the final
-        # disposition would lose which policy matched — and `policy_error` is the
-        # value that most needs to be visible: the gate degrades closed (R-5), so
-        # a classifier outage renders exactly like `no_trigger` unless the trace
-        # says otherwise.
-        annotate(**{"nora.engage_reason": decision.reason})
+        with otel_trace.get_tracer(__name__).start_as_current_span("ingest.gate") as otel_span:
+            try:
+                decision = await gate_stage.run(
+                    message=message, policy=self._policy, metrics=m
+                )
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
+        # Record the trigger before the sender gate can replace its verdict.
+        otel_trace.get_current_span().set_attributes({"nora.engage_reason": decision.reason})
 
-        # The SENDER gate. Only consulted once something would actually be
-        # answered, so an unrecognised sender in an allowed room is still
-        # audited — which is exactly what `nora persons pending` reads. A
-        # relevance-gate candidate counts as "would be answered": the quiescence
-        # window will speak for it, so an excluded sender must not become one
-        # (8765_44874). Without this the window's burst carries their words to
-        # the gate and, on GO, into a turn.
+        # Exclude unrecognised speakers before tag or participation dispatch.
         verdict = (
             await self._access.permitted(
                 platform=message.platform,
@@ -523,11 +490,16 @@ class IngestPipeline:
         m = self._metrics
         room = self._allowlist.conversation(message.platform, message.conversation_id)
         absorbed = room is not None and room.absorbed
-        with span("ingest.identity"):
-            person = await identity_stage.run(
-                message=message, access=self._access, metrics=m
-            )
-        annotate(**{"nora.person_known": person is not None})
+        with otel_trace.get_tracer(__name__).start_as_current_span("ingest.identity") as otel_span:
+            try:
+                person = await identity_stage.run(
+                    message=message, access=self._access, metrics=m
+                )
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
+        otel_trace.get_current_span().set_attributes({"nora.person_known": person is not None})
         async def _custody(msg: NormalizedMessage) -> NormalizedMessage:
             return await media_stage.run(
                 message=msg, sources=self._media_sources, blobs=self._blobs,
@@ -537,36 +509,66 @@ class IngestPipeline:
                 person=person, language=self._language,
             )
 
-        with span("ingest.media"):
-            message = await edit_media_stage.run(
-                message=message, original=original, custody=_custody,
-            )
-        with span("ingest.edit_record"):
-            recorded = await edit_record_stage.run(
-                message=message, original=original, audit=self._audit, metrics=m,
-            )
+        with otel_trace.get_tracer(__name__).start_as_current_span("ingest.media") as media_span:
+            try:
+                message = await edit_media_stage.run(
+                    message=message, original=original, custody=_custody,
+                )
+            except Exception as exc:
+                media_span.set_attribute("error.type", type(exc).__qualname__)
+                raise
+        with otel_trace.get_tracer(__name__).start_as_current_span(
+            "ingest.edit_record"
+        ) as otel_span:
+            try:
+                recorded = await edit_record_stage.run(
+                    message=message, original=original, audit=self._audit, metrics=m,
+                )
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
         if recorded != "recorded":
             _outcome(m, message, "edit_unchanged" if recorded == "recorded_unchanged" else recorded)
             return IngestResult(message=None, decision=None)
         # Only an edit that CHANGED what a reader sees is a stimulus: an
         # unchanged one stopped above, and would wake nothing new.
         if self._stimulus_wiring is not None and absorbed:
-            with span("ingest.stimulus"):
-                await stimulus_stage.run(
-                    message=message, item="edit", row_id=original.id,
-                    person_id=person.person_id if person else original.person_id,
-                    wiring=self._stimulus_wiring, metrics=m, target=original,
+            with otel_trace.get_tracer(__name__).start_as_current_span(
+                "ingest.stimulus"
+            ) as otel_span:
+                try:
+                    await stimulus_stage.run(
+                        message=message, item="edit", row_id=original.id,
+                        person_id=person.person_id if person else original.person_id,
+                        wiring=self._stimulus_wiring, metrics=m, target=original,
+                    )
+                except BaseException as exc:
+                    otel_span.set_attribute("error.type", type(exc).__qualname__)
+                    otel_span.set_status(otel_trace.StatusCode.ERROR)
+                    raise
+        with otel_trace.get_tracer(__name__).start_as_current_span(
+            "ingest.memory_feed"
+        ) as otel_span:
+            try:
+                await memory_feed_stage.run(
+                    message=message, person=person, memory=self._memory, metrics=m,
+                    spawn=self._spawn, edited=original, absorbed=absorbed,
                 )
-        with span("ingest.memory_feed"):
-            await memory_feed_stage.run(
-                message=message, person=person, memory=self._memory, metrics=m,
-                spawn=self._spawn, edited=original, absorbed=absorbed,
-            )
-        with span("ingest.gate"):
-            decision = await edit_gate_stage.run(
-                message=message, previous=original, policy=self._policy, metrics=m,
-            )
-        annotate(**{"nora.engage_reason": decision.reason})
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
+        with otel_trace.get_tracer(__name__).start_as_current_span("ingest.gate") as otel_span:
+            try:
+                decision = await edit_gate_stage.run(
+                    message=message, previous=original, policy=self._policy, metrics=m,
+                )
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
+        otel_trace.get_current_span().set_attributes({"nora.engage_reason": decision.reason})
         if decision.engage:
             verdict = await self._access.permitted(
                 platform=message.platform,
@@ -596,17 +598,29 @@ class IngestPipeline:
         never fed to Honcho, never a transcript line. `touch` decides and
         records; this only sequences."""
         m = self._metrics
-        with span("ingest.touch"):
-            done = await touch_stage.run(
-                message=message, touch=touch, audit=self._audit,
-                access=self._access, metrics=m,
-            )
-        if done.row_id is not None and self._stimulus_wiring is not None:
-            with span("ingest.stimulus"):
-                await stimulus_stage.run(
-                    message=done.message, item=touch.kind, row_id=done.row_id,
-                    person_id=done.person_id, wiring=self._stimulus_wiring,
-                    metrics=m, target=done.target,
+        with otel_trace.get_tracer(__name__).start_as_current_span("ingest.touch") as otel_span:
+            try:
+                done = await touch_stage.run(
+                    message=message, touch=touch, audit=self._audit,
+                    access=self._access, metrics=m,
                 )
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
+        if done.row_id is not None and self._stimulus_wiring is not None:
+            with otel_trace.get_tracer(__name__).start_as_current_span(
+                "ingest.stimulus"
+            ) as otel_span:
+                try:
+                    await stimulus_stage.run(
+                        message=done.message, item=touch.kind, row_id=done.row_id,
+                        person_id=done.person_id, wiring=self._stimulus_wiring,
+                        metrics=m, target=done.target,
+                    )
+                except BaseException as exc:
+                    otel_span.set_attribute("error.type", type(exc).__qualname__)
+                    otel_span.set_status(otel_trace.StatusCode.ERROR)
+                    raise
         _outcome(m, message, done.ending)
         return IngestResult(message=None, decision=None, outcome=done.ending)

@@ -732,158 +732,13 @@ async def test_the_tag_path_reads_presence_at_turn_start():
 
 
 # ---------------------------------------------------------------------------
-# STORE-READ SPANS. `traced_read` (`nora.obs.tracing`) is the ONE wrapper every
+# STORE-READ SPANS. `traced_read` (`OpenTelemetry`) is the ONE wrapper every
 # read below shares — asserted here on EXPORTED spans (`exported_spans`,
 # `tests/conftest.py`), the same discipline `tests/test_prefill.py` uses for
 # `agent.prefill`: a test that only checked `traced_read` was CALLED would stay
 # green if the wrapper lost its attributes or a call site stopped going through
 # it.
 # ---------------------------------------------------------------------------
-
-
-async def test_assemble_emits_a_span_per_store_read(exported_spans):
-    """PROBE: replace any one `traced_read(...)` call in `TranscriptInjection`
-    with a bare `await` and its name drops out of this list."""
-    notes = _note("n1", "ridgeline", "9 Sept dinner")
-    memory = FakeMemory()
-    assembler = TranscriptInjection(
-        audit=FakeRecordStore(), memory=memory, persons=_MILES,
-        context_window=10, metrics=Metrics(),
-        ai_peer="nora", tagger_card_conclusions=3,
-        notes=FakeNoteStore({"ridgeline": (notes,)}), policy=_policy(),
-    )
-
-    await assembler.assemble(request=_request())
-
-    names = [s.name for s in exported_spans.get_finished_spans()]
-    assert names.count("store.record.recent") == 1
-    assert names.count("store.memory.peer_card") == 1
-    # `_recall_tagger` calls `MemoryStore.representation`: one read, one span.
-    assert names.count("store.memory.representation") == 1
-    assert names.count("store.notes.standing") == 1
-
-
-async def test_a_store_read_span_carries_row_count_and_duration(exported_spans):
-    """An unbounded or slow read must be visible. Row
-    count and duration are what make a span say THAT rather than just THAT IT
-    HAPPENED.
-
-    PROBE: delete the `annotate(...)` call in `traced_read` and both
-    attributes disappear from the exported span.
-    """
-    store = FakeRecordStore()
-    await store.append(message=_msg())
-    await store.append(message=_msg())
-    assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(),
-    )
-
-    await assembler.assemble(request=_request())
-
-    (recorded,) = [
-        s for s in exported_spans.get_finished_spans()
-        if s.name == "store.record.recent"
-    ]
-    assert recorded.attributes["nora.store.row_count"] == 2
-    assert recorded.attributes["nora.store.duration_ms"] >= 0
-
-
-async def test_presence_and_culture_reads_are_also_traced(exported_spans):
-    """`_culture` and `_presence` are gathered alongside the six wrapped reads
-    `test_assemble_emits_a_span_per_store_read` covers, and are wrapped the
-    same way: same store-port boundary, same class, so every `build_prefill`
-    read is visible.
-
-    PROBE: replace either `traced_read(...)` call — the one wrapping
-    `self._culture_reader.head(...)` or `self._presence_reader.read(...)` —
-    with a bare `await` and its name drops out of this list.
-    """
-    from nora.domain.self_presence import Presence
-    from nora.testing import InMemoryCultureStore
-
-    culture_store = InMemoryCultureStore()
-    await culture_store.append(
-        key="g1", body="a running joke about pineapple pizza",
-        written_at=1, established_by="fold",
-    )
-
-    class _Reader:
-        async def read(self, *, platform: str, conversation_id: str, direct: bool = False):
-            return Presence(platform=platform, label="Friends", here_state="up")
-
-    assembler = TranscriptInjection(
-        audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(),
-        presence=_Reader(), culture=culture_store, policy=_policy(),
-    )
-
-    await assembler.assemble(request=_request())
-
-    names = [s.name for s in exported_spans.get_finished_spans()]
-    assert names.count("store.presence.read") == 1
-    assert names.count("store.culture.head") == 3  # the room's, its unit's (C3a), hers
-
-
-async def test_memory_representation_row_count_is_the_conclusions_count(
-    exported_spans,
-):
-    """`Recollection` has no `__len__`, so plain
-    `_row_count` leaves `store.memory.representation` with no row count at
-    all — measurable, but never measured. `traced_read`'s `count=` callback
-    is what closes that, not a special case inside `_row_count` itself.
-
-    PROBE: drop `count=lambda r: len(r.conclusions)` from either
-    `traced_read(..., "representation", ...)` call in
-    `_recall_tagger` and `nora.store.row_count` disappears from its span.
-    """
-    assembler = TranscriptInjection(
-        audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(),
-        ai_peer="nora", tagger_card_conclusions=3,
-    )
-
-    await assembler.assemble(request=_request())
-
-    representation_spans = [
-        s for s in exported_spans.get_finished_spans()
-        if s.name == "store.memory.representation"
-    ]
-    assert len(representation_spans) == 1
-    for recorded in representation_spans:
-        # `FakeMemory.representation` answers one conclusion per call
-        # (module docstring / `FakeMemory.representation`'s own body).
-        assert recorded.attributes["nora.store.row_count"] == 1
-
-
-async def test_a_failing_read_ends_its_span_with_error_status(exported_spans):
-    """The transcript read fails soft (`_recent`'s own try/except: a thinner
-    reply beats no reply) — but the SPAN for it must still say the read
-    failed, or a store timing out reads identically to one that answered
-    fast, which is exactly the visibility these spans exist for.
-
-    PROBE: wrap `traced_read`'s body in a `try/except Exception: return
-    default` and the span goes back to reading OK on a store that raised.
-    """
-    store = FakeRecordStore()
-    store.fail_on_recent = True
-    assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(),
-    )
-
-    ctx = await assembler.assemble(request=_request())
-
-    assert ctx.transcript == (), "the turn itself still degrades gracefully"
-    (recorded,) = [
-        s for s in exported_spans.get_finished_spans()
-        if s.name == "store.record.recent"
-    ]
-    assert recorded.status.status_code.name == "ERROR"
-    assert recorded.attributes["nora.outcome"] == "RuntimeError"
-    assert "nora.store.row_count" not in recorded.attributes, (
-        "a failed read never fabricates a count for what it did not get back"
-    )
 
 
 async def _seeded_prompt(count: int, *, context_window: int, prompt_window: int,
@@ -952,7 +807,6 @@ def test_the_composition_root_hands_the_configured_prompt_window_to_the_assemble
         metrics=Metrics(), policy=permissive_policy(),
     )
     assert assembler._prompt_window == example_config.store.effective_prompt_window == 20
-
 
 
 # ---- <memos> (DEC-306): keyed on the unit, like the notes ------------------------

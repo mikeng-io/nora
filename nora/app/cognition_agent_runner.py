@@ -24,6 +24,8 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from opentelemetry import trace as otel_trace
+
 from nora.agent.dream_guard import DreamGuard
 from nora.agent.dreamer import (
     AdaptorBudget as DreamerBudget,
@@ -38,7 +40,6 @@ from nora.app.agent_runner import DEFAULT_MAX_TRACE_CHARS
 from nora.app.cognition_session import SESSION_TOKENS, AdaptorBudget, CognitionRunResult
 from nora.domain.stimuli import LIMIT_STOP_REASONS
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import annotate, span
 
 log = logging.getLogger("nora.app.cognition_agent_runner")
 
@@ -89,9 +90,9 @@ class DreamerAgentRunner:
         # ONE root span per session (AGENTS.md, instruments): the name and
         # attributes are the ones `DreamerRuntime.run` declares for every
         # adaptor, because the session's model call is the Dreamer's work.
-        with span(
+        with otel_trace.get_tracer(__name__).start_as_current_span(
             "dream:cognition",
-            **{"nora.dreamer.adaptor": "cognition",
+            attributes={"nora.dreamer.adaptor": "cognition",
                **{f"nora.{k}": v for k, v in trace_attributes.items()}},
         ):
             try:
@@ -113,18 +114,26 @@ class DreamerAgentRunner:
                     tool_hooks=surface.hooks if surface is not None else (),
                 )
             except TimeoutError:
-                annotate(**{"nora.outcome": "timeout"})
+                otel_trace.get_current_span().set_attributes({
+                    "nora.outcome": "timeout", "error.type": "TimeoutError",
+                })
                 self._metrics.inc("nora_errors_total", stage="cognition_session")
                 raise
-            except Exception:
-                annotate(**{"nora.outcome": "failed"})
+            except Exception as exc:
+                otel_trace.get_current_span().set_attributes({
+                    "nora.outcome": "failed", "error.type": type(exc).__qualname__,
+                })
                 self._metrics.inc("nora_errors_total", stage="cognition_session")
                 raise
-            annotate(**{"nora.outcome": (
+            otel_trace.get_current_span().set_attributes({"nora.outcome": (
                 "failed" if result.stop_reason in LIMIT_STOP_REASONS else "ok")})
-            annotate(**{"nora.cognition.stop_reason": result.stop_reason,
-                        "nora.cognition.tokens": result.total_tokens,
-                        "nora.cognition.usage_known": result.total_tokens is not None})
+            otel_trace.get_current_span().set_attributes(
+                {
+                    "nora.cognition.stop_reason": result.stop_reason,
+                    "nora.cognition.tokens": result.total_tokens,
+                    "nora.cognition.usage_known": result.total_tokens is not None,
+                }
+            )
         return CognitionRunResult(
             stop_reason=result.stop_reason, total_tokens=result.total_tokens,
             messages=tuple(result.messages), requirements=dict(result.requirements),

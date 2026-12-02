@@ -2758,7 +2758,7 @@ async def test_every_stage_span_hangs_under_the_tag_root(exported_spans):
     assert turn.parent.span_id == root.context.span_id
     assert spans["engagement.invoke"][0].parent.span_id == turn.context.span_id
     assert root.attributes["nora.tag_id"] == "tag-1"
-    assert root.attributes["nora.conversation_id"] == "g1"
+    assert root.attributes["gen_ai.conversation.id"] == "g1"
 
 
 async def test_the_turn_span_records_the_outcome_the_turn_actually_had(exported_spans):

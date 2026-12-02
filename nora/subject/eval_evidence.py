@@ -72,6 +72,10 @@ def evaluation_export(endpoint: str):
 
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExporter, SpanExportResult
+    from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import (
+        GEN_AI_PROVIDER_NAME,
+        GEN_AI_RESPONSE_MODEL,
+    )
     from requests import Session
 
     try:
@@ -112,9 +116,9 @@ def evaluation_export(endpoint: str):
                         if event.name == "gen_ai.client.inference.operation.details":
                             attrs.update(event.attributes or {})
                     if attrs.get("nora.model.served"):
-                        attrs["gen_ai.response.model"] = attrs["nora.model.served"]
+                        attrs[GEN_AI_RESPONSE_MODEL] = attrs["nora.model.served"]
                     if attrs.get("nora.model.provider"):
-                        attrs["gen_ai.provider.name"] = attrs["nora.model.provider"]
+                        attrs[GEN_AI_PROVIDER_NAME] = attrs["nora.model.provider"]
                     selected._attributes = attrs
                     exported.append(selected)
                 result = delegate.export(exported)

@@ -599,20 +599,18 @@ async def test_collector_outage_leaves_work_and_ack_identical(
         bridge, redis_client, harness, monkeypatch):
     """An exporter that cannot reach its collector changes nothing: the same
     claim→execute→commit→ack sequence completes untraced."""
+    from opentelemetry import trace as otel_trace
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
         OTLPSpanExporter,
     )
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-
-    from nora.obs import tracing as _tracing
-
     provider = TracerProvider(
         resource=Resource.create({"service.name": "outage"}))
     provider.add_span_processor(SimpleSpanProcessor(
         OTLPSpanExporter(endpoint="http://localhost:1/v1/traces")))
-    monkeypatch.setattr(_tracing.trace, "get_tracer", provider.get_tracer)
+    monkeypatch.setattr(otel_trace, "get_tracer", provider.get_tracer)
     store, _, stream = bridge
     env = _envelope("outage is silent", 2005)
     await _produce(redis_client, stream, env)

@@ -101,7 +101,7 @@ async def test_the_gate_client_annotates_what_the_provider_returned(monkeypatch)
     `tests/unit/test_debrief.py`'s `_Client.trace_attributes` verifies
     `_complete`'s delegation without needing a real Strands span — rather
     than reading back a real Strands-produced span: `tests/conftest.py`'s
-    `exported_spans` fixture patches `nora.obs.tracing.trace.get_tracer`,
+    `exported_spans` fixture patches `opentelemetry.trace.get_tracer`,
     which Strands' own `Tracer` never calls (it reads
     `trace_api.get_tracer_provider()` directly), so it cannot see spans
     `start_raw_model_span`/`end_raw_model_span` open. See
@@ -178,7 +178,7 @@ async def test_start_raw_model_span_swallows_its_own_failure():
 
 
 async def test_a_broken_tracer_never_costs_a_verdict_already_obtained():
-    """Tracing is never load-bearing (`nora.obs.tracing.span`'s own rule,
+    """Tracing is never load-bearing (`OpenTelemetry start_as_current_span`'s own rule,
     restated for the raw-span pair in `nora.agent.telemetry`'s module
     docstring) — a positive control PROVING it through the gate's REAL,
     unpatched wiring, not by patching the wrapper functions to bypass their

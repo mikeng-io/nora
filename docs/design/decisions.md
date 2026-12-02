@@ -16,7 +16,7 @@ owns:
 | D5 | Everything identity-related (trigger text, accounts, person mapping, models, endpoints) is config, never hardcoded. | [people/identity](people/identity.md) | `tests/test_config.py` | — |
 | A1 | Platforms join through the `PlatformAdapter` port, so a new platform is an extension, not a rebuild. | [platform](platform/README.md) | `tests/contract/test_port_conformance.py::test_signal_adapter_satisfies_platform_adapter` | — |
 | A2 | One person holds many accounts per platform in `identity.toml`, and one person is one identity across every platform. | [people/identity](people/identity.md) | `tests/test_persons.py` | — |
-| A5 | OpenTelemetry tracing is on by default and switched by config, not by a build flag. | [obs](obs/README.md) | `tests/test_tracing.py` | — |
+| A5 | The process installs OpenTelemetry signals once and uses the SDK environment switch. | [obs](obs/README.md) | `tests/unit/obs/test_bootstrap.py::test_one_provider_per_signal_from_env_only` | — |
 | A6 | Logs are structured with a per-tag correlation id, and `GET /health` is always served. | [obs](obs/README.md) | `tests/test_health.py` | — |
 | A8 | The silent-failure rate (tags with no reply over all tags) is measured by `nora_silent_failures_total`. | [obs](obs/README.md) | NOT ENFORCED | — |
 | A9 | A reply is recorded as pending before `send_reply` runs, so a failed send never loses it from context. | [platform](platform/README.md) | `tests/integration/test_silent_failures.py::test_silent_failure_matrix` | — |
@@ -93,7 +93,7 @@ owns:
 | R-102 | One platform's identity failure degrades that platform, never Nora. | [platform/liveness](platform/liveness.md) | `tests/test_platform_registry.py::test_an_identity_failure_degrades_that_platform_and_the_rest_start_live` | — |
 | DEC-1 | Nora is built as composable pipeline stages behind `Protocol` ports, wired in one composition root with config-driven registries. | [agent](agent/README.md) | NOT ENFORCED | — |
 | DEC-4 | Infrastructure and guard-veto failures stay silent; a requested tool's failure is disclosable only where that tool opts in. | [platform](platform/README.md) | `tests/test_domain_errors.py` | — |
-| DEC-5 | The doctrine stays in git, not in Langfuse; every span carries `doctrine_sha256`. | [obs](obs/README.md) | `tests/test_tracing.py` | — |
+| DEC-5 | The doctrine stays in Git. Turn provenance names its revision by hash. | [obs](obs/README.md) | `tests/unit/obs/test_span_names.py::test_trace_attributes_carry_the_provenance_fields` | — |
 | DEC-7 | The record store is built with SQLAlchemy Core and Alembic migrations, with no ORM. | [cognition/storage](cognition/storage.md) | `tests/infra/test_alembic.py` | — |
 | DEC-9 | Each platform adapter derives Nora's own identity through `resolve_identity()`, as typed identifiers with every alias. | [people/identity](people/identity.md) | `tests/test_ports.py::test_platform_identity_holds_aliases_not_one_id` | — |
 | DEC-12 | Layer boundaries are enforced mechanically: strict mypy on the inner layers and import-linter contracts that keep the domain framework-free. | [agent](agent/README.md) | `tests/test_boundaries.py` | [0037](../adr/0037-code-is-grouped-by-area-and-depends-inward.md) |

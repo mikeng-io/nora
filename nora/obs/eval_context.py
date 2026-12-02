@@ -27,7 +27,7 @@ def record_eval_event(name: str, attributes: dict[str, str]) -> None:
 
 
 @contextmanager
-def attached(carrier: Context | None) -> Iterator[None]:
+def attach_evidence(carrier: Context | None) -> Iterator[None]:
     """Replace trace parenting while retaining local evaluation custody.
 
     `None` starts a new trace. Only the private recorder and its capture

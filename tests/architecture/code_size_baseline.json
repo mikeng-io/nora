@@ -164,10 +164,10 @@
   "internal_docstrings": 2
  },
  "nora/agent/dreamer.py": {
-  "comment_blocks": 57,
-  "file_lines": 2189,
+  "comment_blocks": 54,
+  "file_lines": 2179,
   "functions": {
-   "DreamerRuntime._run_body": 310
+   "DreamerRuntime._run_body": 309
   },
   "internal_docstrings": 16
  },
@@ -231,12 +231,12 @@
   "internal_docstrings": 1
  },
  "nora/agent/prefill.py": {
-  "comment_blocks": 38,
+  "comment_blocks": 37,
   "file_lines": 1308,
   "functions": {
    "_standing_block": 142,
    "_transcript_block": 147,
-   "build_prefill": 125
+   "build_prefill": 124
   },
   "internal_docstrings": 23
  },
@@ -381,7 +381,7 @@
  },
  "nora/app/cli.py": {
   "comment_blocks": 13,
-  "file_lines": 1924,
+  "file_lines": 1912,
   "functions": {
    "add_subcommands": 398,
    "cmd_unified_backfill": 172
@@ -475,7 +475,7 @@
    "FirePath._invoke": 231,
    "FirePath._turn": 402,
    "FirePath.build_context": 194,
-   "FirePath.speak": 141
+   "FirePath.speak": 139
   },
   "internal_docstrings": 29
  },
@@ -537,12 +537,12 @@
  },
  "nora/app/runtime.py": {
   "comment_blocks": 30,
-  "file_lines": 1524,
+  "file_lines": 1478,
   "functions": {
-   "_dream_adaptor_once": 245,
-   "dream_loop": 357
+   "_dream_adaptor_once": 226,
+   "dream_loop": 336
   },
-  "internal_docstrings": 9
+  "internal_docstrings": 8
  },
  "nora/app/social_expiry.py": {
   "internal_docstrings": 1
@@ -574,7 +574,7 @@
   "internal_docstrings": 1
  },
  "nora/app/unified_backfill.py": {
-  "comment_blocks": 4,
+  "comment_blocks": 2,
   "file_lines": 866,
   "functions": {
    "_run_units": 180
@@ -856,10 +856,10 @@
  },
  "nora/engagement/context.py": {
   "comment_blocks": 21,
-  "file_lines": 1490,
+  "file_lines": 1469,
   "functions": {
    "TranscriptInjection.__init__": 137,
-   "TranscriptInjection._observation_reads": 147
+   "TranscriptInjection._observation_reads": 143
   },
   "internal_docstrings": 23
  },
@@ -873,10 +873,10 @@
   "internal_docstrings": 1
  },
  "nora/engagement/pipeline.py": {
-  "comment_blocks": 52,
-  "file_lines": 1408,
+  "comment_blocks": 47,
+  "file_lines": 1407,
   "functions": {
-   "EngagementPipeline._run_turn": 776
+   "EngagementPipeline._run_turn": 775
   },
   "internal_docstrings": 8
  },
@@ -1487,18 +1487,18 @@
   "comment_blocks": 1
  },
  "nora/ingest/pipeline.py": {
-  "comment_blocks": 12,
+  "comment_blocks": 4,
   "functions": {
-   "IngestPipeline._run": 150
+   "IngestPipeline._run": 145
   },
-  "internal_docstrings": 5
+  "internal_docstrings": 4
  },
  "nora/ingest/policy.py": {
   "comment_blocks": 1
  },
  "nora/ingest/relevance_gate.py": {
-  "comment_blocks": 24,
-  "file_lines": 897,
+  "comment_blocks": 23,
+  "file_lines": 895,
   "internal_docstrings": 7
  },
  "nora/ingest/stages/edit_media.py": {
@@ -1633,10 +1633,6 @@
  },
  "nora/obs/metrics.py": {
   "internal_docstrings": 1
- },
- "nora/obs/tracing.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
  },
  "nora/people/app/managed_authority.py": {
   "internal_docstrings": 1
@@ -2520,7 +2516,7 @@
  },
  "tests/integration/test_bridge_observability.py": {
   "comment_blocks": 3,
-  "file_lines": 1245,
+  "file_lines": 1243,
   "functions": {
    "TestLinkedLifecycle.test_enqueue_reclaim_ack_exports_linked_roots": 189
   },
@@ -2913,10 +2909,6 @@
    "_Bridge.read": 146
   }
  },
- "tests/test_span_skeleton.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 1
- },
  "tests/test_strands_api_contract.py": {
   "comment_blocks": 1
  },
@@ -3001,7 +2993,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_bridge_capture_review.py": {
-  "file_lines": 862,
+  "file_lines": 860,
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_identity_startup_wait.py": {
@@ -3135,7 +3127,7 @@
  },
  "tests/unit/test_dreamer_runtime.py": {
   "comment_blocks": 17,
-  "file_lines": 2370,
+  "file_lines": 2325,
   "functions": {
    "test_every_read_only_tool_is_classified_unit_safe_or_room_scoped": 154
   },
@@ -3150,7 +3142,7 @@
  },
  "tests/unit/test_engagement_context.py": {
   "comment_blocks": 4,
-  "file_lines": 1012,
+  "file_lines": 866,
   "internal_docstrings": 1
  },
  "tests/unit/test_engagement_deliver.py": {
@@ -3163,11 +3155,11 @@
  },
  "tests/unit/test_eval_backbone.py": {
   "comment_blocks": 3,
-  "file_lines": 1363,
+  "file_lines": 1362,
   "internal_docstrings": 2
  },
  "tests/unit/test_eval_full_restore.py": {
-  "file_lines": 1109,
+  "file_lines": 1107,
   "internal_docstrings": 1
  },
  "tests/unit/test_eval_host_lock.py": {
@@ -3205,7 +3197,7 @@
  },
  "tests/unit/test_ingest_pipeline.py": {
   "comment_blocks": 3,
-  "file_lines": 1027,
+  "file_lines": 992,
   "internal_docstrings": 8
  },
  "tests/unit/test_ingest_stages.py": {
@@ -3428,8 +3420,8 @@
   "internal_docstrings": 3
  },
  "tests/unit/test_runtime.py": {
-  "comment_blocks": 13,
-  "file_lines": 2568,
+  "comment_blocks": 12,
+  "file_lines": 2400,
   "internal_docstrings": 2
  },
  "tests/unit/test_sandbox_shared_database_guard.py": {

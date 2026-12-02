@@ -39,7 +39,7 @@ def start_raw_model_span(
     custom_trace_attributes: Mapping[str, Any] | None = None,
 ) -> Span | None:
     """Open the `chat` span for a raw `chat.completions.create` call, and
-    **never load-bearing** — the same rule `nora.obs.tracing.span`/`annotate`
+    **never load-bearing** — the same rule the OpenTelemetry API/`annotate`
     hold, restated here because this module's raw calls are on the relevance
     gate's hot path: a broken tracer must not turn into a suppressed
     admission decision.

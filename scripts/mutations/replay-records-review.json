@@ -29,7 +29,7 @@
   },
   {
     "name": "FIX 5 private event bodies stay off spans",
-    "file": "nora/obs/tracing.py",
+    "file": "nora/obs/eval_context.py",
     "old": "        evidence(\"event\", name=name, attributes=attributes)",
     "new": "        evidence(\"event\", name=name, attributes=attributes)\n        trace.get_current_span().add_event(name, attributes)",
     "target": "tests/integration/test_eval_observability.py::test_private_eval_events_never_attach_bodies_to_spans"

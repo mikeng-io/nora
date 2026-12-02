@@ -12,9 +12,8 @@ from contextlib import suppress
 from typing import Any
 
 from opentelemetry import trace
+from opentelemetry import trace as otel_trace
 from strands.hooks import AfterModelCallEvent, BeforeModelCallEvent, HookProvider, HookRegistry
-
-from nora.obs.tracing import annotate
 
 
 class TokenReservation(HookProvider):
@@ -53,14 +52,14 @@ class TokenReservation(HookProvider):
                  "nora.budget.remaining_tokens": self.limit - self.total}
         # Strands copies these into its chat span, alongside its own actual usage.
         event.agent.trace_attributes.update(attrs)
-        annotate(**attrs)
+        otel_trace.get_current_span().set_attributes(attrs)
         if self.total + reserved > self.limit:
             self.stopped = True
             event.cancel = "limit_total_tokens"
-            annotate(**{"nora.budget.admitted": False})
+            otel_trace.get_current_span().set_attributes({"nora.budget.admitted": False})
             return
         self._in_flight = True
-        annotate(**{"nora.budget.admitted": True})
+        otel_trace.get_current_span().set_attributes({"nora.budget.admitted": True})
 
     def after(self, event: AfterModelCallEvent) -> None:
         if not self._in_flight:
@@ -85,7 +84,7 @@ class TokenReservation(HookProvider):
                  "nora.budget.actual_output_tokens": output,
                  "nora.budget.actual_total_tokens": total,
                  "nora.budget.overshoot_tokens": max(0, self.total - self.limit)}
-        annotate(**attrs)
+        otel_trace.get_current_span().set_attributes(attrs)
         # Retry attempts share a cycle span; retain every attempt's measurement.
         with suppress(Exception):
             trace.get_current_span().add_event("token_reservation", attributes=attrs)

@@ -1960,13 +1960,13 @@ async def test_a_reminder_turn_produces_one_named_root_span(
         f"one root per entry point; got {[s.name for s in roots]}"
     )
     root = roots[0]
-    assert root.name == "reminder"
+    assert root.name == "fire"
     # The OUTCOME, which is the whole point: `sent` vs `failed_timeout` must be
     # readable in the trace, not only in the reminder row.
     assert root.attributes["nora.outcome"] == outcome
     assert root.attributes["nora.occasion"] == "reminder"
     assert root.attributes["nora.platform"] == "discord"
-    assert root.attributes["nora.conversation_id"] == "111/222"
+    assert root.attributes["gen_ai.conversation.id"] == "111/222"
     # `generation`, because the sampler selects on it and this turn contains a
     # real model call. A root that declared otherwise would never reach
     # Langfuse at all.
@@ -1995,7 +1995,7 @@ async def test_a_failed_fire_turn_still_says_so_on_its_root(
 
     assert outcome == fire_module.FAILED_ERROR
     [root] = [s for s in fire_spans.get_finished_spans() if s.parent is None]
-    assert root.name == "reminder"
+    assert root.name == "fire"
     assert root.attributes["nora.outcome"] == fire_module.FAILED_ERROR
 # ---------------------------------------------------------------------------
 # The Relevance Gate's review post

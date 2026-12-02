@@ -111,20 +111,18 @@ def otlp(otel_stack, monkeypatch):
     """A provider exporting to the fixture with the
     production rule, never AlwaysOn (tests/conftest.py's exported_spans
     docstring is why)."""
+    from opentelemetry import trace as otel_trace
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
         OTLPSpanExporter,
     )
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-
-    from nora.obs import tracing as _tracing
-
     provider = TracerProvider(
         resource=Resource.create({"service.name": SERVICE}))
     provider.add_span_processor(SimpleSpanProcessor(
         OTLPSpanExporter(endpoint="http://localhost:4318/v1/traces")))
-    monkeypatch.setattr(_tracing.trace, "get_tracer", provider.get_tracer)
+    monkeypatch.setattr(otel_trace, "get_tracer", provider.get_tracer)
     yield provider
     provider.shutdown()
 

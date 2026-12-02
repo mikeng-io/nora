@@ -204,7 +204,7 @@ async def test_cli_root_contains_session_and_generation_spans(
     roots = [s for s in spans if s.parent is None]
     assert len(roots) == 1
     root = roots[0]
-    assert root.name == "memory:unified-backfill"
+    assert root.name == "backfill"
     assert root.attributes["nora.backfill.max_tokens"] == 200
     assert root.attributes["nora.backfill.from_ms"] == 10
     assert root.attributes["nora.backfill.tokens"] == 130

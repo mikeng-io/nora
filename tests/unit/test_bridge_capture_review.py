@@ -785,20 +785,18 @@ class TestCollectorOutage:
         """Finding 6: exporter errors are inside the SDK boundary — a
         collector that refuses the OTLP POST leaves the capture/journal
         path byte-identical."""
+        from opentelemetry import trace as otel_trace
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
             OTLPSpanExporter,
         )
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-
-        from nora.obs import tracing as _tracing
-
         provider = TracerProvider()
         provider.add_span_processor(SimpleSpanProcessor(
             # 127.0.0.1:1 refuses instantly — a real network failure, not a
             # faked exporter answer.
             OTLPSpanExporter(endpoint="http://127.0.0.1:1/v1/traces")))
-        monkeypatch.setattr(_tracing.trace, "get_tracer", provider.get_tracer)
+        monkeypatch.setattr(otel_trace, "get_tracer", provider.get_tracer)
         bridge, journal, _, _ = _bridge(tmp_path)
         await bridge._capture_message(_message())
         envs = _envelopes(journal)

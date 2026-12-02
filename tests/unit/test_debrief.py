@@ -16,6 +16,7 @@ import dataclasses
 import json
 
 import pytest
+from opentelemetry import trace as otel_trace
 
 from nora.domain.lineage import message
 from nora.domain.models import DeliveryStatus, NormalizedMessage, TranscriptRow
@@ -24,7 +25,6 @@ from nora.domain.tag_trace import TagTrace
 from nora.domain.turn_record import DisclosureRequirement
 from nora.engagement.stages import debrief
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import span
 from nora.testing import FakeRecordStore, InMemoryStandingStore
 from nora.testing.tag_traces import FakeTagTraceStore
 
@@ -994,7 +994,7 @@ async def test_the_folds_outcome_lands_on_the_span_the_pipeline_opened(
 
     PROBE: delete the `annotate(...)` in `run`'s `finally`.
     """
-    with span("engagement.debrief"):
+    with otel_trace.get_tracer(__name__).start_as_current_span("engagement.debrief"):
         await _run(client=_Client(_ok("a position")))
     assert _spans(exported_spans)["engagement.debrief"].attributes[
         "nora.debrief.outcome"] == "written"
@@ -1004,7 +1004,7 @@ async def test_a_refused_fold_says_so_on_the_span(exported_spans):
     """The same attribute, a different value — so the assertion above reads the
     fold rather than a constant. A fold that wrote nothing is exactly the one an
     operator opens the trace for."""
-    with span("engagement.debrief"):
+    with otel_trace.get_tracer(__name__).start_as_current_span("engagement.debrief"):
         await _run(client=_Client(debrief.Completion("not json at all", "stop")))
     assert _spans(exported_spans)["engagement.debrief"].attributes[
         "nora.debrief.outcome"] == "malformed"

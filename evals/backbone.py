@@ -295,7 +295,7 @@ def _prefill_capture() -> InMemorySpanExporter:
 
     Independent of `strands_evals.TracedHandler`/`StrandsEvalsTelemetry` on
     purpose: those exist to produce a `Session`, and a Nora plumbing span
-    (`nora.obs.tracing.span("agent.prefill", ...)`) is dropped by
+    (the `agent.prefill` span) is dropped by
     `StrandsInMemorySessionMapper` before a `Session` ever sees it (it isn't
     `chat`/`execute_tool`/`invoke_agent`). This reads the RAW span instead.
 

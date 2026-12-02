@@ -71,6 +71,9 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
+from opentelemetry import trace as otel_trace
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
+
 from nora.access import IdentityAccess
 from nora.agent.catalog.model import turn_occasion
 from nora.agent.guards import ReplyGuard
@@ -175,7 +178,7 @@ from nora.domain.turn_record import (
 )
 from nora.engagement.character_who import fire_character_people
 from nora.engagement.computer_context import ComputerContextReader
-from nora.engagement.context import StandingNotesReader
+from nora.engagement.context import StandingNotesReader, tag_provenance
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.mentions import MentionRenderer
 from nora.engagement.self_presence import PresenceReader
@@ -195,7 +198,6 @@ from nora.obs.determination import (
 )
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import annotate, span, trace_attributes
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -1803,18 +1805,11 @@ class FirePath:
             # Postgres, so the trace needs a span to annotate it onto.
             #
             # An unprompted path is where this matters MOST: nobody is waiting
-            # on it, so a silent failure has no human to notice it.
             #
-            # `generation` kind on every occasion, not just participation: each
-            # of them contains a real model call, which is what the Langfuse
-            # sampler selects on. `nora.outcome` is annotated on the way out so
-            # the string an occasion answers with — `sent`,
-            # `failed_timeout`, `failed_policy`, `failed_error`, `SILENT` — is
-            # readable in the trace rather than only in the row.
-            with span(
-                occasion.kind,
-                **{"nora.platform": occasion.platform,
-                   "nora.conversation_id": occasion.conversation_id,
+            with otel_trace.get_tracer(__name__).start_as_current_span(
+                "fire",
+                attributes={"nora.platform": occasion.platform,
+                   GEN_AI_CONVERSATION_ID: occasion.conversation_id,
                    "nora.occasion": occasion.kind,
                    # Meaningful only for participation, and False elsewhere
                    # rather than absent — an attribute that appears on some
@@ -1839,13 +1834,18 @@ class FirePath:
                        else {"nora.relevance_gate.verdict": "",
                              "nora.relevance_gate.score": SCORE_ABSENT}
                    )},
-            ):
-                outcome = await self._turn(
-                    occasion, ctx, send_permitted=send_permitted,
-                    adapter=adapter,
-                )
-                annotate(**{"nora.outcome": outcome})
-                return outcome
+            ) as otel_span:
+                try:
+                    outcome = await self._turn(
+                        occasion, ctx, send_permitted=send_permitted,
+                        adapter=adapter,
+                    )
+                    otel_trace.get_current_span().set_attributes({"nora.outcome": outcome})
+                    return outcome
+                except BaseException as exc:
+                    otel_span.set_attribute("error.type", type(exc).__qualname__)
+                    otel_span.set_status(otel_trace.StatusCode.ERROR)
+                    raise
         finally:
             clear_tag_id()
 
@@ -2255,7 +2255,7 @@ class FirePath:
             # reads: a SILENT determination that ended in invocation_timeout
             # is an ERROR, not a decline.
             if stop_reason is not None:
-                annotate(**{"nora.stop_reason": stop_reason})
+                otel_trace.get_current_span().set_attributes({"nora.stop_reason": stop_reason})
             messages = handle.deliverer.delivered_count if handle is not None else 0
             if messages:
                 reason = deliver.truncation_reason(
@@ -2361,7 +2361,7 @@ class FirePath:
                         tool_call_log=tool_call_log, reasoning_watch=reasoning_watch,
                         tool_hooks=tool_hooks,
                         tag_message=tag_message, limits=limits, ctx=ctx,
-                        trace_attributes=trace_attributes(ctx, doctrine),
+                        trace_attributes=tag_provenance(ctx, doctrine.sha256),
                     ),
                     timeout=self._timeout_seconds,
                 )

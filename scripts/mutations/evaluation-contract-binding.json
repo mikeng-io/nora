@@ -30,7 +30,7 @@
   {
     "name": "capture and export code belong to the fixed instrument",
     "file": "evals/grading_contract.py",
-    "old": "            \"nora/agent/telemetry.py\",\n            \"nora/app/raw_clients.py\",\n            \"nora/obs/tracing.py\",\n            \"nora/subject/eval_evidence.py\",\n",
+    "old": "            \"nora/agent/telemetry.py\",\n            \"nora/app/raw_clients.py\",\n            \"nora/obs/eval_context.py\",\n            \"nora/subject/eval_evidence.py\",\n",
     "new": "",
     "target": "tests/integration/test_grading_contract.py::test_capture_or_export_change_invalidates_the_fixed_measurement"
   },

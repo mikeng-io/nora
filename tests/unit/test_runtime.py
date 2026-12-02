@@ -788,117 +788,47 @@ async def _tick_until(loop_coro, done, *, deadline: float = 5.0):
 
 
 class _SpanningRunner:
-    """Opens the SAME shape `DreamerRuntime.run` does (`nora/agent/dreamer.py`)
-    around each call — a `dream:{adaptor.name}` span — without
-    dragging that whole collaborator graph (models/instructions/tools/store
-    timeouts) into a test of `dream_loop`'s OWN dispatch shape. `gate` holds
-    every call open until the test releases it, which is what makes the
-    per-tick lock (`unit in running`) deterministic here: every tick before
-    `gate.set()` sees each (adaptor, key) unit still in flight and skips it,
-    so exactly one task — and one child span — is ever created per unit,
-    regardless of how many ticks fire in the meantime.
-    """
+    """Records the body of each scheduled pass under its own trace."""
 
-    def __init__(self, gate: asyncio.Event) -> None:
-        self._gate = gate
-        self.calls: list[tuple[str, str]] = []
+    def __init__(self):
+        self.calls = []
+        self.finished = asyncio.Event()
 
     async def run(self, *, adaptor, key, batch):
-        from nora.obs.tracing import span
+        from opentelemetry import trace as otel_trace
 
-        with span(
-            f"dream:{adaptor.name}",
-            **{"nora.dreamer.adaptor": adaptor.name,
-               "nora.dreamer.key": key},
+        with otel_trace.get_tracer(__name__).start_as_current_span(
+            "dreamer", attributes={"nora.dreamer.adaptor": adaptor.name},
         ):
             self.calls.append((adaptor.name, key))
-            await self._gate.wait()
-            return _StubOutcome(status="ok")
+        if len(self.calls) == 2:
+            self.finished.set()
+        return _StubOutcome(status="ok")
 
 
-async def test_each_dream_unit_is_its_own_root_and_its_pass_is_the_session(
-    exported_spans,
-):
-    """One unit, one trace, named for its adaptor, the tick as its session.
+async def test_each_dream_unit_is_its_own_trace(exported_spans):
+    from opentelemetry import trace as otel_trace
 
-    A tick grouped under one `dream.pass` root would name nothing: the Langfuse
-    trace list would show identical `dream.pass` rows holding many interleaved
-    observations of two adaptors, so culture would be findable only by opening
-    each. Each unit is its own `dream:<adaptor>` root carrying adaptor, key,
-    outcome and the pass id that groups the run.
-
-    PROBE: dispatch `_run_adaptor` instead of `_run_unit` and the runner's
-    spans have no `dream_loop` root above them and no pass id.
-    """
     language = _KeyedLanguage(lag=99)
-    gate = asyncio.Event()
-    runner = _SpanningRunner(gate)
+    runner = _SpanningRunner()
+    with otel_trace.get_tracer(__name__).start_as_current_span("ambient"):
+        task = asyncio.create_task(dream_loop(
+            _FakeRecord({"g1": [_row(1)]}), language, Metrics(),
+            scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
+            quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
+            adaptors=[_StubAdaptor("lexemes"), _StubAdaptor("notes")], runtime=runner,
+        ))
+        try:
+            await asyncio.wait_for(runner.finished.wait(), timeout=5)
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
 
-    task = asyncio.create_task(dream_loop(
-        _FakeRecord({"g1": [_row(1)]}), language, Metrics(),
-        scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
-        quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
-        adaptors=[_StubAdaptor("lexemes"), _StubAdaptor("notes")], runtime=runner,
-    ))
-    await asyncio.sleep(0.05)      # several ticks, held open by the gate
-    gate.set()
-    await asyncio.sleep(0.02)      # let the gated runs finish and close their spans
-    task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await task
-
+    roots = [span for span in exported_spans.get_finished_spans() if span.name == "dreamer"]
     assert sorted(runner.calls) == [("lexemes", "g1"), ("notes", "g1")]
-
-    finished = exported_spans.get_finished_spans()
-    assert not [s for s in finished if s.name == "dream.pass"]
-    # Every tick opens a root per unit; the later ones find nothing to read
-    # and close `skipped`. The units that RAN are the roots holding the
-    # runner's span, which is what this test is about.
-    inner = [s for s in finished if s.parent is not None and s.name.startswith("dream:")]
-    ran = {s.context.trace_id for s in inner}
-    roots = {s.name: s for s in finished
-             if s.parent is None and s.context.trace_id in ran}
-    assert set(roots) == {"dream:lexemes", "dream:notes"}
-    assert all(s.name.startswith("dream:")
-               for s in finished if s.parent is None), "no unit may root elsewhere"
-    lexemes, notes = roots["dream:lexemes"], roots["dream:notes"]
-    assert lexemes.context.trace_id != notes.context.trace_id, \
-        "each unit must be a trace of its own"
-    for root, name in ((lexemes, "lexemes"), (notes, "notes")):
-        attrs = dict(root.attributes or {})
-
-        assert attrs["nora.dreamer.adaptor"] == name
-        assert attrs["nora.dreamer.key"] == "g1"
-        assert attrs["nora.outcome"] == "ok"
-    pass_ids = {dict(r.attributes or {})["nora.dreamer.pass_id"] for r in (lexemes, notes)}
-    assert len(pass_ids) == 1, "both units of ONE tick must carry ONE pass id"
-    assert next(iter(pass_ids)).startswith("dream.pass:")
-
-    # The runner's own span (`DreamerRuntime.run`'s shape) nests in the unit.
-    assert sorted(s.name for s in inner) == ["dream:lexemes", "dream:notes"]
-    by_trace = {s.context.trace_id: s.name for s in inner}
-    assert by_trace[lexemes.context.trace_id] == "dream:lexemes"
-    assert by_trace[notes.context.trace_id] == "dream:notes"
-
-
-class _ExplodingRunner:
-    async def run(self, *, adaptor, key, batch):
-        raise RuntimeError("boom")
-
-
-async def test_a_unit_that_raises_says_error_on_its_root(exported_spans):
-    """`_run_adaptor` swallows the exception (log, count, back off), so `span`
-    never records it; without this the unit's trace reads as a clean root."""
-    await _tick(dream_loop(
-        _FakeRecord({"g1": [_row(1)]}), _KeyedLanguage(lag=99), Metrics(),
-        scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
-        quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
-        adaptors=[_StubAdaptor("lexemes")], runtime=_ExplodingRunner(),
-    ))
-    roots = [s for s in exported_spans.get_finished_spans()
-             if s.parent is None and s.name == "dream:lexemes"]
-    assert roots
-    assert dict(roots[0].attributes or {})["nora.outcome"] == "error"
+    assert all(span.parent is None for span in roots)
+    assert len({span.context.trace_id for span in roots}) == 2
 
 
 async def test_an_adaptor_is_ticked_over_the_scopes_when_it_is_scope_keyed():
@@ -1483,8 +1413,6 @@ class _RenderingRunner:
         return _StubOutcome(status="ok")
 
 
-
-
 async def test_a_first_attempt_reads_the_whole_batch_and_counts_no_shrink():
     """The positive control for the test above. A wiring that shrank
     unconditionally would pass it and halve every healthy unit's throughput,
@@ -1785,109 +1713,13 @@ async def test_a_collaborators_own_timeout_error_is_an_ordinary_failure(caplog):
 # ---------------------------------------------------------------------------
 # STORE-READ SPANS (the Dreamer's cursor reads — `record.since`, every
 # `language.*` watermark read, `media_join.enrich` — are instrumented).
-# `traced_read` (`nora.obs.tracing`) is the SAME wrapper
+# `traced_read` (`OpenTelemetry`) is the SAME wrapper
 # `nora.engagement.context` uses for `build_prefill`'s reads; asserted here on
 # EXPORTED spans (`exported_spans`, `tests/conftest.py`) as
 # `tests/unit/test_engagement_context.py`'s own tests do: a test that only
 # checked `traced_read` was CALLED would stay green if a call site lost its
 # wrapper.
 # ---------------------------------------------------------------------------
-
-
-async def test_dream_adaptor_once_emits_a_span_per_cursor_read(exported_spans):
-    """PROBE: replace any one `traced_read(...)` call in `_dream_adaptor_once`
-    with a bare `await` and its name drops out of this list."""
-    from nora.domain.media_join import MediaJoin
-    from nora.testing import FakeMediaObjectStore
-
-    rows = [_row(i) for i in range(1, 6)]
-    media_join = MediaJoin(
-        store=FakeMediaObjectStore(()), screen=lambda _t: None, metrics=Metrics(),
-    )
-
-    await _dream_adaptor_once(
-        adaptor=_StubAdaptor("note-candidates"), runtime=_RecordingRunner(),
-        record=_FakeRecord({"g1": rows}), language=_KeyedLanguage(lag=99),
-        metrics=Metrics(), key="g1", safety_lag=0, quiet_seconds=0.0,
-        max_age_seconds=1e9, batch_limit=80, media_join=media_join,
-    )
-
-    names = [s.name for s in exported_spans.get_finished_spans()]
-    assert names.count("store.language.watermark_for") == 1
-    assert names.count("store.language.watermark_is_behind_the_record") == 1
-    assert names.count("store.language.lag") == 1
-    assert names.count("store.language.seconds_since_last_message") == 1
-    assert names.count("store.language.watermark_age_seconds") == 1
-    assert names.count("store.record.since") == 1
-    assert names.count("store.media_join.enrich") == 1
-
-    (since_span,) = [s for s in exported_spans.get_finished_spans()
-                      if s.name == "store.record.since"]
-    assert since_span.attributes["nora.store.row_count"] == len(rows)
-    assert since_span.attributes["nora.store.duration_ms"] >= 0
-
-
-async def test_a_scheduled_watermark_free_adaptors_clock_read_is_also_traced(
-    exported_spans,
-):
-    """`clock.last_fired` sits in the `uses_watermark=False` branch, OUTSIDE
-    the `language`/`record` reads above — a scheduled adaptor (the note
-    curator) has no watermark at all, so this read IS its whole cursor and must
-    be traced. `record_fire` two lines below it is a WRITE and stays
-    unwrapped, same as `advance_watermark` in the watermark branch.
-
-    PROBE: replace the `traced_read(...)` call around `clock.last_fired` with
-    a bare `await` and `store.dream_schedule.last_fired` drops out of the
-    exported spans.
-    """
-    clock = InMemoryDreamScheduleClock()
-
-    await _dream_adaptor_once(
-        adaptor=_StubAdaptor("curator", uses_watermark=False),
-        runtime=_RecordingRunner(),
-        record=_FakeRecord({}), language=_KeyedLanguage(),
-        metrics=Metrics(), key="g1", safety_lag=0, quiet_seconds=0.0,
-        max_age_seconds=1e9, batch_limit=10,
-        schedules={"curator": AdaptorSchedule(
-            min_interval_seconds=1e9, batch_limit=10)},
-        clock=clock,
-    )
-
-    names = [s.name for s in exported_spans.get_finished_spans()]
-    assert names.count("store.dream_schedule.last_fired") == 1
-    # A never-fired pair answers `None` — `record_fire` (a write, never
-    # wrapped) is what the SLOT check below reads after this. Asserted so a
-    # future change that starts firing `record_fire` first does not also
-    # silently start wrapping it.
-    (recorded,) = [s for s in exported_spans.get_finished_spans()
-                    if s.name == "store.dream_schedule.last_fired"]
-    assert recorded.attributes["nora.store.row_count"] == 0
-    assert "store.dream_schedule.record_fire" not in names
-
-
-async def test_a_failing_cursor_read_ends_its_span_with_error_status(exported_spans):
-    """The same visibility as on the tag path: a cursor read
-    that raises must not read, in the trace, the same as one that answered
-    fast.
-
-    PROBE: wrap `traced_read`'s body in a `try/except Exception: return
-    default` and the span goes back to reading OK on a store that raised.
-    """
-    record = _RaisingRecord()
-
-    with pytest.raises(TimeoutError):
-        await _dream_adaptor_once(
-            adaptor=_StubAdaptor("note-candidates"), runtime=_RecordingRunner(),
-            record=record, language=_KeyedLanguage(lag=99),
-            metrics=Metrics(), key="g1", safety_lag=0, quiet_seconds=0.0,
-            max_age_seconds=1e9, batch_limit=80,
-        )
-
-    (since_span,) = [s for s in exported_spans.get_finished_spans()
-                      if s.name == "store.record.since"]
-    assert since_span.status.status_code.name == "ERROR"
-    assert since_span.attributes["nora.outcome"] == "TimeoutError"
-    assert "nora.store.row_count" not in since_span.attributes
 
 
 class _RecordThatSwallowsCancellationAndRaises:

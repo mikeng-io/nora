@@ -26,13 +26,14 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from opentelemetry import trace as otel_trace
+
 from nora.agent.guards import Deliverer, ReplyGuard, ToolCallLog
 from nora.agent.links import LinkCarry
 from nora.agent.outbound import OutboundComposer
 from nora.agent.reasoning_strip import ReasoningStripWatch
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget
-from nora.obs.tracing import annotate, span
 
 log = logging.getLogger("nora.engagement.deliver")
 
@@ -284,33 +285,38 @@ def check_outcome(
     # `cap_spent` / `doctrine_leak` / `egress_block` / `audit_write_failed`
     # read as THIS PROCESS refusing to try; `send_failed` reads as the
     # PLATFORM; `sent` reads as delivered.
-    with span(
+    with otel_trace.get_tracer(__name__).start_as_current_span(
         "engagement.deliver",
-        **{"nora.tag_id": tag_id, "nora.platform": platform, "nora.audience": audience},
-    ):
-        delivered = deliverer.delivered
-        if not delivered:
-            # `called`, not `attempted`. `attempted`
-            # asks whether a message reached the platform, so a turn whose every
-            # reply was refused by R-4/R-6/R-18 answers False and would get
-            # `no_send_call` ON TOP of the block already counted for it — two
-            # silent-failure increments for one turn, the second of them false. She
-            # did call the tool; a guard stopped her, and that is a different
-            # failure with a different fix. This also makes `no_send_call` mean what
-            # ADR-0006's open investigation reads it as meaning.
-            if not deliverer.called:
-                reason = stop_reason if stop_reason in BUDGET_STOP_REASONS else "no_send_call"
-                log.warning("%s (tag=%s); dropping the model's text", reason, tag_id)
-                metrics.inc(
-                    "nora_silent_failures_total", reason=reason, platform=platform,
-                    audience=audience,
-                )
-        elif llm_state is not None:  # a delivered reply implies a successful invocation
-            llm_state.last_success_at = time.time()
-        annotate(**{
-            "nora.delivered": delivered,
-            "nora.outcome": deliverer.last_outcome or "no_send_call",
-            "nora.called": deliverer.called,
-            "nora.attempted": deliverer.attempted,
-        })
-        return delivered
+        attributes={"nora.tag_id": tag_id, "nora.platform": platform, "nora.audience": audience},
+    ) as otel_span:
+        try:
+            delivered = deliverer.delivered
+            if not delivered:
+                # `called`, not `attempted`. `attempted`
+                # asks whether a message reached the platform, so a turn whose every
+                # reply was refused by R-4/R-6/R-18 answers False and would get
+                # `no_send_call` ON TOP of the block already counted for it — two
+                # silent-failure increments for one turn, the second of them false. She
+                # did call the tool; a guard stopped her, and that is a different
+                # failure with a different fix. This also makes `no_send_call` mean what
+                # ADR-0006's open investigation reads it as meaning.
+                if not deliverer.called:
+                    reason = stop_reason if stop_reason in BUDGET_STOP_REASONS else "no_send_call"
+                    log.warning("%s (tag=%s); dropping the model's text", reason, tag_id)
+                    metrics.inc(
+                        "nora_silent_failures_total", reason=reason, platform=platform,
+                        audience=audience,
+                    )
+            elif llm_state is not None:  # a delivered reply implies a successful invocation
+                llm_state.last_success_at = time.time()
+            otel_trace.get_current_span().set_attributes({
+                "nora.delivered": delivered,
+                "nora.outcome": deliverer.last_outcome or "no_send_call",
+                "nora.called": deliverer.called,
+                "nora.attempted": deliverer.attempted,
+            })
+            return delivered
+        except BaseException as exc:
+            otel_span.set_attribute("error.type", type(exc).__qualname__)
+            otel_span.set_status(otel_trace.StatusCode.ERROR)
+            raise

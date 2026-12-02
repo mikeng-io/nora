@@ -494,7 +494,7 @@ def create_agent(
         plugins=plugins,
         # Identity, so a trace can be found. `name` becomes the span name;
         # `agent_id` is stable rather than per-tag because the tag is already a
-        # trace attribute (`nora.obs.tracing.trace_attributes`), and a per-tag
+        # trace attribute (`tag_provenance`), and a per-tag
         # agent_id would make every trace its own agent.
         name=agent_name,
         agent_id=agent_name,

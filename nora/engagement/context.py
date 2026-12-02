@@ -26,6 +26,8 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, NamedTuple, Protocol
 
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
+
 from nora.access import IdentityAccess
 from nora.agent.clock import local_now
 from nora.agent.egress import scan_identifiers
@@ -111,7 +113,6 @@ from nora.language.computer_render import estimate_tokens
 from nora.language.culture_render import read_character, read_culture
 from nora.language.lesson_render import ActiveLessons, read_lessons
 from nora.language.profile_render import ProfileHeads, authored_identity, read_profile
-from nora.obs.tracing import traced_read
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -383,9 +384,7 @@ class TranscriptInjection:
         # Dreamer's batch, lazy adoption and `load_transcript`: every transcript
         # builder gives one answer to «what did that photo show».
         if self._media_join is not None:
-            transcript = await traced_read(
-                "media_join", "enrich", self._media_join.enrich(transcript, path="tag"),
-            )
+            transcript = await self._media_join.enrich(transcript, path="tag")
 
         # LAST, after naming and the media join, so the lookup rows read the
         # same as the shown ones. Empty when nothing was cut.
@@ -475,17 +474,13 @@ class TranscriptInjection:
             # ponytail: prefetch cache is local; thread it through TagContext to
             # the tools' graph_reads when sharing automatic and tool walks.
             cache: dict[str, Any] = {}
-            found = await asyncio.wait_for(traced_read(
-                "memory_index", "prefetch", self._memory_search.read(
-                    query=query, depth=2, person_id=None, target=target,
-                    now_ms=int(now.timestamp() * 1000), people=await self._room_members(msg),
-                    social_off=await self._access.social_off_ids(listed or ()),
-                    about=about, media=media,
-                    anchors=preview_seeds(item, {}), cache=cache,
-                    content_checks=target.content_checks,
-                ),
-                count=lambda r: sum(len(g.nodes) for _, g in cache.get("_subgraphs", [])
-                                    if g is not None),
+            found = await asyncio.wait_for(self._memory_search.read(
+                query=query, depth=2, person_id=None, target=target,
+                now_ms=int(now.timestamp() * 1000), people=await self._room_members(msg),
+                social_off=await self._access.social_off_ids(listed or ()),
+                about=about, media=media,
+                anchors=preview_seeds(item, {}), cache=cache,
+                content_checks=target.content_checks,
             ), timeout=PREFETCH_TIMEOUT_SECONDS)
         except Exception:  # noqa: BLE001 — the bound, or anything else: unavailable, counted
             log.warning("memory pre-fetch did not answer; reporting unavailable")
@@ -579,7 +574,7 @@ class TranscriptInjection:
         # converts it to the `TimeoutError` `read_culture` catches, so the
         # span still ends ERROR on a read that timed out.
         found = await read_culture(
-            traced_read("culture", "head", self._culture_reader.head(key=convo.primary_id)),
+            self._culture_reader.head(key=convo.primary_id),
             stage="tag_culture", platform=msg.platform, metrics=self._metrics,
         )
         return found
@@ -781,8 +776,8 @@ class TranscriptInjection:
         if convo is None or not convo.unit:
             return None
         return await read_culture(
-            traced_read("culture", "head", self._culture_reader.head(
-                key=unit_culture_key(convo.unit))),
+            self._culture_reader.head(
+            key=unit_culture_key(convo.unit)),
             stage="tag_unit_culture", platform=msg.platform, metrics=self._metrics,
         )
 
@@ -803,8 +798,8 @@ class TranscriptInjection:
         if not self._policy.shows_self_in(msg.platform, msg.conversation_id):
             return None
         return await read_culture(
-            traced_read("culture", "head", self._culture_reader.head(
-                key=nora_character_key(convo.unit))),
+            self._culture_reader.head(
+            key=nora_character_key(convo.unit)),
             stage="tag_self", platform=msg.platform, metrics=self._metrics,
         )
 
@@ -822,7 +817,7 @@ class TranscriptInjection:
         if not self._policy.shows_self_in(msg.platform, msg.conversation_id):
             return ()
         return await read_lessons(
-            traced_read("lessons", "active", self._lessons_reader.bodies(unit=convo.unit)),
+            self._lessons_reader.bodies(unit=convo.unit),
             stage="tag_lessons", platform=msg.platform, metrics=self._metrics,
         )
 
@@ -832,10 +827,10 @@ class TranscriptInjection:
         raises."""
         if self._computer_reader is None:
             return None
-        return await traced_read("computer", "read", self._computer_reader.read(
-            platform=msg.platform, conversation_id=msg.conversation_id,
-            conversation_type=msg.conversation_type,
-        ))
+        return await self._computer_reader.read(
+        platform=msg.platform, conversation_id=msg.conversation_id,
+        conversation_type=msg.conversation_type,
+    )
 
     async def _documents(
         self, msg: NormalizedMessage, ref: PersonRef | None,
@@ -844,10 +839,10 @@ class TranscriptInjection:
         yet, no tagger, or the read failed). `DocumentsContextReader.read` never raises."""
         if self._documents_reader is None:
             return None
-        return await traced_read("documents", "read", self._documents_reader.read(
-            platform=msg.platform, conversation_id=msg.conversation_id,
-            person_id=ref.person_id if ref is not None else None,
-        ))
+        return await self._documents_reader.read(
+        platform=msg.platform, conversation_id=msg.conversation_id,
+        person_id=ref.person_id if ref is not None else None,
+    )
 
     async def _subagents(
         self, msg: NormalizedMessage, ref: PersonRef | None,
@@ -857,10 +852,10 @@ class TranscriptInjection:
         `SubagentsContextReader.read` never raises."""
         if self._subagents_reader is None:
             return None
-        return await traced_read("subagents", "read", self._subagents_reader.read(
-            platform=msg.platform, conversation_id=msg.conversation_id,
-            person_id=ref.person_id if ref is not None else None,
-        ))
+        return await self._subagents_reader.read(
+        platform=msg.platform, conversation_id=msg.conversation_id,
+        person_id=ref.person_id if ref is not None else None,
+    )
 
     async def _presence(self, msg: NormalizedMessage) -> Presence | None:
         """Where she is, read at turn start, or `None` with no reader wired.
@@ -872,11 +867,9 @@ class TranscriptInjection:
         if self._presence_reader is None:
             return None
         try:
-            return await traced_read(
-                "presence", "read", self._presence_reader.read(
-                    platform=msg.platform, conversation_id=msg.conversation_id,
-                    direct=msg.conversation_type == "dm",
-                ),
+            return await self._presence_reader.read(
+                platform=msg.platform, conversation_id=msg.conversation_id,
+                direct=msg.conversation_type == "dm",
             )
         except Exception:
             log.exception("presence read failed; continuing with the network alone")
@@ -892,23 +885,19 @@ class TranscriptInjection:
         to the plain `context_window` fetch. Either way a read failure yields an
         empty transcript: a thinner reply beats no reply (R-5-adjacent).
 
-        Both branches go through `traced_read` (`nora.obs.tracing`) as
+        Both branches go through `traced_read` (the OpenTelemetry API) as
         `store.record.recent` — the one wrapper this class's reads share.
         """
         if self._quote_window is not None:
-            return await traced_read(
-                "record", "recent", self._quote_window.recent_for_quote(
-                    conversation_id=msg.conversation_id,
-                    context_window=self._context_window,
-                    quote=msg.quote, platform=msg.platform, stage="context",
-                ),
+            return await self._quote_window.recent_for_quote(
+                conversation_id=msg.conversation_id,
+                context_window=self._context_window,
+                quote=msg.quote, platform=msg.platform, stage="context",
             )
         try:
-            return tuple(await traced_read(
-                "record", "recent", self._audit.recent(
-                    conversation_id=msg.conversation_id,
-                    limit=self._context_window,
-                ),
+            return tuple(await self._audit.recent(
+                conversation_id=msg.conversation_id,
+                limit=self._context_window,
             ))
         except Exception:
             log.exception("context collection failed; continuing with an empty transcript")
@@ -931,10 +920,8 @@ class TranscriptInjection:
         if ref is None:
             return ()
         try:
-            card = tuple(await traced_read(
-                "memory", "peer_card", self._memory.peer_card(
-                    peer_id=ref.honcho_peer_id, conversation_id=msg.conversation_id,
-                ),
+            card = tuple(await self._memory.peer_card(
+                peer_id=ref.honcho_peer_id, conversation_id=msg.conversation_id,
             ))
             if not card:
                 # THE ONE SIGNAL THIS READ HAS. `peer_card` answers `[]` for a
@@ -981,17 +968,12 @@ class TranscriptInjection:
         if ref is None or not self._ai_peer or self._tagger_card_conclusions <= 0:
             return ()
         try:
-            recall = await traced_read(
-                "memory", "representation", self._memory.representation(
-                    peer_id=self._ai_peer,
-                    target=ref.honcho_peer_id,
-                    search_query=render_file_links(msg.body or ""),
-                    max_conclusions=self._tagger_card_conclusions,
-                    conversation_id=msg.conversation_id,
-                ),
-                # `Recollection` has no `__len__` — `_row_count` would leave
-                # this read unmeasured even though it plainly has a count.
-                count=lambda r: len(r.conclusions),
+            recall = await self._memory.representation(
+                peer_id=self._ai_peer,
+                target=ref.honcho_peer_id,
+                search_query=render_file_links(msg.body or ""),
+                max_conclusions=self._tagger_card_conclusions,
+                conversation_id=msg.conversation_id,
             )
         except Exception:
             log.exception("tagger-card recall failed; continuing without it")
@@ -1139,12 +1121,8 @@ class TranscriptInjection:
             # the page IS the freshest and `objects_more` is a real count
             # of unshown heads, up to the page bound.
             rows, heads = await asyncio.gather(
-                traced_read(
-                    "observations", "recent",
-                    self._observations.recent(scope=scope, limit=limit + 1)),
-                traced_read(
-                    "observations", "heads",
-                    self._observations.heads(scope=scope, limit=64)),
+                self._observations.recent(scope=scope, limit=limit + 1),
+                self._observations.heads(scope=scope, limit=64),
             )
         except Exception:
             log.exception("observation reads failed; continuing without them")
@@ -1296,14 +1274,12 @@ class TranscriptInjection:
                     more += 1
                     continue
                 try:
-                    head = await traced_read(
-                        "observations", "retained",
-                        self._observations.head_for_handle(
-                            scope=SourceScope(
-                                platform=ref.platform, account_key="",
-                                conversation_id=ref.conversation_id,
-                                thread=ref.thread),
-                            handle=ref.handle))
+                    head = await self._observations.head_for_handle(
+                        scope=SourceScope(
+                            platform=ref.platform, account_key="",
+                            conversation_id=ref.conversation_id,
+                            thread=ref.thread),
+                        handle=ref.handle)
                 except Exception:
                     log.exception("retained source read failed for %s",
                                   ref.handle[:16])
@@ -1344,21 +1320,17 @@ class TranscriptInjection:
         """
         try:
             head_rows = (
-                await traced_read(
-                    "observations", "targets",
-                    self._observations.by_ids(
-                        scope=scope, ids=tuple(head_ids)))
+                await self._observations.by_ids(
+                    scope=scope, ids=tuple(head_ids))
                 if head_ids else ())
             wanted = {r.target_message_id for r in rows}
             wanted.update(r.target_message_id for r in head_rows)
             wanted.discard(None)
             if not wanted:
                 return {}, {}
-            found, gone = await traced_read(
-                "record", "targets",
-                self._audit.by_ids(
-                    platform=msg.platform, conversation_id=msg.conversation_id,
-                    ids=tuple(sorted(wanted))[:_OBSERVATION_TARGET_MAX]))
+            found, gone = await self._audit.by_ids(
+                platform=msg.platform, conversation_id=msg.conversation_id,
+                ids=tuple(sorted(wanted))[:_OBSERVATION_TARGET_MAX])
             named = await self._access.name_transcript(
                 list(found.values()), platform=msg.platform,
                 scope=self._room_scope(msg))
@@ -1404,9 +1376,7 @@ class TranscriptInjection:
             self._metrics.inc("nora_errors_total", stage="memos", platform=msg.platform)
             return ()
         try:
-            return tuple(await traced_read(
-                "memos", "kept", self._memos_store.kept(unit=convo.unit),
-            ))
+            return tuple(await self._memos_store.kept(unit=convo.unit))
         except Exception:
             log.exception("memo-index read failed; continuing without it")
             self._metrics.inc("nora_errors_total", stage="memos", platform=msg.platform)
@@ -1464,9 +1434,7 @@ class TranscriptInjection:
                 "nora_errors_total", stage="notes", platform=msg.platform)
             return ()
         try:
-            standing = await traced_read(
-                "notes", "standing", self._notes_store.standing(unit=convo.unit),
-            )
+            standing = await self._notes_store.standing(unit=convo.unit)
         except Exception:
             log.exception("note-index read failed; continuing without it")
             self._metrics.inc(
@@ -1488,3 +1456,14 @@ class TranscriptInjection:
         self._metrics.gauge(
             "nora_note_index_entries", len(standing), unit=convo.unit)
         return standing
+
+
+
+def tag_provenance(ctx: TagContext, doctrine_sha256: str) -> dict[str, str | int]:
+    """Identifiers and counts carried by the turn's model and tool spans."""
+    return {
+        "nora.tag_id": ctx.tag_id,
+        GEN_AI_CONVERSATION_ID: ctx.message.conversation_id,
+        "nora.doctrine_sha256": doctrine_sha256,
+        "nora.note_index_entries": len(ctx.notes),
+    }

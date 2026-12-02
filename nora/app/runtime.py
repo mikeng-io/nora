@@ -39,6 +39,9 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from opentelemetry import context as otel_context
+from opentelemetry.context import _SUPPRESS_INSTRUMENTATION_KEY
+
 from .. import tag as tag_module
 from ..agent.dream_store import model_phase, store_unit
 from ..agent.dreamer import AdaptorSchedule
@@ -46,9 +49,8 @@ from ..domain.media_join import MediaJoin
 from ..domain.models import TranscriptRow
 from ..domain.ports import DreamAdaptor
 from ..domain.ticks import seconds_to_boundary, slot_index
-from ..obs.eval_context import attached
+from ..obs.eval_context import attach_evidence
 from ..obs.metrics import Metrics
-from ..obs.tracing import annotate, span, traced_read
 
 log = logging.getLogger("nora.app.runtime")
 
@@ -945,10 +947,7 @@ async def _dream_adaptor_once(
         # (this method IS the adaptor's cursor — there is no watermark here).
         # `record_fire` two lines down is a WRITE and stays unwrapped, same as
         # `advance_watermark` in the branch below.
-        fired_at = await traced_read(
-            "dream_schedule", "last_fired",
-            clock.last_fired(adaptor_name=adaptor.name, key=key),
-        )
+        fired_at = await clock.last_fired(adaptor_name=adaptor.name, key=key)
         # An ABSENT row fires; an epoch-0 row does not get invented for it.
         # `last_fired` returns None for a pair that has never run, and the
         # first slot it sees is by definition one it has not fired in.
@@ -993,36 +992,24 @@ async def _dream_adaptor_once(
         return status
 
     # The Dreamer's cursor reads are traced. `traced_read`
-    # (`nora.obs.tracing`) is the ONE wrapper — no store class under
+    # (the OpenTelemetry API) is the ONE wrapper — no store class under
     # `nora/infra/**` has a span of its own — named `store.<store>.<method>`
     # per call, nested under whatever `span` is current (`dream_loop`'s
     # per-unit `dream:<name>` root, or a root of its own for a standalone
     # caller with no loop around it).
-    watermark = await traced_read(
-        "language", "watermark_for", language.watermark_for(
-            consolidator_name=adaptor.name, scope_id=key),
-    )
+    watermark = await language.watermark_for(
+        consolidator_name=adaptor.name, scope_id=key)
 
     # The fail-closed tell: a watermark below the
     # oldest surviving row means messages were deleted before they were ever
     # read — R-27's `unavailable`, never `nothing_found`.
-    if await traced_read(
-        "language", "watermark_is_behind_the_record",
-        language.watermark_is_behind_the_record(scope_id=key, watermark=watermark),
-    ):
+    if await language.watermark_is_behind_the_record(scope_id=key, watermark=watermark):
         metrics.inc("nora_dream_evidence_lost_total", scope=key)
 
-    lag = await traced_read(
-        "language", "lag", language.lag(scope_id=key, after_id=watermark),
-    )
-    quiet = await traced_read(
-        "language", "seconds_since_last_message",
-        language.seconds_since_last_message(scope_id=key),
-    )
-    age = await traced_read(
-        "language", "watermark_age_seconds", language.watermark_age_seconds(
-            consolidator_name=adaptor.name, scope_id=key),
-    )
+    lag = await language.lag(scope_id=key, after_id=watermark)
+    quiet = await language.seconds_since_last_message(scope_id=key)
+    age = await language.watermark_age_seconds(
+        consolidator_name=adaptor.name, scope_id=key)
 
     fires: bool
     if sched is not None:
@@ -1058,19 +1045,15 @@ async def _dream_adaptor_once(
             "scope=%s limit=%d (from %d)",
             failure_count, adaptor.name, key, limit, base_limit,
         )
-    batch = await traced_read(
-        "record", "since", record.since(
-            conversation_id=key, after_id=watermark, limit=limit),
-    )
+    batch = await record.since(
+        conversation_id=key, after_id=watermark, limit=limit)
     if media_join is not None:
         # HERE rather than inside each adaptor: every scope-keyed dream
         # adaptor reads this one batch, so joining once covers all of them and
         # none of them has to hold a media store. The culture adaptor renders
         # these rows for a model — a photo it cannot see is exactly the
         # content that would be lost.
-        batch = list(await traced_read(
-            "media_join", "enrich", media_join.enrich(batch, path="dreamer"),
-        ))
+        batch = list(await media_join.enrich(batch, path="dreamer"))
 
     outcome = await _dream_run(runtime, adaptor=adaptor, key=key, batch=batch)
 
@@ -1122,19 +1105,13 @@ async def _dream_evidence_once(
     `unavailable` («the watermark advances only on success»).
     """
     cursor_name = getattr(evidence, "watermark_name", None) or adaptor.name
-    watermark = await traced_read(
-        "language", "watermark_for", language.watermark_for(
-            consolidator_name=cursor_name, scope_id=key),
-    )
-    new = await traced_read(
-        "character", "count", evidence.count(key=key, after=watermark),
-    )
+    watermark = await language.watermark_for(
+        consolidator_name=cursor_name, scope_id=key)
+    new = await evidence.count(key=key, after=watermark)
     if new <= 0:
         return None
-    age = await traced_read(
-        "language", "watermark_age_seconds", language.watermark_age_seconds(
-            consolidator_name=cursor_name, scope_id=key),
-    )
+    age = await language.watermark_age_seconds(
+        consolidator_name=cursor_name, scope_id=key)
     stale_after = sched.min_interval_seconds if sched is not None else max_age_seconds
     batch = sched.wake_batch if sched is not None else None
     if not (age >= stale_after or (batch is not None and new >= batch)):
@@ -1146,9 +1123,7 @@ async def _dream_evidence_once(
     # session's own (`EntitySessions._reject`), and it names the batch by this
     # key's held watermark, which only a success moves.
     limit = sched.batch_limit if sched is not None else batch_limit
-    items, cursor = await traced_read(
-        "character", "newest", evidence.newest(key=key, after=watermark, limit=limit),
-    )
+    items, cursor = await evidence.newest(key=key, after=watermark, limit=limit)
     outcome = await _dream_run(runtime, adaptor=adaptor, key=key, batch=items)
     if outcome.status == "unavailable":
         return outcome.status
@@ -1161,7 +1136,7 @@ async def _dream_evidence_once(
     # items again, never skips them.
     settle = getattr(evidence, "settle", None)
     if settle is not None:
-        await traced_read("character", "settle", settle(key=key))
+        await settle(key=key)
     return outcome.status
 
 
@@ -1314,29 +1289,13 @@ async def dream_loop(
         last_failure_at[unit] = time.monotonic()
 
     async def _run_unit(
-        adaptor: DreamAdaptor, key: str, runner: _AdaptorRunner, pass_id: str,
+        adaptor: DreamAdaptor, key: str, runner: _AdaptorRunner,
     ) -> None:
-        """One unit, ONE Langfuse trace, named for its adaptor.
-
-        Each unit is its own root, so the trace list says which adaptor ran;
-        the tick's grouping is `nora.dreamer.pass_id`, which
-        identifies the pass: one tick is one
-        session, one unit is one trace in it. (`dream:cognition`,
-        `nora.app.cognition_agent_runner`, is likewise its own root.)
-
-        `attached(None)`, not an inherited context: `create_task` copies
-        whatever span is current, and a unit must never nest under it. The
-        cursor reads in `_dream_adaptor_once` land inside this root, which
-        `DreamerRuntime.run`'s own span could not hold. A unit that fires no
-        model call is a trace with no generation, and the collector's tail
-        sampler keeps it out of Langfuse (`docs/operations/observability.md`).
-        """
-        with attached(None), span(
-            f"dream:{adaptor.name}",
-            **{"nora.dreamer.adaptor": adaptor.name,
-               "nora.dreamer.key": key,
-               "nora.dreamer.pass_id": pass_id},
-        ):
+        # Scheduler probes and cursor maintenance also run on idle ticks.
+        discovery = otel_context.set_value(
+            _SUPPRESS_INSTRUMENTATION_KEY, True, otel_context.Context(),
+        )
+        with attach_evidence(discovery):
             await _run_adaptor(adaptor, key, runner)
 
     async def _run_adaptor(
@@ -1381,7 +1340,6 @@ async def dream_loop(
                     )
             # On the unit's root (`_run_unit`), so the trace list says what
             # the unit did; `None` is a unit whose conditions held it back.
-            annotate(**{"nora.outcome": status or "skipped"})
             if status == "unavailable":
                 # **A FAILURE, even though nothing raised.**
                 # `DreamerRuntime.run` catches everything the model call can
@@ -1423,7 +1381,6 @@ async def dream_loop(
                 # that is not ours is an ORDINARY failure, not a wedge.
                 metrics.inc(
                     "nora_dream_unit_timeout_total", adaptor=adaptor.name)
-                annotate(**{"nora.outcome": "timeout"})
                 log.error(
                     "dream unit timed out after %.0fs (adaptor=%s key=%s) — "
                     "[dreamer] max_unit_hold_seconds fired and the whole "
@@ -1453,8 +1410,6 @@ async def dream_loop(
                 # silently dropped.
                 log.exception("dream cycle failed for %s", unit)
                 metrics.inc("nora_errors_total", stage="dream")
-                # Swallowed here, so `span` never sees it: say it on the root.
-                annotate(**{"nora.outcome": "error"})
                 _count_failure(unit)
         finally:
             running.discard(unit)
@@ -1472,7 +1427,6 @@ async def dream_loop(
             # M keys are grouped by the pass id, which each unit's root carries
             # as the Langfuse session. Wall-clock seconds: one tick per id at
             # any `tick_seconds` >= 1, and readable.
-            pass_id = "dream.pass:" + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             for adaptor in adaptors:
                 try:
                     keys = await _keys_for(adaptor)
@@ -1499,7 +1453,7 @@ async def dream_loop(
                         continue
                     running.add(unit)
                     task = asyncio.create_task(
-                        _run_unit(adaptor, key, runtime, pass_id))
+                        _run_unit(adaptor, key, runtime))
                     tasks.add(task)
                     task.add_done_callback(tasks.discard)
     finally:

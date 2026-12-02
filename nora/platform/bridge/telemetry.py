@@ -25,7 +25,7 @@ Three surfaces, all bounded and none of them load-bearing:
   `AttemptWriteResult` — never a reason to cancel the attempt).
 
 Helpers never raise on instrumentation failure (same rule as
-`nora.obs.tracing.span`). They DO raise on vocabulary misuse — a bad event
+the OpenTelemetry API). They DO raise on vocabulary misuse — a bad event
 name or outcome is a code defect, loud at authoring time, matching
 `SqlBridgeStore`'s own closed-state `ValueError`s.
 """

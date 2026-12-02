@@ -18,12 +18,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+from opentelemetry import trace as otel_trace
 
 from nora.agent import prefill
 from nora.agent.room import Room
 from nora.domain.blocks import ContextBlock, assemble
 from nora.domain.models import TagContext
-from nora.obs.tracing import annotate
 from nora.subject.context_selector_render import (
     OPTIONAL,
     SYSTEM,
@@ -204,8 +204,8 @@ def exposure(
         if case is not None:
             receipt["case"] = case[0]
             case[1].append(receipt)
-        annotate(
-            **{
+        otel_trace.get_current_span().set_attributes(
+            {
                 "nora.context_filter.arm": arm,
                 "nora.context_filter.withheld": ",".join(receipt["withheld"]),
                 "nora.context_filter.selector_error": receipt.get("selector_error", ""),

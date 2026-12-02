@@ -28,6 +28,7 @@ from collections.abc import Iterable
 from typing import Any, TextIO
 
 import structlog
+from opentelemetry import trace as otel_trace
 
 _Processor = Any  # structlog.typing.Processor isn't exported in every version
 
@@ -186,16 +187,11 @@ def _trace_ids(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> d
     What makes a log line join its trace in a backend that holds both. A line
     emitted outside a span gets NO fields rather than an invented correlation
     id — absent means "there was no recording span", never a guessed one.
-    Imported lazily: `nora.obs.tracing` is a sibling module, but this processor
-    must also survive a process that never set up a provider (it reads the
-    current span, which is then simply absent).
     """
-    from nora.obs.tracing import current_span_ids
-
-    trace_id, span_id = current_span_ids()
-    if trace_id:
-        event_dict["trace_id"] = trace_id
-        event_dict["span_id"] = span_id
+    span_context = otel_trace.get_current_span().get_span_context()
+    if span_context.is_valid:
+        event_dict["trace_id"] = f"{span_context.trace_id:032x}"
+        event_dict["span_id"] = f"{span_context.span_id:016x}"
     return event_dict
 
 

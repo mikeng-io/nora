@@ -241,7 +241,6 @@ def test_both_composed_geocoders_screen_the_areas_they_keep(tmp_path, monkeypatc
             assert screen(area) == expected
         assert screen(PlaceArea(district="sk-" + "synthetic" * 4)) is None
 
-
 async def test_unrelated_environment_does_not_disable_full_restore_capabilities(seams, monkeypatch):
     monkeypatch.setenv(NO_GEOCODER_ENV, "generated-unrelated-value")
     await backbone._drive(_case("set"), _spec(full_restore=True))
@@ -264,11 +263,9 @@ def test_the_corpus_is_judge_only_and_a_run_without_a_judge_refuses(monkeypatch,
 class _Judge(JudgeBindings):
     def __init__(self) -> None:
         self.graded: list[dict[str, Any]] = []
-
     async def grade(self, **kwargs: Any) -> Any:
         self.graded.append(kwargs)
         return SimpleNamespace(verdict="PASS", error=None, why="ok")
-
 
 @pytest.fixture
 def judged(seams, monkeypatch) -> dict[str, list[Any]]:
@@ -319,12 +316,13 @@ def _render_her_turn(
     volatile message (clock line, the blocks, the window). A second message on
     the same call carries a block-shaped string with NO window, the way the
     system prompt or the tag message would: it must never reach the judge."""
-    from nora.obs.tracing import annotate, span
-
-    with span("agent.prefill"):
-        annotate(**{"nora.prefill.blocks_rendered": rendered})
-    with span("chat", **{"gen_ai.operation.name": "chat"}):
-        annotate(**{
+    from opentelemetry import trace as otel_trace
+    with otel_trace.get_tracer(__name__).start_as_current_span("agent.prefill"):
+        otel_trace.get_current_span().set_attributes({"nora.prefill.blocks_rendered": rendered})
+    with otel_trace.get_tracer(__name__).start_as_current_span(
+        "chat", attributes={"gen_ai.operation.name": "chat"}
+    ):
+        otel_trace.get_current_span().set_attributes({
             "gen_ai.system_instructions": (
                 '<notes description="x">\nTHE DOCTRINE, NOT A BLOCK\n</notes>'
             ),

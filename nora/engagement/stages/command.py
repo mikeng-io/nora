@@ -31,11 +31,12 @@ import logging
 import time
 from typing import Any
 
+from opentelemetry import trace as otel_trace
+
 from nora.agent.outbound import OutboundComposer
 from nora.domain import audience as audience_names
 from nora.domain.ports import EngagementRequest
 from nora.obs.logging import bind_tag_id, clear_tag_id
-from nora.obs.tracing import annotate
 
 from . import deliver, indicate
 from .indicate import Indicator
@@ -136,7 +137,7 @@ async def run(
         # The durable worker owns its slot; only direct calls release here.
         if disposition is None:
             slots.release_and_dispatch(key)
-        annotate(**{
+        otel_trace.get_current_span().set_attributes({
             "nora.outcome": outcome,
             "nora.delivered": delivered,
             "nora.latency_seconds": time.perf_counter() - started,

@@ -59,6 +59,8 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any
 
+from opentelemetry import trace as otel_trace
+
 from nora.agent.egress import scan_identifiers
 from nora.domain.media import (
     CONTENT_LABELS,
@@ -74,8 +76,7 @@ from nora.domain.ports import (
     MediaObjectStore,
     MemoryStore,
 )
-from nora.obs.eval_context import attached
-from nora.obs.tracing import annotate, span
+from nora.obs.eval_context import attach_evidence
 
 log = logging.getLogger("nora.ingest.comprehension")
 
@@ -269,20 +270,25 @@ class MediaComprehension:
             # `.summarize` for a voice note's transcript — so the span is declared
             # `generation`, not `plumbing`. `attached(None)` keeps it its OWN trace: it
             # does not hold `ingest.media` open.
-            with attached(None), span(
+            with attach_evidence(None), otel_trace.get_tracer(__name__).start_as_current_span(
                 "comprehend",
-                **{
+                attributes={
                     "nora.platform": platform,
                     "nora.conversation_id": conversation_id,
                     "nora.media_label": subject.label,
                     "nora.media_handle": subject.blob.handle,
                 },
-            ):
-                return await self._comprehend(
-                    subject=subject, platform=platform,
-                    conversation_id=conversation_id, person=person,
-                    timestamp=timestamp, context=context,
-                )
+            ) as otel_span:
+                try:
+                    return await self._comprehend(
+                        subject=subject, platform=platform,
+                        conversation_id=conversation_id, person=person,
+                        timestamp=timestamp, context=context,
+                    )
+                except BaseException as exc:
+                    otel_span.set_attribute("error.type", type(exc).__qualname__)
+                    otel_span.set_status(otel_trace.StatusCode.ERROR)
+                    raise
         except Exception:
             log.exception("media comprehension failed for %s", subject.blob.handle)
             return self._count(platform, subject.label, "unavailable", "error")
@@ -392,7 +398,7 @@ class MediaComprehension:
         # `MediaInterpreter.describe`'s return would widen a port for a
         # value only the collector reads — the same argument this file makes for
         # keeping usage off `MediaDescription`.
-        annotate(**{"nora.media_describe_model": model})
+        otel_trace.get_current_span().set_attributes({"nora.media_describe_model": model})
         stored = await self._store.comprehend(
             sha256=blob.sha256, title=result.title, description=result.text,
             content=content, model=model,
@@ -538,7 +544,7 @@ class MediaComprehension:
         # ("a span with only a name is worse than no span"). Safe on every
         # path: `annotate` is a no-op when no span is current, which is what
         # `_run`'s own error branch is.
-        annotate(**{
+        otel_trace.get_current_span().set_attributes({
             "nora.outcome": status,
             "nora.media_comprehension.reason": reason,
         })

@@ -65,6 +65,8 @@ from datetime import datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID
 
+from opentelemetry import trace as otel_trace
+
 from nora.agent.egress import LeakGuard, scan_reply
 from nora.agent.ports import ToolSpec
 from nora.agent.punctuation import undash
@@ -94,7 +96,6 @@ from nora.infra.social.readings import read_view
 from nora.infra.social.summons_client import BridgeResult, InstagramSummonsClient
 from nora.infra.social.views import ItemKind, ItemView, PostView, Reading
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import annotate, current_trace_id, span
 from nora.persons import Persons
 
 log = logging.getLogger("nora.app.summons")
@@ -383,20 +384,26 @@ class SummonsOccasion:
         # root, and it is a generation root even when a read fails first,
         # because a summons that could not read its post must still leave a
         # trace saying so.
-        with span(
+        with otel_trace.get_tracer(__name__).start_as_current_span(
             "summons",
-            **{"nora.occasion": "summons",
+            attributes={"nora.occasion": "summons",
                "nora.platform": "instagram", "nora.mode": self._mode,
                "nora.summons_id": str(summons_id)},
-        ):
-            outcome = await self._answer(summons_id, card, person_id, now)
-            annotate(**{"nora.outcome": outcome.state})
-            return outcome
+        ) as otel_span:
+            try:
+                outcome = await self._answer(summons_id, card, person_id, now)
+                otel_trace.get_current_span().set_attributes({"nora.outcome": outcome.state})
+                return outcome
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
 
     async def _answer(
         self, summons_id: UUID, card: SummonsCard, person_id: str, now: datetime,
     ) -> SummonsOutcome:
-        trace_id = current_trace_id()
+        span_context = otel_trace.get_current_span().get_span_context()
+        trace_id = f"{span_context.trace_id:032x}" if span_context.is_valid else None
         post = await self._client.post(card.shortcode)
         comments = await self._client.comments(card.shortcode) if post.ok else None
         if post.value is None or comments is None or comments.value is None:
@@ -455,7 +462,7 @@ class SummonsOccasion:
             # Fixed words and the ledger uuid only (the telemetry rule above).
             after = "replied" if held else (broke or "silent")
             log.info("summons %s: follow_up %s", summons_id, after)
-            annotate(**{"nora.follow_up": after})
+            otel_trace.get_current_span().set_attributes({"nora.follow_up": after})
             self._metrics.inc(
                 "nora_summons_follow_ups_total", outcome=after, mode=self._mode,
             )
@@ -628,25 +635,32 @@ class SummonsOccasion:
             ),
         )
         # Counts and states only: never a url, an id or any text.
-        with span("summons.read_items", **{"nora.items": len(view.items)}):
+        with otel_trace.get_tracer(__name__).start_as_current_span(
+            "summons.read_items", attributes={"nora.items": len(view.items)}
+        ) as otel_span:
             try:
-                read = await read_view(
-                    view, look, max_items=MAX_ITEMS_SHOWN,
-                    item_timeout=self._media_item_seconds,
-                    total_timeout=self._media_read_seconds,
-                )
-                readings = tuple(_item_reading(item.reading) for item in read.items)
-            except Exception as exc:  # noqa: BLE001 — a reading never ends a summons
-                # The type only: an exception's message can carry the url.
-                log.error(
-                    "summons %s: reading the post's items raised %s",
-                    summons_id, type(exc).__name__,
-                )
-                readings = tuple(ItemReading("unreadable") for _ in context.items)
-            annotate(**{
-                f"nora.items_{state}": count
-                for state, count in Counter(r.state for r in readings).items()
-            })
+                try:
+                    read = await read_view(
+                        view, look, max_items=MAX_ITEMS_SHOWN,
+                        item_timeout=self._media_item_seconds,
+                        total_timeout=self._media_read_seconds,
+                    )
+                    readings = tuple(_item_reading(item.reading) for item in read.items)
+                except Exception as exc:  # noqa: BLE001 — a reading never ends a summons
+                    # The type only: an exception's message can carry the url.
+                    log.error(
+                        "summons %s: reading the post's items raised %s",
+                        summons_id, type(exc).__name__,
+                    )
+                    readings = tuple(ItemReading("unreadable") for _ in context.items)
+                otel_trace.get_current_span().set_attributes({
+                    f"nora.items_{state}": count
+                    for state, count in Counter(r.state for r in readings).items()
+                })
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
         return with_readings(context, readings, now=self._clock())
 
     # ---- the flush: the ONE place a comment is written ----------------------

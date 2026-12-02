@@ -1,7 +1,7 @@
 [
   {
     "name": "requests and exposure are durable before model dispatch",
-    "file": "nora/obs/tracing.py",
+    "file": "nora/obs/eval_context.py",
     "old": "        evidence(\"event\", name=name, attributes=attributes)",
     "new": "        pass  # no durable pre-dispatch event",
     "target": "tests/integration/test_eval_observability.py::test_real_case_request_tools_results_logs_and_report_are_durable"

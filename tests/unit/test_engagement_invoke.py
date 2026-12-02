@@ -163,7 +163,7 @@ async def test_the_runner_is_called_with_every_argument():
 
 
 async def test_trace_attributes_are_computed_from_ctx_and_doctrine():
-    """Matches the stage's `build_trace_attributes(ctx, doctrine)` call —
+    """Matches the stage's `tag_provenance` call —
     provenance only, tag_id/conversation_id/
     doctrine_sha256 and one COUNT, never message content.
 
@@ -179,8 +179,8 @@ async def test_trace_attributes_are_computed_from_ctx_and_doctrine():
 
     attrs = runner.calls[0]["trace_attributes"]
     assert attrs == {
-        "tag_id": "tag-42", "conversation_id": "g9", "doctrine_sha256": "cafef00d",
-        "note_index_entries": 0,
+        "nora.tag_id": "tag-42", "gen_ai.conversation.id": "g9", "nora.doctrine_sha256": "cafef00d",
+        "nora.note_index_entries": 0,
     }
 
 
@@ -195,7 +195,7 @@ async def test_the_trace_reports_how_many_notes_the_turn_was_shown():
 
     await _run(runner, ctx=_ctx(notes=notes))
 
-    assert runner.calls[0]["trace_attributes"]["note_index_entries"] == 3
+    assert runner.calls[0]["trace_attributes"]["nora.note_index_entries"] == 3
 
 
 async def test_a_timeout_returns_not_ok_and_counts_invocation_timeout():

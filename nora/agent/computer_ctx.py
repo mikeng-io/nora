@@ -14,6 +14,8 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
+from opentelemetry import trace as otel_trace
+
 from nora.agent.catalog.surface import _AUDIT_TASKS
 from nora.agent.toolkit.results import _audit_safe, _record
 from nora.domain.computer import (
@@ -36,7 +38,6 @@ from nora.domain.models import (
     strip_mention_placeholders,
 )
 from nora.obs.logging import current_tag_id
-from nora.obs.tracing import current_span_ids
 
 log = logging.getLogger("nora.tools")
 
@@ -132,7 +133,9 @@ def _cctx__make_blob_row(c):
         output_ref: Mapping[str, object] | None = None,
         session_id: UUID | None = None,
     ) -> ComputerEvent:
-        trace_id, span_id = current_span_ids()
+        span_context = otel_trace.get_current_span().get_span_context()
+        trace_id = f"{span_context.trace_id:032x}" if span_context.is_valid else ""
+        span_id = f"{span_context.span_id:016x}" if span_context.is_valid else ""
         return ComputerEvent(
             id=uuid.uuid4(),
             operation_id=operation_id,

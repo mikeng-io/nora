@@ -10,30 +10,10 @@ store; each one that writes says so where it is registered. Among them:
 `--apply`), `snapshot --into` (a separate empty sandbox database), and
 `assess run-nightly` (an `assess_report` row).
 
-The read commands answer «which group does this ID belong to» without
-amending D6: they only READ. Adoption stays a hand-edit of `identity.toml`
-followed by a restart, at which point `nora.app.adoption` backfills the history
-(DEC-16).
+Read commands open the record through the read-only SQL engine and use the
+Signal directory's read API. An operator with a read-only database role can
+run them without starting the app.
 
-Three properties are load-bearing, and each is enforced by something rather
-than promised:
-
-* **Nothing is written.** The record store is opened through
-  `create_readonly_sql_engine` — every connection sets
-  `default_transaction_read_only=on`, so any write raises
-  `ReadOnlySqlTransaction` at the server — and the only daemon
-  calls go through `nora.platform.signal.directory`, whose method allowlist
-  holds exactly `listGroups` and `listContacts`. In the deployment this engine
-  additionally connects as a `GRANT SELECT`-only role whose write privileges do
-  not exist at all; that role is defence in depth on top of the session setting.
-* **It runs alongside `nora-db`, not the Nora agent.** Nothing here builds an
-  adapter, binds the metrics port, opens the SSE stream, runs a migration or
-  constructs an LLM client. `config.load(..., require_secrets=False)` keeps a
-  missing `OMNIROUTE_API_KEY` — injected into the CONTAINER, not the operator's
-  shell — from failing a command that never talks to the provider. It does need
-  the `nora` network to reach `nora-db`, so after the migration the operator
-  runs it via `docker exec` into a `nora`-network container as the read-only
-  role; the URL comes from `DATABASE_URL` there, same as Nora.
 * **A broken daemon degrades to a sentence, never a traceback.** `nora groups`
   cannot do its job without signal-cli and says so with an exit code;
   `nora persons pending` can, losing only the display names, and says that too.
@@ -51,6 +31,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
+from opentelemetry import trace as otel_trace
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
@@ -1097,12 +1078,20 @@ async def cmd_profile_window(args: argparse.Namespace) -> int:
                            "dry_run": not args.apply}
                 if runtime is not None and adaptor is not None:
                     from typing import Any, cast
-
-                    from nora.obs.tracing import span
-                    with span("profile-spike", **{"nora.dreamer.key": key,
-                              "nora.profile.person_day": receipt["day"]}):
-                        outcome = await runtime.run(adaptor=adaptor, key=key,
-                                                    batch=cast(Any, [*batch, *extra]))
+                    with otel_trace.get_tracer(__name__).start_as_current_span(
+                        "profile-spike",
+                        attributes={
+                            "nora.dreamer.key": key,
+                            "nora.profile.person_day": receipt["day"],
+                        },
+                    ) as otel_span:
+                        try:
+                            outcome = await runtime.run(adaptor=adaptor, key=key,
+                                                        batch=cast(Any, [*batch, *extra]))
+                        except BaseException as exc:
+                            otel_span.set_attribute("error.type", type(exc).__qualname__)
+                            otel_span.set_status(otel_trace.StatusCode.ERROR)
+                            raise
                     receipt.update(status=outcome.status, written=outcome.written)
                     print(json.dumps(receipt))
                     if outcome.status == "unavailable":
@@ -1119,7 +1108,6 @@ async def cmd_profile_window(args: argparse.Namespace) -> int:
             await deps.client.close()
             await deps.audit.aclose()
     return 0
-
 
 async def cmd_profile_report(args: argparse.Namespace) -> int:
     import functools

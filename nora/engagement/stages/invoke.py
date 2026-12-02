@@ -27,7 +27,7 @@ tag) together with `factory.create_agent`/`factory.invoke`; this stage never
 imports `nora.agent.factory` itself.
 
 `trace_attributes` is computed here, from `ctx`/`doctrine`, via
-`nora.obs.tracing.trace_attributes` and handed to the runner rather than left for it to recompute.
+the OpenTelemetry API and handed to the runner rather than left for it to recompute.
 
 
 Returns `(ok, elapsed, stop_reason, final_text, trace)` rather than just `ok`:
@@ -65,7 +65,7 @@ from nora.domain.models import TagContext
 from nora.domain.tag_trace import TagTrace
 from nora.domain.turn_deadline import turn_deadline
 from nora.domain.turn_record import TurnCapture, capture_turn
-from nora.obs.tracing import trace_attributes as build_trace_attributes
+from nora.engagement.context import tag_provenance
 
 log = logging.getLogger("nora.engagement.invoke")
 
@@ -174,7 +174,7 @@ async def run(
                     tool_call_log=tool_call_log, reasoning_watch=reasoning_watch,
                     tool_hooks=tool_hooks, tag_message=tag_message, limits=limits,
                     ctx=ctx,
-                    trace_attributes=build_trace_attributes(ctx, doctrine),
+                    trace_attributes=tag_provenance(ctx, doctrine.sha256),
                     follow_up=follow_up, force_send_reply=force_send_reply,
                 ),
                 timeout=timeout_seconds,

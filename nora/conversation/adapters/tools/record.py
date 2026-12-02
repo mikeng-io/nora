@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 from types import SimpleNamespace
 
+from opentelemetry import trace as otel_trace
+
 from nora.agent.catalog.groups import LOAD_TRANSCRIPT_DEFAULT, LOAD_TRANSCRIPT_MAX
 from nora.agent.standing_ledger import ledger_permits, ledger_target
 from nora.agent.toolkit.clock import _HKT
@@ -32,7 +34,6 @@ from nora.domain.observations import (
     SourceScope,
 )
 from nora.domain.turn_record import DisclosureRequirement
-from nora.obs.tracing import annotate, span
 
 log = logging.getLogger("nora.tools")
 
@@ -182,65 +183,76 @@ def _make_load_transcript(deps):
 
 
 async def _who_said__query(c):
-    with span(
+    with otel_trace.get_tracer(__name__).start_as_current_span(
         "tool.who_said",
-        **{"nora.tool": "who_said", "nora.who_said.window_rows": len(c.lookup_rows)},
-    ):
-        if not c.lookup_rows:
-            annotate(**{"nora.tool.status": "unavailable", "nora.who_said.matches": 0})
-            _record(c.metrics, "who_said", "unavailable")
+        attributes={"nora.tool": "who_said", "nora.who_said.window_rows": len(c.lookup_rows)},
+    ) as otel_span:
+        try:
+            if not c.lookup_rows:
+                otel_trace.get_current_span().set_attributes(
+                    {"nora.tool.status": "unavailable", "nora.who_said.matches": 0}
+                )
+                _record(c.metrics, "who_said", "unavailable")
+                return (
+                    True,
+                    None,
+                    {
+                        "status": "unavailable",
+                        **_asked_about(c.words, content_checks=c.content_checks),
+                        (
+                            "note"
+                        ): "I can't re-read the messages in front of me, so I can't check who said "
+                        "that. Say you couldn't check, and never say nobody said it.",
+                    },
+                )
+            c.needle = _said(c.words)
+            c.hits = [
+                {"who": _speaker(row, c.display_name), "line": _file_handles(row.body)}
+                | ({"was": _file_handles(row.edit.was)} if row.edit is not None else {})
+                for row in c.lookup_rows
+                if c.needle
+                and (
+                    c.needle in _said(row.body)
+                    or (row.edit is not None and c.needle in _said(row.edit.was or ("")))
+                )
+            ]
+            if not c.hits:
+                otel_trace.get_current_span().set_attributes(
+                    {"nora.tool.status": "nothing_found", "nora.who_said.matches": 0}
+                )
+                _record(c.metrics, "who_said", "nothing_found", rows=len(c.lookup_rows))
+                return (
+                    True,
+                    None,
+                    {
+                        "status": "nothing_found",
+                        **_asked_about(c.words, content_checks=c.content_checks),
+                        "note": (
+                            "Nobody in the messages you can see said that. Do not put it in "
+                            "anyone's mouth. Look further back with load_transcript or "
+                            "search_memory, or say you can't find it."
+                        ),
+                    },
+                )
+            otel_trace.get_current_span().set_attributes(
+                {"nora.tool.status": "ok", "nora.who_said.matches": len(c.hits)}
+            )
+            _record(c.metrics, "who_said", "ok", rows=len(c.lookup_rows), matches=len(c.hits))
             return (
                 True,
                 None,
-                {
-                    "status": "unavailable",
-                    **_asked_about(c.words, content_checks=c.content_checks),
-                    (
-                        "note"
-                    ): "I can't re-read the messages in front of me, so I can't check who said "
-                    "that. Say you couldn't check, and never say nobody said it.",
-                },
+                _memory_result(
+                    {
+                        "status": "ok",
+                        "said_by": c.hits,
+                        **_asked_about(c.words, content_checks=c.content_checks),
+                    }
+                ),
             )
-        c.needle = _said(c.words)
-        c.hits = [
-            {"who": _speaker(row, c.display_name), "line": _file_handles(row.body)}
-            | ({"was": _file_handles(row.edit.was)} if row.edit is not None else {})
-            for row in c.lookup_rows
-            if c.needle
-            and (
-                c.needle in _said(row.body)
-                or (row.edit is not None and c.needle in _said(row.edit.was or ("")))
-            )
-        ]
-        if not c.hits:
-            annotate(**{"nora.tool.status": "nothing_found", "nora.who_said.matches": 0})
-            _record(c.metrics, "who_said", "nothing_found", rows=len(c.lookup_rows))
-            return (
-                True,
-                None,
-                {
-                    "status": "nothing_found",
-                    **_asked_about(c.words, content_checks=c.content_checks),
-                    (
-                        "note"
-                    ): "Nobody in the messages you can see said that. Do not put it in anyone's "
-                    "mouth. Look further back with load_transcript or search_memory, or say you "
-                    "can't find it.",
-                },
-            )
-        annotate(**{"nora.tool.status": "ok", "nora.who_said.matches": len(c.hits)})
-        _record(c.metrics, "who_said", "ok", rows=len(c.lookup_rows), matches=len(c.hits))
-        return (
-            True,
-            None,
-            _memory_result(
-                {
-                    "status": "ok",
-                    "said_by": c.hits,
-                    **_asked_about(c.words, content_checks=c.content_checks),
-                }
-            ),
-        )
+        except BaseException as exc:
+            otel_span.set_attribute("error.type", type(exc).__qualname__)
+            otel_span.set_status(otel_trace.StatusCode.ERROR)
+            raise
     return (False, None, None)
 
 

@@ -16,11 +16,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from opentelemetry import trace as otel_trace
+
 from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.models import PersonRef
 from nora.ingest.comprehension import MediaComprehension, Subject
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import span
 from nora.testing import (
     FakeBlobStore,
     FakeMediaInterpreter,
@@ -521,7 +522,7 @@ async def test_the_read_is_its_own_trace_and_reaches_the_collector(
     """DETACHING AND DROPPING ARE TWO DECISIONS.
 
     `asyncio.create_task` COPIES the caller's contextvars
-    (`nora/obs/tracing.py`), so a span opened inside a spawned job is a CHILD of
+    through OpenTelemetry, so a span opened inside a spawned job is a CHILD of
     whatever was current when `schedule` was called — here `ingest.media`, which
     would hold the ingest trace open for as long as a chunked video read takes.
     `attached(None)` detaches first.
@@ -529,7 +530,7 @@ async def test_the_read_is_its_own_trace_and_reaches_the_collector(
     """
     job, spawn = _job()
 
-    with span("ingest.media"):
+    with otel_trace.get_tracer(__name__).start_as_current_span("ingest.media"):
         _schedule(job, _subject())
         await spawn.drain()
 
