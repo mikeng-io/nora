@@ -199,7 +199,7 @@ function pipelineDeps(dir, producer, receipts) {
         receipts.push({ event_id, request });
         return { state: 'confirmed' };
       },
-      metrics: null, jlog: () => {},
+      jlog: () => {},
     },
   };
 }

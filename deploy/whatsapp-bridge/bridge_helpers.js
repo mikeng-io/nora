@@ -504,7 +504,7 @@ export function createReconnectScheduler(startFn, {
     } catch (err) {
       if (stopped || pending !== null) return;
       const delay = nextDelay();
-      log(`[bridge] reconnect failed (${err?.message || err}); retry ${attempts} in ${delay}ms`);
+      log(`[bridge] reconnect failed; retry ${attempts} in ${delay}ms`);
       schedule(delay);
     }
   }
@@ -873,17 +873,6 @@ export function redactJid(value) {
   const digits = jidUserDigits(raw);
   const suffix = digits ? digits.slice(-4) : raw.slice(0, 4);
   return `…${suffix}${domain ? `@${domain}` : ''}`;
-}
-
-/** Baileys wants a pino-shaped logger; give it a silent one (we log ourselves). */
-export function createSilentLogger() {
-  const noop = () => {};
-  const logger = {
-    level: 'silent',
-    trace: noop, debug: noop, info: noop, warn: noop, error: noop, fatal: noop,
-    child: () => logger,
-  };
-  return logger;
 }
 
 export function ensureDir(dir) {

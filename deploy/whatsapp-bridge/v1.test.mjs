@@ -1,3 +1,4 @@
+import { startBridge } from './testdata/otel-bridge.mjs';
 import { randomUUID } from 'node:crypto';
 const generatedChallenge0 = randomUUID();
 const generatedChallenge1 = randomUUID();
@@ -26,7 +27,6 @@ import { invertLidMap } from './bridge_helpers.js';
 import { Projection } from './projection.js';
 import { Journal } from './journal.js';
 import { StreamProducer } from './queue.js';
-import { Metrics } from './obs.js';
 import { canonicalJson } from './canon.js';
 
 const tmpDir = () => mkdtempSync(path.join(tmpdir(), 'wa-bridge-'));
@@ -505,7 +505,7 @@ test('multi-post send keeps every stanza ref — initial, replay and GET agree',
   assert.equal(ctx.calls.length, 2);                 // replayed, not re-sent
 
   const v1 = createV1({ store, ctx, attachments: null,
-    self: () => null, health: () => ({}), metrics: null });
+    self: () => null, health: () => ({}) });
   const hit = fakeRes();
   await v1(fakeReq('GET', '/v1/actions/m1'), hit, new URL('http://b/v1/actions/m1'));
   assert.equal(hit.json.state, 'confirmed');
@@ -868,7 +868,7 @@ test('POST /v1/actions validates owner kinds before touching the store', async (
   const pg = fakePg();
   const v1 = createV1({
     store: new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' }),
-    ctx: fakeCtx(), attachments: null, self: () => null, health: () => ({}), metrics: null,
+    ctx: fakeCtx(), attachments: null, self: () => null, health: () => ({}),
   });
   const res = fakeRes();
   const url = new URL('http://b/v1/actions');
@@ -882,7 +882,7 @@ test('POST /v1/actions validates owner kinds before touching the store', async (
 test('unsupported ops are honest rejections, never 500s', async () => {
   const v1 = createV1({
     store: new ActionStore(fakePg(), { platform: 'whatsapp', accountKey: 'a' }),
-    ctx: fakeCtx(), attachments: null, self: () => null, health: () => ({}), metrics: null,
+    ctx: fakeCtx(), attachments: null, self: () => null, health: () => ({}),
   });
   const res = fakeRes();
   await v1(fakeReq('POST', '/v1/actions', {
@@ -899,7 +899,7 @@ test('GET /v1/actions/{id} returns the recorded row or 404', async () => {
   const ctx = fakeCtx();
   await runAction({ store, ctx, actionId: 'a9',
     owner: { kind: 'event_receipt', id: 'e1', generation: null }, op: 'send', request: REQ });
-  const v1 = createV1({ store, ctx, attachments: null, self: () => null, health: () => ({}), metrics: null });
+  const v1 = createV1({ store, ctx, attachments: null, self: () => null, health: () => ({}) });
   const hit = fakeRes();
   await v1(fakeReq('GET', '/v1/actions/a9'), hit, new URL('http://b/v1/actions/a9'));
   assert.equal(hit.json.state, 'confirmed');
@@ -913,7 +913,7 @@ test('PUT/GET /v1/attachments round-trips bytes; conflict answers 409', async ()
   try {
     const v1 = createV1({
       store: null, ctx: fakeCtx(), attachments: new AttachmentStore(dir),
-      self: () => null, health: () => ({}), metrics: null,
+      self: () => null, health: () => ({}),
     });
     const put = fakeRes();
     await v1(fakeReq('PUT', '/v1/attachments/out-a-0', Buffer.from('png-bytes')),
@@ -954,7 +954,7 @@ test('large attachment uploads reach the same send executor unchanged', async (t
       ctx.attachments = attachments;
       const handle = createV1({
         store: new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' }),
-        ctx, attachments, self: () => null, health: () => ({}), metrics: null,
+        ctx, attachments, self: () => null, health: () => ({}),
       });
       const server = createServer(async (req, res) => {
         if (!await handle(req, res, new URL(req.url, 'http://bridge'))) {
@@ -1046,7 +1046,6 @@ function captureDeps(dir) {
         receipts.push({ event_id, request });
         return { state: 'confirmed' };
       },
-      metrics: new Metrics(),
       jlog: () => {},
     },
   };
@@ -1356,59 +1355,6 @@ test('e2e: denied sender in an allowed room is captured but receipted never', as
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-// -- metrics ----------------------------------------------------------------------
-
-test('metrics accumulate low-cardinality counters and render text', () => {
-  const m = new Metrics();
-  m.inc('bridge_capture_total', { platform: 'whatsapp', outcome: 'enqueued' });
-  m.inc('bridge_capture_total', { platform: 'whatsapp', outcome: 'enqueued' });
-  m.set('bridge_journal_pending', { platform: 'whatsapp' }, 3);
-  const text = m.text();
-  assert.match(text, /bridge_capture_total\{[^}]*outcome="enqueued"[^}]*\} 2/);
-  assert.match(text, /bridge_journal_pending\{[^}]*platform="whatsapp"[^}]*\} 3/);
-});
-
-// -- action trace links -------------------------------------------------------------
-
-test('POST /v1/actions links the caller traceparent; invalid context carries none', async () => {
-  const { InMemorySpanExporter } = await import('@opentelemetry/sdk-trace-node');
-  const { initTracing } = await import('./tracing.js');
-  const exporter = new InMemorySpanExporter();
-  const tracer = initTracing({ exporter, serviceName: 'wa-test' });
-  try {
-    const pg = fakePg();
-    const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'acct-1' });
-    pg.works.set('1', workRow(3, { accountKey: 'acct-1' }));
-    const ctx = fakeCtx();
-    const v1 = createV1({ store, ctx, attachments: null, self: () => null,
-      health: () => ({}), metrics: null, tracer });
-
-    const tp = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
-    const body = { action_id: 'tl-1', owner: { kind: 'work', id: '1', generation: 3 },
-      op: 'send', request: REQ };
-    const req = fakeReq('POST', '/v1/actions', body);
-    req.headers = { traceparent: tp };
-    const res = fakeRes();
-    await v1(req, res, new URL('http://b/v1/actions'));
-    assert.equal(res.json.state, 'confirmed');
-
-    const bad = fakeReq('POST', '/v1/actions', { ...body, action_id: 'tl-2' });
-    bad.headers = { traceparent: 'not-a-traceparent' };
-    const res2 = fakeRes();
-    await v1(bad, res2, new URL('http://b/v1/actions'));
-    assert.equal(res2.json.state, 'confirmed');   // invalid context never blocks
-
-    await tracer.flush();
-    const spans = exporter.getFinishedSpans().filter((s) => s.name === 'bridge.action.attempt');
-    assert.equal(spans.length, 2);
-    assert.equal(spans[0].links.length, 1);
-    assert.equal(spans[0].links[0].context.traceId, '4bf92f3577b34da6a3ce929d0e0e4736');
-    assert.equal(spans[0].links[0].context.spanId, '00f067aa0ba902b7');
-    assert.equal(spans[0].attributes['nora.trace_kind'], 'queue');
-    assert.equal(spans[1].links.length, 0);
-  } finally { await tracer.shutdown().catch(() => {}); }
-});
-
 test('POST /v1/reads roster answers the shape Nora decodes (testdata/roster_read.json)', async () => {
   const fixture = JSON.parse(readFileSync(new URL('./testdata/roster_read.json', import.meta.url)));
   const ctx = fakeCtx();
@@ -1418,7 +1364,7 @@ test('POST /v1/reads roster answers the shape Nora decodes (testdata/roster_read
   };
   const lidToPhone = fixture.lid_to_phone;
   const v1 = createV1({ store: null, ctx, attachments: null, self: () => null,
-    health: () => ({}), metrics: null,
+    health: () => ({}),
     identityMaps: () => ({ lidToPhone, phoneToLid: invertLidMap(lidToPhone) }) });
   const res = fakeRes();
   await v1(fakeReq('POST', '/v1/reads', {
@@ -1426,4 +1372,13 @@ test('POST /v1/reads roster answers the shape Nora decodes (testdata/roster_read
   }), res, new URL('http://b/v1/reads'));
   assert.equal(res.status, 200);
   assert.deepEqual(res.json, fixture.response);
+});
+
+test('GET /metrics returns 404 on the running bridge', { timeout: 10000 }, async (t) => {
+  const bridge = await startBridge(t);
+  assert.equal((await bridge.get('/health')).status, 200);
+  const missing = await bridge.get('/metrics');
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await missing.json(), { error: 'not_found' });
+  await bridge.stop();
 });

@@ -33,7 +33,6 @@
  *   POST /send-media  - { jid, media_type, data_base64, ... } (legacy)
  *   POST /edit        - { jid, id, text }                     (legacy)
  *   POST /react       - { jid, message_id, emoji, remove? }   (legacy)
- *   GET  /metrics     - Prometheus counters (bearer required)
  *   POST /v1/actions                - reserved durable action
  *   GET  /v1/actions/{action_id}    - recorded action state (readback)
  *   GET  /v1/self                   - {platform, primary, aliases[]}
@@ -63,9 +62,9 @@ import { Projection } from './projection.js';
 import { AttachmentStore } from './media.js';
 import { ActionStore, receiptIntentIds } from './store.js';
 import { createV1, runAction } from './actions.js';
-import { initTracing, otlpEndpoint } from './tracing.js';
+import { metrics } from '@opentelemetry/api';
 import { createPipeline } from './pipeline.js';
-import { Metrics, jlog } from './obs.js';
+import { logger, jlog } from './obs.js';
 import {
   groupsUpsertObservations,
   groupsUpdateObservations,
@@ -84,7 +83,6 @@ import {
   createEventBuffer,
   createRecentMessageCache,
   createReconnectScheduler,
-  createSilentLogger,
   ensureDir,
   extractMessageEvent,
   getMessageContent,
@@ -134,33 +132,33 @@ const ATTACH_DIR = process.env.NORA_BRIDGE_ATTACH_DIR
 const DATABASE_URL = process.env.DATABASE_URL || process.env.NORA_DATABASE_URL || '';
 
 if (!PAIR_MODE && !BRIDGE_TOKEN) {
-  console.error('[bridge] NORA_BRIDGE_API_TOKEN is not set; refusing to start an unauthenticated bridge');
+  logger.error('NORA_BRIDGE_API_TOKEN is not set; refusing to start an unauthenticated bridge');
   process.exit(2);
 }
 if (DURABLE) {
   // A half-configured durable bridge is a lie about durability — refuse to
   // boot rather than journal events that can never reach the stream.
   if (!REDIS_URL) {
-    console.error('[bridge] NORA_BRIDGE_JOURNAL is set but NORA_REDIS_URL is not; refusing to start');
+    logger.error('NORA_BRIDGE_JOURNAL is set but NORA_REDIS_URL is not; refusing to start');
     process.exit(2);
   }
   if (!/^[0-9a-fA-F]+$/.test(CORRELATION_KEY_HEX) || CORRELATION_KEY_HEX.length < 32) {
-    console.error('[bridge] NORA_BRIDGE_CORRELATION_KEY must be a hex HMAC key (>=16 bytes); refusing to start');
+    logger.error('NORA_BRIDGE_CORRELATION_KEY must be a hex HMAC key (>=16 bytes); refusing to start');
     process.exit(2);
   }
   if (!ACCOUNT_KEY) {
-    console.error('[bridge] NORA_BRIDGE_ACCOUNT_KEY is required in durable mode (opaque account leg); refusing to start');
+    logger.error('NORA_BRIDGE_ACCOUNT_KEY is required in durable mode (opaque account leg); refusing to start');
     process.exit(2);
   }
   if (!DATABASE_URL) {
-    console.error('[bridge] WARNING: DATABASE_URL unset — /v1/actions will answer 503 (no durable action reservation)');
+    logger.error('WARNING: DATABASE_URL unset — /v1/actions will answer 503 (no durable action reservation)');
   }
 } else if (!PAIR_MODE) {
-  console.log('[bridge] NORA_BRIDGE_JOURNAL unset — legacy SSE mode (no durable capture)');
+  logger.info('NORA_BRIDGE_JOURNAL unset — legacy SSE mode (no durable capture)');
 }
 
 function log(line) {
-  console.log(`[bridge] ${line}`);
+  logger.info(line);
 }
 
 // -- State ------------------------------------------------------------------
@@ -200,7 +198,6 @@ const sseClients = new Set();
 
 // -- Durable capture objects (null in legacy mode) ----------------------------
 
-const metrics = new Metrics();
 let journal = null;
 let projection = null;
 let attachments = null;
@@ -231,14 +228,6 @@ function selfForms() {
 function selfAliases() {
   const s = selfForms();
   return new Set([s.phone && phoneForm(s.phone), s.lid && lidForm(s.lid)].filter(Boolean));
-}
-
-// OTel producer/attempt/custody spans; null when no exporter endpoint is
-// configured — the callsites then no-op. A batch exporter means an OTLP
-// outage drops spans, never events.
-const tracer = initTracing();
-if (DURABLE && tracer) {
-  console.log(`[bridge] otel spans → ${otlpEndpoint().replace(/\/v1\/traces.*$/, '/v1/traces')}`);
 }
 
 // The executor context shared by /v1/actions and the queued-receipt step.
@@ -298,7 +287,20 @@ lidScanTimer.unref();
 
 // -- Baileys socket ------------------------------------------------------------
 
-const baileysLogger = createSilentLogger();
+const baileysLogger = logger.child({ component: 'baileys' }, { level: 'warn' });
+const sessionMeter = metrics.getMeter('whatsapp-bridge');
+const sessionGauge = sessionMeter.createObservableGauge('nora.bridge.session.state');
+const disconnects = sessionMeter.createCounter('nora.bridge.session.disconnects');
+const sessionStates = ['connected', 'disconnected', 'logged_out', 'unavailable'];
+let sessionChecked = !paired;
+
+sessionGauge.addCallback((measurement) => {
+  const current = connected ? 'connected' : loggedOut ? 'logged_out'
+    : sessionChecked ? 'disconnected' : 'unavailable';
+  for (const state of sessionStates) {
+    measurement.observe(Number(current === state), { 'nora.platform': 'whatsapp', state });
+  }
+});
 const scheduleReconnect = createReconnectScheduler(() => startSocket(), {
   baseDelayMs: 1000,
   maxDelayMs: 60000,
@@ -387,8 +389,7 @@ async function startSocket() {
       connected = true;
       paired = true;
       scheduleReconnect.reset();
-      const me = socket.user;
-      log(`connected phone=${jidUserDigits(me?.id) || '?'} lid=${jidUserDigits(me?.lid) || '?'}`);
+      log('WhatsApp session connected');
       if (PAIR_MODE) {
         log('pairing complete; credentials saved to session dir');
         // Give Baileys a moment to flush creds before exiting.
@@ -400,6 +401,10 @@ async function startSocket() {
       if (closed && statusCode !== DisconnectReason.loggedOut) return;
       closed = true;
       connected = false;
+      sessionChecked = true;
+      const reason = Number.isInteger(statusCode) && statusCode >= 100 && statusCode <= 599
+        ? String(statusCode) : 'unknown';
+      disconnects.add(1, { 'nora.platform': 'whatsapp', reason });
       if (statusCode === DisconnectReason.loggedOut) {
         // Do NOT delete the session, do NOT reconnect-loop. Keep serving
         // HTTP so /health can report paired:false and the operator can
@@ -407,10 +412,10 @@ async function startSocket() {
         loggedOut = true;
         paired = false;
         scheduleReconnect.cancel();
-        log('LOGGED OUT by WhatsApp — session kept on disk; re-pair with: node bridge.js --pair');
+        logger.warn('LOGGED OUT by WhatsApp — session kept on disk; re-pair with: node bridge.js --pair');
         if (PAIR_MODE) process.exit(1);
       } else {
-        log(`connection closed (reason=${statusCode ?? 'unknown'}); reconnecting with backoff`);
+        logger.warn({ reason }, 'WhatsApp session closed; reconnecting with backoff');
         scheduleReconnect.scheduleReconnect();
       }
     }
@@ -590,13 +595,13 @@ function ambiguousFor(msg, opened) {
  */
 function captureDied(err) {
   if (err instanceof JournalError) {
-    log(`CAPTURE JOURNAL BROKEN — stopping upstream and exiting: ${err.message}`);
+    logger.error('capture journal broken; stopping upstream and exiting');
     jlog('capture.halt', { reason: 'journal_broken' });
     try { sock?.end(); } catch { try { sock?.ws?.close(); } catch { /* already gone */ } }
     setTimeout(() => process.exit(1), 300).unref();
     return;
   }
-  log(`capture pipeline error: ${err?.message || err}`);
+  logger.error({ 'error.type': err?.name }, 'capture pipeline failed');
 }
 
 // -- Durable bootstrap ---------------------------------------------------------
@@ -608,7 +613,7 @@ async function initDurable() {
   try {
     journal.probe();
   } catch (err) {
-    console.error(`[bridge] journal preflight failed (${err?.message || err}); refusing upstream`);
+    logger.error({ 'error.type': err?.name }, 'journal preflight failed; refusing upstream');
     process.exit(2);
   }
   attachments = new AttachmentStore(ATTACH_DIR);
@@ -641,12 +646,15 @@ async function initDurable() {
     if (pipeline) pipeline.pump()?.catch(captureDied);
   });
   redisClient.on('end', () => { redisUp = false; });
-  redisClient.on('error', (err) => { redisUp = false; log(`redis error: ${err?.message || err}`); });
+  redisClient.on('error', (err) => {
+    redisUp = false;
+    logger.warn({ 'error.type': err.name }, 'Redis connection error');
+  });
   try {
     await redisClient.connect();
   } catch (err) {
     redisUp = false;
-    log(`redis unavailable at boot (${err?.message || err}) — capture journals until it returns`);
+    logger.warn({ 'error.type': err.name }, 'Redis unavailable at boot; retaining journal for replay');
   }
 
   const producer = new StreamProducer(redisClient, streamName('whatsapp', ACCOUNT_KEY));
@@ -659,14 +667,14 @@ async function initDurable() {
       return downloadMediaMessage(rawMsg, 'buffer', {},
         { logger: baileysLogger, reuploadRequest: sock.updateMediaMessage });
     },
-    runReceipt: async ({ event_id, request, traceLinks }) => runAction({
+    runReceipt: async ({ event_id, request }) => runAction({
       store: actionStore, ctx: actionCtx,
       actionId: `${event_id}:react:0`,
       owner: { kind: 'event_receipt', id: event_id, generation: null },
-      op: 'react', request, metrics, tracer, traceLinks,
+      op: 'react', request,
     }),
     emitLegacy: emitEvent,
-    metrics, jlog, tracer,
+    jlog,
   });
 
   if (redisUp) {
@@ -907,7 +915,6 @@ const handleV1 = createV1({
   get store() { return actionStore; },
   ctx: actionCtx,
   identityMaps: () => ({ lidToPhone, phoneToLid }),
-  tracer,
   get attachments() { return attachments; },
   get sock() { return sock; },
   self: () => {
@@ -925,7 +932,6 @@ const handleV1 = createV1({
     };
   },
   health: healthV1,
-  metrics,
 });
 
 const server = http.createServer(async (req, res) => {
@@ -945,10 +951,6 @@ const server = http.createServer(async (req, res) => {
       case 'GET /health': return handleHealth(req, res);
       case 'GET /events': return handleEvents(req, res);
       case 'GET /self': return handleSelf(req, res);
-      case 'GET /metrics': {
-        res.writeHead(200, { 'content-type': 'text/plain; version=0.0.4' });
-        return res.end(metrics.text());
-      }
       case 'POST /send': return await handleSend(req, res);
       case 'POST /send-media': return await handleSendMedia(req, res);
       case 'POST /edit': return await handleEdit(req, res);
@@ -973,7 +975,7 @@ const server = http.createServer(async (req, res) => {
 // Pairing serves no HTTP, so it never contends for the live bridge's port.
 if (!PAIR_MODE) {
   server.listen(PORT, '0.0.0.0', () => {
-    log(`listening on 0.0.0.0:${PORT} (session: ${SESSION_DIR})`);
+    log(`listening on 0.0.0.0:${server.address().port}`);
     if (!paired) {
       log('NOT PAIRED — no creds.json in session dir. HTTP surface is up; pair with: node bridge.js --pair');
     }
@@ -989,7 +991,7 @@ if (DURABLE) {
 if (PAIR_MODE) {
   log('pairing mode: scan the QR');
   startSocket().catch((err) => {
-    log(`pairing failed: ${err?.message || err}`);
+    logger.error({ 'error.type': err.name }, 'pairing failed');
     process.exit(1);
   });
 } else if (paired) {

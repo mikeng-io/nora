@@ -529,7 +529,7 @@ async function capturedEnvelopes(events, { room = GROUP } = {}) {
       },
       attachments: { maxBytes: 1 << 20, putInbound: () => ({ key: 'k', size: 0 }) },
       downloadMedia: null, runReceipt: null, emitLegacy: null,
-      metrics: null, jlog: () => {},
+      jlog: () => {},
     });
     for (const ev of events) await pipeline.capture(ev, null);
     await pipeline.pump();
@@ -626,7 +626,7 @@ async function runCapture(events, { room = GROUP, journalPath } = {}) {
     },
     attachments: { maxBytes: 1 << 20, putInbound: () => ({ key: 'k', size: 0 }) },
     downloadMedia: null, runReceipt: null, emitLegacy: null,
-    metrics: null, jlog: () => {},
+    jlog: () => {},
   });
   for (const ev of events) await pipeline.capture(ev, null);
   await pipeline.pump();

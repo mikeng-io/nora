@@ -5,6 +5,8 @@
  * Run: npm test   (node --test)
  */
 
+import { startBridge } from './testdata/otel-bridge.mjs';
+import { attributes } from './testdata/otel-sink.mjs';
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
@@ -251,7 +253,11 @@ function socketHarness({
     ${socketCode}
     ({ startSocket, scheduleReconnect, status: () => ({ connected, paired, loggedOut }) })
   `, {
-    createSilentLogger: () => ({}),
+    logger: { child: () => ({}), warn: () => {} },
+    metrics: { getMeter: () => ({
+      createObservableGauge: () => ({ addCallback() {} }),
+      createCounter: () => ({ add() {} }),
+    }) },
     createReconnectScheduler: (start, options) => createReconnectScheduler(start, {
       ...options, setTimeoutFn: setTimer(timers), clearTimeoutFn: (id) => timers.delete(id),
       rand: () => 0.5,
@@ -260,7 +266,7 @@ function socketHarness({
     SESSION_DIR: sessionDir,
     PAIR_MODE: false,
     DEFAULT_CONNECTION_CONFIG,
-    DisconnectReason: { loggedOut: 401 },
+    DisconnectReason: { loggedOut: 401, multideviceMismatch: 405 },
     useMultiFileAuthState: async (dir) => {
       assert.equal(dir, sessionDir);
       return { state: {}, saveCreds: () => {} };
@@ -1031,4 +1037,53 @@ test('the pairing QR renders as a terminal block that tracks its input', () => {
   assert.match(a, /[\u2580\u2584\u2588]/);
   assert.ok(a.split('\n').length >= 20);
   assert.notEqual(a, renderQr(qr(121)));
+});
+
+test('baileys warnings reach the log pipeline', { timeout: 10000 }, async (t) => {
+  const bridge = await startBridge(t, { paired: true });
+  await bridge.send('log');
+  await bridge.stop();
+  const logs = bridge.sink.logs();
+  const warning = logs.find(({ body }) => body.stringValue === 'synthetic transport warning');
+  assert.equal(warning?.severityNumber, 13);
+  assert.equal(attributes(warning.attributes).component, 'baileys');
+  const fields = attributes(warning.attributes);
+  for (const key of ['token', 'node', 'err']) assert.equal(fields[key], undefined);
+  assert.ok(!logs.some(({ body }) => body.stringValue === 'synthetic transport info'));
+});
+
+function sessionStates(sink) {
+  const gauge = sink.metrics().findLast(({ name }) => name === 'nora.bridge.session.state');
+  const points = gauge?.gauge.dataPoints ?? [];
+  for (const point of points) assert.equal(attributes(point.attributes)['nora.platform'], 'whatsapp');
+  return Object.fromEntries(points.map(({ attributes: attrs, asDouble }) =>
+    [attributes(attrs).state, asDouble]));
+}
+
+test('a 405 close increments the disconnect counter and sets state disconnected', { timeout: 10000 }, async (t) => {
+  const bridge = await startBridge(t, { paired: true });
+  await bridge.send('open');
+  await bridge.send('close');
+  await bridge.stop();
+  const counter = bridge.sink.metrics().findLast(({ name }) => name === 'nora.bridge.session.disconnects');
+  assert.deepEqual(counter?.sum.dataPoints.map((point) => [attributes(point.attributes), point.asDouble]), [
+    [{ 'nora.platform': 'whatsapp', reason: '405' }, 1],
+  ]);
+  assert.deepEqual(sessionStates(bridge.sink), {
+    connected: 0, disconnected: 1, logged_out: 0, unavailable: 0,
+  });
+});
+
+test('the bridge process healthy while the session is disconnected reports disconnected', { timeout: 10000 }, async (t) => {
+  const bridge = await startBridge(t, { paired: true });
+  await bridge.send('open');
+  assert.equal((await (await bridge.get('/health')).json()).connected, true);
+  await bridge.send('close');
+  const health = await bridge.get('/health');
+  assert.equal(health.status, 200);
+  const status = await health.json();
+  assert.equal(status.ok, true);
+  assert.equal(status.connected, false);
+  await bridge.stop();
+  assert.equal(sessionStates(bridge.sink).disconnected, 1);
 });

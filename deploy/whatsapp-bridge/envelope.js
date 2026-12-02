@@ -27,6 +27,10 @@
  *                                                   `:na`, ambiguity retained)
  */
 import { createHmac, createHash } from 'node:crypto';
+import { ROOT_CONTEXT, defaultTextMapGetter, trace } from '@opentelemetry/api';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
+
+const traceContext = new W3CTraceContextPropagator();
 
 export const ENVELOPE_VERSION = 2;
 const SEP = '\x1f';
@@ -61,19 +65,11 @@ export function eventId(sourceKey, keyBytes, keyVersion) {
   return `v${keyVersion}:${digest}`;
 }
 
-/**
- * W3C `traceparent` — version, 32-hex trace id, 16-hex span id, flags.
- * All-zero ids are spec-invalid: a zero context links to nothing.
- */
 export function validateTraceparent(value) {
   if (typeof value !== 'string') return false;
-  const parts = value.split('-');
-  if (parts.length !== 4) return false;
-  if (parts[0] === 'ff') return false;
-  if (parts[1].length !== 32 || parts[2].length !== 16) return false;
-  if (parts[1] === '0'.repeat(32) || parts[2] === '0'.repeat(16)) return false;
-  const hex = (s) => [...s].every((c) => '0123456789abcdef'.includes(c));
-  return hex(parts[1]) && hex(parts[2]);
+  return trace.getSpanContext(traceContext.extract(
+    ROOT_CONTEXT, { traceparent: value }, defaultTextMapGetter,
+  )) !== undefined;
 }
 
 /** The `v` a record emits: 2 iff it carries anything a v1 reader cannot
