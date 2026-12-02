@@ -1132,3 +1132,20 @@ authored reaction and suppresses subsequent progress replacement. Its lock
 serializes queued resolution with that handover; a pending reaction releases a
 suppressed resolution claim so failure or cancellation can resolve normally.
 Success settles the indicator and leaves the model's chosen emoji in place.
+
+## A brief's pre-flight is a search, not a recollection
+
+Review confirms a brief; it does not discover what the brief should say. Three
+first-round brief reviews returned blockers that the author's own searches
+would have caught, each because a list was written from memory rather than
+from a search:
+
+- the browser replacement (NOR-21, PR #806): two revocation tests named by
+  prefix did not exist, ten files naming the removed tool sat outside every
+  unit's write set, and one clause of an item had no check;
+- the WhatsApp reconnect brief (NOR-117): three Node tests were named without
+  a hosted job that ran them;
+- the OpenTelemetry restructure (ADR 0041): the named CI job ran lint only,
+  and two processes importing the removed metrics module (`bridge-projection`
+  and the host session-probe unit) were in no write set.
+

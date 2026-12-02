@@ -83,6 +83,7 @@ three times becomes a row here.
 | Validation follows impact. | Focused local checks prove the changed behaviour; never a full local pre-PR suite. The hosted fast baseline and the on-demand full suite are reported separately, and a skipped run claims nothing. Automatic checks take three minutes, five at most; a timeout fails. | `test_ci_plan`; `nora-land` |
 | A merge, deploy or fix is claimed only after it is read back. | The merge commit is on `origin/master`, the container runs the image, or the row exists. | `nora-land`; `nora-readback` |
 | Cite only what was opened. | A file, test or function named in a PR was read in that session; a definition is not a caller. | review |
+| A brief's pre-flight is a search, not a recollection. | Each existing test it names is confirmed by an exact `def <name>(` search; each unit's write set comes from `git grep` for every name it removes or renames, every process and host unit that imports it included; each hosted check names a job whose steps run that test. | review; [why](conventions-rationale.md#a-briefs-pre-flight-is-a-search-not-a-recollection) |
 | The merge names the reviewed head. | `gh pr merge --merge --match-head-commit <reviewed sha>`; a push after review is reviewed again. | `nora-land` |
 
 ### Reviewing a change
