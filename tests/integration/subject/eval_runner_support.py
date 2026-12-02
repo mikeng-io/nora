@@ -213,7 +213,7 @@ def _run_inputs(tmp_path: Path, *cases: dict, config: Path, k: int, family_statu
         "served_model": JUDGE + "-served", "families": {"controls": {"status": family_status}},
     }
     payload["receipt_id"] = receipt_content_id(payload)
-    calibration_receipt = write_receipt(payload, evidence)
+    calibration_receipt = write_receipt(payload, tmp_path / "calibration-evidence")
     lock = JudgeLock(1, version, JUDGE, JUDGE + "-served", "generated-subject",
                      calibration_digest, 256 * 1024, payload["receipt_id"], None)
     lock = replace(lock, operator_approval=f"lock:{lock_hash(lock)}")
@@ -228,7 +228,9 @@ def _run_inputs(tmp_path: Path, *cases: dict, config: Path, k: int, family_statu
 
 
 @pytest.fixture
-def inputs_for(tmp_path, example_config_path):
+def inputs_for(tmp_path, example_config_path, monkeypatch):
+    monkeypatch.setenv("NORA_EVAL_EVIDENCE", str(tmp_path / "calibration-evidence"))
+
     def build(*cases, k=1, family_status="pass"):
         return _run_inputs(tmp_path, *cases, config=example_config_path, k=k,
                            family_status=family_status)

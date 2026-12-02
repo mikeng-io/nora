@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from evals import judge_lock
 from evals.approvals import append_approval
 from evals.calibrate import write_receipt
 from evals.judge import SYSTEM_PROMPT
@@ -12,6 +13,7 @@ from evals.judge_lock import (
     CALIBRATION_PATH,
     JudgeLock,
     LockError,
+    activate_lock,
     file_digest,
     judge_version,
     load_lock,
@@ -31,10 +33,10 @@ def private_dir(path):
     return path
 
 
-def receipt_payload_for(calibration_digest: str, *, status="pass", judge=None) -> dict:
+def receipt_payload_for(calibration_digest: str, *, status="pass") -> dict:
     payload = {
         "schema_version": 1,
-        "judge_version": judge or judge_version(),
+        "judge_version": judge_version(),
         "calibration_set_digest": calibration_digest,
         "served_model": "served-judge",
         "families": {family: {"status": status, "total": 1, "matches": 1,
@@ -78,6 +80,38 @@ def test_version_hashes_every_input_and_input_changes_change_it():
     assert base != judge_version(projection_schema_version=PROJECTION_SCHEMA_VERSION + 1)
     assert base != judge_version(rubric_bytes=b"changed rubric")
     assert base != judge_version(parser_source="def parse_judge_answer(): pass")
+
+
+def test_version_reads_the_canonical_rubric_from_disk(tmp_path, monkeypatch):
+    monkeypatch.setattr(judge_lock, "EVALS_ROOT", tmp_path)
+    legacy = tmp_path / "rebuilt"
+    legacy.mkdir()
+    (legacy / "rubric.py").write_text("# generated legacy rubric\n")
+    rubric = tmp_path / "rubrics.yaml"
+    rubric.write_text("criterion: generated\n")
+    before = judge_version()
+    rubric.write_text("criterion: changed\n")
+    assert judge_version() != before
+
+
+@pytest.mark.parametrize(("field", "message"), [
+    ("families", "content does not match"),
+    ("judge_version", "does not match the current judge and set"),
+    ("calibration_set_digest", "does not match the current judge and set"),
+])
+def test_activation_refuses_a_mismatched_calibration_receipt(tmp_path, field, message):
+    lock_path, calibration, evidence, _, original = fixture(tmp_path)
+    before = lock_path.read_bytes()
+    receipt = original | {field: "0" * 64}
+    if field != "families":
+        receipt["receipt_id"] = receipt_content_id(receipt)
+        write_receipt(receipt, evidence)
+    else:
+        (evidence / f"{original['receipt_id']}.receipt.json").write_text(json.dumps(receipt))
+    with pytest.raises(LockError, match=message):
+        activate_lock(receipt["receipt_id"], judge_alias="judge-alias", subject_model="subject-model",
+                      evidence_root=evidence, lock_path=lock_path, calibration_path=calibration)
+    assert lock_path.read_bytes() == before
 
 
 def test_committed_lock_matches_the_contract_and_calibration_bytes():
@@ -135,11 +169,11 @@ def test_preflight_rejects_tampered_receipt_content_after_hash_lock_and_approval
 
 def test_preflight_rejects_swapped_receipt_after_content_integrity_passes(tmp_path):
     lock_file, calibration, evidence, approvals, receipt = fixture(tmp_path)
-    other = receipt_payload_for(receipt["calibration_set_digest"], judge="different-version")
+    other = receipt_payload_for(receipt["calibration_set_digest"], status="fail")
     receipt_file = evidence / f"{receipt['receipt_id']}.receipt.json"
     receipt_file.write_text(json.dumps(other))
     os.chmod(receipt_file, 0o600)
-    with pytest.raises(LockError, match="does not match the lock"):
+    with pytest.raises(LockError, match="content does not match its id"):
         require_calibrated_lock(lock_path=lock_file, calibration_path=calibration,
             evidence_root=evidence, approvals_path=approvals, required_families=FAMILIES)
 

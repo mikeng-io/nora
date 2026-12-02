@@ -78,7 +78,10 @@ recorded as missing, never invented; it invalidates only a claim that needs it.
 One **judge contract** applies to a run, with the model as a setting. One judge
 decides each judged expectation; no reconciliation layer exists. The judge's
 served model differs from the subject's served model, as reported by the
-gateway, and both served identities are recorded in the judge lock.
+gateway. The judge lock records the judge's served model. Each trial receipt
+records the subject's observed served models. A successful subject response
+with a missing served identity or an identity matching the judge makes
+validity ERROR. A trial can complete without any subject dispatches.
 
 The judge input is ordered:
 
@@ -117,16 +120,19 @@ passed; an unpassed family means its behaviour is not measured.
 ## Lifecycle, approval and comparability
 
 The run lifecycle has three governance artifacts: the judge lock, the run
-plan and the run receipt. The judge lifecycle is version hash, judge lock,
-calibration, then frozen. A run plan binds case versions, each corpus's k and
-binding statistic, the judge lock hash, the subject SHA, the source cut and
-the budget. Run plans and judge locks are approved by the operator with a
-command on the host. The approval lives outside every agent worktree, an agent
-cannot write it, and the runner reads it before spend.
+plan and the run receipt. The judge lifecycle is contract version, calibration
+receipt, committed judge lock, then operator lock approval. A run plan binds
+case versions, each corpus's k and binding statistic, the judge lock hash,
+the subject SHA, the source cut and the budget. The operator approves run
+plans and judge locks with a
+command on the host. The approval lives outside every agent worktree and
+identifies the host account. Only the operator runs approval commands. The
+runner reads the approvals before spend.
 
 The **run budget** gates subject and judge dispatches alike. Before spend, the
-run states an estimate in requests; the budget counts every subject request,
-judge request, retry and output reservation on the actual dispatch path.
+plan states a planning estimate from messages, advances and judged expectations.
+A live plan requires an explicit request cap. The budget counts every subject
+request, judge request, retry and output reservation on the actual dispatch path.
 Exhaustion turns every remaining trial into ERROR, never a skip. Budget room
 is not permission to retry or rescore, and unknown usage remains unknown.
 Latency, tokens, cache use, external work and database read cost accompany

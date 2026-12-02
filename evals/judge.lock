@@ -2,7 +2,7 @@
   "calibration_set_digest": "b6dd883c463503995158766681c8f29910f29f24c29147306c134f6da19ecd99",
   "input_byte_budget": 262144,
   "judge_alias": "unassigned",
-  "judge_version": "76b72870803b2901417206d7fba8c755a7f4e042faf86b2a04485b1ad49e4370",
+  "judge_version": "2c6f9351738a3c1f87d9cc53419d13c9131e390df8f621f18edc6ae3e225a862",
   "operator_approval": null,
   "receipt_id": null,
   "served_model": "unassigned-served",
