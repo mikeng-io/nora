@@ -194,5 +194,26 @@
     "old": "ceiling=ceiling, now=now,",
     "new": "ceiling=ceiling,",
     "target": "tests/infra/test_pass_anchors.py::test_review_anchors_use_semantic_time_for_claim_expiry"
+  },
+  {
+    "name": "A timed-out journey closes the cancelled invocation steps",
+    "file": "nora/agent/replay_capture.py",
+    "old": "            if _cancelling():\n                self._close_cancelled_steps()",
+    "new": "            pass",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_timed_out_turn_closes_the_in_flight_record[model]"
+  },
+  {
+    "name": "A timed-out journey records an undispatched cleanup call as cancelled",
+    "file": "nora/agent/replay_capture.py",
+    "old": "                error_type=None if shutdown else error_type,",
+    "new": "                error_type=error_type,",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_timed_out_turn_closes_the_in_flight_record[model]"
+  },
+  {
+    "name": "A timed-out journey closes an in-flight tool step",
+    "file": "nora/agent/replay_capture.py",
+    "old": "        for attempt, tool in self._open_tools.values():",
+    "new": "        for attempt, tool in ():",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_timed_out_turn_closes_the_in_flight_record[tool]"
   }
 ]
