@@ -1,0 +1,142 @@
+[
+  {
+    "name": "Advance changes the clock the production poller reads",
+    "file": "evals/runner.py",
+    "old": "instant = clock.advance(target)",
+    "new": "instant = clock()",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_commitment_comes_due_and_the_proactive_pass_settles"
+  },
+  {
+    "name": "An advance cannot rewind the moving semantic clock",
+    "file": "nora/subject/obtain.py",
+    "old": "if at < now:",
+    "new": "if False:",
+    "target": "tests/unit/test_semantic_time_production_parity.py::test_semantic_advance_is_monotonic_on_the_same_clock"
+  },
+  {
+    "name": "The production entry point cannot pass the eval clock",
+    "file": "nora/__main__.py",
+    "old": "deps = await build_dependencies(cfg)",
+    "new": "deps = await build_dependencies(cfg, clock=lambda: None)",
+    "target": "tests/unit/test_semantic_time_production_parity.py::test_no_production_config_or_entry_point_sets_the_eval_clock"
+  },
+  {
+    "name": "Historical admission stamps remain visible to the due poller",
+    "file": "nora/app/composition.py",
+    "old": "engine.update_execution_options(semantic_clock=None if clock is wall_clock else clock)",
+    "new": "engine.update_execution_options(semantic_clock=None)",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_commitment_comes_due_and_the_proactive_pass_settles"
+  },
+  {
+    "name": "Default composition preserves database timestamps",
+    "file": "nora/app/composition.py",
+    "old": "engine.update_execution_options(semantic_clock=None if clock is wall_clock else clock)",
+    "new": "engine.update_execution_options(semantic_clock=clock)",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_composed_default_admission_keeps_database_wall_timestamps"
+  },
+  {
+    "name": "Released proactive claims are retryable",
+    "file": "evals/journey_graph.py",
+    "old": "_PROACTIVE_TERMINAL = {\"closed\", \"parked\"}",
+    "new": "_PROACTIVE_TERMINAL = {\"closed\", \"parked\", \"released\"}",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_released_proactive_claim_keeps_waiting"
+  },
+  {
+    "name": "Pending debrief obligations are retryable",
+    "file": "evals/journey_graph.py",
+    "old": "_DEBRIEF_TERMINAL = {\"settled\", \"parked\"}",
+    "new": "_DEBRIEF_TERMINAL = {\"settled\", \"parked\", \"pending\"}",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_pending_debrief_waits_for_its_exact_obligation"
+  },
+  {
+    "name": "An open intention has no terminal ending",
+    "file": "evals/journey_graph.py",
+    "old": "_INTENTION_TERMINAL = {\"ended\"}",
+    "new": "_INTENTION_TERMINAL = {\"ended\", \"open\"}",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_open_intention_is_not_a_terminal_ending"
+  },
+  {
+    "name": "Capture refuses multiple rows rooted in one cause",
+    "file": "evals/journey_graph.py",
+    "old": "if len(ids) > 1:",
+    "new": "if False:",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_ambiguous_capture_errors_when_two_canonical_rows_share_a_cause"
+  },
+  {
+    "name": "A corrected claim must supersede its earlier revision",
+    "file": "nora/infra/sql/cognitive_graph_store.py",
+    "old": "    CLAIM: \"superseded\",",
+    "new": "    CLAIM: None,",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_correction_supersedes_and_later_recall_uses_it"
+  },
+  {
+    "name": "A failed act requires its authority's intention to remain open",
+    "file": "evals/journey_graph.py",
+    "old": "and (outcome != \"failed\" or row[\"state\"] == \"open\")",
+    "new": "and True",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_failed_act_check_rejects_an_intention_that_ended"
+  },
+  {
+    "name": "A rescheduled intention has a changed trigger",
+    "file": "evals/journey_graph.py",
+    "old": "and row[\"trigger_changed\"] is True",
+    "new": "and True",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_rescheduled_means_a_superseded_trigger_with_an_open_replacement"
+  },
+  {
+    "name": "A lesson must cite the declared source",
+    "file": "evals/journey_graph.py",
+    "old": "SELECT 1 FROM edge WHERE unit = :unit AND src_id = lesson.id\n                    AND dst_id = :item AND type = 'cites' AND state = 'live'",
+    "new": "SELECT 1 FROM edge WHERE unit = :unit AND src_id = lesson.id\n                    AND type = 'cites' AND state = 'live'",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_lesson_check_requires_the_source_citation_and_the_later_pass_dependence"
+  },
+  {
+    "name": "A lesson must be used by the declared pass",
+    "file": "evals/journey_graph.py",
+    "old": "AND pass = ANY(:passes) AND type IN ('draws_on', 'rests_on')",
+    "new": "AND type IN ('draws_on', 'rests_on')",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_lesson_check_requires_the_source_citation_and_the_later_pass_dependence"
+  },
+  {
+    "name": "A window judge must see evidence from each stimulus",
+    "file": "evals/dispatch.py",
+    "old": "return names[first:last + 1]",
+    "new": "return (row.at,)",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_correction_supersedes_and_later_recall_uses_it"
+  },
+  {
+    "name": "Factoring repeated requests fits the full tool projection",
+    "file": "evals/projection.py",
+    "old": "projection = _factor(projection, sources)",
+    "new": "projection = projection",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_full_tool_turn_fits_both_evidence_budgets"
+  },
+  {
+    "name": "Missing ID refuses replay",
+    "file": "evals/replay_stimulus.py",
+    "old": "FROM messages WHERE id = :id",
+    "new": "FROM messages WHERE id <= :id",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_replay_sends_the_source_message_through_the_front_door[missing]"
+  },
+  {
+    "name": "Foreign room refuses replay",
+    "file": "evals/replay_stimulus.py",
+    "old": "AND conversation_id = :room\n                  AND ts > :cut",
+    "new": "AND ts > :cut",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_replay_sends_the_source_message_through_the_front_door[foreign_room]"
+  },
+  {
+    "name": "Before the cut refuses replay",
+    "file": "evals/replay_stimulus.py",
+    "old": "AND ts > :cut AND is_nora",
+    "new": "AND is_nora",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_replay_sends_the_source_message_through_the_front_door[before_cut]"
+  },
+  {
+    "name": "Recent jobs are measured on the composed subject clock",
+    "file": "nora/app/composition.py",
+    "old": "cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service,\n        metrics=metrics)",
+    "new": "cfg=cfg, clock=wall_clock, compute_jobs=compute_jobs, document_service=document_service,\n        metrics=metrics)",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_subagents_context_uses_the_subject_clock"
+  }
+]

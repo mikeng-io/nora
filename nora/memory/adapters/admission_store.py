@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import replace
+from datetime import datetime
 from typing import Any, cast
 from uuid import uuid4
 
@@ -57,12 +59,13 @@ from nora.memory.domain.lesson_admission import LessonInventory, lesson_inventor
 class SqlAdmissionStore:
     def __init__(
         self, rows: SqlAdmissionRows, graph: SqlCognitiveGraph, engine: AsyncEngine,
-        *, lesson_checker: LessonChecker | None = None,
+        *, lesson_checker: LessonChecker | None = None, clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._rows = rows
         self._graph = graph
         self._engine = engine
         self._lesson_checker = lesson_checker
+        self._clock = clock
         self._matcher = ConditionMatcher()
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]:
@@ -110,9 +113,14 @@ class SqlAdmissionStore:
         self, decision: Admitted, context: PassContext, stored: Stored,
         *, checked_law: tuple[LawRule, ...] | None = None,
     ) -> None:
-        row, edges = _serialize(decision, context)
+        write_context = (replace(context, clock=self._clock())
+                         if context.clock is None and self._clock is not None else context)
+        row, edges = _serialize(decision, write_context)
+        if self._clock is not None and "ended_at" in row:
+            row["ended_at"] = write_context.clock
         topics = tuple(
-            AdmissionTopic(*_serialize(topic, context), topic.base.state if topic.base else None)
+            AdmissionTopic(*_serialize(topic, write_context),
+                           topic.base.state if topic.base else None)
             for topic in decision.topics
         )
         base, survivor = decision.base, decision.survivor
@@ -151,12 +159,12 @@ class SqlAdmissionStore:
 
         async def after_write(conn: AsyncConnection) -> None:
             if decision.deliveries:
-                await _additional_deliveries(conn, decision.deliveries, context)
+                await _additional_deliveries(conn, decision.deliveries, write_context)
             if carry_about and base is not None:
-                await _carry_inferred_about(conn, base.id, decision.row, context)
+                await _carry_inferred_about(conn, base.id, decision.row, write_context)
             if derive_about:
                 for part in (decision, *decision.deliveries):
-                    await _computed_about(conn, part.row, context)
+                    await _computed_about(conn, part.row, write_context)
             if scheduled:
                 await lock_deliveries(conn, context.unit)
                 await check_deliveries(conn, context.unit, (stored.id, *stored.other_deliveries))

@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-PROJECTION_SCHEMA_VERSION = 2
+PROJECTION_SCHEMA_VERSION = 3
 CITATION_PREFIXES = ("sp:", "db:", "bnd:", "ref:")
 PARTS = (
     "scope", "stimulus", "shown", "facts", "did", "happened", "outcome", "final", "earlier",

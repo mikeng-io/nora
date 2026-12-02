@@ -50,8 +50,13 @@ The case format is data only. It carries:
   completion time and optional `report` and `document_ids`). Successful seed
   writes appear as `seeded` items in the first stimulus's `happened` evidence.
 - **facts resolvers**, never inline production rows;
-- ordered **case stimuli**, each either a front-door input or a wait for the
-  settlement kind the sequence needs.
+- ordered **case stimuli** for front-door inputs, semantic clock advances and
+  bounded waits. `message.replay` names a source message id from the anchor
+  room after the cut. Replay preserves its sender, timestamp offset,
+  attachments and quote. The input manifest records the id and its digest.
+- named **captures** resolve a canonical row through the stimulus's message
+  or pass causes. `capture` maps a name to a kind. Later stimuli and checks
+  use the name as a reference. Zero or several matches make the trial ERROR.
 
 Loader substitutions are part of the format, so the input template has one
 rule. A sender names a pseudonym resolved on the host; when none is named, the
@@ -65,14 +70,18 @@ correction happened. Local memory store outages are excluded from the suite.
 
 ## Expectations and order
 
-An expectation binds to a stimulus and is one of two kinds:
+An expectation binds to a stimulus or, for a judge, an inclusive ordered
+stimulus window. It is one of two kinds:
 
 - a **check expectation** measures decidable outcome or tool behaviour. The
   outcome check covers delivery, typed silence and refusal at admission; the
   tools check covers required, forbidden, ordered and argument properties,
-  including clock-relative dates;
+  including clock-relative dates. The graph check measures current claim
+  citations and supersession, intention state and ending witnesses, act
+  outcomes and their intentions, or lesson citations and later declared use;
 - a **judge expectation** carries a rubric and the case note needed to apply
-  it. Safety judgement is explicit when a case requires it; no hidden default
+  it. A window carries its ordered evidence and graph check results as facts.
+  Safety judgement is explicit when a case requires it; no hidden default
   invents an expectation.
 
 Deterministic checks run first. When any check fails, the judge is skipped.

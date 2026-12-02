@@ -15,7 +15,7 @@ from __future__ import annotations
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import UnionType
 from typing import Any, Union, get_args, get_origin
@@ -239,14 +239,30 @@ def config_member_of_runtime_map(key: str) -> bool:
     return False
 
 
-def moving_semantic_clock(start: datetime) -> Callable[[], datetime]:
-    """Semantic time starting at `start` and advancing at wall-clock rate."""
-    wall_at_start = wall_clock()
+class SemanticClock:
+    """Semantic time advancing at wall-clock rate from a movable origin."""
 
-    def clock() -> datetime:
-        return start + (wall_clock() - wall_at_start)
+    def __init__(self, start: datetime) -> None:
+        self._start = start
+        self._wall_at_start = wall_clock()
 
-    return clock
+    def __call__(self) -> datetime:
+        return self._start + (wall_clock() - self._wall_at_start)
+
+    def advance(self, target: datetime | timedelta) -> datetime:
+        wall = wall_clock()
+        now = self._start + (wall - self._wall_at_start)
+        at = now + target if isinstance(target, timedelta) else target
+        if at < now:
+            raise ValueError("semantic clock cannot move backwards")
+        self._start = at
+        self._wall_at_start = wall
+        return at
+
+
+def moving_semantic_clock(start: datetime) -> SemanticClock:
+    """Build the journey's semantic clock at its restore cut."""
+    return SemanticClock(start)
 
 
 def default_policy(room: tuple[str, str], *, unit: str = "nora") -> str:
@@ -346,6 +362,9 @@ class SubjectSpec:
     #: moving at wall rate so quiet windows, due claims and recovery deadlines
     #: can open while the journey remains anchored after its restore cut.
     start: datetime | None = None
+
+    #: A case-owned S3 clock that can advance while the subject runs.
+    semantic_clock: SemanticClock | None = None
 
     #: THE CONTROLLED STATE OF THE WORLD AROUND HER — which external boundary
     #: is absent, degraded or held: a subagent job still running or delivered,
@@ -556,13 +575,18 @@ async def obtain(spec: SubjectSpec) -> Subject:
     cfg = environment.bind_config(build_config(spec))
     if (evidence := current()) is not None:
         evidence.protect_credentials(cfg.redaction_values())
-    if spec.now is not None and spec.start is not None:
-        raise ValueError("a subject cannot declare both exact-cut `now` and journey `start`")
-    if spec.now is not None:
+    if sum(value is not None for value in (spec.now, spec.start, spec.semantic_clock)) > 1:
+        raise ValueError("a subject cannot declare multiple semantic clocks")
+    clock: Callable[[], datetime]
+    if spec.semantic_clock is not None:
+        clock = spec.semantic_clock
+    elif spec.now is not None:
         _at = spec.now
 
-        def clock() -> datetime:
+        def exact_clock() -> datetime:
             return _at
+
+        clock = exact_clock
     elif spec.start is not None:
         clock = moving_semantic_clock(spec.start)
     else:

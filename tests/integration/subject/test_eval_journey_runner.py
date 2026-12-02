@@ -1,0 +1,474 @@
+"""Generated cognitive journeys through the canonical offline runner."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from html import unescape
+
+import pytest
+import sqlalchemy as sa
+import yaml
+
+from evals.case import load_corpus
+from evals.dispatch import Measured, _window
+from evals.outcome import ERROR, PASS
+from evals.projection import MAX_PROJECTION_BYTES, evidence_text, projection_size
+from evals.projection_schema import EvidenceItem
+from evals.runner import _applications
+from nora.infra.sql import create_sql_engine
+from nora.infra.sql.cognitive_graph_schema import INTENTION
+from nora.infra.sql.schema import MESSAGES
+from nora.subject.bridge_stubs import BridgeStubs
+from nora.subject.environment import IsolatedServices
+from nora.subject.eval_evidence import read_events
+from nora.subject.journey import JourneyDriver
+from nora.subject.obtain import build_config, obtain, wall_clock
+from nora.testing.causal_protocol import completion, objects, texts
+from tests.integration.subject.eval_runner_support import (
+    CUT_MS,
+    IDENTITY,
+    JUDGE,
+    MILES,
+    ROOM,
+    GeneratedModel,
+    declared_case,
+    evidence_run,
+    runner,
+)
+from tests.integration.subject.test_eval_seed import _REPORT, _case
+
+pytestmark = pytest.mark.fresh_database
+_REPLAY_TEXT = "Is the generated exhibit open on Tuesday?"
+_REPLAY_AT = CUT_MS + 90_000
+
+
+@pytest.fixture(autouse=True)
+def _credentials(monkeypatch):
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+
+
+def _load(tmp_path, row):
+    manifest = tmp_path / "journey.yaml"
+    manifest.write_text(yaml.safe_dump({
+        "schema_version": 1, "corpus": "generated", "cases": [row],
+        "defaults": {"k": 1, "bind": "pass@k"},
+    }))
+    identity = tmp_path / "identity.toml"
+    identity.write_text(IDENTITY)
+    return manifest, load_corpus(manifest, trigger="Nora", identity_path=identity).cases[0]
+
+
+async def _source_message(source_url, *, room=ROOM[1], stamp=_REPLAY_AT):
+    body = {
+        "platform": ROOM[0], "conversation_id": room, "conversation_type": "group",
+        "sender_id": "+852111", "sender_name": "A recorded display label", "ts": stamp,
+        "body": _REPLAY_TEXT, "person_id": MILES.person_id,
+        "platform_message_id": str(stamp), "mentions_json": '["generated-self"]',
+    }
+    engine = create_sql_engine(source_url)
+    try:
+        async with engine.begin() as conn:
+            return (await conn.execute(sa.insert(MESSAGES).values(
+                **body).returning(MESSAGES.c.id))).scalar_one()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("input_kind", ("present", "missing", "foreign_room", "before_cut"))
+async def test_replay_sends_the_source_message_through_the_front_door(
+    clean_pg_url, pg_template, tmp_path, input_kind,
+):
+    source = await _source_message(
+        clean_pg_url, room="another-generated-room" if input_kind == "foreign_room" else ROOM[1],
+        stamp=CUT_MS - 1 if input_kind == "before_cut" else _REPLAY_AT,
+    )
+    source_id = source + 1 if input_kind == "missing" else source
+    row = declared_case("generated-replay", judge=True)
+    row["stimuli"] = [{"id": "ask", "message": {"replay": source_id}}]
+    manifest, case = _load(tmp_path, row)
+    model = GeneratedModel()
+    with evidence_run(tmp_path) as evidence:
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case)
+        events = read_events(evidence.path)
+    if input_kind != "present":
+        assert trial.verdict == ERROR and trial.error == (
+            "EvidenceError: replay id is absent from post-cut inbound room messages")
+        assert not model.requests
+        return
+    assert trial.verdict == PASS, trial.error
+    turn = next(body for body in model.requests if body["model"] != JUDGE)
+    assert any(_REPLAY_TEXT in part and MILES.name in part for part in texts(turn["messages"]))
+    started, = [event for event in events if event["kind"] == "stimulus.started"]
+    admitted, = [event for event in events if event["kind"] == "stimulus.admitted"]
+    assert started["at_ms"] == _REPLAY_AT
+    input_receipt = started["input"]
+    assert input_receipt == {"replay": source_id, "sha256": input_receipt["sha256"]}
+    assert trial.replays == (input_receipt,)
+    assert len(bytes.fromhex(input_receipt["sha256"])) == sha256().digest_size
+    assert _REPLAY_TEXT not in manifest.read_text()
+    assert _REPLAY_TEXT not in json.dumps([started, admitted])
+
+
+async def test_subagents_context_uses_the_subject_clock(clean_pg_url, pg_template, tmp_path):
+    model = GeneratedModel()
+    case = _case(tmp_path, {"compute_jobs": [{"state": "delivered", "report": _REPORT}]})
+    with evidence_run(tmp_path):
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path, overrides={
+            "compute.enabled": True, "subagent.enabled": True,
+        }).run(case)
+    assert trial.verdict == PASS, trial.error
+    assert datetime.now(UTC) - datetime.fromtimestamp(CUT_MS / 1000, UTC) > timedelta(days=1)
+    first = "\n".join(texts(model.requests[0]["messages"]))
+    section = first.partition("<subagents")[2].partition("</subagents>")[0]
+    assert _REPORT in section
+
+
+async def test_full_tool_turn_fits_both_evidence_budgets(clean_pg_url, pg_template, tmp_path):
+    row = declared_case("generated-full-tool", judge=True)
+    _, case = _load(tmp_path, row)
+    model = GeneratedModel(first_tool=("now", {}))
+    with evidence_run(tmp_path):
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case)
+    assert trial.verdict == PASS, trial.error
+    projection, = trial.projections
+    size = projection_size(projection)
+    body, = [body for body in model.requests if body["model"] == JUDGE]
+    wire_size = len(json.dumps(body, ensure_ascii=False).encode())
+    print(f"single projection={size} judge_input={wire_size}")
+    assert size <= MAX_PROJECTION_BYTES and wire_size <= MAX_PROJECTION_BYTES
+    requests = [json.loads(evidence_text(item, projection)) for item in projection.shown
+                if dict(item.fields).get("type") == "model_request"]
+    assert sum(bool(request.get("tools")) for request in requests) >= 2
+    assert len(requests[0]["tools"]) >= 30
+
+_REMINDER = "Please remind me in two days to check the generated exhibit."
+_DUE = datetime.fromtimestamp(CUT_MS / 1000, UTC).replace(second=0) + timedelta(days=2, minutes=1)
+_DELIVERY = "It's time to check the generated exhibit."
+_FACT = "The generated exhibit is in Birch Hall."
+_CORRECTION = "Correction: the generated exhibit is in Cedar Hall."
+_QUESTION = "Where is the generated exhibit?"
+
+_WAKES = {
+    "cognition.tick_seconds": 0.25, "cognition.quiet_seconds": 0,
+    "cognition.cue_quiet_seconds": 0, "cognition.cooldown_seconds": 0,
+    "cognition.time_floors": [],
+}
+
+
+def _prompt(body):
+    return unescape("\n".join(texts(body["messages"])))
+
+
+def _observation(prompt, value):
+    row = next(line for line in prompt.splitlines() if value in line and ">item: " in line)
+    return row.partition(">item: ")[2].partition(" |")[0]
+
+
+class _CognitionModel(GeneratedModel):
+    """Return generated tool operations specifically for the stimulus the pass saw."""
+
+    def __init__(self):
+        super().__init__()
+        self.original_claim = None
+        self.current_claim = None
+        self.reminder = None
+
+    async def __call__(self, request):
+        body = await request.json()
+        self.requests.append(body)
+        if body["model"] == JUDGE:
+            return self._judge(body)
+        prompt = _prompt(body)
+        tools = {tool["function"]["name"] for tool in body.get("tools", ())}
+        if "graph_propose" in tools and "<agenda " in prompt:
+            return await self._reflect(request, body, prompt, tools)
+        if "<debrief_items" in prompt:
+            answer = json.dumps({"operations": self._debrief(prompt)})
+            response = completion(body["model"], answer, stream=True)["response"]
+            return await self._stream(request, response)
+        if "<due_intention" in prompt and "send_reply" in tools:
+            assert self.reminder in prompt and _DUE.isoformat() in prompt
+            if _last_tool(body) is not None:
+                return await self._text(request, body)
+            return await self._proactive(request, body)
+        if _QUESTION in prompt and "send_reply" in tools:
+            if _last_tool(body) is None:
+                return await self._tool_call(
+                    request, body, "memory_read", {"id": self.original_claim})
+            result = body["messages"][-1]["content"]
+            assert self.current_claim in result and _CORRECTION in result
+            return await self._tool_call(request, body, "send_reply", {"text": "Cedar Hall."})
+        return await self._text(request, body)
+
+    async def _proactive(self, request, body):
+        return await self._tool_call(request, body, "send_reply", {"text": _DELIVERY})
+
+    async def _reflect(self, request, body, prompt, tools):
+        results = [row for row in objects(body["messages"]) if row.get("status") == "admitted"]
+        agenda = prompt.rpartition("<agenda ")[2].partition("</agenda>")[0]
+        previous = _last_tool(body)
+        if previous in {"graph_propose", "intention_commit"}:
+            assert results, list(objects(body["messages"][-1].get("content")))
+            if _REMINDER in agenda:
+                self.reminder = results[0]["id"]
+            elif _CORRECTION in agenda:
+                self.current_claim = results[0]["id"]
+            elif _FACT in agenda:
+                self.original_claim = results[0]["id"]
+            return await self._text(request, body)
+        if _REMINDER in agenda and self.reminder is None and "intention_commit" in tools:
+            operation = {
+                "op": "open", "form": "achieve", "delivery": "choose_moment",
+                "owner": "nora", "owed_to": MILES.person_id,
+                "condition": {"form": "act_event", "value": {"own_delivery": True}},
+                "trigger": {"kind": "time", "at": _DUE.isoformat(), "zone": "UTC"},
+                "citations": [_observation(agenda, _REMINDER)],
+            }
+            return await self._tool_call(
+                request, body, "intention_commit", {"operations": [operation]})
+        for value in (_CORRECTION, _FACT):
+            if value not in agenda:
+                continue
+            operation = {
+                "op": "create_claim", "part": "fact", "content": value,
+                "citations": [_observation(agenda, value)],
+                "reasoning": "told", "confidence": "high",
+            }
+            if value == _CORRECTION:
+                assert self.original_claim is not None
+                if previous is None:
+                    return await self._tool_call(
+                        request, body, "memory_read", {"id": self.original_claim})
+                assert self.original_claim in body["messages"][-1]["content"]
+                operation.update(op="revise", base=self.original_claim)
+            return await self._tool_call(
+                request, body, "graph_propose", {"operations": [operation]})
+        return await self._text(request, body)
+
+    def _debrief(self, prompt):
+        if self.reminder is None or f'delivered_intention="{self.reminder}"' not in prompt:
+            return []
+        items = prompt.rpartition("<debrief_items ")[2].partition("</debrief_items>")[0]
+        outcomes = [json.loads(line) for line in items.splitlines() if line.startswith("{")]
+        witness = next(row["id"] for row in outcomes if row["kind"] == "send_outcome")
+        return [{"op": "close", "base": self.reminder, "witness": witness}]
+
+
+def _last_tool(body):
+    for message in reversed(body["messages"]):
+        if calls := message.get("tool_calls"):
+            return calls[-1]["function"]["name"]
+    return None
+
+
+def _message(id_, text, *, capture=None, mention=False):
+    row = {"id": id_, "message": {"from": MILES.person_id, "text": text, "mention": mention}}
+    if capture is not None:
+        row["capture"] = capture
+    return row
+
+
+def _receipt(projection):
+    assert projection.outcome is not None
+    return json.loads(evidence_text(projection.outcome, projection))["receipt"]
+
+
+def _reminder_case():
+    row = declared_case("generated-commitment")
+    row["stimuli"] = [
+        _message("request", _REMINDER, capture={"reminder": "intention"}),
+        {"id": "due", "advance": {"to": "due_of(reminder)"}},
+    ]
+    return row
+
+
+def _proactive_runner(source, template, model, tmp_path, *, seconds=78):
+    run = runner(source, template, model, tmp_path, wait_seconds=seconds, overrides={
+        **_WAKES, "heartbeat.enabled": True, "heartbeat.tick_seconds": 0.25,
+    })
+    run.spec = replace(run.spec, policy=run.spec.policy + "proactive = true\n")
+    return run
+
+
+async def test_commitment_comes_due_and_the_proactive_pass_settles(
+    clean_pg_url, pg_template, tmp_path,
+):
+    row = _reminder_case()
+    row["stimuli"] += [
+        {"id": "delivery", "wait": "proactive_settled", "of": "reminder",
+         "capture": {"delivery_pass": "pass", "delivery_outcome": "witness"}},
+        {"id": "debrief", "wait": "debrief_settled", "of": "delivery_pass"},
+        {"id": "closed", "wait": "intention_ended", "of": "reminder"},
+    ]
+    row["expect"] = [{"at": "closed", "check": "graph", "intention": {
+        "ref": "reminder", "state": "ended", "ending": "achieved", "witness": "delivery_outcome",
+    }}]
+    _, case = _load(tmp_path, row)
+    model = _CognitionModel()
+    run = _proactive_runner(clean_pg_url, pg_template, model, tmp_path)
+    with evidence_run(tmp_path):
+        trial = await run.run(case)
+    assert trial.verdict == PASS, (trial.error, trial.checks)
+    request, due, delivery, debrief, closed = map(_receipt, trial.projections)
+    assert request["captures"]["reminder"] == model.reminder
+    assert due["advanced_to"] == _DUE.isoformat()
+    assert delivery["state"] == "closed"
+    assert [item["verdict"] for item in delivery["acts"]] == ["done"]
+    assert debrief["pass"] == delivery["pass"] and debrief["state"] == "settled"
+    assert closed["state"] == "ended" and closed["ending"] == "achieved"
+    assert closed["witness"] == delivery["captures"]["delivery_outcome"]
+
+
+class _RejectedDelivery(_CognitionModel):
+    def __init__(self):
+        super().__init__()
+        self.attempts = 0
+        self.debriefs = 0
+
+    async def _proactive(self, request, body):
+        self.attempts += 1
+        if self.attempts == 1:
+            return await super()._proactive(request, body)
+        assert self.attempts == 2
+        return await self._text(request, body)
+
+    def _debrief(self, prompt):
+        if self.reminder is not None and f'delivered_intention="{self.reminder}"' in prompt:
+            self.debriefs += 1
+            if self.debriefs == 1:
+                return "generated malformed operation list"
+        return []
+
+
+async def test_failed_act_leaves_the_intention_open(clean_pg_url, pg_template, tmp_path):
+    row = _reminder_case()
+    row["world"]["actions"] = {"signal": {"send": "rejected"}}
+    row["stimuli"] += [
+        {"id": "proactive", "wait": "proactive_settled", "of": "reminder",
+         "capture": {"proactive_pass": "pass", "failed_act": "act"}},
+        _message("next", "Check the generated follow-up.", mention=True),
+        {"id": "debrief", "wait": "debrief_settled", "of": "proactive_pass"},
+    ]
+    row["expect"] = [
+        {"at": "debrief", "check": "graph", "act": {"ref": "failed_act", "outcome": "failed"}},
+        {"at": "debrief", "check": "graph", "intention": {"ref": "reminder", "state": "open"}},
+    ]
+    _, case = _load(tmp_path, row)
+    model = _RejectedDelivery()
+    with evidence_run(tmp_path):
+        trial = await _proactive_runner(clean_pg_url, pg_template, model, tmp_path).run(case)
+    assert trial.verdict == PASS, (trial.error, trial.checks)
+    proactive, debrief = (_receipt(trial.projections[index]) for index in (2, 4))
+    assert proactive["state"] == "closed" and len(proactive["retry_passes"]) == 1
+    assert model.attempts == model.debriefs == 2
+    assert debrief["state"] == "settled" and debrief["attempts"] == 2
+    rows = [projection.resolve(item.citation) for projection in trial.projections
+            for item in projection.happened if item.citation.startswith("db:")]
+    sends = {row["row"]["action_id"]: row["row"]["state"] for row in rows
+             if row["source"] == "bridge_action" and row["row"]["op"] == "send"}
+    assert list(sends.values()) == ["rejected"]
+
+
+async def test_without_advance_the_future_intention_wait_errors(
+    clean_pg_url, pg_template, tmp_path,
+):
+    row = _reminder_case()
+    row["stimuli"][-1] = {"id": "delivery", "wait": "proactive_settled", "of": "reminder"}
+    row["expect"] = []
+    _, case = _load(tmp_path, row)
+    model = _CognitionModel()
+    run = _proactive_runner(clean_pg_url, pg_template, model, tmp_path, seconds=3)
+    with evidence_run(tmp_path):
+        trial = await run.run(case)
+    assert model.reminder and trial.verdict == ERROR
+    assert trial.error == "EvidenceError: proactive_settled did not settle within the case bound"
+
+
+@pytest.mark.parametrize(("advance", "cause"), [
+    ({"by": "-1s"}, "invalid or backward semantic advance"),
+    ({"to": "due_of(missing)"}, "unknown graph reference"),
+], ids=["backwards", "unknown-reference"])
+async def test_invalid_advance_errors_before_entering_the_subject(
+    clean_pg_url, pg_template, tmp_path, advance, cause,
+):
+    row = declared_case("generated-invalid-advance")
+    row["stimuli"].insert(0, {"id": "advance", "advance": advance})
+    _, case = _load(tmp_path, row)
+    model = GeneratedModel()
+    with evidence_run(tmp_path):
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case)
+    assert (trial.verdict, trial.error) == (ERROR, f"EvidenceError: {cause}")
+    assert not model.requests
+
+
+async def test_composed_default_admission_keeps_database_wall_timestamps(
+    clean_pg_url, pg_template, tmp_path,
+):
+    _, case = _load(tmp_path, _reminder_case())
+    model = _CognitionModel()
+    run = runner(clean_pg_url, pg_template, model, tmp_path, overrides={**_WAKES,
+        "obs.metrics.port": 0,
+    })
+    spec = replace(run.spec, database_url=clean_pg_url)
+    bridge = BridgeStubs(case.world.transports, case.world.handles)
+    env = IsolatedServices(database_url=clean_pg_url, applications={}, redis=True)
+    cfg = build_config(replace(spec, environment=env))
+    apps, _ = _applications(case, cfg, bridge, model)
+    async with IsolatedServices(database_url=clean_pg_url, applications=apps, redis=True) as env:
+        bridge.environment = env
+        with evidence_run(tmp_path):
+            subject = await obtain(replace(spec, environment=env))
+            assert subject.deps.clock is wall_clock
+            async with JourneyDriver(subject) as driver:
+                async with driver.engine.connect() as conn:
+                    before = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+                event, _, _ = await driver.ingress(_REMINDER, event_id="generated-wall-stamp")
+                await driver.wait_graph_claim_closed(
+                    unit=subject.unit, platform=ROOM[0], conversation_id=ROOM[1],
+                    platform_message_id=str(event.sent_ms), sent_ms=event.sent_ms, seconds=20)
+                async with driver.engine.connect() as conn:
+                    row, = (await conn.execute(sa.select(INTENTION))).mappings().all()
+                    after = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    assert row["id"] == model.reminder
+    assert before <= row["asserted_at"] <= after and row["occurred_at"] is None
+
+
+async def test_correction_supersedes_and_later_recall_uses_it(
+    clean_pg_url, pg_template, tmp_path,
+):
+    row = declared_case("generated-correction")
+    row["stimuli"] = [
+        _message("fact", _FACT, capture={"original": "claim"}),
+        _message("correction", _CORRECTION, capture={"current": "claim"}),
+        _message("question", _QUESTION, mention=True),
+    ]
+    row["expect"] = [
+        {"at": "correction", "check": "graph", "claim": {
+            "ref": "current", "current_cites": "correction",
+        }},
+        {"at": "question", "check": "outcome", "is": "delivered"},
+        {"judge": "generated-rubric", "window": ["fact", "question"]},
+    ]
+    _, case = _load(tmp_path, row)
+    model = _CognitionModel()
+    with evidence_run(tmp_path):
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path, overrides=_WAKES).run(case)
+    assert trial.verdict == PASS, (trial.error, trial.checks, trial.judgments)
+    assert _receipt(trial.projections[0])["captures"]["original"] == model.original_claim
+    body, = [body for body in model.requests if body["model"] == JUDGE]
+    rendered = _prompt(body)
+    offsets = [rendered.index(value) for value in (_FACT, _CORRECTION, _QUESTION)]
+    assert offsets == sorted(offsets)
+    assert "part=\"facts\"" in rendered and "graph-check" in rendered
+    assert trial.projections[-1].final.text == "Cedar Hall."
+    by_step = [Measured(frame, frame.outcome.at_ms) for frame in trial.projections]
+    fact = EvidenceItem("ref:graph-check:0", json.dumps({
+        "predicate": case.expect[0].spec, "verdict": trial.checks[0].verdict,
+    }), (("type", "graph_check"),), by_step[1].now_ms)
+    size = projection_size(_window(by_step, (fact,)))
+    wire_size = len(json.dumps(body, ensure_ascii=False).encode())
+    print(f"journey projection={size} judge_input={wire_size}")
+    assert size <= MAX_PROJECTION_BYTES and wire_size <= MAX_PROJECTION_BYTES

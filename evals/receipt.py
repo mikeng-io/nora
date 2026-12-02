@@ -9,7 +9,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from tempfile import mkdtemp
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
 
 from evals.approvals import _checkout_local
 from evals.case import Case
@@ -33,6 +33,18 @@ class RecordedTrial(NamedTuple):
     corpus: str
     case: Case
     result: Trial
+
+
+class ReplaySource(TypedDict):
+    replay: int
+    sha256: str
+
+
+def replay_sources(events: Sequence[dict[str, Any]]) -> tuple[ReplaySource, ...]:
+    """Keep only source row identities and digests from declared replay input."""
+    return tuple({"replay": data["replay"], "sha256": data["sha256"]}
+                 for row in events if row["kind"] == "stimulus.started"
+                 and "replay" in (data := row["input"]))
 
 
 def _measured(raw: object) -> int | None:
@@ -97,11 +109,14 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
     elif any(item.citation.startswith("bnd:") and item.text == WORLD_UNAVAILABLE
              for projection in trial.projections for item in projection.happened):
         validity = UNKNOWN
-    return {
+    row: dict[str, Any] = {
         "id": record.id, "corpus": record.corpus,
         "execution": execution, "validity": validity, "behavior": trial.verdict,
         "usage": {key: trial.usage.get(key) for key in USAGE},
     }
+    if trial.replays:
+        row["replays"] = list(trial.replays)
+    return row
 
 
 def case_statistics(passed: int, recorded: int, k: int) -> tuple[bool | None, bool | None]:
