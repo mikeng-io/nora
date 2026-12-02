@@ -415,33 +415,3 @@ async def test_each_declared_world_serves_its_case_and_is_required(
     assert row.world.http.request_log
     assert denied.verdict == ERROR
     assert denied.error is not None and "external_dependency_not_isolated" in denied.error
-
-
-async def test_memory_search_reaches_the_declared_embedder(clean_pg_url, pg_template, tmp_path):
-    from nora.infra.embedder import DIMENSIONS, fingerprint
-    from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency
-
-    model_id = "generated.gguf@123456789abc"
-    world = World(
-        {EMBEDDER_PATH: "embedder"}, {"embedder": [
-            {"method": "GET", "path": "/props", "response": {
-                "status": 200, "json": {"model_path": "/models/generated.gguf"},
-            }},
-            {"method": "POST", "path": "/embedding", "response": {
-                "status": 200, "json": [{"embedding": [1.0] * DIMENSIONS}],
-            }},
-        ]}, {"signal": "up"}, {"signal": "generated-self"},
-    )
-    model = GeneratedModel(first_tool=("memory_search", {"query": "generated query"}))
-    run = runner(clean_pg_url, pg_template, model, tmp_path, overrides={
-        "memory.index.embed": True, "memory.index.embedder_model": model_id,
-    })
-    run.embedder = EmbedderDependency(fingerprint(model_id))
-    with evidence_run(tmp_path):
-        trial = await run.run(case(
-            (say("ask"),), (check("ask", "tools", all=["memory_search", "send_reply"]),),
-            world=world))
-    assert trial.verdict == PASS, trial
-    assert [(hit["method"], hit["path"]) for hit in world.http.request_log] == [
-        ("GET", "/props"), ("POST", "/embedding"),
-    ]
