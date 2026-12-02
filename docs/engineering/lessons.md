@@ -92,16 +92,16 @@ owner caught it before the build, and PR #922 fixed the wording.
 
 ### A PR merges only after its CodeQL check is read
 
-Before merging, read the PR's CodeQL check, not only the test results. A
-merge state of `UNSTABLE` means a check failed. A regex in new code, tests
-included, excludes the delimiters it matches between, so a match cannot rescan
-across the next candidate, and the fix is timed on the adversarial input
-CodeQL names before it is pushed.
+Before merging, read the PR's CodeQL check, not only the test results. A merge
+state of `UNSTABLE` means the PR is mergeable but a status check is not
+passing.
 
 **Evidence:** #1010's CodeQL check flagged a `py/polynomial-redos` in
-`tests/integration/subject/eval_runner_support.py` before merge, and its first
-fix was still quadratic until timed. #1028 merged while `UNSTABLE` with a `py/polynomial-redos` in
-`tests/integration/subject/test_eval_seed.py`. #1030 fixed it, from 150 ms to
-0.2 ms on 4,000 repeated prefixes.
+`tests/integration/subject/eval_runner_support.py` before merge; its first fix
+was still quadratic until timed. #1028 merged while `UNSTABLE`, with its CodeQL
+check failed on a `py/polynomial-redos` in
+`tests/integration/subject/test_eval_seed.py`. #1030 fixed it by excluding the
+delimiters from the character classes: 150 ms to 0.2 ms on 4,000 repeated
+prefixes.
 
 **Seen:** 2026-11-30, 2026-12-02.
