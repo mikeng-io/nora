@@ -18,6 +18,7 @@ assertion that none was made.
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import json
 import os
@@ -29,8 +30,10 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
+import pytest
 import sqlalchemy as sa
 
+import nora.app.composition as composition
 from evals.backbone import _close
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY
@@ -50,6 +53,8 @@ from tests.integration.eval_clone_support import (
     _eval_database,
     _recording,
 )
+
+_SLOW_READ_SECONDS = 13.0
 
 
 def _services(cfg: Any) -> dict[str, Any]:
@@ -95,10 +100,125 @@ async def _graph_seed(engine: Any, unit: str, room: str, *, at_ms: int) -> None:
     })
 
 
-async def test_the_block_gate_runs_the_migrated_path_end_to_end(
+class _SimulatedClock:
+    """A manually advanced clock for the read deadline's existing timeout seam."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self._waiters: list[tuple[float, asyncio.Future[None]]] = []
+
+    def time(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+        due = [entry for entry in self._waiters if entry[0] <= self.now]
+        self._waiters[:] = [entry for entry in self._waiters if entry[0] > self.now]
+        for _deadline, waiter in due:
+            if not waiter.done():
+                waiter.set_result(None)
+
+    async def wait_until(self, deadline: float) -> None:
+        if self.now >= deadline:
+            return
+        waiter = asyncio.get_running_loop().create_future()
+        entry = (deadline, waiter)
+        self._waiters.append(entry)
+        try:
+            await waiter
+        finally:
+            if entry in self._waiters:
+                self._waiters.remove(entry)
+
+    def timeout(self, seconds: float) -> _SimulatedTimeout:
+        return _SimulatedTimeout(self, seconds)
+
+
+class _SimulatedTimeout:
+    def __init__(self, clock: _SimulatedClock, seconds: float) -> None:
+        self._clock = clock
+        self._seconds = seconds
+        self._expired = False
+
+    async def __aenter__(self) -> _SimulatedTimeout:
+        self._task = asyncio.current_task()
+        self._deadline = self._clock.time() + self._seconds
+        self._watch = asyncio.create_task(self._cancel_at())
+        return self
+
+    async def _cancel_at(self) -> None:
+        await self._clock.wait_until(self._deadline)
+        self._expired = True
+        if self._task is not None:
+            self._task.cancel()
+
+    async def __aexit__(self, exc_type, exc, tb) -> bool:
+        self._watch.cancel()
+        if self._expired and (
+                exc_type is None or issubclass(exc_type, asyncio.CancelledError)):
+            raise TimeoutError
+        if exc_type is None and self._clock.time() >= self._deadline:
+            raise TimeoutError
+        return False
+
+
+class _ControlledAssembler:
+    """The production assembler with a controlled graph-read duration."""
+
+    def __init__(self, inner: Any, clock: _SimulatedClock, mode: str) -> None:
+        self._inner = inner
+        self._clock = clock
+        self.mode = mode
+        self.advanced_seconds = 0.0
+
+    async def assemble(self, pass_name: Any, data: Any, floor: Any, scope: Any, now: Any) -> Any:
+        if self.mode == "never":
+            beyond = snap.OFFLINE_GRAPH_READ_TIMEOUT_SECONDS + 1.0
+            self.advanced_seconds += beyond
+            self._clock.advance(beyond)
+            await asyncio.get_running_loop().create_future()
+        if self.mode == "slow":
+            self.advanced_seconds += _SLOW_READ_SECONDS
+            self._clock.advance(_SLOW_READ_SECONDS)
+            await asyncio.sleep(0)
+        return await self._inner.assemble(pass_name, data, floor, scope, now)
+
+
+class _GraphReadControls:
+    """Inject the test clock through `EngagementGraph`'s existing timeout seam."""
+
+    def __init__(self, monkeypatch) -> None:
+        self.default_mode = "normal"
+        self.assemblers: list[_ControlledAssembler] = []
+        self.timeout_seconds: list[float] = []
+        real = composition.EngagementGraph
+
+        def construct(access, ids=None, assembler=None, *, timeout_seconds=None,
+                      timeout=asyncio.timeout):
+            clock = _SimulatedClock()
+            controlled = (_ControlledAssembler(assembler, clock, self.default_mode)
+                          if assembler is not None else None)
+            if controlled is not None:
+                self.assemblers.append(controlled)
+            self.timeout_seconds.append(12 if timeout_seconds is None else timeout_seconds)
+            explicit_timeout = ({} if timeout_seconds is None
+                                else {"timeout_seconds": timeout_seconds})
+            if self.default_mode == "normal":
+                return real(access, ids, assembler, timeout=timeout, **explicit_timeout)
+            return real(
+                access, ids, controlled if controlled is not None else assembler,
+                timeout=clock.timeout, **explicit_timeout,
+            )
+
+        monkeypatch.setattr(composition, "EngagementGraph", construct)
+
+
+async def _run_block_gate(
     pg_admin, pg_template, tmp_path, monkeypatch, evaluation_config, capsys,
-) -> None:
+    *, recorded_read: str = "normal", restore_read: str = "normal",
+) -> SimpleNamespace:
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+    controls = _GraphReadControls(monkeypatch)
     name = "t_snap_eq_" + uuid4().hex + "_eval"
     before_ms = int(time.time() * 1000) - 600_000
     recorded_dir = tmp_path / "recorded"
@@ -128,13 +248,16 @@ async def test_the_block_gate_runs_the_migrated_path_end_to_end(
             sender_name="Miles", timestamp=before_ms,
             body="@nora which day were we deciding?", raw={})
         async with recording.open(url, redis=True) as environment:
+            controls.default_mode = recorded_read
             live = await obtain(SubjectSpec(
                 database_url=url, workdir=tmp_path / "live", room=ROOM,
                 config=recorded_config,
                 now=datetime.fromtimestamp(before_ms / 1000, tz=UTC),
                 overrides={}, policy=POLICY, identity=IDENTITY,
                 environment=environment,
+                graph_read_timeout_seconds=snap.OFFLINE_GRAPH_READ_TIMEOUT_SECONDS,
             ))
+            controls.default_mode = "normal"
             try:
                 await live.deps.audit.append(message=NormalizedMessage(
                     platform=ROOM[0], conversation_id=ROOM[1],
@@ -174,7 +297,6 @@ async def test_the_block_gate_runs_the_migrated_path_end_to_end(
             finally:
                 await _close(live)
         prefill_text = "\n".join(recorded.values())
-        assert "transcript" in recorded
 
         monkeypatch.setattr(
             snap, "sandbox_as_of",
@@ -183,25 +305,80 @@ async def test_the_block_gate_runs_the_migrated_path_end_to_end(
             source=url, at=at.isoformat(), message_id=tag_id,
             prefill_text=prefill_text, services=str(services_path),
             workdir=str(tmp_path / "snap"), set=[])
+        controls.default_mode = restore_read
         rc = await snap._main(args)
+        controls.default_mode = "normal"
         out = capsys.readouterr().out
-        assert rc == 0, out
-        compared = next(
-            line for line in out.splitlines() if line.startswith("compared:"))
-        assert "(none)" not in compared
-        # The seeded room position must be among the compared blocks: a
-        # transcript-only comparison cannot pass this gate.
-        assert "standing" in compared
-        assert "EQUAL" in out.splitlines()[-1]
+        return SimpleNamespace(
+            rc=rc, out=out, controls=controls, recorded=recorded)
 
-        # Canonical evidence: the run started and settled inside
-        # `RunEvidence`, and the render dispatched no model call at all.
-        root = os.environ["NORA_EVAL_EXCHANGES"]
-        newest = Path(max(
-            (os.path.join(root, d) for d in os.listdir(root)),
-            key=os.path.getmtime))
-        events = read_events(newest)
-        kinds = {e.get("kind") for e in events}
-        assert "run_started" in kinds
-        assert "run_finished" in kinds
-        assert "nora.model.request" not in {e.get("name") for e in events}
+
+def _compared_line(out: str) -> str:
+    return next(line for line in out.splitlines() if line.startswith("compared:"))
+
+
+async def test_the_block_gate_runs_the_migrated_path_end_to_end(
+    pg_admin, pg_template, tmp_path, monkeypatch, evaluation_config, capsys,
+) -> None:
+    result = await _run_block_gate(
+        pg_admin, pg_template, tmp_path, monkeypatch, evaluation_config, capsys)
+    out = result.out
+    assert result.rc == 0, out
+    assert "transcript" in result.recorded
+    compared = _compared_line(out)
+    assert "(none)" not in compared
+    # The seeded room position must be among the compared blocks: a
+    # transcript-only comparison cannot pass this gate.
+    assert "standing" in compared
+    assert "EQUAL" in out.splitlines()[-1]
+
+    # Canonical evidence: the run started and settled inside
+    # `RunEvidence`, and the render dispatched no model call at all.
+    root = os.environ["NORA_EVAL_EXCHANGES"]
+    newest = Path(max(
+        (os.path.join(root, d) for d in os.listdir(root)),
+        key=os.path.getmtime))
+    events = read_events(newest)
+    kinds = {e.get("kind") for e in events}
+    assert "run_started" in kinds
+    assert "run_finished" in kinds
+    assert "nora.model.request" not in {e.get("name") for e in events}
+
+
+@pytest.mark.parametrize("leg", ("recorded", "restore"))
+async def test_a_slow_graph_read_finishes_within_the_offline_deadline(
+    leg, pg_admin, pg_template, tmp_path, monkeypatch, evaluation_config, capsys,
+) -> None:
+    result = await _run_block_gate(
+        pg_admin, pg_template, tmp_path, monkeypatch, evaluation_config, capsys,
+        recorded_read="slow" if leg == "recorded" else "normal",
+        restore_read="slow" if leg == "restore" else "normal")
+    assert result.rc == 0, result.out
+    compared = _compared_line(result.out)
+    assert "standing" in compared
+    assert "UNAVAILABLE" not in result.out
+    assert "EQUAL" in result.out.splitlines()[-1]
+    assert len(result.controls.assemblers) == 2
+    assert result.controls.timeout_seconds == [
+        snap.OFFLINE_GRAPH_READ_TIMEOUT_SECONDS,
+        snap.OFFLINE_GRAPH_READ_TIMEOUT_SECONDS,
+    ]
+    expected = (_SLOW_READ_SECONDS if leg == "recorded" else 0.0,
+                _SLOW_READ_SECONDS if leg == "restore" else 0.0)
+    assert tuple(control.advanced_seconds for control in result.controls.assemblers) == expected
+
+
+async def test_a_never_resolving_restore_read_fails_the_gate(
+    pg_admin, pg_template, tmp_path, monkeypatch, evaluation_config, capsys,
+) -> None:
+    result = await _run_block_gate(
+        pg_admin, pg_template, tmp_path, monkeypatch, evaluation_config, capsys,
+        restore_read="never")
+    assert result.rc != 0, result.out
+    assert re.search(
+        r"UNAVAILABLE: .*standing\(restore: graph_read_timeout\)", result.out)
+    assert "NOT EQUAL" in result.out.splitlines()[-1]
+    assert len(result.controls.assemblers) == 2
+    assert result.controls.assemblers[0].advanced_seconds == 0.0
+    assert (result.controls.assemblers[1].advanced_seconds
+            > snap.OFFLINE_GRAPH_READ_TIMEOUT_SECONDS)

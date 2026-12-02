@@ -367,6 +367,10 @@ class SubjectSpec:
     #: A case-owned S3 clock that can advance while the subject runs.
     semantic_clock: SemanticClock | None = None
 
+    #: THE ALLOWANCE A CONTENT COMPARISON GRANTS HER GRAPH READ. `None` is her
+    #: production budget; only a comparison that is not measuring latency states one.
+    graph_read_timeout_seconds: float | None = None
+
     #: THE CONTROLLED STATE OF THE WORLD AROUND HER — which external boundary
     #: is absent, degraded or held: a subagent job still running or delivered,
     #: the reaction endpoint down, the GIF provider unconfigured, the memory
@@ -595,6 +599,7 @@ async def obtain(spec: SubjectSpec) -> Subject:
     # Semantic time is controlled; operational leases and deadlines advance.
     deps = await build_dependencies(
         cfg, clock=clock, operational_clock=wall_clock, eval_computer=environment.computer_endpoint,
+        graph_read_timeout_seconds=spec.graph_read_timeout_seconds,
     )
     subject = None
     try:

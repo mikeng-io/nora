@@ -396,7 +396,7 @@ async def build_dependencies(
     *,
     clock: Callable[[], datetime] = wall_clock,
     operational_clock: Callable[[], datetime] | None = None,
-    eval_computer: ScopedEndpoint | None = None,
+    eval_computer: ScopedEndpoint | None = None, graph_read_timeout_seconds: float | None = None,
 ) -> Dependencies:
     """Build the process graph from cfg and return its runtime Dependencies.
 
@@ -413,15 +413,15 @@ async def build_dependencies(
     returned `Dependencies` transfers ownership to `close_dependencies`.
     """
     return await StartupOwner.run(
-        _compose_dependencies, cfg,
-        clock=clock, operational_clock=operational_clock, eval_computer=eval_computer,
+        _compose_dependencies, cfg, clock=clock, operational_clock=operational_clock,
+        eval_computer=eval_computer, graph_read_timeout_seconds=graph_read_timeout_seconds,
     )
 
 
 async def _compose_dependencies(
     cfg: Config, *, clock: Callable[[], datetime],
-    operational_clock: Callable[[], datetime] | None,
-    eval_computer: ScopedEndpoint | None, owner: StartupOwner,
+    operational_clock: Callable[[], datetime] | None, eval_computer: ScopedEndpoint | None,
+    graph_read_timeout_seconds: float | None, owner: StartupOwner,
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
@@ -599,7 +599,6 @@ async def _compose_dependencies(
     presence_reader = _platforms_policies.presence_reader
     rosters = _platforms_policies.rosters
     room_commands = _people_wire.room_management(_stores_managed.services, rosters=rosters)
-
     onboarding_runner = onboarding(
         cfg=cfg, managed_services=_stores_managed.services,
         discord_control=discord_control, discord_token=discord_token).onboarding
@@ -776,6 +775,7 @@ async def _compose_dependencies(
     profile_reader = _memory_wire.pass_assembler(engine, access, lineage, None, None)
     engagement_graph = EngagementGraph(
         access, _memory_wire.message_graph_ids(engine), profile_reader,
+        timeout_seconds=12 if graph_read_timeout_seconds is None else graph_read_timeout_seconds,
     )
     graph_reads = _memory_wire.configured_graph_reads(cfg, engine, access, lineage)
     _agent_registry = build_registry(

@@ -54,6 +54,12 @@ publication and envelope stamping receive the semantic clock through their
 production collaborators. Production composition uses wall time and the
 database's normal timestamp defaults.
 
+`graph_read_timeout_seconds` is the allowance a content comparison grants her
+graph read. It is a condition of that measurement, not her behaviour: opt-in,
+`None` everywhere else, and set only by the snapshot block gate so a slow but
+finishing offline read can be compared on content. Eval turns and journeys
+never set it, because they measure her real budget.
+
 ## The front door and settlement
 
 Every case enters through the front door. The admitted forms are a production
