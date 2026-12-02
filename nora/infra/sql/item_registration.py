@@ -6,7 +6,7 @@ import hashlib
 import json
 import logging
 import os
-from collections.abc import Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
@@ -273,9 +273,16 @@ class RuntimeRevisions:
 class SqlItemRegistration:
     """Prepares the registry reference and planes on the writer's connection."""
 
-    def __init__(self, scope: RegistrationScope, revisions: Revisions) -> None:
+    def __init__(
+        self, scope: RegistrationScope, revisions: Revisions,
+        *, clock: Callable[[], datetime] | None = None,
+    ) -> None:
         self.scope = scope
         self._revisions = revisions
+        self._clock = clock
+
+    def semantic_now(self) -> datetime | None:
+        return self._clock() if self._clock is not None else None
 
     def revisions(self) -> Mapping[str, str | None]:
         return self._revisions.current()
@@ -303,6 +310,8 @@ class SqlItemRegistration:
         key: tuple[Any, ...] | None = None, asserted_at: datetime | None = None,
         cues: tuple[str, ...] = (), own: bool = False, failed: bool = False,
     ) -> dict[str, Any]:
+        if asserted_at is None:
+            asserted_at = self.semantic_now()
         people = tuple(person for person in identities if person)
         values: dict[str, Any] = {
             "unit": unit, "identities": sorted(set(people)),

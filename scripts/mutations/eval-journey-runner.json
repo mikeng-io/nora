@@ -23,15 +23,15 @@
   {
     "name": "Historical admission stamps remain visible to the due poller",
     "file": "nora/app/composition.py",
-    "old": "engine.update_execution_options(semantic_clock=None if clock is wall_clock else clock)",
-    "new": "engine.update_execution_options(semantic_clock=None)",
+    "old": "semantic_clock=None if clock is wall_clock else clock)",
+    "new": "semantic_clock=None)",
     "target": "tests/integration/subject/test_eval_journey_runner.py::test_commitment_comes_due_and_the_proactive_pass_settles"
   },
   {
     "name": "Default composition preserves database timestamps",
     "file": "nora/app/composition.py",
-    "old": "engine.update_execution_options(semantic_clock=None if clock is wall_clock else clock)",
-    "new": "engine.update_execution_options(semantic_clock=clock)",
+    "old": "semantic_clock=None if clock is wall_clock else clock)",
+    "new": "semantic_clock=clock)",
     "target": "tests/integration/subject/test_eval_journey_runner.py::test_composed_default_admission_keeps_database_wall_timestamps"
   },
   {
@@ -152,5 +152,33 @@
     "old": "cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service,\n        metrics=metrics)",
     "new": "cfg=cfg, clock=wall_clock, compute_jobs=compute_jobs, document_service=document_service,\n        metrics=metrics)",
     "target": "tests/integration/subject/test_eval_journey_runner.py::test_subagents_context_uses_the_subject_clock"
+  },
+  {
+    "name": "Historical debrief sees the journey message",
+    "file": "nora/app/composition_stores.py",
+    "old": "            clock=semantic_clock,\n        ),\n    )",
+    "new": "            clock=None,\n        ),\n    )",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_historical_debrief_receives_the_journey_message"
+  },
+  {
+    "name": "A prior message cannot witness a historical intention",
+    "file": "nora/infra/sql/item_registration.py",
+    "old": "            asserted_at = self.semantic_now()",
+    "new": "            asserted_at = None",
+    "target": "tests/infra/test_condition_matcher.py::test_historical_identity_event_requires_a_message_after_the_intention"
+  },
+  {
+    "name": "Default message assertion uses database wall time",
+    "file": "nora/infra/sql/item_registration.py",
+    "old": "            asserted_at = self.semantic_now()",
+    "new": "            asserted_at = self.semantic_now() or _EPOCH",
+    "target": "tests/integration/subject/test_eval_journey_runner.py::test_composed_default_admission_keeps_database_wall_timestamps"
+  },
+  {
+    "name": "Historical lesson tallies use the semantic clock",
+    "file": "nora/memory/adapters/lesson_tally.py",
+    "old": "    asserted_at = (clock() if clock is not None\n                   else (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one())",
+    "new": "    asserted_at = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()",
+    "target": "tests/infra/test_lesson_tally.py::test_historical_lesson_tally_is_asserted_on_the_semantic_clock"
   }
 ]

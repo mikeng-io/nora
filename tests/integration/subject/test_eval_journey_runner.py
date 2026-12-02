@@ -362,6 +362,25 @@ class _RejectedDelivery(_CognitionModel):
         return []
 
 
+async def test_historical_debrief_receives_the_journey_message(clean_pg_url, pg_template, tmp_path):
+    message = "Please confirm the generated exhibit schedule."
+    row = declared_case("generated-debrief-transcript")
+    row["stimuli"] = [
+        _message("ask", message, mention=True),
+        {"id": "debrief", "wait": "debrief_settled", "of": "ask"},
+    ]
+    row["expect"] = []
+    _, case = _load(tmp_path, row)
+    model = _CognitionModel()
+    with evidence_run(tmp_path):
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case)
+    assert trial.verdict == PASS, trial.error
+    assert _receipt(trial.projections[-1])["state"] == "settled"
+    debrief, = [prompt for body in model.requests if "<debrief_items" in (prompt := _prompt(body))]
+    transcript = debrief.partition("<debrief_messages")[2].partition("</debrief_messages>")[0]
+    assert message in transcript
+
+
 async def test_failed_act_leaves_the_intention_open(clean_pg_url, pg_template, tmp_path):
     row = _reminder_case()
     row["world"]["actions"] = {"signal": {"send": "rejected"}}
@@ -451,7 +470,12 @@ async def test_composed_default_admission_keeps_database_wall_timestamps(
                     platform_message_id=str(event.sent_ms), sent_ms=event.sent_ms, seconds=20)
                 async with driver.engine.connect() as conn:
                     row, = (await conn.execute(sa.select(INTENTION))).mappings().all()
+                    message, = (await conn.execute(sa.select(MESSAGES).where(
+                        MESSAGES.c.ts == event.sent_ms, MESSAGES.c.is_nora == 0,
+                    ))).mappings().all()
                     after = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    assert before <= message["asserted_at"] <= after
+    assert message["occurred_at"] == datetime.fromtimestamp(event.sent_ms / 1000, UTC)
     assert row["id"] == model.reminder
     assert before <= row["asserted_at"] <= after and row["occurred_at"] is None
 

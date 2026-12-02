@@ -99,7 +99,7 @@ class _FixedRevisions:
         return _REVISIONS.copy()
 
 
-def _registration(*, multiple: bool = False) -> SqlItemRegistration:
+def _registration(*, multiple: bool = False, clock=None) -> SqlItemRegistration:
     owner = PersonRef(_PERSON, "Generated")
     people = Persons(
         {_PERSON: owner}, {("signal", _AUTHOR): _PERSON},
@@ -114,7 +114,7 @@ def _registration(*, multiple: bool = False) -> SqlItemRegistration:
     policy = Policy(
         rooms, _by_id={(c.platform, key): c for c in rooms for key in c.ids},
     )
-    return SqlItemRegistration(RegistrationScope(policy, people), _FixedRevisions())
+    return SqlItemRegistration(RegistrationScope(policy, people), _FixedRevisions(), clock=clock)
 
 
 @pytest.fixture
