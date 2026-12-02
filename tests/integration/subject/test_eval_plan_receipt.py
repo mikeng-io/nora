@@ -36,6 +36,7 @@ from tests.integration.subject.eval_runner_support import (
 from tests.integration.subject.eval_runner_support import (
     inputs_for as inputs_for,
 )
+from tests.integration.subject.test_eval_journey_runner import _REPLAY_TEXT, _source_message
 
 pytestmark = pytest.mark.fresh_database
 
@@ -68,7 +69,7 @@ async def _run(inputs, source, template, *, max_requests=20, live=False, expecte
     [evidence] = receipt_path.parent.glob("*/events.jsonl")
     events = read_events(evidence.parent)
     started = [row["name"] for row in events if row["kind"] == "case_started"]
-    stimuli = [row["input"]["text"] for row in events if row["kind"] == "stimulus.started"]
+    stimuli = [row["input"].get("text") for row in events if row["kind"] == "stimulus.started"]
     return rc, json.loads(receipt_path.read_bytes()), model.requests, started, stimuli
 
 
@@ -254,6 +255,23 @@ async def test_offline_entry_point_records_a_seeded_case(inputs_for, clean_pg_ur
     [stimulus] = [event for event in events if event["kind"] == "stimulus.started"]
     assert (seed["store"], seed["row_id"]) == ("documents", document_id)
     assert seed["order"] < stimulus["order"]
+
+
+async def test_offline_entry_point_records_only_replay_identity_and_digest(
+    inputs_for, clean_pg_url, pg_template,
+):
+    source = await _source_message(clean_pg_url)
+    row = declared_case("generated-replay")
+    row["stimuli"] = [{"id": "ask", "message": {"replay": source}}]
+    inputs = inputs_for(row)
+    rc, receipt, requests, started, _ = await _run(inputs, clean_pg_url, pg_template)
+    assert rc == 0 and started == ["generated-replay"]
+    assert receipt["trials"][0]["behavior"] == PASS
+    replay, = receipt["trials"][0]["replays"]
+    assert set(replay) == {"replay", "sha256"} and replay["replay"] == source
+    assert len(bytes.fromhex(replay["sha256"])) == hashlib.sha256().digest_size
+    assert _REPLAY_TEXT in json.dumps(requests)
+    assert _REPLAY_TEXT not in json.dumps(receipt)
 
 
 async def test_exhaustion_makes_every_remaining_trial_error(inputs_for, clean_pg_url, pg_template):

@@ -33,6 +33,11 @@ Environmental advancement contributes world events only. The candidate's own
 writes, intentions, cooldowns and outcomes carry forward through its restored
 storage.
 
+An `advance` moves semantic time forward `by` a duration (an integer in `s`,
+`m`, `h` or `d`) or `to: due_of(ref)`, a referenced intention's due time.
+The production proactive poller sees the due intention on its next eligible
+tick. Watched external sources remain on the operational clock.
+
 Engagement remains the only loop that delivers directly. Reflection reaches a
 room through an intention a proactive pass carries out. Delivery, intentional
 silence and later responses return through observation and settle by the owner
@@ -56,6 +61,18 @@ An attempted act is not a recorded outcome, and a delivered act does not by
 itself close every intention. Closing evidence follows the intention's own
 condition. A pass's reply outcome and its debrief obligation remain distinct;
 retrying a failed debrief cannot deliver the reply again.
+
+Owner waits observe the exact claim, obligation or intention committed by
+production. `proactive_settled` waits for a claim to close or park.
+`debrief_settled` waits for an obligation to settle or park. `intention_ended`
+waits for an intention to end with its
+canonical ending and any closing witness. Retryable states keep waiting and
+the case bound makes an unsettled wait ERROR. Delivery, silence and act
+results follow the pass's own evidence.
+
+Window projections retain identical request components once and reference
+them from each call. The projection and rendered judge input each retain
+their measurement budget.
 
 Each expectation is grounded in intended product behaviour. Nothing need be
 written merely because a wake ran; a grounded fact need not become a particular

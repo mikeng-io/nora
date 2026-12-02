@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import cast
 
@@ -36,9 +37,13 @@ _PROVENANCE = ("writer", "occasion", "pass", "trace", "model", "rev_code",
 
 
 class SqlActStore:
-    def __init__(self, engine: AsyncEngine, registration: SqlItemRegistration) -> None:
+    def __init__(
+        self, engine: AsyncEngine, registration: SqlItemRegistration,
+        *, clock: Callable[[], datetime] | None = None,
+    ) -> None:
         self._engine = engine
         self._registration = registration
+        self._clock = clock
 
     async def by_key(self, executor: str, key: str) -> Act | None:
         return await self._find(executor, ACT.c.idempotency_key == key)
@@ -72,8 +77,9 @@ class SqlActStore:
         async with self._engine.begin() as conn, conn.begin_nested() as attempt:
             if not await _current_claim(conn, authority):
                 return False
+            at = self._clock() if self._clock is not None else None
             planes = await self._registration.planes(
-                conn, ACT, unit=authority.unit, occurred_at=datetime.now(UTC),
+                conn, ACT, unit=authority.unit, occurred_at=at or datetime.now(UTC), asserted_at=at,
                 identities=(authority.identity,), room=authority.room, key=(identity.id,),
             )
             if authority.pass_context is None:
@@ -113,8 +119,10 @@ class SqlActStore:
             )).scalar()
             if latest is not None and (latest != "uncertain" or outcome.verdict == latest):
                 return
+            at = self._clock() if self._clock is not None else None
             planes = await self._registration.planes(
-                conn, OUTCOME, unit=parent["unit"], occurred_at=datetime.now(UTC),
+                conn, OUTCOME, unit=parent["unit"], occurred_at=at or datetime.now(UTC),
+                asserted_at=at,
                 identities=parent["identities"], room=parent["origin_room"],
                 failed=outcome.verdict == "failed",
             )
@@ -139,8 +147,9 @@ class SqlActStore:
         async with self._engine.begin() as conn:
             if kind == "silence" and not await _current_claim(conn, authority):
                 return
+            at = self._clock() if self._clock is not None else None
             planes = await self._registration.planes(
-                conn, table, unit=context.unit, occurred_at=datetime.now(UTC),
+                conn, table, unit=context.unit, occurred_at=at or datetime.now(UTC), asserted_at=at,
                 identities=(authority.identity,), room=context.room, key=(row_id,),
             )
             planes.update(_stamp(context))

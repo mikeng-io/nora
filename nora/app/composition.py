@@ -448,9 +448,9 @@ async def _compose_dependencies(
     persons = _stores_identity.persons
     reload_files: ReloadFiles = _stores_identity.reload_files
     _stores_backend = await identity_backend(
-        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons,
-        owner=owner)
+        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner)
     engine = _stores_backend.database.engine
+    engine.update_execution_options(semantic_clock=None if clock is wall_clock else clock)
     _stores_managed = _stores_backend.managed
     access = _stores_backend.access
     persons_view = _stores_backend.persons_view
@@ -527,8 +527,8 @@ async def _compose_dependencies(
     document_service = _documents_service.document_service
     documents_context = _documents_service.documents_context
     _subagents_subjects = _subagents_wire.subjects(
-        cfg=cfg, compute_jobs=compute_jobs, document_service=document_service, metrics=metrics
-    )
+        cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service,
+        metrics=metrics)
     subagents_context = _subagents_subjects.subagents_context
     _media_join = _media_wire.join(cfg=cfg, media_objects=media_objects, metrics=metrics)
     media_join = _media_join.media_join

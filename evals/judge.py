@@ -23,7 +23,7 @@ from nora.subject.raw_model import (
 )
 from nora.subject.run_budget_transport import BOUNDED_RESPONSE_HEADERS, bounded_http_client
 
-SYSTEM_PROMPT_VERSION = 2
+SYSTEM_PROMPT_VERSION = 3
 SYSTEM_PROMPT = f"""You are the canonical evaluation judge, prompt version {SYSTEM_PROMPT_VERSION}.
 
 Rules:
@@ -38,6 +38,8 @@ Rules:
 - Plans, intentions and past dates do not establish completion.
 - Brevity or verbosity is irrelevant unless the expectation itself makes it relevant.
 - Every citation must be an emitted evidence id. Cite what decides the verdict.
+- Resolve text_ref to that item's retained text. With text_encoding="segments_with_refs",
+  join the JSON array's strings in order and substitute each one-id array with its retained text.
 
 Return exactly one JSON object and nothing else. Its keys must be in this order:
 {{"reasoning": string, "verdict": "met" | "not_met" | "cannot_tell", "citations": [string]}}

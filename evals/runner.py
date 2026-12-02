@@ -12,26 +12,29 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
 from opentelemetry import trace
 
 from evals import recall, situation
-from evals.case import Case, Seed, Stimulus
+from evals.case import OWNER_WAITS, Case, Message, Replay, Seed, Stimulus
 from evals.checks import CheckResult
+from evals.checks import graph as graph_check
 from evals.dispatch import Measured, dispatch, whole_trial
 from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
+from evals.journey_graph import Cause, JourneyGraph
 from evals.judge import CanonicalJudge, JudgeResult
 from evals.outcome import ERROR
 from evals.plan import SUBJECT_PINS
 from evals.projection import SEED_WRITTEN, UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
-from evals.receipt import wire_usage
+from evals.receipt import ReplaySource, replay_sources, wire_usage
+from evals.replay_stimulus import read_replay
 from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
 from nora.domain.computer import is_eval_computer_scope
@@ -46,9 +49,11 @@ from nora.subject.evidence import evidence_at
 from nora.subject.journey import JourneyDriver
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import (
+    SemanticClock,
     Subject,
     SubjectSpec,
     build_config,
+    moving_semantic_clock,
     obtain,
     surface_tool_names,
 )
@@ -73,6 +78,7 @@ class Trial:
     judgments: tuple[JudgeResult, ...] = ()
     error: str | None = None
     usage: dict[str, int | None] = field(default_factory=dict)
+    replays: tuple[ReplaySource, ...] = ()
 
 
 async def _write_seed(case: Case, subject: Subject, cut: datetime) -> tuple[int, int] | None:
@@ -92,7 +98,8 @@ async def _write_seed(case: Case, subject: Subject, cut: datetime) -> tuple[int,
     for job in case.seed.compute_jobs:
         stored_job = await seed_compute_job(
             subject, delivered=job.state == "delivered", report=job.report,
-            document_ids=job.document_ids, requester=first.sender.person_id if first else "eval",
+            document_ids=job.document_ids,
+            requester=first.sender.person_id if isinstance(first, Message) else "eval",
             cut=cut,
         )
         evidence.record(SEED_WRITTEN, store="compute_jobs", row_id=str(stored_job.id),
@@ -244,7 +251,7 @@ class Runner:
                         and not row.get("retry") for row in events):
                     trial = replace(trial, verdict=ERROR, error="model_error")
                 evidence.result({"verdict": trial.verdict, "error": trial.error})
-                return replace(trial, usage=wire_usage(events))
+                return replace(trial, usage=wire_usage(events), replays=replay_sources(events))
         finally:
             active_run_budget.reset(token)
 
@@ -269,7 +276,7 @@ class Runner:
                 spec = replace(
                     self.spec, database_url=url, workdir=Path(workdir),
                     room=(case.anchor.platform, case.anchor.conversation_id),
-                    now=None, start=cut,
+                    now=None, start=cut, semantic_clock=None,
                     overrides={**overrides, **bridge.overrides(), **pins, "obs.metrics.port": 0},
                 )
                 return await self._compose(case, spec, bridge, rubrics, cut)
@@ -300,7 +307,9 @@ class Runner:
         playback.bind(environment)
         bridge.environment = environment
         async with environment:
-            subject = await obtain(replace(spec, environment=environment))
+            clock = moving_semantic_clock(cut)
+            subject = await obtain(replace(
+                spec, environment=environment, start=None, semantic_clock=clock))
             _require(case, subject)
             seed_cursor = await _write_seed(case, subject, cut)
             driver = JourneyDriver(subject)
@@ -314,18 +323,18 @@ class Runner:
                                    served_model=self.served_judge_model,
                                    client=bounded_http_client() if gateway else None)
             try:
-                measured = await self._drive(case, driver, facts, seed_cursor)
+                measured = await self._drive(case, driver, facts, seed_cursor, clock)
                 checked, judged = await dispatch(
                     case.expect, measured, judge, rubrics, url_world=playback.url_world)
             finally:
                 await judge.aclose()
         rows = list(measured.values())
         return Trial(roll_up(whole_trial(rows), checked, judged),
-                     tuple(row.projection for row in rows), checked, judged)
+                     tuple(cast(TrialProjection, row.projection) for row in rows), checked, judged)
 
     async def _drive(
         self, case: Case, driver: JourneyDriver, facts: tuple[EvidenceItem, ...],
-        seed_cursor: tuple[int, int] | None,
+        seed_cursor: tuple[int, int] | None, clock: SemanticClock,
     ) -> dict[str, Measured]:
         """Each stimulus in order, projected from its own window as it settles."""
         evidence = current()
@@ -334,23 +343,43 @@ class Runner:
         tracer = trace.get_tracer(__name__)
         measured: dict[str, Measured] = {}
         admitted: Admitted | None = None
+        graph = JourneyGraph(driver.engine, driver.subject.unit, driver.subject.room)
         async with driver:
             scope = effect_scope(driver.subject)
+            trial_cursor = evidence.cursor()
             for index, stimulus in enumerate(case.stimuli):
                 cursor = (seed_cursor if index == 0 and seed_cursor is not None
                           else evidence.cursor())
                 boundary = await effect_boundary(driver.engine)
                 with tracer.start_as_current_span("eval.stimulus") as span:
-                    admitted, settled = await self._stimulus(driver, stimulus, index, admitted)
+                    owner, settled = await self._stimulus(
+                        case, driver, stimulus, index, admitted, graph, clock)
+                    if owner is not None:
+                        admitted = owner
+                    cause = Cause.from_receipt(owner, settled)
+                    captured_passes = await graph.record(
+                        stimulus.id, cause, stimulus.capture, self.wait_seconds)
+                    captured = {name: graph.ref(name).id for name in stimulus.capture}
+                    if captured:
+                        receipt = {**settled.receipt, "captures": captured}
+                        settled = replace(settled, receipt=receipt)
+                    self._record_settled(driver, stimulus, settled)
+                    checks = {number: await graph_check(graph, row.spec)
+                              for number, row in enumerate(case.expect)
+                              if row.at == stimulus.id and row.check == "graph"}
+                tags = binding(owner, settled)
+                if captured_passes:
+                    tags["nora.tag_id"] = tags["wake.pass_id"] = captured_passes
                 projection = await self._project(
                     driver, cursor, span.get_span_context(), boundary, scope, facts,
-                    binding(admitted, settled))
-                measured[stimulus.id] = Measured(projection, driver.semantic_now_ms())
+                    tags, trial_cursor if stimulus.wait in OWNER_WAITS else None)
+                measured[stimulus.id] = Measured(projection, driver.semantic_now_ms(), checks)
         return measured
 
     async def _project(
         self, driver: JourneyDriver, cursor: tuple[int, int], root: Any, boundary: Any,
-        scope: Any, facts: tuple[EvidenceItem, ...], bind: dict[str, str],
+        scope: Any, facts: tuple[EvidenceItem, ...], bind: dict[str, str | tuple[str, ...]],
+        span_cursor: tuple[int, int] | None = None,
     ) -> TrialProjection:
         """Project a settled stimulus; work rows settle just before their own spans end."""
         evidence = current()
@@ -360,44 +389,83 @@ class Runner:
                 try:
                     return await project(
                         evidence, cursor=cursor, root=root, engine=driver.engine,
-                        boundary=boundary, effect_scope=scope, facts=facts, bind=bind)
+                        boundary=boundary, effect_scope=scope, facts=facts, bind=bind,
+                        span_cursor=span_cursor)
                 except EvidenceError as exc:
                     if str(exc) != UNSETTLED_SPANS:
                         raise
                 await asyncio.sleep(0.05)
 
     async def _stimulus(
-        self, driver: JourneyDriver, stimulus: Stimulus, index: int, admitted: Admitted | None,
-    ) -> tuple[Admitted, Settled]:
+        self, case: Case, driver: JourneyDriver, stimulus: Stimulus, index: int,
+        admitted: Admitted | None, graph: JourneyGraph, clock: SemanticClock,
+    ) -> tuple[Admitted | None, Settled]:
         """Start, enter or wait, and settle one stimulus; the caller holds its span."""
         evidence = current()
         assert evidence is not None
         stamp = driver.semantic_now_ms()
+        advance = stimulus.advance
+        if advance is not None:
+            target: datetime | timedelta
+            declared: dict[str, Any]
+            if advance.by is not None:
+                target = advance.by
+                declared = {"by_seconds": target.total_seconds()}
+            elif advance.due_of is not None:
+                target = await graph.due_of(advance.due_of)
+                declared = {"due_of": advance.due_of}
+            else:
+                raise EvidenceError("advance requires a target")
+            evidence.record("stimulus.started", stimulus_id=stimulus.id,
+                            input=declared, at_ms=stamp)
+            try:
+                instant = clock.advance(target)
+            except (OverflowError, ValueError) as exc:
+                raise EvidenceError("invalid or backward semantic advance") from exc
+            return None, Settled("settled", {"advanced_to": instant.isoformat()})
         if stimulus.message is not None:
-            message = stimulus.message
+            return await self._admit(case, driver, stimulus, index, clock)
+        wait = str(stimulus.wait)
+        evidence.record("stimulus.started", stimulus_id=stimulus.id,
+                        input={"wait": wait, "of": stimulus.of}, at_ms=stamp)
+        if wait in OWNER_WAITS:
+            return None, await graph.wait(driver, wait, stimulus.of or "", self.wait_seconds)
+        if admitted is None:
+            raise EvidenceError("a wait requires a message before it")
+        return admitted, await SETTLERS[wait](driver, admitted, self.wait_seconds)
+
+    async def _admit(
+        self, case: Case, driver: JourneyDriver, stimulus: Stimulus,
+        index: int, clock: SemanticClock,
+    ) -> tuple[Admitted, Settled]:
+        evidence = current()
+        assert evidence is not None
+        message = stimulus.message
+        stamp = driver.semantic_now_ms()
+        replay = isinstance(message, Replay)
+        if replay:
+            assert isinstance(message, Replay)
+            recorded = await read_replay(self.source_url, case.anchor, message)
+            stamp = recorded.message.timestamp
+            at = datetime.fromtimestamp(stamp / 1000, UTC)
+            clock.advance(max(at - clock(), timedelta()))
+            declared = {"replay": message.source_id, "sha256": recorded.digest}
+            envelope = recorded.envelope(driver, index)
+        else:
+            assert isinstance(message, Message)
             declared = {"from": message.sender.name, "text": message.text,
                         "mention": message.mention, "sent_ms": stamp}
-        else:
-            declared = {"wait": stimulus.wait}
-        evidence.record("stimulus.started", stimulus_id=stimulus.id, input=declared, at_ms=stamp)
-        if stimulus.message is not None:
-            message = stimulus.message
             envelope = driver.message_envelope(
                 message.sender, message.text, mention=message.mention,
                 event_id=f"eval-{index}", stamp=stamp)
-            incoming, event, work = await driver.ingress_declared(envelope)
-            admitted = Admitted(incoming, event, work)
-            evidence.record("stimulus.admitted", stimulus_id=stimulus.id, event=event["id"],
-                            state=event["state"], outcome=event.get("outcome"),
-                            work=[(row["kind"], row["state"]) for row in work],
-                            envelope=(event["payload"] or {}).get("envelope"))
-            settled = await settle_turn(driver, admitted, self.wait_seconds)
-        else:
-            if admitted is None:
-                raise EvidenceError("a wait requires a message before it")
-            settled = await SETTLERS[str(stimulus.wait)](driver, admitted, self.wait_seconds)
-        self._record_settled(driver, stimulus, settled)
-        return admitted, settled
+        evidence.record("stimulus.started", stimulus_id=stimulus.id, input=declared, at_ms=stamp)
+        incoming, event, work = await driver.ingress_declared(envelope)
+        admitted = Admitted(incoming, event, work)
+        details = {} if replay else {"envelope": (event["payload"] or {}).get("envelope")}
+        evidence.record("stimulus.admitted", stimulus_id=stimulus.id, event=event["id"],
+                        state=event["state"], outcome=event.get("outcome"),
+                        work=[(row["kind"], row["state"]) for row in work], **details)
+        return admitted, await settle_turn(driver, admitted, self.wait_seconds)
 
     @staticmethod
     def _record_settled(driver: JourneyDriver, stimulus: Stimulus, settled: Settled) -> None:
