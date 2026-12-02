@@ -234,6 +234,23 @@ def test_world_accepts_bridge_declarations_without_http(tmp_path, field):
     assert world.http.bindings == {}
 
 
+@pytest.mark.parametrize(("actions", "error"), [
+    pytest.param({"unknown": {"send": "uncertain"}}, "invalid world schema", id="platform"),
+    pytest.param({"discord": {"send": "uncertain"}}, "invalid world schema", id="no-executor"),
+    pytest.param({"signal": {"unknown": "uncertain"}}, "invalid world schema", id="op"),
+    pytest.param(None, "invalid world schema", id="not-a-map"),
+    pytest.param({"signal": []}, "invalid world schema", id="ops-not-a-map"),
+    *(pytest.param({"signal": {"react": state}}, "invalid world action outcome", id=state)
+      for state in ("confirmed", "unavailable", "unsupported", "conflict", "unknown")),
+    pytest.param({"signal": {"react": []}}, "invalid world action outcome", id="not-a-state"),
+])
+def test_world_refuses_invalid_action_declarations_at_load(tmp_path, actions, error):
+    case = _case("generated.action", 1, [])
+    case["world"] = {"actions": actions}
+    with pytest.raises(ValueError, match=error):
+        _load(tmp_path / "cases.yaml", _corpus("generated", case))
+
+
 def test_selectors_keep_the_loaded_case_and_version_order(tmp_path):
     first = _load(tmp_path / "first.yaml", _corpus(
         "corpus-a", _case("generated.z", 3, ["grounding", "shared"]),

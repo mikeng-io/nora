@@ -13,7 +13,7 @@ import yaml
 from evals import pseudonyms
 from nora.domain.models import PersonRef
 from nora.subject.case_identity import case_sender_resolver
-from nora.subject.case_world import CaseWorld
+from nora.subject.case_world import CaseWorld, action_outcomes
 from nora.subject.url_world import http_url
 
 _CASE_KEYS = {
@@ -58,9 +58,11 @@ class World:
     transports: Mapping[str, str]
     handles: Mapping[str, str]
     urls: Mapping[str, Any] | None = field(default=None, repr=False)
+    actions: dict[str, dict[str, str]] = field(default_factory=dict, repr=False)
     http: CaseWorld = field(init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "actions", action_outcomes(self.actions))
         object.__setattr__(self, "http", CaseWorld({
             "bindings": dict(self.bindings), "endpoints": dict(self.endpoints),
         } | ({"urls": dict(self.urls)} if self.urls is not None else {})))
@@ -317,7 +319,7 @@ def _case(
     if "seed" in row and counterfactual is None:
         raise ValueError("seed requires counterfactual")
     world = _mapping(row.get("world", {}), "world",
-                     allowed={"bindings", "endpoints", "transports", "handles", "urls"})
+                     allowed={"bindings", "endpoints", "transports", "handles", "urls", "actions"})
     stimuli = tuple(
         _stimulus(item, anchor, trigger, resolve, default_member)
         for item in _rows(row["stimuli"], "stimuli")
@@ -337,6 +339,7 @@ def _case(
             _string_map(world.get("transports", {}), "world.transports"),
             _string_map(world.get("handles", {}), "world.handles"),
             _mapping(world["urls"], "world.urls") if "urls" in world else None,
+            actions=world.get("actions", {}),
         ),
         seed=_seed(row["seed"]) if "seed" in row else None,
         facts=_mapping(row.get("facts", {}), "facts"),
