@@ -9,9 +9,8 @@ from aiohttp.test_utils import TestClient, TestServer
 from nora.domain.presence_circles import CircleUnavailableError
 from nora.infra.life360 import CircleRead, PlacesRead, ReadStatus
 from nora.infra.presence_circles import HttpCircleObservations
-from nora.obs.metrics import Metrics
 from nora.people import ManagedPresenceAccounts
-from nora.presence.__main__ import _metrics_app
+from nora.presence.__main__ import _health_app
 from nora.presence.collector import CircleSpec, PresenceCollector
 from nora.presence.directory import CollectorCircleObservations
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
@@ -30,7 +29,7 @@ async def directory(request):
     collector = PresenceCollector(client=provider, store=FakeStore(),
         circles=(CircleSpec(CIRCLE, {}),), cadence_seconds=90,
         managed_accounts=ManagedPresenceAccounts(FakeBindingStore(), FakeIdentityRegistry()))
-    async with TestServer(_metrics_app(Metrics(), collector, directory_key=KEY)) as server:
+    async with TestServer(_health_app(collector, directory_key=KEY)) as server:
         http = HttpCircleObservations(base_url=str(server.make_url("/")), key=KEY,
                                       circles=(CIRCLE,), ttl_ms=180_000)
         reader = http if request.param == "http" else CollectorCircleObservations(collector)
@@ -66,7 +65,7 @@ async def test_expired_observation_does_not_become_an_empty_circle(directory):
 
 async def test_http_authentication_is_required_before_any_member_identifier_is_returned(directory):
     await directory.collector.collect_once(CircleSpec(CIRCLE, {}), now_ms=directory.now)
-    async with TestClient(TestServer(_metrics_app(Metrics(), directory.collector,
+    async with TestClient(TestServer(_health_app(directory.collector,
                                                  directory_key=KEY))) as client:
         for headers in ({}, {"Authorization": "Bearer generated-wrong"}):
             response = await client.get("/memberships", headers=headers)

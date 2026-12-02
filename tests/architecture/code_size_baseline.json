@@ -1618,9 +1618,9 @@
   "internal_docstrings": 1
  },
  "nora/obs/health.py": {
-  "comment_blocks": 6,
+  "comment_blocks": 5,
   "functions": {
-   "build_health_app": 160
+   "build_health_app": 153
   }
  },
  "nora/obs/logging.py": {
@@ -1692,7 +1692,7 @@
  },
  "nora/platform/discord/bridge_app.py": {
   "comment_blocks": 10,
-  "file_lines": 1986,
+  "file_lines": 1976,
   "functions": {
    "DiscordBridge._observation_events": 217
   },

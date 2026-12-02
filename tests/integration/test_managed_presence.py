@@ -18,6 +18,7 @@ from nora.infra.sql import create_sql_engine, run_migrations
 from nora.infra.sql.managed_identity import MANAGED_MUTATION_LOCK, SqlBindingStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.schema import PRESENCE_FIXES
+from nora.obs.metrics import Metrics
 from nora.people import ManagedPresenceAccounts
 from nora.presence.collector import CircleSpec, PresenceCollector
 from nora.presence.composition import PresenceStartupError, build_collector
@@ -319,10 +320,9 @@ async def test_managed_collection_config_rejects_ambiguous_selection(circles):
 async def test_managed_health_does_not_report_unknown_or_failed_collection_as_empty_success(case):
     from aiohttp.test_utils import TestClient
 
-    from nora.obs.metrics import Metrics
-    from nora.presence.__main__ import _metrics_app
+    from nora.presence.__main__ import _health_app
 
-    async with TestClient(TestServer(_metrics_app(Metrics(), case.collector))) as client:
+    async with TestClient(TestServer(_health_app(case.collector))) as client:
         response = await client.get("/health")
         assert response.status == 503
         assert (await response.json())["circles"] == [
@@ -372,9 +372,8 @@ async def location(case):
     from nora.infra.presence_circles import HttpCircleObservations
     from nora.location.adapters.selected_presence import SelectedPresenceStore
     from nora.location.adapters.tools import build
-    from nora.obs.metrics import Metrics
     from nora.people.app.managed import ManagedServices
-    from nora.presence.__main__ import _metrics_app
+    from nora.presence.__main__ import _health_app
     from nora.testing import FakeRosterSource
     from nora.testing.managed import FakeAuthorityBackend, FakeLinkRequests, FakeTopologySource
 
@@ -391,7 +390,7 @@ async def location(case):
     case.body = {"members": [_row(ts=now)]}
     await case.collector.collect_once(case.circle, now_ms=now)
     key = "generated-directory-key"
-    async with TestServer(_metrics_app(Metrics(), case.collector, directory_key=key)) as server:
+    async with TestServer(_health_app(case.collector, directory_key=key)) as server:
         observations = HttpCircleObservations(base_url=str(server.make_url("/")), key=key,
                                                circles=(CIRCLE,), ttl_ms=180_000)
         services = ManagedServices(case.bindings, FakeAuthorityBackend(), topology,
@@ -567,7 +566,6 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
     from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
     from nora.location.adapters.tools import build
     from nora.location.wire import presence
-    from nora.obs.metrics import Metrics
     from nora.policy import load_policy
     from nora.testing import FakeRosterSource
 

@@ -3,7 +3,7 @@
 The Rollup daemon — the same codebase as `python -m nora`, a DIFFERENT
 command and a SEPARATE process. Mirrors `nora.presence.__main__`: load
 config, build the object graph through `nora.analytics.composition.
-build_rollup`, serve a metrics/health endpoint, and every tick run the whole
+build_rollup`, serve a health endpoint, and every tick run the whole
 Rollup on the current build to the watermark `now - grace_seconds`. On start,
 and whenever the pointer names a build of other code or parameters, it
 rebuilds first.
@@ -48,14 +48,8 @@ __all__ = ["build_parser", "main"]
 _LastSuccessAt = dict[str, float]
 
 
-def _metrics_app(deps: AnalyticsDependencies) -> web.Application:
+def _health_app(deps: AnalyticsDependencies) -> web.Application:
     app = web.Application()
-
-    async def metrics_endpoint(_: web.Request) -> web.Response:
-        return web.Response(
-            text=deps.metrics.render(),
-            headers={"Content-Type": "text/plain; version=0.0.4"},
-        )
 
     async def health(_: web.Request) -> web.Response:
         subjects: int | None
@@ -72,7 +66,6 @@ def _metrics_app(deps: AnalyticsDependencies) -> web.Application:
             "config": deps.reload_files.status() if deps.reload_files else {},
         }, status=503 if subjects is None else 200)
 
-    app.router.add_get("/metrics", metrics_endpoint)
     app.router.add_get("/health", health)
     return app
 
@@ -94,7 +87,7 @@ async def _tick(
     Isolation: one subject's failure neither aborts
     the sweep nor advances THAT subject's fold (its commit never happened),
     so it retries next tick — every other subject still gets processed, and
-    the daemon (and its `/metrics` endpoint) stays up."""
+    the daemon stays up."""
     runner = deps.runner
     if runner is None:
         return  # `_run` only loops here once it has confirmed the runner is set
@@ -153,7 +146,7 @@ async def _run_built(deps: AnalyticsDependencies, *, rebuild: bool = False) -> N
         build_id = await deps.runner.rebuild(through_ms=through_ms)
         log.info("rebuilt the Rollup as build %d to %d and switched to it", build_id, through_ms)
         return
-    runner = await serve(_metrics_app(deps), deps.metrics_port)
+    runner = await serve(_health_app(deps), deps.metrics_port)
     reload_task = asyncio.create_task(deps.reload_files.run()) if deps.reload_files else None
     try:
         if deps.runner is None:

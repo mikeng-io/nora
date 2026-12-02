@@ -29,7 +29,6 @@ from ..config import ConfigError
 from ..obs.bootstrap import bootstrap
 from ..obs.health import config_staleness, serve
 from ..obs.logging import setup_logging
-from ..obs.metrics import Metrics
 from .composition import PresenceStartupError, open_collector
 
 log = logging.getLogger("nora.presence.__main__")
@@ -37,14 +36,12 @@ log = logging.getLogger("nora.presence.__main__")
 __all__ = ["build_parser", "main"]
 
 
-def _metrics_app(
-    metrics: Metrics, collector: Any = None, refresh_timeout_seconds: float = 8.0,
+def _health_app(
+    collector: Any = None, refresh_timeout_seconds: float = 8.0,
     identity_file: str | None = None, started_at: float | None = None,
     identity_status: Any = None, directory_key: str | None = None,
 ) -> web.Application:
-    """A minimal /metrics + /health app for the collector process — it has no
-    adapter or record store to report on, only its own metrics registry (which
-    carries the liveness heartbeat and the canary counters).
+    """The location collector health, membership and refresh surface.
 
     Plus `POST /refresh?person_id=…` (DEC-67): Nora's `where_is` calls it to force
     a LIVE on-demand reading for one person — the collector owns Life360 and the
@@ -64,12 +61,6 @@ def _metrics_app(
     top. A second internal caller would need a per-person cooldown and
     concurrent-request coalescing."""
     app = web.Application()
-
-    async def metrics_endpoint(_: web.Request) -> web.Response:
-        return web.Response(
-            text=metrics.render(),
-            headers={"Content-Type": "text/plain; version=0.0.4"},
-        )
 
     async def health(_: web.Request) -> web.Response:
         # The LOADED-config summary: the circles this collector actually polls
@@ -127,7 +118,6 @@ def _metrics_app(
             {"status": "fresh" if fresh else "stale"}, status=200 if fresh else 408,
         )
 
-    app.router.add_get("/metrics", metrics_endpoint)
     app.router.add_get("/health", health)
     app.router.add_post("/refresh", refresh)
     app.router.add_get("/memberships", memberships)
@@ -145,8 +135,8 @@ async def _run(config_path: Path) -> None:
 async def _run_configured(cfg: config.Config) -> None:
     async with open_collector(cfg) as deps:
         runner = await serve(
-            _metrics_app(
-                deps.metrics, deps.collector, cfg.presence.refresh_timeout_seconds,
+            _health_app(
+                deps.collector, cfg.presence.refresh_timeout_seconds,
                 identity_file=str(cfg.identity_file) if cfg.identity.backend == "file" else None,
                 started_at=time.time(),
                 directory_key=cfg.credentials.get(cfg.presence.directory_key_env) or None,

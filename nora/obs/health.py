@@ -1,4 +1,4 @@
-"""GET /health and GET /metrics (spec C.9)."""
+"""Application health HTTP surface."""
 
 from __future__ import annotations
 
@@ -217,26 +217,16 @@ def build_health_app(
                     body["config"].setdefault(name, {}).update(state)
         return web.json_response(body, status=200 if healthy else 503)
 
-    async def metrics_endpoint(request: web.Request) -> web.Response:
-        # Deliberately not prometheus-client's own CONTENT_TYPE_LATEST: it
-        # advertises "version=1.0.0" even though generate_latest() renders the
-        # classic 0.0.4-style text format.
-        text = request.app["metrics"].render()
-        return web.Response(text=text, headers={"Content-Type": "text/plain; version=0.0.4"})
 
     app.router.add_get("/health", health)
-    app.router.add_get("/metrics", metrics_endpoint)
     return app
 
 
 async def serve(app: web.Application, port: int) -> web.AppRunner:
-    # `access_log=None`: no per-request line for this server. It routes only
-    # `/health` and `/metrics`, polled by a healthcheck and a scraper, so an
-    # access line per poll would dominate the log (cf. R-76). The cost is not
-    # seeing who called `/metrics`.
+    # Healthcheck polls would dominate the access log.
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
-    # health/metrics must be reachable from outside the container.
+    # The healthcheck reaches this port from outside the container.
     site = web.TCPSite(runner, "0.0.0.0", port)  # noqa: S104
     await site.start()
     return runner

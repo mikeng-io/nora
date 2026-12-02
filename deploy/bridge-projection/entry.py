@@ -177,7 +177,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--health-port", type=int,
         default=int(os.environ.get(ENV_HEALTH_PORT, "0")),
-        help="optional /health + /live + /metrics port (env: NORA_BRIDGE_PROJECTION_PORT)",
+        help="optional /health and /live port (env: NORA_BRIDGE_PROJECTION_PORT)",
     )
     return parser
 
@@ -233,8 +233,7 @@ def _all(args: argparse.Namespace) -> int:
         [p.platform for p in publishers], args.projection_dir,
     )
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(run_fleet(
-            publishers, health_port=args.health_port, metrics=metrics))
+        asyncio.run(run_fleet(publishers, health_port=args.health_port))
     return 0
 
 

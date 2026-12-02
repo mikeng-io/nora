@@ -420,7 +420,7 @@
  "nora/memory/wire.py": 2,
  "nora/memory_routing.py": 1,
  "nora/obs/determination.py": 1,
- "nora/obs/health.py": 3,
+ "nora/obs/health.py": 2,
  "nora/obs/logging.py": 1,
  "nora/obs/metric_specs.py": 51,
  "nora/obs/metrics.py": 1,

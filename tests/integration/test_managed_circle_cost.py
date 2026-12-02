@@ -21,10 +21,9 @@ from nora.domain.presence_circles import CircleUnavailableError
 from nora.infra.presence_circles import HttpCircleObservations
 from nora.location.adapters.selected_presence import SelectedPresenceStore
 from nora.location.adapters.tools import build
-from nora.obs.metrics import Metrics
 from nora.people import managed_services
 from nora.policy import load_policy
-from nora.presence.__main__ import _metrics_app
+from nora.presence.__main__ import _health_app
 from nora.testing import FakeRosterSource
 from tests.integration.managed_ory import ory as ory
 from tests.integration.test_managed_presence import CIRCLE, MEMBER, PERSON, _row
@@ -80,7 +79,7 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
         directory[request.path] += 1
         return web.Response(status=503) if unavailable else await handler(request)
 
-    app = _metrics_app(Metrics(), case.collector, directory_key="generated-cost-directory-key")
+    app = _health_app(case.collector, directory_key="generated-cost-directory-key")
     app.middlewares.append(count_directory)
     path = tmp_path / "generated-cost-policy.toml"
     path.write_text('[[conversations]]\nplatform="signal"\nid="generated-location-room"\n'
