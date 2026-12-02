@@ -45,6 +45,11 @@ async def test_a_degraded_signal_still_composes_with_another_platform_live(cfg, 
     assert "18247361241432477" in deps.registry.self_aliases()
 
 
+async def test_production_composition_keeps_the_graph_read_at_the_turn_budget(cfg):
+    deps = await build_dependencies(cfg)
+    assert deps.engagement._graph._timeout_seconds == 12
+
+
 async def _self_counter(aiohttp_server):
     from aiohttp import web
 

@@ -368,7 +368,7 @@ def test_an_unavailable_presentation_is_not_an_empty_one() -> None:
     restored = blocks_of("<transcript>\nx\n</transcript>\n<standing />")
     diff = compare_blocks(recorded, restored)
     assert "standing" in diff.differs
-    assert "standing" in diff.unavailable
+    assert diff.unavailable == ("standing(recorded: graph_read_timeout)",)
     assert not diff.equal
 
 
@@ -378,7 +378,8 @@ def test_unavailable_on_both_sides_is_still_unavailable() -> None:
     text = ("<transcript>\nx\n</transcript>\n"
             '<standing status="unavailable" cause="graph_read_timeout" />')
     diff = compare_blocks(blocks_of(text), blocks_of(text))
-    assert diff.unavailable == ("standing",)
+    assert diff.unavailable == (
+        "standing(recorded: graph_read_timeout, restore: graph_read_timeout)",)
     assert not diff.equal
 
 

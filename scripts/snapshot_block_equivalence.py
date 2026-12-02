@@ -78,6 +78,10 @@ REPO = Path(__file__).resolve().parents[1]
 #: room silently measures a subject the deployment never was.
 REQUIRED_LOADS: tuple[str, ...] = ("config.toml", "policy.toml", "identity.toml")
 
+#: The offline comparison's graph-read allowance: content equivalence is the
+#: measurement here, not the turn's latency budget.
+OFFLINE_GRAPH_READ_TIMEOUT_SECONDS = 120.0
+
 
 def _value(text: str) -> object:
     try:
@@ -173,6 +177,7 @@ async def _main(args: argparse.Namespace) -> int:
                         identity=(in_force / "identity.toml").read_text(
                             encoding="utf-8"),
                         environment=environment,
+                        graph_read_timeout_seconds=OFFLINE_GRAPH_READ_TIMEOUT_SECONDS,
                     )
                     subject = await obtain(spec)
                     try:
