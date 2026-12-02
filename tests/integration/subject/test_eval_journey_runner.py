@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -14,6 +15,7 @@ import yaml
 
 from evals.case import load_corpus
 from evals.dispatch import Measured, _window
+from evals.journey_graph import JourneyGraph
 from evals.outcome import ERROR, PASS
 from evals.projection import MAX_PROJECTION_BYTES, evidence_text, projection_size
 from evals.projection_schema import EvidenceItem
@@ -22,9 +24,11 @@ from nora.domain.run_budget import RunBudget
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.schema import MESSAGES
+from nora.memory.adapters.tools.search import GraphReadTools
+from nora.subject import journey as subject_journey
 from nora.subject.bridge_stubs import BridgeStubs
 from nora.subject.environment import IsolatedServices
-from nora.subject.eval_evidence import read_events
+from nora.subject.eval_evidence import read_events, validate_events
 from nora.subject.journey import JourneyDriver
 from nora.subject.obtain import build_config, obtain, wall_clock
 from nora.testing.causal_protocol import completion, objects, texts
@@ -303,9 +307,10 @@ def _reminder_case():
     return row
 
 
-def _proactive_runner(source, template, model, tmp_path, *, seconds=78):
-    budget = RunBudget(max_requests=24, max_output_tokens=400_000, stop_after_total_tokens=20_000)
-    run = runner(source, template, model, tmp_path, budget=budget, wait_seconds=seconds, overrides={
+def _proactive_runner(source, template, model, tmp_path):
+    # Wake, delivery and debrief can overlap. The measured cutoff requires serial requests.
+    budget = RunBudget(max_requests=24, max_output_tokens=400_000)
+    run = runner(source, template, model, tmp_path, budget=budget, wait_seconds=78, overrides={
         **_WAKES, "heartbeat.enabled": True, "heartbeat.tick_seconds": 0.25,
     })
     run.spec = replace(run.spec, policy=run.spec.policy + "proactive = true\n")
@@ -412,18 +417,74 @@ async def test_failed_act_leaves_the_intention_open(clean_pg_url, pg_template, t
 
 
 async def test_without_advance_the_future_intention_wait_errors(
-    clean_pg_url, pg_template, tmp_path,
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
 ):
     row = _reminder_case()
     row["stimuli"][-1] = {"id": "delivery", "wait": "proactive_settled", "of": "reminder"}
     row["expect"] = []
     _, case = _load(tmp_path, row)
     model = _CognitionModel()
-    run = _proactive_runner(clean_pg_url, pg_template, model, tmp_path, seconds=3)
-    with evidence_run(tmp_path):
+    run = _proactive_runner(clean_pg_url, pg_template, model, tmp_path)
+    wait_owner = JourneyGraph.wait
+
+    async def wait_for_future_intention(graph, driver, kind, name, seconds):
+        # Give the real poller four ticks after the opening pass has settled.
+        bound = 4 * driver.subject.cfg.heartbeat.tick_seconds
+        return await wait_owner(graph, driver, kind, name, bound)
+
+    monkeypatch.setattr(JourneyGraph, "wait", wait_for_future_intention)
+    with evidence_run(tmp_path) as evidence:
         trial = await run.run(case)
     assert model.reminder and trial.verdict == ERROR
     assert trial.error == "EvidenceError: proactive_settled did not settle within the case bound"
+    assert validate_events(read_events(evidence.path))["status"] == PASS
+
+
+@pytest.mark.parametrize("stalled_stage", ["model", "tool"])
+async def test_timed_out_turn_closes_the_in_flight_record(
+    clean_pg_url, pg_template, tmp_path, monkeypatch, stalled_stage,
+):
+    entered = asyncio.Event()
+    model = GeneratedModel()
+
+    async def stall(*args, **kwargs):
+        entered.set()
+        await asyncio.Future()
+
+    async def dispatch(request):
+        body = await request.json()
+        if stalled_stage == "model":
+            return await stall()
+        if "<debrief_items" in _prompt(body):
+            return await model._text(request, body)
+        return await model._tool_call(request, body, "memory_search", {"query": "generated"})
+
+    monkeypatch.setattr(GraphReadTools, "read", stall)
+    wait_admission = subject_journey.settled_event
+
+    async def wait_while_in_flight(engine, canonical, task):
+        await asyncio.wait_for(entered.wait(), timeout=30)
+        async with asyncio.timeout(0.25):
+            return await wait_admission(engine, canonical, task)
+
+    monkeypatch.setattr(subject_journey, "settled_event", wait_while_in_flight)
+    row = declared_case("generated-stalled-turn")
+    row["stimuli"] = [_message("ask", "Check the generated schedule.", mention=True)]
+    row["expect"] = []
+    _, case = _load(tmp_path, row)
+    with evidence_run(tmp_path) as evidence:
+        trial = await runner(clean_pg_url, pg_template, dispatch, tmp_path,
+                             overrides={"llm.defer_tools": False}).run(case)
+    assert entered.is_set()
+    assert (trial.verdict, trial.error) == (ERROR, "TimeoutError")
+    events = read_events(evidence.path)
+    assert validate_events(events)["status"] == PASS
+    if stalled_stage == "model":
+        assert {event.get("cancel_cause") for event in events if event["kind"] == "call_finished"
+                and event.get("cancelled")} == {"CancelledError", "RunBudgetError"}
+    else:
+        assert any(event["kind"] == "tool_finished" and event.get("cancelled")
+                   and event.get("error_type") == "CancelledError" for event in events)
 
 
 @pytest.mark.parametrize(("advance", "cause"), [
