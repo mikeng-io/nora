@@ -262,7 +262,8 @@ def test_selectors_keep_the_loaded_case_and_version_order(tmp_path):
     corpora = [first, second]
     suites = load_suites()
     assert set(suites) == {
-        "smoke", "safety", "routing", "grounding", "voice", "presence", "participation", "full",
+        "smoke", "safety", "routing", "grounding", "voice", "presence", "participation",
+        "admission", "full",
     }
     a, b, c = first.cases
     (d,) = second.cases
@@ -274,7 +275,7 @@ def test_selectors_keep_the_loaded_case_and_version_order(tmp_path):
     assert select_cases("participation", corpora, suites=suites) == []
     assert missing_suite_tags(corpora, suites) == {
         "routing": ("routing",), "presence": ("presence",), "participation": ("participation",),
-        "full": ("participation", "presence", "routing"),
+        "admission": ("admission",), "full": ("admission", "participation", "presence", "routing"),
     }
     with pytest.raises(ValueError, match="unknown case selector"):
         select_cases("unknown-selector", corpora, suites=suites)
