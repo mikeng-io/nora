@@ -32,6 +32,7 @@ _REQUEST_BODY = "nora.model.request.body"
 _INPUT_EVENTS = {"gen_ai.system.message", "gen_ai.user.message", "gen_ai.assistant.message",
                  "gen_ai.tool.message"}
 _INPUT_KEYS = {"gen_ai.input.messages", "gen_ai.system_instructions", "gen_ai.tool.definitions"}
+_TOOL_DEFINITION_KEYS = {"gen_ai.tool.json_schema", "gen_ai.tool.description"}
 Source = Mapping[str, Any] | EvidenceItem
 
 
@@ -112,12 +113,15 @@ def _span_items(
 ) -> tuple[tuple[EvidenceItem, ...], tuple[EvidenceItem, ...]]:
     shown, did = [], []
     captured: set[str] = set()
+    wire_requests = False
     for span in spans:
         if span["attributes"].get("gen_ai.operation.name") == "chat":
             items = _shown_items(span, sources)
             shown.extend(items)
             if items:
                 captured.add(span["span_id"])
+                wire_requests |= any(dict(item.fields).get("type") == "model_request"
+                                     for item in items)
     for span in spans:
         attrs, events = span["attributes"], span["events"]
         tool = attrs.get("gen_ai.tool.name")
@@ -134,6 +138,12 @@ def _span_items(
                 key: value for key, value in event["attributes"].items()
                 if key not in _INPUT_KEYS and key != _REQUEST_BODY}}
                 for event in events if event["name"] not in _INPUT_EVENTS]
+        if tool and wire_requests:
+            attrs = {key: value for key, value in attrs.items() if key not in _TOOL_DEFINITION_KEYS}
+        if model:
+            events = _model_events(events)
+        elif not tool and wire_requests:
+            events = lifecycle
         fields = [("type", "tool" if tool else "model" if model else "call_lifecycle")]
         if tool:
             fields.append(("tool", tool))
@@ -145,6 +155,22 @@ def _span_items(
             "end_time": span["end_time"],
         }), tuple(fields)))
     return tuple(shown), tuple(did)
+
+
+def _model_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep the assembled provider choice once and retain the transport status."""
+    if not any(row["name"] == "model_response_choice" for row in events):
+        return events
+    out = []
+    payloads = {"transport_response": "response", "transport_finished": "body"}
+    for event in events:
+        name, attrs = event["name"], event["attributes"]
+        if name == "gen_ai.choice":
+            continue
+        if name in payloads and attrs.get("status") == 200:
+            attrs = {key: value for key, value in attrs.items() if key != payloads[name]}
+        out.append({**event, "attributes": attrs})
+    return out
 
 
 def _shown_items(span: dict[str, Any], sources: dict[str, Source]) -> list[EvidenceItem]:

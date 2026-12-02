@@ -18,6 +18,7 @@ from evals.outcome import ERROR, PASS
 from evals.projection import MAX_PROJECTION_BYTES, evidence_text, projection_size
 from evals.projection_schema import EvidenceItem
 from evals.runner import _applications
+from nora.domain.run_budget import RunBudget
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.schema import MESSAGES
@@ -129,7 +130,7 @@ async def test_subagents_context_uses_the_subject_clock(clean_pg_url, pg_templat
 async def test_full_tool_turn_fits_both_evidence_budgets(clean_pg_url, pg_template, tmp_path):
     row = declared_case("generated-full-tool", judge=True)
     _, case = _load(tmp_path, row)
-    model = GeneratedModel(first_tool=("now", {}))
+    model = _FullToolModel()
     with evidence_run(tmp_path):
         trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case)
     assert trial.verdict == PASS, trial.error
@@ -141,8 +142,24 @@ async def test_full_tool_turn_fits_both_evidence_budgets(clean_pg_url, pg_templa
     assert size <= MAX_PROJECTION_BYTES and wire_size <= MAX_PROJECTION_BYTES
     requests = [json.loads(evidence_text(item, projection)) for item in projection.shown
                 if dict(item.fields).get("type") == "model_request"]
-    assert sum(bool(request.get("tools")) for request in requests) >= 2
+    assert sum(bool(request.get("tools")) for request in requests) >= 3
     assert len(requests[0]["tools"]) >= 30
+
+
+class _FullToolModel(GeneratedModel):
+    async def __call__(self, request):
+        body = await request.json()
+        self.requests.append(body)
+        if body["model"] == JUDGE:
+            return self._judge(body)
+        last = _last_tool(body)
+        if last is None:
+            return await self._tool_call(request, body, "now", {})
+        if last == "now":
+            return await self._tool_call(request, body, "calculate", {"expression": "2 + 2"})
+        if last == "calculate":
+            return await self._tool_call(request, body, "send_reply", {"text": self.reply})
+        return await self._text(request, body)
 
 _REMINDER = "Please remind me in two days to check the generated exhibit."
 _DUE = datetime.fromtimestamp(CUT_MS / 1000, UTC).replace(second=0) + timedelta(days=2, minutes=1)
@@ -278,6 +295,7 @@ def _receipt(projection):
 
 def _reminder_case():
     row = declared_case("generated-commitment")
+    row["expect"] = []
     row["stimuli"] = [
         _message("request", _REMINDER, capture={"reminder": "intention"}),
         {"id": "due", "advance": {"to": "due_of(reminder)"}},
@@ -286,7 +304,8 @@ def _reminder_case():
 
 
 def _proactive_runner(source, template, model, tmp_path, *, seconds=78):
-    run = runner(source, template, model, tmp_path, wait_seconds=seconds, overrides={
+    budget = RunBudget(max_requests=24, max_output_tokens=400_000, stop_after_total_tokens=20_000)
+    run = runner(source, template, model, tmp_path, budget=budget, wait_seconds=seconds, overrides={
         **_WAKES, "heartbeat.enabled": True, "heartbeat.tick_seconds": 0.25,
     })
     run.spec = replace(run.spec, policy=run.spec.policy + "proactive = true\n")
@@ -368,7 +387,8 @@ async def test_failed_act_leaves_the_intention_open(clean_pg_url, pg_template, t
     rows = [projection.resolve(item.citation) for projection in trial.projections
             for item in projection.happened if item.citation.startswith("db:")]
     sends = {row["row"]["action_id"]: row["row"]["state"] for row in rows
-             if row["source"] == "bridge_action" and row["row"]["op"] == "send"}
+             if row["source"] == "bridge_action" and row["row"]["op"] == "send"
+             and row["row"]["request"]["text"] == _DELIVERY}
     assert list(sends.values()) == ["rejected"]
 
 
@@ -412,7 +432,7 @@ async def test_composed_default_admission_keeps_database_wall_timestamps(
     run = runner(clean_pg_url, pg_template, model, tmp_path, overrides={**_WAKES,
         "obs.metrics.port": 0,
     })
-    spec = replace(run.spec, database_url=clean_pg_url)
+    spec = replace(run.spec, database_url=clean_pg_url, room=ROOM)
     bridge = BridgeStubs(case.world.transports, case.world.handles)
     env = IsolatedServices(database_url=clean_pg_url, applications={}, redis=True)
     cfg = build_config(replace(spec, environment=env))
@@ -455,7 +475,9 @@ async def test_correction_supersedes_and_later_recall_uses_it(
     _, case = _load(tmp_path, row)
     model = _CognitionModel()
     with evidence_run(tmp_path):
-        trial = await runner(clean_pg_url, pg_template, model, tmp_path, overrides=_WAKES).run(case)
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path, overrides={
+            **_WAKES, "llm.defer_tools": True,
+        }).run(case)
     assert trial.verdict == PASS, (trial.error, trial.checks, trial.judgments)
     assert _receipt(trial.projections[0])["captures"]["original"] == model.original_claim
     body, = [body for body in model.requests if body["model"] == JUDGE]

@@ -84,6 +84,20 @@
     "target": "tests/integration/subject/test_eval_journey_graph.py::test_rescheduled_means_a_superseded_trigger_with_an_open_replacement"
   },
   {
+    "name": "An ended intention must have the expected ending",
+    "file": "evals/journey_graph.py",
+    "old": "row[\"state\"] == state and ending_matches",
+    "new": "row[\"state\"] == state",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_intention_ending_requires_the_expected_ending_and_witness"
+  },
+  {
+    "name": "An ended intention must have the expected witness",
+    "file": "evals/journey_graph.py",
+    "old": "and (witness is None or row[\"witness\"] == witness)",
+    "new": "and True",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_intention_ending_requires_the_expected_ending_and_witness"
+  },
+  {
     "name": "A lesson must cite the declared source",
     "file": "evals/journey_graph.py",
     "old": "SELECT 1 FROM edge WHERE unit = :unit AND src_id = lesson.id\n                    AND dst_id = :item AND type = 'cites' AND state = 'live'",

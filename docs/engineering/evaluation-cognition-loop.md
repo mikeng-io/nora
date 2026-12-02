@@ -71,8 +71,9 @@ the case bound makes an unsettled wait ERROR. Delivery, silence and act
 results follow the pass's own evidence.
 
 Window projections retain identical request components once and reference
-them from each call. The projection and rendered judge input each retain
-their measurement budget.
+them from each call. A recorded provider choice carries the result alongside
+transport status. The source span keeps the underlying wire evidence. The
+projection and rendered judge input each retain their measurement budget.
 
 Each expectation is grounded in intended product behaviour. Nothing need be
 written merely because a wake ran; a grounded fact need not become a particular

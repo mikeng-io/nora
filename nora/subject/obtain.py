@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from time import monotonic
 from types import UnionType
 from typing import Any, Union, get_args, get_origin
 from urllib.parse import urlsplit
@@ -244,19 +245,19 @@ class SemanticClock:
 
     def __init__(self, start: datetime) -> None:
         self._start = start
-        self._wall_at_start = wall_clock()
+        self._started = monotonic()
 
     def __call__(self) -> datetime:
-        return self._start + (wall_clock() - self._wall_at_start)
+        return self._start + timedelta(seconds=monotonic() - self._started)
 
     def advance(self, target: datetime | timedelta) -> datetime:
-        wall = wall_clock()
-        now = self._start + (wall - self._wall_at_start)
+        instant = monotonic()
+        now = self._start + timedelta(seconds=instant - self._started)
         at = now + target if isinstance(target, timedelta) else target
         if at < now:
             raise ValueError("semantic clock cannot move backwards")
         self._start = at
-        self._wall_at_start = wall
+        self._started = instant
         return at
 
 
