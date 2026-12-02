@@ -180,5 +180,19 @@
     "old": "    asserted_at = (clock() if clock is not None\n                   else (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one())",
     "new": "    asserted_at = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()",
     "target": "tests/infra/test_lesson_tally.py::test_historical_lesson_tally_is_asserted_on_the_semantic_clock"
+  },
+  {
+    "name": "Ranked retrieval expires claims on the retrieval clock",
+    "file": "nora/memory/adapters/retrieval_store.py",
+    "old": "ceiling=bounds.ceiling, now=now,",
+    "new": "ceiling=bounds.ceiling,",
+    "target": "tests/infra/test_retrieval_walk.py::test_ranked_claim_expiry_uses_the_retrieval_time"
+  },
+  {
+    "name": "Review anchors expire claims on the pass clock",
+    "file": "nora/memory/adapters/pass_anchors.py",
+    "old": "ceiling=ceiling, now=now,",
+    "new": "ceiling=ceiling,",
+    "target": "tests/infra/test_pass_anchors.py::test_review_anchors_use_semantic_time_for_claim_expiry"
   }
 ]

@@ -22,6 +22,25 @@ from tests.infra.test_retrieval_scope import scenario as scope_scenario
 scenario = scope_scenario
 
 
+async def test_ranked_claim_expiry_uses_the_retrieval_time(scenario) -> None:
+    wall_time = await scenario.now()
+    now = wall_time - timedelta(days=2)
+    await scenario.claim(
+        "lantern-claim", content={"text": "Lantern celebrations"}, asserted_at=now,
+        valid_to=now + timedelta(days=1),
+    )
+    service = scenario.service()
+    anchors = RetrievalAnchors(query="Lantern celebrations")
+    bounds = replace(BOUNDS, since=now - timedelta(days=1), until=wall_time)
+    historical = await service.retrieve(READ, anchors, bounds, now=now)
+    assert historical.status == "ok"
+    assert [(row.graph_id, row.state) for row in historical.rows] == [("lantern-claim", "live")]
+
+    production = await service.retrieve(READ, anchors, bounds)
+    assert production.status == "nothing_found"
+    assert production.rows == ()
+
+
 async def test_exact_ref_and_handle_win_over_ranked_hits(scenario) -> None:
     await scenario.item("exact", "Generated alternative")
     await scenario.item("lexical", "Lantern celebrations")
