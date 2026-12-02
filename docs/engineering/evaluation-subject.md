@@ -5,7 +5,7 @@ owns:
   - world response: "a non-model external response returned inside a trial's isolated dependency boundary"
   - evaluation settlement: "the positive end of a stimulus's work, proven by the appropriate close event and the actions bound to that work's owner"
   - sandboxed production subject: "Nora obtained through the production composition root and restored to the state she held at the case's moment"
-  - semantic clock: "the one moving domain clock whose value is the restore cut plus wall time elapsed since the run started"
+  - semantic clock: "the one domain clock that starts at the restore cut and can advance explicitly or with elapsed time"
   - front door: "the production ingress paths through which every evaluation input enters Nora"
   - outage: "a declared world endpoint failure that exercises Nora's failure handling and can support PASS or FAIL"
   - unavailable world response: "a typed unavailable result for a declared response with unknown history or a URL fetch with no matching world response"
@@ -42,17 +42,17 @@ third-party memory is neither fed nor read.
 
 ## Time
 
-One moving semantic clock is threaded through every domain timestamp. Its value
-is the restore cut plus wall time elapsed since the run started, so restored
-cooldowns retain their original meaning, future-dated work becomes eligible and
-time-dependent claims expire when production semantics say they do. The clock
-moves only with wall time; no manual advance exists.
+One moving semantic clock starts at the restore cut and progresses with elapsed
+time. The eval subject adapter can accept that clock from a journey so a declared
+advance moves the same clock forward. Production timers and graph readers still
+decide when work is due. The subject's graph admissions, acts and intention
+endings use that clock for their domain timestamps.
 
-Postgres `now()` is operational time: leases, durability defaults and
-database-internal deadlines use it. Domain meaning never reads it as a second
-semantic clock. Wake polling, the participation gate and trigger, bridge queue
-timestamps, reminder publication and envelope stamping all receive the
-semantic clock through their production collaborators.
+Leases and database-internal deadlines use operational time. Wake polling,
+the participation gate and trigger, bridge queue timestamps, reminder
+publication and envelope stamping receive the semantic clock through their
+production collaborators. Production composition uses wall time and the
+database's normal timestamp defaults.
 
 ## The front door and settlement
 
