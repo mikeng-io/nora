@@ -132,7 +132,9 @@ class SqlPassAnchors:
             }
             async with self._engine.connect() as raw:
                 conn = await raw.execution_options(isolation_level="REPEATABLE READ")
-                rows = await scoped_rows(conn, authority, target, dm_rooms, ceiling=ceiling)
+                rows = await scoped_rows(
+                    conn, authority, target, dm_rooms, ceiling=ceiling, now=now,
+                )
                 queries = _AnchorQueries(conn, rows, authority)
                 seeds = await queries.build(data, now)
                 if isinstance(data, (CalledInput, AmbientInput, ProactiveInput)):

@@ -72,8 +72,9 @@ class SqlActStore:
         async with self._engine.begin() as conn, conn.begin_nested() as attempt:
             if not await _current_claim(conn, authority):
                 return False
+            at = self._registration.semantic_now()
             planes = await self._registration.planes(
-                conn, ACT, unit=authority.unit, occurred_at=datetime.now(UTC),
+                conn, ACT, unit=authority.unit, occurred_at=at or datetime.now(UTC), asserted_at=at,
                 identities=(authority.identity,), room=authority.room, key=(identity.id,),
             )
             if authority.pass_context is None:
@@ -113,8 +114,10 @@ class SqlActStore:
             )).scalar()
             if latest is not None and (latest != "uncertain" or outcome.verdict == latest):
                 return
+            at = self._registration.semantic_now()
             planes = await self._registration.planes(
-                conn, OUTCOME, unit=parent["unit"], occurred_at=datetime.now(UTC),
+                conn, OUTCOME, unit=parent["unit"], occurred_at=at or datetime.now(UTC),
+                asserted_at=at,
                 identities=parent["identities"], room=parent["origin_room"],
                 failed=outcome.verdict == "failed",
             )
@@ -139,8 +142,9 @@ class SqlActStore:
         async with self._engine.begin() as conn:
             if kind == "silence" and not await _current_claim(conn, authority):
                 return
+            at = self._registration.semantic_now()
             planes = await self._registration.planes(
-                conn, table, unit=context.unit, occurred_at=datetime.now(UTC),
+                conn, table, unit=context.unit, occurred_at=at or datetime.now(UTC), asserted_at=at,
                 identities=(authority.identity,), room=context.room, key=(row_id,),
             )
             planes.update(_stamp(context))

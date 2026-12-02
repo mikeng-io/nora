@@ -32,6 +32,7 @@ _REQUEST_BODY = "nora.model.request.body"
 _INPUT_EVENTS = {"gen_ai.system.message", "gen_ai.user.message", "gen_ai.assistant.message",
                  "gen_ai.tool.message"}
 _INPUT_KEYS = {"gen_ai.input.messages", "gen_ai.system_instructions", "gen_ai.tool.definitions"}
+_TOOL_DEFINITION_KEYS = {"gen_ai.tool.json_schema", "gen_ai.tool.description"}
 Source = Mapping[str, Any] | EvidenceItem
 
 
@@ -55,14 +56,17 @@ def _digest(text: str) -> str:
 
 
 def _subject_window(
-    events: list[dict[str, Any]], root: SpanContext, bind: Mapping[str, str],
+    events: list[dict[str, Any]], root: SpanContext, bind: Mapping[str, str | tuple[str, ...]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     trace_id, root_id = f"{root.trace_id:032x}", f"{root.span_id:016x}"
     # The bridge starts each durable attempt in a trace of its own, linked to the
     # producer rather than parented to it; a trace holding a span that carries
     # one of the stimulus's own identities belongs to that stimulus.
-    bound = {row["trace_id"] for row in events if row.get("trace_id") not in (None, trace_id)
-             and any(row.get("attributes", {}).get(key) == value for key, value in bind.items())}
+    identities = {key: (value,) if isinstance(value, str) else value for key, value in bind.items()}
+    linked = [row for row in events if row.get("trace_id") is not None
+              and any(row.get("attributes", {}).get(key) in values
+                      for key, values in identities.items())]
+    bound = {row["trace_id"] for row in linked if row["trace_id"] != trace_id}
     rows = [row for row in events if row.get("trace_id") in bound | {trace_id}]
     started = {row["span_id"]: row for row in rows if row["kind"] == "span_started"}
     finished = {row["span_id"]: row for row in rows if row["kind"] == "span_finished"}
@@ -74,8 +78,9 @@ def _subject_window(
         children[row["parent_span_id"]].append(span_id)
     included: set[str] = set()
     # A bound trace enters at its own roots, so a judge span's subtree stays out.
-    pending = [root_id, *(key for key, row in spans.items()
-                          if row["trace_id"] in bound and row["parent_span_id"] not in spans)]
+    pending = [root_id, *(row["span_id"] for row in linked if row.get("span_id") in spans),
+               *(key for key, row in spans.items()
+                 if row["trace_id"] in bound and row["parent_span_id"] not in spans)]
     while pending:
         span_id = pending.pop()
         if span_id in included or spans[span_id]["attributes"].get("nora.model.role") == "judge":
@@ -108,12 +113,15 @@ def _span_items(
 ) -> tuple[tuple[EvidenceItem, ...], tuple[EvidenceItem, ...]]:
     shown, did = [], []
     captured: set[str] = set()
+    wire_requests = False
     for span in spans:
         if span["attributes"].get("gen_ai.operation.name") == "chat":
             items = _shown_items(span, sources)
             shown.extend(items)
             if items:
                 captured.add(span["span_id"])
+                wire_requests |= any(dict(item.fields).get("type") == "model_request"
+                                     for item in items)
     for span in spans:
         attrs, events = span["attributes"], span["events"]
         tool = attrs.get("gen_ai.tool.name")
@@ -130,6 +138,12 @@ def _span_items(
                 key: value for key, value in event["attributes"].items()
                 if key not in _INPUT_KEYS and key != _REQUEST_BODY}}
                 for event in events if event["name"] not in _INPUT_EVENTS]
+        if tool and wire_requests:
+            attrs = {key: value for key, value in attrs.items() if key not in _TOOL_DEFINITION_KEYS}
+        if model:
+            events = _model_events(events)
+        elif not tool and wire_requests:
+            events = lifecycle
         fields = [("type", "tool" if tool else "model" if model else "call_lifecycle")]
         if tool:
             fields.append(("tool", tool))
@@ -143,9 +157,26 @@ def _span_items(
     return tuple(shown), tuple(did)
 
 
+def _model_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep the assembled provider choice once and retain the transport status."""
+    if not any(row["name"] == "model_response_choice" for row in events):
+        return events
+    out = []
+    payloads = {"transport_response": "response", "transport_finished": "body"}
+    for event in events:
+        name, attrs = event["name"], event["attributes"]
+        if name == "gen_ai.choice":
+            continue
+        if name in payloads and attrs.get("status") == 200:
+            attrs = {key: value for key, value in attrs.items() if key != payloads[name]}
+        out.append({**event, "attributes": attrs})
+    return out
+
+
 def _shown_items(span: dict[str, Any], sources: dict[str, Source]) -> list[EvidenceItem]:
     inputs = [event["attributes"][_REQUEST_BODY] for event in span["events"]
               if event["name"] == "nora.model.request"]
+    fields = (("type", "model_request"),) if inputs else ()
     if not inputs:
         captured = [{key: value for key, value in attributes.items() if key in _INPUT_KEYS}
                     for attributes in [span["attributes"],
@@ -157,7 +188,7 @@ def _shown_items(span: dict[str, Any], sources: dict[str, Source]) -> list[Evide
     for index, text in enumerate(inputs):
         citation = f"sp:{span['span_id']}:shown:{index}"
         sources[citation] = span
-        items.append(EvidenceItem(citation, text))
+        items.append(EvidenceItem(citation, text, fields))
     return items
 
 
@@ -265,9 +296,47 @@ def _part_items(projection: Projection, part: str) -> tuple[EvidenceItem, ...]:
     return value or ()
 
 
-def _size(projection: Projection) -> int:
+def projection_size(projection: Projection) -> int:
     parts = {part: [asdict(item) for item in _part_items(projection, part)] for part in PARTS}
     return len(_payload(parts).encode())
+
+
+def _json_values(text: str, start: int, closing: str) -> Iterator[tuple[str, int, int, Any]]:
+    decoder = json.JSONDecoder()
+
+    def skip(index: int) -> int:
+        while text[index] in " \t\r\n":
+            index += 1
+        return index
+
+    index = skip(start + 1)
+    while text[index] != closing:
+        key = ""
+        if closing == "}":
+            key, end = decoder.raw_decode(text, index)
+            index = skip(skip(end) + 1)
+        value, end = decoder.raw_decode(text, index)
+        yield key, index, end, value
+        index = skip(end)
+        if text[index] == ",":
+            index = skip(index + 1)
+
+
+def _request_components(item: EvidenceItem) -> Iterator[tuple[int, int]]:
+    """Locate exact repeated JSON values without changing request bytes."""
+    text = item.text
+    if dict(item.fields).get("type") != "model_request" or not text.startswith("{"):
+        return
+    try:
+        for key, start, end, value in _json_values(text, 0, "}"):
+            if key in {"tools", "system", "instructions"}:
+                yield start, end
+            elif key == "messages" and isinstance(value, list):
+                for _, first, last, message in _json_values(text, start, "]"):
+                    if isinstance(message, dict) and message.get("role") in {"system", "developer"}:
+                        yield first, last
+    except (IndexError, ValueError) as exc:
+        raise EvidenceError("invalid captured model request") from exc
 
 
 def _string_tokens(text: str) -> Iterator[re.Match[str]]:
@@ -278,6 +347,10 @@ def _string_tokens(text: str) -> Iterator[re.Match[str]]:
 def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
     items = [item for part in PARTS for item in _part_items(projection, part)]
     texts = Counter(item.text for item in items if len(item.text) > 256)
+    components = {item.citation: tuple(_request_components(item)) for item in projection.shown
+                  if texts[item.text] < 2}
+    repeated = Counter(item.text[start:end] for item in projection.shown
+                       for start, end in components.get(item.citation, ()) if end - start > 256)
     tokens = Counter(
         match[0] for item in items if texts[item.text] < 2
         for match in _string_tokens(item.text) if len(match[0]) > 256
@@ -299,11 +372,14 @@ def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
             return replace(item, text="", fields=(*item.fields, ("text_ref", ref)))
         segments: list[str | list[str]] = []
         start = 0
-        for match in _string_tokens(item.text):
-            if tokens[match[0]] < 2:
+        ranges = [(first, last) for first, last in components.get(item.citation, ())
+                  if repeated[item.text[first:last]] > 1]
+        ranges.extend(match.span() for match in _string_tokens(item.text) if tokens[match[0]] > 1)
+        for first, last in sorted(ranges, key=lambda pair: (pair[0], -pair[1])):
+            if first < start:
                 continue
-            segments.extend((item.text[start:match.start()], [retain(match[0], item)]))
-            start = match.end()
+            segments.extend((item.text[start:first], [retain(item.text[first:last], item)]))
+            start = last
         if not segments:
             return item
         segments.append(item.text[start:])
@@ -321,6 +397,14 @@ def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
             parts[part] = value
     parts["earlier"] += tuple(references.values())
     return Projection(**parts)
+
+
+def fit_projection(projection: Projection, sources: dict[str, Source]) -> Projection:
+    """Factor repeated components and enforce the canonical evidence limit."""
+    projection = _factor(projection, sources)
+    if projection_size(projection) > MAX_PROJECTION_BYTES:
+        raise EvidenceError("projection exceeds the evidence budget")
+    return projection
 
 
 def evidence_text(item: EvidenceItem, projection: Projection) -> str:
@@ -348,7 +432,8 @@ async def project(
     effect_scope: EffectScope,
     scope: tuple[EvidenceItem, ...] = (),
     facts: tuple[EvidenceItem, ...] = (),
-    bind: Mapping[str, str] | None = None,
+    bind: Mapping[str, str | tuple[str, ...]] | None = None,
+    span_cursor: tuple[int, int] | None = None,
 ) -> TrialProjection:
     """Project a settled trial or raise EvidenceError for an invalid measurement.
 
@@ -360,7 +445,8 @@ async def project(
     root does not parent to this stimulus.
     """
     window = evidence.since(cursor)
-    spans, events = _subject_window(window, root, bind or {})
+    spans, events = _subject_window(
+        evidence.since(span_cursor) if span_cursor is not None else window, root, bind or {})
     sources: dict[str, Source] = {}
     inputs, outcomes, final = _stimuli(events, sources)
     shown, did = _span_items(spans, sources)
@@ -385,10 +471,7 @@ async def project(
         happened=happened + tuple(outcomes[:-1]), outcome=outcomes[-1], final=final,
         earlier=tuple(inputs[:-1]),
     )
-    if _size(projection) > MAX_PROJECTION_BYTES:
-        projection = _factor(projection, sources)
-    if _size(projection) > MAX_PROJECTION_BYTES:
-        raise EvidenceError("projection exceeds the evidence budget")
+    projection = fit_projection(projection, sources)
     return TrialProjection(
         **{part: getattr(projection, part) for part in PARTS},
         _sources=MappingProxyType(sources),

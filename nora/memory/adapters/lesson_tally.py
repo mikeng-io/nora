@@ -95,7 +95,9 @@ async def _write(
     ))).one_or_none()
     if prior is not None and (prior.support, prior.contradiction) == (support, contradiction):
         return
-    asserted_at = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()
+    clock = conn.sync_connection.get_execution_options().get("semantic_clock")
+    asserted_at = (clock() if clock is not None
+                   else (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one())
     if prior is not None:
         asserted_at = max(asserted_at, prior.asserted_at + timedelta(microseconds=1))
     evidence_at = verdicts[-1]["ended_at"] if verdicts else lesson["asserted_at"]

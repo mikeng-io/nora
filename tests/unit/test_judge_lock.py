@@ -90,9 +90,9 @@ def test_committed_lock_matches_the_contract_and_calibration_bytes():
                          ids=["previous-contract", "version-marker"])
 def test_preflight_refuses_a_lock_written_for_the_previous_prompt(tmp_path, version_marker_only):
     previous = (
-        judge_version(system_prompt=SYSTEM_PROMPT.replace("prompt version 2", "prompt version 1"))
+        judge_version(system_prompt=SYSTEM_PROMPT.replace("prompt version 3", "prompt version 2"))
         if version_marker_only
-        else "47369b9a3b2db045ae7c951df1af27ba7a8fbd7fb407cb3da15aa11b52c7c85f"
+        else "97aca3679ef026a29ba125f04cd6b72c3aeba08d2931483365097a181a8f7d76"
     )
     lock_file = tmp_path / "judge.lock"
     write_lock(replace(load_lock(), judge_version=previous), lock_file)

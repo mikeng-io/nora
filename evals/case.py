@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Literal, cast, get_args
 from uuid import UUID
@@ -25,6 +26,9 @@ _TOOL_KEYS = {
     "args_date", "delivered_via_send_reply",
 }
 _WAITS = {"turn_settled", "wake_closed"}
+OWNER_WAITS = {"proactive_settled", "debrief_settled", "intention_ended"}
+CAPTURE_KINDS = {"message", "stimulus", "pass", "intention", "claim", "act", "lesson", "witness"}
+_DURATION_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
 FETCHED_KEYS = {"all", "forbid", "only_declared"}
 _SUITES = Path(__file__).with_name("suites.yaml")
 
@@ -76,10 +80,24 @@ class Message:
 
 
 @dataclass(frozen=True, slots=True)
+class Replay:
+    source_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class Advance:
+    by: timedelta | None = None
+    due_of: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Stimulus:
     id: str
-    message: Message | None = None
+    message: Message | Replay | None = None
     wait: str | None = None
+    advance: Advance | None = None
+    of: str | None = None
+    capture: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +107,7 @@ class Expectation:
     judge: str | None
     note: str | None
     spec: Mapping[str, Any]
+    window: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,21 +246,29 @@ def _delivery_spec(spec: dict[str, Any]) -> None:
         spec["args_last"] = last | {"send_reply": send | flags}
 
 
-def _expectation(value: Any, stimuli: set[str]) -> Expectation:
-    row = _mapping(value, "expectation", required={"at"})
-    at = _name(row["at"], "expectation.at")
+def _expectation(value: Any, stimuli: dict[str, int]) -> Expectation:
+    row = _mapping(value, "expectation")
+    window = None
+    if "window" in row:
+        bounds = _names(row["window"], "expectation.window")
+        if ("judge" not in row or "at" in row or len(bounds) != 2
+                or any(bound not in stimuli for bound in bounds)
+                or stimuli[bounds[0]] > stimuli[bounds[1]]):
+            raise ValueError("judge window must name two ordered stimuli")
+        window = (bounds[0], bounds[1])
+    at = window[1] if window else _name(row.get("at"), "expectation.at")
     if at not in stimuli:
         raise ValueError("expectation.at names no stimulus")
     if ("check" in row) == ("judge" in row):
         raise ValueError("expected exactly one check or judge")
-    fields = {"at", "check", "judge", "note"}
+    fields = {"at", "check", "judge", "note", "window"}
     note = row.get("note")
     if "note" in row and not isinstance(note, str):
         raise ValueError("expectation.note must be a string")
     spec = {key: item for key, item in row.items() if key not in fields}
     if "judge" in row:
         _mapping(spec, "judge", allowed=set())
-        return Expectation(at, None, _name(row["judge"], "expectation.judge"), note, spec)
+        return Expectation(at, None, _name(row["judge"], "expectation.judge"), note, spec, window)
     check = row["check"]
     if check == "outcome":
         _mapping(spec, "outcome", required={"is"}, allowed={"is"})
@@ -260,24 +287,74 @@ def _expectation(value: Any, stimuli: set[str]) -> Expectation:
         for key in ("all", "forbid"):
             for url in _names(spec.get(key, []), f"fetched.{key}"):
                 http_url(url)
+    elif check == "graph":
+        _graph_spec(spec)
     else:
         raise ValueError("unknown check kind")
     return Expectation(at, check, None, note, spec)
+
+
+def _graph_spec(spec: dict[str, Any]) -> None:
+    fields = {
+        "claim": {"current_cites"}, "intention": {"state"}, "act": {"outcome"},
+        "lesson": {"cites", "used_by"},
+    }
+    if len(spec) != 1 or spec.keys() - fields.keys():
+        raise ValueError("graph check requires one canonical kind")
+    kind, value = next(iter(spec.items()))
+    required = fields[kind] | {"ref"}
+    allowed = required | ({"ending", "witness"} if kind == "intention" else set())
+    row = _mapping(value, kind, required=required, allowed=allowed)
+    for key, item in row.items():
+        _name(item, f"graph.{key}")
+    if kind == "act" and row["outcome"] not in {"done", "failed", "uncertain"}:
+        raise ValueError("unknown act outcome")
+    if kind == "intention" and row["state"] not in {"open", "ended", "superseded", "rescheduled"}:
+        raise ValueError("unknown intention state")
+
+
+def _advance(value: Any) -> Advance:
+    row = _mapping(value, "advance", allowed={"by", "to"})
+    if len(row) != 1:
+        raise ValueError("advance requires exactly one of by or to")
+    if "to" in row:
+        target = _name(row["to"], "advance.to")
+        if not target.startswith("due_of(") or not target.endswith(")"):
+            raise ValueError("advance.to requires due_of(ref)")
+        return Advance(due_of=_name(target[7:-1], "advance ref"))
+    duration = _name(row["by"], "advance.by")
+    amount, unit = duration[:-1], duration[-1]
+    if unit not in _DURATION_UNITS or not amount.removeprefix("-").isdecimal():
+        raise ValueError("advance.by requires an integer and s, m, h or d")
+    return Advance(by=timedelta(**{_DURATION_UNITS[unit]: int(amount)}))
 
 
 def _stimulus(
     value: Any, anchor: Anchor, trigger: str, resolve: Callable[[str, str], PersonRef],
     default_member: Callable[[Anchor], PersonRef],
 ) -> Stimulus:
-    row = _mapping(value, "stimulus", required={"id"}, allowed={"id", "message", "wait"})
+    actions = {"message", "wait", "advance"}
+    row = _mapping(value, "stimulus", required={"id"}, allowed=actions | {"id", "capture", "of"})
     identifier = _name(row["id"], "stimulus.id")
-    if ("message" in row) == ("wait" in row):
-        raise ValueError("expected exactly one message or wait")
+    if len(actions & row.keys()) != 1:
+        raise ValueError("expected exactly one message, advance or wait")
+    capture = _string_map(row.get("capture", {}), "capture")
+    if set(capture.values()) - CAPTURE_KINDS:
+        raise ValueError("unknown capture kind")
+    if ("of" in row) != (row.get("wait") in tuple(OWNER_WAITS)):
+        raise ValueError("only an owner wait requires of")
+    if "advance" in row:
+        return Stimulus(identifier, advance=_advance(row["advance"]), capture=capture)
     if "wait" in row:
         wait = _name(row["wait"], "stimulus.wait")
-        if wait not in _WAITS:
+        if wait not in _WAITS | OWNER_WAITS:
             raise ValueError("unknown stimulus wait")
-        return Stimulus(identifier, wait=wait)
+        of = _name(row["of"], "stimulus.of") if "of" in row else None
+        return Stimulus(identifier, wait=wait, of=of, capture=capture)
+    if isinstance(row["message"], dict) and "replay" in row["message"]:
+        replay = _mapping(row["message"], "replay message", allowed={"replay"})
+        return Stimulus(identifier, message=Replay(_positive_int(replay["replay"], "replay id")),
+                        capture=capture)
     message = _mapping(
         row["message"], "message", required={"text"}, allowed={"from", "text", "mention"},
     )
@@ -291,7 +368,7 @@ def _stimulus(
         sender = default_member(anchor)
     return Stimulus(identifier, message=Message(
         sender, substitute_trigger(text, trigger), mention,
-    ))
+    ), capture=capture)
 
 
 def _case(
@@ -324,7 +401,7 @@ def _case(
         _stimulus(item, anchor, trigger, resolve, default_member)
         for item in _rows(row["stimuli"], "stimuli")
     )
-    ids = {item.id for item in stimuli}
+    ids = {item.id: index for index, item in enumerate(stimuli)}
     if len(ids) != len(stimuli):
         raise ValueError("duplicate stimulus id")
     return Case(

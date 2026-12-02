@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 
 from nora.engagement.subagents_context import SubagentsContextReader
@@ -17,14 +16,14 @@ class SubjectsWiring:
     subagents_context: Any
 
 
-def subjects(cfg, compute_jobs, document_service, metrics) -> SubjectsWiring:
+def subjects(cfg, compute_jobs, document_service, metrics, clock) -> SubjectsWiring:
     # `<subagents>`: this room's sub-agent jobs, tag turn only. `None`
     # while `[subagent]` is off. The worker is attached where the desk's is, once built.
     subagents_context: SubagentsContextReader | None = None
     if cfg.subagent.enabled:
         subagents_context = SubagentsContextReader(
             jobs=compute_jobs,
-            clock=lambda: datetime.now(UTC),
+            clock=clock,
             metrics=metrics,
             documents=document_service if cfg.documents.enabled else None,
         )
