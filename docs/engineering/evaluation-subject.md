@@ -99,8 +99,10 @@ production result contract. They are private, reviewed with the case and never
 invent history. A grounded response is answered as declared. When a response
 fails or its evidence is missing, the boundary outcome is exactly one of three:
 
-- an **outage** is a declared broken dependency. It tests Nora's failure
-  handling, which can PASS or FAIL.
+- an **outage** is a declared broken dependency. Signal bridge cases can
+  declare `rejected` or `uncertain` per operation under `world.actions.signal`.
+  The bridge records that outcome in the action ledger when the transport is
+  up. These outages test Nora's failure handling, which can PASS or FAIL.
 - an **unavailable world response** means the declared response has unknown
   history or a URL fetch has no matching world response. An incidental fetch
   in a case without a URL set receives typed unavailable and the trial rolls
