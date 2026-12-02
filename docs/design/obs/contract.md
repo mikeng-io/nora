@@ -87,9 +87,11 @@ SDK the API is a no-op, so tests and tools run the same code untraced.
 ## Service identity
 
 Every signal carries the standard resource: `service.name`, `service.namespace`,
-`service.version` from the installed release, and `deployment.environment.name`.
-Container and host attributes are added by the collector. A service never
-guesses a version and never reports as `unknown_service`.
+`service.version` and `deployment.environment.name`. The version is fixed when
+the service is built, from the release it belongs to; the environment and the
+container and host attributes are added by the collector, which knows where it
+runs. A service never guesses a version: one it cannot know is absent, never
+invented, and it never reports as `unknown_service`.
 
 ## Configuration
 
