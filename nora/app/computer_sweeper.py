@@ -42,14 +42,20 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from opentelemetry.metrics import get_meter
+
+from nora.agent.computer_ctx import COMPUTER_AUDIT_FAILURES
 from nora.domain.computer import SandboxStatus, StateResult, anything_running
 from nora.domain.computer_events import ComputerEvent, ComputerEventStore
 from nora.domain.computer_leases import ComputerLeases, lease_key
 from nora.domain.computer_sessions import ComputerSession, ComputerSessionStore
 from nora.domain.ports import SandboxRuntime
-from nora.obs.metrics import Metrics
 
 log = logging.getLogger("nora.computer.sweeper")
+_SESSION_EXPIRIES = get_meter(__name__).create_counter(
+    "nora.computer.session.expiries",
+    description="Computer sessions that expired, by reason",
+)
 
 #: The most open sessions one pass reads.
 SWEEP_BATCH = 500
@@ -68,7 +74,7 @@ class ComputerSessionSweeper:
     def __init__(
         self, *, sessions: ComputerSessionStore, events: ComputerEventStore,
         runtime: SandboxRuntime, leases: ComputerLeases, rules: SweepRules,
-        clock: Callable[[], datetime], metrics: Metrics,
+        clock: Callable[[], datetime],
     ) -> None:
         self._sessions = sessions
         self._events = events
@@ -76,7 +82,6 @@ class ComputerSessionSweeper:
         self._leases = leases
         self._rules = rules
         self._clock = clock
-        self._metrics = metrics
 
     async def sweep_once(self) -> int:
         """One pass; how many sessions it expired."""
@@ -143,7 +148,7 @@ class ComputerSessionSweeper:
                 log.warning("computer session %s expired with %d tmux job(s) still "
                             "running past max_running_days; left running",
                             session.id, len(flagged))
-            self._metrics.inc("nora_computer_session_expiries_total", reason=reason)
+            _SESSION_EXPIRIES.add(1, {"reason": reason})
             await self._audit(done, now=now, result={
                 "transition": "expired", "reason": reason,
                 "idle_seconds": int((now - session.last_activity_at).total_seconds()),
@@ -172,5 +177,4 @@ class ComputerSessionSweeper:
             ))
         except Exception:
             log.exception("computer sweeper audit row failed (session %s)", session.id)
-            self._metrics.inc("nora_computer_audit_failures_total",
-                              tool="computer_session", stage="row")
+            COMPUTER_AUDIT_FAILURES.add(1, {"tool": "computer_session", "stage": "row"})

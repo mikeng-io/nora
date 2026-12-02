@@ -1359,7 +1359,6 @@ async def _compose_dependencies(
         computer_events=computer_events,
         computer_leases=computer_leases,
         computer_sessions=computer_sessions,
-        metrics=metrics,
     )
     computer_sweeper = _computer_sweeper.computer_sweeper
     return Dependencies(

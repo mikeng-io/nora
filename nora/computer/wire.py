@@ -49,7 +49,7 @@ class StoresWiring:
     computer_token: Any
 
 
-def stores(cfg: Any, engine: Any, metrics: Any)-> StoresWiring:
+def stores(cfg: Any, engine: Any) -> StoresWiring:
 
     # The computer audit log (DEC-243). Built UNCONDITIONALLY, like `tool_call_log_store`:
     # the computer tools write a row on every call, `unavailable` included, so a call made
@@ -71,10 +71,8 @@ def stores(cfg: Any, engine: Any, metrics: Any)-> StoresWiring:
         from nora.infra.computer.client import ComputerdRuntime
 
         computer_token = _computer_token(cfg)
-        # The computer as a metric (DEC-261): built ONLY here, so with `[computer] enabled =
-        # false` there is no `nora_computer_up` series at all (not applicable, which is not
-        # down) and no zero-valued calls series either. `prime()` creates them at zero, so a…
-        computer_metrics = ComputerMetrics(metrics, audit_tools=COMPUTER_TOOLS)
+        # An enabled runtime starts with zero counters. The gauge needs its first probe.
+        computer_metrics = ComputerMetrics(audit_tools=COMPUTER_TOOLS)
         computer_metrics.prime()
         computer = ComputerdRuntime(
             base_url=cfg.computer.base_url,
@@ -606,7 +604,7 @@ class SweeperWiring:
 
 
 def sweeper(
-    cfg, computer, computer_events, computer_leases, computer_sessions, metrics,
+    cfg, computer, computer_events, computer_leases, computer_sessions,
 ) -> SweeperWiring:
     computer_sweeper = (
         ComputerSessionSweeper(
@@ -620,7 +618,6 @@ def sweeper(
                 idle_after=timedelta(minutes=cfg.computer.sessions.idle_after_minutes),
             ),
             clock=lambda: datetime.now(UTC),
-            metrics=metrics,
         )
         if computer is not None
         else None

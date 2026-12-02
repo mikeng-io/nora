@@ -7,6 +7,7 @@ import uuid
 from types import SimpleNamespace
 from typing import Any, Literal, cast
 
+from nora.agent.computer_ctx import COMPUTER_AUDIT_FAILURES
 from nora.agent.toolkit.results import HELD, _send_status
 from nora.computer.adapters.tools.shared import (
     _COMPUTER_OFF,
@@ -154,7 +155,6 @@ def _make__new_artifact_id(deps):
 
 def _make__kept_image_code(deps):
     media_store = deps.media_store
-    metrics = deps.metrics
     bound_conversation_id = deps.bound_conversation_id
     computer_platform = deps.computer_ctx.computer_platform
     now_fn = deps.now_fn
@@ -201,7 +201,7 @@ def _make__kept_image_code(deps):
                 return None
         except Exception:
             log.exception("computer_export: media_store save failed")
-            metrics.inc("nora_computer_audit_failures_total", tool="computer_export", stage="media")
+            COMPUTER_AUDIT_FAILURES.add(1, {"tool": "computer_export", "stage": "media"})
             return None
         return obj.handle
 
@@ -210,7 +210,6 @@ def _make__kept_image_code(deps):
 
 def _make__export_record(deps):
     computer_exports = deps.computer_exports
-    metrics = deps.metrics
 
     async def _export_record(tool: str, export: ComputerExport) -> bool:
         """Record one export that reached its destination. A failure is logged"""
@@ -220,7 +219,7 @@ def _make__export_record(deps):
             await computer_exports.record(export)
         except Exception:
             log.exception("computer_exports record failed (tool=%s)", tool)
-            metrics.inc("nora_computer_audit_failures_total", tool=tool, stage="export")
+            COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "export"})
             return False
         return True
 

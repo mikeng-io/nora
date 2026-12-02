@@ -37,7 +37,7 @@ async def build_computer(
     declarations they close over. `owner` is the startup's acquisition
     register; `wire.scoped` re-registers as more of itself exists."""
     wire = importlib.import_module("nora.computer").wire
-    stores = wire.stores(cfg=cfg, engine=engine, metrics=metrics)
+    stores = wire.stores(cfg=cfg, engine=engine)
     scoped = await wire.scoped(
         allowlist=allowlist,
         background=background,

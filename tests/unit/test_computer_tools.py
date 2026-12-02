@@ -92,8 +92,8 @@ def _calls(tools):
     )
 
 
-def _failures(metrics: Metrics, tool: str, stage: str) -> float:
-    return metrics.get("nora_computer_audit_failures_total", tool=tool, stage=stage)
+def _failures(metrics, tool: str, stage: str) -> float:
+    return metrics.get("nora.computer.audit.failures", tool=tool, stage=stage)
 
 
 # -- scope -----------------------------------------------------------------
@@ -362,7 +362,7 @@ async def test_a_write_and_an_edit_record_the_full_input_and_before_and_after(pe
     )
 
 
-async def test_a_call_whose_started_row_fails_is_refused_and_never_runs(persons):
+async def test_a_call_whose_started_row_fails_is_refused_and_never_runs(persons, recorded_metrics):
     runtime = FakeSandboxRuntime()
     events = FakeComputerEventStore()
     events.fail = {"started"}
@@ -374,7 +374,7 @@ async def test_a_call_whose_started_row_fails_is_refused_and_never_runs(persons)
         assert out["note"].strip()
     assert runtime.run_calls == []
     assert runtime.files_by_scope == {}
-    assert _failures(metrics, "computer_run", "row") == 1
+    assert _failures(recorded_metrics, "computer_run", "row") == 1
 
 
 async def test_a_write_whose_input_cannot_be_kept_is_refused(persons):
@@ -388,7 +388,9 @@ async def test_a_write_whose_input_cannot_be_kept_is_refused(persons):
     assert events.events == []
 
 
-async def test_a_failed_finished_row_still_returns_the_result_and_is_counted(persons):
+async def test_a_failed_finished_row_still_returns_the_result_and_is_counted(
+    persons, recorded_metrics,
+):
     runtime = FakeSandboxRuntime()
     runtime.script("echo hi", RunResult(SandboxStatus.OK, exit_code=0, stdout="hi\n"))
     events = FakeComputerEventStore()
@@ -398,10 +400,12 @@ async def test_a_failed_finished_row_still_returns_the_result_and_is_counted(per
     out = await tools["computer_run"](command="echo hi")
     assert out["status"] == "ok"
     assert out["stdout"] == "hi\n"
-    assert _failures(metrics, "computer_run", "row") == 1
+    assert _failures(recorded_metrics, "computer_run", "row") == 1
 
 
-async def test_a_failed_blob_put_still_returns_the_result_and_the_row_says_so(persons):
+async def test_a_failed_blob_put_still_returns_the_result_and_the_row_says_so(
+    persons, recorded_metrics,
+):
     runtime = FakeSandboxRuntime()
     runtime.script("echo hi", RunResult(SandboxStatus.OK, exit_code=0, stdout="hi\n"))
     events = FakeComputerEventStore()
@@ -411,7 +415,7 @@ async def test_a_failed_blob_put_still_returns_the_result_and_the_row_says_so(pe
     out = await tools["computer_run"](command="echo hi")
     assert out["status"] == "ok"
     assert out["stdout"] == "hi\n"
-    assert _failures(metrics, "computer_run", "blob") == 1
+    assert _failures(recorded_metrics, "computer_run", "blob") == 1
     [row] = events.finished()
     assert row.output_ref["stdout"]["stored"] is False
     assert row.output_ref["stdout"]["sha256"] == hashlib.sha256(b"hi\n").hexdigest()

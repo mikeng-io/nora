@@ -254,21 +254,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         ("reason", "platform", "audience"),
     ),
     _CounterSpec("nora_guard_vetoes_total", "ReplyGuard vetoes, by rule.", ("rule",)),
-    # A `computer_events` append that failed. The tool still answers (the audit
-    # must not cost the turn), so this counter is the only place a missing audit row
-    # shows up. Should be zero.
-    _CounterSpec(
-        "nora_computer_audit_failures_total",
-        "computer_events audit writes that failed, by computer tool and stage "
-        "(blob: a full input or output could not be put in the blob store, the "
-        "row says so; row: the audit row itself was not appended; session: the "
-        "call's computer session could not be continued or opened; lease: a "
-        "lease's started row was not appended; export: a computer_export that "
-        "reached its destination could not be recorded in computer_exports, so "
-        "that link cannot be revised; media: a kept image could not be indexed in the "
-        "media store, so it has no code). The tool call itself still answered.",
-        ("tool", "stage"),
-    ),
     # A `<computer>` block rendered from the database alone because the machine
     # read missed its budget (timeout) or the computer answered unavailable. The
     # reply was not held for it.
@@ -277,28 +262,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "<computer> blocks rendered without the live machine state, by reason "
         "(timeout: past [computer.context] read_timeout_seconds; unavailable: "
         "the computer answered unavailable).",
-        ("reason",),
-    ),
-    # Every call `ComputerdRuntime` makes, by operation and the status it
-    # answered (`nora.domain.computer.COMPUTER_OPS`, `SandboxStatus`).
-    # Created at ZERO for every (op, status) when `[computer]` is on
-    # (`nora.app.computer_metrics`), because `increase()` over a series whose
-    # first sample is already 1 reads 0: a rare `unavailable` would otherwise be
-    # invisible to the rule written for it. Carries `status`, so the generic
-    # `UnavailableOutcomes` rule covers it too.
-    _CounterSpec(
-        "nora_computer_calls_total",
-        "Calls to computerd by operation (run, read, write, edit, files, fetch, "
-        "put, state) and the status computerd answered (ok, nothing_found, "
-        "denied, unavailable). `unavailable` includes a call that got no answer "
-        "at all; nora_computer_up says which.",
-        ("op", "status"),
-    ),
-    _CounterSpec(
-        "nora_computer_session_expiries_total",
-        "Computer sessions the sweeper expired, by reason (idle, "
-        "jobs_ended, running_past_limit: a job still running past "
-        "max_running_days, flagged and not killed).",
         ("reason",),
     ),
     _CounterSpec(
@@ -2385,21 +2348,6 @@ _GAUGES: tuple[_GaugeSpec, ...] = (
         "(docs/design/cognition/loop.md). ABSENT until the "
         "evaluator's first tick for the unit.",
         ("unit",),
-    ),
-    # Nora's computer, as Nora sees it (DEC-261). LABELLED on purpose, with one
-    # value (`computerd`): an unlabelled gauge is exported at 0 from the moment it is
-    # declared, so a deployment with `[computer] enabled = false` would read as a
-    # computer that is DOWN. A labelled gauge has no sample until it is set, so "not
-    # applicable" is the absence of the series and ComputerDown (`== 0`) can never
-    # fire on it.
-    _GaugeSpec(
-        "nora_computer_up",
-        "1 when Nora's last contact with computerd got an answer, 0 when it "
-        "did not (refused, timed out, or a non-200 such as a 401 after a token "
-        "rotation). Set by the timed probe AND by every computer call. ABSENT "
-        "while [computer] is off and until the first probe: not applicable, "
-        "never 0.",
-        ("target",),
     ),
     # Durable bridge queue depth (docs/design/platform/README.md).
     # All of these are ABSENT while the inspection that publishes them cannot

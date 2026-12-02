@@ -15,6 +15,7 @@ from typing import Any
 from uuid import UUID
 
 from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
 
 from nora.agent.catalog.surface import _AUDIT_TASKS
 from nora.agent.toolkit.results import _audit_safe, _record
@@ -40,6 +41,10 @@ from nora.domain.models import (
 from nora.obs.logging import current_tag_id
 
 log = logging.getLogger("nora.tools")
+COMPUTER_AUDIT_FAILURES = get_meter(__name__).create_counter(
+    "nora.computer.audit.failures",
+    description="Computer operations that could not record their audit evidence",
+)
 
 
 def _cctx__resolve_scope(c):
@@ -106,7 +111,7 @@ def _cctx__make_blob_row(c):
             return ref
         if c.blob_store is None:
             if c.computer_events is not None:
-                c.metrics.inc("nora_computer_audit_failures_total", tool=tool, stage="blob")
+                COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "blob"})
             ref["stored"] = False
             return ref
         try:
@@ -114,7 +119,7 @@ def _cctx__make_blob_row(c):
             ref["stored"] = True
         except Exception:
             log.exception("computer audit blob put failed (tool=%s); answering anyway", tool)
-            c.metrics.inc("nora_computer_audit_failures_total", tool=tool, stage="blob")
+            COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "blob"})
             ref["stored"] = False
         return ref
 
@@ -193,7 +198,7 @@ def _cctx__make_begin(c):
             )
         except Exception:
             log.exception("computer_events started append failed (tool=%s); refusing", tool)
-            c.metrics.inc("nora_computer_audit_failures_total", tool=tool, stage="row")
+            COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "row"})
             _record(c.metrics, tool, "unavailable")
             return False
         return True
@@ -245,7 +250,7 @@ def _cctx__make_begin(c):
             log.exception(
                 "computer_events finished append failed (tool=%s); answering anyway", tool
             )
-            c.metrics.inc("nora_computer_audit_failures_total", tool=tool, stage="row")
+            COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "row"})
 
     c._computer_append_finished = _computer_append_finished
     return _cctx__make_off(c)
@@ -294,7 +299,7 @@ def _cctx__make_session(c):
             )
         except Exception:
             log.exception("computer session continue_or_open failed (tool=%s)", tool)
-            c.metrics.inc("nora_computer_audit_failures_total", tool=tool, stage="session")
+            COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "session"})
             return None
         if found is None:
             return None
@@ -382,7 +387,7 @@ def _cctx__make_lease(c):
                 )
         except Exception:
             log.exception("computer lease row failed (tool=%s); running anyway", tool)
-            c.metrics.inc("nora_computer_audit_failures_total", tool=tool, stage="lease")
+            COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "lease"})
         try:
             yield None
         finally:

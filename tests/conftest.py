@@ -37,6 +37,7 @@ from nora.config import Config
 from nora.config import load as load_config
 from nora.doctrine.loader import DoctrineStore
 from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_reader
 from tests.builders import copy_example_config
 from tests.infra.pg_baseline import PgBaseline
 
@@ -124,6 +125,18 @@ def example_config(example_config_path: Path, monkeypatch) -> Config:
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+
+@pytest.fixture(scope="session")
+def _metric_reader():
+    with metric_reader() as reader:
+        yield reader
+
+
+@pytest.fixture
+def recorded_metrics(_metric_reader) -> RecordedMetrics:
+    return RecordedMetrics(_metric_reader)
 
 
 @pytest.fixture

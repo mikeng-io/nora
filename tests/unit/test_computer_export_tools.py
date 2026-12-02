@@ -496,13 +496,13 @@ async def test_an_export_with_the_computer_off_is_still_two_rows(persons):
     assert finished.result["reason"] == "off"
 
 
-async def test_a_failed_record_still_answers_and_is_counted(persons):
+async def test_a_failed_record_still_answers_and_is_counted(persons, recorded_metrics):
     world = _World()
     world.exports.fail_record = True
     world.put(GROUP, "out/chart.png", CHART)
     out = await _tools(world, persons)["computer_export"](path="out/chart.png", to="keep")
     assert out["status"] == "ok"
-    assert world.metrics.get("nora_computer_audit_failures_total",
+    assert recorded_metrics.get("nora.computer.audit.failures",
                              tool="computer_export", stage="export") == 1
     _, finished = _two_rows(world, "computer_export")
     assert finished.result["recorded"] is False

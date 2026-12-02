@@ -137,7 +137,9 @@ async def test_after_an_expiry_the_next_call_opens_a_new_session(persons, kit):
     assert sorted(s.status for s in sessions.sessions.values()) == ["expired", "open"]
 
 
-async def test_a_failing_session_store_costs_the_session_never_the_call(persons, kit):
+async def test_a_failing_session_store_costs_the_session_never_the_call(
+    persons, kit, recorded_metrics,
+):
     runtime, events, sessions = kit
     sessions.fail = True
     metrics = Metrics()
@@ -146,7 +148,7 @@ async def test_a_failing_session_store_costs_the_session_never_the_call(persons,
     out = await tools["computer_run"](command="echo hi")
     assert out["status"] == "ok"
     assert {e.session_id for e in events.events if e.tool == "computer_run"} == {None}
-    assert metrics.get("nora_computer_audit_failures_total",
+    assert recorded_metrics.get("nora.computer.audit.failures",
                        tool="computer_run", stage="session") == 1
 
 

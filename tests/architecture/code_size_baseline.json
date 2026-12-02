@@ -427,9 +427,9 @@
  },
  "nora/app/composition.py": {
   "comment_blocks": 22,
-  "file_lines": 1504,
+  "file_lines": 1503,
   "functions": {
-   "_compose_dependencies": 980
+   "_compose_dependencies": 979
   },
   "internal_docstrings": 1
  },
@@ -446,9 +446,6 @@
  "nora/app/computer_dispatch.py": {
   "comment_blocks": 2,
   "internal_docstrings": 1
- },
- "nora/app/computer_metrics.py": {
-  "comment_blocks": 1
  },
  "nora/app/computer_queue.py": {
   "comment_blocks": 16,
@@ -1628,8 +1625,8 @@
   "internal_docstrings": 3
  },
  "nora/obs/metric_specs.py": {
-  "comment_blocks": 95,
-  "file_lines": 2616
+  "comment_blocks": 93,
+  "file_lines": 2564
  },
  "nora/obs/metrics.py": {
   "internal_docstrings": 1
@@ -2083,9 +2080,6 @@
   "internal_docstrings": 1
  },
  "tests/architecture/test_ci_plan.py": {
-  "internal_docstrings": 1
- },
- "tests/architecture/test_computer_metrics_are_primed.py": {
   "internal_docstrings": 1
  },
  "tests/architecture/test_config_comes_from_the_template.py": {
@@ -2716,7 +2710,7 @@
  },
  "tests/test_composition.py": {
   "comment_blocks": 9,
-  "file_lines": 2201,
+  "file_lines": 2198,
   "internal_docstrings": 2
  },
  "tests/test_config.py": {

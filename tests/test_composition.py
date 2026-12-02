@@ -1902,13 +1902,16 @@ async def test_the_documents_block_reaches_both_turn_paths_only_while_documents_
         await deps.background.cancel_all()
 
 
-async def test_computer_sweeper_and_block_exist_only_while_on(cfg, monkeypatch):
+async def test_computer_sweeper_and_block_exist_only_while_on(cfg, monkeypatch, recorded_metrics):
     """Composition builds the session sweeper (and `__main__` spawns its loop) only under
     `[computer] enabled`."""
     off = await build_dependencies(cfg)
     assert off.computer_sweeper is None
     # `<computer>` likewise: no reader, so no room renders the block.
     assert off.assembler._computer_reader is None
+    assert off.computer_probe is None
+    computer_names = {"nora.computer.up", "nora.computer.calls"}
+    assert not computer_names & {name for name, _ in recorded_metrics.snapshot()}
     monkeypatch.setenv(cfg.computer.token_env, "t")
     on = override_config(cfg, {
         "computer.enabled": True, "heartbeat.enabled": False,
@@ -1918,16 +1921,10 @@ async def test_computer_sweeper_and_block_exist_only_while_on(cfg, monkeypatch):
     assert deps.computer_sweeper is not None
     assert deps.computer_sweep_seconds == 42.0
     assert deps.assembler._computer_reader is not None
-    # DEC-261: the probe of computerd exists only while on, and "off" leaves no
-    # `nora_computer_up` sample (not applicable), where "on" has primed series
-    # at zero and still no `up` until the first probe has run.
-    assert off.computer_probe is None
-    assert not [ln for ln in off.metrics.render().splitlines()
-                if ln.startswith(("nora_computer_up", "nora_computer_calls_total"))]
     assert deps.computer_probe is not None
-    on_lines = deps.metrics.render().splitlines()
-    assert any(ln.startswith("nora_computer_calls_total{") for ln in on_lines)
-    assert not [ln for ln in on_lines if ln.startswith("nora_computer_up")]
+    points = recorded_metrics.snapshot()
+    assert {name for name, _ in points} & computer_names == {"nora.computer.calls"}
+    assert recorded_metrics.get("nora.computer.calls") == 0
 
 
 @pytest.mark.parametrize(

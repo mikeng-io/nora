@@ -29,16 +29,16 @@ class Clock:
 
 
 @pytest.fixture
-def world():
+def world(recorded_metrics):
     clock = Clock()
     runtime = FakeSandboxRuntime(clock=clock)
-    sessions, events, leases, metrics = (FakeComputerSessionStore(), FakeComputerEventStore(),
-                                         ComputerLeases(), Metrics())
+    sessions, events = FakeComputerSessionStore(), FakeComputerEventStore()
+    leases = ComputerLeases()
     sweeper = ComputerSessionSweeper(
         sessions=sessions, events=events, runtime=runtime, leases=leases,
-        rules=SweepRules(), clock=clock, metrics=metrics,
+        rules=SweepRules(), clock=clock,
     )
-    return clock, runtime, sessions, events, leases, metrics, sweeper
+    return clock, runtime, sessions, events, leases, recorded_metrics, sweeper
 
 
 async def _open(sessions, at=T0):
@@ -62,7 +62,7 @@ async def test_an_idle_session_expires_after_the_idle_window_and_not_before(worl
     assert (row.actor, row.tool, row.status, row.session_id) == (
         "sweeper", "computer_session", "expired", s.id)
     assert row.result["reason"] == "idle"
-    assert metrics.get("nora_computer_session_expiries_total", reason="idle") == 1
+    assert metrics.get("nora.computer.session.expiries", reason="idle") == 1
 
 
 async def test_the_sweeper_never_deletes_anything(world):
@@ -97,7 +97,7 @@ async def test_a_running_tmux_job_keeps_it_open_then_is_flagged_never_killed(wor
     assert set(runtime.tmux_by_scope[SCOPE]) == {"scrape", "shell"}
     [row] = events.events
     assert row.result["flagged_running_tmux"] == ["scrape"]
-    assert metrics.get("nora_computer_session_expiries_total",
+    assert metrics.get("nora.computer.session.expiries",
                        reason="running_past_limit") == 1
 
 
