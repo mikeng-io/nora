@@ -1,12 +1,21 @@
 """The v1 case loader, identity bindings and ordered selectors."""
 
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 import yaml
 
 from evals import pseudonyms
-from evals.case import Anchor, load_corpus, load_suites, missing_suite_tags, select_cases
+from evals.case import (
+    Anchor,
+    DocumentSeed,
+    Seed,
+    load_corpus,
+    load_suites,
+    missing_suite_tags,
+    select_cases,
+)
 from nora.domain.models import PersonRef
 
 _IDENTITY = Path(__file__).resolve().parents[2] / "identity.example.toml"
@@ -57,7 +66,7 @@ def test_v1_corpus_round_trips_all_fields_and_yaml_aliases(tmp_path):
             "endpoints": {"gif": [{"method": "GET", "path": "/sample", "outage": 502}]},
             "transports": {"discord": "needs_a_person"}, "handles": {"instagram": "@example"},
         },
-        seed={"notes": []},
+        seed={"documents": []},
         facts={"snapshot_records": {"messages": [1]}, "presence_situation": True},
         stimuli=[
             {"id": "start", "message": {"from": "miles", "text": "{trigger} {trigger_split}",
@@ -92,7 +101,7 @@ def test_v1_corpus_round_trips_all_fields_and_yaml_aliases(tmp_path):
     assert loaded.counterfactual is not None
     assert (loaded.counterfactual.varies, loaded.counterfactual.why) == (
         "test-service", "generated test")
-    assert loaded.seed == {"notes": []}
+    assert loaded.seed == Seed()
     assert loaded.facts == case["facts"]
     assert loaded.world.http.bindings == case["world"]["bindings"]
     assert loaded.world.endpoints == case["world"]["endpoints"]
@@ -163,6 +172,21 @@ def test_seed_requires_an_anchored_counterfactual(tmp_path):
     del case["anchor"]
     with pytest.raises(ValueError, match="missing required case key"):
         _load(path, _corpus("generated", case))
+
+
+@pytest.mark.parametrize(("seed", "error"), [
+    ({"computer_tasks": []}, "unknown seed key"),
+    ({"documents": {}}, "seed.documents must be a list"),
+    ({"documents": [{"id": "alias", "title": "sample", "body": "sample"}]}, "must be a UUID"),
+    ({"compute_jobs": [{"state": "pending"}]}, "unknown seed compute job state"),
+    ({"compute_jobs": [{"state": "running", "report": "sample"}]}, "cannot carry results"),
+    ({"compute_jobs": [{"state": "delivered", "document_ids": "sample"}]}, "must be a list"),
+])
+def test_seed_rejects_unknown_kinds_and_malformed_rows(tmp_path, seed, error):
+    case = _case("generated", 1, [])
+    case.update(seed=seed, counterfactual={"varies": "seed", "why": "generated"})
+    with pytest.raises(ValueError, match=error):
+        _load(tmp_path / "cases.yaml", _corpus("generated", case))
 
 
 def test_unknown_tools_key_refuses(tmp_path):
@@ -243,7 +267,8 @@ def test_pseudonyms_resolve_every_string_of_a_case_but_its_id(tmp_path, monkeypa
     case = _case("alias-id", 1, [])
     case["counterfactual"] = {"varies": "alias-why", "why": "generated variation"}
     case["world"] = {"handles": {"instagram": "@alias-handle"}}
-    case["seed"] = {"notes": ["alias-seed"]}
+    document_id = UUID(int=42)
+    case["seed"] = {"documents": [{"id": "alias-document", "title": "title", "body": "alias-seed"}]}
     case["expect"] = [
         {"at": "start", "check": "tools", "args_include": {"search": ["alias-spec"]}},
         {"at": "start", "judge": "sample-rubric", "note": "alias-note"},
@@ -251,6 +276,7 @@ def test_pseudonyms_resolve_every_string_of_a_case_but_its_id(tmp_path, monkeypa
     mapping = tmp_path / "map"
     mapping.write_text(
         "alias-id==>real-id\nalias-why==>real-why\nalias-handle==>real-handle\n"
+        f"alias-document==>{document_id}\n"
         "alias-seed==>real-seed\nalias-spec==>real-spec\nalias-note==>real-note\n",
         encoding="utf-8",
     )
@@ -259,7 +285,7 @@ def test_pseudonyms_resolve_every_string_of_a_case_but_its_id(tmp_path, monkeypa
     tools_row, judge_row = loaded.expect
     assert loaded.id == "alias-id"
     assert loaded.world.handles == {"instagram": "@real-handle"}
-    assert loaded.seed == {"notes": ["real-seed"]}
+    assert loaded.seed == Seed(documents=(DocumentSeed(document_id, "title", "real-seed"),))
     assert loaded.counterfactual is not None and loaded.counterfactual.varies == "real-why"
     assert tools_row.spec == {"args_include": {"search": ["real-spec"]}}
     assert judge_row.note == "real-note"

@@ -2,29 +2,36 @@
   {
     "name": "Skip rebuilding the restored index",
     "file": "evals/runner.py",
-    "old": "        await self._index_restored(case, spec, model_id=cfg.memory.index.embedder_model,\n                                   require_vectors=cfg.memory.index.embed)\n",
-    "new": "\n",
+    "old": "            await self._index_restored(case, subject)\n",
+    "new": "",
     "target": "tests/integration/subject/test_eval_index_restore.py::test_memory_search_finds_a_restored_row"
   },
   {
-    "name": "Build the index after subject composition",
+    "name": "Build the index after the first stimulus",
     "file": "evals/runner.py",
-    "old": "        await self._index_restored(case, spec, model_id=cfg.memory.index.embedder_model,\n                                   require_vectors=cfg.memory.index.embed)\n        if spec.room[0] == \"signal\":\n            bridge.wire_signal_roster(\n                spec.room[1], RecordedRoster(platform=\"signal\", database_url=spec.database_url,\n                                            now=cut),\n            )\n        apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)\n        computer = None\n        if \"computer\" in case.requires and self.computer_scope is not None:\n            computer = await EvalComputer.from_config(self.computer_scope, cfg)\n        environment = IsolatedServices(\n            database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,\n            model_gateway=gateway, embedder=self.embedder, computer=computer,\n            url_world=playback.url_world)\n        playback.bind(environment)\n        bridge.environment = environment\n        async with environment:\n            subject = await obtain(replace(spec, environment=environment))\n",
-    "new": "        if spec.room[0] == \"signal\":\n            bridge.wire_signal_roster(\n                spec.room[1], RecordedRoster(platform=\"signal\", database_url=spec.database_url,\n                                            now=cut),\n            )\n        apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)\n        computer = None\n        if \"computer\" in case.requires and self.computer_scope is not None:\n            computer = await EvalComputer.from_config(self.computer_scope, cfg)\n        environment = IsolatedServices(\n            database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,\n            model_gateway=gateway, embedder=self.embedder, computer=computer,\n            url_world=playback.url_world)\n        playback.bind(environment)\n        bridge.environment = environment\n        async with environment:\n            subject = await obtain(replace(spec, environment=environment))\n            await self._index_restored(case, spec, model_id=cfg.memory.index.embedder_model,\n                                       require_vectors=cfg.memory.index.embed)\n",
-    "target": "tests/integration/subject/test_eval_index_restore.py::test_index_is_ready_at_composition_and_reused_for_the_same_anchor"
+    "old": "            await self._index_restored(case, subject)\n            driver = JourneyDriver(subject)\n            bridge.wire_actions(driver.runtime, driver.semantic_now_ms)\n            facts = await _facts(case, subject, cut, policy)\n            base_url, api_key, model = (\n                subject.cfg.endpoint(\"eval_judge\", self.judge_model) if gateway else (\n                    environment.urls[\"llm.base_url\"] + \"/v1\", \"local\", self.judge_model))\n            judge = CanonicalJudge(base_url=base_url, api_key=api_key, model=model,\n                                   served_model=self.served_judge_model,\n                                   client=bounded_http_client() if gateway else None)\n            try:\n                measured = await self._drive(case, driver, facts, seed_cursor)\n",
+    "new": "            driver = JourneyDriver(subject)\n            bridge.wire_actions(driver.runtime, driver.semantic_now_ms)\n            facts = await _facts(case, subject, cut, policy)\n            base_url, api_key, model = (\n                subject.cfg.endpoint(\"eval_judge\", self.judge_model) if gateway else (\n                    environment.urls[\"llm.base_url\"] + \"/v1\", \"local\", self.judge_model))\n            judge = CanonicalJudge(base_url=base_url, api_key=api_key, model=model,\n                                   served_model=self.served_judge_model,\n                                   client=bounded_http_client() if gateway else None)\n            try:\n                measured = await self._drive(case, driver, facts, seed_cursor)\n                await self._index_restored(case, subject)\n",
+    "target": "tests/integration/subject/test_eval_index_restore.py::test_index_is_ready_before_ingress_and_reused_for_the_same_anchor"
   },
   {
     "name": "Discard the cache on every restore",
     "file": "evals/runner.py",
-    "old": "            cache=self._index_cache, key=(spec.room, case.anchor.before_ms, seed_digest),\n",
-    "new": "            cache=IndexCache(), key=(spec.room, case.anchor.before_ms, seed_digest),\n",
-    "target": "tests/integration/subject/test_eval_index_restore.py::test_index_is_ready_at_composition_and_reused_for_the_same_anchor"
+    "old": "            cache=self._index_cache, key=(subject.room, case.anchor.before_ms, seed_digest),\n",
+    "new": "            cache=IndexCache(), key=(subject.room, case.anchor.before_ms, seed_digest),\n",
+    "target": "tests/integration/subject/test_eval_index_restore.py::test_index_is_ready_before_ingress_and_reused_for_the_same_anchor"
   },
   {
     "name": "Allow missing vectors with embedding enabled",
     "file": "evals/runner.py",
-    "old": "            require_vectors=require_vectors,\n",
+    "old": "            require_vectors=index.embed,\n",
     "new": "            require_vectors=False,\n",
     "target": "tests/integration/subject/test_eval_index_restore.py::test_a_refusing_index_errors_before_the_first_stimulus"
+  },
+  {
+    "name": "Build the index before the seed writes",
+    "file": "evals/runner.py",
+    "old": "            seed_cursor = await _write_seed(case, subject, cut)\n            await self._index_restored(case, subject)\n",
+    "new": "            await self._index_restored(case, subject)\n            seed_cursor = await _write_seed(case, subject, cut)\n",
+    "target": "tests/integration/subject/test_eval_seed.py::test_seeded_document_is_read_after_index_restore"
   }
 ]

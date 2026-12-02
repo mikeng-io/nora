@@ -27,7 +27,7 @@ def per_case_reason(case: Case) -> str | None:
     if (world.bindings or world.endpoints or world.transports or world.handles
             or world.urls is not None):
         return "declares a world"
-    if case.seed:
+    if case.seed is not None:
         return "declares a seed"
     if case.expect and all(row.judge is not None for row in case.expect):
         return "is judged throughout"
@@ -187,7 +187,8 @@ def test_a_check_kind_without_proof_turns_the_gate_red(tmp_path: Path, kind: str
         (_case("handled", [_OUTCOME], world={"handles": {"a": "b"}}), "declares a world"),
         (_case("transported", [_OUTCOME], world={"transports": {"a": "b"}}), "declares a world"),
         (_case("urls", [_OUTCOME], world={"urls": {}}), "declares a world"),
-        (_case("seeded", [_OUTCOME], seed={"k": "v"}, counterfactual=_COUNTERFACTUAL),
+        (_case("seeded", [_OUTCOME], seed={"compute_jobs": [{"state": "running"}]},
+               counterfactual=_COUNTERFACTUAL),
          "declares a seed"),
         (_case("judged", [_JUDGE, dict(_JUDGE, note="m")]), "is judged throughout"),
     ],
@@ -206,6 +207,17 @@ def test_a_per_case_trigger_without_its_proof_turns_the_gate_red(
 def test_a_check_beside_a_judge_is_not_judged_throughout(tmp_path: Path) -> None:
     _write(tmp_path, _case("mixed", [_OUTCOME, _JUDGE]))
     assert problems(tmp_path, _PROOF, ROOT) == []
+
+
+def test_seed_proof_names_a_test_under_the_case_id(tmp_path: Path) -> None:
+    _write(tmp_path, _case("generated-seed", [_OUTCOME], counterfactual=_COUNTERFACTUAL,
+                           seed={"compute_jobs": [{"state": "running"}]}))
+    test = ("tests/integration/subject/test_eval_seed.py::"
+            "test_seeded_running_job_reports_firing")
+    assert problems(tmp_path, _without(_PROOF, cases={"generated-seed": [test]}), ROOT) == []
+    assert problems(tmp_path, _without(_PROOF, cases={"compute_jobs": [test]}), ROOT) == [
+        "case generated-seed declares a seed and has no proof in cases",
+    ]
 
 
 @pytest.mark.parametrize(
