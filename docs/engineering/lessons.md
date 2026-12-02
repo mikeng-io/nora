@@ -89,3 +89,19 @@ and excludes running work by name. The hand-over is `started`. The phase 6
 owner caught it before the build, and PR #922 fixed the wording.
 
 **Seen:** 2026-11-25.
+
+### A PR merges only after its CodeQL check is read
+
+Before merging, read the PR's CodeQL check, not only the test results. A
+merge state of `UNSTABLE` means a check failed. A regex in new code, tests
+included, excludes the delimiters it matches between, so a match cannot rescan
+across the next candidate, and the fix is timed on the adversarial input
+CodeQL names before it is pushed.
+
+**Evidence:** #1010 merged after a `py/polynomial-redos` in
+`tests/integration/subject/eval_runner_support.py`, and its first fix was still
+quadratic. #1028 merged while `UNSTABLE` with a `py/polynomial-redos` in
+`tests/integration/subject/test_eval_seed.py`. #1030 fixed it, from 150 ms to
+0.2 ms on 4,000 repeated prefixes.
+
+**Seen:** 2026-11-30, 2026-12-02.
