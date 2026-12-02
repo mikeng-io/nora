@@ -20,7 +20,9 @@ from evals.outcome import ERROR, PASS
 from evals.projection import MAX_PROJECTION_BYTES, evidence_text, projection_size
 from evals.projection_schema import EvidenceItem
 from evals.runner import _applications
+from nora.config import StandingConfig
 from nora.domain.run_budget import RunBudget
+from nora.domain.standing import GRAPH_DEBRIEF_STORE_CALLS
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.schema import MESSAGES
@@ -310,8 +312,18 @@ def _reminder_case():
 def _proactive_runner(source, template, model, tmp_path):
     # Wake, delivery and debrief can overlap. The measured cutoff requires serial requests.
     budget = RunBudget(max_requests=24, max_output_tokens=400_000)
-    run = runner(source, template, model, tmp_path, budget=budget, wait_seconds=78, overrides={
-        **_WAKES, "heartbeat.enabled": True, "heartbeat.tick_seconds": 0.25,
+    tick = 0.25
+    # The generated debrief reads the graph under the same 12 s allowance as a called pass.
+    standing = StandingConfig(store_timeout_seconds=12)
+    attempt = standing.timeout_seconds + GRAPH_DEBRIEF_STORE_CALLS * standing.store_timeout_seconds
+    slot_hold = 2 * attempt
+    # One inline attempt, one queued-turn retry, two heartbeat ticks and 1 s scheduling margin.
+    wait = slot_hold + 2 * tick + 1
+    run = runner(source, template, model, tmp_path, budget=budget, wait_seconds=wait, overrides={
+        **_WAKES, "heartbeat.enabled": True, "heartbeat.tick_seconds": tick,
+        "standing.timeout_seconds": standing.timeout_seconds,
+        "standing.store_timeout_seconds": standing.store_timeout_seconds,
+        "standing.max_slot_hold_seconds": slot_hold,
     })
     run.spec = replace(run.spec, policy=run.spec.policy + "proactive = true\n")
     return run
@@ -436,7 +448,10 @@ async def test_without_advance_the_future_intention_wait_errors(
     with evidence_run(tmp_path) as evidence:
         trial = await run.run(case)
     assert model.reminder and trial.verdict == ERROR
-    assert trial.error == "EvidenceError: proactive_settled did not settle within the case bound"
+    assert trial.error and trial.error.startswith(
+        "EvidenceError: proactive_settled did not settle within the case bound "
+        "(graph_stimulus_claim "
+    )
     assert validate_events(read_events(evidence.path))["status"] == PASS
 
 

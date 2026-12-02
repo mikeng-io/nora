@@ -215,5 +215,33 @@
     "old": "        for attempt, tool in self._open_tools.values():",
     "new": "        for attempt, tool in ():",
     "target": "tests/integration/subject/test_eval_journey_runner.py::test_timed_out_turn_closes_the_in_flight_record[tool]"
+  },
+  {
+    "name": "An owner timeout identifies the table even when its row is absent",
+    "file": "evals/journey_graph.py",
+    "old": " ({_OWNER_TABLE[kind]} {detail})",
+    "new": "",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_pending_debrief_waits_for_its_exact_obligation"
+  },
+  {
+    "name": "A debrief timeout retains the observed obligation fields",
+    "file": "evals/journey_graph.py",
+    "old": "fields = {\"state\": row[\"state\"], **row[\"owner_detail\"]}",
+    "new": "fields = {\"state\": row[\"state\"]}",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_pending_debrief_waits_for_its_exact_obligation"
+  },
+  {
+    "name": "A proactive timeout retains the claim timestamp",
+    "file": "evals/journey_graph.py",
+    "old": "'attempts', attempts, 'claimed', claimed,",
+    "new": "'attempts', attempts,",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_released_proactive_claim_keeps_waiting"
+  },
+  {
+    "name": "An intention timeout retains the ending timestamp",
+    "file": "evals/journey_graph.py",
+    "old": "jsonb_build_object('ending', intention.ending,\n                                      'ended_at', intention.ended_at) AS owner_detail",
+    "new": "jsonb_build_object('ending', intention.ending) AS owner_detail",
+    "target": "tests/integration/subject/test_eval_journey_graph.py::test_open_intention_is_not_a_terminal_ending"
   }
 ]

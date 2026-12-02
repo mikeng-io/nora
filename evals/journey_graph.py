@@ -19,6 +19,11 @@ from nora.subject.journey import JourneyDriver, message_from_dict
 _PROACTIVE_TERMINAL = {"closed", "parked"}
 _DEBRIEF_TERMINAL = {"settled", "parked"}
 _INTENTION_TERMINAL = {"ended"}
+_OWNER_TABLE = {
+    "proactive_settled": "graph_stimulus_claim",
+    "debrief_settled": "debrief_obligation",
+    "intention_ended": "intention",
+}
 
 @dataclass(frozen=True, slots=True)
 class Cause:
@@ -188,7 +193,9 @@ class JourneyGraph:
         params = {"unit": self.unit, "ids": list(ids), "room": room_key(*self.room)}
         if wait == "proactive_settled":
             rows = await _rows(conn, """
-                SELECT pass_id AS pass, graph_id AS intention, state, occurrence
+                SELECT pass_id AS pass, graph_id AS intention, state, occurrence,
+                       jsonb_build_object('attempts', attempts, 'claimed', claimed,
+                                          'settled', settled) AS owner_detail
                 FROM graph_stimulus_claim
                 WHERE unit = :unit AND graph_id = ANY(:ids)
                   AND kind = 'intention_due' AND claimant = 'proactive'
@@ -197,13 +204,18 @@ class JourneyGraph:
             return _unique(rows, "proactive occurrence"), _PROACTIVE_TERMINAL
         if wait == "debrief_settled":
             rows = await _rows(conn, """
-                SELECT pass_id AS pass, state, attempts FROM debrief_obligation
+                SELECT pass_id AS pass, state, attempts,
+                       jsonb_build_object('attempts', attempts, 'created', created,
+                                          'settled', settled) AS owner_detail
+                FROM debrief_obligation
                 WHERE unit = :unit AND pass_id = ANY(:ids) AND room = :room
                 LIMIT 2
                 """, **params)
             return _unique(rows, "debrief obligation"), _DEBRIEF_TERMINAL
         rows = await _rows(conn, """
-            SELECT intention.state, intention.ending, intention.ended_at, edge.dst_id AS witness
+            SELECT intention.state, intention.ending, intention.ended_at, edge.dst_id AS witness,
+                   jsonb_build_object('ending', intention.ending,
+                                      'ended_at', intention.ended_at) AS owner_detail
             FROM intention LEFT JOIN edge
               ON edge.unit = intention.unit AND edge.src_id = intention.id
               AND edge.type = 'closed_by' AND edge.state = 'live'
@@ -227,6 +239,8 @@ class JourneyGraph:
             ids = (self.ref(name, "intention").id,)
         if not ids:
             raise EvidenceError("wait has no owning pass")
+        row = None
+        observed = False
         try:
             async with asyncio.timeout(seconds):
                 while True:
@@ -234,16 +248,24 @@ class JourneyGraph:
                         raise EvidenceError("subject stopped before owner settlement")
                     async with self.engine.connect() as conn:
                         row, terminal = await self._read_owner(conn, kind, ids)
+                        observed = True
                         if row is not None and row["state"] in terminal:
                             return await self._settlement(conn, kind, row)
                     await asyncio.sleep(0.05)
         except TimeoutError:
-            raise EvidenceError(f"{kind} did not settle within the case bound") from None
+            detail = "no matching row" if observed else "no read completed"
+            if row is not None:
+                fields = {"state": row["state"], **row["owner_detail"]}
+                detail = " ".join(f"{key}={value}" for key, value in fields.items())
+            raise EvidenceError(
+                f"{kind} did not settle within the case bound ({_OWNER_TABLE[kind]} {detail})"
+            ) from None
 
     async def _settlement(
         self, conn: AsyncConnection, kind: str, row: Mapping[str, Any],
     ) -> Settled:
         receipt = dict(row)
+        receipt.pop("owner_detail")
         if isinstance(ended := receipt.get("ended_at"), datetime):
             receipt["ended_at"] = ended.isoformat()
         if kind != "proactive_settled":

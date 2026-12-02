@@ -32,8 +32,10 @@ async def test_released_proactive_claim_keeps_waiting(scenario):
     due, = await claims.due_intentions(DUE)
     first = await claims.claim(due, DUE)
     assert first is not None and await claims.settle(first, DUE) == "released"
-    with pytest.raises(EvidenceError, match="proactive_settled did not settle"):
+    with pytest.raises(EvidenceError, match="proactive_settled did not settle") as fault:
         await graph.wait(_DRIVER, "proactive_settled", "due", 0.15)
+    assert "graph_stimulus_claim state=released" in str(fault.value)
+    assert f"claimed={DUE.isoformat()}" in str(fault.value)
     second = await claims.claim(due, DUE)
     assert second is not None and second.pass_id != first.pass_id
     _, store = wiring(scenario)
@@ -53,10 +55,17 @@ async def test_pending_debrief_waits_for_its_exact_obligation(scenario):
     debrief, _ = wiring(scenario)
     other = DebriefObligation(UNIT, f"signal:{ROOM}", "other-pass", "called", None, AT, None, None)
     target = replace(other, pass_id=identity)
-    assert await debrief.store.begin(other) and await debrief.store.begin(target)
+    assert await debrief.store.begin(other)
     await debrief.store.settle(other, AT)
-    with pytest.raises(EvidenceError, match="debrief_settled did not settle"):
+    with pytest.raises(EvidenceError, match="debrief_obligation no matching row"):
         await graph.wait(_DRIVER, "debrief_settled", "pass", 0.15)
+    assert await debrief.store.begin(target)
+    with pytest.raises(EvidenceError, match="debrief_settled did not settle") as fault:
+        await graph.wait(_DRIVER, "debrief_settled", "pass", 0.15)
+    detail = str(fault.value)
+    assert "debrief_obligation state=pending" in detail
+    assert "attempts=1" in detail and "settled=None" in detail
+    assert f"created={AT.isoformat()}" in detail
     await debrief.store.settle(target, AT)
     settled = await graph.wait(_DRIVER, "debrief_settled", "pass", 1)
     assert settled.receipt == {"pass": target.pass_id, "state": "settled", "attempts": 1}
@@ -67,8 +76,10 @@ async def test_open_intention_is_not_a_terminal_ending(scenario):
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
     await graph.record("message", Cause(passes=("origin",)), {"due": "intention"}, 1)
     assert await graph.matches("intention", {"ref": "due", "state": "open"})
-    with pytest.raises(EvidenceError, match="intention_ended did not settle"):
+    with pytest.raises(EvidenceError, match="intention_ended did not settle") as fault:
         await graph.wait(_DRIVER, "intention_ended", "due", 0.15)
+    assert "intention state=open" in str(fault.value)
+    assert "ended_at=None" in str(fault.value)
 
 
 async def test_ambiguous_capture_errors_when_two_canonical_rows_share_a_cause(scenario):

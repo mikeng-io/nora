@@ -65,10 +65,10 @@ retrying a failed debrief cannot deliver the reply again.
 Owner waits observe the exact claim, obligation or intention committed by
 production. `proactive_settled` waits for a claim to close or park.
 `debrief_settled` waits for an obligation to settle or park. `intention_ended`
-waits for an intention to end with its
-canonical ending and any closing witness. Retryable states keep waiting and
-the case bound makes an unsettled wait ERROR. Delivery, silence and act
-results follow the pass's own evidence.
+waits for an intention to end with its canonical ending and any closing
+witness. Retryable states keep waiting. An unsettled wait reaches ERROR at
+the case bound and reports the owner table and its last observed state.
+Delivery, silence and act results follow the pass's own evidence.
 
 Window projections retain identical request components once and reference
 them from each call. A recorded provider choice carries the result alongside
