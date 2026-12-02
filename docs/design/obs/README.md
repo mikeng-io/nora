@@ -37,8 +37,8 @@ and recovered is in [operations](../../operations/observability.md).
 | **collector** | one OpenTelemetry Collector on the host | sampling, redaction, enrichment, span-derived metrics, export |
 | **backend** | SigNoz, owner-operated on the host | storage, query, dashboards, alerts |
 
-Every service, in every runtime (Python, Node, Go), exports traces, metrics and
-logs over OTLP to the one collector. There is no second collector, no second
+Every service, in every runtime (Python, Node, Go), and every host process Nora
+runs exports traces, metrics and logs over OTLP to the one collector. There is no second collector, no second
 trace store, no scrape endpoint and no log file reader. The contract every
 service meets is [contract](contract.md).
 
@@ -69,7 +69,10 @@ happened to be current.
 
 Services export every span they record. Whether a trace is kept is decided once,
 in the collector, after the trace is complete: every trace with an error, a
-model call or an unusual duration is kept, and the routine rest is sampled. No
+model call or an unusual duration is kept, and the routine rest is sampled. A
+span that arrives after its trace was dropped is judged again, so a message
+that waited in the queue keeps its later error or model call. Logs are not
+sampled; a log from a dropped routine trace names a trace that is not stored. No
 application code carries a retention hint, and a head sampler never drops a
 root, because a root that later fails would be lost before its failure existed.
 

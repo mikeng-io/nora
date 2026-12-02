@@ -61,8 +61,8 @@ SDK the API is a no-op, so tests and tools run the same code untraced.
   service that owns the subject. The same fact never appears under two names,
   with and without a prefix, or in two dialects.
 - The queue is a messaging system in the conventions' sense: a capture is a
-  `send`, an attempt is a `process`, an acknowledgement is a `settle`, each
-  named for its operation and destination.
+  `send` (producer), an attempt is a `process` (consumer), an acknowledgement
+  is a `settle` (client), each span named `{operation} {destination}`.
 - Domain spans form a small closed set named for Nora's units of work: the
   capture, the ingest, the turn, each background pass. A stage inside one is a
   child named for that stage.
@@ -80,8 +80,9 @@ SDK the API is a no-op, so tests and tools run the same code untraced.
   extracting from the envelope's carrier.
 - A consumer processing one message continues the envelope's context as its
   parent. A consumer processing several links each.
-- Context goes only to Nora's own services. A call to a third party carries no
-  trace context.
+- Context goes only to Nora's own services. Client instrumentation propagates
+  to an allowlist of Nora's hosts; a call to any other host carries no trace
+  context, in every runtime.
 
 ## Service identity
 
@@ -93,9 +94,11 @@ guesses a version and never reports as `unknown_service`.
 ## Configuration
 
 A service is configured for telemetry only through the specification's
-`OTEL_*` environment variables: endpoint, protocol, service identity, resource
-and switching the SDK off. Nora's own configuration holds no telemetry keys.
-Content capture for model calls is switched by Strands' standard GenAI setting.
+`OTEL_*` environment variables: endpoint, protocol, service name, resource
+attributes, semantic-convention opt-ins and switching the SDK off. Nora's own
+configuration holds no telemetry export keys; how verbose a service logs is an
+application setting, not a telemetry one. Content capture for model calls
+follows Strands' GenAI opt-in.
 
 ## Signals
 
@@ -103,7 +106,10 @@ Content capture for model calls is switched by Strands' standard GenAI setting.
 |---|---|---|
 | traces | SDK spans, batched over OTLP | tail sampling, redaction, span metrics |
 | logs | the standard logger, bridged to the SDK's log exporter; each record carries the active trace and span | redaction, severity normalisation |
-| metrics | SDK instruments for states, depths and ages | span-derived request, error and duration metrics; Postgres and Redis metrics from the collector's own receivers |
+| metrics | SDK instruments for states, depths and ages | span-derived request, error and duration metrics |
+
+Postgres and Redis are seen through the client spans of the services that
+call them. The collector holds no datastore credentials.
 
 A library's own logger is routed, not silenced: its warnings and errors reach
 the same pipeline as Nora's, because the cause of a platform failure is often
