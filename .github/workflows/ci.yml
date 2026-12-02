@@ -118,6 +118,21 @@ jobs:
       - run: npm run check --prefix app
       - run: npm run build --prefix app
 
+  whatsapp-bridge:
+    needs: classify
+    if: ${{ always() && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['whatsapp-bridge']) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.1'
+      - run: npm ci --prefix deploy/whatsapp-bridge
+      - run: npm test --prefix deploy/whatsapp-bridge
+
   portal-browser:
     needs: classify
     if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal-browser']) }}
@@ -599,7 +614,7 @@ jobs:
   checks:
     timeout-minutes: 1
     if: always()
-    needs: [classify, python, contracts, ory, ory-journey, portal, portal-browser, go, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
+    needs: [classify, python, contracts, ory, ory-journey, portal, portal-browser, whatsapp-bridge, go, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

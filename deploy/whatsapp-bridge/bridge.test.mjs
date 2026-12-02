@@ -1,11 +1,6 @@
 /**
- * Tests for the pure helpers behind deploy/whatsapp-bridge/bridge.js.
- *
- * Covers the contract-pinned behaviors: JID parsing/resolution, the LID
- * reverse map, drop-and-count buffering, message-event extraction (mentions,
- * quotes, media descriptors, MESSAGE_EDIT), and reconnect backoff. The
- * daemon itself (socket + HTTP) is not imported here — it binds a port and
- * opens a Baileys socket at module load.
+ * Bridge helper and boundary tests. The socket and HTTP handlers run with
+ * local collaborators so the daemon's network boot path stays out of tests.
  *
  * Run: npm test   (node --test)
  */
@@ -14,9 +9,9 @@ import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createCipheriv } from 'node:crypto';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import http from 'node:http';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -45,7 +40,7 @@ import {
   SECRET_ENC_MESSAGE_EDIT,
   renderQr,
 } from './bridge_helpers.js';
-import { proto } from '@whiskeysockets/baileys';
+import { DEFAULT_CONNECTION_CONFIG, proto } from '@whiskeysockets/baileys';
 import { sendJson } from './http_util.js';
 
 test('legacy HTTP errors never expose SDK or request exception details', async () => {
@@ -232,6 +227,192 @@ test('event buffer drops the OLDEST on overflow and counts — never silently', 
 });
 
 // -- Reconnect scheduler ----------------------------------------------------------------
+
+function socketHarness({
+  fetchVersion = async () => ({ version: [2, 3000, 1], isLatest: true }),
+  failStarts = 0,
+  sessionDir = '/fake-session',
+} = {}) {
+  const source = readFileSync(new URL('./bridge.js', import.meta.url), 'utf8');
+  const socketCode = source.slice(
+    source.indexOf('const baileysLogger'), source.indexOf('async function handleSend('),
+  );
+  const timers = new Map();
+  const deadlines = new Map();
+  const logs = [];
+  const sockets = [];
+  const setTimer = (queue) => (fn, ms) => {
+    const id = Symbol();
+    queue.set(id, { fn, ms });
+    return id;
+  };
+  const bridge = runInNewContext(`
+    let sock, lidToPhone, phoneToLid, connected = false, paired = true, loggedOut = false;
+    ${socketCode}
+    ({ startSocket, scheduleReconnect, status: () => ({ connected, paired, loggedOut }) })
+  `, {
+    createSilentLogger: () => ({}),
+    createReconnectScheduler: (start, options) => createReconnectScheduler(start, {
+      ...options, setTimeoutFn: setTimer(timers), clearTimeoutFn: (id) => timers.delete(id),
+      rand: () => 0.5,
+    }),
+    log: (line) => logs.push(line),
+    SESSION_DIR: sessionDir,
+    PAIR_MODE: false,
+    DEFAULT_CONNECTION_CONFIG,
+    DisconnectReason: { loggedOut: 401 },
+    useMultiFileAuthState: async (dir) => {
+      assert.equal(dir, sessionDir);
+      return { state: {}, saveCreds: () => {} };
+    },
+    fetchLatestBaileysVersion: fetchVersion,
+    setTimeout: setTimer(deadlines),
+    clearTimeout: (id) => deadlines.delete(id),
+    makeWASocket: (options) => {
+      if (failStarts > 0) {
+        failStarts -= 1;
+        throw new Error('synthetic socket startup failure');
+      }
+      const ev = new EventEmitter();
+      const socket = {
+        options,
+        ev,
+        close: (statusCode = 405) => ev.emit('connection.update', {
+          connection: 'close', lastDisconnect: { error: { output: { statusCode } } },
+        }),
+        open: () => ev.emit('connection.update', { connection: 'open' }),
+      };
+      sockets.push(socket);
+      return socket;
+    },
+    jidUserDigits,
+  });
+  return {
+    ...bridge, logs, sockets,
+    delays: () => Array.from(timers.values(), ({ ms }) => ms),
+    deadlineCount: () => deadlines.size,
+    fire: async (delay) => {
+      const [id, timer] = [...timers].find(([, entry]) => entry.ms === delay);
+      timers.delete(id);
+      timer.fn();
+      await new Promise(setImmediate);
+    },
+    expireVersion: () => {
+      const [id, timer] = deadlines.entries().next().value;
+      assert.equal(timer.ms, 15000);
+      deadlines.delete(id);
+      timer.fn();
+    },
+  };
+}
+
+test('reconnect scheduler backs off after asynchronous socket closes', async () => {
+  const bridge = socketHarness();
+  const expected = [750, 1500, 3000, 6000, 12000, 24000, 45000, 45000];
+  bridge.scheduleReconnect.scheduleReconnect();
+  for (const [index, delay] of expected.entries()) {
+    assert.deepEqual(bridge.delays(), [delay], 'one retry at the expected delay');
+    await bridge.fire(delay);
+    assert.equal(bridge.sockets.length, index + 1, 'socket construction succeeded');
+    const socket = bridge.sockets.at(-1);
+    bridge.sockets.at(-2)?.close();
+    assert.deepEqual(bridge.delays(), [], 'a stale socket cannot queue a retry');
+    if (index < expected.length - 1) {
+      socket.close();
+      socket.close();
+    }
+  }
+  const socket = bridge.sockets.at(-1);
+  socket.open();
+  assert.equal(bridge.status().connected, true);
+  socket.close();
+  assert.deepEqual(bridge.delays(), [750], 'open resets the delay');
+
+  const throwing = socketHarness({ failStarts: 7 });
+  throwing.scheduleReconnect.scheduleReconnect();
+  for (const delay of expected) {
+    assert.deepEqual(throwing.delays(), [delay], 'thrown-start progression is unchanged');
+    await throwing.fire(delay);
+  }
+  assert.equal(throwing.sockets.length, 1);
+  assert.deepEqual(throwing.delays(), []);
+});
+
+test('logged-out closes stop reconnecting', async (t) => {
+  const sessionDir = mkdtempSync(path.join(tmpdir(), 'nora-whatsapp-session-'));
+  t.after(() => rmSync(sessionDir, { recursive: true, force: true }));
+  const credsPath = path.join(sessionDir, 'creds.json');
+  const creds = '{"fixture":"synthetic session"}\n';
+  writeFileSync(credsPath, creds);
+  const bridge = socketHarness({ sessionDir });
+  await bridge.startSocket();
+  bridge.sockets[0].close();
+  assert.deepEqual(bridge.delays(), [750], 'a normal close schedules a retry');
+  await bridge.fire(750);
+  assert.equal(bridge.sockets.length, 2);
+  const socket = bridge.sockets[1];
+  socket.close();
+  assert.deepEqual(bridge.delays(), [1500]);
+  socket.close(401);
+  socket.close();
+  socket.open();
+  assert.deepEqual({ ...bridge.status() }, { connected: false, paired: false, loggedOut: true });
+  assert.deepEqual(bridge.delays(), []);
+  assert.equal(readFileSync(credsPath, 'utf8'), creds);
+
+  const version = { version: [2, 3000, 1], isLatest: true };
+  const retryVersion = Promise.withResolvers();
+  let fetches = 0;
+  const starting = socketHarness({
+    sessionDir,
+    fetchVersion: async () => (++fetches === 1 ? version : retryVersion.promise),
+  });
+  await starting.startSocket();
+  starting.sockets[0].close();
+  await starting.fire(750);
+  assert.equal(fetches, 2, 'the retry is waiting for its version');
+  starting.sockets[0].close();
+  assert.deepEqual(starting.delays(), [], 'duplicate close cannot schedule while starting');
+  starting.sockets[0].close(401);
+  retryVersion.resolve(version);
+  await new Promise(setImmediate);
+  assert.equal(starting.sockets.length, 1, 'the retry stops before creating a socket');
+  assert.deepEqual(starting.delays(), []);
+  assert.equal(readFileSync(credsPath, 'utf8'), creds);
+});
+
+test('WhatsApp connection version diagnostics distinguish fallback', async (t) => {
+  const error = new Error('synthetic account and payload details');
+  const cases = [
+    ['latest', 'none', [2, 3000, 123], async () => ({
+      version: [2, 3000, 123], isLatest: true,
+    })],
+    ['sdk-fallback', 'sdk-fallback', [2, 3000, 7], async () => ({
+      version: [2, 3000, 7], isLatest: false, error,
+    })],
+    ['sdk-default', 'fetch-error', undefined, async () => { throw error; }],
+    ['sdk-default', 'timeout', undefined, () => new Promise(() => {})],
+  ];
+  for (const [source, reason, version, fetchVersion] of cases) {
+    await t.test(reason, async () => {
+      const bridge = socketHarness({ fetchVersion });
+      const starting = bridge.startSocket();
+      if (reason === 'timeout') {
+        await new Promise(setImmediate);
+        bridge.expireVersion();
+      }
+      await starting;
+      const [{ options }] = bridge.sockets;
+      assert.equal(Object.hasOwn(options, 'version'), version !== undefined);
+      assert.deepEqual(options.version, version);
+      const selectedVersion = version ?? DEFAULT_CONNECTION_CONFIG.version;
+      assert.deepEqual(bridge.logs, [
+        `WhatsApp Web version=${selectedVersion.join('.')} source=${source} reason=${reason}`,
+      ]);
+      assert.equal(bridge.deadlineCount(), 0, 'the version deadline is cleared');
+    });
+  }
+});
 
 test('reconnect scheduler backs off exponentially with jitter, capped', async () => {
   const timers = [];

@@ -64,16 +64,18 @@ a branch chain. PR #827 added the `gh api` commands and the stack field.
 
 Confirm every existing test a Done-when item names with an exact `def <name>(`
 search, never a prefix, and build a unit's write set from `git grep` for the
-names it removes or renames, run against the unit's own list. The reviewer
-repeats both searches; a gap there is the author's miss.
+names it removes or renames, run against the unit's own list. For each hosted
+acceptance test, check that the named workflow job exists and runs that test.
+The reviewer repeats the pre-flight; a gap there is the author's miss.
 
 **Evidence:** the first brief review of the browser replacement (NOR-21,
 PR #806) returned three blockers that the author's own searches would have
 caught: two revocation tests named by prefix did not exist, ten files naming the
 removed tool sat outside every unit's write set, and one clause of an item had no
-check.
+check. The first WhatsApp reconnect brief (NOR-117) named three Node tests
+without checking that hosted CI had a job that ran them.
 
-**Seen:** 2026-11-19.
+**Seen:** 2026-11-19, 2026-12-02.
 
 ### A design names a tool-result status only after reading its declaration
 
