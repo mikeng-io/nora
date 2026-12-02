@@ -13,7 +13,6 @@ does, so the collector's back-off reads the same signal it reads in production.
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
 from types import SimpleNamespace
 
 import pytest
@@ -115,30 +114,11 @@ class FakeStore:
         return 0
 
 
-class FakeMetrics:
-    def __init__(self) -> None:
-        self.counts: dict[tuple, float] = defaultdict(float)
-        self.gauges: dict[tuple, float] = {}
-
-    def inc(self, name: str, value: float = 1.0, **labels: object) -> None:
-        self.counts[(name, tuple(sorted(labels.items())))] += value
-
-    def gauge(self, name: str, value: float, **labels: object) -> None:
-        self.gauges[(name, tuple(sorted(labels.items())))] = value
-
-    def total(self, name: str, **labels: object) -> float:
-        want = set(labels.items())
-        return sum(v for (n, lab), v in self.counts.items() if n == name and want <= set(lab))
-
-    def age(self) -> float:
-        return self.gauges[("nora_presence_last_collection_age_seconds", (("circle", CIRCLE),))]
-
-
-def build(client, *, store=None, metrics=None, health=None, **kw):
+def build(client, *, store=None, health=None, **kw):
     store = store or FakeStore()
     collector = PresenceCollector(
         client=client, store=store, circles=[SPEC], cadence_seconds=CADENCE,
-        metrics=metrics, health_log=health, **kw,
+        health_log=health, **kw,
     )
     return collector, store
 
@@ -146,27 +126,25 @@ def build(client, *, store=None, metrics=None, health=None, **kw):
 # ── DEC-55 (1): a change-recorder, not a sampler ────────────────────────────────
 
 
-async def test_two_reads_of_an_unmoved_member_record_one_fix():
+async def test_two_reads_of_an_unmoved_member_record_one_fix(recorded_metrics):
     client = FakeLife360([ok(member("m_alpha", T0))], [PlacesRead(ReadStatus.OK)])
-    metrics = FakeMetrics()
-    collector, store = build(client, metrics=metrics)
+    collector, store = build(client)
     await collector.collect_once(SPEC, now_ms=T0 + 1_000)
     await collector.collect_once(SPEC, now_ms=T0 + 91_000)
     assert [f.person_id for f in store.fixes] == ["p_alpha"]
-    assert metrics.total("nora_presence_fixes_total") == 1
-    assert metrics.total("nora_presence_reads_total", status="ok") == 2
+    assert recorded_metrics.get("nora.presence.fixes") == 1
+    assert recorded_metrics.get("nora.presence.reads", outcome="ok") == 2
 
 
-async def test_a_member_with_no_person_mapping_or_no_position_writes_no_row():
+async def test_a_member_with_no_person_mapping_or_no_position_writes_no_row(recorded_metrics):
     unmapped = member("m_stranger", T0)
     sharing_off = Member(life360_id="m_beta", wire_state=WireState.SHARING_OFF)
     client = FakeLife360([ok(unmapped, sharing_off)], [PlacesRead(ReadStatus.OK)])
-    metrics = FakeMetrics()
-    collector, store = build(client, metrics=metrics)
+    collector, store = build(client)
     await collector.collect_once(SPEC, now_ms=T0 + 1_000)
     assert store.fixes == []
     # ...but «sharing off» is a KNOWN state, counted, not a gap.
-    assert metrics.total("nora_presence_member_states_total", wire_state="sharing_off") == 1
+    assert recorded_metrics.get("nora.presence.member.states", wire_state="sharing_off") == 1
 
 
 # ── DEC-55 (2): the 403 path is bounded, the waiting is the collector's ─────────
@@ -241,50 +219,46 @@ async def test_the_places_retry_backoff_is_capped_at_an_hour():
 # ── DEC-55 (3): the canary lives in the daemon ──────────────────────────────────
 
 
-async def test_a_non_json_challenge_trips_the_non_json_canary():
+async def test_a_non_json_challenge_trips_the_non_json_canary(recorded_metrics):
     client = FakeLife360([CircleRead(ReadStatus.CHALLENGE, detail="html page")])
-    metrics = FakeMetrics()
-    collector, store = build(client, metrics=metrics)
+    collector, store = build(client)
     await collector.collect_once(SPEC, now_ms=T0)
-    assert metrics.total("nora_presence_canary_total", reason="non_json") == 1
-    assert metrics.total("nora_presence_canary_total", reason="empty_circle") == 0
+    assert recorded_metrics.get("nora.presence.canary", reason="non_json") == 1
+    assert recorded_metrics.get("nora.presence.canary", reason="empty_circle") == 0
     assert store.fixes == []
 
 
-async def test_an_empty_circle_trips_the_canary_and_is_not_a_success():
+async def test_an_empty_circle_trips_the_canary_and_is_not_a_success(recorded_metrics):
     health = InMemorySourceHealthLog()
-    metrics = FakeMetrics()
     client = FakeLife360([ok(member("m_alpha", T0)), ok()], [PlacesRead(ReadStatus.OK)])
-    collector, _ = build(client, metrics=metrics, health=health)
+    collector, _ = build(client, health=health)
     await collector.collect_once(SPEC, now_ms=T0)
-    assert metrics.age() == 0.0
+    assert recorded_metrics.get("nora.presence.last.collection.age", circle=CIRCLE) == 0.0
     await collector.collect_once(SPEC, now_ms=T0 + 300_000)
-    assert metrics.total("nora_presence_canary_total", reason="empty_circle") == 1
+    assert recorded_metrics.get("nora.presence.canary", reason="empty_circle") == 1
     # The empty read must not re-stamp success: the age keeps climbing from the
     # last real one, or the heartbeat reads green during the very outage.
-    assert metrics.age() == 300.0
+    assert recorded_metrics.get("nora.presence.last.collection.age", circle=CIRCLE) == 300.0
     assert [r.outcome for r in health.rows] == ["ok", "empty_circle"]
 
 
-async def test_a_normal_read_trips_no_canary():
+async def test_a_normal_read_trips_no_canary(recorded_metrics):
     client = FakeLife360([ok(member("m_alpha", T0))], [PlacesRead(ReadStatus.OK)])
-    metrics = FakeMetrics()
-    collector, _ = build(client, metrics=metrics)
+    collector, _ = build(client)
     await collector.collect_once(SPEC, now_ms=T0)
-    assert metrics.total("nora_presence_canary_total") == 0
+    assert recorded_metrics.get("nora.presence.canary") == 0
 
 
 # ── DEC-55 (4): liveness is the daemon's ────────────────────────────────────────
 
 
-async def test_the_heartbeat_climbs_while_up_but_never_collecting():
+async def test_the_heartbeat_climbs_while_up_but_never_collecting(recorded_metrics):
     client = FakeLife360([CircleRead(ReadStatus.CHALLENGE)])
-    metrics = FakeMetrics()
-    collector, _ = build(client, metrics=metrics)
+    collector, _ = build(client)
     ages = []
     for i in range(3):  # never succeeds from boot: the age runs from first attempt
         await collector.collect_once(SPEC, now_ms=T0 + i * 120_000)
-        ages.append(metrics.age())
+        ages.append(recorded_metrics.get("nora.presence.last.collection.age", circle=CIRCLE))
     assert ages == [0.0, 120.0, 240.0]
 
 
@@ -329,8 +303,7 @@ async def test_a_store_failure_on_places_does_not_stop_the_cycle():
     client = FakeLife360(
         [ok(member("m_alpha", T0))], [PlacesRead(ReadStatus.OK, (place("pl_1", "Place A"),))],
     )
-    metrics = FakeMetrics()
-    collector, store = build(client, store=BrokenPlacesStore(), metrics=metrics)
+    collector, store = build(client, store=BrokenPlacesStore())
     await collector.collect_once(SPEC, now_ms=T0)
     assert [f.person_id for f in store.fixes] == ["p_alpha"]  # the fix still landed
     await collector.collect_once(SPEC, now_ms=T0 + 90_000)

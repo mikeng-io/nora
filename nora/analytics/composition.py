@@ -53,7 +53,6 @@ class AnalyticsDependencies:
     runner: RollupRunner | None
     persons: Persons | None
     subjects: Sequence[Subject]
-    metrics: Metrics
     metrics_port: int
     tick_seconds: float
     #: How far behind the wall clock a run's watermark sits, so a row whose
@@ -181,7 +180,7 @@ def build_rollup(
     if not analytics.enabled:
         log.info("analytics is disabled (analytics.enabled = false) — rollup inert")
         return AnalyticsDependencies(
-            runner=None, persons=None, subjects=(), metrics=metrics,
+            runner=None, persons=None, subjects=(),
             metrics_port=analytics.metrics_port, tick_seconds=analytics.tick_seconds,
             grace_seconds=analytics.grace_seconds,
         )
@@ -272,19 +271,19 @@ def build_rollup(
     social = readable_social_store(engine, inputs if inputs is not None else persons)
     unit_rollups = UnitRollups(
         store=rollups, config=unit_config, units=units, people=people,
-        stimuli=SqlStimulusStore(engine), metrics=metrics,
+        stimuli=SqlStimulusStore(engine),
         social=social, access=access,
         areas=geocode_cache,
     )
     runner = RollupRunner(
         mobility=mobility, rollups=rollups, config=rollup_config,
         unit_rollups=unit_rollups, subjects=subjects, unit_config=unit_config,
-        metrics=metrics, geocode_cache=geocode_cache,
+        geocode_cache=geocode_cache,
     )
     log.info("analytics rollup wired: %s identity, tick %.0fs",
              cfg.identity.backend, analytics.tick_seconds)
     return AnalyticsDependencies(
-        runner=runner, persons=persons, subjects=subjects, metrics=metrics,
+        runner=runner, persons=persons, subjects=subjects,
         metrics_port=analytics.metrics_port, tick_seconds=analytics.tick_seconds,
         grace_seconds=analytics.grace_seconds, units=units, reload_files=reload_files,
         refresh_identity=inputs.refresh if inputs is not None else None,

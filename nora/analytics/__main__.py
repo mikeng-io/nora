@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 from aiohttp import web
+from opentelemetry.metrics import get_meter
 
 from .. import config
 from ..config import ConfigError
@@ -32,6 +33,14 @@ from ..obs.bootstrap import bootstrap
 from ..obs.health import serve
 from ..obs.logging import setup_logging
 from .composition import AnalyticsDependencies, AnalyticsStartupError, open_rollup
+
+_meter = get_meter(__name__)
+_ANALYTICS_ROLLUP_AGE = _meter.create_gauge(
+    "nora.analytics.rollup.age",
+    description="Seconds since this subject's last successful analytics rollup run",
+    unit="s",
+)
+
 
 log = logging.getLogger("nora.analytics.__main__")
 
@@ -99,8 +108,8 @@ async def _tick(
         except Exception as exc:  # noqa: BLE001 — a failed refresh must not publish stale derivations
             log.error("analytics identity unavailable (%s)", type(exc).__name__)
             for sid in first_seen:
-                deps.metrics.gauge("nora_analytics_rollup_age_seconds",
-                    max(0.0, now_s - last_success.get(sid, first_seen[sid])), subject=sid)
+                age = max(0.0, now_s - last_success.get(sid, first_seen[sid]))
+                _ANALYTICS_ROLLUP_AGE.set(age, {"subject": sid})
             return
     failed: set[str] = {s.subject_id for s in deps.subjects}
     try:
@@ -119,9 +128,7 @@ async def _tick(
         # deriving». Baseline is the last SUCCESS, falling back to
         # first-seen for a subject that has never yet succeeded.
         baseline = last_success.get(sid, first_seen[sid])
-        deps.metrics.gauge(
-            "nora_analytics_rollup_age_seconds", max(0.0, now_s - baseline), subject=sid,
-        )
+        _ANALYTICS_ROLLUP_AGE.set(max(0.0, now_s - baseline), {"subject": sid})
 
 
 async def _run(config_path: Path, *, rebuild: bool = False) -> None:

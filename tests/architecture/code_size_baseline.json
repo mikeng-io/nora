@@ -345,9 +345,8 @@
  },
  "nora/analytics/rollup.py": {
   "comment_blocks": 19,
-  "file_lines": 1080,
+  "file_lines": 1069,
   "functions": {
-   "MobilityRollup._reconcile_places": 124,
    "MobilityRollup._segment_batch": 304
   },
   "internal_docstrings": 11
@@ -1625,8 +1624,8 @@
   "internal_docstrings": 3
  },
  "nora/obs/metric_specs.py": {
-  "comment_blocks": 93,
-  "file_lines": 2564
+  "comment_blocks": 86,
+  "file_lines": 2425
  },
  "nora/obs/metrics.py": {
   "internal_docstrings": 1

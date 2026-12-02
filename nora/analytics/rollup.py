@@ -48,6 +48,8 @@ from itertools import pairwise
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.mobility import (
     CHUNK_GAP_MS,
     DWELL_CAP_MS,
@@ -80,6 +82,16 @@ from nora.domain.rollup import (
     StoredCorridor,
     tags_sha256,
 )
+
+_meter = get_meter(__name__)
+_ANALYTICS_ANOMALIES = _meter.create_counter("nora.analytics.anomalies")
+_ANALYTICS_CORRIDORS = _meter.create_counter("nora.analytics.corridors")
+_ANALYTICS_OCCUPANCY_BINS = _meter.create_counter("nora.analytics.occupancy.bins")
+_ANALYTICS_PLACES = _meter.create_counter("nora.analytics.places")
+_ANALYTICS_STAYS = _meter.create_counter("nora.analytics.stays")
+_ANALYTICS_TRIPS = _meter.create_counter("nora.analytics.trips")
+_ANALYTICS_UNLABELED = _meter.create_counter("nora.analytics.unlabeled")
+
 
 log = logging.getLogger("nora.analytics.rollup")
 
@@ -200,12 +212,11 @@ class FoldRun:
 
 class MobilityRollup:
     def __init__(
-        self, *, store: MobilityStore, config: RollupConfig, metrics: Any = None,
+        self, *, store: MobilityStore, config: RollupConfig,
         geocode_cache: GeocodeCacheStore | None = None,
     ) -> None:
         self._store = store
         self._cfg = config
-        self._metrics = metrics
         # Google-cache-only labelling: optional — a place with no nearby
         # cached hit stays unlabelled rather than triggering a proactive
         # Google call. Like the saved places, the cache is read as the store
@@ -265,15 +276,9 @@ class MobilityRollup:
             await self._store.commit_fold(
                 subject_id=subject_id, stays=new_stays, trips=new_trips, state=state,
             )
-            if self._metrics is not None:
-                self._metrics.inc(
-                    "nora_analytics_stays_total", value=len(new_stays), subject=subject_id,
-                )
-                if new_trips:
-                    self._metrics.inc(
-                        "nora_analytics_trips_total", value=len(new_trips),
-                        subject=subject_id,
-                    )
+            _ANALYTICS_STAYS.add(len(new_stays), {"subject": subject_id})
+            if new_trips:
+                _ANALYTICS_TRIPS.add(len(new_trips), {"subject": subject_id})
         anomalous = await self._derive(
             subject_id=subject_id, circle_id=circle_id, state=state,
             new_stays=new_stays, advanced=bool(consumed),
@@ -761,11 +766,8 @@ class MobilityRollup:
                 saved_place_id=place.saved_place_id,
                 first_seen_ts=place.first_seen_ts, last_seen_ts=place.last_seen_ts,
             )
-            if (
-                self._metrics is not None
-                and recheck.kind == "unlabeled" and place.kind != "unlabeled"
-            ):
-                self._metrics.inc("nora_analytics_unlabeled_total", subject=subject_id)
+            if recheck.kind == "unlabeled" and place.kind != "unlabeled":
+                _ANALYTICS_UNLABELED.add(1, {"subject": subject_id})
 
     async def _reconcile_places(
         self, *, subject_id: str, circle_id: str, all_stays: list[Stay],
@@ -825,11 +827,7 @@ class MobilityRollup:
                     label=label, saved_place_id=planned.saved_place_id,
                     first_seen_ts=first_seen, last_seen_ts=last_seen,
                 )
-                if self._metrics is not None:
-                    self._metrics.inc(
-                        "nora_analytics_places_total",
-                        subject=subject_id, kind=planned.label.kind,
-                    )
+                _ANALYTICS_PLACES.add(1, {"subject": subject_id, "kind": planned.label.kind})
             kept.add(place_id)
             for s in planned.stays:
                 links[s.started_ts] = place_id
@@ -884,12 +882,8 @@ class MobilityRollup:
                 )
                 if found:
                     anomalous.append(stay)
-                if self._metrics is not None:
-                    for anomaly in found:
-                        self._metrics.inc(
-                            "nora_analytics_anomalies_total",
-                            subject=subject_id, kind=anomaly.kind,
-                        )
+                for anomaly in found:
+                    _ANALYTICS_ANOMALIES.add(1, {"subject": subject_id, "kind": anomaly.kind})
         return anomalous
 
     async def _planned_label(self, planned: PlannedPlace, *, now_ms: int) -> str | None:
@@ -918,11 +912,7 @@ class MobilityRollup:
         await self._store.replace_occupancy(
             subject_id=subject_id, place_id=place_id, bins=bins, now_ms=as_of,
         )
-        if self._metrics is not None:
-            self._metrics.inc(
-                "nora_analytics_occupancy_bins_total",
-                value=len(bins), subject=subject_id,
-            )
+        _ANALYTICS_OCCUPANCY_BINS.add(len(bins), {"subject": subject_id})
         if not stays:
             return
         tz = ZoneInfo(self._cfg.tz_name)
@@ -1029,11 +1019,10 @@ class MobilityRollup:
                     sample_count=len(members), first_seen_ts=min(starts),
                     last_seen_ts=max(starts),
                 )
-                if self._metrics is not None:
-                    self._metrics.inc(
-                        "nora_analytics_corridors_total", subject=subject_id,
-                        outcome="created" if prior is None else "reconfirmed",
-                    )
+                _ANALYTICS_CORRIDORS.add(1, {
+                    "subject": subject_id,
+                    "outcome": 'created' if prior is None else 'reconfirmed',
+                })
             kept.add(cid)
             for t in members:
                 links[t.started_ts] = cid

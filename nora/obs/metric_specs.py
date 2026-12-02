@@ -550,51 +550,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "outcome (stored / not_configured / no_id / not_found / unreachable / "
         "bad_payload / too_large / store_failed).",
         ("platform", "status"),    ),
-    # The presence collector (DEC-54/DEC-55). A separate process
-    # (`python -m nora.presence`) with its own metrics endpoint; these names are
-    # declared in the shared registry so both the collector and Nora (which
-    # increments only the disclosure counter) speak them from one source.
-    # Append-only, like every name above.
-    #
-    # DISTINCT fixes WRITTEN. The collector is a change-recorder (writes only when
-    # `ts` advances), so this counts DISTINCT positions, not polls. `wire_state` is
-    # the state that fix carried (live / stale).
-    _CounterSpec(
-        "nora_presence_fixes_total",
-        "Distinct location fixes written to presence_fixes, by circle and the "
-        "wire_state the fix carried (live / stale). A change-recorder count: a "
-        "still member does not increment it (docs/design/presence/README.md).",
-        ("circle", "wire_state"),
-    ),
-    # Every circle READ, by how it resolved. `unavailable` (transport / non-200)
-    # must never be summed with `ok`; `banned` (a fresh token refused) and
-    # `challenge` (a non-JSON body) are the fragile paths, held apart so a rising
-    # `banned` is legible as a ban risk.
-    _CounterSpec(
-        "nora_presence_reads_total",
-        "Life360 circle reads, by circle and outcome "
-        "(ok / unavailable / challenge / banned).",
-        ("circle", "status"),
-    ),
-    # The saved-places refresh: at most hourly per circle, riding the member
-    # cycle. Counted separately from `nora_presence_reads_total` so a places-only
-    # breakage (endpoint moved, shape changed) is visible on its own.
-    _CounterSpec(
-        "nora_presence_place_reads_total",
-        "Life360 saved-place reads, by circle and outcome "
-        "(ok / unavailable / challenge / banned).",
-        ("circle", "status"),
-    ),
-    # Per member per cycle, so «sharing off» is a KNOWN STATE, not a gap. A member
-    # who turned sharing off writes no fix row, so WITHOUT this series they would be
-    # indistinguishable from a member the daemon failed to read, the ambiguity R-5
-    # forbids for a location.
-    _CounterSpec(
-        "nora_presence_member_states_total",
-        "Members classified per collection cycle, by wire_state "
-        "(live / stale / sharing_off / disconnected / no_fix / unavailable).",
-        ("wire_state",),
-    ),
     # The Life360 client's auth alarms. `banned` = a fresh token was refused
     # (ban risk); `challenge` = a non-JSON body; `auth_403` = the token endpoint
     # itself refused the credential. Any sustained increment is an operator alert:
@@ -604,15 +559,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "nora_presence_auth_alarms_total",
         "Life360 auth/ban alarms from the client, by reason "
         "(banned / challenge / auth_403).",
-        ("reason",),
-    ),
-    # The collector's own canary: a read whose body was not JSON, or a circle
-    # that came back unexpectedly empty. Both signal app-update breakage: a required
-    # UA/host/client-token changing turns 200s into challenge pages or empty
-    # envelopes.
-    _CounterSpec(
-        "nora_presence_canary_total",
-        "Presence collector canary trips, by reason (non_json / empty_circle).",
         ("reason",),
     ),
     # R-21 disclosure, incremented by NORA (not the collector): a `whereis` that
@@ -691,71 +637,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "cannot name. The count of unmapped accounts is on the log line, not a "
         "label, so cardinality stays fixed.",
         ("reason",),
-    ),
-    # The analytics rollup (DEC-115). A separate process
-    # (`python -m nora.analytics`).
-    _CounterSpec(
-        "nora_analytics_stays_total",
-        "Stays written to presence_stays, by subject.",
-        ("subject",),
-    ),
-    _CounterSpec(
-        "nora_analytics_places_total",
-        "Derived places upserted, by subject and kind (home/work).",
-        ("subject", "kind"),
-    ),
-    # A rise is the tell that Life360's behaviour or the cadence changed; nothing
-    # here should trend upward under a stable population.
-    _CounterSpec(
-        "nora_analytics_unlabeled_total",
-        "Times a cluster resolved to unlabeled instead of home/work, or an "
-        "existing place expired to unlabeled on a freshness recheck.",
-        ("subject",),
-    ),
-    _CounterSpec(
-        "nora_analytics_occupancy_bins_total",
-        "Hour-of-week occupancy bins updated (Tier 3), by subject.",
-        ("subject",),
-    ),
-    # A rise here is EXPECTED as the corpus grows. Unlike
-    # nora_analytics_unlabeled_total, this is not a health signal; it is the anomaly
-    # detector doing its job.
-    _CounterSpec(
-        "nora_analytics_anomalies_total",
-        "Newly closed stays that are unusual against the subject's own history "
-        "(duration/arrival/departure robust |z| above anomaly_z_threshold at "
-        "that place, a never-visited place, or somewhere other than where the "
-        "hour-of-week forecast put them), by subject and kind.",
-        ("subject", "kind"),
-    ),
-    _CounterSpec(
-        "nora_analytics_trips_total",
-        "Trips written to presence_trips (Tier 5), by subject.",
-        ("subject",),
-    ),
-    # `outcome` makes "no corridor has EVER been created" readable. A series
-    # counting attach OPERATIONS alone could not tell "one corridor, reconfirmed
-    # daily" from "corridors are being born". Counted once per DISTINCT corridor per
-    # clustering pass, not once per trip attached to it.
-    _CounterSpec(
-        "nora_analytics_corridors_total",
-        "Corridors touched by clustering (Tier 5), by subject and outcome "
-        "(created = a brand-new corridor row; reconfirmed = an existing one "
-        "gained samples).",
-        ("subject", "outcome"),
-    ),
-    # Each Rollup stimulus the unit rollups tried to raise. `duplicate` is the
-    # steady state for a co-location still starting on the next run (the stimulus
-    # table keeps one per row); `unhealthy` is a deviation withheld because a source
-    # it rests on was not proved healthy for its span (D3): a rise there is an
-    # outage, not a quiet week; `capped` is a deviation past the per-person per-day
-    # cap (D3, DEC-245).
-    _CounterSpec(
-        "nora_rollup_stimuli_total",
-        "Rollup stimuli the unit rollups tried to raise, by kind "
-        "(colocation_start, arrival, deviation) and outcome (raised, "
-        "duplicate, unhealthy, capped).",
-        ("kind", "outcome"),
     ),
     # The READ half's counter (DEC-56). `cached` is the axis that makes "MiMo is
     # never actually called" readable: a cache hit and a miss are the SAME
@@ -2257,26 +2138,6 @@ _GAUGES: tuple[_GaugeSpec, ...] = (
         "Distinct id forms Nora recognises as her own, by platform. 1 means "
         "enrichment produced nothing beyond the configured primary.",
         ("platform",),
-    ),
-    # Presence liveness: the heartbeat. Set after every SUCCESSFUL collection to
-    # the age (seconds) of that circle's last success, so a stalled daemon shows a
-    # climbing age rather than a frozen fix count. Alert on it crossing a few
-    # cadences: «the collector is up but not collecting», which R-5 would otherwise
-    # hide (a quiet circle looks identical).
-    _GaugeSpec(
-        "nora_presence_last_collection_age_seconds",
-        "Seconds since this circle's last SUCCESSFUL collection. Climbing means "
-        "the daemon is up but not collecting.",
-        ("circle",),
-    ),
-    # The climbing-age liveness shape of `nora_presence_last_collection_age_seconds`,
-    # applied to the rollup: set after every successful run_once, so a stalled daemon
-    # shows a climbing age rather than a frozen derivation count.
-    _GaugeSpec(
-        "nora_analytics_rollup_age_seconds",
-        "Seconds since this subject's last successful analytics rollup run. "
-        "Climbing means the daemon is up but not deriving.",
-        ("subject",),
     ),
     # The R-21 startup invariant: 1 when the Signal group is a SUBSET of the
     # Life360 circle (disclosure holds by construction), 0 when it is not. Published

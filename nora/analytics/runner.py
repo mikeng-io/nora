@@ -29,7 +29,6 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from nora.analytics.rollup import FoldRun, MobilityRollup, RollupConfig
 from nora.analytics.units import UnitConfig, UnitRollups, UnitRun
@@ -85,7 +84,7 @@ class RollupRunner:
         self, *, mobility: SqlMobilityStore, rollups: SqlRollupStore,
         config: RollupConfig, unit_rollups: UnitRollups,
         subjects: Sequence[Subject], unit_config: UnitConfig,
-        metrics: Any = None, geocode_cache: GeocodeCacheStore | None = None,
+        geocode_cache: GeocodeCacheStore | None = None,
     ) -> None:
         self._mobility = mobility.unbound()
         self._rollups = rollups
@@ -93,7 +92,6 @@ class RollupRunner:
         self._units = unit_rollups
         self._subjects = subjects
         self._params = params_sha256(config, unit_config)
-        self._metrics = metrics
         self._geocode_cache = geocode_cache
 
     @property
@@ -105,7 +103,7 @@ class RollupRunner:
     ) -> RunReport:
         rollup = MobilityRollup(
             store=self._mobility.scoped(build_id), config=self._cfg,
-            metrics=self._metrics, geocode_cache=self._geocode_cache,
+            geocode_cache=self._geocode_cache,
         )
         folds: dict[str, FoldRun] = {}
         failed: list[str] = []

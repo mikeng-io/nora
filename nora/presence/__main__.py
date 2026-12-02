@@ -3,7 +3,7 @@
 The presence collector daemon — the same codebase as `python -m
 nora`, a DIFFERENT command and a SEPARATE process. Thin by the same design as
 `nora.__main__`: load config, build the object graph through
-`nora.presence.composition.build_collector`, serve a metrics/health endpoint,
+`nora.presence.composition.build_collector`, serve a health endpoint,
 and run the per-circle loops until cancelled.
 
 When presence is disabled (the inert default) the collector exits 0 after
