@@ -93,8 +93,8 @@
   {
     "name": "projection reads another root in the same trace",
     "file": "evals/projection.py",
-    "old": "pending = [root_id, *(key for key, row in spans.items()",
-    "new": "pending = [root_id, *children[spans[root_id][\"parent_span_id\"]], *(key for key, row in spans.items()",
+    "old": "pending = [root_id, *(row[\"span_id\"] for row in linked if row.get(\"span_id\") in spans),",
+    "new": "pending = [root_id, *(row[\"span_id\"] for row in linked if row.get(\"span_id\") in spans),\n               *children[spans[root_id][\"parent_span_id\"]],",
     "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
   },
   {
@@ -135,15 +135,15 @@
   {
     "name": "repeated arguments in distinct records stay duplicated",
     "file": "evals/projection.py",
-    "old": "            if tokens[match[0]] < 2:",
-    "new": "            if True:",
+    "old": "        ranges.extend(match.span() for match in _string_tokens(item.text) if tokens[match[0]] > 1)\n",
+    "new": "",
     "target": "tests/integration/subject/test_eval_projection.py::test_repeated_arguments_factor_inside_distinct_call_records"
   },
   {
     "name": "oversized unique evidence is accepted",
     "file": "evals/projection.py",
-    "old": "    if _size(projection) > MAX_PROJECTION_BYTES:\n        raise EvidenceError",
-    "new": "    if False:\n        raise EvidenceError",
+    "old": "if projection_size(projection) > MAX_PROJECTION_BYTES:",
+    "new": "if False:",
     "target": "tests/integration/subject/test_eval_projection.py::test_unique_over_budget_evidence_is_rejected"
   },
   {

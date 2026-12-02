@@ -228,7 +228,7 @@
 | scroll is the timeline | each stage scene is scrubbed by scroll position, plays backwards on scroll up, and never traps the wheel, the keyboard or find-in-page |  | [design/appearance/motion.md](design/appearance/motion.md) |
 | security scan scope | the runtime code a security scan or finding triage judges, and the code behind each trust boundary |  | [engineering/security-triage.md](engineering/security-triage.md) |
 | seed | counterfactual initial state written only through production store writers |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
-| semantic clock | the one moving domain clock whose value is the restore cut plus wall time elapsed since the run started |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
+| semantic clock | the one domain clock that starts at the restore cut and can advance explicitly or with elapsed time |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | sessionless | Nora's continuity lives in persisted records and the graph, not in a retained agent or SDK session; each pass assembles context for a fresh agent, while bounded computer and browser sessions still exist |  | [design/agent/README.md](design/agent/README.md) |
 | signal bridge | the wrapper that supervises the unmodified signal-cli and owns capture, queueing and the platform contract for Signal |  | [design/platform/signal.md](design/platform/signal.md) |
 | silent failure | Nora is silent when a turn fails, so broken looks like quiet; failures are made legible by counters and traces, never by error text to the room |  | [design/obs/README.md](design/obs/README.md) |

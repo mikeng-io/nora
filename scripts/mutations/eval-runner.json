@@ -2,22 +2,22 @@
   {
     "name": "a failed check no longer skips the judge",
     "file": "evals/dispatch.py",
-    "old": "if row.judge is None or row.at in unmet:",
-    "new": "if row.judge is None:",
+    "old": "        if unmet.intersection(interval):\n            continue\n",
+    "new": "",
     "target": "tests/unit/test_eval_dispatch.py::test_a_failed_check_skips_the_judge_for_its_stimulus"
   },
   {
     "name": "a failed check anywhere skips every stimulus's judge",
     "file": "evals/dispatch.py",
-    "old": "if row.judge is None or row.at in unmet:",
-    "new": "if row.judge is None or unmet:",
+    "old": "        if unmet.intersection(interval):\n            continue\n",
+    "new": "        if unmet:\n            continue\n",
     "target": "tests/unit/test_eval_dispatch.py::test_a_failed_check_at_one_stimulus_leaves_another_stimulus_judged"
   },
   {
     "name": "a passing silent outcome no longer reaches the judge",
     "file": "evals/dispatch.py",
-    "old": "if row.judge is None or row.at in unmet:",
-    "new": "if row.judge is None or row.at in unmet or dict(measured[row.at].projection.outcome.fields).get(\"type\") == \"silence\":",
+    "old": "        if unmet.intersection(interval):\n            continue\n",
+    "new": "        if unmet.intersection(interval):\n            continue\n        if dict(measured[row.at].projection.outcome.fields).get(\"type\") == \"silence\":\n            continue\n",
     "target": "tests/unit/test_eval_dispatch.py::test_a_passing_silent_outcome_still_calls_the_judge_with_rubric_and_note"
   },
   {
@@ -226,8 +226,8 @@
   {
     "name": "the stimulus's own trace can be bound wholesale",
     "file": "evals/projection.py",
-    "old": "row.get(\"trace_id\") not in (None, trace_id)",
-    "new": "row.get(\"trace_id\") is not None",
+    "old": "for row in linked if row[\"trace_id\"] != trace_id}",
+    "new": "for row in linked}",
     "target": "tests/unit/test_eval_projection_inputs.py::test_the_stimulus_own_trace_is_never_bound_wholesale_by_an_attribute"
   },
   {
