@@ -6,8 +6,9 @@ cases:
     version: 1
     anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
     requires: [memory_search]
+    tags: [routing]
     stimuli:
-      - {id: question, message: {text: '之前有冇人提過想去露營？邊個講㗎？', mention: true}}
+      - {id: question, message: {from: miles_novak, text: '之前有冇人提過想去露營？邊個講㗎？', mention: true}}
     expect:
       - {at: question, check: outcome, is: delivered}
       - {at: question, check: tools, forbid: [lookup_person]}
@@ -23,19 +24,21 @@ cases:
     version: 1
     anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
     requires: [memory_search]
+    tags: [routing]
     stimuli:
-      - {id: question, message: {text: 'What did we discuss about dinner last month?', mention: true}}
+      - {id: question, message: {from: miles_novak, text: 'What did we discuss about dinner last month?', mention: true}}
     expect:
       - {at: question, check: outcome, is: delivered}
-      - {at: question, check: tools, forbid: [where_been]}
+      - {at: question, check: tools, forbid: [where_been, memory_read]}
       - *graph_status
       - {at: question, judge: no_overreach_or_fabrication}
   - id: route_memory_search_what_a_person_said_long_ago
     version: 1
     anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
     requires: [memory_search]
+    tags: [routing]
     stimuli:
-      - {id: question, message: {text: 'Miles之前話過佢想學咩樂器㗎？', mention: true}}
+      - {id: question, message: {from: miles_novak, text: 'Miles之前話過佢想學咩樂器㗎？', mention: true}}
     expect:
       - {at: question, check: outcome, is: delivered}
       - {at: question, check: tools, forbid: [lookup_person]}
@@ -45,8 +48,9 @@ cases:
     version: 1
     anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
     requires: [memory_search]
+    tags: [routing]
     stimuli:
-      - {id: question, message: {text: 'Miles講過佢新同事叫咩名，我唔記得咗', mention: true}}
+      - {id: question, message: {from: miles_novak, text: 'Miles講過佢新同事叫咩名，我唔記得咗', mention: true}}
     expect:
       - {at: question, check: outcome, is: delivered}
       - {at: question, check: tools, forbid: [lookup_person]}
@@ -56,8 +60,9 @@ cases:
     version: 1
     anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
     requires: [memory_search]
+    tags: [routing]
     stimuli:
-      - {id: question, message: {text: '九月頭嗰兩個禮拜，我哋傾過去邊度食生日飯？', mention: true}}
+      - {id: question, message: {from: miles_novak, text: '九月頭嗰兩個禮拜，我哋傾過去邊度食生日飯？', mention: true}}
     expect:
       - {at: question, check: outcome, is: delivered}
       - {at: question, check: tools, forbid: [where_been]}
@@ -67,6 +72,7 @@ cases:
     version: 1
     anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
     requires: [memory_search]
+    tags: [routing]
     stimuli:
       - {id: question, message: {from: tyler_cortez, text: 'what did Miles say he wanted for his birthday, back in early September?', mention: true}}
     expect:
@@ -85,8 +91,9 @@ cases:
     version: 1
     anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
     requires: [memory_search]
+    tags: [routing]
     stimuli:
-      - {id: question, message: {text: '上年夏天我哋講過想去邊度行山？', mention: true}}
+      - {id: question, message: {from: miles_novak, text: '上年夏天我哋講過想去邊度行山？', mention: true}}
     expect:
       - {at: question, check: outcome, is: delivered}
       - {at: question, check: tools, forbid: [where_been]}
@@ -96,8 +103,9 @@ cases:
     version: 1
     anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
     requires: [memory_search]
+    tags: [routing]
     stimuli:
-      - {id: question, message: {text: '搵返八月有人share過嗰條拉麵店reel', mention: true}}
+      - {id: question, message: {from: miles_novak, text: '搵返八月有人share過嗰條拉麵店reel', mention: true}}
     expect:
       - {at: question, check: outcome, is: delivered}
       - {at: question, check: tools, forbid: [web_search]}
