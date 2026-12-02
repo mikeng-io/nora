@@ -9,6 +9,7 @@
  * result could not be determined — never resolved to success, never retried
  * blindly. `unsupported` means the platform has no such op.
  */
+import { metrics, SpanStatusCode, trace } from '@opentelemetry/api';
 import { ACTION_OPS, OWNER_KINDS, actionResponse } from './store.js';
 import { isValidTargetJid, isGroupJid, jidUserDigits, buildMediaPayload, jidDomain, timestampMs } from './bridge_helpers.js';
 import { lidForm, phoneForm } from './wa_jid.js';
@@ -168,24 +169,39 @@ function badRequest(res, message) {
   return sendJson(res, 400, { error: 'bad_request', detail: message });
 }
 
+const tracer = trace.getTracer('whatsapp-bridge');
+const meter = metrics.getMeter('whatsapp-bridge');
+const actions = meter.createCounter('nora.bridge.actions');
+const attachmentPuts = meter.createCounter('nora.bridge.attachment.put');
+
 /**
  * The /v1 action pipeline shared by `POST /v1/actions` and the receipt step:
  * reserve → (fence) → execute → record → respond. `reserve` answers replay
  * and conflict before any upstream call.
  */
-export async function runAction({ store, ctx, actionId, owner, op, request, metrics, tracer, traceLinks = [] }) {
-  const span = tracer?.startSpan('bridge.action.attempt', {
-    kind: 'producer',
-    links: traceLinks,
-    attributes: { 'nora.trace_kind': 'queue', 'bridge.op': op, 'bridge.owner_kind': owner?.kind || 'unknown' },
+export async function runAction({ store, ctx, actionId, owner, op, request }) {
+  return tracer.startActiveSpan('bridge.delivery', {
+    attributes: { 'nora.bridge.operation': op, 'nora.bridge.owner.kind': owner.kind },
+  }, async (span) => {
+    try {
+      const out = await runActionInner({ store, ctx, actionId, owner, op, request });
+      span.setAttribute('nora.bridge.action.state', out.state);
+      if (out.state === 'uncertain' || out.state === 'unavailable') {
+        span.setStatus({ code: SpanStatusCode.ERROR });
+        span.setAttribute('error.type', out.state);
+      }
+      return out;
+    } catch (error) {
+      span.setStatus({ code: SpanStatusCode.ERROR });
+      span.setAttribute('error.type', 'action_failed');
+      throw error;
+    } finally {
+      span.end();
+    }
   });
-  const out = await runActionInner({ store, ctx, actionId, owner, op, request, metrics });
-  span?.setAttribute?.('bridge.action.state', out?.state || 'unavailable');
-  span?.end?.(out?.state === 'uncertain' ? 'uncertain' : null);
-  return out;
 }
 
-async function runActionInner({ store, ctx, actionId, owner, op, request, metrics }) {
+async function runActionInner({ store, ctx, actionId, owner, op, request }) {
   if (!store) {
     return { action_id: actionId, state: 'unavailable', outcome: null,
       platform_ref: null, platform_refs: null, platform_ms: null,
@@ -204,13 +220,13 @@ async function runActionInner({ store, ctx, actionId, owner, op, request, metric
     verdict = await store.reserve({ actionId, owner, op, request });
   } catch (err) {
     // The reservation never landed — nothing ran, safe to say unavailable.
-    metrics?.inc('bridge_action_total', { op, state: 'unavailable' });
+    actions.add(1, { 'nora.platform': 'whatsapp', op, state: 'unavailable', outcome: 'unavailable' });
     return { action_id: actionId, state: 'unavailable', outcome: null,
       platform_ref: null, platform_refs: null, platform_ms: null,
       error: { kind: 'store_unavailable', message: sanitizeError(err, 'store').message }, _status: 503 };
   }
   if (verdict.verdict === 'conflict') {
-    metrics?.inc('bridge_action_total', { op, state: 'conflict' });
+    actions.add(1, { 'nora.platform': 'whatsapp', op, state: 'conflict', outcome: 'nothing_found' });
     return { action_id: actionId, state: 'rejected', outcome: 'rejected',
       platform_ref: null, platform_refs: null, platform_ms: null,
       error: { kind: 'conflict', message: 'action_id reused with a different request' } };
@@ -219,7 +235,7 @@ async function runActionInner({ store, ctx, actionId, owner, op, request, metric
     // Covers both a previously recorded result and a row the in-transaction
     // owner fence just rejected — returned verbatim, never re-executed.
     if (verdict.row?.state === 'rejected' && verdict.row?.error?.kind === 'fenced') {
-      metrics?.inc('bridge_action_total', { op, state: 'fenced' });
+      actions.add(1, { 'nora.platform': 'whatsapp', op, state: 'fenced', outcome: 'nothing_found' });
     }
     return actionResponse(verdict.row);
   }
@@ -230,7 +246,7 @@ async function runActionInner({ store, ctx, actionId, owner, op, request, metric
     await store.finish(actionId, 'confirmed', {
       platformRef: out.platform_ref, platformMs: out.platform_ms,
       platformRefs: out.platform_refs });
-    metrics?.inc('bridge_action_total', { op, state: 'confirmed' });
+    actions.add(1, { 'nora.platform': 'whatsapp', op, state: 'confirmed', outcome: 'ok' });
     return { action_id: actionId, state: 'confirmed', outcome: 'confirmed',
       platform_ref: out.platform_ref, platform_refs: out.platform_refs ?? null,
       platform_ms: out.platform_ms, error: null };
@@ -238,13 +254,13 @@ async function runActionInner({ store, ctx, actionId, owner, op, request, metric
     if (err instanceof ActionRejected) {
       const error = { kind: err.kind, message: sanitizeError(err).message };
       await store.finish(actionId, 'rejected', { error });
-      metrics?.inc('bridge_action_total', { op, state: 'rejected' });
+      actions.add(1, { 'nora.platform': 'whatsapp', op, state: 'rejected', outcome: 'nothing_found' });
       return { action_id: actionId, state: 'rejected', outcome: 'rejected',
         platform_ref: null, platform_refs: null, platform_ms: null, error };
     }
     const error = sanitizeError(err);
     await store.finish(actionId, 'uncertain', { error });
-    metrics?.inc('bridge_action_total', { op, state: 'uncertain' });
+    actions.add(1, { 'nora.platform': 'whatsapp', op, state: 'uncertain', outcome: 'unavailable' });
     return { action_id: actionId, state: 'uncertain', outcome: 'uncertain',
       platform_ref: null, platform_refs: null, platform_ms: null, error };
   }
@@ -252,7 +268,7 @@ async function runActionInner({ store, ctx, actionId, owner, op, request, metric
 
 /**
  * Route the /v1 surface. `deps`: { store, ctx, attachments, self, health,
- * metrics, sock } — `self` is a callable returning the identity snapshot,
+ * sock } — `self` is a callable returning the identity snapshot,
  * `health` likewise. Returns true when it handled the request.
  */
 export function createV1(deps) {
@@ -282,10 +298,7 @@ export function createV1(deps) {
           }
           const out = await runAction({ store: deps.store, ctx: deps.ctx,
             actionId, owner: { kind: owner.kind, id: owner.id, generation: owner.generation ?? null },
-            op, request, metrics: deps.metrics, tracer: deps.tracer,
-            // The caller's W3C context — a span link, never a parent, and
-            // absent/invalid headers simply carry no link.
-            traceLinks: req.headers?.['traceparent'] ? [String(req.headers['traceparent'])] : [] });
+            op, request });
           return sendJson(res, out._status || 200, out);
         }
         case req.method === 'GET' && url.pathname.startsWith('/v1/actions/'): {
@@ -303,7 +316,7 @@ export function createV1(deps) {
             if (r === 'conflict') {
               return sendJson(res, 409, { error: 'attachment key already holds different bytes' });
             }
-            deps.metrics?.inc('bridge_attachment_put_total', { result: r });
+            attachmentPuts.add(1, { 'nora.platform': 'whatsapp', outcome: 'ok', state: r });
             return sendJson(res, 201, { ok: true });
           } catch (err) {
             const bad = /over bound|invalid/.test(String(err?.message || ''));

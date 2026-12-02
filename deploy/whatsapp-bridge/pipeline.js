@@ -20,14 +20,23 @@
  *      and only for deterministically addressed events, under the ORIGINAL
  *      event alias the stream entry was queued with (survives key rotation)
  */
+import { context, metrics, propagation, ROOT_CONTEXT, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { buildEnvelope } from './envelope.js';
 import { JournalError } from './journal.js';
 import { parseEvent } from './normalize.js';
+import { streamName } from './queue.js';
 
 const ENQUEUE_TIMEOUT_MS = 15000;
 const DRAIN_BUDGET = 500;        // journal records per drain pass
 const COMPACT_AFTER = 1000;      // records beyond which a drained spool rewrites
 const RECEIPT_RETRYABLE = new Set(['unavailable', 'not_connected']);
+
+const tracer = trace.getTracer('whatsapp-bridge');
+const meter = metrics.getMeter('whatsapp-bridge');
+const captures = meter.createCounter('nora.bridge.capture');
+const custody = meter.createCounter('nora.bridge.media.custody');
+const receipts = meter.createCounter('nora.bridge.receipt');
+const journalPending = meter.createGauge('nora.bridge.journal.pending');
 
 function withTimeout(promise, ms, label) {
   let timer;
@@ -49,22 +58,17 @@ export function createPipeline({
   downloadMedia = null,    // async (rawMsg, descriptor) => Buffer | null
   runReceipt = null,       // async ({ event_id, request }) => {state,...}
   emitLegacy = null,       // (event) => void — compat SSE fan-out
-  tracer = null,           // tracing.initTracing() surface (null = no spans)
-  metrics = null,
   jlog = () => {},
 }) {
-  const inc = (name, labels) => metrics?.inc(name, { platform, ...labels });
-  // Last attempt span context per `{event_id}:{phase}` — this-process only;
-  // a restart loses it and retry links degrade to the capture link, which is
-  // the durable lineage.
-  const attemptCts = new Map();
-  const tpOf = (span) => tracer?.traceparent?.(span?.spanContext?.()) || null;
-  const linksFor = (eventId, phase, captureTp) =>
-    [captureTp, attemptCts.get(`${eventId}:${phase}`)].filter(Boolean);
-  const settled = (eventId) => {
-    attemptCts.delete(`${eventId}:enqueue`);
-    attemptCts.delete(`${eventId}:receipt`);
+  const platformAttributes = { 'nora.platform': platform };
+  const stream = streamName(platform, accountKey);
+  const sendAttributes = {
+    'messaging.destination.name': stream,
+    'messaging.operation.type': 'send',
+    'messaging.system': 'redis',
   };
+  const publishAttempts = new Map();
+  const receiptAttempts = new Map();
   let broken = null;       // JournalError that halted capture
   let drainRunning = false;
   let drainAgain = false;
@@ -166,9 +170,9 @@ export function createPipeline({
    */
   async function capture(event, rawMsg) {
     if (broken) return;
-    const parsed = parseEvent(event, { log: (m) => jlog('capture.parse_skip', { detail: m.slice(0, 120) }) });
+    const parsed = parseEvent(event, { log: () => jlog('capture.parse_skip') });
     if (!parsed) {
-      inc('bridge_capture_total', { outcome: 'skipped' });
+      captures.add(1, { ...platformAttributes, outcome: 'nothing_found', reason: 'skipped' });
       return;
     }
     if (parsed.ambiguous) {
@@ -189,7 +193,7 @@ export function createPipeline({
       message_id: msg.message_id,
     } : parsed.route;
     if (!projection.admitted(route.conversation_id, route.sender_id, route.conversation_type)) {
-      inc('bridge_capture_total', { outcome: 'denied' });
+      captures.add(1, { ...platformAttributes, outcome: 'nothing_found', reason: 'denied' });
       jlog('capture.denied', { conv_type: route.conversation_type, kind });
       return;
     }
@@ -205,7 +209,7 @@ export function createPipeline({
       const verdict = resolveTransitions(declared);
       if (!verdict.emit) {
         if (!verdict.reason) {
-          inc('bridge_capture_total', { outcome: 'transition_replay' });
+          captures.add(1, { ...platformAttributes, outcome: 'nothing_found', reason: 'transition_replay' });
           return;
         }
         noteAmbiguous({
@@ -226,15 +230,29 @@ export function createPipeline({
     // utterance, so they never feed the legacy (message-shaped) emit.
     if (msg) emitLegacy?.(event);
 
-    // The capture span is the queue producer: started before custody, its
-    // exported context becomes env.trace, and it ends right after the fsync —
-    // never held across the drain wait. When tracing is off the envelope
-    // carries an empty validated trace, not an invented one.
-    const captureSpan = tracer?.startSpan('bridge.capture', {
-      kind: 'producer', attributes: { 'nora.trace_kind': 'queue' },
-    });
-    const captureTp = tpOf(captureSpan);
+    const eventId = await tracer.startActiveSpan(
+      `send ${stream}`, { kind: SpanKind.PRODUCER, attributes: sendAttributes },
+      ROOT_CONTEXT,
+      async (span) => {
+        try {
+          return await commitCapture({ event, rawMsg, declared, kind, upstream, msg, observation, route });
+        } catch (err) {
+          span.setStatus({ code: SpanStatusCode.ERROR });
+          span.setAttribute('error.type', err instanceof JournalError ? 'journal_failed' : 'capture_failed');
+          throw err;
+        } finally {
+          span.end();
+        }
+      },
+    );
+    captures.add(1, { ...platformAttributes, outcome: 'ok', reason: 'journaled' });
+    pump();
+    return eventId;
+  }
 
+  async function commitCapture({ event, rawMsg, declared, kind, upstream, msg, observation, route }) {
+    const carrier = {};
+    propagation.inject(context.active(), carrier);
     // -- media custody: download admitted media into the spool --------------
     const out = [];
     const mediaDesc = msg && Array.isArray(event.media) ? event.media : [];
@@ -242,37 +260,32 @@ export function createPipeline({
       const desc = mediaDesc[i];
       const ref = msg.media[i];
       if (desc.size && desc.size > attachments.maxBytes) {
-        inc('bridge_media_custody_total', { outcome: 'oversized' });
+        custody.add(1, { ...platformAttributes, outcome: 'nothing_found', reason: 'oversized' });
         continue;
       }
       if (!downloadMedia) break;
-      const cspan = tracer?.startSpan('bridge.custody', {
-        links: [captureTp].filter(Boolean),
-        attributes: { 'nora.trace_kind': 'queue', 'bridge.custody.kind': 'download' },
-      });
-      let custodyErr = null;
-      try {
-        const buf = await withTimeout(downloadMedia(rawMsg, desc), 30000, 'media download');
-        if (!buf || buf.length === 0) {
-          inc('bridge_media_custody_total', { outcome: 'empty' });
-          custodyErr = 'custody_empty';
-        } else if (buf.length > attachments.maxBytes) {
-          inc('bridge_media_custody_total', { outcome: 'oversized' });
-          custodyErr = 'custody_oversized';
-        } else {
-          const { key, size } = attachments.putInbound(buf);
-          ref.platform_id = key;
-          out.push({ key, media_type: ref.media_type, file_name: null, size });
-          cspan?.setAttribute?.('bridge.media.size', size);
-          inc('bridge_media_custody_total', { outcome: 'stored' });
+      await tracer.startActiveSpan('bridge.custody_fetch', async (span) => {
+        try {
+          const buf = await withTimeout(downloadMedia(rawMsg, desc), 30000, 'media download');
+          if (!buf?.length) {
+            custody.add(1, { ...platformAttributes, outcome: 'nothing_found', reason: 'empty' });
+          } else if (buf.length > attachments.maxBytes) {
+            custody.add(1, { ...platformAttributes, outcome: 'nothing_found', reason: 'oversized' });
+          } else {
+            const { key, size } = attachments.putInbound(buf);
+            ref.platform_id = key;
+            out.push({ key, media_type: ref.media_type, file_name: null, size });
+            span.setAttribute('nora.bridge.media.size', size);
+            custody.add(1, { ...platformAttributes, outcome: 'ok', reason: 'stored' });
+          }
+        } catch {
+          custody.add(1, { ...platformAttributes, outcome: 'unavailable', reason: 'failed' });
+          span.setStatus({ code: SpanStatusCode.ERROR });
+          span.setAttribute('error.type', 'custody_failed');
+        } finally {
+          span.end();
         }
-      } catch {
-        // Custody failed honestly: the ref keeps platform_id '' — the fact
-        // of media is recorded, the bytes are marked absent, nothing faked.
-        inc('bridge_media_custody_total', { outcome: 'failed' });
-        custodyErr = 'custody_failed';
-      }
-      cspan?.end?.(custodyErr);
+      });
     }
 
     const now = Date.now();
@@ -297,7 +310,7 @@ export function createPipeline({
       message: msg,
       observation: obsOut,
       attachments: out,
-      trace: captureTp ? { traceparent: captureTp } : {},
+      trace: carrier,
       receipt: eligible ? { emoji: receiptEmoji } : null,
       admissionRev: projection.revision,
       correlationKey, keyVersion,
@@ -321,13 +334,9 @@ export function createPipeline({
         ...(declared.length ? { transitions: declared } : {}),
       });
     } catch (err) {
-      captureSpan?.end?.('journal_failed');
       throw halt(err);
     }
     for (const t of declared) commitTransition(t);
-    captureSpan?.end?.();
-    inc('bridge_capture_total', { outcome: 'journaled' });
-    pump();
     return env.event_id;
   }
 
@@ -338,28 +347,29 @@ export function createPipeline({
    */
   async function drainItem(item) {
     const eventId = item.envelope.event_id;
-    // The capture span is the durable producer lineage; every drain attempt
-    // is a fresh root that links back to it (and to the previous attempt of
-    // this phase when one ran in this process).
-    const captureTp = item.envelope.trace?.traceparent || null;
+    const parent = propagation.extract(ROOT_CONTEXT, item.envelope.trace ?? {});
     let origEventId = item.enqueued?.orig_event_id || null;
     if (!item.enqueued) {
-      const pspan = tracer?.startSpan('bridge.queue.publish', {
-        kind: 'producer',
-        links: linksFor(eventId, 'enqueue', captureTp),
-        attributes: { 'nora.trace_kind': 'queue', 'messaging.destination': 'nq:in' },
+      const previous = publishAttempts.get(eventId);
+      const res = await tracer.startActiveSpan(`send ${stream}`, {
+        kind: SpanKind.PRODUCER,
+        attributes: sendAttributes,
+        links: previous ? [{ context: previous }] : [],
+      }, parent, async (span) => {
+        const attempt = span.spanContext();
+        if (trace.isSpanContextValid(attempt)) publishAttempts.set(eventId, attempt);
+        try {
+          return await withTimeout(producer.enqueue(item.envelope), ENQUEUE_TIMEOUT_MS, 'enqueue');
+        } catch {
+          span.setStatus({ code: SpanStatusCode.ERROR });
+          span.setAttribute('error.type', 'enqueue_failed');
+          return null;
+        } finally {
+          span.end();
+        }
       });
-      attemptCts.set(`${eventId}:enqueue`, tpOf(pspan));
-      let res;
-      try {
-        res = await withTimeout(producer.enqueue(item.envelope), ENQUEUE_TIMEOUT_MS, 'enqueue');
-      } catch (err) {
-        // Redis-side failure: the journal holds it; the next pump retries.
-        inc('bridge_enqueue_total', { outcome: 'failed' });
-        pspan?.end?.('enqueue_failed');
-        return false;
-      }
-      pspan?.end?.();
+      // Redis-side failure leaves the journal head in place for the next pump.
+      if (!res) return false;
       origEventId = res.eventId;
       try {
         journal.append({ enqueued: {
@@ -370,43 +380,18 @@ export function createPipeline({
       } catch (err) {
         throw halt(err);
       }
-      inc('bridge_enqueue_total', { outcome: 'enqueued' });
-      if (!item.react || !runReceipt) settled(eventId);
+      publishAttempts.delete(eventId);
     }
     if (item.react && runReceipt) {
-      const rspan = tracer?.startSpan('bridge.receipt', {
-        kind: 'producer',
-        links: linksFor(eventId, 'receipt', captureTp),
-        attributes: { 'nora.trace_kind': 'queue' },
-      });
-      attemptCts.set(`${eventId}:receipt`, tpOf(rspan));
-      let res = null;
-      let receiptErr = null;
-      try {
-        res = await runReceipt({
-          event_id: origEventId, request: item.react,
-          traceLinks: [captureTp, attemptCts.get(`${eventId}:enqueue`)].filter(Boolean),
-        });
-      } catch (err) {
-        receiptErr = 'receipt_failed';
-      }
-      const state = res?.state || 'unavailable';
-      rspan?.setAttribute?.('bridge.action.state', state);
-      rspan?.end?.(receiptErr || (state === 'uncertain' ? 'uncertain' : null));
-      inc('bridge_receipt_total', {
-        outcome: state === 'confirmed' ? 'sent' : 'not_sent',
-      });
+      const state = await deliverReceipt(item, origEventId, parent);
       if (!RECEIPT_RETRYABLE.has(state)) {
-        // Settled — confirmed/rejected/uncertain/started are durable verdicts
-        // the action store already owns; the marker closes the journal phase
-        // so replay never re-attempts a receipt that ran.
         try {
           journal.append({ receipted: {
             event_id: eventId,
             action_id: `${origEventId}:react:0`,
             state,
           } });
-          settled(eventId);
+          receiptAttempts.delete(eventId);
         } catch (err) {
           throw halt(err);
         }
@@ -415,12 +400,40 @@ export function createPipeline({
     return true;
   }
 
+  async function deliverReceipt(item, origEventId, parent) {
+    const eventId = item.envelope.event_id;
+    const previous = receiptAttempts.get(eventId);
+    return tracer.startActiveSpan('bridge.receipt', {
+      links: previous ? [{ context: previous }] : [],
+    }, parent, async (span) => {
+      const attempt = span.spanContext();
+      if (trace.isSpanContextValid(attempt)) receiptAttempts.set(eventId, attempt);
+      let state = 'unavailable';
+      try {
+        const result = await runReceipt({ event_id: origEventId, request: item.react });
+        state = result?.state || state;
+      } catch {
+        // A failed receipt can be retried from the journal.
+      } finally {
+        span.setAttribute('nora.bridge.action.state', state);
+        if (RECEIPT_RETRYABLE.has(state) || state === 'uncertain') {
+          span.setStatus({ code: SpanStatusCode.ERROR });
+          span.setAttribute('error.type', state);
+        }
+        span.end();
+      }
+      const outcome = state === 'confirmed' ? 'ok'
+        : RECEIPT_RETRYABLE.has(state) || state === 'uncertain' ? 'unavailable' : 'nothing_found';
+      receipts.add(1, { ...platformAttributes, outcome, state });
+      return state;
+    });
+  }
+
   /** One drain pass — bounded, head-first, stops at the first enqueue miss. */
   async function drain() {
     const records = journal.recover();
     const plan = journal.plan(records);
-    metrics?.set('bridge_journal_pending', { platform },
-      plan.pendingEnqueues + plan.pendingReceipts);
+    journalPending.record(plan.pendingEnqueues + plan.pendingReceipts, platformAttributes);
     let done = 0;
     for (const item of plan.work) {
       if (done >= DRAIN_BUDGET) { drainAgain = true; break; }
@@ -452,7 +465,6 @@ export function createPipeline({
     })().catch((err) => {
       if (err instanceof JournalError) throw err;
       jlog('capture.drain_error', { reason: 'drain_failed' });
-      inc('bridge_enqueue_total', { outcome: 'failed' });
     }).finally(() => { drainRunning = false; });
     return drainPromise;
   }
@@ -465,7 +477,7 @@ export function createPipeline({
   function noteAmbiguous({ conversationId, conversationType, senderId, stanzaId, targetId, identity, reason, kind = 'edit' }) {
     if (broken) return;
     if (!projection.admitted(conversationId, senderId, conversationType)) {
-      inc('bridge_capture_total', { outcome: 'denied' });
+      captures.add(1, { ...platformAttributes, outcome: 'nothing_found', reason: 'denied' });
       return;
     }
     try {
@@ -479,7 +491,7 @@ export function createPipeline({
         reason: String(reason || 'unknown').slice(0, 80),
         received_ms: Date.now(),
       } });
-      inc('bridge_capture_total', { outcome: 'ambiguous' });
+      captures.add(1, { ...platformAttributes, outcome: 'unavailable', reason: 'ambiguous' });
     } catch (err) {
       throw halt(err);
     }
