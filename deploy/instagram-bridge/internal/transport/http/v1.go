@@ -9,7 +9,6 @@ package httptransport
 //	POST /v1/reads              {op, params} → result JSON
 //	PUT  /v1/attachments/{key}  raw bytes → 201
 //	GET  /v1/attachments/{key}  raw bytes → 404
-//	GET  /metrics               the durable-path counters
 //
 // Every route is behind the same bearer auth as the resource surface. Action
 // semantics are the contract's: reserve-then-execute in bridge_action;
@@ -19,18 +18,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"time"
 
 	"instagram-bridge/internal/app"
 	"instagram-bridge/internal/bridge"
 	"instagram-bridge/internal/domain"
-	"instagram-bridge/internal/observability"
 
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/propagation"
-	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // ActionStore is the slice of bridge.ActionStore the facade needs (an
@@ -48,11 +44,17 @@ type V1 struct {
 	App        *app.Service
 	Store      ActionStore
 	Custody    *bridge.Custody
-	Metrics    *bridge.Metrics
 	AccountKey string
 	// UpstreamOK reports whether durable capture is healthy (admission
 	// projection seen + journal intact). Surfaced in /v1/health's detail.
 	UpstreamOK func() bool
+
+	actionExecuted    metric.Int64Counter
+	actionReplayed    metric.Int64Counter
+	actionConfirmed   metric.Int64Counter
+	actionRejected    metric.Int64Counter
+	actionUncertain   metric.Int64Counter
+	actionUnsupported metric.Int64Counter
 }
 
 // ActionRequest is POST /v1/actions's body.
@@ -72,13 +74,13 @@ type ActionOwner struct {
 
 // ActionResponse is the readback shape.
 type ActionResponse struct {
-	ActionID    string          `json:"action_id"`
-	State       string          `json:"state"`
-	Outcome     any             `json:"outcome"`
-	PlatformRef *string         `json:"platform_ref"`
-	PlatformRefs []string       `json:"platform_refs"`
-	MessageID   *int64          `json:"message_id"`
-	Error       json.RawMessage `json:"error"`
+	ActionID     string          `json:"action_id"`
+	State        string          `json:"state"`
+	Outcome      any             `json:"outcome"`
+	PlatformRef  *string         `json:"platform_ref"`
+	PlatformRefs []string        `json:"platform_refs"`
+	MessageID    *int64          `json:"message_id"`
+	Error        json.RawMessage `json:"error"`
 }
 
 // actionOutcome derives the outcome vocabulary the app reads.
@@ -109,7 +111,7 @@ func actionResponse(row *bridge.ActionRow) ActionResponse {
 		ActionID: row.ActionID, State: row.State,
 		Outcome: actionOutcome(row), PlatformRef: row.PlatformRef,
 		PlatformRefs: row.PlatformRefs,
-		MessageID: row.MessageID, Error: errRaw,
+		MessageID:    row.MessageID, Error: errRaw,
 	}
 }
 
@@ -167,22 +169,9 @@ var errActionUsage = errors.New("invalid action request")
 
 // handleActions is POST /v1/actions.
 func (v *V1) handleActions(w http.ResponseWriter, r *http.Request) {
-	// The action deliver span is a bounded ROOT — never a child of the
-	// otelhttp server span — holding a link to the caller's W3C context
-	// when one rides the request headers (docs/design/platform/instagram.md «Messaging contract»). An absent
-	// or invalid traceparent simply carries no link.
-	remote := trace.SpanContextFromContext(
-		propagation.TraceContext{}.Extract(context.Background(),
-			propagation.HeaderCarrier(r.Header)))
-	var links []trace.Link
-	if remote.IsValid() {
-		links = []trace.Link{{SpanContext: remote}}
-	}
-	_, span := observability.Tracer().Start(context.Background(), "queue.deliver",
-		trace.WithSpanKind(trace.SpanKindProducer),
-		trace.WithLinks(links...),
-		trace.WithAttributes(attribute.String("nora.trace_kind", "queue")))
+	ctx, span := otel.Tracer("instagram-bridge").Start(r.Context(), "bridge.delivery")
 	defer span.End()
+	r = r.WithContext(ctx)
 	if v.Store == nil {
 		writeErrorEnvelope(w, http.StatusServiceUnavailable, "action_store", "action store is not configured")
 		return
@@ -190,9 +179,6 @@ func (v *V1) handleActions(w http.ResponseWriter, r *http.Request) {
 	var req ActionRequest
 	if _, ok := readJSON(w, r, maxJSONBody, &req); !ok {
 		return
-	}
-	if len(req.Op) <= 64 {
-		span.SetAttributes(attribute.String("bridge.op", req.Op))
 	}
 	if req.ActionID == "" || req.Op == "" || len(req.Request) == 0 {
 		invalidRequest(w, "action_id, op and request are required")
@@ -231,7 +217,7 @@ func (v *V1) handleActions(w http.ResponseWriter, r *http.Request) {
 			"action_id already reserved for a different request")
 		return
 	case bridge.ReserveReplay:
-		v.Metrics.Count("action_replayed")
+		v.actionReplayed.Add(ctx, 1)
 		writeJSON(w, http.StatusOK, actionResponse(row))
 		return
 	}
@@ -256,7 +242,7 @@ func (v *V1) handleActions(w http.ResponseWriter, r *http.Request) {
 	}
 	if !verdict.OK {
 		_ = v.Store.Finish(r.Context(), req.ActionID, bridge.ActionRejected, "", nil, nil, "fenced", verdict.Reason)
-		v.Metrics.Count("action_rejected")
+		v.actionRejected.Add(ctx, 1)
 		row, _ := v.Store.Get(r.Context(), req.ActionID)
 		writeJSON(w, http.StatusOK, actionResponse(row))
 		return
@@ -288,21 +274,25 @@ func (v *V1) execute(w http.ResponseWriter, r *http.Request, req ActionRequest) 
 		writeErrorEnvelope(w, http.StatusInternalServerError, "action_store", "action store unavailable")
 		return
 	}
-	v.Metrics.Count("action_executed")
-	v.Metrics.Count("action_" + outcomeMetric(state, errKind))
+	v.actionExecuted.Add(ctx, 1)
+	switch state {
+	case bridge.ActionConfirmed:
+		v.actionConfirmed.Add(ctx, 1)
+	case bridge.ActionUncertain:
+		v.actionUncertain.Add(ctx, 1)
+	case bridge.ActionRejected:
+		if errKind == "unsupported" {
+			v.actionUnsupported.Add(ctx, 1)
+		} else {
+			v.actionRejected.Add(ctx, 1)
+		}
+	}
 	row, _ := v.Store.Get(ctx, req.ActionID)
 	if row == nil {
 		writeErrorEnvelope(w, http.StatusInternalServerError, "action_store", "action store unavailable")
 		return
 	}
 	writeJSON(w, http.StatusOK, actionResponse(row))
-}
-
-func outcomeMetric(state, errKind string) string {
-	if state == bridge.ActionRejected && errKind == "unsupported" {
-		return "unsupported"
-	}
-	return state
 }
 
 // runOp maps one op onto the platform calls and returns
@@ -588,7 +578,7 @@ func (v *V1) handleV1AttachmentPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mediaType := r.Header.Get("Content-Type")
-	rec, err := v.Custody.Put(key, http.MaxBytesReader(w, r.Body, bridge.MaxAttachmentBytes+1),
+	rec, err := v.Custody.Put(r.Context(), key, http.MaxBytesReader(w, r.Body, bridge.MaxAttachmentBytes+1),
 		mediaType, r.URL.Query().Get("name"), r.URL.Query().Get("pin"))
 	if errors.Is(err, bridge.ErrKeyConflict) {
 		writeErrorEnvelope(w, http.StatusConflict, "key_conflict", "key already held for different bytes")
@@ -598,7 +588,6 @@ func (v *V1) handleV1AttachmentPut(w http.ResponseWriter, r *http.Request) {
 		writeErrorEnvelope(w, http.StatusInternalServerError, "custody", "custody write failed")
 		return
 	}
-	v.Metrics.Count("custody_spooled")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(map[string]any{"key": rec.Key, "size": rec.Size, "sha256": rec.SHA256})
@@ -619,10 +608,4 @@ func (v *V1) handleV1AttachmentGet(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Sha256", rec.SHA256)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
-}
-
-// handleMetrics is GET /metrics.
-func (v *V1) handleMetrics(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-	_, _ = io.WriteString(w, v.Metrics.Render())
 }

@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,10 +24,11 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	collectortracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
-	"google.golang.org/protobuf/proto"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -496,7 +496,7 @@ func TestCustodyPutGetHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec, err := c.Put("k1", strings.NewReader("hello bytes"), "application/octet-stream", "", "event-1")
+	rec, err := c.Put(context.Background(), "k1", strings.NewReader("hello bytes"), "application/octet-stream", "", "event-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,7 +511,7 @@ func TestCustodyPutGetHash(t *testing.T) {
 	if _, _, ok := c.Get("nope"); ok {
 		t.Fatal("unknown key must 404")
 	}
-	if _, err := c.Put("../escape", strings.NewReader("x"), "application/octet-stream", "", "e"); err == nil {
+	if _, err := c.Put(context.Background(), "../escape", strings.NewReader("x"), "application/octet-stream", "", "e"); err == nil {
 		t.Fatal("invalid key must refuse")
 	}
 }
@@ -539,7 +539,7 @@ func TestCustodyRefusesEscapingReads(t *testing.T) {
 	if _, ok := c.Stat("../outside"); ok {
 		t.Fatal("custody stat escaped its directory")
 	}
-	if _, err := c.Put("inside", strings.NewReader("inside bytes"), "text/plain", "", "e"); err != nil {
+	if _, err := c.Put(context.Background(), "inside", strings.NewReader("inside bytes"), "text/plain", "", "e"); err != nil {
 		t.Fatal(err)
 	}
 	if _, body, ok := c.Get("inside"); !ok || string(body) != "inside bytes" {
@@ -1199,7 +1199,7 @@ func TestCustodyReusedAcrossKill(t *testing.T) {
 	// The bytes landed durably BEFORE the crash.
 	key := AttachmentKey("v1:media", 0)
 	payload := []byte("png-bytes-that-would-need-refetch")
-	rec, err := cust.Put(key, strings.NewReader(string(payload)), "image/png", "x.png", "v1:media")
+	rec, err := cust.Put(context.Background(), key, strings.NewReader(string(payload)), "image/png", "x.png", "v1:media")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1342,170 +1342,71 @@ func TestReceiptFinishFailureResolvesUncertain(t *testing.T) {
 	}
 }
 
-// The capture span mints the envelope's trace identity, and the exported
-// OTLP span proves it: a real otlptracehttp exporter posting real protobuf
-// to an actual OTLP sink. Assert the exported `bridge.capture` span's
-// trace_id equals the traceparent inside the queued envelope and that it
-// carries nora.trace_kind=queue; the `bridge.enqueue` span must LINK back
-// to that capture context, not sit under a different lineage.
-func TestTraceExportedMatchesEnvelope(t *testing.T) {
-	var mu sync.Mutex
-	var captured []*collectortracepb.ExportTraceServiceRequest
-	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		var req collectortracepb.ExportTraceServiceRequest
-		if err := proto.Unmarshal(body, &req); err != nil {
-			t.Errorf("OTLP sink could not decode protobuf: %v", err)
-			w.WriteHeader(400)
-			return
-		}
-		mu.Lock()
-		captured = append(captured, &req)
-		mu.Unlock()
-		w.WriteHeader(200)
-	}))
-	defer sink.Close()
-
-	exp, err := otlptracehttp.New(context.Background(),
-		otlptracehttp.WithEndpoint(strings.TrimPrefix(sink.URL, "http://")),
-		otlptracehttp.WithInsecure())
-	if err != nil {
-		t.Fatal(err)
-	}
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
-	prev := otel.GetTracerProvider()
+func TestEnvelopeCarriesCaptureContext(t *testing.T) {
+	ctx := context.Background()
+	recorder := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	propagator := propagation.TraceContext{}
+	prevTP, prevPropagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
 	otel.SetTracerProvider(tp)
-	defer func() { otel.SetTracerProvider(prev); tp.Shutdown(context.Background()) }()
+	otel.SetTextMapPropagator(propagator)
+	t.Cleanup(func() {
+		otel.SetTracerProvider(prevTP)
+		otel.SetTextMapPropagator(prevPropagator)
+	})
 
 	dir := t.TempDir()
-	emoji := "👀"
-	writeProjection(t, dir, []string{"room-1"}, &emoji) // grants receipts (wildcard + fb-1 alias)
-	cust, err := NewCustody(filepath.Join(t.TempDir(), "custody"))
+	writeProjection(t, dir, []string{"room-1"}, nil)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, &fakeCompat{}, dir)
+	s.healthy.Store(true)
+	s.Emit(msgEvent())
+	item := s.takeHead()
+	if item == nil {
+		t.Fatal("capture did not make a pending event")
+	}
+	records, _, err := s.journal.Recover()
 	if err != nil {
 		t.Fatal(err)
 	}
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
-	s.custody = cust
-	s.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: 200,
-			Body:          io.NopCloser(strings.NewReader("img-bytes")),
-			ContentLength: 9,
-			Header:        http.Header{"Content-Type": []string{"image/png"}}}, nil
-	})}
-	s.SetReceipt(func(_ context.Context, _, _, _ string) error { return nil })
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.Start(ctx); err != nil {
+	var journaled struct {
+		Envelope Envelope `json:"envelope"`
+	}
+	if len(records) != 1 {
+		t.Fatalf("journal contains %d records, want one capture", len(records))
+	}
+	if err := json.Unmarshal(records[0], &journaled); err != nil {
 		t.Fatal(err)
 	}
-	s.Emit(msgEvent()) // receipt intent (granted + addressed) → bridge.receipt root
-	mev := msgEvent()
-	mev["message_id"] = "mid-media"
-	mev["media"] = map[string]any{"kind": "image", "url": "http://cdn.example/x.png",
-		"attachment_fbid": "att-1"}
-	s.Emit(mev) // media fetch → bridge.custody_fetch root
-
-	deadline := time.Now().Add(4 * time.Second)
-	wantRoots := map[string]bool{"bridge.capture": true, "bridge.enqueue": true,
-		"bridge.custody_fetch": true, "bridge.receipt": true}
-	for time.Now().Before(deadline) {
-		mu.Lock()
-		found := map[string]bool{}
-		for _, req := range captured {
-			for _, rs := range req.ResourceSpans {
-				for _, ss := range rs.ScopeSpans {
-					for _, sp := range ss.Spans {
-						if wantRoots[sp.Name] {
-							found[sp.Name] = true
-						}
-					}
-				}
-			}
-		}
-		mu.Unlock()
-		if len(found) == 4 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
+	s.enqueue(ctx, &captureItem{env: &journaled.Envelope})
+	if q.count() != 1 {
+		t.Fatalf("queue has %d entries, want 1", q.count())
 	}
-
-	if q.count() == 0 {
-		t.Fatal("event never enqueued")
-	}
-	var env map[string]any
-	if err := json.Unmarshal(q.envs[0], &env); err != nil {
+	var published Envelope
+	if err := json.Unmarshal(q.envs[0], &published); err != nil {
 		t.Fatal(err)
 	}
-	tr, _ := env["trace"].(map[string]any)
-	tpStr, _ := tr["traceparent"].(string)
-	parts := strings.Split(tpStr, "-")
-	if len(parts) != 4 || parts[0] != "00" {
-		t.Fatalf("envelope traceparent malformed: %q", tpStr)
+	parent := trace.SpanContextFromContext(propagator.Extract(ctx, published.traceCarrier()))
+	spans := recorder.Ended()
+	if len(spans) != 2 {
+		t.Fatalf("ended %d spans, want capture and enqueue", len(spans))
 	}
-	envTraceID := parts[1]
-
-	mu.Lock()
-	var names []string
-	kindOK := map[string]bool{}
-	producerOK := map[string]bool{}
-	linkOK := map[string]bool{}
-	captureTraces := map[string]bool{}
-	for _, req := range captured {
-		for _, rs := range req.ResourceSpans {
-			for _, ss := range rs.ScopeSpans {
-				for _, sp := range ss.Spans {
-					names = append(names, sp.Name)
-					for _, a := range sp.Attributes {
-						if a.Key == "nora.trace_kind" && a.Value.GetStringValue() == "queue" {
-							kindOK[sp.Name] = true
-						}
-					}
-					if sp.Kind == 4 /* SPAN_KIND_PRODUCER */ {
-						producerOK[sp.Name] = true
-					}
-					if sp.Name == "bridge.capture" {
-						captureTraces[hex.EncodeToString(sp.TraceId)] = true
-					}
-				}
-			}
-		}
+	capture, send := spans[0], spans[1]
+	if !parent.IsValid() || parent.SpanID() != capture.SpanContext().SpanID() ||
+		parent.TraceID() != capture.SpanContext().TraceID() || capture.Parent().IsValid() {
+		t.Fatalf("published trace context %v does not identify the capture root %v", parent, capture.SpanContext())
 	}
-	// Second pass: downstream links must name one of the CAPTURE traces —
-	// not just any context.
-	for _, req := range captured {
-		for _, rs := range req.ResourceSpans {
-			for _, ss := range rs.ScopeSpans {
-				for _, sp := range ss.Spans {
-					if sp.Name == "bridge.enqueue" || sp.Name == "bridge.custody_fetch" || sp.Name == "bridge.receipt" {
-						for _, l := range sp.Links {
-							if captureTraces[hex.EncodeToString(l.TraceId)] {
-								linkOK[sp.Name] = true
-							}
-						}
-					}
-				}
-			}
-		}
+	if send.Parent().SpanID() != parent.SpanID() || send.SpanContext().TraceID() != parent.TraceID() {
+		t.Fatalf("send after journal recovery did not continue capture: %v", send.SpanContext())
 	}
-	mu.Unlock()
-	if !captureTraces[envTraceID] {
-		t.Fatalf("no bridge.capture span exported with envelope trace; saw %v", names)
-	}
-	// Every queue-side root must carry nora.trace_kind=queue AT CREATION —
-	// the collector drops anything else — and be an explicit producer root
-	// linked back to a capture lineage.
-	for _, name := range []string{"bridge.capture", "bridge.enqueue", "bridge.custody_fetch", "bridge.receipt"} {
-		if !kindOK[name] {
-			t.Fatalf("%s exported without nora.trace_kind=queue (saw %v)", name, names)
-		}
-		if !producerOK[name] {
-			t.Fatalf("%s is not a producer root (saw %v)", name, names)
-		}
-	}
-	for _, name := range []string{"bridge.enqueue", "bridge.custody_fetch", "bridge.receipt"} {
-		if !linkOK[name] {
-			t.Fatalf("%s carries no span link to a capture context", name)
+	for _, span := range spans {
+		destination := "nq:in:instagram:" + published.AccountKey
+		attrs := attribute.NewSet(span.Attributes()...)
+		system, _ := attrs.Value("messaging.system")
+		op, _ := attrs.Value("messaging.operation.type")
+		if span.Name() != "send "+destination || span.SpanKind() != trace.SpanKindProducer ||
+			system.AsString() != "redis" || op.AsString() != "send" {
+			t.Fatalf("send span %q (%s) has attributes %v", span.Name(), span.SpanKind(), attrs)
 		}
 	}
 }
@@ -1724,9 +1625,7 @@ func TestReceiptRevokedBeforeEffect(t *testing.T) {
 	}
 }
 
-// A legacy journal record — an envelope written before trace injection
-// existed — must still drive every queue root without panicking: the link
-// is absent, the root is still a producer with the queue kind.
+// A legacy envelope without context still enqueues.
 func TestLegacyEnvelopeNoTraceNoPanic(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"room-1"}, nil)

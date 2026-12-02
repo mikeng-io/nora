@@ -27,7 +27,6 @@ type durable struct {
 	queue      *bridge.Queue
 	custody    *bridge.Custody
 	actions    *bridge.ActionStore
-	metrics    *bridge.Metrics
 	accountKey string
 	key        []byte
 	keyVersion int
@@ -52,7 +51,6 @@ func wire(o gateway.Options, hub *stream.Hub, startedAt time.Time, comments app.
 			Projection: d.projection,
 			Custody:    d.custody,
 			Actions:    d.actions,
-			Metrics:    d.metrics,
 			Compat:     hub,
 			OnHalt:     nil, // set below once the gateway exists
 		})
@@ -84,7 +82,7 @@ func wire(o gateway.Options, hub *stream.Hub, startedAt time.Time, comments app.
 		gw.UpstreamGate(sink.UpstreamOK)
 		handler = handler.WithV1(&httptransport.V1{
 			App: svc, Store: d.actions, Custody: d.custody,
-			Metrics: d.metrics, AccountKey: d.accountKey,
+			AccountKey: d.accountKey,
 			UpstreamOK: sink.UpstreamOK,
 		})
 	}
@@ -128,7 +126,6 @@ func durableFromEnv(journalPath, redisURL, dsn, projectionDir, accountKey, keyHe
 	d := &durable{
 		journal:    j,
 		projection: bridge.NewProjectionSource(projectionDir, "instagram"),
-		metrics:    bridge.NewMetrics(),
 		accountKey: accountKey,
 		key:        key,
 		keyVersion: keyVersion,

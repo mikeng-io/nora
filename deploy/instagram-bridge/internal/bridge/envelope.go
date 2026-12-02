@@ -10,12 +10,16 @@
 package bridge
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 )
 
 // Envelope kinds (the contract's closed set). An Instagram "unsend" maps to
@@ -144,3 +148,26 @@ type Envelope struct {
 
 // Marshal serializes the envelope for the stream's single `e` field.
 func (e *Envelope) Marshal() ([]byte, error) { return json.Marshal(e) }
+
+// traceCarrier reads the string headers of both current and legacy envelopes.
+func (e *Envelope) traceCarrier() propagation.MapCarrier {
+	carrier := make(propagation.MapCarrier, len(e.Trace))
+	for key, value := range e.Trace {
+		if value, ok := value.(string); ok {
+			carrier[key] = value
+		}
+	}
+	return carrier
+}
+
+func (e *Envelope) injectContext(ctx context.Context) {
+	carrier := propagation.MapCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, carrier)
+	if len(carrier) == 0 {
+		return
+	}
+	e.Trace = make(map[string]any, len(carrier))
+	for key, value := range carrier {
+		e.Trace[key] = value
+	}
+}

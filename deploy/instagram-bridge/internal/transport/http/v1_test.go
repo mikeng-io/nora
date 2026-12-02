@@ -24,6 +24,8 @@ import (
 	"instagram-bridge/internal/domain"
 	"instagram-bridge/internal/stream"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
@@ -191,7 +193,7 @@ func v1Server(t *testing.T, store ActionStore, msg *fakeMessaging, custody *brid
 	srv := New(svc, stream.NewHub(), time.Now())
 	srv = srv.WithV1(&V1{
 		App: svc, Store: store, Custody: custody,
-		Metrics: bridge.NewMetrics(), AccountKey: "acct",
+		AccountKey: "acct",
 		UpstreamOK: func() bool { return true },
 	})
 	ts := httptest.NewServer(RequireToken("tok")(srv.Routes()))
@@ -309,7 +311,7 @@ func TestV1SendMultiPostKeepsEveryRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := custody.Put("k1", bytes.NewReader([]byte("generated-bytes")),
+	if _, err := custody.Put(context.Background(), "k1", bytes.NewReader([]byte("generated-bytes")),
 		"image/png", "a.png", "w-1"); err != nil {
 		t.Fatal(err)
 	}
@@ -593,80 +595,77 @@ func TestV1ActionReadback(t *testing.T) {
 
 var _ = fmt.Sprint // keep fmt for later additions
 
-// A valid caller traceparent becomes a span LINK on the action's bounded
-// deliver root — never a parent — and an absent or invalid header simply
-// carries no link (docs/design/platform/instagram.md «Messaging contract»).
-func TestV1ActionDeliverSpanLinksCallerContext(t *testing.T) {
+func TestV1ActionDeliveryContinuesCallerTrace(t *testing.T) {
 	rec := recordServerSpans(t)
+	old := otel.GetTextMapPropagator()
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() { otel.SetTextMapPropagator(old) })
+
 	store := newFakeActionStore()
 	store.gens["w-1"] = 7
 	ts := v1Server(t, store, &fakeMessaging{}, nil)
 	gen := 7
-	tp := "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
-
-	raw, _ := json.Marshal(sendAction("w-1:send:0", &gen))
-	req, _ := http.NewRequest("POST", ts.URL+"/v1/actions", bytes.NewReader(raw))
-	req.Header.Set("Authorization", "Bearer tok")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("traceparent", tp)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Fatalf("send = %d", resp.StatusCode)
-	}
-
-	var deliver sdktrace.ReadOnlySpan
-	for _, s := range rec.Ended() {
-		if s.Name() == "queue.deliver" {
-			deliver = s
-		}
-	}
-	if deliver == nil {
-		t.Fatal("no queue.deliver span recorded")
-	}
-	if deliver.Parent().IsValid() {
-		t.Fatal("deliver span must be a root — a parent reopens the caller's tree")
-	}
-	links := deliver.Links()
-	if len(links) != 1 {
-		t.Fatalf("deliver span links = %d, want 1", len(links))
-	}
-	if got := links[0].SpanContext.TraceID().String(); got != "4bf92f3577b34da6a3ce929d0e0e4736" {
-		t.Fatalf("link trace id = %s", got)
-	}
-	if got := links[0].SpanContext.SpanID().String(); got != "00f067aa0ba902b7" {
-		t.Fatalf("link span id = %s", got)
-	}
-}
-
-func TestV1ActionInvalidTraceparentIsNoLinkNotAFailure(t *testing.T) {
-	rec := recordServerSpans(t)
-	store := newFakeActionStore()
-	store.gens["w-1"] = 7
-	ts := v1Server(t, store, &fakeMessaging{}, nil)
-	gen := 7
-
-	for i, tp := range []string{"", "garbage", "00-zz-00-01",
-		"00-00000000000000000000000000000000-0000000000000000-01"} {
-		raw, _ := json.Marshal(sendAction(fmt.Sprintf("w-1:send:x%d", i), &gen))
+	for i, header := range []string{"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "", "garbage"} {
+		raw, _ := json.Marshal(sendAction(fmt.Sprintf("w-1:send:%d", i), &gen))
 		req, _ := http.NewRequest("POST", ts.URL+"/v1/actions", bytes.NewReader(raw))
 		req.Header.Set("Authorization", "Bearer tok")
 		req.Header.Set("Content-Type", "application/json")
-		if tp != "" {
-			req.Header.Set("traceparent", tp)
-		}
-		resp, err := http.DefaultClient.Do(req)
+		req.Header.Set("traceparent", header)
+		resp, err := ts.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("action status with traceparent %q = %d", header, resp.StatusCode)
+		}
 	}
+
+	var joined, local int
+	servers := map[string]sdktrace.ReadOnlySpan{}
 	for _, s := range rec.Ended() {
-		if s.Name() == "queue.deliver" && len(s.Links()) != 0 {
-			t.Fatalf("invalid/absent traceparent must carry no link, got %v", s.Links())
+		if s.Name() == "POST /v1/actions" {
+			servers[s.SpanContext().SpanID().String()] = s
+		}
+	}
+	for _, delivery := range rec.Ended() {
+		if delivery.Name() != "bridge.delivery" {
+			continue
+		}
+		server := servers[delivery.Parent().SpanID().String()]
+		if server == nil || server.SpanContext().TraceID() != delivery.SpanContext().TraceID() {
+			t.Fatalf("delivery did not continue the request span: %v", delivery.Parent())
+		}
+		if len(delivery.Links()) != 0 {
+			t.Fatalf("delivery has links: %v", delivery.Links())
+		}
+		if !server.Parent().IsValid() {
+			local++
+			continue
+		}
+		if server.Parent().SpanID().String() != "00f067aa0ba902b7" ||
+			delivery.SpanContext().TraceID().String() != "4bf92f3577b34da6a3ce929d0e0e4736" {
+			t.Fatalf("caller context did not reach delivery: %v / %v", server.Parent(), delivery.SpanContext())
+		}
+		joined++
+	}
+	if joined != 1 || local != 2 {
+		t.Fatalf("delivery spans joined=%d local=%d, want 1 and 2", joined, local)
+	}
+}
+
+func TestMetricsEndpointIsGone(t *testing.T) {
+	ts := v1Server(t, newFakeActionStore(), &fakeMessaging{}, nil)
+	for path, status := range map[string]int{"/metrics": http.StatusNotFound, "/health": http.StatusOK} {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer tok")
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != status {
+			t.Errorf("GET %s = %d, want %d", path, resp.StatusCode, status)
 		}
 	}
 }
