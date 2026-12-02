@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from nora.agent.registry import ToolRegistry
 from nora.domain.models import DeliveryStatus, TranscriptRow
-from nora.obs.metrics import Metrics
 from nora.testing import FakeMemoryStore
+from nora.testing.metrics import metric_readback
 from nora.testing.note_store import InMemoryNoteStore
 from tests.fakes import SinkSender
 from tests.test_note_tools import (
@@ -55,7 +55,7 @@ def _tools(deliverer=None, notes=None) -> dict:
     specs = registry.specs(
         store=_NullStore(), conversation_id=GROUP, conversation_type="group",
         persons=_FakePersons(MILES), honcho=FakeMemoryStore(),
-        deliverer=deliverer or _Deliverer(), metrics=Metrics(), room=_room(),
+        deliverer=deliverer or _Deliverer(), metrics=metric_readback(), room=_room(),
         transcript=SHOWN, lookup_window=READ,
     )
     return {spec.name: spec.call for spec in specs}

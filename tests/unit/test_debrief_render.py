@@ -21,7 +21,7 @@ from nora.engagement.debrief_render import (
     render_debrief_input,
     render_debrief_turn,
 )
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 
 def _row(id_: int, ts: int, name: str, body: str, *, is_nora: bool = False,
@@ -56,7 +56,7 @@ def _render(**kw) -> str:
     kw.setdefault("trace", _trace())
     kw.setdefault("prior", None)
     kw.setdefault("display_name", "Nora")
-    kw.setdefault("metrics", Metrics())
+    kw.setdefault("metrics", metric_readback())
     kw.setdefault("tz", UTC)
     return render_debrief_input(**kw)
 
@@ -256,7 +256,7 @@ def test_an_oversize_tool_result_renders_whole():
     `str([{"text": long_result}])`. A list-repr wrapping
     (`[{'text': '...'}]`) would pad the result with brackets and quotes that
     carry no content."""
-    metrics = Metrics()
+    metrics = metric_readback()
     long_result = "x" * 5000
     out = _render(trace=_trace(messages=(
         {"role": "user", "content": [
@@ -333,7 +333,7 @@ def test_every_block_renders_whole_no_matter_its_size():
     notebook-memory-types/20-standing.md: a decision at a block's end must reach the
     updater) — narration, tool calls and thinking steps all render their
     full text, never a sliced fragment with a clip mark."""
-    metrics = Metrics()
+    metrics = metric_readback()
     long_text = "t" * 5000
     out = _render(trace=_trace(messages=(
         {"role": "assistant", "content": [
@@ -352,7 +352,7 @@ def test_every_block_renders_whole_no_matter_its_size():
 def test_a_block_carries_no_clip_mark_because_nothing_is_clipped():
     """The retained Record is the fold's whole input — no block is ever
     sliced, so no block ever carries a clip mark."""
-    metrics = Metrics()
+    metrics = metric_readback()
     out = _render(trace=_trace(messages=(
         {"role": "user", "content": [
             {"toolResult": {"content": [{"text": "at home"}]}},
@@ -397,12 +397,12 @@ def test_the_standing_render_is_the_prior_plus_the_same_turn_block():
     trace = _trace(rows=(_row(1, 1_756_000_920_000, "Miles", "去邊食"),),
                    messages=({"role": "assistant",
                               "content": [{"text": "我諗諗"}]},))
-    turn = render_debrief_turn(trace=trace, display_name="Nora", metrics=Metrics(), tz=UTC)
+    turn = render_debrief_turn(trace=trace, display_name="Nora", metrics=metric_readback(), tz=UTC)
     standing = render_debrief_input(
         trace=trace,
         prior=Standing(platform="signal", conversation_id="g1",
                        body="old position", fold_count=1, updated_at=1),
-        display_name="Nora", metrics=Metrics(), tz=UTC,
+        display_name="Nora", metrics=metric_readback(), tz=UTC,
     )
     # The PRIOR's exact bytes are `_standing_prior`'s, not this test's — what
     # must hold is that the standing render is the prior followed by EXACTLY
@@ -703,7 +703,7 @@ def _tool_result_turn(text: str) -> TagTrace:
 def test_a_tool_result_renders_whole_at_any_length():
     """A tool result exists only inside the turn — the fold reads every
     character of it, one past any bound included."""
-    metrics = Metrics()
+    metrics = metric_readback()
     result = "a" * 4000 + "Z"
     body = _steps_body(_render(trace=_tool_result_turn(result), metrics=metrics))
     assert f"(tool result: {result})" in body
@@ -713,7 +713,7 @@ def test_a_tool_result_renders_whole_at_any_length():
 def test_narration_and_tool_calls_render_whole_at_any_length():
     """What she wrote and what she asked a tool are hers — the fold reads
     both complete, one character or five thousand."""
-    metrics = Metrics()
+    metrics = metric_readback()
     body = _steps_body(_render(trace=_trace(messages=(
         {"role": "assistant", "content": [
             {"text": "n" * 3000},
@@ -735,7 +735,7 @@ def test_narration_and_tool_calls_render_whole_at_any_length():
 def test_a_thinking_step_renders_whole_with_its_kind_mark():
     """Thinking steps carry `kind="thinking"` and their full text — the
     fold re-judges the Record it was actually given."""
-    metrics = Metrics()
+    metrics = metric_readback()
     thought = "r" * 5000
     body = _steps_body(_render(trace=_trace(messages=(
         {"role": "assistant", "content": [
@@ -752,7 +752,7 @@ def test_a_decision_at_a_long_blocks_end_reaches_the_fold():
     bounds amputated it silently."""
     tail = "the venue is decided: amber"
     text = "ordinary session content. " * 100 + tail  # ~2700 chars
-    metrics = Metrics()
+    metrics = metric_readback()
     body = _steps_body(_render(trace=_trace(messages=(
         {"role": "assistant", "content": [{"text": text}]},
     )), metrics=metrics))

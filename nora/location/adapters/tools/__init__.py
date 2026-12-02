@@ -9,8 +9,7 @@ from nora.location.app.circles import ScopedCircles
 def build(deps):
     reader = ScopedCircles(deps.room, deps.presence_circles)
     metrics = deps.metrics
-    deps = SimpleNamespace(**{**vars(deps), "metrics": reader.metrics(metrics)},
-                           circle_reader=reader)
+    deps = SimpleNamespace(**vars(deps), circle_reader=reader)
     from nora.location.adapters.tools.routes import _make_transit
 
     transit = _make_transit(deps)

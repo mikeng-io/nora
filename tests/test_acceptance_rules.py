@@ -14,7 +14,6 @@ from nora.domain.ports import EngageDecision, EngagementRequest
 from nora.engagement.context import TranscriptInjection
 from nora.ingest.comprehension import MediaComprehension, Subject
 from nora.ingest.stages import media as media_stage
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.platform.registry import MediaSourceRegistry
 from nora.social.adapters.tools.shared import social_read_vocabulary
@@ -26,6 +25,7 @@ from nora.testing import (
     FakeMemoryStore,
     FakeRecordStore,
 )
+from nora.testing.metrics import metric_readback
 
 # R-90's fixture: one real image, and a roster that can name its sender — the
 # assembler resolves the transcript's speakers before the media join runs.
@@ -433,7 +433,7 @@ class _CollectingSpawn:
         self.coros.clear()
 
 
-async def test_r51_a_media_description_is_never_invented():
+async def test_r51_a_media_description_is_never_invented(recorded_metrics):
     """R-51. Every way reading a medium can fail — the model timing out, the
     format being unreadable, the answer coming back empty — leaves the bare
     placeholder and is counted with an R-27 `unavailable`. None of them writes
@@ -461,7 +461,7 @@ async def test_r51_a_media_description_is_never_invented():
     ):
         store = FakeMediaObjectStore()
         memory = FakeMemoryStore()
-        metrics = Metrics()
+        metrics = metric_readback()
         spawn = _CollectingSpawn()
         job = MediaComprehension(
             blobs=blobs, store=store, interpreter=interpreter, memory=memory,
@@ -474,13 +474,13 @@ async def test_r51_a_media_description_is_never_invented():
         await spawn.drain()
 
         assert store.comprehended == [], f"{reason} invented a comprehension"
-        assert metrics.get(
-            "nora_media_comprehension_total", platform="signal", label="image",
-            status="unavailable", reason=reason,
+        assert recorded_metrics.get(
+            'nora.media.comprehension', platform="signal", label="image",
+            outcome="unavailable", reason=reason,
         ) == 1
-        assert metrics.get(
-            "nora_media_comprehension_total", platform="signal", label="image",
-            status="nothing_found", reason=reason,
+        assert recorded_metrics.get(
+            'nora.media.comprehension', platform="signal", label="image",
+            outcome="nothing_found", reason=reason,
         ) == 0, "a failed read is never «there was nothing there»"
 
     # POSITIVE CONTROL — the identical wiring with a describer that answers.
@@ -488,7 +488,7 @@ async def test_r51_a_media_description_is_never_invented():
     spawn = _CollectingSpawn()
     job = MediaComprehension(
         blobs=blobs, store=store, interpreter=FakeMediaInterpreter("a cartoon cat"),
-        memory=FakeMemoryStore(), metrics=Metrics(), spawn=spawn,
+        memory=FakeMemoryStore(), metrics=metric_readback(), spawn=spawn,
     )
     job.schedule(
         subjects=(subject,), platform="signal", conversation_id="g1",
@@ -843,7 +843,7 @@ async def test_r87_the_standing_fold_reads_since_a_row_id_watermark():
     )
     await debrief.run(
         trace=trace, platform="signal", store=store,
-        client=client, objective=_Objective(), metrics=Metrics(),
+        client=client, objective=_Objective(), metrics=metric_readback(),
         display_name="Nora", record_store=record, max_chars=1200, fold_batch=200,
         timeout_seconds=5.0, store_timeout_seconds=5.0, now_ms=60,
     )
@@ -881,7 +881,7 @@ async def test_r90_the_body_carries_the_handle_and_the_render_carries_the_readin
             media=(MediaRef(platform_id="att1", media_type="image/png"),),
         ),
         sources=MediaSourceRegistry([source]), blobs=FakeBlobStore(),
-        metrics=Metrics(),
+        metrics=metric_readback(),
     )
 
     handle = blob.sha256[:6]
@@ -895,13 +895,13 @@ async def test_r90_the_body_carries_the_handle_and_the_render_carries_the_readin
     )])
     assembler = TranscriptInjection(
         audit=audit, memory=FakeMemoryStore(), persons=_R90_PERSONS,
-        context_window=10, metrics=Metrics(),
+        context_window=10, metrics=metric_readback(),
         # The SHARED join, with the REAL screen — the same object every other
         # transcript builder is handed (`tests/architecture/
         # test_media_join_reaches_every_transcript.py` is what makes «every»
         # true).
         media_join=MediaJoin(
-            store=media, screen=scan_identifiers, metrics=Metrics()),
+            store=media, screen=scan_identifiers),
     )
 
     ctx = await assembler.assemble(request=EngagementRequest(

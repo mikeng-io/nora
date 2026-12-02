@@ -23,7 +23,7 @@ import pytest
 
 from nora.agent.reasoning_strip import ReasoningStripWatch
 from nora.domain.audience import SPEAKING_AUDIENCES
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 REASONING = {"reasoningContent": {"reasoningText": {"text": "thinking"}}}
 TOOL_USE = {"toolUse": {"toolUseId": "t1", "name": "now", "input": {}}}
@@ -70,9 +70,9 @@ class _Store:
         self.rows.append(observation)
 
 
-def _watch(store: Any = None, metrics: Metrics | None = None) -> ReasoningStripWatch:
+def _watch(store: Any = None, metrics: RecordedMetrics | None = None) -> ReasoningStripWatch:
     return ReasoningStripWatch(
-        path="dreamer:culture", store=store, metrics=metrics or Metrics(),
+        path="dreamer:culture", store=store, metrics=metrics or metric_readback(),
     )
 
 
@@ -273,7 +273,7 @@ class _WedgedStore:
 
 async def _watch_with_one_opportunity(store: Any, **kwargs: Any):
     watch = ReasoningStripWatch(
-        path="tag", store=store, metrics=Metrics(), **kwargs,
+        path="tag", store=store, metrics=metric_readback(), **kwargs,
     )
     agent = _Agent([])
     _first_call(agent)
@@ -309,10 +309,10 @@ async def test_a_wedged_store_does_not_hold_the_conversation_slot():
     )
 
 
-async def test_a_wedged_store_is_counted_as_a_failed_write():
+async def test_a_wedged_store_is_counted_as_a_failed_write(recorded_metrics):
     """And the abandoned row is REPORTED, not merely dropped: a record that
     goes blind with no series moving is the defect to avoid."""
-    metrics = Metrics()
+    metrics = metric_readback()
     watch = ReasoningStripWatch(
         path="tag", store=_WedgedStore(), metrics=metrics,
         write_timeout_seconds=0.05,
@@ -327,8 +327,8 @@ async def test_a_wedged_store_is_counted_as_a_failed_write():
 
     await asyncio.wait_for(watch.flush(), timeout=2.0)
 
-    assert metrics.get("nora_reasoning_strip_writes_total", outcome="failed") == 1
-    assert metrics.get("nora_reasoning_strip_writes_total", outcome="ok") == 0
+    assert recorded_metrics.get('nora.reasoning.strip.writes', outcome="failed") == 1
+    assert recorded_metrics.get('nora.reasoning.strip.writes', outcome="ok") == 0
 
 
 # ---- R-27: unavailable must not overwrite available ------------------------
@@ -360,7 +360,7 @@ async def test_a_later_unreadable_provenance_does_not_erase_an_earlier_read():
     agent = _Agent([])
     agent.model = _FlakyModel()  # type: ignore[assignment]
     store = _Store()
-    watch = ReasoningStripWatch(path="tag", store=store, metrics=Metrics())
+    watch = ReasoningStripWatch(path="tag", store=store, metrics=metric_readback())
 
     _first_call(agent)
     watch._before_model(_Before(agent))
@@ -379,14 +379,14 @@ async def test_a_later_unreadable_provenance_does_not_erase_an_earlier_read():
 # ---- the impossible row is refused under its own name ----------------------
 
 
-async def test_an_impossible_row_is_refused_and_named_as_such():
+async def test_an_impossible_row_is_refused_and_named_as_such(recorded_metrics):
     """`strip_calls > continuation_calls` cannot come from the loop — it would
     mean the reasoning arrived from the PREFILL. The table's CHECK refuses it,
     and letting it get that far would surface as an `IntegrityError` counted
     `failed`: the same signal a wedged or restarting database gives.
 
     So it is refused here, before the write, under `impossible`."""
-    metrics = Metrics()
+    metrics = metric_readback()
     store = _Store()
     watch = ReasoningStripWatch(path="tag", store=store, metrics=metrics)
     # Reach past the hooks: this state is unreachable through them, which is
@@ -398,18 +398,18 @@ async def test_an_impossible_row_is_refused_and_named_as_such():
     await watch.flush()
 
     assert store.rows == [], "an arithmetically impossible row reached the store"
-    assert metrics.get("nora_reasoning_strip_writes_total", outcome="impossible") == 1
-    assert metrics.get("nora_reasoning_strip_writes_total", outcome="failed") == 0, (
+    assert recorded_metrics.get('nora.reasoning.strip.writes', outcome="impossible") == 1
+    assert recorded_metrics.get('nora.reasoning.strip.writes', outcome="failed") == 0, (
         "an impossible row reported as `failed` is indistinguishable from a "
         "database blip, which is the one confusion this outcome exists to end"
     )
 
 
-async def test_a_turn_with_no_opportunity_moves_no_write_counter():
+async def test_a_turn_with_no_opportunity_moves_no_write_counter(recorded_metrics):
     """A single-call turn writes no row AND reports no write. Counting it
     `failed` would put every such turn in the system on the one series that
     says the record has gone blind."""
-    metrics = Metrics()
+    metrics = metric_readback()
     watch = ReasoningStripWatch(path="tag", store=_Store(), metrics=metrics)
     agent = _Agent([])
     _first_call(agent)
@@ -419,8 +419,8 @@ async def test_a_turn_with_no_opportunity_moves_no_write_counter():
     await watch.flush()
 
     for outcome in ("ok", "failed", "impossible"):
-        assert metrics.get(
-            "nora_reasoning_strip_writes_total", outcome=outcome) == 0
+        assert recorded_metrics.get(
+            'nora.reasoning.strip.writes', outcome=outcome) == 0
 
 
 @pytest.mark.parametrize("path", list(SPEAKING_AUDIENCES))
@@ -433,7 +433,7 @@ async def test_every_speaking_audience_is_a_path_this_watch_accepts(path: str):
     Parametrized over the DECLARED set rather than a list written here, so a
     fifth audience cannot arrive untested."""
     store = _Store()
-    watch = ReasoningStripWatch(path=path, store=store, metrics=Metrics())
+    watch = ReasoningStripWatch(path=path, store=store, metrics=metric_readback())
     agent = _Agent([])
     _first_call(agent)
     watch._before_model(_Before(agent))

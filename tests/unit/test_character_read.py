@@ -19,10 +19,10 @@ from nora.agent.room import Room
 from nora.agent.tools import build_tools
 from nora.domain.culture import character_key
 from nora.infra.transit import TransitClient
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.testing import FakeMemoryStore, FakeRecordStore, FakeRosterSource, InMemoryCultureStore
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 NOW = datetime(2026, 10, 7, 4, 0, tzinfo=UTC)
@@ -100,7 +100,7 @@ def _tool(tmp_path, culture, *, lineage=True, metrics=None):
     tools = build_tools(
         store=FakeRecordStore(), conversation_id="ROOM-A", conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or Metrics(), room=room, transit_source=_UNREACHABLE,
+        metrics=metrics or metric_readback(), room=room, transit_source=_UNREACHABLE,
         clock=lambda: NOW, culture=culture,
         lineage=LineagePolicy.from_policy(policy) if lineage else None,
     )
@@ -187,7 +187,7 @@ async def test_an_account_carrying_an_identifier_is_withheld_whole(tmp_path):
 
 async def test_a_store_failure_is_unavailable_never_nothing_found(tmp_path):
     store = InMemoryCultureStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     with patch.object(store, "head", side_effect=RuntimeError("down")):
         got = await _call(_tool(tmp_path, store, metrics=metrics), "room", "Room A")
     assert got["status"] == "unavailable" and got["note"]

@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
+from opentelemetry.metrics import get_meter
+
 from nora.agent import factory
 from nora.agent.dreamer import TOOL_RESULT_CAPS
 from nora.agent.room import Room
@@ -37,6 +39,10 @@ from nora.infra.sql.cognition_store import SqlCognitionStore
 from nora.infra.sql.record_query import SqlRecordQuery
 from nora.instructions.frontmatter import InstructionError
 from nora.language.cognition_render import RenderBudget
+
+_meter = get_meter(__name__)
+_COGNITION_SESSION_UNITS = _meter.create_gauge("nora.cognition.session.units")
+
 
 log = logging.getLogger("nora.app.composition")
 
@@ -161,16 +167,8 @@ def _session_units(
     # ponytail: boot-time snapshot; a live home_room edit moves
     # `cognition_session_units` but not this gauge until restart
     # (the apply path has no consumer hook to re-set it through).
-    metrics.gauge(
-        "nora_cognition_session_units",
-        float(len(cognition_wakeable)),
-        state="runnable",
-    )
-    metrics.gauge(
-        "nora_cognition_session_units",
-        float(len(cognition_skipped)),
-        state="no_home_room",
-    )
+    _COGNITION_SESSION_UNITS.set(float(len(cognition_wakeable)), {"state": 'runnable'})
+    _COGNITION_SESSION_UNITS.set(float(len(cognition_skipped)), {"state": 'no_home_room'})
     if cognition_skipped:
         log.error(
             "cognition sessions: unit(s) %s name no home room in policy.toml, so no "

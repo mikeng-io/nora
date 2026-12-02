@@ -34,9 +34,9 @@ from nora.app.runtime import (
     supervise_adapter,
 )
 from nora.domain.models import DeliveryStatus, TranscriptRow
-from nora.obs.metrics import Metrics
 from nora.tag import Debounce
 from nora.testing import InMemoryDreamScheduleClock
+from nora.testing.metrics import metric_readback
 from tests.objectives import shipped_objectives
 
 # The `objective` collaborator, wired the way production wires it: the REAL
@@ -112,13 +112,12 @@ async def test_cancel_all_cancels_every_tracked_task():
     await bg.cancel_all()
     assert len(bg) == 0
 
-
 # ---------------------------------------------------------------------------
 # prune_loop
 # ---------------------------------------------------------------------------
 
 
-async def test_prune_loop_survives_a_failing_sweep_and_keeps_looping():
+async def test_prune_loop_survives_a_failing_sweep_and_keeps_looping(recorded_metrics):
     """Proves the sweep actually runs (not just that the coroutine exists), and
     that a failure on one iteration does not stop the next one from happening."""
 
@@ -136,7 +135,7 @@ async def test_prune_loop_survives_a_failing_sweep_and_keeps_looping():
             return 3
 
     store = FailFirstThenOkStore()
-    metrics = Metrics()
+    metrics = metric_readback()
 
     task = asyncio.create_task(prune_loop(store, metrics, interval_seconds=0.01))
     # Waits on the condition, never a fixed window: `sleep(0.08)` over
@@ -156,7 +155,7 @@ async def test_prune_loop_survives_a_failing_sweep_and_keeps_looping():
             await task
 
     assert store.calls >= 3, "the loop must keep running after a failing sweep"
-    assert metrics.get("nora_errors_total", stage="prune") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="prune") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -173,7 +172,7 @@ async def test_debounce_sweep_loop_actually_removes_stale_entries():
     assert len(d._last) == 2
 
     clock["t"] = 100.0  # both entries are now far past any reasonable ttl
-    metrics = Metrics()
+    metrics = metric_readback()
 
     task = asyncio.create_task(
         debounce_sweep_loop(d, metrics, interval_seconds=0.01, ttl_seconds=5.0)
@@ -186,7 +185,7 @@ async def test_debounce_sweep_loop_actually_removes_stale_entries():
     assert len(d._last) == 0
 
 
-async def test_debounce_sweep_loop_survives_a_failing_sweep():
+async def test_debounce_sweep_loop_survives_a_failing_sweep(recorded_metrics):
     calls = {"n": 0}
     kept_sweeping = asyncio.Event()
     real_sweep = Debounce.sweep
@@ -201,7 +200,7 @@ async def test_debounce_sweep_loop_survives_a_failing_sweep():
             return real_sweep(self, older_than)
 
     d = ExplodingDebounce(1.0)
-    metrics = Metrics()
+    metrics = metric_readback()
 
     task = asyncio.create_task(
         debounce_sweep_loop(d, metrics, interval_seconds=0.01, ttl_seconds=5.0)
@@ -230,7 +229,7 @@ async def test_debounce_sweep_loop_survives_a_failing_sweep():
             await task
 
     assert calls["n"] >= 3
-    assert metrics.get("nora_errors_total", stage="debounce_sweep") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="debounce_sweep") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -238,7 +237,7 @@ async def test_debounce_sweep_loop_survives_a_failing_sweep():
 # ---------------------------------------------------------------------------
 
 
-async def test_memory_drain_loop_keeps_draining_after_a_failing_drain():
+async def test_memory_drain_loop_keeps_draining_after_a_failing_drain(recorded_metrics):
     """It drains on its interval, and a drain that raises is counted and
     never ends the loop."""
     kept_draining = asyncio.Event()
@@ -254,7 +253,7 @@ async def test_memory_drain_loop_keeps_draining_after_a_failing_drain():
                 kept_draining.set()
             return 1
 
-    store, metrics = _Store(), Metrics()
+    store, metrics = _Store(), metric_readback()
     task = asyncio.create_task(memory_drain_loop(store, metrics, interval_seconds=0.01))
     try:
         await asyncio.wait_for(kept_draining.wait(), timeout=5.0)
@@ -263,10 +262,10 @@ async def test_memory_drain_loop_keeps_draining_after_a_failing_drain():
         with contextlib.suppress(asyncio.CancelledError):
             await task
     assert store.calls >= 3
-    assert metrics.get("nora_errors_total", stage="memory_drain") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="memory_drain") == 1
 
 
-async def test_memory_drain_loop_embeds_after_each_drain_and_survives_a_failure():
+async def test_memory_drain_loop_embeds_after_each_drain_and_survives_a_failure(recorded_metrics):
     """`[memory.index] embed`: one embedding batch after every drain,
     a failing batch counted under its own stage, and a failing drain never
     skipping the batch."""
@@ -289,7 +288,7 @@ async def test_memory_drain_loop_embeds_after_each_drain_and_survives_a_failure(
                 done.set()
             return 1
 
-    metrics = Metrics()
+    metrics = metric_readback()
     task = asyncio.create_task(
         memory_drain_loop(_Store(), metrics, interval_seconds=0.01, embed=_Embed()),
     )
@@ -300,8 +299,8 @@ async def test_memory_drain_loop_embeds_after_each_drain_and_survives_a_failure(
         with contextlib.suppress(asyncio.CancelledError):
             await task
     assert order[:6] == ["drain", "embed"] * 3
-    assert metrics.get("nora_errors_total", stage="memory_embed") == 1
-    assert metrics.get("nora_errors_total", stage="memory_drain") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="memory_embed") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="memory_drain") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -309,8 +308,8 @@ async def test_memory_drain_loop_embeds_after_each_drain_and_survives_a_failure(
 # ---------------------------------------------------------------------------
 
 
-async def test_a_failing_adapter_is_restarted_and_counted():
-    metrics = Metrics()
+async def test_a_failing_adapter_is_restarted_and_counted(recorded_metrics):
+    metrics = metric_readback()
     calls = 0
 
     async def flaky_listen() -> None:
@@ -328,11 +327,11 @@ async def test_a_failing_adapter_is_restarted_and_counted():
         await task
 
     assert calls >= 2, "the adapter must be restarted after it fails"
-    assert metrics.get("nora_adapter_restarts_total", platform="signal") >= 1
+    assert recorded_metrics.get('nora.adapter.restarts', platform="signal") >= 1
 
 
-async def test_a_second_adapter_keeps_running_while_the_first_fails():
-    metrics = Metrics()
+async def test_a_second_adapter_keeps_running_while_the_first_fails(recorded_metrics):
+    metrics = metric_readback()
     bg = BackgroundTasks()
     bad_calls = 0
     good_calls = 0
@@ -360,9 +359,9 @@ async def test_a_second_adapter_keeps_running_while_the_first_fails():
     await asyncio.sleep(0.05)
 
     assert bad_calls >= 1
-    assert metrics.get("nora_adapter_restarts_total", platform="bad") >= 1
+    assert recorded_metrics.get('nora.adapter.restarts', platform="bad") >= 1
     assert good_calls == 1, "the healthy adapter must not have been restarted"
-    assert metrics.get("nora_adapter_restarts_total", platform="good") == 0
+    assert recorded_metrics.get('nora.adapter.restarts', platform="good") == 0
 
     for t in tasks:
         t.cancel()
@@ -545,7 +544,7 @@ async def test_the_dream_loop_says_it_started(caplog):
 
     with caplog.at_level(logging.INFO, logger="nora.app.runtime"):
         task = asyncio.create_task(dream_loop(
-            record, language, Metrics(),
+            record, language, metric_readback(),
             scopes=lambda: ["g1", "g2"], tick_seconds=0.02, safety_lag=10,
             quiet_seconds=999_999, max_age_seconds=999_999, batch_limit=10,
         ))
@@ -586,7 +585,7 @@ async def test_a_tick_logs_the_instruction_revision_it_is_running(caplog):
     objective wrote these rows" is a SQL query against a hash."""
     instructions = _FakeInstructions({"dreamer": 1, "note-curation": 3})
     task = asyncio.create_task(dream_loop(
-        _FakeRecord({"g1": []}), _FakeLanguage(lag=0), Metrics(),
+        _FakeRecord({"g1": []}), _FakeLanguage(lag=0), metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.02, safety_lag=10,
         quiet_seconds=999_999, max_age_seconds=999_999, batch_limit=10,
         instructions=instructions,
@@ -613,7 +612,7 @@ async def test_a_broken_instruction_corpus_cannot_take_the_clock_down(caplog):
     adaptor = _StubAdaptor("note-curation")
     task = asyncio.create_task(dream_loop(
         _FakeRecord({"g1": [_row(1)]}), _KeyedLanguage(lag=1000),
-        Metrics(), scopes=lambda: ["g1"], tick_seconds=0.02, safety_lag=10,
+        metric_readback(), scopes=lambda: ["g1"], tick_seconds=0.02, safety_lag=10,
         quiet_seconds=999_999, max_age_seconds=999_999, batch_limit=10,
         instructions=instructions, adaptors=[adaptor], runtime=runner,
     ))
@@ -631,7 +630,7 @@ async def test_no_instruction_source_logs_no_line_and_changes_nothing(caplog):
     """`instructions` is optional so every existing caller and test keeps
     working unchanged; absent, the loop behaves as without the line."""
     task = asyncio.create_task(dream_loop(
-        _FakeRecord({"g1": []}), _FakeLanguage(lag=0), Metrics(),
+        _FakeRecord({"g1": []}), _FakeLanguage(lag=0), metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.02, safety_lag=10,
         quiet_seconds=999_999, max_age_seconds=999_999, batch_limit=10,
     ))
@@ -813,7 +812,7 @@ async def test_each_dream_unit_is_its_own_trace(exported_spans):
     runner = _SpanningRunner()
     with otel_trace.get_tracer(__name__).start_as_current_span("ambient"):
         task = asyncio.create_task(dream_loop(
-            _FakeRecord({"g1": [_row(1)]}), language, Metrics(),
+            _FakeRecord({"g1": [_row(1)]}), language, metric_readback(),
             scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
             quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
             adaptors=[_StubAdaptor("lexemes"), _StubAdaptor("notes")], runtime=runner,
@@ -836,7 +835,7 @@ async def test_an_adaptor_is_ticked_over_the_scopes_when_it_is_scope_keyed():
     runner = _RecordingRunner()
 
     await _tick(dream_loop(
-        _FakeRecord({"g1": [_row(1)], "g2": [_row(2)]}), language, Metrics(),
+        _FakeRecord({"g1": [_row(1)], "g2": [_row(2)]}), language, metric_readback(),
         scopes=lambda: ["g1", "g2"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("lexemes")], runtime=runner,
@@ -853,7 +852,7 @@ async def test_a_unit_keyed_adaptor_is_ticked_once_per_unit():
     runner = _RecordingRunner()
 
     await _tick(dream_loop(
-        _FakeRecord({}), language, Metrics(),
+        _FakeRecord({}), language, metric_readback(),
         scopes=lambda: ["g1", "g2"], units=lambda: ["nora"],
         tick_seconds=0.01, safety_lag=0, quiet_seconds=0.0,
         max_age_seconds=1e9, batch_limit=10,
@@ -872,7 +871,7 @@ async def test_an_unknown_key_kind_runs_nothing_and_says_so(caplog):
 
     with caplog.at_level(logging.ERROR):
         await _tick(dream_loop(
-            _FakeRecord({}), _KeyedLanguage(), Metrics(),
+            _FakeRecord({}), _KeyedLanguage(), metric_readback(),
             scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
             quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
             adaptors=[_StubAdaptor("odd", key_kind="galaxy")], runtime=runner,
@@ -891,7 +890,7 @@ async def test_a_watermarkless_adaptor_gets_an_empty_batch_and_no_cursor_read():
     runner = _RecordingRunner()
 
     await _tick(dream_loop(
-        _FakeRecord({"g1": [_row(1)]}), language, Metrics(),
+        _FakeRecord({"g1": [_row(1)]}), language, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("facts", uses_watermark=False)], runtime=runner,
@@ -917,7 +916,7 @@ async def test_a_scheduled_watermark_free_adaptor_fires_once_then_holds_for_the_
     runner = _RecordingRunner()
 
     await _tick(dream_loop(
-        _FakeRecord({}), language, Metrics(),
+        _FakeRecord({}), language, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("curator", uses_watermark=False)],
@@ -978,7 +977,7 @@ async def test_a_scheduled_watermark_free_adaptor_fires_again_after_the_interval
     its name makes: fires again.
     """
     language = _KeyedLanguage()
-    metrics = Metrics()
+    metrics = metric_readback()
     runner = _CountingRunner()
 
     task = asyncio.create_task(dream_loop(
@@ -1019,7 +1018,7 @@ async def test_a_backward_clock_move_does_not_reopen_a_consumed_slot():
     sched = AdaptorSchedule(min_interval_seconds=86_400, batch_limit=10)
     kwargs: dict = {
         "adaptor": adaptor, "runtime": runner, "record": _FakeRecord({}),
-        "language": _KeyedLanguage(), "metrics": Metrics(), "key": "g1",
+        "language": _KeyedLanguage(), "metrics": metric_readback(), "key": "g1",
         "safety_lag": 0, "quiet_seconds": 0.0, "max_age_seconds": 1e9,
         "batch_limit": 10, "schedules": {"curator": sched}, "clock": clock,
     }
@@ -1047,7 +1046,7 @@ async def test_a_watermark_free_adaptor_without_a_schedule_still_runs_every_tick
     runner = _RecordingRunner()
 
     await _tick_until(dream_loop(
-        _FakeRecord({}), language, Metrics(),
+        _FakeRecord({}), language, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("curator", uses_watermark=False)],
@@ -1067,7 +1066,7 @@ async def test_a_scheduled_watermark_bearing_adaptor_still_needs_backlog_and_age
     # Backlog but a YOUNG row: the interval has not elapsed, so no fire.
     young = _KeyedLanguage(lag=99, age=0.0)
     await _tick(dream_loop(
-        _FakeRecord({"g1": [_row(1)]}), young, Metrics(),
+        _FakeRecord({"g1": [_row(1)]}), young, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("facts")], runtime=runner, schedules=schedules,
@@ -1077,7 +1076,7 @@ async def test_a_scheduled_watermark_bearing_adaptor_still_needs_backlog_and_age
     # An OLD row but no backlog: the daily batch is data-gated, so no fire.
     quiet_room = _KeyedLanguage(lag=0, age=1e9)
     await _tick(dream_loop(
-        _FakeRecord({}), quiet_room, Metrics(),
+        _FakeRecord({}), quiet_room, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("facts")], runtime=runner, schedules=schedules,
@@ -1087,7 +1086,7 @@ async def test_a_scheduled_watermark_bearing_adaptor_still_needs_backlog_and_age
     # Both: fires, and on the schedule's own batch limit.
     due = _KeyedLanguage(lag=99, age=1e9)
     await _tick(dream_loop(
-        _FakeRecord({"g1": [_row(1), _row(2)]}), due, Metrics(),
+        _FakeRecord({"g1": [_row(1), _row(2)]}), due, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("facts")], runtime=runner, schedules=schedules,
@@ -1108,7 +1107,7 @@ async def test_an_evidence_wake_fires_at_the_batch_or_when_stale_and_never_on_si
         runner = _RecordingRunner()
         await _tick(dream_loop(
             _FakeRecord({"g1": [_row(1)]} if lag else {}),
-            _KeyedLanguage(lag=lag, age=age), Metrics(),
+            _KeyedLanguage(lag=lag, age=age), metric_readback(),
             scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
             quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
             adaptors=[_StubAdaptor("culture")], runtime=runner,
@@ -1136,7 +1135,7 @@ async def test_a_scheduled_watermark_free_adaptor_tracks_last_fired_per_key():
     runner = _RecordingRunner()
 
     await _tick(dream_loop(
-        _FakeRecord({}), language, Metrics(),
+        _FakeRecord({}), language, metric_readback(),
         scopes=lambda: ["g1", "g2"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("curator", uses_watermark=False)],
@@ -1172,7 +1171,7 @@ async def test_a_scheduled_adaptor_does_not_refire_after_a_restart():
 
     for _ in range(2):
         await _tick(dream_loop(
-            _FakeRecord({}), _KeyedLanguage(), Metrics(),
+            _FakeRecord({}), _KeyedLanguage(), metric_readback(),
             scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
             quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
             adaptors=[_StubAdaptor("curator", uses_watermark=False)],
@@ -1205,7 +1204,7 @@ async def test_an_unavailable_run_does_not_burn_the_slot():
     runner = _RecordingRunner(unavailable_for="curator")
 
     await _tick(dream_loop(
-        _FakeRecord({}), _KeyedLanguage(), Metrics(),
+        _FakeRecord({}), _KeyedLanguage(), metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("curator", uses_watermark=False)],
@@ -1236,7 +1235,7 @@ async def test_a_successful_run_does_claim_the_slot():
     runner = _RecordingRunner()
 
     await _tick(dream_loop(
-        _FakeRecord({}), _KeyedLanguage(), Metrics(),
+        _FakeRecord({}), _KeyedLanguage(), metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("curator", uses_watermark=False)],
@@ -1250,12 +1249,12 @@ async def test_a_successful_run_does_claim_the_slot():
     assert len([c for c in runner.calls if c[0] == "curator"]) == 1
 
 
-async def test_a_schedule_hold_is_counted():
+async def test_a_schedule_hold_is_counted(recorded_metrics):
     """A hold must be visible. `nora_dream_run_total` counts runs and not their
     reason — a schedule that never fires and a tier with nothing to do are the
     same series. `nora_dream_skipped_total{reason="schedule"}` is the
     difference."""
-    metrics = Metrics()
+    metrics = metric_readback()
     runner = _RecordingRunner()
 
     await _tick_until(dream_loop(
@@ -1267,9 +1266,9 @@ async def test_a_schedule_hold_is_counted():
         schedules={"curator": AdaptorSchedule(
             min_interval_seconds=1e9, batch_limit=10)},
         schedule_clock=InMemoryDreamScheduleClock(),
-    ), lambda: metrics.get("nora_dream_skipped_total", reason="schedule") > 0)
+    ), lambda: recorded_metrics.get('nora.dream.skipped', reason="schedule") > 0)
 
-    assert metrics.get("nora_dream_skipped_total", reason="schedule") > 0
+    assert recorded_metrics.get('nora.dream.skipped', reason="schedule") > 0
 
 
 async def test_two_adaptors_sharing_an_interval_can_hold_different_phases():
@@ -1299,7 +1298,7 @@ async def test_a_never_fired_pair_is_not_read_as_epoch_zero():
     runner = _RecordingRunner()
 
     await _tick(dream_loop(
-        _FakeRecord({}), _KeyedLanguage(), Metrics(),
+        _FakeRecord({}), _KeyedLanguage(), metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("curator", uses_watermark=False)],
@@ -1320,7 +1319,7 @@ async def test_a_watermark_free_adaptor_with_no_clock_still_runs_every_tick():
     runner = _RecordingRunner()
 
     await _tick(dream_loop(
-        _FakeRecord({}), _KeyedLanguage(), Metrics(),
+        _FakeRecord({}), _KeyedLanguage(), metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("curator", uses_watermark=False)],
@@ -1342,7 +1341,7 @@ async def test_the_watermark_is_held_when_the_run_reports_unavailable():
     runner = _RecordingRunner(unavailable_for="lexemes")
 
     await _tick(dream_loop(
-        _FakeRecord({"g1": [_row(1), _row(2)]}), language, Metrics(),
+        _FakeRecord({"g1": [_row(1), _row(2)]}), language, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("lexemes")], runtime=runner,
@@ -1380,10 +1379,10 @@ def test_the_shrink_stops_at_a_floor_rather_than_reaching_one_message():
     assert _shrunk_batch_limit(3, 9) == 3
 
 
-async def test_a_retry_reads_fewer_rows_than_the_attempt_that_failed():
+async def test_a_retry_reads_fewer_rows_than_the_attempt_that_failed(recorded_metrics):
     """The wiring, asserted on what the RUNNER was handed rather than on the
     helper — a pure function nothing calls is a phantom."""
-    metrics = Metrics()
+    metrics = metric_readback()
     runner = _RecordingRunner()
     rows = [_row(i) for i in range(1, 81)]
 
@@ -1395,8 +1394,8 @@ async def test_a_retry_reads_fewer_rows_than_the_attempt_that_failed():
     )
 
     assert runner.calls == [("note-candidates", "g1", 40)]
-    assert metrics.get(
-        "nora_dream_batch_shrunk_total", adaptor="note-candidates") == 1
+    assert recorded_metrics.get(
+        'nora.dream.batch.shrunk', adaptor="note-candidates") == 1
 
 
 class _RenderingRunner:
@@ -1413,12 +1412,12 @@ class _RenderingRunner:
         return _StubOutcome(status="ok")
 
 
-async def test_a_first_attempt_reads_the_whole_batch_and_counts_no_shrink():
+async def test_a_first_attempt_reads_the_whole_batch_and_counts_no_shrink(recorded_metrics):
     """The positive control for the test above. A wiring that shrank
     unconditionally would pass it and halve every healthy unit's throughput,
     and `nora_dream_batch_shrunk_total` would fire on units that are fine —
     making the one series that says «something here does not fit» useless."""
-    metrics = Metrics()
+    metrics = metric_readback()
     runner = _RecordingRunner()
     rows = [_row(i) for i in range(1, 81)]
 
@@ -1430,8 +1429,8 @@ async def test_a_first_attempt_reads_the_whole_batch_and_counts_no_shrink():
     )
 
     assert runner.calls == [("note-candidates", "g1", 80)]
-    assert metrics.get(
-        "nora_dream_batch_shrunk_total", adaptor="note-candidates") == 0
+    assert recorded_metrics.get(
+        'nora.dream.batch.shrunk', adaptor="note-candidates") == 0
 
 
 async def test_the_watermark_advances_after_a_successful_run():
@@ -1439,7 +1438,7 @@ async def test_the_watermark_advances_after_a_successful_run():
     runner = _RecordingRunner()
 
     await _tick(dream_loop(
-        _FakeRecord({"g1": [_row(1), _row(7)]}), language, Metrics(),
+        _FakeRecord({"g1": [_row(1), _row(7)]}), language, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("lexemes")], runtime=runner,
@@ -1456,7 +1455,7 @@ async def test_an_empty_batch_still_refreshes_the_age_clock_in_place():
     runner = _RecordingRunner()
 
     await _tick(dream_loop(
-        _FakeRecord({}), language, Metrics(),
+        _FakeRecord({}), language, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1.0, batch_limit=10,
         adaptors=[_StubAdaptor("lexemes")], runtime=runner,
@@ -1472,7 +1471,7 @@ async def test_two_adaptors_hold_separate_cursors_for_one_scope():
     runner = _RecordingRunner()
 
     await _tick(dream_loop(
-        _FakeRecord({"g1": [_row(5)]}), language, Metrics(),
+        _FakeRecord({"g1": [_row(5)]}), language, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("lexemes"), _StubAdaptor("exchanges")],
@@ -1491,7 +1490,7 @@ async def test_a_failing_adaptor_does_not_stop_its_sibling_running():
     runner = _RecordingRunner(raises_for="facts")
 
     await _tick(dream_loop(
-        _FakeRecord({"g1": [_row(1)]}), language, Metrics(),
+        _FakeRecord({"g1": [_row(1)]}), language, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
         adaptors=[_StubAdaptor("facts"), _StubAdaptor("lexemes")], runtime=runner,
@@ -1512,7 +1511,7 @@ async def test_a_failing_adaptor_does_not_back_off_its_sibling():
     runner = _RecordingRunner(raises_for="facts")
 
     await _tick_until(dream_loop(
-        _FakeRecord({}), language, Metrics(),
+        _FakeRecord({}), language, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=0.0, batch_limit=10,
         adaptors=[_StubAdaptor("facts"), _StubAdaptor("lexemes")], runtime=runner,
@@ -1524,11 +1523,11 @@ async def test_a_failing_adaptor_does_not_back_off_its_sibling():
     assert len(failing) == 1, "the failing adaptor was not backed off at all"
 
 
-async def test_an_adaptor_still_in_flight_is_skipped_not_re_entered():
+async def test_an_adaptor_still_in_flight_is_skipped_not_re_entered(recorded_metrics):
     """The per-unit lock. Re-entering would read the same un-advanced cursor
     and hand the same batch to a second model call."""
     language = _KeyedLanguage(age=1e9)
-    metrics = Metrics()
+    metrics = metric_readback()
 
     class _SlowRunner:
         def __init__(self) -> None:
@@ -1546,15 +1545,15 @@ async def test_an_adaptor_still_in_flight_is_skipped_not_re_entered():
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=0.0, batch_limit=10,
         adaptors=[_StubAdaptor("facts")], runtime=runner,
-    ), lambda: metrics.get("nora_dream_skipped_total", reason="in_flight_adaptor") > 0)
+    ), lambda: recorded_metrics.get('nora.dream.skipped', reason="in_flight_adaptor") > 0)
 
     assert runner.calls == 1
     # `in_flight_adaptor`, not `in_flight`: one adaptor wedged and one scope
     # wedged are different diagnoses, and this is the one series that answers
     # «is the Dreamer stuck?».
-    assert metrics.get(
-        "nora_dream_skipped_total", reason="in_flight_adaptor") > 0
-    assert metrics.get("nora_dream_skipped_total", reason="in_flight") == 0
+    assert recorded_metrics.get(
+        'nora.dream.skipped', reason="in_flight_adaptor") > 0
+    assert recorded_metrics.get('nora.dream.skipped', reason="in_flight") == 0
 
 
 # ---- the unit wall clock: the adaptor's own inputs/commit are bounded; the
@@ -1588,7 +1587,7 @@ class _HangingRecord:
         raise AssertionError("unreachable")  # pragma: no cover
 
 
-async def test_a_hung_cursor_read_is_released_by_the_unit_wall_clock():
+async def test_a_hung_cursor_read_is_released_by_the_unit_wall_clock(recorded_metrics):
     """**End to end.** `record.since` hangs forever — the same shape a wedged
     connection to the audit store would produce, and one of the cursor reads
     around the adaptor's own bounded `inputs`/`commit`.
@@ -1609,7 +1608,7 @@ async def test_a_hung_cursor_read_is_released_by_the_unit_wall_clock():
     language = _KeyedLanguage(lag=99)
     runner = _RecordingRunner()
     adaptor = _StubAdaptor("note-candidates")
-    metrics = Metrics()
+    metrics = metric_readback()
 
     async def _run() -> None:
         task = asyncio.create_task(dream_loop(
@@ -1636,8 +1635,8 @@ async def test_a_hung_cursor_read_is_released_by_the_unit_wall_clock():
         "record.since was entered only once — the unit never ticked again "
         "after the hang, issue #191's exact defect"
     )
-    assert metrics.get(
-        "nora_dream_unit_timeout_total", adaptor="note-candidates",
+    assert recorded_metrics.get(
+        'nora.dream.unit.timeout', adaptor="note-candidates",
     ) >= 1
     assert not runner.calls, (
         "the model was reached even though the hang sits upstream of it"
@@ -1665,7 +1664,7 @@ class _RaisingRecord:
         raise TimeoutError("simulated asyncpg command_timeout")
 
 
-async def test_a_collaborators_own_timeout_error_is_an_ordinary_failure(caplog):
+async def test_a_collaborators_own_timeout_error_is_an_ordinary_failure(recorded_metrics, caplog):
     """**An ordinary failure must still back off.** A shape that split the
     timeout handling into `except TimeoutError: ... if not
     unit_deadline.expired(): raise` followed by a sibling `except
@@ -1682,7 +1681,7 @@ async def test_a_collaborators_own_timeout_error_is_an_ordinary_failure(caplog):
     language = _KeyedLanguage(lag=99)
     runner = _RecordingRunner()
     adaptor = _StubAdaptor("note-candidates")
-    metrics = Metrics()
+    metrics = metric_readback()
 
     with caplog.at_level(logging.ERROR, logger="nora.app.runtime"):
         await _tick(dream_loop(
@@ -1701,9 +1700,9 @@ async def test_a_collaborators_own_timeout_error_is_an_ordinary_failure(caplog):
         "backoff engaged — a collaborator's own TimeoutError was treated "
         "as a wedge instead of an ordinary failure"
     )
-    assert metrics.get("nora_errors_total", stage="dream") == 1
-    assert metrics.get(
-        "nora_dream_unit_timeout_total", adaptor="note-candidates",
+    assert recorded_metrics.get('nora.stage.unavailable', stage="dream") == 1
+    assert recorded_metrics.get(
+        'nora.dream.unit.timeout', adaptor="note-candidates",
     ) == 0, "this was never [dreamer] max_unit_hold_seconds firing"
     assert any(
         "dream cycle failed for" in r.getMessage() for r in caplog.records
@@ -1759,6 +1758,7 @@ class _RecordThatSwallowsCancellationAndRaises:
 
 
 async def test_an_expired_deadline_whose_exception_is_not_a_timeout_is_ordinary(
+    recorded_metrics,
     caplog,
 ):
     """**The other half of the guard:**
@@ -1775,7 +1775,7 @@ async def test_an_expired_deadline_whose_exception_is_not_a_timeout_is_ordinary(
     language = _KeyedLanguage(lag=99)
     runner = _RecordingRunner()
     adaptor = _StubAdaptor("note-candidates")
-    metrics = Metrics()
+    metrics = metric_readback()
 
     async def _run() -> None:
         task = asyncio.create_task(dream_loop(
@@ -1799,9 +1799,9 @@ async def test_an_expired_deadline_whose_exception_is_not_a_timeout_is_ordinary(
         "from cleanup must be an ordinary (backed-off) failure, not a "
         "wedge that retries on the very next tick"
     )
-    assert metrics.get("nora_errors_total", stage="dream") == 1
-    assert metrics.get(
-        "nora_dream_unit_timeout_total", adaptor="note-candidates",
+    assert recorded_metrics.get('nora.stage.unavailable', stage="dream") == 1
+    assert recorded_metrics.get(
+        'nora.dream.unit.timeout', adaptor="note-candidates",
     ) == 0, (
         "the deadline expiring is not what makes an outcome a unit timeout "
         "— a RuntimeError from cleanup must not be filed there"
@@ -1819,7 +1819,7 @@ async def test_adaptors_with_no_runtime_are_reported_rather_than_silently_idle(c
     write nothing, and be indistinguishable from a healthy quiet deployment."""
     with caplog.at_level(logging.ERROR):
         await _tick(dream_loop(
-            _FakeRecord({}), _KeyedLanguage(), Metrics(),
+            _FakeRecord({}), _KeyedLanguage(), metric_readback(),
             scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
             quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
             adaptors=[_StubAdaptor("facts")], runtime=None,
@@ -1990,7 +1990,7 @@ async def test_an_unavailable_outcome_backs_off_even_though_nothing_raised():
     runner = _RecordingRunner(unavailable_for="facts")
 
     await _tick(dream_loop(
-        _FakeRecord({}), language, Metrics(),
+        _FakeRecord({}), language, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=0.0, batch_limit=10,
         adaptors=[_StubAdaptor("facts")], runtime=runner,
@@ -2014,7 +2014,7 @@ async def test_a_nothing_found_run_is_a_success_and_does_not_back_off():
     runner = _RecordingRunner(status="nothing_found")
 
     await _tick(dream_loop(
-        _FakeRecord({}), language, Metrics(),
+        _FakeRecord({}), language, metric_readback(),
         scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
         quiet_seconds=0.0, max_age_seconds=0.0, batch_limit=10,
         adaptors=[_StubAdaptor("facts")], runtime=runner,
@@ -2048,7 +2048,7 @@ async def test_the_dream_batch_starts_above_the_consolidation_watermark():
     runner = _RecordingRunner()
     task = asyncio.create_task(dream_loop(
         _FakeRecord({"g1": [_row(i) for i in range(1, 6)]}), language,
-        Metrics(), scopes=lambda: ["g1"], tick_seconds=0.02, safety_lag=10,
+        metric_readback(), scopes=lambda: ["g1"], tick_seconds=0.02, safety_lag=10,
         quiet_seconds=999_999, max_age_seconds=999_999, batch_limit=10,
         instructions=_FakeInstructions({"note-curation": 1}),
         adaptors=[_StubAdaptor("note-curation")], runtime=runner,
@@ -2114,7 +2114,7 @@ async def test_an_entity_key_wakes_on_its_own_evidence_at_the_batch_or_stale_nev
     async def fired(*, new: int, age: float) -> list[tuple[str, str, int]]:
         runner = _RecordingRunner()
         await _tick(dream_loop(
-            _FakeRecord({}), _KeyedLanguage(age=age), Metrics(),
+            _FakeRecord({}), _KeyedLanguage(age=age), metric_readback(),
             scopes=lambda: ["g1"], tick_seconds=0.01, safety_lag=0,
             quiet_seconds=0.0, max_age_seconds=1e9, batch_limit=10,
             adaptors=[_EntityAdaptor("character-person", _Evidence(list(range(1, new + 1))))],
@@ -2138,7 +2138,7 @@ async def test_an_entity_key_reads_the_newest_and_advances_to_the_newest_only_on
     runner = _RecordingRunner()
     await _dream_adaptor_once(
         adaptor=_EntityAdaptor("character-person", _Evidence([3, 5, 8, 9, 12, 14])),
-        runtime=runner, record=_FakeRecord({}), language=language, metrics=Metrics(),
+        runtime=runner, record=_FakeRecord({}), language=language, metrics=metric_readback(),
         key="friends#character:ada", safety_lag=0, quiet_seconds=0.0,
         max_age_seconds=1e9, batch_limit=10, schedules=schedules,
     )
@@ -2149,7 +2149,7 @@ async def test_an_entity_key_reads_the_newest_and_advances_to_the_newest_only_on
     await _dream_adaptor_once(
         adaptor=_EntityAdaptor("character-person", _Evidence([3, 5])),
         runtime=_RecordingRunner(unavailable_for="character-person"),
-        record=_FakeRecord({}), language=held, metrics=Metrics(),
+        record=_FakeRecord({}), language=held, metrics=metric_readback(),
         key="friends#character:ada", safety_lag=0, quiet_seconds=0.0,
         max_age_seconds=1e9, batch_limit=10, schedules=schedules,
     )
@@ -2209,7 +2209,7 @@ async def _retry_until_it_advances(adaptor, evidence_grows, *, tries: int = 6):
     for _ in range(tries):
         status = await _dream_adaptor_once(
             adaptor=adaptor, runtime=runner, record=_FakeRecord({}), language=language,
-            metrics=Metrics(), key=key, safety_lag=0, quiet_seconds=0.0,
+            metrics=metric_readback(), key=key, safety_lag=0, quiet_seconds=0.0,
             max_age_seconds=1e9, batch_limit=10, schedules=schedules,
             failure_count=failures,
         )
@@ -2347,7 +2347,7 @@ async def test_an_evidences_second_cursor_settles_only_after_a_run_that_was_not_
     evidence = _SettlingEvidence()
     await _dream_evidence_once(
         adaptor=SimpleNamespace(name="character-person"), runtime=_StatusRunner(status),
-        language=_KeyedLanguage(age=1e9), metrics=Metrics(), evidence=evidence, key="k",
+        language=_KeyedLanguage(age=1e9), metrics=metric_readback(), evidence=evidence, key="k",
         sched=None, batch_limit=10, max_age_seconds=0.0,
     )
     assert evidence.settled == settled
@@ -2381,7 +2381,7 @@ async def test_normal_dream_population_admits_two_reads_and_releases_for_models(
 
     keys = tuple(f'generated-{i}' for i in range(72))
     task = asyncio.create_task(dream_loop(
-        _FakeRecord({}), _KeyedLanguage(lag=99), Metrics(), scopes=lambda: (),
+        _FakeRecord({}), _KeyedLanguage(lag=99), metric_readback(), scopes=lambda: (),
         tick_seconds=0.01, safety_lag=0, quiet_seconds=0, max_age_seconds=0,
         batch_limit=20, adaptors=[_EntityAdaptor('profile-person', Evidence([1]), keys)],
         runtime=Runner(),

@@ -9,7 +9,7 @@ from aiohttp import web
 from nora.agent.registry import ToolRegistry
 from nora.infra.releases import GithubReleases
 from nora.infra.version import VersionManifest
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 
 def release(version, *, body=None, prerelease=False):
@@ -59,8 +59,16 @@ def tools(tmp_path, github, *, running='v0.0.1', timeout=5):
             {"version": running, "commit": "synthetic-running-sha", "notes": "Baked notes"}]}))
     registry = ToolRegistry(versions=VersionManifest(path),
                            releases=GithubReleases(base_url=github['url'], timeout_seconds=timeout))
-    specs = registry.specs(store=None, conversation_id='room', conversation_type='group',
-                           persons=None, honcho=None, deliverer=None, metrics=Metrics(), room=None)
+    specs = registry.specs(
+        store=None,
+        conversation_id="room",
+        conversation_type="group",
+        persons=None,
+        honcho=None,
+        deliverer=None,
+        metrics=metric_readback(),
+        room=None,
+    )
     return {s.name: s.call for s in specs}, path
 
 

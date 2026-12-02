@@ -5,6 +5,8 @@ import urllib.parse
 from types import SimpleNamespace
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.agent.security import looks_like_coordinate as _looks_like_coordinate
 from nora.agent.security import scan_identifiers
 from nora.agent.toolkit.files import _file_handle_pointer
@@ -20,6 +22,10 @@ from nora.domain.external_files import (
 )
 from nora.domain.fetched_page import FETCHED_PAGE_TTL, FetchedPage
 from nora.social.adapters.tools.shared import _FETCH_NOTES, _FETCH_OFF, _SEARCH_NOTES, _SEARCH_OFF
+
+_meter = get_meter(__name__)
+_SEARCH_ALIAS = _meter.create_counter("nora.search.alias")
+
 
 log = logging.getLogger("nora.tools")
 
@@ -73,7 +79,7 @@ def _make_web_search(deps):
         # proceeds; only the counter moves.
         aliases = _count_known_names(query, _search_person_names)
         for _ in range(aliases):
-            metrics.inc("nora_search_alias_total")
+            _SEARCH_ALIAS.add(1)
         if search_source is None:
             # No client wired — `[search]` is off (it ships inert) or the
             # services are unreachable. `unavailable`, never a silent empty (R-5).

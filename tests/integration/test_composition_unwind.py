@@ -38,10 +38,10 @@ from nora.config_reload import ReloadFiles
 from nora.infra.computer.manager import ScopeBrowserManager
 from nora.infra.honcho import HonchoClient
 from nora.infra.sql.audit import SqlRecordStore
-from nora.obs.metrics import Metrics
 from nora.platform.bridge.client import BridgeAdapter
 from nora.platform.registry import AdapterRegistry, AdapterRegistryError
 from nora.tag import Debounce
+from nora.testing.metrics import metric_readback
 from tests.builders import override_config
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -294,7 +294,7 @@ async def test_a_later_bridge_failure_closes_the_adapters_already_built(
         )
         with pytest.raises(AdapterRegistryError):
             await _build_or_unwind(AdapterRegistry.from_config(
-                cfg, metrics=Metrics(), bridge_token=TOKEN, owner=owner,
+                cfg, metrics=metric_readback(), bridge_token=TOKEN, owner=owner,
                 sleep=_no_sleep, clock=lambda: 0.0), owner)
 
     assert signal_state["calls"] >= 1
@@ -320,7 +320,7 @@ async def test_cancelling_identity_resolution_closes_the_in_flight_adapter(
             signal=_SignalCfg(enabled=True, mode="bridge", base_url=base_url))
         task = asyncio.create_task(_build_or_unwind(
             AdapterRegistry.from_config(
-                cfg, metrics=Metrics(), bridge_token=TOKEN, owner=owner),
+                cfg, metrics=metric_readback(), bridge_token=TOKEN, owner=owner),
             owner))
         await asyncio.sleep(0.1)
         task.cancel()

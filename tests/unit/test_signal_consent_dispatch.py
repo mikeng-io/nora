@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 from nora.domain.identity import Identifier
 from nora.domain.managed import Outcome, complete, denied
 from nora.domain.models import ConversationTarget
-from nora.obs.metrics import Metrics
 from nora.platform.signal.adapter import SignalAdapter
 from nora.platform.signal.consent import SignalLinkConsent, SignalLinkDelivery
 
@@ -138,7 +137,7 @@ async def test_the_adapter_offers_consent_before_the_room_parser():
         return True
 
     consumed = SignalAdapter(
-        "http://x", SERVICE, metrics=Metrics(), on_consent=always_consent)
+        "http://x", SERVICE, on_consent=always_consent)
     delivered = []
 
     async def collect(message):
@@ -151,7 +150,7 @@ async def test_the_adapter_offers_consent_before_the_room_parser():
     # falls through to the room parser — consent can never hide in a room,
     # and the room keeps working.
     passthrough = SignalAdapter(
-        "http://x", SERVICE, metrics=Metrics(),
+        "http://x", SERVICE,
         on_consent=SignalLinkConsent(
             own_account=SERVICE, decide=_Decisions(),
             delivery=SignalLinkDelivery("http://daemon", sender=_Sends())

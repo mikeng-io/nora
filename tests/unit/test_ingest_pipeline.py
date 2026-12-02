@@ -21,12 +21,12 @@ from nora.domain.models import EditTarget, NormalizedMessage, PersonRef
 from nora.domain.ports import MemoryHealth
 from nora.ingest.pipeline import IngestPipeline, IngestResult
 from nora.ingest.policy import TriggerTextPolicy
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.platform.registry import MediaSourceRegistry
 from nora.policy import permissive_policy
 from nora.testing import FakeBlobStore, FakeMediaSource, FakeRecordStore, FakeTranscriber
 from nora.testing.managed import UnavailableAccess
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 
 def _msg(sender_id: str = "+852111", body: str = "hello") -> NormalizedMessage:
@@ -73,7 +73,7 @@ def _pipeline(*, memory, persons, policy, spawn, audit=None, allowlist=None,
         allowlist=allowlist if allowlist is not None else permissive_policy(),
         access=(access or IdentityAccess.for_files(
             persons=persons, policy=allowlist or permissive_policy())),
-        metrics=metrics if metrics is not None else Metrics(),
+        metrics=metrics if metrics is not None else metric_readback(),
         spawn=spawn,
         media_sources=media_sources,
         blobs=blobs,
@@ -248,12 +248,12 @@ async def test_custody_runs_before_the_audit_write_so_one_row_carries_both():
     assert result.message.body == row["body"]
 
 
-async def test_with_custody_unwired_the_row_is_recorded_and_the_loss_is_counted():
+async def test_with_custody_unwired_the_row_is_recorded_and_the_loss_is_counted(recorded_metrics):
     """No blob store wired: the message must still be audited, with the
     placeholder and no handle, and `nora_media_custody_total{status="not_configured"}`
     is the only place that loss is visible."""
     store = FakeRecordStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     msg = dataclasses.replace(
         _msg(body="[voice note]"),
         media=(MediaRef(platform_id="att1", media_type="audio/aac", voice_note=True),))
@@ -267,13 +267,15 @@ async def test_with_custody_unwired_the_row_is_recorded_and_the_loss_is_counted(
 
     assert store.rows[0]["body"] == "[voice note]"
     assert store.rows[0]["media_json"] is None
-    assert metrics.get("nora_media_custody_total", status="not_configured") == 1
+    assert recorded_metrics.get('nora.media.custody', outcome="not_configured") == 1
 
 
 AUDIO = b"\x00\xff pretend opus"
 
 
-async def test_a_voice_note_is_transcribed_at_custody_and_the_row_keeps_the_handle():
+async def test_a_voice_note_is_transcribed_at_custody_and_the_row_keeps_the_handle(
+    recorded_metrics,
+):
     """A voice note is conversation CONTENT — the ingest path transcribes it
     INLINE, before the audit write, so the words are captured on the same pass
     that takes custody of the bytes. A song (`voice_note=False`) stays on the
@@ -290,7 +292,7 @@ async def test_a_voice_note_is_transcribed_at_custody_and_the_row_keeps_the_hand
     """
     store = FakeRecordStore()
     blobs = FakeBlobStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     transcriber = FakeTranscriber()
     msg = dataclasses.replace(
         _msg(body="[voice note]"),
@@ -310,17 +312,19 @@ async def test_a_voice_note_is_transcribed_at_custody_and_the_row_keeps_the_hand
     assert row["body"] == f"[voice note {digest[:6]}]"
     assert transcriber.calls[0][1] == "audio/aac"
     assert transcriber.calls[0][2] == "yue-HK"
-    assert metrics.get("nora_speech_transcriptions_total", status="ok") == 1
+    assert recorded_metrics.get('nora.speech.transcriptions', outcome="ok") == 1
 
 
-async def test_a_failed_transcription_still_records_the_voice_note_with_a_bare_handle():
+async def test_a_failed_transcription_still_records_the_voice_note_with_a_bare_handle(
+    recorded_metrics,
+):
     """R-27: an ERROR is never a PASS. A transcription failure leaves the
     voice note recorded with the handle and no guessed words — the note is
     still a note, and the message is never dropped over STT.
     """
     store = FakeRecordStore()
     blobs = FakeBlobStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     transcriber = FakeTranscriber(available=False, reason="error")
     msg = dataclasses.replace(
         _msg(body="[voice note]"),
@@ -336,7 +340,7 @@ async def test_a_failed_transcription_still_records_the_voice_note_with_a_bare_h
 
     digest = hashlib.sha256(AUDIO).hexdigest()
     assert store.rows[0]["body"] == f"[voice note {digest[:6]}]"
-    assert metrics.get("nora_speech_transcriptions_total", status="error") == 1
+    assert recorded_metrics.get('nora.speech.transcriptions', outcome="error") == 1
 
 
 async def test_a_song_is_never_transcribed_even_when_a_transcriber_is_wired():
@@ -350,7 +354,7 @@ async def test_a_song_is_never_transcribed_even_when_a_transcriber_is_wired():
     """
     store = FakeRecordStore()
     blobs = FakeBlobStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     transcriber = FakeTranscriber()
     msg = dataclasses.replace(
         _msg(body="[audio]"),
@@ -377,7 +381,9 @@ class _RaisingGetBlobStore(FakeBlobStore):
         raise RuntimeError("simulated decrypt failure")
 
 
-async def test_a_voice_note_transcribes_even_when_the_blob_store_cannot_be_read_back():
+async def test_a_voice_note_transcribes_even_when_the_blob_store_cannot_be_read_back(
+    recorded_metrics,
+):
     """The custody stage must never call `blobs.get` to transcribe a voice
     note it JUST wrote — it reuses the plaintext `_take` already holds. A
     store whose `get` raises (corrupted blob, rotated key) must not stop the
@@ -385,7 +391,7 @@ async def test_a_voice_note_transcribes_even_when_the_blob_store_cannot_be_read_
     could raise uncaught and drop the message)."""
     store = FakeRecordStore()
     blobs = _RaisingGetBlobStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     transcriber = FakeTranscriber()
     msg = dataclasses.replace(
         _msg(body="[voice note]"),
@@ -407,33 +413,9 @@ async def test_a_voice_note_transcribes_even_when_the_blob_store_cannot_be_read_
     # raised on this store, and the message would have been lost to a read the
     # stage never needed to make.
     assert transcriber.calls[0][0] == AUDIO
-    assert metrics.get("nora_speech_transcriptions_total", status="ok") == 1
+    assert recorded_metrics.get('nora.speech.transcriptions', outcome="ok") == 1
 
 
-# ---------------------------------------------------------------------------
-# WHAT AN INGEST REPORTS, AND WHERE (R-76).
-#
-# TWO INSTRUMENTS, and which one carries what is the decision under test.
-#
-# An ingest contains no model call — six deterministic stages, a row, a feed —
-# so its trace is PLUMBING and never reaches Langfuse (`OpenTelemetry`'s
-# sampler drops the root, and `ParentBased` takes the five children with it).
-# Langfuse is for traces with a generation in them; ingest is the
-# highest-volume entry point in the system. What the trace would say lives on
-# `nora_ingest_outcomes_total`, which is a Prometheus question asked in
-# Prometheus.
-#
-# The trace is UNEXPORTED, not deleted: the pipeline still opens it and still
-# populates it, which is what makes «the collector gets nothing» a measurement
-# of the RULE rather than of an absence — a pipeline that opened no spans would
-# satisfy that assertion for the wrong reason. `unfiltered_spans` below is the
-# fixture that reads the trace production drops, so both halves are visible.
-#
-# These drive the REAL pipeline and read what it ACTUALLY EXPORTED and ACTUALLY
-# COUNTED. Nothing here asserts that a helper was called: a test of that shape
-# would stay green while `_outcome` is called on some exits and never on the
-# one that runs a thousand times a day.
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -653,10 +635,10 @@ def _all_drivers(monkeypatch, metrics):
     }
 
 
-async def test_every_ingest_exit_exports_a_root(exported_spans, monkeypatch):
+async def test_every_ingest_exit_exports_a_root(recorded_metrics, exported_spans, monkeypatch):
     from nora.ingest.pipeline import _OUTCOMES
 
-    metrics = Metrics()
+    metrics = metric_readback()
     for outcome, drive in _all_drivers(monkeypatch, metrics).items():
         exported_spans.clear()
         await drive()
@@ -664,7 +646,7 @@ async def test_every_ingest_exit_exports_a_root(exported_spans, monkeypatch):
         assert exported, f"{outcome}: no tree exported"
         root = next((s for s in exported if s.name == "ingest"), None)
         assert root is not None, f"{outcome}: missing ingest span"
-        assert metrics.get("nora_ingest_outcomes_total", outcome=outcome) == 1, \
+        assert recorded_metrics.get('nora.ingest.outcomes', outcome=outcome) == 1, \
             f"positive control: {outcome} did not actually run"
 
     assert set(_all_drivers(monkeypatch, metrics)) == _OUTCOMES
@@ -693,7 +675,7 @@ async def test_the_ingest_trace_carries_stage_parentage_and_outcome(
     assert root.attributes["nora.conversation_type"] == "group"
 
 
-async def test_every_exit_is_counted_with_its_outcome(monkeypatch):
+async def test_every_exit_is_counted_with_its_outcome(recorded_metrics, monkeypatch):
     """THE REPORTING INSTRUMENT. The counter says what an ingest did, and every
     exit must reach it — the ambient majority included, which is the exit most
     easily lost.
@@ -703,13 +685,13 @@ async def test_every_exit_is_counted_with_its_outcome(monkeypatch):
     """
     from nora.ingest.pipeline import _OUTCOMES
 
-    metrics = Metrics()
+    metrics = metric_readback()
     for outcome, drive in _all_drivers(monkeypatch, metrics).items():
         await drive()
-        assert metrics.get("nora_ingest_outcomes_total", outcome=outcome) == 1, \
+        assert recorded_metrics.get('nora.ingest.outcomes', outcome=outcome) == 1, \
             f"{outcome} was not counted"
 
-    assert metrics.get("nora_ingest_outcomes_total") == len(_OUTCOMES), \
+    assert recorded_metrics.get('nora.ingest.outcomes') == len(_OUTCOMES), \
         "an exit counted twice, or one counted an outcome another exit owns"
 
 
@@ -725,14 +707,14 @@ async def test_every_declared_outcome_is_reachable(monkeypatch):
     """
     from nora.ingest.pipeline import _OUTCOMES
 
-    metrics = Metrics()
+    metrics = metric_readback()
     for drive in _all_drivers(monkeypatch, metrics).values():
         await drive()
 
     seen = {
         dict(labels)["outcome"]
         for (name, labels), value in metrics.snapshot().items()
-        if name == "nora_ingest_outcomes_total" and value
+        if name == "nora.ingest.outcomes" and value
     }
     assert seen == _OUTCOMES, (
         f"declared but unreachable: {_OUTCOMES - seen}; "
@@ -740,23 +722,23 @@ async def test_every_declared_outcome_is_reachable(monkeypatch):
     )
 
 
-async def test_the_outcome_counter_says_which_platform_and_which_kind_of_room():
+async def test_the_outcome_counter_says_which_platform_and_which_kind_of_room(recorded_metrics):
     """The two dimensions that make the series readable. A stuck platform is
     invisible in a total, and a group Nora watches and a DM are different
     questions — these are the trace attributes worth keeping, as labels.
 
     PROBE: drop either label from the `metrics.inc` in `_outcome`. Both degrade
-    to `""` rather than raising (`Metrics._full_labels`), so this is the only
+    to `""` rather than raising (`RecordedMetrics._full_labels`), so this is the only
     thing that would notice.
     """
-    metrics = Metrics()
+    metrics = metric_readback()
     await _drive_recorded(metrics)
 
-    assert metrics.get(
-        "nora_ingest_outcomes_total",
+    assert recorded_metrics.get(
+        'nora.ingest.outcomes',
         platform="signal", conversation_type="group", outcome="recorded",
     ) == 1
-    assert metrics.get("nora_ingest_outcomes_total", platform="discord") == 0
+    assert recorded_metrics.get('nora.ingest.outcomes', platform="discord") == 0
 
 
 async def test_the_outcome_counter_carries_no_identifier():
@@ -775,7 +757,7 @@ async def test_the_outcome_counter_carries_no_identifier():
     assert scan_identifiers(sender) == "phone", \
         "positive control: the screen must be able to see this identifier"
 
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline = _pipeline(
         memory=FakeMemory(), persons=Persons(by_person={}, index={}),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
@@ -785,18 +767,17 @@ async def test_the_outcome_counter_carries_no_identifier():
         conversation_id=room,
     ))
 
-    rendered = metrics.render()
-    assert "nora_ingest_outcomes_total" in rendered, \
+    assert metrics.get("nora.ingest.outcomes") >= 1, \
         "positive control: the counter was actually recorded"
     for (name, labels), _value in metrics.snapshot().items():
-        if name != "nora_ingest_outcomes_total":
+        if name != "nora.ingest.outcomes":
             continue
         for key, value in labels:
             assert scan_identifiers(str(value)) is None, \
                 f"the outcome counter's {key} label carries an identifier: {value!r}"
 
 
-async def test_an_undeclared_outcome_is_still_recorded_and_reported(caplog):
+async def test_an_undeclared_outcome_is_still_recorded_and_reported(recorded_metrics, caplog):
     """The vocabulary check LOGS; it never withholds. Refusing to record an
     unexpected value would leave the case least understood with no record at
     all. `make gate`'s mypy does not reach `nora/ingest`, so this runtime check
@@ -809,12 +790,12 @@ async def test_an_undeclared_outcome_is_still_recorded_and_reported(caplog):
 
     from nora.ingest.pipeline import _outcome
 
-    metrics = Metrics()
+    metrics = metric_readback()
     with caplog.at_level(_logging.WARNING, logger="nora.ingest.pipeline"):
         _outcome(metrics, _msg(), "something_nobody_declared")  # type: ignore[arg-type]
 
-    assert metrics.get(
-        "nora_ingest_outcomes_total", outcome="something_nobody_declared",
+    assert recorded_metrics.get(
+        'nora.ingest.outcomes', outcome="something_nobody_declared",
     ) == 1
     assert "not in the declared vocabulary" in caplog.text
 
@@ -827,9 +808,9 @@ async def test_a_broken_counter_never_stops_an_ingest(monkeypatch):
     PROBE: delete the `try/except` around `metrics.inc` in `_outcome` and this
     reddens with the ingest itself failing.
     """
-    class _BrokenMetrics(Metrics):
+    class _BrokenMetrics(RecordedMetrics):
         def inc(self, name, value=1.0, **labels):
-            if name == "nora_ingest_outcomes_total":
+            if name == "nora.ingest.outcomes":
                 raise RuntimeError("registry is broken")
             super().inc(name, value, **labels)
 
@@ -845,7 +826,9 @@ async def test_a_broken_counter_never_stops_an_ingest(monkeypatch):
     assert len(store.rows) == 1, "the message must still have been recorded"
 
 
-async def test_an_ingest_that_crashes_still_ends_on_its_own_root(unfiltered_spans):
+async def test_an_ingest_that_crashes_still_ends_on_its_own_root(
+    recorded_metrics, unfiltered_spans
+):
     """The sixth ending, and the reason `IngestOutcome` does not own a name for
     it: `span` stamps the exception type and sets the status to ERROR itself, so
     a crash can never be read as one of the five ordinary outcomes.
@@ -859,7 +842,7 @@ async def test_an_ingest_that_crashes_still_ends_on_its_own_root(unfiltered_span
     async def _boom(**_kwargs):
         raise RuntimeError("custody exploded")
 
-    monkeypatch_free_metrics = Metrics()
+    monkeypatch_free_metrics = metric_readback()
     original = pipeline_module.media_stage.run
     pipeline_module.media_stage.run = _boom  # type: ignore[assignment]
     try:
@@ -875,7 +858,7 @@ async def test_an_ingest_that_crashes_still_ends_on_its_own_root(unfiltered_span
     root = _only_root(unfiltered_spans)
     assert root.attributes["error.type"] == "RuntimeError"
     assert root.status.status_code.name == "ERROR"
-    assert monkeypatch_free_metrics.get("nora_ingest_outcomes_total") == 0, \
+    assert recorded_metrics.get('nora.ingest.outcomes') == 0, \
         "a crash is not one of the five outcomes and must not be counted as one"
 
 

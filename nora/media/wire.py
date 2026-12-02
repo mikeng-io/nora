@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.agent.egress import scan_identifiers
 from nora.agent.telemetry import RawSpanRecorder
 from nora.agent.video_desk import VideoDesk
@@ -24,6 +26,7 @@ from nora.infra.vision import MediaComprehender, VisionClient
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stickers import StickerReader
 from nora.media.adapters.tools import build as _build
+from nora.obs.logging import EGRESS_BLOCKS
 
 """Compose this area's tool adapters from shared dependencies."""
 
@@ -59,7 +62,7 @@ class JoinWiring:
     media_join: Any
 
 
-def join(cfg, media_objects, metrics) -> JoinWiring:
+def join(cfg, media_objects) -> JoinWiring:
     # ONE media join for the whole process, handed to every transcript builder there is: the
     # tag assembler, the fire path, the tag-path debrief, the Cognition session and lazy
     # adoption, so none renders bare handles where another renders the comprehension.…
@@ -67,7 +70,7 @@ def join(cfg, media_objects, metrics) -> JoinWiring:
     media_join = MediaJoin(
         store=media_objects,
         screen=functools.partial(scan_identifiers, content_checks=content_checks),
-        metrics=metrics,
+        observer=MediaJoinMeasurements(),
         render_chars=cfg.media.comprehension_render_chars,
         # The per-QUERY timeout, on every path. The two slot-held callers wrap `enrich` in their
         # own `wait_for` as well; this is what bounds the store read for the six that do not,
@@ -301,3 +304,27 @@ def video(cfg, clock, compute_backends, compute_jobs, metrics) -> VideoWiring:
                 "video_create is withheld",
             )
     return VideoWiring(video_desk=video_desk)
+
+
+_meter = get_meter(__name__)
+_JOIN_OUTCOMES = _meter.create_counter("nora.media.join.outcomes")
+_JOIN_LATENCY = _meter.create_histogram(
+    "nora.media.join.latency", unit="s",
+    explicit_bucket_boundaries_advisory=(0.005, 0.025, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30),
+)
+_JOIN_BLOBS = _meter.create_histogram(
+    "nora.media.join.blobs",
+    explicit_bucket_boundaries_advisory=(1, 3, 8, 21, 50, 100, 200, 500),
+)
+
+
+class MediaJoinMeasurements:
+    def outcome(self, path: str, status: str, reason: str) -> None:
+        _JOIN_OUTCOMES.add(1, {"path": path, "outcome": status, "reason": reason})
+
+    def cost(self, path: str, elapsed_seconds: float, blobs: int) -> None:
+        _JOIN_LATENCY.record(elapsed_seconds, {"path": path})
+        _JOIN_BLOBS.record(blobs, {"path": path})
+
+    def blocked(self, kind: str) -> None:
+        EGRESS_BLOCKS.add(1, {"kind": kind})

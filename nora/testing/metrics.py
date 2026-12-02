@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 
 from opentelemetry import metrics
 from opentelemetry.sdk import metrics as sdk_metrics
@@ -41,6 +42,7 @@ class RecordedMetrics:
         self._reader = reader
         self._values: dict[Series, float] = {}
         self._counts: dict[Series, int] = {}
+        self._gauges: set[Series] = set()
         reader.get_metrics_data()
 
     def _collect(self) -> None:
@@ -53,6 +55,7 @@ class RecordedMetrics:
                     for point in metric.data.data_points:
                         key: Series = metric.name, tuple(sorted((point.attributes or {}).items()))
                         if isinstance(metric.data, Gauge):
+                            self._gauges.add(key)
                             self._values[key] = point.value
                         elif isinstance(metric.data, Sum):
                             self._values[key] = self._values.get(key, 0) + point.value
@@ -76,3 +79,45 @@ class RecordedMetrics:
             value for (series, pairs), value in self._counts.items()
             if series == name and attributes.items() <= dict(pairs).items()
         )
+
+
+class _MetricReadback(RecordedMetrics):
+    """Measurements since a checkpoint in the current test."""
+
+    def __init__(self, recording: RecordedMetrics) -> None:
+        self._recording = recording
+        self._start = recording.snapshot()
+        self._start_counts = recording._counts.copy()
+
+    def snapshot(self) -> dict[Series, float]:
+        return {
+            key: value if key in self._recording._gauges else value - self._start.get(key, 0)
+            for key, value in self._recording.snapshot().items()
+            if key in self._recording._gauges or value != self._start.get(key, 0)
+        }
+
+    def count(self, name: str, **attributes: AttributeValue) -> int:
+        self._recording._collect()
+        return sum(
+            value - self._start_counts.get((series, pairs), 0)
+            for (series, pairs), value in self._recording._counts.items()
+            if series == name and attributes.items() <= dict(pairs).items()
+        )
+
+
+_active_recording: ContextVar[RecordedMetrics] = ContextVar("metric_readback")
+
+
+@contextmanager
+def capture_metric_readback(reader: InMemoryMetricReader) -> Iterator[RecordedMetrics]:
+    recording = RecordedMetrics(reader)
+    token = _active_recording.set(recording)
+    try:
+        yield recording
+    finally:
+        _active_recording.reset(token)
+
+
+def metric_readback() -> RecordedMetrics:
+    """Read the current test's SDK measurements from a shared reader."""
+    return _MetricReadback(_active_recording.get())

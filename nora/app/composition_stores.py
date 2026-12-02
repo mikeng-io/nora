@@ -36,6 +36,7 @@ from nora.instructions.dreamer import DreamerInstructions
 from nora.instructions.frontmatter import InstructionError
 from nora.language.lesson_render import ActiveLessons
 from nora.language.profile_render import ProfileHeads
+from nora.obs.logging import report_stage_unavailable
 from nora.persons import PersonsError
 from nora.policy import PolicyError
 
@@ -60,7 +61,6 @@ def identity(cfg: Any, channel_directory: Any, metrics: Any)-> IdentityWiring:
             identity_path=cfg.identity_file,
             ai_peer=cfg.honcho.ai_peer,
             default_workspace=cfg.honcho.workspace_id,
-            metrics=metrics,
             policy_channels=channel_directory,
         )
     except (PersonsError, PolicyError, ValueError, MemoryRoutingError) as exc:
@@ -190,9 +190,8 @@ def build_decision_log(allowlist: Any, clock: Any, engine: Any, metrics: Any)-> 
     # The shared decision log. Built unconditionally beside `standing_store` for its reason
     # — it costs one attribute where nothing reads it — and there is a second reason here:
     # the log has FOUR writers on three different paths, so a flag gating it would be four…
-    decision_log = DecisionLogRecorder(
+    decision_log = DecisionLogRecorder(observer=report_stage_unavailable,
         store=SqlDecisionLogStore(engine),
-        metrics=metrics,
         clock=clock,
         unit_of=lambda platform, conversation_id: (
             convo.unit
@@ -240,7 +239,6 @@ def build_doctrine(cfg: Any, content_checks: Any, metrics: Any)-> DoctrineWiring
             trigger=cfg.engagement.trigger.text,
             language_hint=cfg.doctrine.language_hint,
             tool_names=ToolRegistry(content_checks=content_checks).tool_names(),
-            metrics=metrics,
         )
         doctrine = doctrine_store.get(applies_to="tag")
     except DoctrineError as exc:
@@ -263,7 +261,6 @@ def instructions(cfg: Any, metrics: Any)-> InstructionsWiring:
         cfg.dreamer.dir,
         reload=cfg.dreamer.reload,
         strict=cfg.dreamer.strict,
-        metrics=metrics,
     )
     try:
         dreamer_instructions.objective_names()

@@ -17,9 +17,9 @@ from nora.app.compute_poller import ComputeJobPoller
 from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.ports import JobResult, JobStatus
 from nora.engagement.slots import ConversationSlots
-from nora.obs.metrics import Metrics
 from nora.policy import permissive_policy
 from nora.testing import FakeComputeBackend, FakeComputeJobStore
+from nora.testing.metrics import metric_readback
 
 
 def _job(name: str) -> ComputeJob:
@@ -67,7 +67,7 @@ async def _run(*, store, backend, speak):
         backend.set_result(
             job_id=job.backend_job_id, result=JobResult(status=JobStatus.SUCCEEDED, summary="ok"),
         )
-    metrics = Metrics()
+    metrics = metric_readback()
     poller = ComputeJobPoller(
         policy=permissive_policy(), store=store, backends={"subagent": backend}, speak=speak,
         slots=ConversationSlots(maxlen=16, spawn=lambda coro: None), metrics=metrics,
@@ -107,7 +107,7 @@ async def test_a_sibling_whose_claim_raises_does_not_strand_the_claimed_row():
     assert (await store.get(second.id)).state is ComputeJobState.PENDING
 
 
-async def test_a_turn_that_raises_ends_every_claimed_row_and_is_never_retried():
+async def test_a_turn_that_raises_ends_every_claimed_row_and_is_never_retried(recorded_metrics):
     calls = []
 
     async def speak(occ):
@@ -115,10 +115,10 @@ async def test_a_turn_that_raises_ends_every_claimed_row_and_is_never_retried():
         raise RuntimeError("turn exploded")
 
     store = _Store()
-    first, second, metrics = await _run(store=store, backend=_Backend(), speak=speak)
+    first, second, _metrics = await _run(store=store, backend=_Backend(), speak=speak)
 
     assert [(await store.get(j.id)).state for j in (first, second)] == [ComputeJobState.FAILED] * 2
-    assert metrics.get("nora_compute_jobs_delivered_total", outcome="failed_error") == 2
+    assert recorded_metrics.get('nora.compute.jobs.delivered', outcome="failed_error") == 2
     assert await store.pending(limit=10) == []
     assert len(calls) == 1
 

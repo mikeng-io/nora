@@ -315,8 +315,8 @@ def _sent_specs() -> dict[str, str]:
     from nora.agent.ports import adapt
     from nora.agent.registry import ToolRegistry
     from nora.agent.room import Room
-    from nora.obs.metrics import Metrics
     from nora.testing.fakes import FakeMemoryStore
+    from nora.testing.metrics import metric_readback
 
     class _Persons:
         def resolve(self, platform: str, sender_id: str):
@@ -331,7 +331,7 @@ def _sent_specs() -> dict[str, str]:
     specs = ToolRegistry().specs(
         store=_Store(), conversation_id="g1", conversation_type="group",
         persons=_Persons(), honcho=FakeMemoryStore(), deliverer=None,
-        metrics=Metrics(), room=room, dream_adaptor="policy",
+        metrics=metric_readback(), room=room, dream_adaptor="policy",
     )
     return {
         s.name: json.dumps(adapt(s).tool_spec, ensure_ascii=False) for s in specs

@@ -10,9 +10,9 @@ from nora.agent.tools import build_tool_specs
 from nora.domain.media import ROOM_MEDIA_ROWS, MediaBlob, MediaObject
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import ImageResult
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeBlobStore, FakeMediaObjectStore, FakeRecordStore, FakeRosterSource
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 NOW = datetime(2026, 10, 1, 12, tzinfo=UTC)
@@ -62,7 +62,7 @@ async def test_image_edit_reference_recovery(tmp_path):
     await append("another room", 10, room="other", digest=sha)
     tools = {spec.name: spec.call for spec in build_tool_specs(
         store=store, conversation_id="g", conversation_type="group", persons=persons,
-        honcho=None, deliverer=SinkSender(), metrics=Metrics(), transit_source=None,
+        honcho=None, deliverer=SinkSender(), metrics=metric_readback(), transit_source=None,
         room=Room(platform="signal", conversation_id="g",
                   roster_source=FakeRosterSource(groups={}), persons=persons),
         clock=lambda: NOW, image_generator=provider, image_refs_allowed=True,

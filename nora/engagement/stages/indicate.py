@@ -14,6 +14,7 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Any
 
+from nora.agent.guards import AGENT_REACTIONS
 from nora.domain.models import ConversationTarget, NormalizedMessage
 
 log = logging.getLogger("nora.engagement.indicate")
@@ -66,9 +67,7 @@ async def _react(indicator: Indicator, emoji: str, *, phase: str, remove: bool =
     react = getattr(indicator.adapter, "react", None)
     platform = indicator.target.platform
     if react is None:
-        indicator.metrics.inc(
-            "nora_reactions_total", platform=platform, phase=phase, status="unsupported",
-        )
+        AGENT_REACTIONS.add(1, {"platform": platform, "phase": phase, "outcome": 'unsupported'})
         return
     try:
         result = await react(
@@ -82,9 +81,7 @@ async def _react(indicator: Indicator, emoji: str, *, phase: str, remove: bool =
         # or the tag's. Logged for the operator, counted, and dropped.
         log.warning("reaction %s failed (tag=%s)", phase, indicator.tag_id, exc_info=True)
         status = "failed"
-    indicator.metrics.inc(
-        "nora_reactions_total", platform=platform, phase=phase, status=status,
-    )
+    AGENT_REACTIONS.add(1, {"platform": platform, "phase": phase, "outcome": status})
 
 
 async def _place(indicator: Indicator) -> None:

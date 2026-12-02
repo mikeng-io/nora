@@ -12,7 +12,7 @@ import pytest
 
 from nora.instructions.dreamer import DreamerInstructions
 from nora.instructions.frontmatter import InstructionError
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from tests.objectives import SHIPPED_DREAMER as SHIPPED
 from tests.objectives import shipped_objectives
 
@@ -85,7 +85,7 @@ def tree(tmp_path):
 
 
 def _store(root, **kw) -> DreamerInstructions:
-    return DreamerInstructions(root, metrics=Metrics(), **kw)
+    return DreamerInstructions(root, **kw)
 
 
 # --- assembly -------------------------------------------------------------
@@ -349,8 +349,8 @@ def test_startup_mode_ignores_later_edits(tree):
 
 
 def test_a_broken_edit_keeps_the_last_good_set_and_counts_it(tree):
-    metrics = Metrics()
-    store = DreamerInstructions(tree, metrics=metrics)
+    metrics = metric_readback()
+    store = DreamerInstructions(tree)
     good = store.for_objective("room-language")
 
     _touch_newer(tree / "objectives" / "room-language.md", "totally broken")
@@ -358,7 +358,7 @@ def test_a_broken_edit_keeps_the_last_good_set_and_counts_it(tree):
 
     assert after.sha256 == good.sha256
     assert store.reload_failures == 1
-    assert metrics.get("nora_dreamer_instruction_reload_failures_total") == 1
+    assert metrics.get("nora.dreamer.instruction.reload.failures") == 1
 
 
 def test_a_broken_corpus_at_startup_raises_instead_of_running_on_nothing(tmp_path):
@@ -389,7 +389,7 @@ def test_the_shipped_doctrine_parses_in_strict_mode():
     """The bind mount is a deploy: `nora/dreamer/` on master is what the running
     container reads, and a file that does not parse there costs a Dreamer tick
     rather than a test run. This is the check that keeps that from reaching it."""
-    store = DreamerInstructions(SHIPPED, reload="startup", strict=True, metrics=Metrics())
+    store = DreamerInstructions(SHIPPED, reload="startup", strict=True)
     # `objective_names()` is what forces the scan: strict mode raises on any
     # malformed file in either subdirectory, including the doctrine itself.
     assert isinstance(store.objective_names(), tuple)
@@ -505,7 +505,7 @@ def test_every_shipped_objective_is_declared_native():
     The positive control is the assertion under it: an empty
     `objective_names()` would satisfy the difference vacuously, and an empty
     Dreamer directory is exactly the failure this cannot be allowed to miss."""
-    store = DreamerInstructions(SHIPPED, reload="startup", strict=True, metrics=Metrics())
+    store = DreamerInstructions(SHIPPED, reload="startup", strict=True)
     shipped = set(store.objective_names())
     unaccounted = shipped - NATIVELY_AUTHORED
     assert unaccounted == set(), (

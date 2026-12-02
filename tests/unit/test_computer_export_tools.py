@@ -41,7 +41,6 @@ from nora.domain.computer import (
 from nora.domain.computer_exports import sniff_export_type
 from nora.domain.media import MediaBlob, resolve_room_media
 from nora.domain.models import ConversationTarget, NormalizedMessage
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import (
     FakeBlobStore,
@@ -52,6 +51,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
 
@@ -83,7 +83,7 @@ class _World:
         self.blobs = blobs if blobs is not None else FakeBlobStore()
         self.records = FakeRecordStore()
         self.media = FakeMediaObjectStore()
-        self.metrics = Metrics()
+        self.metrics = metric_readback()
 
     def put(self, conversation_id: str, path: str, data: bytes) -> None:
         scope = computer_unit_scope(conversation_id)
@@ -120,13 +120,13 @@ def _deliverer(tmp_path, records, *, conversation_id: str = GROUP):
     pdir = tmp_path / "doctrine"
     pdir.mkdir(exist_ok=True)
     write(pdir, "identity.md", name="soul", order=10, body="You are Nora.")
-    doctrine = DoctrineStore(pdir, canary="C", metrics=Metrics()).get()
+    doctrine = DoctrineStore(pdir, canary="C").get()
     sink = SinkSender()
     deliverer = Deliverer(
         store=records, adapter=sink,
         target=ConversationTarget("signal", conversation_id, "group"),
         doctrine=doctrine, canary="C", tag_id="t1", nora_sender_id="nora",
-        message_cap=6, audience="tag", metrics=Metrics(),
+        message_cap=6, audience="tag", metrics=metric_readback(),
     )
     return deliverer, sink
 
@@ -486,7 +486,7 @@ async def test_an_export_with_the_computer_off_is_still_two_rows(persons):
     specs = build_tool_specs(
         unit_for=lambda platform, cid: cid,
         store=None, conversation_id=GROUP, conversation_type="group", persons=persons,
-        honcho=None, deliverer=None, metrics=Metrics(), room=room, transit_source=None,
+        honcho=None, deliverer=None, metrics=metric_readback(), room=room, transit_source=None,
         computer=None, computer_events=world.events, computer_exports=world.exports,
     )
     call = next(s.call for s in specs if s.name == "computer_export")

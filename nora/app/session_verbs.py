@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.cognition_pace import PaceAnswer
 from nora.language.cognition_render import room_key
 
@@ -157,3 +159,6 @@ class SessionDeps:
     #: provenance-bearing write records (the entry store's, e.g. a topic
     #: account). None when the session carries no doctrine.
     doctrine_sha256: str | None = None
+
+
+SELF_WAKE = get_meter(__name__).create_counter("nora.self.wake")

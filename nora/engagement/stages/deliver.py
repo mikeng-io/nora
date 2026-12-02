@@ -28,7 +28,7 @@ from typing import Any
 
 from opentelemetry import trace as otel_trace
 
-from nora.agent.guards import Deliverer, ReplyGuard, ToolCallLog
+from nora.agent.guards import Deliverer, ReplyGuard, ToolCallLog, record_silent_failure
 from nora.agent.links import LinkCarry
 from nora.agent.outbound import OutboundComposer
 from nora.agent.reasoning_strip import ReasoningStripWatch
@@ -303,10 +303,7 @@ def check_outcome(
                 if not deliverer.called:
                     reason = stop_reason if stop_reason in BUDGET_STOP_REASONS else "no_send_call"
                     log.warning("%s (tag=%s); dropping the model's text", reason, tag_id)
-                    metrics.inc(
-                        "nora_silent_failures_total", reason=reason, platform=platform,
-                        audience=audience,
-                    )
+                    record_silent_failure(reason=reason, platform=platform, audience=audience)
             elif llm_state is not None:  # a delivered reply implies a successful invocation
                 llm_state.last_success_at = time.time()
             otel_trace.get_current_span().set_attributes({

@@ -66,10 +66,15 @@ import logging
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
-from ..obs.metrics import Metrics
+from opentelemetry.metrics import get_meter
+
 from .egress import _E164, _canonical, scan_identifiers
 from .security import looks_like_coordinate
+
+DREAM_SCREENED = get_meter(__name__).create_counter("nora.dream.screened")
+
 
 __all__ = ["Rejection", "offence", "screen"]
 
@@ -184,7 +189,7 @@ def text_offence(text: str, *, content_checks: bool = True) -> str | None:
 
 
 def screen(
-    *, adaptor: str, items: Sequence[Mapping[str, object]], metrics: Metrics,
+    *, adaptor: str, items: Sequence[Mapping[str, object]], metrics: Any,
     content_checks: bool = True,
 ) -> tuple[tuple[Mapping[str, object], ...], tuple[Rejection, ...]]:
     """Split a Dreamer envelope's items into (kept, rejected).
@@ -204,7 +209,7 @@ def screen(
             continue
         reason, path = found
         rejected.append(Rejection(index=index, reason=reason, path=path))
-        metrics.inc("nora_dream_screened_total", adaptor=adaptor, reason=reason)
+        DREAM_SCREENED.add(1, {"adaptor": adaptor, "reason": reason})
         log.warning(
             "dream_screened: adaptor=%s item=%d reason=%s path=%s",
             adaptor, index, reason, path,

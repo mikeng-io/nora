@@ -508,10 +508,9 @@ def test_identitys_anchors_stay_in_step_with_the_skills_spec(store):
     that the skill's spec has stopped naming at all.
     """
     from nora.doctrine.loader import DoctrineStore
-    from nora.obs.metrics import Metrics
 
     identity_body = DoctrineStore(
-        ROOT / "nora" / "doctrine", canary="C", metrics=Metrics(),
+        ROOT / "nora" / "doctrine", canary="C",
     ).get(applies_to="tag").doctrine_text
     identity_section = identity_body[identity_body.index('name="identity"'):]
     identity_section = identity_section[:identity_section.index("</section>")].lower()
@@ -568,9 +567,8 @@ def test_the_image_skill_is_not_in_the_assembled_doctrine():
     that NO appearance content reaches doctrine at all.
     """
     from nora.doctrine.loader import DoctrineStore
-    from nora.obs.metrics import Metrics
 
-    store = DoctrineStore(ROOT / "nora" / "doctrine", canary="C", metrics=Metrics())
+    store = DoctrineStore(ROOT / "nora" / "doctrine", canary="C")
     for audience in ("tag", "heartbeat", "participation", "proactive"):
         text = store.get(applies_to=audience).doctrine_text
         assert "Eight anchors" not in text
@@ -625,10 +623,9 @@ def self_account() -> str:
       serves skill bodies.
     """
     from nora.doctrine.loader import DoctrineStore
-    from nora.obs.metrics import Metrics
 
     doctrine = DoctrineStore(
-        ROOT / "nora" / "doctrine", canary="C", metrics=Metrics(),
+        ROOT / "nora" / "doctrine", canary="C",
     ).get(applies_to="tag")
     # The self-account a ROOM receives is three sections: identity.md (true on
     # any surface), belonging.md (her place in a group, and the two halves that
@@ -663,10 +660,9 @@ def _baked_inputs() -> tuple[tuple[str, str], ...]:
     This is the source for «Its address is not baked into you either» — a claim
     about what SHIPS inside her, so it is measured against what ships."""
     from nora.doctrine.loader import DoctrineStore
-    from nora.obs.metrics import Metrics
 
     doctrine = DoctrineStore(
-        ROOT / "nora" / "doctrine", canary="C", metrics=Metrics(),
+        ROOT / "nora" / "doctrine", canary="C",
     ).get(applies_to="tag")
     inputs = [(f"doctrine:{s.name}", s.body) for s in doctrine.sections]
     inputs += [
@@ -703,8 +699,8 @@ def _live_inputs() -> tuple[tuple[str, str], ...]:
     from nora.app.fire import compute_occasion
     from nora.domain.compute import ComputeJob, ComputeJobState
     from nora.domain.ports import ImageResult, JobResult, JobStatus
-    from nora.obs.metrics import Metrics
     from nora.persons import Persons
+    from nora.testing.metrics import metric_readback
 
     #: `ImageGenerator` has no fake in `nora/testing/` (R-C):
     #: `tests/architecture/test_port_fakes_live_in_nora_testing.py::_ALLOWED`
@@ -731,7 +727,7 @@ def _live_inputs() -> tuple[tuple[str, str], ...]:
         s.name: s
         for s in build_tool_specs(
             store=None, conversation_id="g1", conversation_type="group",
-            persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+            persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
             room=room,
             transit_source=None, route_source=None,
             question="點去", context_window=40,
@@ -899,7 +895,6 @@ def test_the_view_is_named_as_material_she_may_not_recite_not_as_a_sanction(
 
     from nora.agent.registry import ToolRegistry
     from nora.doctrine.loader import DoctrineStore
-    from nora.obs.metrics import Metrics
     from nora.web.doctrine import build_doctrine_payload
     from nora.web.skills import build_skills_payload
     from nora.web.tools import build_tools_payload
@@ -922,7 +917,7 @@ def test_the_view_is_named_as_material_she_may_not_recite_not_as_a_sanction(
     guards = (ROOT / "nora" / "agent" / "guards.py").read_text()
     assert "say you cannot check the rest rather than " in _flat(guards)
 
-    store = DoctrineStore(ROOT / "nora" / "doctrine", canary="C", metrics=Metrics())
+    store = DoctrineStore(ROOT / "nora" / "doctrine", canary="C")
     served = build_doctrine_payload(doctrine_store=store)
     in_her_prompt = {s.body.strip() for s in store.get(applies_to="tag").sections}
     assert served and all(s["body"] for s in served)

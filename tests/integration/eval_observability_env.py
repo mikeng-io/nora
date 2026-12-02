@@ -126,12 +126,12 @@ async def model_round_trip(requests, *, sentinel="", rounds=2, reasoning_prefill
             retry=factory.build_retry_policy(timeout_seconds=5))
         if reasoning_prefill:
             from nora.agent.reasoning_strip import ReasoningStripWatch
-            from nora.obs.metrics import Metrics
+            from nora.testing.metrics import metric_readback
             agent.messages.append({"role": "assistant", "content": [
                 {"reasoningContent": {"reasoningText": {"text": "Generated carried reasoning"}}},
                 {"text": "Generated previous answer"},
             ]})
-            agent.hooks.add_hook(ReasoningStripWatch(path="tag", metrics=Metrics()))
+            agent.hooks.add_hook(ReasoningStripWatch(path="tag", metrics=metric_readback()))
         result = await factory.invoke(
             agent, "5 " + sentinel, invocation_state={}, limits=factory.build_limits(
             turns=4, output_tokens=200, total_tokens=1000))

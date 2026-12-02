@@ -32,7 +32,6 @@ from nora.app.bridge_queue import (
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
-from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import (
     Envelope,
@@ -47,6 +46,7 @@ from nora.platform.bridge.queue import (
 )
 from nora.platform.bridge.rehydrate import message_to_dict
 from nora.testing import FakeAgentRunner, ScriptedTurn
+from nora.testing.metrics import metric_readback
 from tests.integration.test_bridge_observability import (
     _jaeger_trace,
     _sink_spans,
@@ -634,7 +634,7 @@ async def test_runtime_exposes_bounded_inspection(
     store, _, stream = bridge
     env = _envelope("inspect me", 2006)
     await _produce(redis_client, stream, env)
-    metrics = Metrics()
+    metrics = metric_readback()
     reader = _reader(redis_client, store, metrics=metrics)
     runner = _runner(store, redis_client, harness)
     inspector = QueueInspector(redis_client, engine=store._engine,
@@ -662,7 +662,7 @@ async def test_failed_stream_inspection_is_unavailable_not_zero(
     aggregate is `unavailable`, and NO backlog gauge is published."""
     store, _, stream = bridge
     await _produce(redis_client, stream, _envelope("kept", 2007))
-    metrics = Metrics()
+    metrics = metric_readback()
     inspector = QueueInspector(redis_client, engine=store._engine,
                                metrics=metrics)
     result = await inspector.inspect(

@@ -56,7 +56,7 @@ from nora.domain.prompt import age, escape, stamp
 from nora.domain.social_stream import PersonSocialItem, RecordedCounts, to_us
 from nora.language.background_identity import BackgroundIdentity
 from nora.language.character_session import AccountNotRecordableError, EntitySessions
-from nora.obs.metrics import Metrics
+from nora.obs.logging import EGRESS_BLOCKS
 
 _CHARACTER_SESSION = get_meter(__name__).create_counter("nora.character.session")
 
@@ -443,7 +443,7 @@ Owners = Callable[[str], frozenset[str]]
 
 def _shows(
     item: PersonSocialItem, *, screen: Callable[[str], str | None], render_chars: int,
-    metrics: Metrics | None, person: str, owners: Owners,
+    metrics: Any | None, person: str, owners: Owners,
 ) -> str | None:
     """What perception made of an item's media, each reading clipped to
     `render_chars`, other people's handles redacted (`_redact`: a reading
@@ -473,8 +473,7 @@ def _shows(
     if kind is not None:
         log.warning("character: a social item's description carried a %s identifier; "
                     "withheld", kind)
-        if metrics is not None:
-            metrics.inc("nora_egress_blocks_total", kind=kind)
+        EGRESS_BLOCKS.add(1, {"kind": kind})
         return None
     return _clip(shows, SOCIAL_SHOWS_CHARS)
 
@@ -694,7 +693,7 @@ class CharacterPersonAdaptor(EntitySessions):
     def __init__(
         self, *, culture: _CultureStore, evidence: PersonEvidence,
         keys: Mapping[str, PersonKey], screen: Callable[[str], str | None],
-        render_chars: int, metrics: Metrics | None = None,
+        render_chars: int, metrics: Any | None = None,
         identity: BackgroundIdentity | None = None,
         clock: Callable[[], datetime] | None = None,
         handle_owners: Callable[[str], frozenset[str]] = lambda _handle: frozenset(),
@@ -1042,7 +1041,7 @@ class CharacterNoraAdaptor(EntitySessions):
     def __init__(
         self, *, culture: _CultureStore, evidence: NoraEvidence,
         keys: Mapping[str, NoraKey], name_of: Callable[[str | None], str],
-        metrics: Metrics | None = None,
+        metrics: Any | None = None,
         clock: Callable[[], datetime] | None = None,
         identity: BackgroundIdentity | None = None,
     ) -> None:

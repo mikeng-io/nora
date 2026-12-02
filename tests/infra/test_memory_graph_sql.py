@@ -13,7 +13,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_projection import ProjectionContext, form_batch
 from nora.infra.sql.memory_graph import WALK_SQL, SqlMemoryGraph, walk_parameters
 from nora.infra.sql.schema import MEMORY_GRAPH_REFUSAL, MEMORY_WORK_ITEM, RELATION
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from tests.contract.test_memory_graph_contract import PERSON, load
 from tests.contract.test_memory_graph_contract import _graph_db as _graph_db
 
@@ -35,7 +35,7 @@ async def sql(_graph_db):
             )
         )
     try:
-        yield SqlMemoryGraph(engine, metrics=Metrics())
+        yield SqlMemoryGraph(engine, metrics=metric_readback())
     finally:
         await engine.dispose()
 
@@ -183,7 +183,7 @@ async def test_refused_parts_are_durable(sql):
     assert any(r["part_id"] == "bad" and r["reason"] == "vocabulary" for r in rows)
 
 
-async def test_projection_failure_keeps_source_and_requeues(sql):
+async def test_projection_failure_keeps_source_and_requeues(recorded_metrics, sql):
     from nora.infra.sql import memory_index
     from nora.infra.sql.schema import MEMORY_PROJECTION_QUEUE, MESSAGES
 
@@ -216,7 +216,7 @@ async def test_projection_failure_keeps_source_and_requeues(sql):
                 await conn.execute(sa.select(MEMORY_PROJECTION_QUEUE.c.source_id))
             ).scalar_one() == str(mid)
         assert (
-            sql.metrics.get("nora_memory_projection_total", kind="message", outcome="queued") == 1
+            recorded_metrics.get('nora.memory.projection', kind="message", outcome="queued") == 1
         )
     finally:
         async with sql.engine.begin() as conn:
@@ -478,7 +478,7 @@ async def test_register_writers_enqueue_their_own_committed_revisions(sql):
     assert all(r["state"] == "pending" for r in work)
 
 
-async def test_excluded_node_retires_projection_and_counts_skip(sql):
+async def test_excluded_node_retires_projection_and_counts_skip(recorded_metrics, sql):
     from uuid import uuid4
 
     from nora.infra.sql.graph_projection import project_source
@@ -528,7 +528,7 @@ async def test_excluded_node_retires_projection_and_counts_skip(sql):
         await project_source(conn, "note", note_id)
         assert (await conn.execute(current)).scalar_one() == 0
         assert (await conn.execute(sa.select(RELATION.c.status))).scalar_one() == "retired"
-    assert sql.metrics.get("nora_memory_graph_projection_total", outcome="excluded") == 1
+    assert recorded_metrics.get('nora.memory.graph.projection', outcome="excluded") == 1
 
 
 async def test_sql_record_hub_stays_out_of_recursive_paths(sql):
@@ -662,7 +662,7 @@ async def test_projected_pointers_use_authored_display_names(sql, tmp_path):
     assert scope.members["late-unit"] == frozenset({"generated_a"})
 
 
-async def test_graph_batch_tick_records_nothing_found(sql, monkeypatch):
+async def test_graph_batch_tick_records_nothing_found(recorded_metrics, sql, monkeypatch):
     import asyncio
     from contextlib import suppress
 
@@ -673,7 +673,7 @@ async def test_graph_batch_tick_records_nothing_found(sql, monkeypatch):
 
     def record(name, value=1, **labels):
         original(name, value, **labels)
-        if name == "nora_memory_graph_batches_total":
+        if name == "nora.memory.graph.batches":
             recorded.set()
 
     monkeypatch.setattr(sql.metrics, "inc", record)
@@ -681,9 +681,9 @@ async def test_graph_batch_tick_records_nothing_found(sql, monkeypatch):
     task = asyncio.create_task(producer.run())
     try:
         await asyncio.wait_for(recorded.wait(), timeout=5)
-        assert sql.metrics.get("nora_memory_graph_batches_total", outcome="nothing_found") == 1
-        assert sql.metrics.get("nora_memory_graph_batches_total", outcome="ok") == 0
-        assert sql.metrics.get("nora_memory_graph_batches_total", outcome="unavailable") == 0
+        assert recorded_metrics.get('nora.memory.graph.batches', outcome="nothing_found") == 1
+        assert recorded_metrics.get('nora.memory.graph.batches', outcome="ok") == 0
+        assert recorded_metrics.get('nora.memory.graph.batches', outcome="unavailable") == 0
     finally:
         task.cancel()
         with suppress(asyncio.CancelledError):

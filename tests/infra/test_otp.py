@@ -19,9 +19,9 @@ from nora.doctrine.loader import DoctrineStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.otp import SqlOtpStore
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing.fakes import FakeAdapter, FakeRecordStore
+from nora.testing.metrics import metric_readback
 from tests.test_doctrine_loader import write
 
 T0 = datetime(2026, 10, 5, 9, 0, tzinfo=UTC)
@@ -65,12 +65,11 @@ def parts(tmp_path, store, request):
     doctrine = tmp_path / "doctrine"
     doctrine.mkdir()
     write(doctrine, "constraints.md", name="guardrails", order=40, body="# Guardrails\n\nBe kind.")
-    adapter, records, metrics, clock = FakeAdapter(), FakeRecordStore(), Metrics(), _Clock()
+    adapter, records, metrics, clock = FakeAdapter(), FakeRecordStore(), metric_readback(), _Clock()
     service = OtpService(
         store=store, persons=load_persons(identity), adapters={"signal": adapter},
         records=records,
-        doctrine_store=DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora",
-                                     metrics=metrics),
+        doctrine_store=DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora"),
         canary="CANARY-1", metrics=metrics, secret=b"k" * 32,
         ttl=timedelta(minutes=5), max_attempts=3, max_per_hour=2, max_per_day=3,
         clock=clock,
@@ -82,8 +81,8 @@ def _code(adapter: FakeAdapter) -> str:
     return re.search(r"\b(\d{6})\b", adapter.sent[-1][1]).group(1)
 
 
-async def test_a_code_goes_to_the_persons_own_account_and_verifies_once(parts):
-    service, adapter, records, metrics, _ = parts
+async def test_a_code_goes_to_the_persons_own_account_and_verifies_once(recorded_metrics, parts):
+    service, adapter, records, _metrics, _ = parts
     challenge = await service.request(identifier="+852 1234 5678", platform="signal",
                                       purpose="sign_in")
     target, _ = adapter.sent[-1]
@@ -91,13 +90,15 @@ async def test_a_code_goes_to_the_persons_own_account_and_verifies_once(parts):
     code = _code(adapter)
     # The audit row says a code went out, never which code.
     assert code not in records.rows[-1]["body"]
-    assert metrics.get("nora_otp_requests_total", platform="signal", outcome="sent") == 1
+    assert recorded_metrics.get('nora.otp.requests', platform="signal", outcome="sent") == 1
     assert await service.verify(challenge_id=challenge, code=code, purpose="sign_in") == "miles"
     assert await service.verify(challenge_id=challenge, code=code, purpose="sign_in") is None
 
 
-async def test_somebody_not_in_identity_toml_is_sent_nothing_and_answered_the_same(parts):
-    service, adapter, _, metrics, _ = parts
+async def test_somebody_not_in_identity_toml_is_sent_nothing_and_answered_the_same(
+    recorded_metrics, parts
+):
+    service, adapter, _, _metrics, _ = parts
     challenge = await service.request(identifier="+85299999999", platform="signal",
                                       purpose="sign_in")
     uuid.UUID(challenge)                    # an id all the same
@@ -107,7 +108,7 @@ async def test_somebody_not_in_identity_toml_is_sent_nothing_and_answered_the_sa
                                        purpose="sign_in")
     uuid.UUID(no_account)
     assert adapter.sent == []
-    assert metrics.get("nora_otp_requests_total", platform="signal", outcome="unknown") == 3
+    assert recorded_metrics.get('nora.otp.requests', platform="signal", outcome="unknown") == 3
     assert await service.verify(challenge_id=challenge, code="000000", purpose="sign_in") is None
 
 
@@ -134,13 +135,13 @@ async def test_a_code_expires_and_a_newer_one_supersedes_it(parts):
     assert await service.verify(challenge_id=second, code=second_code, purpose="sign_in") is None
 
 
-async def test_a_person_is_sent_at_most_max_per_hour_and_max_per_day_codes(parts):
-    service, adapter, _, metrics, clock = parts
+async def test_a_person_is_sent_at_most_max_per_hour_and_max_per_day_codes(recorded_metrics, parts):
+    service, adapter, _, _metrics, clock = parts
     for _ in range(3):
         await service.request(identifier="+85212345678", platform="signal", purpose="sign_in")
     assert len(adapter.sent) == 2
-    assert metrics.get(
-        "nora_otp_requests_total", platform="signal", outcome="rate_limited",
+    assert recorded_metrics.get(
+        'nora.otp.requests', platform="signal", outcome="rate_limited",
     ) == 1
     clock.now = T0 + timedelta(hours=1, seconds=1)
     await service.request(identifier="+85212345678", platform="signal", purpose="sign_in")

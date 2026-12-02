@@ -13,12 +13,12 @@ from aiohttp.test_utils import TestClient, TestServer
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.infra.sql.bridge_store import SqlBridgeStore
-from nora.obs.metrics import Metrics
 from nora.platform.bridge.envelope import Envelope
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.queue import StreamProducer
 from nora.platform.bridge.service import JournalCaptureSink, JournalPublisher
 from nora.platform.discord.bridge_app import DiscordBridge
+from nora.testing.metrics import metric_readback
 from tests.integration.test_bridge_entry_smoke import _DOTENV
 from tests.integration.test_signal_bridge_routes import wrapper
 
@@ -110,12 +110,13 @@ def rendered_service_bearers(tmp_path, api_override):
 @pytest.mark.parametrize("platform", ["signal", "discord"])
 @pytest.mark.parametrize("api_override", [None, "", API_TOKEN])
 async def test_durable_capture_records_an_event_with_the_configured_service_bearer(
+    recorded_metrics,
     platform, api_override, tmp_path, monkeypatch,
 ):
     bearer = api_override or LEGACY_TOKEN
     assert rendered_service_bearers(tmp_path, api_override) == {bearer}
     wrong_bearer = LEGACY_TOKEN if api_override else API_TOKEN
-    metrics = Metrics()
+    metrics = metric_readback()
     async with producer(platform, tmp_path, monkeypatch, metrics=metrics,
                         api_override=api_override) as (http, sink):
         for headers in ({}, {"Authorization": f"Bearer {wrong_bearer}"}):
@@ -123,8 +124,8 @@ async def test_durable_capture_records_an_event_with_the_configured_service_bear
         response = await http.get("/health", headers={"Authorization": f"Bearer {bearer}"})
         assert response.status == 200
         assert (await response.json())["ok"] is True
-        assert metrics.get(
-            "nora_bridge_queue_events_total", platform=platform, event="captured",
+        assert recorded_metrics.get(
+            'nora.bridge.queue.events', platform=platform, event="captured",
         ) == 0
         envelope = Envelope(
             platform=platform, account_key="generated-account", kind="message",
@@ -133,8 +134,8 @@ async def test_durable_capture_records_an_event_with_the_configured_service_bear
             sender_id="generated-sender", sender_name=None, sent_ms=1,
             received_ms=1, queued_ms=1, time_quality="upstream", message={})
         assert await sink.capture(envelope)
-        assert metrics.get(
-            "nora_bridge_queue_events_total", platform=platform, event="captured",
+        assert recorded_metrics.get(
+            'nora.bridge.queue.events', platform=platform, event="captured",
         ) == 1
 
 

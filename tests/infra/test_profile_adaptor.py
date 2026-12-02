@@ -27,8 +27,8 @@ from nora.infra.sql.schema import PROFILE
 from nora.language.character import CharacterRoom, PersonKey
 from nora.language.character_session import AccountNotRecordableError
 from nora.language.profile import ProfileEvidence, ProfilePersonAdaptor
-from nora.obs.metrics import Metrics
 from nora.testing import InMemoryCharacterEvidence, InMemoryCultureStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 DAY = 86_400_000
 T0 = 1_790_000_000_000
@@ -79,7 +79,7 @@ async def env(clean_pg_url: str) -> Any:
 
 def _adaptor(engine: Any, *, reads: InMemoryCharacterEvidence | None = None,
              culture: InMemoryCultureStore | None = None,
-             metrics: Metrics | None = None) -> ProfilePersonAdaptor:
+             metrics: RecordedMetrics | None = None) -> ProfilePersonAdaptor:
     profile = SqlProfileStore(engine, screen=lambda _t: None)
     reads = reads or InMemoryCharacterEvidence()
     return ProfilePersonAdaptor(
@@ -153,7 +153,7 @@ async def test_a_staged_write_lands_only_at_commit_under_the_runs_provenance(env
 
 
 async def test_a_refused_write_answers_the_rule_it_broke_and_stages_nothing(recorded_metrics, env):
-    metrics = Metrics()
+    metrics = metric_readback()
     adaptor = _adaptor(env, metrics=metrics)
     await adaptor.inputs(key=KEY, batch=BATCH)
     write, _no_change = adaptor.verbs(key=KEY)
@@ -167,7 +167,7 @@ async def test_a_refused_write_answers_the_rule_it_broke_and_stages_nothing(reco
 
 
 async def test_an_unsettled_person_batch_is_never_abandoned(recorded_metrics, env):
-    metrics = Metrics()
+    metrics = metric_readback()
     adaptor = _adaptor(env, metrics=metrics)
     for _ in range(5):
         await adaptor.inputs(key=KEY, batch=BATCH)

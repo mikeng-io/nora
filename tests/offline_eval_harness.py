@@ -275,7 +275,7 @@ async def _drain(background) -> None:
 # `nora_media_fetch_total` which carries NO `tool` label and so cannot be
 # reconstructed by name — it is deliberately not an intent-graph node, and
 # `evals.evaluators.UNMEASURABLE_LIVE` + its guard test fail closed if one is added.
-_TOOL_CALL_METRICS = ("nora_tool_calls_total", "nora_room_lookups_total")
+_TOOL_CALL_METRICS = ("nora.tool.calls", "nora.room.lookups")
 
 
 def _stop_reason_from_metrics(metrics: Metrics) -> str | None:
@@ -307,7 +307,7 @@ def _silent_failures_from_metrics(metrics: Metrics) -> dict[str, int]:
     """
     out: dict[str, int] = {}
     for (name, labels), value in metrics.snapshot().items():
-        if name == "nora_silent_failures_total" and value:
+        if name == "nora.silent.failures" and value:
             reason = dict(labels).get("reason", "")
             if reason:
                 out[reason] = out.get(reason, 0) + int(value)
@@ -360,7 +360,7 @@ def _participation_silence_from_metrics(metrics: Metrics) -> int:
     for what this can and cannot distinguish."""
     return int(sum(
         value for (name, _labels), value in metrics.snapshot().items()
-        if name == "nora_participation_silence_total"
+        if name == "nora.participation.silence"
     ))
 
 
@@ -494,7 +494,7 @@ async def run_case(
         DOCTRINE_DIR, strict=cfg.doctrine.strict, reload=cfg.doctrine.reload,
         canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
         trigger=cfg.engagement.trigger.text, language_hint=cfg.doctrine.language_hint,
-        tool_names=TOOL_NAMES, metrics=metrics,
+        tool_names=TOOL_NAMES,
     )
 
     with (

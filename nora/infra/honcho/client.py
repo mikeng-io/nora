@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 import aiohttp
+from opentelemetry.metrics import get_meter
 
 from nora.domain.models import strip_mention_placeholders
 from nora.domain.ports import MemoryHealth, MessageHits, Recollection
@@ -178,7 +179,6 @@ def _conclusions(representation: Any) -> tuple[str, ...]:
         out.append(line)
     return tuple(out)
 
-
 #: Honcho reserves this peer-name prefix for the peer that BACKS a named scope
 #: (`src/utils/scopes.py::SCOPE_PEER_PREFIX`, honcho v3.1.2): scope `friends`
 #: is observer peer `scope.friends`. The public API hides it everywhere except
@@ -229,7 +229,6 @@ class HonchoRoute:
     grouping's person models live (`identity.toml`'s binding). This value
     carries only the Honcho half: by the time a call is routed, which Nora
     workspace it came from has already decided everything it can."""
-
     workspace: str
     scope: str | None = None
 
@@ -255,7 +254,6 @@ class WorkspaceRouter:
     `honcho.workspace_id`, and anything unknown (a harness's synthetic room)
     falls back to it UNSCOPED. Built by `nora.app.memory_routing`, never here:
     this layer may not read the policy."""
-
     def __init__(
         self,
         default: str,
@@ -273,7 +271,6 @@ class WorkspaceRouter:
         # model across that workspace, unscoped (the portal's memory page).
         self._workspace_routes = dict(workspace_routes or {})
         self._strict = strict
-
     @property
     def default(self) -> str:
         """`honcho.workspace_id`: the implicit workspace's Honcho workspace, and
@@ -1719,3 +1716,6 @@ class HonchoClient:
         Declared so `MemoryStore.aclose()` has a real implementation to check
         against."""
         return None
+
+
+FEED_OUTCOMES = get_meter(__name__).create_counter("nora.memory.feed.outcomes")

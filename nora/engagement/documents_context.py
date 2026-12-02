@@ -31,6 +31,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any
 
 from nora.domain.documents import DocumentAuthority, DocumentStore, DocumentSummary, RoomKey
 from nora.domain.documents_context import (
@@ -39,7 +40,7 @@ from nora.domain.documents_context import (
     DocumentLine,
     DocumentsView,
 )
-from nora.obs.metrics import Metrics
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger("nora.documents.context")
 
@@ -51,7 +52,7 @@ class DocumentsContextReader:
         store: DocumentStore,
         room_ids: Callable[[str, str], frozenset[str]],
         clock: Callable[[], datetime],
-        metrics: Metrics,
+        metrics: Any,
         shown: int = DOCUMENTS_SHOWN,
         put_away: int = PUT_AWAY_SHOWN,
         timeout: float = 1.0,
@@ -129,7 +130,7 @@ class DocumentsContextReader:
             )
         except Exception:
             log.exception("documents context read failed")
-            self._metrics.inc("nora_errors_total", stage="documents_context", platform=platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'documents_context', "platform": platform})
             return DocumentsView(
                 lines=(), now=self._clock(), unavailable=True, room=f"{platform}:{conversation_id}"
             )

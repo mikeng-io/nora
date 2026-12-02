@@ -19,7 +19,7 @@ import pytest
 
 from nora.app.composition_media import _image_gen_wiring
 from nora.app.oauth_keepalive import KeepaliveTiming, OAuthKeepalive
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 HOUR = 3600.0
 DAY = 24 * HOUR
@@ -70,8 +70,14 @@ class Clock:
         return self.now
 
 
-async def _run(lane: ScriptedLane, clock: Clock, *, sleeps: int, metrics: Metrics | None = None,
-               rand: float = 0.0) -> list[float]:
+async def _run(
+    lane: ScriptedLane,
+    clock: Clock,
+    *,
+    sleeps: int,
+    metrics: RecordedMetrics | None = None,
+    rand: float = 0.0,
+) -> list[float]:
     slept: list[float] = []
 
     async def sleep(seconds: float) -> None:
@@ -80,7 +86,9 @@ async def _run(lane: ScriptedLane, clock: Clock, *, sleeps: int, metrics: Metric
             raise asyncio.CancelledError
         clock.now += seconds
 
-    keeper = OAuthKeepalive(metrics or Metrics(), clock=clock, sleep=sleep, rand=lambda: rand)
+    keeper = OAuthKeepalive(
+        metrics or metric_readback(), clock=clock, sleep=sleep, rand=lambda: rand
+    )
     timing = KeepaliveTiming(interval_seconds=DAY)
     keeper.register(lane, timing)
     with pytest.raises(asyncio.CancelledError):
@@ -116,16 +124,16 @@ async def test_a_terminal_failure_stops_hammering_and_stays_loud(caplog) -> None
     assert all("scripted" in e and "auth" in e for e in errors)
 
 
-async def test_a_crash_is_logged_counted_and_the_loop_restarted(caplog) -> None:
+async def test_a_crash_is_logged_counted_and_the_loop_restarted(recorded_metrics, caplog) -> None:
     clock = Clock()
-    metrics = Metrics()
+    metrics = metric_readback()
     lane = ScriptedLane(clock, [RuntimeError("boom"), "ok"])
     with caplog.at_level(logging.ERROR, logger="nora.app.oauth_keepalive"):
         slept = await _run(lane, clock, sleeps=3, metrics=metrics)
     # plan 0 -> crash -> restart backoff 60 -> plan 0 -> ok -> a day
     assert slept == [0.0, 60.0, 0.0, DAY]
     assert lane.calls == 2
-    assert metrics.get("nora_oauth_keepalive_restarts_total", lane="scripted") == 1
+    assert recorded_metrics.get('nora.oauth.keepalive.restarts', lane="scripted") == 1
     crashed = [r for r in caplog.records if "crashed" in r.getMessage()]
     assert crashed and crashed[0].exc_info is not None
 
@@ -167,7 +175,7 @@ async def test_every_lane_with_a_token_is_kept_whichever_provider_is_selected(
     example_config, tmp_path, provider,
 ) -> None:
     generator, keeper = _image_gen_wiring(
-        _cfg(example_config, provider), Metrics(), ENV, state_dir=tmp_path,
+        _cfg(example_config, provider), metric_readback(), ENV, state_dir=tmp_path,
     )
     assert generator is not None
     assert keeper is not None and set(keeper.lanes) == {"xai", "openai_codex"}
@@ -182,10 +190,10 @@ async def test_a_lane_without_a_token_or_with_keepalive_off_is_not_kept(
     cfg = _cfg(example_config, "xai")
     xai = cfg.image_gen.xai.model_copy(update={"keepalive": False})
     cfg = cfg.model_copy(update={"image_gen": cfg.image_gen.model_copy(update={"xai": xai})})
-    _, keeper = _image_gen_wiring(cfg, Metrics(), ENV, state_dir=tmp_path)
+    _, keeper = _image_gen_wiring(cfg, metric_readback(), ENV, state_dir=tmp_path)
     assert keeper is not None and keeper.lanes == ("openai_codex",)
     _, none = _image_gen_wiring(
-        _cfg(example_config, "xai"), Metrics(), {"XAI_OAUTH_REFRESH_TOKEN": ""},
+        _cfg(example_config, "xai"), metric_readback(), {"XAI_OAUTH_REFRESH_TOKEN": ""},
         state_dir=tmp_path,
     )
     assert none is None
@@ -197,8 +205,8 @@ async def test_image_generation_off_keeps_nothing_and_composing_starts_nothing(
     """Off: no lane, no keeper. On: composing spawns no task, because the
     eval subject composes this graph too; only `nora/__main__.py` starts it."""
     assert _image_gen_wiring(
-        _cfg(example_config, "xai", enabled=False), Metrics(), ENV, state_dir=tmp_path,
+        _cfg(example_config, "xai", enabled=False), metric_readback(), ENV, state_dir=tmp_path,
     ) == (None, None)
     before = asyncio.all_tasks()
-    _image_gen_wiring(_cfg(example_config, "xai"), Metrics(), ENV, state_dir=tmp_path)
+    _image_gen_wiring(_cfg(example_config, "xai"), metric_readback(), ENV, state_dir=tmp_path)
     assert asyncio.all_tasks() == before

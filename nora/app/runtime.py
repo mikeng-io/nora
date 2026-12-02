@@ -41,6 +41,9 @@ from typing import Any, Protocol
 
 from opentelemetry import context as otel_context
 from opentelemetry.context import _SUPPRESS_INSTRUMENTATION_KEY
+from opentelemetry.metrics import get_meter
+
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 from .. import tag as tag_module
 from ..agent.dream_store import model_phase, store_unit
@@ -50,7 +53,14 @@ from ..domain.models import TranscriptRow
 from ..domain.ports import DreamAdaptor
 from ..domain.ticks import seconds_to_boundary, slot_index
 from ..obs.eval_context import attach_evidence
-from ..obs.metrics import Metrics
+
+_meter = get_meter(__name__)
+_ADAPTER_RESTARTS = _meter.create_counter("nora.adapter.restarts")
+_DREAM_BATCH_SHRUNK = _meter.create_counter("nora.dream.batch.shrunk")
+_DREAM_EVIDENCE_LOST = _meter.create_counter("nora.dream.evidence.lost")
+_DREAM_SKIPPED = _meter.create_counter("nora.dream.skipped")
+_DREAM_UNIT_TIMEOUT = _meter.create_counter("nora.dream.unit.timeout")
+
 
 log = logging.getLogger("nora.app.runtime")
 
@@ -112,7 +122,7 @@ class _PrunableStore(Protocol):
     async def prune_all(self) -> int: ...
 
 
-async def prune_loop(store: _PrunableStore, metrics: Metrics, *, interval_seconds: float) -> None:
+async def prune_loop(store: _PrunableStore, metrics: Any, *, interval_seconds: float) -> None:
     """The retention sweep: sleep, prune, log a non-zero count,
     and on failure log + count `nora_errors_total{stage=prune}` and keep looping
     — a failing sweep must never take the loop, or the process, down with it.
@@ -125,7 +135,7 @@ async def prune_loop(store: _PrunableStore, metrics: Metrics, *, interval_second
                 log.info("pruned %d rows past the retention window", deleted)
         except Exception:
             log.exception("prune sweep failed")
-            metrics.inc("nora_errors_total", stage="prune")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'prune'})
 
 
 class _DrainsIndexQueue(Protocol):
@@ -143,7 +153,7 @@ class _EmbedsIndexNodes(Protocol):
 
 
 async def memory_drain_loop(
-    store: _DrainsIndexQueue, metrics: Metrics, *, interval_seconds: float,
+    store: _DrainsIndexQueue, metrics: Any, *, interval_seconds: float,
     embed: _EmbedsIndexNodes | None = None,
 ) -> None:
     """Re-project what the memory index queued, `prune_loop`'s shape: sleep, drain, and on
@@ -165,7 +175,7 @@ async def memory_drain_loop(
                 log.info("memory index drain re-projected %d queued sources", tried)
         except Exception:
             log.exception("memory index drain failed")
-            metrics.inc("nora_errors_total", stage="memory_drain")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'memory_drain'})
         if embed is None:
             continue
         try:
@@ -174,7 +184,7 @@ async def memory_drain_loop(
                 log.info("memory index embedding tried %d nodes", embedded)
         except Exception:
             log.exception("memory index embedding failed")
-            metrics.inc("nora_errors_total", stage="memory_embed")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'memory_embed'})
 
 
 class _SweepsComputerSessions(Protocol):
@@ -185,7 +195,7 @@ class _SweepsComputerSessions(Protocol):
 
 
 async def computer_sweep_loop(
-    sweeper: _SweepsComputerSessions, metrics: Metrics, *, interval_seconds: float,
+    sweeper: _SweepsComputerSessions, metrics: Any, *, interval_seconds: float,
 ) -> None:
     """Expire idle computer sessions, `prune_loop`'s
     shape and discipline: sleep, sweep, log a non-zero count, and on failure
@@ -200,7 +210,7 @@ async def computer_sweep_loop(
                 log.info("expired %d computer sessions", expired)
         except Exception:
             log.exception("computer session sweep failed")
-            metrics.inc("nora_errors_total", stage="computer_sweep")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'computer_sweep'})
 
 
 class _TicksComputerQueue(Protocol):
@@ -211,7 +221,7 @@ class _TicksComputerQueue(Protocol):
 
 
 async def computer_queue_loop(
-    runner: _TicksComputerQueue, metrics: Metrics, *, tick_seconds: float = 1.0,
+    runner: _TicksComputerQueue, metrics: Any, *, tick_seconds: float = 1.0,
 ) -> None:
     """Grant the scope FIFOs and sweep dead grants
     (`nora.app.computer_queue.ComputerQueueRunner`), `prune_loop`'s
@@ -223,7 +233,7 @@ async def computer_queue_loop(
             await runner.tick()
         except Exception:
             log.exception("computer queue tick failed")
-            metrics.inc("nora_errors_total", stage="computer_queue")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'computer_queue'})
         await asyncio.sleep(tick_seconds)
 
 
@@ -235,7 +245,7 @@ class _SweepsBrowserTabs(Protocol):
 
 
 async def computer_browser_sweep_loop(
-    manager: _SweepsBrowserTabs, metrics: Metrics, *, interval_seconds: float,
+    manager: _SweepsBrowserTabs, metrics: Any, *, interval_seconds: float,
 ) -> None:
     """Expire idle task-owned tabs and stop idle browsers
     (`ScopeBrowserManager.sweep`), `computer_sweep_loop`'s discipline.
@@ -248,7 +258,7 @@ async def computer_browser_sweep_loop(
                 log.info("expired %d computer browser tabs", expired)
         except Exception:
             log.exception("computer browser sweep failed")
-            metrics.inc("nora_errors_total", stage="computer_browser_sweep")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'computer_browser_sweep'})
 
 
 class ComputerLifecycle:
@@ -265,7 +275,7 @@ class ComputerLifecycle:
     """
 
     def __init__(self, *, runner: Any = None, manager: Any = None,
-                 metrics: Metrics, sweep_seconds: float,
+                 metrics: Any, sweep_seconds: float,
                  tick_seconds: float = 1.0, sessions: Any = None,
                  session_seconds: float = 300.0) -> None:
         self._runner = runner
@@ -324,7 +334,7 @@ class _ProbesComputerd(Protocol):
 
 
 async def computer_probe_loop(
-    probe: _ProbesComputerd, metrics: Metrics, *, interval_seconds: float,
+    probe: _ProbesComputerd, metrics: Any, *, interval_seconds: float,
 ) -> None:
     """Ask computerd whether it answers, on a clock (DEC-261): the first probe
     straight away (the series has no value until it runs) and then every
@@ -338,13 +348,13 @@ async def computer_probe_loop(
             await probe.probe_once()
         except Exception:
             log.exception("computer probe failed")
-            metrics.inc("nora_errors_total", stage="computer_probe")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'computer_probe'})
         await asyncio.sleep(interval_seconds)
 
 
 async def debounce_sweep_loop(
     debounce: tag_module.Debounce,
-    metrics: Metrics,
+    metrics: Any,
     *,
     interval_seconds: float,
     ttl_seconds: float,
@@ -361,7 +371,7 @@ async def debounce_sweep_loop(
                 log.info("debounce sweep dropped %d stale entries", dropped)
         except Exception:
             log.exception("debounce sweep failed")
-            metrics.inc("nora_errors_total", stage="debounce_sweep")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'debounce_sweep'})
 
 
 class _ClosesParticipationWindows(Protocol):
@@ -377,7 +387,7 @@ class _ClosesParticipationWindows(Protocol):
 
 async def participation_loop(
     trigger: _ClosesParticipationWindows,
-    metrics: Metrics,
+    metrics: Any,
     *,
     tick_seconds: float,
     sweep_ttl_seconds: float,
@@ -407,7 +417,7 @@ async def participation_loop(
                 log.info("participation sweep dropped %d stale room(s)", dropped)
         except Exception:
             log.exception("participation tick failed")
-            metrics.inc("nora_errors_total", stage="participation")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'participation'})
 
 
 @dataclass(frozen=True)
@@ -430,7 +440,7 @@ class SupervisedAdapter:
 
 async def supervise_adapter(
     adapter: SupervisedAdapter,
-    metrics: Metrics,
+    metrics: Any,
     *,
     base_delay_seconds: float = 1.0,
     max_delay_seconds: float = 60.0,
@@ -453,7 +463,7 @@ async def supervise_adapter(
             raise
         except Exception:
             log.exception("adapter %s listen() failed; restarting", adapter.platform)
-            metrics.inc("nora_adapter_restarts_total", platform=adapter.platform)
+            _ADAPTER_RESTARTS.add(1, {"platform": adapter.platform})
             await asyncio.sleep(delay)
             delay = min(delay * 2, max_delay_seconds)
 
@@ -461,7 +471,7 @@ async def supervise_adapter(
 def start_adapters(
     background: BackgroundTasks,
     adapters: Sequence[SupervisedAdapter],
-    metrics: Metrics,
+    metrics: Any,
 ) -> list[asyncio.Task[None]]:
     """Spawns one supervised task per adapter, tracked by `background` like
     every other fire-and-forget coroutine — the strong-reference requirement
@@ -861,7 +871,7 @@ async def _dream_run(
 
 async def _dream_adaptor_once(
     *, adaptor: DreamAdaptor, runtime: _AdaptorRunner,
-    record: _SinceReadable, language: _ConsolidationCursor, metrics: Metrics,
+    record: _SinceReadable, language: _ConsolidationCursor, metrics: Any,
     key: str, safety_lag: int, quiet_seconds: float, max_age_seconds: float,
     batch_limit: int,
     media_join: MediaJoin | None = None,
@@ -959,11 +969,7 @@ async def _dream_adaptor_once(
         # slot 2` run the same scheduled occasion twice. Forward movement
         # past the fired slot fires exactly once, in the new slot.
         if fired_at is not None and _slot(now, sched) <= _slot(fired_at, sched):
-            # COUNTED, not silently returned: `nora_dream_run_total` counts
-            # runs and not their reason, so a schedule that never fires and a
-            # tier with nothing to do would be the same series. A hold is the
-            # reading that separates them.
-            metrics.inc("nora_dream_skipped_total", reason="schedule")
+            _DREAM_SKIPPED.add(1, {"reason": 'schedule'})
             return None
         status = (await _dream_run(runtime, adaptor=adaptor, key=key, batch=())).status
         # Stamped AFTER the run, and NEVER on `unavailable`.
@@ -1004,7 +1010,7 @@ async def _dream_adaptor_once(
     # oldest surviving row means messages were deleted before they were ever
     # read — R-27's `unavailable`, never `nothing_found`.
     if await language.watermark_is_behind_the_record(scope_id=key, watermark=watermark):
-        metrics.inc("nora_dream_evidence_lost_total", scope=key)
+        _DREAM_EVIDENCE_LOST.add(1, {"scope": key})
 
     lag = await language.lag(scope_id=key, after_id=watermark)
     quiet = await language.seconds_since_last_message(scope_id=key)
@@ -1039,7 +1045,7 @@ async def _dream_adaptor_once(
         # a unit quietly healing itself and a unit that never had a problem
         # look identical in `nora_dream_run_total`. This series says
         # «something about THIS range does not fit».
-        metrics.inc("nora_dream_batch_shrunk_total", adaptor=adaptor.name)
+        _DREAM_BATCH_SHRUNK.add(1, {"adaptor": adaptor.name})
         log.warning(
             "dream batch shrunk after %d consecutive failures: adaptor=%s "
             "scope=%s limit=%d (from %d)",
@@ -1058,11 +1064,6 @@ async def _dream_adaptor_once(
     outcome = await _dream_run(runtime, adaptor=adaptor, key=key, batch=batch)
 
     if outcome.status == "unavailable":
-        # NOBODY READ THIS BATCH. Hold the cursor — this is
-        # `ExtractionUnparseableError`'s guarantee, now a value: advancing here
-        # consumes those messages permanently with nothing left to retry, and
-        # `nora_dream_evidence_lost_total` above is structurally blind to it
-        # (it measures PRUNING). An ERROR is never a PASS.
         return outcome.status
 
     if batch:
@@ -1089,7 +1090,7 @@ async def _dream_adaptor_once(
 
 async def _dream_evidence_once(
     *, adaptor: DreamAdaptor, runtime: _AdaptorRunner,
-    language: _ConsolidationCursor, metrics: Metrics, evidence: _KeyEvidence,
+    language: _ConsolidationCursor, metrics: Any, evidence: _KeyEvidence,
     key: str, sched: AdaptorSchedule | None, batch_limit: int,
     max_age_seconds: float,
 ) -> str | None:
@@ -1142,7 +1143,7 @@ async def _dream_evidence_once(
 
 async def dream_loop(
     record: _SinceReadable, language: _ConsolidationCursor,
-    metrics: Metrics, *,
+    metrics: Any, *,
     scopes: Callable[[], Sequence[str]], tick_seconds: float,
     safety_lag: int, quiet_seconds: float, max_age_seconds: float,
     batch_limit: int,
@@ -1379,8 +1380,7 @@ async def dream_loop(
                 # declared above. `unit_deadline.expired()` is what tells
                 # this apart from the `else` branch below: a `TimeoutError`
                 # that is not ours is an ORDINARY failure, not a wedge.
-                metrics.inc(
-                    "nora_dream_unit_timeout_total", adaptor=adaptor.name)
+                _DREAM_UNIT_TIMEOUT.add(1, {"adaptor": adaptor.name})
                 log.error(
                     "dream unit timed out after %.0fs (adaptor=%s key=%s) — "
                     "[dreamer] max_unit_hold_seconds fired and the whole "
@@ -1409,7 +1409,7 @@ async def dream_loop(
                 # adaptor's own backoff, never its siblings', and never
                 # silently dropped.
                 log.exception("dream cycle failed for %s", unit)
-                metrics.inc("nora_errors_total", stage="dream")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'dream'})
                 _count_failure(unit)
         finally:
             running.discard(unit)
@@ -1432,7 +1432,7 @@ async def dream_loop(
                     keys = await _keys_for(adaptor)
                 except Exception:
                     log.exception("dream population unavailable for %s", adaptor.name)
-                    metrics.inc("nora_errors_total", stage="dream")
+                    STAGE_UNAVAILABLE.add(1, {"stage": 'dream'})
                     continue
                 for key in keys:
                     # `unit`, not `key`: the lock, the failure count and the
@@ -1443,9 +1443,7 @@ async def dream_loop(
                         # `nora_dream_skipped_total` carries `("reason",)` and
                         # nothing else, and adding a label to a live series
                         # breaks whatever is summing it.
-                        metrics.inc(
-                            "nora_dream_skipped_total",
-                            reason="in_flight_adaptor")
+                        _DREAM_SKIPPED.add(1, {"reason": 'in_flight_adaptor'})
                         continue
                     if failures.get(unit) and not _backoff_elapsed(
                         unit, failures[unit], last_failure_at,

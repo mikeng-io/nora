@@ -66,6 +66,7 @@ from typing import Any, Protocol
 from uuid import UUID
 
 from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
 
 from nora.agent.egress import LeakGuard, scan_reply
 from nora.agent.ports import ToolSpec
@@ -95,8 +96,15 @@ from nora.engagement.stages import deliver, invoke
 from nora.infra.social.readings import read_view
 from nora.infra.social.summons_client import BridgeResult, InstagramSummonsClient
 from nora.infra.social.views import ItemKind, ItemView, PostView, Reading
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
+
+APP_SUMMONS = get_meter(__name__).create_counter("nora.app.summons")
+
+
+_meter = get_meter(__name__)
+_SUMMONS_FOLLOW_UPS = _meter.create_counter("nora.summons.follow.ups")
+_SUMMONS_WRITES_BLOCKED = _meter.create_gauge("nora.summons.writes.blocked")
+
 
 log = logging.getLogger("nora.app.summons")
 
@@ -295,7 +303,7 @@ class SummonsOccasion:
         doctrine_store: DoctrineStore,
         registry: ToolRegistry,
         runner: invoke.AgentRunner,
-        metrics: Metrics,
+        metrics: Any,
         canary: str,
         handle: str,
         mode: str,
@@ -338,7 +346,7 @@ class SummonsOccasion:
         final — its flush is retried — so it is counted when that ends."""
         if outcome.state == "staged" and self._mode == "live":
             return
-        self._metrics.inc("nora_summons_total", outcome=outcome.state, mode=self._mode)
+        APP_SUMMONS.add(1, {"outcome": outcome.state, "mode": self._mode})
 
     async def run(self, card: SummonsCard) -> SummonsOutcome:
         outcome = await self._run(card)
@@ -463,9 +471,7 @@ class SummonsOccasion:
             after = "replied" if held else (broke or "silent")
             log.info("summons %s: follow_up %s", summons_id, after)
             otel_trace.get_current_span().set_attributes({"nora.follow_up": after})
-            self._metrics.inc(
-                "nora_summons_follow_ups_total", outcome=after, mode=self._mode,
-            )
+            _SUMMONS_FOLLOW_UPS.add(1, {"outcome": after, "mode": self._mode})
         if not held:
             # The row's state stays `silent` (its CHECK constraint names no
             # other end for a turn that held nothing); a follow-up that died
@@ -744,9 +750,9 @@ class SummonsOccasion:
                 "summons %s: the bridge latched comment writes off after an "
                 "action block; an operator must clear it", summons_id,
             )
-            self._metrics.gauge("nora_summons_writes_blocked", 1)
+            _SUMMONS_WRITES_BLOCKED.set(1)
         if result.ok:
-            self._metrics.gauge("nora_summons_writes_blocked", 0)
+            _SUMMONS_WRITES_BLOCKED.set(0)
         await self._ledger.finish(
             summons_id, state, now=self._clock(),
             reply_comment_id=result.value if result.ok else None,

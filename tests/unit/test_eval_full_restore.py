@@ -716,8 +716,8 @@ async def test_circle_memory_uses_admitted_correction_and_scoped_read(unavailabl
     from nora.agent.memory_search import MemorySearch
     from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
     from nora.domain.memory_graph import Walk
-    from nora.obs.metrics import Metrics
     from nora.subject.circle import CircleMemory
+    from nora.testing.metrics import metric_readback
     memory = CircleMemory(unavailable=unavailable)
     subject = SimpleNamespace(unit='generated-unit', room=('signal', 'generated-room'))
     await memory.populate(subject, person='generated-person', now_ms=1_790_000_000_000)
@@ -727,7 +727,7 @@ async def test_circle_memory_uses_admitted_correction_and_scoped_read(unavailabl
                      frozenset({'generated-person'}))
     target = RenderRoom(room=room, rooms=(room,), circles=(),
                         live=LiveRoom(person_ids=frozenset({'generated-person'})))
-    service = MemorySearch(memory.index, Metrics(), graph=memory.graph)
+    service = MemorySearch(memory.index, metric_readback(), graph=memory.graph)
     result = await service.read(query=query, target=target, now_ms=1_790_000_000_000,
                                 social_off=())
     assert result['status'] == ('unavailable' if unavailable else 'partial'), result
@@ -762,11 +762,11 @@ async def test_circle_gif_absence_reaches_existing_registry_boundary():
         registry = ToolRegistry(giphy=object())
         assert registry._giphy is None
     assert ToolRegistry(giphy='positive')._giphy == 'positive'
-    from nora.obs.metrics import Metrics
     from nora.testing import FakeRecordStore
+    from nora.testing.metrics import metric_readback
     specs = registry.specs(store=FakeRecordStore(), conversation_id='generated-room',
         conversation_type='group', persons=None, honcho=None,
-        deliverer=SimpleNamespace(), metrics=Metrics(), room=None)
+        deliverer=SimpleNamespace(), metrics=metric_readback(), room=None)
     tools = {spec.name: spec for spec in specs}
     result = await tools['search_gifs'].call(query='laughing noodles')
     assert result == {'status': 'unavailable', 'note': 'Reply in words instead.'}
@@ -800,10 +800,10 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     from nora.doctrine.loader import Doctrine
     from nora.engagement.subagents_context import SubagentsContextReader
     from nora.language.subagents_render import render_subagents
-    from nora.obs.metrics import Metrics
     from nora.subject import circle
     from nora.subject.recording_subagent import RecordingSubagentBackend
     from nora.testing import FakeAdapter, FakeComputeJobStore, FakeDocumentStore, FakeRecordStore
+    from nora.testing.metrics import metric_readback
     store, docs, audit, adapter = (FakeComputeJobStore(), FakeDocumentStore(),
                                     FakeRecordStore(), FakeAdapter())
     class Engine:
@@ -812,7 +812,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     monkeypatch.setattr(circle, 'SqlComputeJobStore', lambda _engine: store)
     now = datetime.fromtimestamp(1_790_000_000, UTC)
     backend = RecordingSubagentBackend()
-    metrics = Metrics()
+    metrics = metric_readback()
     subject = SimpleNamespace(database_url='unused', room=('signal', 'generated-room'),
         deps=SimpleNamespace(subagent_backend=backend, documents=docs, audit=audit,
             registry=SimpleNamespace(adapters={'signal': adapter}), metrics=metrics,
@@ -904,19 +904,19 @@ async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(
     from nora.app.summons import PUBLIC_GRANT
     from nora.doctrine.loader import DoctrineStore, identity_name
     from nora.domain.summons import SummonsContext, ThreadRow
-    from nora.obs.metrics import Metrics
     from nora.persons import load_persons
     from nora.subject import public_summons
     from nora.testing import FakeAgentRunner, ScriptedTurn
+    from nora.testing.metrics import metric_readback
     identity = tmp_path / 'generated-identity.toml'
     identity.write_text('[persons.generated]\nname="Generated"\n')
     persons = load_persons(identity)
-    metrics = Metrics()
+    metrics = metric_readback()
     doctrine_dir = Path(__file__).resolve().parents[2] / 'nora/doctrine'  # noqa: ASYNC240
     public_name = identity_name(doctrine_dir)
     doctrine = DoctrineStore(doctrine_dir, display_name=public_name,
         canary='GENERATED-CANARY', strict=True,
-        tool_names=ToolRegistry().tool_names(), metrics=metrics)
+        tool_names=ToolRegistry().tool_names())
     calls = []
     runner = FakeAgentRunner([ScriptedTurn(tool_calls=[
         ('send_reply', {'text': 'I cannot tell from this public post.'})])], on_call=calls.append)
@@ -1019,24 +1019,22 @@ def test_circle_memory_capture_measures_status_not_words():
 async def test_public_silence_requires_a_healthy_invocation(monkeypatch, reason):
     from evals.rebuilt.domain import Case as NoraCase
     from evals.rebuilt.entry import public_summons
-    from nora.obs.metrics import Metrics
+    from nora.agent.guards import record_silent_failure
     from nora.subject import public_summons as public_adapter
-
-    metrics = Metrics()
     calls = []
 
     async def turn(subject, context):
         calls.append(context.question)
         if reason:
-            subject.deps.metrics.inc(
-                "nora_silent_failures_total", reason=reason,
+            record_silent_failure(
+                reason=reason,
                 platform="instagram", audience="summons",
             )
         # The production resolved-turn API can return this on first-call errors.
         return (), None
 
     monkeypatch.setattr(public_adapter, "turn", turn)
-    subject = SimpleNamespace(deps=SimpleNamespace(metrics=metrics))
+    subject = SimpleNamespace()
     case = NoraCase(name="generated-public-silence", entry="public_summons",
                     expect="silence", input="Generated private-preference question")
     outcome = await public_summons(subject, case, now_ms=1_790_000_000_000)

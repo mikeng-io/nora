@@ -77,9 +77,9 @@ async def test_new_endpoint_matching_a_candidate_is_refused_possible_existing():
         Scope,
     )
     from nora.domain.memory_graph import Entity, Relation, Source, WorkItem
-    from nora.obs.metrics import Metrics
     from nora.testing.comprehend import InMemoryComprehendRecords
     from nora.testing.memory_graph import FakeMemoryGraph
+    from nora.testing.metrics import metric_readback
 
     graph = FakeMemoryGraph()
     graph.entities["e1"] = Entity("e1", "event", "u", "generated gala ball")
@@ -88,7 +88,7 @@ async def test_new_endpoint_matching_a_candidate_is_refused_possible_existing():
                     asserted_at=datetime.fromtimestamp(NOW / 1000, UTC))
     graph.relations[link.id] = link
     admission = MemoryProposalAdmission(
-        graph=graph, records=InMemoryComprehendRecords(), metrics=Metrics())
+        graph=graph, records=InMemoryComprehendRecords(), metrics=metric_readback())
     work = WorkItem("w1", ("stimulus", "1"), "u", "h",
                     datetime.fromtimestamp(NOW / 1000, UTC))
     fetched = GraphFetched()
@@ -190,13 +190,13 @@ def _admission_setup(graph=None):
         Scope,
     )
     from nora.domain.memory_graph import Source, WorkItem
-    from nora.obs.metrics import Metrics
     from nora.testing.comprehend import InMemoryComprehendRecords
     from nora.testing.memory_graph import FakeMemoryGraph
+    from nora.testing.metrics import metric_readback
 
     graph = graph or FakeMemoryGraph()
     admission = MemoryProposalAdmission(
-        graph=graph, records=InMemoryComprehendRecords(), metrics=Metrics())
+        graph=graph, records=InMemoryComprehendRecords(), metrics=metric_readback())
     work = WorkItem("w1", ("stimulus", "1"), "u", "h",
                     datetime.fromtimestamp(NOW / 1000, UTC))
     fetched = GraphFetched()

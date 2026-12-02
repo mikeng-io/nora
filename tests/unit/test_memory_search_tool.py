@@ -18,10 +18,10 @@ from nora.agent.tools import build_tools
 from nora.domain.lineage import RoomFacts
 from nora.domain.memory_index import IndexedNode
 from nora.language.culture import CULTURE_ADAPTOR_NAME
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeMemoryStore, FakeRosterSource
 from nora.testing.memory_index import FakeMemoryIndex, FakeQueryEmbedder
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.fakes import SinkSender
 from tests.test_room_tools import (
     _UNREACHABLE_TRANSIT,
@@ -58,7 +58,7 @@ def _tool(persons: Any, honcho: FakeMemoryStore, search: MemorySearch | None) ->
 
 def _build_with(
     persons: Any, honcho: FakeMemoryStore, search: MemorySearch | None,
-    metrics: Metrics | None = None, **extra: Any,
+    metrics: RecordedMetrics | None = None, **extra: Any,
 ) -> Any:
     room = Room(
         platform="signal", conversation_id=GROUP,
@@ -69,7 +69,7 @@ def _build_with(
     built = build_tools(
         store=_NullStore(), conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=honcho, deliverer=SinkSender(),
-        metrics=metrics or Metrics(),
+        metrics=metrics or metric_readback(),
         room=room, transit_source=_UNREACHABLE_TRANSIT, question="佢鍾唔鍾意踢波",
         context_window=40, lineage=extra.pop("lineage", _LINEAGE),
         memory_retrieval=search, **extra,
@@ -77,7 +77,7 @@ def _build_with(
     return {t.tool_name: t for t in built}
 
 
-def _dense(index: FakeMemoryIndex, metrics: Metrics) -> MemorySearch:
+def _dense(index: FakeMemoryIndex, metrics: RecordedMetrics) -> MemorySearch:
     """The search as `[memory.index] embed` builds it: dense seeds
     over the fake's vectors of model `m`, the question embedded by a fake."""
     return MemorySearch(index, metrics, embedder=FakeQueryEmbedder(), model="m")
@@ -109,7 +109,11 @@ async def test_a_bad_date_is_unavailable_and_searches_nothing(
     honcho = FakeMemoryStore(conclusions={"miles_novak": ["x"]})
     index = _index()
     result = await _call(
-        _tool(persons, honcho, _dense(index, Metrics())), query="x", person="Miles", **dates)
+        _tool(persons, honcho, _dense(index, metric_readback())),
+        query="x",
+        person="Miles",
+        **dates,
+    )
     assert result["status"] == "unavailable" and "YYYY-MM-DD" in result["note"]
     assert honcho.chats == [] and honcho.searches == [] and index.calls == []
 
@@ -117,7 +121,7 @@ async def test_a_bad_date_is_unavailable_and_searches_nothing(
 async def test_a_span_that_ends_before_it_starts_is_unavailable(persons: Any) -> None:
     index = _index()
     result = await _call(
-        _tool(persons, FakeMemoryStore(), _dense(index, Metrics())),
+        _tool(persons, FakeMemoryStore(), _dense(index, metric_readback())),
         query="x", since="2026-10-10", until="2026-10-01",
     )
     assert result["status"] == "unavailable" and result["note"]
@@ -134,7 +138,7 @@ async def test_an_ambiguous_person_is_asked_about_not_searched(tmp_path: Any) ->
     )
     index = _index()
     tools = _build_with(
-        load_persons(path), FakeMemoryStore(), _dense(index, Metrics()),
+        load_persons(path), FakeMemoryStore(), _dense(index, metric_readback()),
         members=(frozenset({"+85211111111"}), frozenset({"+85222222222"})),
     )
     result = await _call(tools["memory_search"], query="x", person="阿星")
@@ -193,7 +197,7 @@ def _graph_search(index, metrics):
 
 
 async def test_registered_search_seeds_index_and_walks_new_graph(persons):
-    metrics = Metrics()
+    metrics = metric_readback()
     search, graph = _graph_search(_index(), metrics)
     honcho = FakeMemoryStore()
     result = await _call(_tool(persons, honcho, search), query="football", depth=2)
@@ -208,7 +212,7 @@ async def test_registered_search_seeds_index_and_walks_new_graph(persons):
 
 
 async def test_registered_read_zero_returns_full_fields_and_evidence(persons):
-    search, _graph = _graph_search(_index(), Metrics())
+    search, _graph = _graph_search(_index(), metric_readback())
     tools = _build_with(persons, FakeMemoryStore(), search)
     result = await _call(tools["memory_read"], kind="event", id="generated-event", depth=0)
     assert result["status"] == "ok"
@@ -225,7 +229,7 @@ async def test_registered_read_zero_returns_full_fields_and_evidence(persons):
 
 async def test_unwired_graph_is_unavailable(persons):
     result = await _call(
-        _tool(persons, FakeMemoryStore(), _dense(_index(), Metrics())), query="football"
+        _tool(persons, FakeMemoryStore(), _dense(_index(), metric_readback())), query="football"
     )
     assert result["status"] == "unavailable" and result["note"]
 
@@ -234,7 +238,7 @@ async def test_shadow_registry_leaves_live_surface_unchanged():
     from nora.agent.registry import ToolRegistry
 
     registry = ToolRegistry()
-    search, _ = _graph_search(_index(), Metrics())
+    search, _ = _graph_search(_index(), metric_readback())
     shadow = registry.with_memory_search(search)
     assert "memory_read" in registry.withheld_tools()
     assert "memory_read" not in shadow.withheld_tools()
@@ -242,7 +246,7 @@ async def test_shadow_registry_leaves_live_surface_unchanged():
 
 
 async def test_on_an_out_of_window_node_is_never_returned_and_takes_no_slot(persons):
-    search, _ = _graph_search(_index(), Metrics())
+    search, _ = _graph_search(_index(), metric_readback())
     result = await _call(_tool(persons, FakeMemoryStore(), search), query='football',
                          since='2026-01-01')
     assert result['status'] == 'nothing_found'
@@ -256,7 +260,7 @@ async def test_on_a_person_the_room_does_not_list_is_unavailable_not_nothing(per
     from dataclasses import replace
     restricted = replace(_FRIENDS, persons=frozenset({'tyler_cortez'}))
     policy = LineagePolicy(rooms=(restricted,), _by_id={('signal', GROUP): restricted})
-    search, _ = _graph_search(_index(), Metrics())
+    search, _ = _graph_search(_index(), metric_readback())
     result = await _call(_build_with(persons, FakeMemoryStore(), search,
         lineage=policy)['memory_search'], query='football', person='Miles')
     assert result['status'] == 'unavailable' and result['note']
@@ -272,7 +276,7 @@ async def test_a_culture_pass_never_reads_another_rooms_line(persons):
     extra = IndexedNode('message', '42', 'football in the other room', _T,
                         origin_room='signal:generated-other')
     index.nodes[extra.key] = extra
-    search, graph = _graph_search(index, Metrics())
+    search, graph = _graph_search(index, metric_readback())
     graph.indexed[extra.key] = extra
     first = graph.relations['generated-authored']
     graph.relations['generated-other-authored'] = replace(first,
@@ -296,7 +300,7 @@ async def test_a_culture_pass_never_reads_another_rooms_line(persons):
     ('memory_read', {'kind': 'event', 'id': 'generated-event', 'depth': 0}),
 ])
 async def test_graph_tool_results_preserve_untrusted_memory_framing(persons, name, arguments):
-    search, _ = _graph_search(_index(), Metrics())
+    search, _ = _graph_search(_index(), metric_readback())
     tools = _build_with(persons, FakeMemoryStore(), search)
     result = await _call(tools[name], **arguments)
     assert result['status'] in {'ok', 'partial'} and result['preview']
@@ -311,7 +315,7 @@ async def test_subgraph_preserves_enabled_identifier_screen(persons, unlinked):
     index = _index()
     node = index.nodes[('message', '41')]
     index.nodes[node.key] = replace(node, text=f'football: call {phone}')
-    search, graph = _graph_search(index, Metrics())
+    search, graph = _graph_search(index, metric_readback())
     if unlinked:
         graph.relations.clear()
     result = await _call(_tool(persons, FakeMemoryStore(), search), query='football')
@@ -328,7 +332,7 @@ async def test_unlinked_profile_line_search_and_cached_read(persons, hidden):
     node = IndexedNode("profile_line", "generated-profile", "football on Sundays", _T,
                        unit="u1", persons=("miles_novak",))
     index = FakeMemoryIndex([node], embed_model="m")
-    search = MemorySearch(index, Metrics(), graph=FakeMemoryGraph(), profile_render=True,
+    search = MemorySearch(index, metric_readback(), graph=FakeMemoryGraph(), profile_render=True,
                           embedder=FakeQueryEmbedder(), model="m")
     if hidden:
         from dataclasses import replace
@@ -355,7 +359,7 @@ async def test_unlinked_profile_line_search_and_cached_read(persons, hidden):
 async def test_one_turn_reuses_its_walk_and_does_not_guess_outside_the_snapshot(
     persons, monkeypatch,
 ):
-    search, graph = _graph_search(_index(), Metrics())
+    search, graph = _graph_search(_index(), metric_readback())
     original = graph.walk
     calls = []
 
@@ -380,7 +384,7 @@ async def test_one_turn_reuses_its_walk_and_does_not_guess_outside_the_snapshot(
 async def test_a_narrowed_retry_searches_again_and_its_graph_can_be_read(
     persons, monkeypatch,
 ):
-    search, graph = _graph_search(_index(), Metrics())
+    search, graph = _graph_search(_index(), metric_readback())
     original = graph.walk
     calls = []
 
@@ -403,7 +407,7 @@ async def test_a_narrowed_retry_searches_again_and_its_graph_can_be_read(
 async def test_parallel_tools_reserve_one_database_walk(persons, monkeypatch):
     import asyncio
 
-    search, graph = _graph_search(_index(), Metrics())
+    search, graph = _graph_search(_index(), metric_readback())
     original = graph.walk
     entered, release = asyncio.Event(), asyncio.Event()
     calls = []
@@ -507,7 +511,7 @@ def _managed_tools(access, search, members):
     built = build_tools(
         store=_NullStore(), conversation_id=GROUP, conversation_type="group",
         persons=access.persons_view(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room, transit_source=_UNREACHABLE_TRANSIT,
+        metrics=metric_readback(), room=room, transit_source=_UNREACHABLE_TRANSIT,
         question="generated question", context_window=40,
         lineage=_MANAGED_LINEAGE, memory_retrieval=search,
     )
@@ -524,7 +528,7 @@ def _managed_search(access):
         embed_model="m")
     graph = FakeMemoryGraph()
     graph.indexed[("message", "41")] = index.nodes[("message", "41")]
-    return MemorySearch(index, Metrics(), graph=graph, access=access,
+    return MemorySearch(index, metric_readback(), graph=graph, access=access,
                         embedder=FakeQueryEmbedder(), model="m")
 
 

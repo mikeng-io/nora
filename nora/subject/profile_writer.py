@@ -20,7 +20,7 @@ from nora.infra.sql.language import SqlLanguageStore
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.profile import SqlProfileStore
 from nora.infra.sql.profile_inputs import SqlProfileInputs
-from nora.subject.dreaming import _samples
+from nora.obs.eval_context import capture_eval_event
 from nora.subject.knowledge import arrive
 from nora.subject.obtain import Subject
 
@@ -221,11 +221,10 @@ async def run_writer(
         if print_input:
             shown = await runtime.render_input(adaptor=chosen, key=key, batch=batch)
             return {"shown": shown, "rows": rows, "exposure": exposure}
-        ok_before = _samples(subject, "ok")
-        failed_before = _samples(subject, "unavailable")
-        result = await runtime.run(adaptor=chosen, key=key, batch=batch)
-        samples_ok = _samples(subject, "ok") - ok_before
-        samples_failed = _samples(subject, "unavailable") - failed_before
+        with capture_eval_event("nora.dream.sample") as samples:
+            result = await runtime.run(adaptor=chosen, key=key, batch=batch)
+        samples_ok = sum(sample["outcome"] == "ok" for sample in samples)
+        samples_failed = sum(sample["outcome"] == "unavailable" for sample in samples)
         after = await store.account_state(key=key)
         heads = await store.account_heads(key=key)
         if (result.status == "unavailable" or samples_ok == 0

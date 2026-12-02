@@ -38,8 +38,8 @@ import pytest
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.guards import ReplyGuard
 from nora.agent.registry import ToolRegistry
-from nora.obs.metrics import Metrics
 from nora.testing import ScriptedTurn
+from nora.testing.metrics import metric_readback
 from tests.offline_eval_evaluators import ParticipationVerdict
 from tests.offline_eval_harness import Case, run_case
 
@@ -259,21 +259,21 @@ class _After:
 
 def _guard(*, lookups: frozenset[str] | None = LOOKUPS, metrics=None) -> ReplyGuard:
     return ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-                      metrics=metrics or Metrics(), lookups=lookups)
+                      metrics=metrics or metric_readback(), lookups=lookups)
 
 
 @pytest.mark.parametrize("status", ["nothing_found", "unavailable", "refused"])
-def test_every_non_ok_answer_refuses_the_send(status):
+def test_every_non_ok_answer_refuses_the_send(recorded_metrics, status):
     """All three non-`ok` states, not just `nothing_found`. R-27 keeps them
     apart because they mean different things about the WORLD; for the question
     R-97 asks — does she now hold something the room does not — they are the
     same answer, and pinning only the first would let a `weather` outage relay
     itself into a room nobody asked in."""
-    metrics = Metrics()
+    metrics = metric_readback()
     guard = _guard(metrics=metrics)
     guard._after_tool(_After("who_said", status=status))
     assert guard.evaluate("send_reply", {"text": "I couldn't find anything"})
-    assert metrics.get("nora_guard_vetoes_total", rule="R-97") == 1
+    assert recorded_metrics.get('nora.guard.vetoes', rule="R-97") == 1
 
 
 def test_one_ok_among_several_empties_lifts_the_refusal():

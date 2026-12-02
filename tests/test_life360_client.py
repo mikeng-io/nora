@@ -30,7 +30,7 @@ from aiohttp.test_utils import TestServer
 from nora.domain.presence import WireState
 from nora.infra.life360 import Life360Client, ReadStatus
 from nora.infra.life360.members import parse_members
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 CREDENTIAL = "dGVzdC1jbGllbnQtY3JlZGVudGlhbA=="
 UA = "com.life360.android.safetymapd/KOKO/24.0.0 android/13"
@@ -280,14 +280,14 @@ async def test_a_stale_token_403_reauths_once_and_succeeds(life360):
     assert fake.requests.count("members") == 2
 
 
-async def test_a_persistent_403_backs_off_and_never_loops(life360):
+async def test_a_persistent_403_backs_off_and_never_loops(recorded_metrics, life360):
     """The ban-risk guard. A members endpoint that always
     403s must NOT trigger an unbounded re-auth loop: at most one re-auth per
     read, an alarm, and `auth_failures` climbing so the collector can back off.
     Revert the one-re-auth-per-read discipline and the token-POST count explodes."""
     fake, base = life360
     fake.members_mode = "403"
-    metrics = Metrics()
+    metrics = metric_readback()
     client = _client(base, metrics=metrics)
 
     reads = 3
@@ -299,33 +299,33 @@ async def test_a_persistent_403_backs_off_and_never_loops(life360):
     # So at most 2 token POSTs PER READ — bounded, never a tight loop.
     assert fake.requests.count("token") <= 2 * reads
     assert client.auth_failures == reads               # climbs → collector backs off
-    assert metrics.get("nora_presence_auth_alarms_total", reason="banned") == reads
+    assert recorded_metrics.get('nora.presence.auth.alarms', reason="banned") == reads
 
 
-async def test_a_429_is_ban_class_and_drives_the_backoff(life360):
+async def test_a_429_is_ban_class_and_drives_the_backoff(recorded_metrics, life360):
     """An explicit rate-limit (429) is the strongest ban-class signal: 429 →
     BANNED, `auth_failures` climbs (the collector backs off), the alarm fires,
     and it does NOT re-auth (no credential POST mid-throttle). Revert the 429
     branch and this goes red."""
     fake, base = life360
     fake.members_mode = "429"
-    metrics = Metrics()
+    metrics = metric_readback()
     client = _client(base, metrics=metrics)
     read = await client.read_circle(circle_id="c1", now_ms=NOW_MS)
     assert read.status is ReadStatus.BANNED
     assert client.auth_failures == 1
-    assert metrics.get("nora_presence_auth_alarms_total", reason="banned") == 1
+    assert recorded_metrics.get('nora.presence.auth.alarms', reason="banned") == 1
     assert fake.requests.count("token") == 1           # authed once, did NOT re-auth on 429
 
 
-async def test_a_challenge_page_is_its_own_status_and_alarms(life360):
+async def test_a_challenge_page_is_its_own_status_and_alarms(recorded_metrics, life360):
     fake, base = life360
     fake.members_mode = "challenge"
-    metrics = Metrics()
+    metrics = metric_readback()
     client = _client(base, metrics=metrics)
     read = await client.read_circle(circle_id="c1", now_ms=NOW_MS)
     assert read.status is ReadStatus.CHALLENGE        # NOT unavailable, NOT ok
-    assert metrics.get("nora_presence_auth_alarms_total", reason="challenge") == 1
+    assert recorded_metrics.get('nora.presence.auth.alarms', reason="challenge") == 1
 
 
 async def test_an_empty_circle_reads_ok_with_no_members(life360):
@@ -347,14 +347,14 @@ async def test_an_unexpected_json_shape_is_unavailable_not_empty(life360):
     assert read.status is ReadStatus.UNAVAILABLE
 
 
-async def test_a_refused_credential_is_banned_not_ok(life360):
+async def test_a_refused_credential_is_banned_not_ok(recorded_metrics, life360):
     fake, base = life360
     fake.auth_mode = "403"
-    metrics = Metrics()
+    metrics = metric_readback()
     client = _client(base, metrics=metrics)
     read = await client.read_circle(circle_id="c1", now_ms=NOW_MS)
     assert read.status is ReadStatus.BANNED
-    assert metrics.get("nora_presence_auth_alarms_total", reason="auth_403") == 1
+    assert recorded_metrics.get('nora.presence.auth.alarms', reason="auth_403") == 1
 
 
 async def test_a_token_response_without_a_token_is_banned(life360):
@@ -483,10 +483,10 @@ async def test_a_places_read_types_the_wire_and_trusts_the_asked_circle(life360)
     assert home.radius_m == pytest.approx(80.0)
 
 
-async def test_a_persistent_places_403_is_banned_and_never_loops(life360):
+async def test_a_persistent_places_403_is_banned_and_never_loops(recorded_metrics, life360):
     fake, base = life360
     fake.places_mode = "403"
-    metrics = Metrics()
+    metrics = metric_readback()
     client = _client(base, metrics=metrics)
     read = await client.read_places(circle_id="c1", now_ms=NOW_MS)
     assert read.status is ReadStatus.BANNED
@@ -496,17 +496,17 @@ async def test_a_persistent_places_403_is_banned_and_never_loops(life360):
     # The ban MUST alarm and increment auth_failures, or a places-only 403 would
     # hammer the credential silently. Reverting `_places_banned` to an inline
     # `PlacesRead(BANNED)` reds this.
-    assert metrics.get("nora_presence_auth_alarms_total", reason="banned") == 1.0
+    assert recorded_metrics.get('nora.presence.auth.alarms', reason="banned") == 1.0
     assert client.auth_failures >= 1
 
 
-async def test_a_places_challenge_page_is_its_own_status(life360):
+async def test_a_places_challenge_page_is_its_own_status(recorded_metrics, life360):
     fake, base = life360
     fake.places_mode = "challenge"
-    metrics = Metrics()
+    metrics = metric_readback()
     read = await _client(base, metrics=metrics).read_places(circle_id="c1", now_ms=NOW_MS)
     assert read.status is ReadStatus.CHALLENGE
-    assert metrics.get("nora_presence_auth_alarms_total", reason="challenge") == 1.0
+    assert recorded_metrics.get('nora.presence.auth.alarms', reason="challenge") == 1.0
 
 
 # ── token mode: Life360 refuses the password grant outright ──────────────────
@@ -532,6 +532,7 @@ async def test_token_mode_reads_on_the_static_token_and_never_posts_the_credenti
 
 @pytest.mark.parametrize("status", [401, 403])
 async def test_a_rejected_access_token_backs_off_alarms_and_never_posts_a_credential(
+    recorded_metrics,
     life360, status,
 ):
     """A dead static token is `banned` with its OWN detail and alarm — the
@@ -543,7 +544,7 @@ async def test_a_rejected_access_token_backs_off_alarms_and_never_posts_a_creden
     fake, base = life360
     fake.rejected_bearers = {STATIC}
     fake.rejected_status = status
-    metrics = Metrics()
+    metrics = metric_readback()
     client = _client(base, metrics=metrics, access_token=STATIC)
     reads = 3
     for _ in range(reads):
@@ -553,38 +554,40 @@ async def test_a_rejected_access_token_backs_off_alarms_and_never_posts_a_creden
     assert client.auth_failures == reads
     assert "token" not in fake.requests
     assert fake.requests.count("members") == reads
-    assert metrics.get("nora_presence_auth_alarms_total", reason="token_rejected") == reads
+    assert recorded_metrics.get('nora.presence.auth.alarms', reason="token_rejected") == reads
     # ONE alarm per dead-token read: a `banned` alongside would page the generic
     # PresenceAuthRefused rule for the same token as well.
-    assert metrics.get("nora_presence_auth_alarms_total", reason="banned") == 0
+    assert recorded_metrics.get('nora.presence.auth.alarms', reason="banned") == 0
 
 
-async def test_a_rejected_access_token_on_places_and_the_ping_never_posts_a_credential(life360):
+async def test_a_rejected_access_token_on_places_and_the_ping_never_posts_a_credential(
+    recorded_metrics, life360
+):
     """The places read and the on-demand ping hold the same rule: banned / False,
     alarmed, and no password grant behind them."""
     fake, base = life360
     fake.rejected_bearers = {STATIC}
-    metrics = Metrics()
+    metrics = metric_readback()
     client = _client(base, metrics=metrics, access_token=STATIC)
     places = await client.read_places(circle_id="c1", now_ms=NOW_MS)
     assert places.status is ReadStatus.BANNED
     assert "LIFE360_AUTH_TOKEN" in places.detail
     assert await client.request_location(circle_id="c1", member_id="m-live") is False
     assert "token" not in fake.requests
-    assert metrics.get("nora_presence_auth_alarms_total", reason="token_rejected") == 2
-    assert metrics.get("nora_presence_auth_alarms_total", reason="banned") == 0
+    assert recorded_metrics.get('nora.presence.auth.alarms', reason="token_rejected") == 2
+    assert recorded_metrics.get('nora.presence.auth.alarms', reason="banned") == 0
 
 
-async def test_password_mode_still_reauths_once_on_a_stale_token(life360):
+async def test_password_mode_still_reauths_once_on_a_stale_token(recorded_metrics, life360):
     """Token mode is opt-in: with no `access_token`, a 403 still drops the token
     and re-POSTs the password grant exactly once (DEC-55), and no
     `token_rejected` alarm fires."""
     fake, base = life360
-    metrics = Metrics()
+    metrics = metric_readback()
     client = _client(base, metrics=metrics)
     await client.read_circle(circle_id="c1", now_ms=NOW_MS)
     fake.members_403_countdown = 1
     read = await client.read_circle(circle_id="c1", now_ms=NOW_MS)
     assert read.status is ReadStatus.OK
     assert fake.requests.count("token") == 2
-    assert metrics.get("nora_presence_auth_alarms_total", reason="token_rejected") == 0
+    assert recorded_metrics.get('nora.presence.auth.alarms', reason="token_rejected") == 0

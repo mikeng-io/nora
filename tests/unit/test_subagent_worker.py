@@ -43,7 +43,6 @@ from nora.domain.models import PersonRef
 from nora.domain.ports import JobStatus, LaunchRequest
 from nora.domain.subagent import Decision, SubagentBrief, SubagentLaunch
 from nora.language.subagent_render import render_brief
-from nora.obs.metrics import Metrics
 from nora.testing import (
     FakeBlobStore,
     FakeComputerEventStore,
@@ -54,6 +53,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from nora.testing.metrics import metric_readback
 
 ROOT = Path(__file__).resolve().parents[2]
 MILES = PersonRef(person_id="miles", name="Miles Novak", honcho_peer_id="miles")
@@ -129,7 +129,7 @@ class _Rig:
     """Everything the worker touches, real where the production code is real."""
 
     def __init__(self, tmp_path: Path, *, leases: ComputerLeases | None = None) -> None:
-        self.metrics = Metrics()
+        self.metrics = metric_readback()
         self.sandbox = FakeSandboxRuntime()
         self.events = FakeComputerEventStore()
         self.leases = leases or ComputerLeases(live_wait_seconds=0.05)
@@ -307,7 +307,9 @@ async def test_a_tag_turn_holding_the_room_lease_does_not_block_the_worker(tmp_p
 # -- 3. the runner: bounds, report, document ids -----------------------------------------
 
 
-async def test_the_worker_stops_at_its_turn_cap_and_the_job_ends_failed_limit_turns(tmp_path):
+async def test_the_worker_stops_at_its_turn_cap_and_the_job_ends_failed_limit_turns(
+    recorded_metrics, tmp_path
+):
     rig = _Rig(tmp_path)
     model = _Script([("tool", "computer_run", {"command": "true"})] * 100)
     backend = rig.backend(model, turns=6)
@@ -316,11 +318,11 @@ async def test_the_worker_stops_at_its_turn_cap_and_the_job_ends_failed_limit_tu
     assert result.status is JobStatus.FAILED
     assert result.failure_reason == "limit_turns"
     assert "rounds" in (result.error or "")
-    assert rig.metrics.get("nora_subagent_jobs_total", outcome="limit_turns") == 1
+    assert recorded_metrics.get('nora.subagent.jobs', outcome="limit_turns") == 1
     # no per-tool ceiling: the loop ran many calls of ONE tool and nothing vetoed any of them
     assert len([r for r in rig.sandbox.runs if r[1] == "true"]) >= 4
     for rule in ("tool-budget", "memory-budget", "pass-budget"):
-        assert rig.metrics.get("nora_dream_guard_vetoes_total", adaptor="subagent",
+        assert recorded_metrics.get('nora.dream.guard.vetoes', adaptor="subagent",
                                rule=rule) == 0
 
 
@@ -390,7 +392,7 @@ async def test_an_input_outside_the_workspace_fails_the_job_before_anything_runs
     assert model.turn == 0 and rig.sandbox.runs == []
 
 
-async def test_cancel_ends_the_job_cancelled_and_stops_the_task(tmp_path):
+async def test_cancel_ends_the_job_cancelled_and_stops_the_task(recorded_metrics, tmp_path):
     rig = _Rig(tmp_path)
     backend = rig.backend(_Script([], block=True))
     job = await backend.launch(request=_request())
@@ -402,9 +404,9 @@ async def test_cancel_ends_the_job_cancelled_and_stops_the_task(tmp_path):
     assert (result.status, result.failure_reason) == (JobStatus.FAILED, "cancelled")
     status = backend.status(job)
     assert status is not None and not status.running
-    assert rig.metrics.get("nora_subagent_jobs_total", outcome="cancelled") == 1
+    assert recorded_metrics.get('nora.subagent.jobs', outcome="cancelled") == 1
     await backend.cancel(job_id=job)            # a second cancel is a no-op
-    assert rig.metrics.get("nora_subagent_jobs_total", outcome="cancelled") == 1
+    assert recorded_metrics.get('nora.subagent.jobs', outcome="cancelled") == 1
 
 
 async def test_progress_counts_rounds_and_remembers_the_last_tool(tmp_path):
@@ -442,7 +444,7 @@ def test_the_workers_guard_has_no_call_ceiling_and_every_other_adaptors_keeps_it
         guard._before_tool(before)
         assert before.cancel_tool is None
         guard._after_tool(_Ev(i))
-    other = DreamGuard(adaptor="proactive", budgets={"about": 4}, metrics=Metrics())
+    other = DreamGuard(adaptor="proactive", budgets={"about": 4}, metrics=metric_readback())
     for i in range(4):
         before = _Ev(i)
         other._before_tool(before)
@@ -594,7 +596,7 @@ async def test_staging_runs_inside_the_wall_clock(tmp_path):
     assert (result.status, result.failure_reason) == (JobStatus.FAILED, "timeout")
 
 
-async def test_a_reply_cut_at_max_tokens_is_limit_max_tokens_not_error(tmp_path):
+async def test_a_reply_cut_at_max_tokens_is_limit_max_tokens_not_error(recorded_metrics, tmp_path):
     from nora.domain.errors import PartialReplyError
 
     rig = _Rig(tmp_path)
@@ -602,7 +604,7 @@ async def test_a_reply_cut_at_max_tokens_is_limit_max_tokens_not_error(tmp_path)
     result = await _until_done(backend, await backend.launch(request=_request()))
     assert (result.status, result.failure_reason) == (JobStatus.FAILED, "limit_max_tokens")
     assert "length limit" in (result.error or "")
-    assert rig.metrics.get("nora_subagent_jobs_total", outcome="limit_max_tokens") == 1
+    assert recorded_metrics.get('nora.subagent.jobs', outcome="limit_max_tokens") == 1
 
 
 async def test_an_inner_timeout_is_an_error_and_only_the_wall_clock_is_timeout(tmp_path):

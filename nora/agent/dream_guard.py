@@ -50,6 +50,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any, Literal, get_args
 
+from opentelemetry.metrics import get_meter
 from strands.hooks import (
     AfterToolCallEvent,
     BeforeToolCallEvent,
@@ -57,9 +58,12 @@ from strands.hooks import (
     HookRegistry,
 )
 
-from ..obs.metrics import Metrics
 from .call_ledger import CallLedger
 from .guards import _list_tool_names, unknown_arguments_veto
+
+_meter = get_meter(__name__)
+_DREAM_GUARD_VETOES = _meter.create_counter("nora.dream.guard.vetoes")
+
 
 log = logging.getLogger("nora.dream_guard")
 
@@ -158,7 +162,7 @@ class DreamGuard(HookProvider):
     """
 
     def __init__(
-        self, *, adaptor: str, budgets: Mapping[str, int], metrics: Metrics,
+        self, *, adaptor: str, budgets: Mapping[str, int], metrics: Any,
         result_caps: Mapping[str, int] | None = None,
         memory_tools: frozenset[str] = frozenset(),
         memory_budget: int | None = None,
@@ -230,9 +234,7 @@ class DreamGuard(HookProvider):
         self._budget_refusals: dict[str, str] = {}
 
     def _veto(self, rule: GuardRule, message: str) -> str:
-        self._metrics.inc(
-            "nora_dream_guard_vetoes_total", adaptor=self._adaptor, rule=rule,
-        )
+        _DREAM_GUARD_VETOES.add(1, {"adaptor": self._adaptor, "rule": rule})
         log.warning("dream guard veto %s (adaptor=%s): %s", rule, self._adaptor, message)
         return message
 
@@ -297,10 +299,7 @@ class DreamGuard(HookProvider):
         if not self._memory.at_ceiling(_PASS_MEMORY):
             return None
         spent = self._memory.spent(_PASS_MEMORY)
-        self._metrics.inc(
-            "nora_dream_guard_vetoes_total",
-            adaptor=self._adaptor, rule=_MEMORY_RULE,
-        )
+        _DREAM_GUARD_VETOES.add(1, {"adaptor": self._adaptor, "rule": _MEMORY_RULE})
         log.info(
             "dream memory budget spent (adaptor=%s tool=%s reads=%d): "
             "answering unavailable", self._adaptor, tool_name, spent,
@@ -325,10 +324,7 @@ class DreamGuard(HookProvider):
         if self._pass is None or not self._pass.at_ceiling(_PASS_TOOLS):
             return None
         spent = self._pass.spent(_PASS_TOOLS)
-        self._metrics.inc(
-            "nora_dream_guard_vetoes_total",
-            adaptor=self._adaptor, rule=_PASS_RULE,
-        )
+        _DREAM_GUARD_VETOES.add(1, {"adaptor": self._adaptor, "rule": _PASS_RULE})
         log.info(
             "dream tool budget spent (adaptor=%s tool=%s calls=%d): "
             "answering unavailable", self._adaptor, tool_name, spent,

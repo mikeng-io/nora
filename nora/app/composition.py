@@ -93,6 +93,7 @@ from nora.app.composition_stores import (
 from nora.app.computer_sweeper import ComputerSessionSweeper
 from nora.app.documents_service import DocumentService, room_label, rooms_named
 from nora.app.graph_batches import GraphBatchProducer
+from nora.app.heartbeat import HeartbeatLoop
 from nora.app.lifecycle import StartupOwner
 from nora.app.memory_routing import (
     profile_scopes_of_person,
@@ -143,7 +144,6 @@ from nora.ingest.pipeline import IngestPipeline
 from nora.ingest.relevance_gate import RelevanceGate
 from nora.instructions.dreamer import DreamerInstructions
 from nora.obs.health import LLMState
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.platform.bridge.client import (
     BridgeAdapter,
@@ -205,7 +205,7 @@ class Dependencies:
     # instance to the dream loop and to lazy adoption — the two transcript
     # builders this module does not construct itself.
     media_join: MediaJoin
-    metrics: Metrics
+    metrics: Any
     policy: EngagePolicy
     # A Discord guild id → where its SPOKEN utterances are recorded, or `None`.
     # `__main__` hands
@@ -294,6 +294,7 @@ class Dependencies:
     #: The fire-time screen a `kind="proactive"` row passes before it speaks.
     #: Named for the same reason as the entry points above — it decides whether
     #: an act turn happens at all.
+    heartbeat_loop: HeartbeatLoop | None
     proactive_screen: ProactiveScreen
     adapter: SignalAdapter | BridgeAdapter
     # EVERY built adapter, keyed by platform. `adapter` above stays the concrete
@@ -385,12 +386,6 @@ class Dependencies:
     # port like `audit`/`memory` above. `None` unless `enabled` AND a provider
     # AND its key are all present; callers must behave correctly with `None`.
     speaker: Speaker | None
-    # The audio-controller seam: the per-guild
-    # voice-session registry every voice path shares, and the consumer for
-    # the controller's `/app/v1/voice/event` callbacks. Both `None` when
-    # `[speech.tts] sidecars` is empty (the consumer additionally needs
-    # `[music] enabled`) — a deployment without a controller boots unchanged
-    # and every voice verb fails closed.
     voice_hub: VoiceControllerHub | None
     voice_event_consumer: VoiceEventConsumer | None
     # The cognition loop's wake evaluator and session:
@@ -509,7 +504,7 @@ async def _compose_dependencies(
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
-    metrics = Metrics()
+    metrics = None
     _agenda_wire = importlib.import_module("nora.agenda").wire
     _computer_wire = importlib.import_module("nora.computer").wire
     _conversation_wire = importlib.import_module("nora.conversation").wire
@@ -615,7 +610,7 @@ async def _compose_dependencies(
         cfg=cfg, compute_jobs=compute_jobs, document_service=document_service, metrics=metrics
     )
     subagents_context = _subagents_subjects.subagents_context
-    _media_join = _media_wire.join(cfg=cfg, media_objects=media_objects, metrics=metrics)
+    _media_join = _media_wire.join(cfg=cfg, media_objects=media_objects)
     media_join = _media_join.media_join
     _conversation_quote = _conversation_wire.quote(audit=audit, cfg=cfg, metrics=metrics)
     quote_window = _conversation_quote.quote_window
@@ -1402,7 +1397,7 @@ async def _compose_dependencies(
         fire_path=fire_path,
         self_presence=presence_reader,
         clock=clock,
-        proactive_screen=proactive_screen,
+        heartbeat_loop=_fire_heartbeat.loop, proactive_screen=proactive_screen,
         account=account,
         doctrine=doctrine,
         doctrine_store=doctrine_store,

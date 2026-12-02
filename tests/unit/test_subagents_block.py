@@ -34,9 +34,9 @@ from nora.domain.subagents_context import (
 from nora.engagement.context import TranscriptInjection
 from nora.engagement.subagents_context import SubagentsContextReader
 from nora.language.subagents_render import render_subagents
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing import FakeComputeJobStore, FakeMemoryStore, FakeRecordStore
+from nora.testing.metrics import metric_readback
 
 NOW = datetime(2026, 10, 5, 12, tzinfo=UTC)
 ROOM = ("signal", "g-sub")
@@ -112,7 +112,11 @@ async def _store(*jobs: ComputeJob) -> FakeComputeJobStore:
 
 def _reader(store, *, worker=None, metrics=None, documents=None, **kw) -> SubagentsContextReader:
     reader = SubagentsContextReader(
-        jobs=store, clock=lambda: NOW, metrics=metrics or Metrics(), documents=documents, **kw,
+        jobs=store,
+        clock=lambda: NOW,
+        metrics=metrics or metric_readback(),
+        documents=documents,
+        **kw,
     )
     if worker is not None:
         reader.attach(worker)
@@ -272,7 +276,7 @@ async def test_a_tag_turn_titles_the_document_for_its_tagger_and_not_for_another
         )
         assembler = TranscriptInjection(
             audit=FakeRecordStore(), memory=FakeMemoryStore(), persons=persons,
-            context_window=10, metrics=Metrics(), subagents=reader,
+            context_window=10, metrics=metric_readback(), subagents=reader,
         )
         ctx = await assembler.assemble(request=EngagementRequest(
             message=msg, decision=EngageDecision(engage=True, reason="trigger_text"),
@@ -395,15 +399,20 @@ def test_the_block_sits_after_documents_and_before_standing_and_is_per_turn():
 # -- the reader never raises, and the tag turn is the only caller -----------------------
 
 
-async def test_a_store_that_is_down_is_no_block_a_counted_error_never_a_raise():
+async def test_a_store_that_is_down_is_no_block_a_counted_error_never_a_raise(recorded_metrics):
     class Down(FakeComputeJobStore):
         async def room_jobs(self, **kw):
             raise RuntimeError("db down")
 
-    metrics = Metrics()
+    metrics = metric_readback()
     assert await _reader(Down(), metrics=metrics).read(
         platform=ROOM[0], conversation_id=ROOM[1], person_id=KEN) is None
-    assert metrics.get("nora_errors_total", stage="subagents_context", platform="signal") == 1
+    assert (
+        recorded_metrics.get(
+            "nora.stage.unavailable", stage="subagents_context", platform="signal"
+        )
+        == 1
+    )
 
 
 async def test_a_store_slower_than_the_bound_is_no_block_not_a_stalled_turn():

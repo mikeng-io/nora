@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
 from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
 from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.access import IdentityAccess
@@ -63,6 +64,12 @@ from .stages import quote_target as quote_target_stage
 from .stages import scope as scope_stage
 from .stages import stimulus as stimulus_stage
 from .stages import touch as touch_stage
+
+_meter = get_meter(__name__)
+_INGEST_MESSAGES = _meter.create_counter("nora.ingest.messages")
+_DENIED_SENDERS = _meter.create_counter("nora.denied.senders")
+_INGEST_OUTCOMES = _meter.create_counter("nora.ingest.outcomes")
+
 
 log = logging.getLogger("nora.ingest.pipeline")
 
@@ -148,12 +155,11 @@ def _outcome(metrics: Any, message: NormalizedMessage, value: IngestOutcome) -> 
             value, sorted(_OUTCOMES),
         )
     try:
-        metrics.inc(
-            "nora_ingest_outcomes_total",
-            platform=message.platform,
-            conversation_type=message.conversation_type,
-            outcome=value,
-        )
+        _INGEST_OUTCOMES.add(1, {
+            "platform": message.platform,
+            "conversation_type": message.conversation_type,
+            "outcome": value,
+        })
     except Exception:  # an observation must never stop an ingest
         log.debug("ingest outcome %r not counted", value, exc_info=True)
     otel_trace.get_current_span().set_attributes({"nora.outcome": value})
@@ -287,7 +293,7 @@ class IngestPipeline:
         m = self._metrics
         tracer = otel_trace.get_tracer(__name__)
         if message.touch is None:
-            m.inc("nora_messages_total", platform=message.platform)
+            _INGEST_MESSAGES.add(1, {"nora.platform": message.platform})
 
         # The ROOM gate, before anything is written: a conversation the
         # operator has not allowlisted is not recorded at all.
@@ -455,7 +461,7 @@ class IngestPipeline:
         )
         if verdict is not None and not verdict.allowed:
             unavailable = verdict.verdict is Verdict.UNAVAILABLE
-            m.inc("nora_denied_senders_total", platform=message.platform)
+            _DENIED_SENDERS.add(1, {"platform": message.platform})
             log.warning(
                 "tagged by a sender who is not allowed in this conversation "
                 "(platform=%s person=%s verdict=%s) — not answered",
@@ -576,7 +582,7 @@ class IngestPipeline:
                 person_id=person.person_id if person else None,
             )
             if not verdict.allowed:
-                m.inc("nora_denied_senders_total", platform=message.platform)
+                _DENIED_SENDERS.add(1, {"platform": message.platform})
                 decision = EngageDecision(
                     engage=False,
                     reason=(

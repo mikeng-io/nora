@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 
 from nora.doctrine.loader import DoctrineStore
-from nora.obs.metrics import Metrics
 from tests.test_doctrine_loader import write  # reuse the frontmatter writer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +27,7 @@ def test_without_a_generated_block_there_is_no_capability_section_at_all():
     prompt says nothing about capability rather than something out of date.
     DEC-150: nothing generates it, so this is the always-true state, and the
     test is the invariant that keeps it that way."""
-    doctrine = DoctrineStore(SHIPPED, canary="C", strict=True, metrics=Metrics()).get()
+    doctrine = DoctrineStore(SHIPPED, canary="C", strict=True).get()
     assert [s.name for s in doctrine.sections] == \
         ["identity", "belonging", "voice", "conduct", "pictures", "constraints",
          "room-constraints"]
@@ -41,7 +40,7 @@ def test_version_is_not_paid_for_on_every_call():
     that says which doctrine answered a tag — but is not sent to the model.
     There is nothing she can do with it except reason about it.
     """
-    shipped = DoctrineStore(SHIPPED, canary="C", strict=True, metrics=Metrics()).get()
+    shipped = DoctrineStore(SHIPPED, canary="C", strict=True).get()
     assert "version=" not in shipped.doctrine_text
     assert shipped.versions()          # still available off the prompt path
 
@@ -61,8 +60,7 @@ def doctrine_dir(tmp_path):
 
 def _store(d) -> DoctrineStore:
     return DoctrineStore(d, canary="CANARY-XYZ", display_name="Nora",
-                        trigger="nora.000", language_hint="hk-canto-en-traditional",
-                        metrics=Metrics())
+                        trigger="nora.000", language_hint="hk-canto-en-traditional")
 
 
 def test_assembly_wraps_each_section_with_its_kind_and_description(doctrine_dir):
@@ -110,8 +108,8 @@ def test_runtime_context_is_appended_after_the_doctrine_block(doctrine_dir):
 
 def test_sha256_excludes_runtime_context(doctrine_dir):
     """RK-6: the hash is doctrine identity, not deployment context."""
-    a = DoctrineStore(doctrine_dir, canary="C1", trigger="nora.000", metrics=Metrics()).get()
-    b = DoctrineStore(doctrine_dir, canary="C2", trigger="other.999", metrics=Metrics()).get()
+    a = DoctrineStore(doctrine_dir, canary="C1", trigger="nora.000").get()
+    b = DoctrineStore(doctrine_dir, canary="C2", trigger="other.999").get()
     assert a.sha256 == b.sha256
     assert a.text != b.text
 

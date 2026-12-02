@@ -327,10 +327,10 @@ class _Worker:
 
 async def _block_body(store, worker=None) -> str:
     from nora.engagement.subagents_context import SubagentsContextReader
-    from nora.obs.metrics import Metrics
+    from nora.testing.metrics import metric_readback
 
     reader = SubagentsContextReader(
-        jobs=store, clock=lambda: NOW + timedelta(minutes=2), metrics=Metrics(),
+        jobs=store, clock=lambda: NOW + timedelta(minutes=2), metrics=metric_readback(),
     )
     if worker is not None:
         reader.attach(worker)
@@ -476,7 +476,7 @@ async def test_without_a_checkpoint_the_trimmed_worker_is_anchored_on_outputs_al
 
 async def _deliver(result: JobResult, row: ComputeJob):
     from nora.engagement.slots import ConversationSlots
-    from nora.obs.metrics import Metrics
+    from nora.testing.metrics import metric_readback
 
     spoken: list[Any] = []
 
@@ -493,7 +493,7 @@ async def _deliver(result: JobResult, row: ComputeJob):
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={SUBAGENT_KIND: _Backend()}, speak=speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=Metrics(),
+        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=metric_readback(),
         tick_seconds=1.0, clock=lambda: NOW,
     )
     await poller.tick()
@@ -536,7 +536,9 @@ def test_the_constants_the_doctrine_leans_on_are_the_ones_the_tool_enforces():
 # -- the terminal write, the pinned message on the wire, the lead ----------------
 
 
-async def test_a_checkpoint_written_before_the_row_exists_is_on_the_row_after_delivery(tmp_path):
+async def test_a_checkpoint_written_before_the_row_exists_is_on_the_row_after_delivery(
+    recorded_metrics, tmp_path
+):
     rig = _Rig(tmp_path)
     store = FakeComputeJobStore()
     backend = SubagentBackend(
@@ -549,7 +551,7 @@ async def test_a_checkpoint_written_before_the_row_exists_is_on_the_row_after_de
     row = _row(uuid4(), job)
     await store.create(row)
     assert (await store.get(row.id)).checkpoint is None
-    assert rig.metrics.get("nora_subagent_checkpoint_unwritten_total") == 1
+    assert recorded_metrics.get('nora.subagent.checkpoint.unwritten') == 1
     from nora.engagement.slots import ConversationSlots
 
     async def speak(_event):

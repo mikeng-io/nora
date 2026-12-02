@@ -251,7 +251,7 @@ async def test_the_reads_are_concurrent_not_sequential():
     assert elapsed < 0.15, f"reads look sequential ({elapsed:.3f}s for 4x50ms)"
 
 
-async def test_an_empty_card_for_a_mapped_person_is_counted():
+async def test_an_empty_card_for_a_mapped_person_is_counted(recorded_metrics):
     """The block's silent non-render is counted.
 
     `peer_card` answers `[]` for a dead endpoint, a timeout, an unknown peer
@@ -262,14 +262,14 @@ async def test_an_empty_card_for_a_mapped_person_is_counted():
     metrics = _Metrics()
     await _assemble(_Memory(card=()), metrics=metrics)
 
-    assert metrics.total("nora_peer_card_empty_total") == 1.0
+    assert recorded_metrics.get('nora.peer.card.empty') == 1.0
 
 
-async def test_a_present_card_is_not_counted_as_empty():
+async def test_a_present_card_is_not_counted_as_empty(recorded_metrics):
     metrics = _Metrics()
     await _assemble(_Memory(), metrics=metrics)
 
-    assert metrics.total("nora_peer_card_empty_total") == 0.0
+    assert recorded_metrics.get('nora.peer.card.empty') == 0.0
 
 
 # ---------------------------------------------------------------------------

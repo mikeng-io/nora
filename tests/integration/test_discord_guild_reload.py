@@ -17,8 +17,8 @@ from nora.access import IdentityAccess
 from nora.config_reload import ReloadFiles
 from nora.domain.models import NormalizedMessage
 from nora.ingest.stages import scope
-from nora.obs.metrics import Metrics
 from nora.platform.discord.channels import StaticChannelDirectory
+from nora.testing.metrics import metric_readback
 
 GUILD = "100000000000000042"
 GENERAL = "100000000000000101"
@@ -46,10 +46,10 @@ def files(tmp_path):
     identity.write_text('[persons.miles]\nname = "Miles"\n')
     files = ReloadFiles(
         policy_path=policy, identity_path=identity,
-        ai_peer="nora", default_workspace="nora", metrics=Metrics(),
+        ai_peer="nora", default_workspace="nora",
         policy_channels=StaticChannelDirectory(CHANNELS, threads={}),
     )
-    files._test_metrics = Metrics()  # ReloadFiles stores no handle; scope needs one
+    files._test_metrics = metric_readback()  # ReloadFiles stores no handle; scope needs one
     return files
 
 

@@ -218,7 +218,7 @@ async def _drive(subject: Any, *, world: Any, steps: list[dict[str, Any]],
             before = await state_mod.snapshot(
                 cast(AsyncEngine, reads), unit=scope.unit, rooms=scope.rooms,
                 profile_keys=scope.profile_keys, now_ms=_now_ms(),
-                metrics=subject.deps.metrics)
+                metrics=None)
         sent = 0
         for step in steps:
             if "send" in step or "envelope" in step:
@@ -239,8 +239,7 @@ async def _drive(subject: Any, *, world: Any, steps: list[dict[str, Any]],
                     tagged=bool(step.get("tagged")))
                 pending.append({
                     "boundary": boundary, "engine": engine,
-                    "tokens": subject.deps.metrics.get(
-                        "nora_cognition_unit_tokens_total")})
+                })
             elif "until_wakes" in step:
                 seen_wakes = await _await_wake(
                     driver, engine=engine, scope=scope, pending=pending,

@@ -46,9 +46,9 @@ from nora.engagement.slots import ConversationSlots
 from nora.ingest.pipeline import IngestPipeline
 from nora.ingest.policy import CompositePolicy, RelevanceGatePolicy, TriggerTextPolicy
 from nora.ingest.relevance_gate import RelevanceGate
-from nora.obs.metrics import Metrics
 from nora.policy import permissive_policy
 from nora.tag import Debounce
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 
 def build_offline_pipeline(
@@ -60,7 +60,7 @@ def build_offline_pipeline(
     access: IdentityAccess,
     doctrine_store: DoctrineStore,
     runner: Any,
-    metrics: Metrics | None = None,
+    metrics: RecordedMetrics | None = None,
     roster_source: RosterSource | None = None,
     tool_registry: ToolRegistry | None = None,
     tag_trace_store: Any = None,
@@ -91,7 +91,7 @@ def build_offline_pipeline(
         raise ValueError(f"extra_adapters may not replace the {adapter.platform!r} adapter")
     adapters = {adapter.platform: adapter, **(extra_adapters or {})}
     persons = access.persons_view()
-    metrics = metrics or Metrics()
+    metrics = metrics or metric_readback()
     background = BackgroundTasks()
     debounce = Debounce(cfg.engagement.trigger.min_interval_seconds)
     # `extra_engage_policies` is the participation occasion's test seam: an integration

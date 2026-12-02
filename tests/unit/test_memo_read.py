@@ -8,9 +8,9 @@ from typing import Any
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
-from nora.obs.metrics import Metrics
 from nora.testing import FakeMemoryStore, FakeRosterSource
 from nora.testing.memo_store import InMemoryMemoStore
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 GROUP = "signal:group-1"
@@ -41,7 +41,7 @@ def _tools(memos: InMemoryMemoStore | None, unit: str | None = "u") -> dict[str,
     specs = registry.specs(
         store=_NullStore(), conversation_id=GROUP, conversation_type="group",
         persons=_Persons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room,
+        metrics=metric_readback(), room=room,
     )
     return {spec.name: spec.call for spec in specs}
 

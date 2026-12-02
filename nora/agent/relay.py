@@ -67,12 +67,18 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from ..domain.managed import Verdict
 from ..domain.models import PersonRef
 from ..domain.self_presence import KnownRoom, TransportState, platform_name
 from ..language.presence_render import state_phrase
 from ..policy import Conversation, Policy
 from .egress import scan_reply
+
+_meter = get_meter(__name__)
+_AGENT_RELAY = _meter.create_counter("nora.agent.relay")
+
 
 log = logging.getLogger("nora.agent.relay")
 
@@ -126,8 +132,7 @@ class Relay:
         self._metrics = metrics
 
     def _count(self, outcome: str) -> None:
-        if self._metrics is not None:
-            self._metrics.inc(RELAY_METRIC, outcome=outcome)
+        _AGENT_RELAY.add(1, {"outcome": outcome})
 
     def _refuse(self, outcome: str, note: str) -> dict:
         self._count(outcome)

@@ -72,7 +72,9 @@ async def test_context_is_collected_before_the_model_runs(harness_factory):
     assert "m0" in h.last_prefill[1]["content"][0]["text"]
 
 
-async def test_a_model_that_writes_nothing_at_all_means_strict_silence(harness_factory):
+async def test_a_model_that_writes_nothing_at_all_means_strict_silence(
+    recorded_metrics, harness_factory
+):
     """DEC-93 narrows R-4 deliberately: the rule is «nothing reaches the group
     unless she WROTE it».
 
@@ -87,12 +89,12 @@ async def test_a_model_that_writes_nothing_at_all_means_strict_silence(harness_f
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
     assert h.sink.sent == []
-    assert h.metrics.get("nora_silent_failures_total", reason="no_send_call") == 1
-    assert h.metrics.get("nora_recovered_replies_total") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 1
+    assert recorded_metrics.get('nora.recovered.replies') == 0
     assert [r for r in await h.store.recent(conversation_id="g1", limit=10) if r.is_nora] == []
 
 
-async def test_send_reply_is_capped_at_the_budget_end_to_end(harness_factory):
+async def test_send_reply_is_capped_at_the_budget_end_to_end(recorded_metrics, harness_factory):
     """Multi-message end-to-end (DEC-42): every send up to the cap reaches the
     group; the one past it is refused (one R-2 veto).
 
@@ -109,10 +111,12 @@ async def test_send_reply_is_capped_at_the_budget_end_to_end(harness_factory):
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
     assert h.sink.texts == texts[:cap]          # the last one never reached the group
-    assert h.metrics.get("nora_guard_vetoes_total", rule="R-2") == 1
+    assert recorded_metrics.get('nora.guard.vetoes', rule="R-2") == 1
 
 
-async def test_send_to_other_group_cannot_escape_the_tagged_conversation(harness_factory):
+async def test_send_to_other_group_cannot_escape_the_tagged_conversation(
+    recorded_metrics, harness_factory
+):
     """R-3 end-to-end, asserting the invariant rather than the mechanism.
 
     The rule is "a reply may only reach the conversation that produced the
@@ -143,15 +147,15 @@ async def test_send_to_other_group_cannot_escape_the_tagged_conversation(harness
     assert h.sink.texts == ["leak"], (
         "the out-of-schema argument must be dropped, not turned into a TypeError"
     )
-    assert h.metrics.get("nora_tool_scope_violations_total", tool="send_reply") == 1
+    assert recorded_metrics.get('nora.tool.scope.violations', tool="send_reply") == 1
 
 
-async def test_llm_error_stays_silent(harness_factory):
+async def test_llm_error_stays_silent(recorded_metrics, harness_factory):
     h = await harness_factory(script=_reply_script(), raises=RuntimeError("omniroute down"))
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
     assert h.sink.sent == []
-    assert h.metrics.get("nora_silent_failures_total", reason="llm_error") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="llm_error") == 1
 
 
 async def test_lock_released_on_llm_error(harness_factory):
@@ -162,16 +166,16 @@ async def test_lock_released_on_llm_error(harness_factory):
     assert h.handler.slots.held(GROUP) is False
 
 
-async def test_lock_released_on_timeout(harness_factory):
+async def test_lock_released_on_timeout(recorded_metrics, harness_factory):
     h = await harness_factory(script=_reply_script(), delay=5.0, invocation_timeout=0.2)
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
     assert h.handler.slots.held(GROUP) is False
     assert h.sink.sent == []
-    assert h.metrics.get("nora_silent_failures_total", reason="invocation_timeout") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="invocation_timeout") == 1
 
 
-async def test_concurrent_tags_same_conversation(harness_factory):
+async def test_concurrent_tags_same_conversation(recorded_metrics, harness_factory):
     """R-10 + R-29: at most ONE turn runs at a time for a conversation (the
     lock), but the second tag is QUEUED and answered after the first —
     not dropped. Three people tagging at once each get a reply."""
@@ -195,8 +199,8 @@ async def test_concurrent_tags_same_conversation(harness_factory):
     assert len(h.sink.sent) == 2
     assert h.handler.slots.held(GROUP) is False
     assert len(h.handler.slots) == 0
-    assert h.metrics.get("nora_tags_queued_total") == 1
-    assert h.metrics.get("nora_tags_dropped_total", reason="in_flight") == 0
+    assert recorded_metrics.get('nora.tags.queued') == 1
+    assert recorded_metrics.get('nora.tags.dropped', reason="in_flight") == 0
 
 
 async def test_limits_passed_through(harness_factory):
@@ -251,7 +255,7 @@ async def test_latency_is_recorded(harness_factory):
     h = await harness_factory(script=_reply_script())
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
-    assert len(h.metrics.observations("nora_tag_latency_seconds")) == 1
+    assert h.metrics.count("nora.tag.latency") == 1
 
 
 async def test_doctrine_sha256_is_logged_for_the_tag(harness_factory, caplog):
@@ -262,7 +266,9 @@ async def test_doctrine_sha256_is_logged_for_the_tag(harness_factory, caplog):
     assert any("doctrine_sha256" in r.getMessage() for r in caplog.records)
 
 
-async def test_a_vetoed_send_reply_leaves_the_budget_for_the_correction(harness_factory):
+async def test_a_vetoed_send_reply_leaves_the_budget_for_the_correction(
+    recorded_metrics, harness_factory
+):
     """DEC-33. The recovery from a recoverable mistake must not be what gets blocked.
 
     The model calls `send_reply("")`, R-4 refuses it, and the model corrects
@@ -285,7 +291,7 @@ async def test_a_vetoed_send_reply_leaves_the_budget_for_the_correction(harness_
     await h.drain()
 
     assert h.sink.texts == ["今晚七點"]
-    assert h.metrics.get("nora_guard_vetoes_total", rule="R-4") == 1
+    assert recorded_metrics.get('nora.guard.vetoes', rule="R-4") == 1
     # The correction was never refused: no R-2 veto, and no silent failure.
-    assert h.metrics.get("nora_guard_vetoes_total", rule="R-2") == 0
-    assert h.metrics.get("nora_silent_failures_total", reason="no_send_call") == 0
+    assert recorded_metrics.get('nora.guard.vetoes', rule="R-2") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 0

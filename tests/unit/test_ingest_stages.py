@@ -14,10 +14,10 @@ from nora.access import IdentityAccess
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.ports import EngageDecision, MemoryHealth
 from nora.ingest.stages import audit, gate, identity, memory_feed
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import permissive_policy
 from nora.testing import FakeRecordStore
+from nora.testing.metrics import metric_readback
 
 
 def _msg(sender_id: str = "+852111", body: str = "hello") -> NormalizedMessage:
@@ -75,7 +75,7 @@ async def test_audit_failure_drops_the_message_and_never_raises(monkeypatch):
         raise RuntimeError("disk full")
 
     monkeypatch.setattr(store, "append", _boom)
-    metrics = Metrics()
+    metrics = metric_readback()
 
     recorded = await audit.run(message=_msg(), audit=store, metrics=metrics)
 
@@ -83,30 +83,30 @@ async def test_audit_failure_drops_the_message_and_never_raises(monkeypatch):
     assert store.rows == []
 
 
-async def test_audit_failure_counts_nora_errors_total_stage_ambient(monkeypatch):
+async def test_audit_failure_counts_nora_errors_total_stage_ambient(recorded_metrics, monkeypatch):
     store = FakeRecordStore()
 
     async def _boom(**_kwargs):
         raise RuntimeError("disk full")
 
     monkeypatch.setattr(store, "append", _boom)
-    metrics = Metrics()
+    metrics = metric_readback()
 
     await audit.run(message=_msg(), audit=store, metrics=metrics)
 
-    assert metrics.get("nora_errors_total", stage="ambient") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="ambient") == 1
 
 
 # --- row 3: identity ---------------------------------------------------------
 
 
-async def test_an_unmapped_sender_is_audited_but_never_fed():
+async def test_an_unmapped_sender_is_audited_but_never_fed(recorded_metrics):
     """Peer mapping is manual and unmapped senders are never fed to the
     semantic store. The audit row is still written — the audit record is not
     conditional on identity."""
     store = FakeRecordStore()
     fake_memory = FakeMemory()
-    metrics = Metrics()
+    metrics = metric_readback()
     persons = Persons(by_person={}, index={})   # nobody mapped
     spawned: list = []
     msg = _msg(sender_id="+85299999999")
@@ -126,7 +126,7 @@ async def test_an_unmapped_sender_is_audited_but_never_fed():
     # audited, the gate still runs, and the prefill still shows the sender's
     # platform display name — so without this counter "identity.toml is wrong"
     # looks exactly like "nobody talked to her".
-    assert metrics.get("nora_unmapped_senders_total", platform="signal") == 1
+    assert recorded_metrics.get('nora.unmapped.senders', platform="signal") == 1
 
     await memory_feed.run(
         message=msg, person=person, memory=fake_memory, metrics=metrics,
@@ -148,7 +148,7 @@ async def test_memory_feed_runs_off_the_listener_path():
     person = PersonRef(person_id="miles", name="Miles", honcho_peer_id="miles")
     msg = _msg()
     fake_memory = FakeMemory()
-    metrics = Metrics()
+    metrics = metric_readback()
     spawned: list = []
 
     await memory_feed.run(
@@ -173,7 +173,7 @@ async def test_a_policy_error_becomes_a_no_engage_decision():
     """TriggerTextPolicy cannot raise, but ClassifierPolicy will. Under R-5 a
     gate that propagates would take the listener down; the decision must
     degrade closed."""
-    metrics = Metrics()
+    metrics = metric_readback()
 
     decision = await gate.run(message=_msg(), policy=_RaisingPolicy(), metrics=metrics)
 
@@ -181,9 +181,9 @@ async def test_a_policy_error_becomes_a_no_engage_decision():
     assert decision.reason == "policy_error"
 
 
-async def test_a_policy_error_counts_nora_errors_total_stage_engage_gate():
-    metrics = Metrics()
+async def test_a_policy_error_counts_nora_errors_total_stage_engage_gate(recorded_metrics):
+    metrics = metric_readback()
 
     await gate.run(message=_msg(), policy=_RaisingPolicy(), metrics=metrics)
 
-    assert metrics.get("nora_errors_total", stage="engage_gate") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="engage_gate") == 1

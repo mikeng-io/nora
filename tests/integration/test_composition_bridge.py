@@ -153,7 +153,7 @@ async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url,
     return path
 
 
-async def test_bridge_mode_builds_the_runtime_and_only_proxies(env):
+async def test_bridge_mode_builds_the_runtime_and_only_proxies(recorded_metrics, env):
     app = await build_app(env)
     try:
         deps = app.deps
@@ -168,11 +168,11 @@ async def test_bridge_mode_builds_the_runtime_and_only_proxies(env):
         assert all(r._metrics is deps.metrics for r in rt.readers)
         # `get` answers 0 only because prime CREATED the series — an
         # unprimed counter is absent entirely.
-        assert deps.metrics.get(
-            "nora_bridge_queue_events_total",
+        assert recorded_metrics.get(
+            'nora.bridge.queue.events',
             platform="signal", event="claimed") == 0
         assert any(
-            name == "nora_bridge_queue_events_total"
+            name == "nora.bridge.queue.events"
             and ("event", "claimed") in labels
             for (name, labels) in deps.metrics.snapshot())
         # Queue-only adapters — no SDK listener, no second voice/music owner.

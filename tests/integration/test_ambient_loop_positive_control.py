@@ -106,7 +106,6 @@ from nora.engagement.stages import debrief
 from nora.ingest.policy import RelevanceGatePolicy
 from nora.ingest.relevance_gate import Completion as GateCompletion
 from nora.ingest.relevance_gate import RelevanceGate
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy, permissive_policy
 from nora.testing import (
@@ -119,6 +118,7 @@ from nora.testing import (
     ScriptedTurn,
     group_event,
 )
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from nora.testing.reminders import FakeReminderStore
 from tests.builders import load_example_config, override_config
 from tests.objectives import shipped_objectives
@@ -277,7 +277,7 @@ class _Journey:
     send happened later".
     """
 
-    metrics: Metrics
+    metrics: RecordedMetrics
     adapter: FakeAdapter
     home_adapter: FakeAdapter
     audit: FakeRecordStore
@@ -355,11 +355,11 @@ async def _drive(tmp_path: Path) -> _Journey:
     cfg = _config(tmp_path)
     persons = load_persons(tmp_path / "identity.toml")
     policy = load_policy(tmp_path / "policy.toml")
-    metrics = Metrics()
+    metrics = metric_readback()
     doctrine_store = DoctrineStore(
         cfg.doctrine.dir, strict=cfg.doctrine.strict, reload="never",
         canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
-        trigger=cfg.engagement.trigger.text, metrics=metrics,
+        trigger=cfg.engagement.trigger.text,
     )
 
     audit = FakeRecordStore()
@@ -609,6 +609,7 @@ def test_1_the_participation_turn_sent_exactly_one_answer(journey: _Journey) -> 
 
 
 def test_2_the_tag_turn_died_with_llm_error_and_sent_nothing(
+    recorded_metrics,
     journey: _Journey,
 ) -> None:
     """16:45:13 — `llm_error`, and the room heard nothing new.
@@ -618,8 +619,8 @@ def test_2_the_tag_turn_died_with_llm_error_and_sent_nothing(
     produced a turn; the send list being unchanged from the participation
     snapshot is the "no second send" half.
     """
-    assert journey.metrics.get(
-        "nora_silent_failures_total", reason="llm_error", audience="tag",
+    assert recorded_metrics.get(
+        'nora.silent.failures', reason="llm_error", audience="tag",
     ) == 1, (
         "the tag turn must have been classified llm_error — "
         f"{journey.metrics.snapshot()}"

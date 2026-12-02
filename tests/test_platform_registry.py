@@ -12,12 +12,12 @@ import pytest
 from aiohttp import web
 
 from nora.domain.ports import PlatformIdentity
-from nora.obs.metrics import Metrics
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.registry import AdapterRegistry, AdapterRegistryError
 from nora.platform.signal.adapter import SignalAdapter
 from nora.platform.whatsapp.adapter import WhatsAppAdapter
+from nora.testing.metrics import metric_readback
 
 
 @dataclass(frozen=True)
@@ -67,7 +67,7 @@ async def test_an_enabled_platform_is_built_and_its_identity_resolved(aiohttp_se
     base_url = str(server.make_url("")).rstrip("/")
     cfg = _PlatformsCfg(signal=_SignalCfg(base_url=base_url, account="+852999", enabled=True))
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert "signal" in registry
     assert len(registry) == 1
@@ -82,7 +82,7 @@ async def test_a_disabled_platform_is_built_by_no_one():
         signal=_SignalCfg(base_url="http://127.0.0.1:1", account="+852999", enabled=False)
     )
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert "signal" not in registry
     assert len(registry) == 0
@@ -97,7 +97,7 @@ async def test_an_unreachable_daemon_fails_fast_with_a_readable_message():
     )
 
     with pytest.raises(AdapterRegistryError, match="account"):
-        await AdapterRegistry.from_config(cfg, metrics=Metrics())
+        await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
 
 async def test_a_configured_account_override_skips_the_daemon_round_trip():
@@ -110,7 +110,7 @@ async def test_a_configured_account_override_skips_the_daemon_round_trip():
         signal=_SignalCfg(base_url="http://127.0.0.1:1", account="+852999", enabled=True)
     )
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert registry.identity_for("signal").primary == "+852999"
 
@@ -128,7 +128,7 @@ async def test_a_signal_identity_failure_degrades_signal_not_the_registry(monkey
         signal=_SignalCfg(base_url="http://127.0.0.1:1", account="+852999", enabled=True)
     )
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert "signal" in registry and registry.get("signal").degraded
     assert "signal" not in registry.identities
@@ -141,7 +141,7 @@ async def test_a_disabled_discord_platform_is_built_by_no_one():
         discord=_DiscordCfg(enabled=False),
     )
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert "discord" not in registry
 
@@ -155,7 +155,7 @@ async def test_an_enabled_discord_platform_with_no_token_fails_fast():
     )
 
     with pytest.raises(AdapterRegistryError, match="token"):
-        await AdapterRegistry.from_config(cfg, metrics=Metrics(), discord_token="")
+        await AdapterRegistry.from_config(cfg, metrics=metric_readback(), discord_token="")
 
 
 async def test_an_enabled_discord_platform_is_built_and_its_identity_resolved(monkeypatch):
@@ -174,7 +174,7 @@ async def test_an_enabled_discord_platform_is_built_and_its_identity_resolved(mo
     )
 
     registry = await AdapterRegistry.from_config(
-        cfg, metrics=Metrics(), discord_token="tok"  # noqa: S106 -- test fixture value
+        cfg, metrics=metric_readback(), discord_token="tok"  # noqa: S106 -- test fixture value
     )
 
     assert "discord" in registry
@@ -193,7 +193,7 @@ async def test_a_discord_identity_failure_degrades_discord_alone(monkeypatch):
     )
 
     registry = await AdapterRegistry.from_config(
-        cfg, metrics=Metrics(), discord_token="tok"  # noqa: S106 -- test fixture value
+        cfg, metrics=metric_readback(), discord_token="tok"  # noqa: S106 -- test fixture value
     )
 
     assert registry.state_of("discord") == "degraded"
@@ -219,7 +219,7 @@ async def test_a_disabled_whatsapp_platform_is_built_by_no_one():
         whatsapp=_WhatsAppCfg(enabled=False),
     )
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert "whatsapp" not in registry
 
@@ -238,7 +238,7 @@ async def test_an_enabled_whatsapp_platform_is_built_and_its_identity_resolved(
         whatsapp=_WhatsAppCfg(enabled=True, base_url=base_url),
     )
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert "whatsapp" in registry
     assert isinstance(registry.get("whatsapp"), WhatsAppAdapter)
@@ -259,7 +259,7 @@ async def test_an_unpaired_whatsapp_degrades_whatsapp_alone(aiohttp_server):
         whatsapp=_WhatsAppCfg(enabled=True, base_url=base_url),
     )
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert registry.state_of("whatsapp") == "degraded"
     assert "whatsapp" not in registry.identities
@@ -346,7 +346,7 @@ async def test_a_disabled_instagram_platform_is_built_by_no_one():
         instagram=_InstagramCfg(enabled=False),
     )
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert "instagram" not in registry
 
@@ -361,7 +361,7 @@ async def test_an_enabled_instagram_platform_is_built_and_its_identity_resolved(
         instagram=_InstagramCfg(enabled=True, base_url=base_url),
     )
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert "instagram" in registry
     assert isinstance(registry.get("instagram"), InstagramAdapter)
@@ -391,7 +391,7 @@ async def test_a_CHECKPOINTED_instagram_does_NOT_fail_the_whole_registry(aiohttp
         ),
     )
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert "signal" in registry
     assert registry.identity_for("signal").primary == "+852999"
@@ -467,7 +467,7 @@ async def test_an_identity_failure_degrades_that_platform_and_the_rest_start_liv
     clock = _Clock()
 
     registry = await AdapterRegistry.from_config(
-        cfg, metrics=Metrics(), bridge_token="t",  # noqa: S106 — test value
+        cfg, metrics=metric_readback(), bridge_token="t",  # noqa: S106 — test value
         sleep=clock.sleep, clock=clock)
 
     assert registry.state_of("signal") == "live"
@@ -496,7 +496,7 @@ async def _refused_bridge(aiohttp_server, status):
     clock = _Clock()
     try:
         await AdapterRegistry.from_config(
-            cfg, metrics=Metrics(), bridge_token="t",  # noqa: S106 — test value
+            cfg, metrics=metric_readback(), bridge_token="t",  # noqa: S106 — test value
             sleep=clock.sleep, clock=clock)
     finally:
         # Refused on the FIRST answer: never waited on, never retried.
@@ -507,13 +507,13 @@ async def _missing_discord_token(aiohttp_server):
     cfg = _PlatformsCfg(
         signal=_SignalCfg(base_url="http://127.0.0.1:1", account="+852999", enabled=False),
         discord=_DiscordCfg(enabled=True))
-    await AdapterRegistry.from_config(cfg, metrics=Metrics(), discord_token="")
+    await AdapterRegistry.from_config(cfg, metrics=metric_readback(), discord_token="")
 
 
 async def _underivable_signal_account(aiohttp_server):
     cfg = _PlatformsCfg(signal=_SignalCfg(base_url="http://127.0.0.1:1", account="",
                                           enabled=True))
-    await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
 
 async def _unknown_mode(aiohttp_server):
@@ -608,7 +608,7 @@ async def test_a_new_platform_needs_only_a_table_entry(aiohttp_client, clean_pg_
         signal=_SignalCfg(base_url="", account="", enabled=False),
         discord=_DiscordCfg(), whatsapp=_WhatsAppCfg(), instagram=_InstagramCfg(),
         telegram=SimpleNamespace(enabled=True), sibling=SimpleNamespace(enabled=True))
-    metrics = Metrics()
+    metrics = metric_readback()
 
     registry = await AdapterRegistry.from_config(cfg, metrics=metrics, table=table)
 
@@ -617,14 +617,14 @@ async def test_a_new_platform_needs_only_a_table_entry(aiohttp_client, clean_pg_
     assert "tg-nora" not in registry.self_aliases()
 
     def gauge(state):
-        return metrics.snapshot()[("nora_platform_state",
+        return metrics.snapshot()[("nora.platform.state",
                                    (("platform", "telegram"), ("state", state)))]
 
     assert (gauge("live"), gauge("degraded"), gauge("disabled")) == (0.0, 1.0, 0.0)
     app = build_health_app(
         adapter=SinkSender(), adapters=registry.adapters, registry=registry,
-        store=FakeRecordStore(), honcho=FakeMemoryStore(), metrics=metrics,
-        doctrine_store=DoctrineStore(Path("nora/doctrine"), canary="C", metrics=metrics),
+        store=FakeRecordStore(), honcho=FakeMemoryStore(),
+        doctrine_store=DoctrineStore(Path("nora/doctrine"), canary="C"),
         started_at=0.0, llm_state=LLMState())
     client = await aiohttp_client(app)
     entry = (await (await client.get("/health")).json())["platforms"]["telegram"]

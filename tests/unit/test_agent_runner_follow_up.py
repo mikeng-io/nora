@@ -24,7 +24,7 @@ from nora.agent.ports import ToolSpec, adapt
 from nora.app.agent_runner import LiveAgentRunner, repair_unsent_reply
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import NormalizedMessage, TagContext
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from tests.fakes import FixedModelSource
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
@@ -147,7 +147,7 @@ async def _invoke_traced(
         pre_fill=[],
         guard=ReplyGuard(conversation_id="summons:1",
                          budgets={"now": 1, "send_reply": send_reply_budget},
-                         terminal=frozenset({"send_reply"}), metrics=Metrics(),
+                         terminal=frozenset({"send_reply"}), metrics=metric_readback(),
                          deliverer=deliverer),
         tag_message="<summons/>", limits=dict(limits or LIMITS), ctx=_ctx(),
         trace_attributes={}, follow_up=follow_up, force_send_reply=force_send_reply,

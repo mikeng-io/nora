@@ -43,10 +43,10 @@ from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.tag_traces import SqlTagTraceStore
 from nora.ingest.policy import RelevanceGatePolicy
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy, permissive_policy
 from nora.testing import FakeAgentRunner, FakeMemoryStore, ScriptedTurn
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.builders import load_example_config, override_config
 from tests.fakes import SinkSender
 from tests.offline_pipeline import build_offline_pipeline
@@ -163,7 +163,7 @@ class Harness:
     handler: _HandlerView
     sink: SinkSender
     honcho: FakeMemoryStore
-    metrics: Metrics
+    metrics: RecordedMetrics
     own_account: str
     doctrine_store: DoctrineStore
     # Port, not the concrete SqlRecordStore: under db_append_fails/context_read_fails
@@ -395,7 +395,7 @@ async def build_handler(
     store = SqlRecordStore(engine)
     tag_trace_store = SqlTagTraceStore(engine)
     persons = load_persons(persons_path)
-    metrics = Metrics()
+    metrics = metric_readback()
     doctrine_store = DoctrineStore(
         cfg.doctrine.dir,
         strict=cfg.doctrine.strict,
@@ -403,7 +403,6 @@ async def build_handler(
         canary=cfg.doctrine.canary,
         display_name=cfg.doctrine.display_name,
         trigger=cfg.engagement.trigger.text,
-        metrics=metrics,
     )
 
     honcho_double = honcho if honcho is not None else FakeMemoryStore()

@@ -664,10 +664,10 @@ def _tool_wiring(client: TransitClient) -> dict:
     """
     from nora.agent.room import Room
     from nora.agent.tools import build_tools
-    from nora.obs.metrics import Metrics
     from nora.persons import Persons
+    from nora.testing.metrics import metric_readback
 
-    metrics = Metrics()
+    metrics = metric_readback()
     tools = build_tools(
         store=None, conversation_id="g1", conversation_type="group",
         persons=Persons(by_person={}, index={}), honcho=None, deliverer=None,
@@ -684,7 +684,7 @@ async def _call(tool, **kwargs):
     return await tool._tool_func(**kwargs)
 
 
-async def test_the_tool_returns_the_three_states_and_counts_each_apart(operators):
+async def test_the_tool_returns_the_three_states_and_counts_each_apart(recorded_metrics, operators):
     wiring = _tool_wiring(operators.client)
     assert (await _call(wiring["transit"], route="K73"))["status"] == "ok"
     assert (await _call(wiring["transit"], route="ZZZ999"))["status"] == "nothing_found"
@@ -694,12 +694,12 @@ async def test_the_tool_returns_the_three_states_and_counts_each_apart(operators
     # `{tool, status}`. A single `nora_tool_calls_total{tool="transit"}` would
     # make "the API is down" and "no such bus" one number.
     for status in ("ok", "nothing_found", "unavailable"):
-        assert wiring["metrics"].get(
-            "nora_tool_calls_total", tool="transit", status=status,
+        assert recorded_metrics.get(
+            'nora.tool.calls', tool="transit", outcome=status,
         ) == 1, status
 
 
-async def test_the_tool_never_raises_into_the_agent_loop(operators):
+async def test_the_tool_never_raises_into_the_agent_loop(recorded_metrics, operators):
     """A raising tool costs the whole reply, so a broken client degrades."""
     class _Exploding:
         async def arrivals(self, route: str) -> dict:
@@ -708,8 +708,8 @@ async def test_the_tool_never_raises_into_the_agent_loop(operators):
     wiring = _tool_wiring(_Exploding())          # type: ignore[arg-type]
     out = await _call(wiring["transit"], route="K73")
     assert out["status"] == "unavailable"
-    assert wiring["metrics"].get(
-        "nora_tool_calls_total", tool="transit", status="unavailable",
+    assert recorded_metrics.get(
+        'nora.tool.calls', tool="transit", outcome="unavailable",
     ) == 1
 
 

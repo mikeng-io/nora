@@ -26,7 +26,7 @@ from nora.infra.sql.migrations_runner import alembic_config
 from nora.infra.sql.standing import SqlStandingStore
 from nora.infra.sql.standing_ledger import SqlStandingLedger
 from nora.infra.sql.tag_traces import SqlTagTraceStore
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 
 @pytest.fixture(scope="module")
@@ -78,7 +78,7 @@ async def ledger_db(ledger_url):
 
 @pytest.fixture
 async def ledger(ledger_db):
-    return SqlStandingLedger(ledger_db, metrics=Metrics())
+    return SqlStandingLedger(ledger_db, metrics=metric_readback())
 
 
 def target(room="room-a", *, unit=None, people=frozenset({"kit"}), unnamed=0, location=False):
@@ -481,7 +481,7 @@ async def toolset(ledger, ledger_db, *, room_id="room-a", context=None, tagger=N
         persons=persons,
         honcho=FakeMemoryStore(),
         deliverer=SinkSender(),
-        metrics=Metrics(),
+        metrics=metric_readback(),
         room=Room(
             platform="signal", conversation_id=room_id, roster_source=roster, persons=persons,
             tagger=tagger,
@@ -642,7 +642,7 @@ async def test_context_assembly_renders_one_standing_block(
         memory=FakeMemoryStore(),
         persons=persons,
         policy=policy,
-        metrics=Metrics(),
+        metrics=metric_readback(),
         rosters={"signal": roster},
         shared=shared_reader(
             ledger=ledger, standing=legacy,
@@ -712,7 +712,7 @@ async def test_fire_and_participation_render_unit_ledger_in_other_room(
         records=SqlRecordStore(ledger_db),
         memory=FakeMemoryStore(),
         doctrine_store=doctrine_store,
-        metrics=Metrics(),
+        metrics=metric_readback(),
         runner=None,
         adapters={},
         registry=None,
@@ -957,7 +957,7 @@ async def test_the_unit_fold_writes_scope_unit_entries_from_the_saved_record(
         trace=trace, unit="u",
         rooms=(("signal", "room-a"),),
         ledger=ledger, target=target(), tag_traces=traces,
-        client=client, objective=_FoldObjective(), metrics=Metrics(),
+        client=client, objective=_FoldObjective(), metrics=metric_readback(),
         display_name="Nora", timeout_seconds=5.0,
         store_timeout_seconds=5.0, now_ms=2000,
     )
@@ -1001,7 +1001,7 @@ async def test_the_unit_fold_revises_and_closes_under_cas(ledger, ledger_db):
         trace=trace, unit="u", rooms=(("signal", "room-a"),),
         ledger=ledger, target=target(), tag_traces=traces,
         client=open_client, objective=_FoldObjective(),
-        metrics=Metrics(), display_name="Nora",
+        metrics=metric_readback(), display_name="Nora",
         timeout_seconds=5.0, store_timeout_seconds=5.0, now_ms=2000,
     )
     entries = await ledger.read(
@@ -1016,7 +1016,7 @@ async def test_the_unit_fold_revises_and_closes_under_cas(ledger, ledger_db):
         trace=trace, unit="u", rooms=(("signal", "room-a"),),
         ledger=ledger, target=target(), tag_traces=traces,
         client=close_client, objective=_FoldObjective(),
-        metrics=Metrics(), display_name="Nora",
+        metrics=metric_readback(), display_name="Nora",
         timeout_seconds=5.0, store_timeout_seconds=5.0, now_ms=2000,
     )
     entries = await ledger.read(
@@ -1039,7 +1039,7 @@ async def test_the_unit_fold_writes_nothing_without_a_saved_record(
         occasion="cognition", unit="u",
         bound_rooms=("signal:room-a",), requirements={},
     )
-    metrics = Metrics()
+    metrics = metric_readback()
     await debrief.fold_unit(
         trace=trace, unit="u", rooms=(("signal", "room-a"),),
         ledger=ledger, target=target(),
@@ -1077,7 +1077,7 @@ async def test_the_unit_fold_writes_a_new_settled_decision(ledger, ledger_db):
             "status": "closed", "outcome": "chose generated amber",
             "sections": {"Options": "generated amber or blue",
                          "Leaning": "generated amber"}}]})),
-        objective=_FoldObjective(), metrics=Metrics(), display_name="Nora",
+        objective=_FoldObjective(), metrics=metric_readback(), display_name="Nora",
         timeout_seconds=5.0, store_timeout_seconds=5.0, now_ms=2000,
     )
     entries = await ledger.read(

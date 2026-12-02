@@ -141,7 +141,7 @@ async def seed_job(subject: Subject, overlay: CircleOverlay, *, person: str, now
                 conversation_id=subject.room[1],
                 budgets={'send_reply': 1}, terminal=frozenset({'send_reply'}),
                 audience=audience_names.TAG, composer=None,
-                metrics=subject.deps.metrics,
+                metrics=None,
             ).deliverer
             if not await deliverer.deliver(report):
                 raise ValueError('generated output delivery did not land')

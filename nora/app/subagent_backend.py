@@ -23,12 +23,18 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.agent.subagent_progress import SubagentProgress
 from nora.app.subagent_runner import REASON_TEXT, SubagentOutcome, SubagentRunner
 from nora.domain.checkpoint import Checkpoint
 from nora.domain.compute import ComputeJobStore
 from nora.domain.ports import JobResult, JobStatus, LaunchRequest
-from nora.obs.metrics import Metrics
+
+_meter = get_meter(__name__)
+_SUBAGENT_CHECKPOINT_UNWRITTEN = _meter.create_counter("nora.subagent.checkpoint.unwritten")
+_SUBAGENT_JOBS = _meter.create_counter("nora.subagent.jobs")
+
 
 log = logging.getLogger("nora.app.subagent_backend")
 
@@ -72,7 +78,7 @@ class SubagentStatus:
 
 class SubagentBackend:
     def __init__(
-        self, *, runner: SubagentRunner, metrics: Metrics, clock: Callable[[], datetime],
+        self, *, runner: SubagentRunner, metrics: Any, clock: Callable[[], datetime],
         requester_name: Callable[[str], str], jobs: ComputeJobStore | None = None,
         admission: Any = None,
         scope_for: Callable[[str, str, str], str] | None = None,
@@ -114,7 +120,7 @@ class SubagentBackend:
             # no pending row yet (the row is written after launch) or it has moved on: the
             # checkpoint stays in memory and the terminal `mark` writes the final one
             log.info("sub-agent %s: checkpoint not written, no pending row", backend_job_id)
-            self._metrics.inc("nora_subagent_checkpoint_unwritten_total")
+            _SUBAGENT_CHECKPOINT_UNWRITTEN.add(1)
 
     async def _work(self, job: _Job) -> None:
         try:
@@ -128,9 +134,7 @@ class SubagentBackend:
                 document_ids=job.progress.document_ids, failure_reason="error",
             )
         job.finished_at = self._clock()
-        self._metrics.inc(
-            "nora_subagent_jobs_total", outcome=job.outcome.failure_reason or "done",
-        )
+        _SUBAGENT_JOBS.add(1, {"outcome": job.outcome.failure_reason or 'done'})
 
     async def _run_admitted(self, job: _Job) -> SubagentOutcome:
         """Run the job — inside the scope's `worker` segment when the queue
@@ -228,7 +232,7 @@ class SubagentBackend:
             return
         job.cancelled = True
         job.finished_at = self._clock()
-        self._metrics.inc("nora_subagent_jobs_total", outcome="cancelled")
+        _SUBAGENT_JOBS.add(1, {"outcome": 'cancelled'})
 
     async def poll(self, *, job_id: str) -> JobResult:
         self._prune()

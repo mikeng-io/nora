@@ -25,7 +25,7 @@ def _script(text="reply"):
         ("send_fails", True, "send_failed"),
     ],
 )
-async def test_silent_failure_matrix(harness_factory, fault, expect_send, reason):
+async def test_silent_failure_matrix(recorded_metrics, harness_factory, fault, expect_send, reason):
     """R-5 / spec B.3: the group never sees an error, whatever breaks."""
     h = await harness_factory(script=_script(), fault=fault)
     await h.handler.on_event(group_event(body="nora.000 ?"))
@@ -37,7 +37,7 @@ async def test_silent_failure_matrix(harness_factory, fault, expect_send, reason
         for word in FORBIDDEN:
             assert word not in low, f"{fault}: leaked {word!r} to the group"
     if reason:
-        assert h.metrics.get("nora_silent_failures_total", reason=reason) >= 1, fault
+        assert recorded_metrics.get('nora.silent.failures', reason=reason) >= 1, fault
 
 
 async def test_no_audit_row_when_nothing_was_delivered(harness_factory):
@@ -47,12 +47,12 @@ async def test_no_audit_row_when_nothing_was_delivered(harness_factory):
     assert [r for r in await h.store.recent(conversation_id="g1", limit=10) if r.is_nora] == []
 
 
-async def test_a_reply_still_happens_with_a_thinner_context(harness_factory):
+async def test_a_reply_still_happens_with_a_thinner_context(recorded_metrics, harness_factory):
     h = await harness_factory(script=_script(), fault="context_read_fails")
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
     assert len(h.sink.sent) == 1
-    assert h.metrics.get("nora_errors_total", stage="context") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="context") == 1
 
 
 async def test_a_reply_still_happens_with_no_peer_card(harness_factory):
@@ -84,7 +84,9 @@ async def test_a_broken_doctrine_edit_uses_the_last_good_doctrine(harness_factor
 # model scripted, and never sleep — the window is closed by hand against the
 # injected clock.
 
-async def test_participation_silence_is_healthy_not_a_silent_failure(harness_factory):
+async def test_participation_silence_is_healthy_not_a_silent_failure(
+    recorded_metrics, harness_factory
+):
     clock = [1_000.0]
     h = await harness_factory(
         participation_script=[ScriptedTurn(final_text="")],   # declines the floor
@@ -102,14 +104,16 @@ async def test_participation_silence_is_healthy_not_a_silent_failure(harness_fac
     clock[0] += 11                                          # settle_seconds = 10
     assert await h.participation_trigger.close_due_windows() == 1
     assert h.sink.sent == []
-    assert h.metrics.get("nora_participation_silence_total", platform="signal") == 1
+    assert recorded_metrics.get('nora.participation.silence', platform="signal") == 1
     # The load-bearing part (docs/operations/runbook.md): a quiet participation turn is
     # NEVER charged to the tag audience's silent-failure budget.
-    assert h.metrics.get("nora_silent_failures_total", audience="participation") == 0
-    assert h.metrics.get("nora_silent_failures_total", audience="tag") == 0
+    assert recorded_metrics.get('nora.silent.failures', audience="participation") == 0
+    assert recorded_metrics.get('nora.silent.failures', audience="tag") == 0
 
 
-async def test_participation_speaks_through_the_fire_path_when_it_has_value(harness_factory):
+async def test_participation_speaks_through_the_fire_path_when_it_has_value(
+    recorded_metrics, harness_factory
+):
     """The other half of may-speak, end to end: a determination with grounded
     value delivers through `deliver.build` — the send path R-1b pins — and
     moves the spoke counter, never the silence one."""
@@ -124,8 +128,8 @@ async def test_participation_speaks_through_the_fire_path_when_it_has_value(harn
     clock[0] += 11
     assert await h.participation_trigger.close_due_windows() == 1
     assert h.sink.texts == ["聽日三點，我頭先啱啱訂咗"]
-    assert h.metrics.get("nora_participation_spoke_total", platform="signal") == 1
-    assert h.metrics.get("nora_participation_silence_total") == 0
+    assert recorded_metrics.get('nora.participation.spoke', platform="signal") == 1
+    assert recorded_metrics.get('nora.participation.silence') == 0
 
 
 async def test_a_room_not_opted_in_never_reaches_the_trigger(harness_factory):

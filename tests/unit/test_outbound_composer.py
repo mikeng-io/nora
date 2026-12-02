@@ -30,9 +30,9 @@ from nora.agent.outbound import Outbound, OutboundComposer, first_url
 from nora.domain.models import PersonRef
 from nora.domain.ports import LinkPreview, Roster, Style, Styled, TextStyle
 from nora.domain.utf16 import utf16_len
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing import FakeLinkPreviewSource, FakeRosterSource
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 GRANT_ACI = "b9f1c2de-4a55-4c1e-9a77-0c1d2e3f4a5b"
 GRANT_PHONE = "+85251234567"
@@ -88,16 +88,15 @@ def _draft(text: str) -> Styled:
 
 def _composer(
     *, roster: object | None = None, preview: object | None = None,
-    metrics: Metrics | None = None, persons: Persons | None = None,
+    metrics: RecordedMetrics | None = None, persons: Persons | None = None,
 ) -> OutboundComposer:
     return OutboundComposer(
         platform="signal", conversation_id=CONVERSATION,
         persons=persons if persons is not None else _persons(),
-        metrics=metrics or Metrics(),
+        metrics=metrics or metric_readback(),
         roster_source=roster if roster is not None else _roster(),
         preview_source=preview,
     )
-
 
 # --------------------------------------------------------------- utf-16 offsets
 
@@ -155,7 +154,6 @@ async def test_two_mentions_in_one_message_each_carry_their_own_offset():
     assert out.mentions[0].start == 0
     assert out.mentions[1].start == utf16_len("@Grant 同 ")
 
-
 # --------------------------------------------------------------- the text itself
 
 async def test_the_text_is_returned_unchanged_and_carries_no_placeholder():
@@ -195,7 +193,7 @@ async def test_no_identifier_ever_enters_the_message_text():
 # ----------------------------------------------------------------- the fail-closed set
 
 async def test_an_unknown_name_stays_plain_text_and_sends_no_range():
-    metrics = Metrics()
+    metrics = metric_readback()
     composer = _composer(metrics=metrics)
 
     out = await composer.compose(_draft("@nobody 你幾高?"))
@@ -204,32 +202,32 @@ async def test_an_unknown_name_stays_plain_text_and_sends_no_range():
     assert out.mentions == ()
 
 
-async def test_a_person_who_is_not_in_this_room_is_not_tagged():
+async def test_a_person_who_is_not_in_this_room_is_not_tagged(recorded_metrics):
     """`identity.toml` is the address book for every room; membership is this
     room's. The same resolve-WITHIN-scope rule `nora.agent.room` enforces for
     lookups, applied outbound."""
-    metrics = Metrics()
+    metrics = metric_readback()
     composer = _composer(roster=_roster((frozenset({MILES_ACI}),)), metrics=metrics)
 
     out = await composer.compose(_draft("@Grant 你幾高?"))
 
     assert out.mentions == ()
-    assert metrics.get("nora_outbound_mentions_total", outcome="not_in_room") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', outcome="not_in_room") == 1
 
 
-async def test_an_unreadable_roster_tags_nobody_rather_than_guessing():
+async def test_an_unreadable_roster_tags_nobody_rather_than_guessing(recorded_metrics):
     """R-22's rule at the send path: «I could not check who is here» is not
     «they are here». signal-cli answering `[]` for a group Nora is demonstrably
     in is a state this deployment has actually hit (stale group state on a
     linked device), so this branch is a real one, not a hypothetical."""
-    metrics = Metrics()
+    metrics = metric_readback()
     composer = _composer(roster=_roster(available=False), metrics=metrics)
 
     out = await composer.compose(_draft("@Grant 你幾高?"))
 
     assert out.text == "@Grant 你幾高?"
     assert out.mentions == ()
-    assert metrics.get("nora_outbound_mentions_total", outcome="roster_unavailable") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', outcome="roster_unavailable") == 1
 
 
 async def test_no_roster_source_at_all_tags_nobody():
@@ -237,7 +235,7 @@ async def test_no_roster_source_at_all_tags_nobody():
     not permission, it is the absence of confirmation."""
     composer = OutboundComposer(
         platform="signal", conversation_id=CONVERSATION, persons=_persons(),
-        metrics=Metrics(), roster_source=None,
+        metrics=metric_readback(), roster_source=None,
     )
 
     out = await composer.compose(_draft("@Grant 你幾高?"))
@@ -260,11 +258,11 @@ async def test_a_roster_that_raises_never_costs_the_message():
     assert out.mentions == ()
 
 
-async def test_an_ambiguous_handle_tags_neither_person():
+async def test_an_ambiguous_handle_tags_neither_person(recorded_metrics):
     """Two people answering to one alias. Tagging the wrong member of a family
     group is worse than tagging nobody, and there is no tie-break here that is
     not a guess."""
-    metrics = Metrics()
+    metrics = metric_readback()
     twin = PersonRef(
         person_id="twin", name="Twin", honcho_peer_id="twin", aliases=("阿豹",),
     )
@@ -273,11 +271,11 @@ async def test_an_ambiguous_handle_tags_neither_person():
     out = await composer.compose(_draft("@阿豹 你幾高?"))
 
     assert out.mentions == ()
-    assert metrics.get("nora_outbound_mentions_total", outcome="ambiguous") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', outcome="ambiguous") == 1
 
 
-async def test_a_person_with_no_id_form_on_this_platform_is_unresolved():
-    metrics = Metrics()
+async def test_a_person_with_no_id_form_on_this_platform_is_unresolved(recorded_metrics):
+    metrics = metric_readback()
     persons = Persons(
         by_person={"ghost": PersonRef(
             person_id="ghost", name="Ghost", honcho_peer_id="ghost",
@@ -289,7 +287,7 @@ async def test_a_person_with_no_id_form_on_this_platform_is_unresolved():
     out = await composer.compose(_draft("@Ghost 你幾高?"))
 
     assert out.mentions == ()
-    assert metrics.get("nora_outbound_mentions_total", outcome="unresolved") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', outcome="unresolved") == 1
 
 
 # --------------------------------------------------------- discord platform
@@ -312,12 +310,12 @@ def _discord_persons(**extra: PersonRef) -> Persons:
 
 
 def _discord_composer(
-    *, roster: object, persons: Persons | None = None, metrics: Metrics | None = None,
+    *, roster: object, persons: Persons | None = None, metrics: RecordedMetrics | None = None,
 ) -> OutboundComposer:
     return OutboundComposer(
         platform="discord", conversation_id=DISCORD_CONVERSATION,
         persons=persons if persons is not None else _discord_persons(),
-        metrics=metrics or Metrics(),
+        metrics=metrics or metric_readback(),
         roster_source=roster,
     )
 
@@ -336,7 +334,7 @@ def _instagram_composer(*, roster=None, persons=None, metrics=None) -> OutboundC
     return OutboundComposer(
         platform="instagram", conversation_id=IG_CONVERSATION,
         persons=persons if persons is not None else _instagram_persons(),
-        metrics=metrics or Metrics(),
+        metrics=metrics or metric_readback(),
         roster_source=roster,
     )
 
@@ -352,7 +350,7 @@ async def test_an_instagram_fbid_is_accepted_as_the_preferred_recipient_form():
     PROBE: revert `_preferred_recipient`'s instagram branch and this goes red —
     `out.mentions` comes back empty.
     """
-    metrics = Metrics()
+    metrics = metric_readback()
     roster = FakeRosterSource(groups={IG_CONVERSATION: (frozenset({IG_FBID}),)})
     composer = _instagram_composer(roster=roster, metrics=metrics)
 
@@ -362,7 +360,9 @@ async def test_an_instagram_fbid_is_accepted_as_the_preferred_recipient_form():
     assert mention.recipient == IG_FBID
 
 
-async def test_the_REAL_instagram_roster_is_what_lets_a_mention_resolve(aiohttp_server):
+async def test_the_REAL_instagram_roster_is_what_lets_a_mention_resolve(
+    recorded_metrics, aiohttp_server
+):
     """The half `_preferred_recipient`'s Instagram branch is inert without.
 
     Every other Instagram mention test here drives a `FakeRosterSource`; without
@@ -386,7 +386,7 @@ async def test_the_REAL_instagram_roster_is_what_lets_a_mention_resolve(aiohttp_
     app = web.Application()
     app.router.add_get("/threads/{thread_fbid}/members", handler)
     server = await aiohttp_server(app)
-    metrics = Metrics()
+    metrics = metric_readback()
     composer = _instagram_composer(
         roster=InstagramRoster(str(server.make_url("")).rstrip("/")), metrics=metrics,
     )
@@ -395,7 +395,7 @@ async def test_the_REAL_instagram_roster_is_what_lets_a_mention_resolve(aiohttp_
 
     (mention,) = out.mentions
     assert mention.recipient == IG_FBID
-    assert metrics.get("nora_outbound_mentions_total", outcome="sent") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', outcome="sent") == 1
 
 
 async def test_an_instagram_mention_carries_the_operator_recorded_handle():
@@ -414,7 +414,7 @@ async def test_an_instagram_mention_carries_the_operator_recorded_handle():
     goes red — `mention.handle` comes back `None` even though `Persons` has
     the username on file.
     """
-    metrics = Metrics()
+    metrics = metric_readback()
     roster = FakeRosterSource(groups={IG_CONVERSATION: (frozenset({IG_FBID}),)})
     persons = _instagram_persons()
     persons._instagram_handles[IG_FBID] = "nka_bpumvg"
@@ -433,7 +433,7 @@ async def test_an_instagram_mention_with_no_recorded_username_carries_no_handle(
     resolves (the fbid is right, the ping metadata is right) and `.handle`
     stays `None` — `nora.platform.instagram.send` then forwards the span
     unchanged, today's degraded-but-not-wrong behaviour."""
-    metrics = Metrics()
+    metrics = metric_readback()
     roster = FakeRosterSource(groups={IG_CONVERSATION: (frozenset({IG_FBID}),)})
     composer = _instagram_composer(roster=roster, metrics=metrics)
 
@@ -453,7 +453,7 @@ async def test_a_discord_mention_never_carries_a_handle_even_with_matching_metad
     here as a would-be instagram fbid on the SAME `Persons` instance the
     Discord composer is handed, to prove the platform gate does the work,
     not merely the absence of data."""
-    metrics = Metrics()
+    metrics = metric_readback()
     roster = FakeRosterSource(groups={DISCORD_CONVERSATION: (frozenset({TYLER_SNOWFLAKE}),)})
     persons = _discord_persons()
     persons._instagram_handles[TYLER_SNOWFLAKE] = "would_be_a_handle"
@@ -465,7 +465,7 @@ async def test_a_discord_mention_never_carries_a_handle_even_with_matching_metad
     assert mention.handle is None
 
 
-async def test_a_discord_snowflake_is_accepted_as_the_preferred_recipient_form():
+async def test_a_discord_snowflake_is_accepted_as_the_preferred_recipient_form(recorded_metrics):
     """`_preferred_recipient` accepts a Discord snowflake as well as a UUID or an
     E.164 number: otherwise a person who IS mapped in `identity.toml` and
     confirmed by the roster is refused, every such mention counts `unresolved`
@@ -475,7 +475,7 @@ async def test_a_discord_snowflake_is_accepted_as_the_preferred_recipient_form()
     `out.mentions` comes back empty and the outcome counts `unresolved`
     instead of `sent`.
     """
-    metrics = Metrics()
+    metrics = metric_readback()
     roster = FakeRosterSource(
         groups={DISCORD_CONVERSATION: (frozenset({TYLER_SNOWFLAKE}),)},
     )
@@ -489,26 +489,26 @@ async def test_a_discord_snowflake_is_accepted_as_the_preferred_recipient_form()
     assert mention.start == 0
     assert mention.length == utf16_len("@Tyler Cortez")
     assert out.text == text                       # unchanged — see module docstring
-    assert metrics.get("nora_outbound_mentions_total", outcome="sent") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', outcome="sent") == 1
 
 
-async def test_a_discord_person_not_in_this_room_is_not_tagged():
+async def test_a_discord_person_not_in_this_room_is_not_tagged(recorded_metrics):
     """The same resolve-WITHIN-scope rule as Signal's roster gate, exercised on
     Discord: `identity.toml` mapping Tyler is not enough on its own."""
-    metrics = Metrics()
+    metrics = metric_readback()
     roster = FakeRosterSource(groups={DISCORD_CONVERSATION: (frozenset({"999999999999999999"}),)})
     composer = _discord_composer(roster=roster, metrics=metrics)
 
     out = await composer.compose(_draft("@Tyler Cortez hi"))
 
     assert out.mentions == ()
-    assert metrics.get("nora_outbound_mentions_total", outcome="not_in_room") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', outcome="not_in_room") == 1
 
 
 async def test_an_unknown_handle_on_discord_stays_plain_text():
     """A handle the persons index does not know at all — never guessed, on
     either platform."""
-    metrics = Metrics()
+    metrics = metric_readback()
     roster = FakeRosterSource(
         groups={DISCORD_CONVERSATION: (frozenset({TYLER_SNOWFLAKE}),)},
     )
@@ -636,15 +636,15 @@ CARD = LinkPreview(
 )
 
 
-async def test_a_url_in_the_reply_gets_its_card():
+async def test_a_url_in_the_reply_gets_its_card(recorded_metrics):
     source = FakeLinkPreviewSource({CARD.url: CARD})
-    metrics = Metrics()
+    metrics = metric_readback()
     composer = _composer(preview=source, metrics=metrics)
 
     out = await composer.compose(_draft(f"睇下 {CARD.url}"))
 
     assert out.preview == CARD
-    assert metrics.get("nora_link_previews_total", outcome="attached") == 1
+    assert recorded_metrics.get('nora.link.previews', outcome="attached") == 1
 
 
 async def test_a_reply_with_no_url_never_asks_for_a_card():
@@ -657,18 +657,18 @@ async def test_a_reply_with_no_url_never_asks_for_a_card():
     assert source.requested == []
 
 
-async def test_a_preview_that_cannot_be_built_never_costs_the_message():
+async def test_a_preview_that_cannot_be_built_never_costs_the_message(recorded_metrics):
     """R-5, and the reason `LinkPreviewSource` returns `None` rather than
     raising. Whatever the page did, the sentence still goes out."""
     source = FakeLinkPreviewSource({CARD.url: CARD}, unavailable=True)
-    metrics = Metrics()
+    metrics = metric_readback()
     composer = _composer(preview=source, metrics=metrics)
 
     out = await composer.compose(_draft(f"睇下 {CARD.url}"))
 
     assert out.text == f"睇下 {CARD.url}"
     assert out.preview is None
-    assert metrics.get("nora_link_previews_total", outcome="unavailable") == 1
+    assert recorded_metrics.get('nora.link.previews', outcome="unavailable") == 1
 
 
 async def test_a_preview_source_that_raises_never_costs_the_message():
@@ -684,14 +684,14 @@ async def test_a_preview_source_that_raises_never_costs_the_message():
     assert out.preview is None
 
 
-async def test_a_fetched_card_carrying_an_identifier_is_dropped():
+async def test_a_fetched_card_carrying_an_identifier_is_dropped(recorded_metrics):
     """R-18 applied to somebody ELSE's page. A number rendered in a card is in
     the room exactly as much as one she typed, and the page's author is not
     someone this codebase trusts."""
     leaky = LinkPreview(
         url=CARD.url, title="Call me", description=f"on {GRANT_PHONE}",
     )
-    metrics = Metrics()
+    metrics = metric_readback()
     composer = _composer(
         preview=FakeLinkPreviewSource({CARD.url: leaky}), metrics=metrics,
     )
@@ -699,8 +699,8 @@ async def test_a_fetched_card_carrying_an_identifier_is_dropped():
     out = await composer.compose(_draft(f"睇下 {CARD.url}"))
 
     assert out.preview is None
-    assert metrics.get("nora_link_previews_total", outcome="blocked") == 1
-    assert metrics.get("nora_egress_blocks_total", kind="phone") == 1
+    assert recorded_metrics.get('nora.link.previews', outcome="blocked") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="phone") == 1
 
 
 async def test_a_card_mentioning_a_model_name_is_deliberately_not_dropped():

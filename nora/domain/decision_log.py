@@ -277,15 +277,8 @@ class DecisionRow:
             )
 
 
-class DecisionLogMetrics(Protocol):
-    """`nora.obs.metrics.Metrics.inc`, structurally.
-
-    A Protocol and not the class, for `nora.domain.media_join.JoinMetrics`'
-    reason: `nora.domain` may not import `nora.obs`, and the two calls this
-    module makes are both `nora_errors_total`, which is already declared.
-    """
-
-    def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
+class DecisionLogObserver(Protocol):
+    def __call__(self, stage: str, platform: str, /) -> None: ...
 
 
 class _Store(Protocol):
@@ -336,7 +329,7 @@ class DecisionLogRecorder:
         self,
         *,
         store: _Store,
-        metrics: DecisionLogMetrics,
+        observer: DecisionLogObserver | None = None,
         clock: Callable[[], datetime],
         unit_of: Callable[[str, str], str | None] | None = None,
         timeout_seconds: float = 2.0,
@@ -344,7 +337,7 @@ class DecisionLogRecorder:
         window_ms: int = RECENT_WINDOW_MS,
     ) -> None:
         self._store = store
-        self._metrics = metrics
+        self._observer = observer
         self._clock = clock
         self._unit_of = unit_of
         self._timeout_seconds = timeout_seconds
@@ -541,7 +534,8 @@ class DecisionLogRecorder:
 
     def _count(self, stage: str, platform: str) -> None:
         try:
-            self._metrics.inc("nora_errors_total", stage=stage, platform=platform)
+            if self._observer is not None:
+                self._observer(stage, platform)
         except Exception:      # pragma: no cover — a metric must not fail a turn either
             log.exception("decision log: counting the failure failed")
 

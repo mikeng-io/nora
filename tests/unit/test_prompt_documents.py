@@ -72,7 +72,6 @@ from nora.engagement.debrief_render import (
 from nora.infra.transit.arrivals import Answer, Departure, Direction, describe
 from nora.ingest.relevance_gate import render_context
 from nora.language.culture import CultureAdaptor
-from nora.obs.metrics import Metrics
 from nora.skills.loader import SkillStore
 from nora.testing import (
     InMemoryCultureStore,
@@ -314,11 +313,11 @@ BUILDERS = {
     "prefill.volatile": prefill_volatile,
     "prefill.tag_message": tag_message,
     "debrief.turn": lambda body="去邊食", *, name="Grant": render_debrief_turn(
-        trace=trace(body, name=name), display_name="Nora", metrics=Metrics(),
+        trace=trace(body, name=name), display_name="Nora", metrics=None,
         tz=UTC),
     "debrief.fold": lambda body="去邊食", *, name="Grant": render_debrief_input(
         trace=trace(body, name=name), prior=standing(), display_name="Nora",
-        metrics=Metrics(), tz=UTC),
+        metrics=None, tz=UTC),
     "relevance_gate": lambda body="去邊食", *, name="Grant": render_context(
         (row(body, name=name),), (standing().body, TS), now=NOW),
     "culture": culture,

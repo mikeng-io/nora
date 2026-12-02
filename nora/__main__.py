@@ -21,19 +21,33 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
+from opentelemetry.metrics import get_meter
+
 from . import config
 from .app import adoption, cli, lifecycle, runtime, wake
 from .app.composition import Dependencies, StartupError, build_dependencies
+from .app.heartbeat import publish_tick_age
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
 from .config import ConfigError
 from .obs.bootstrap import bootstrap
 from .obs.health import build_health_app, serve
-from .obs.logging import heartbeat, setup_logging
+from .obs.logging import setup_logging
 from .web.api import register_web_routes
 from .web.bridge import register_bridge_routes
 from .web.otp import register_otp_routes
 from .web.voice import register_voice
+
+_meter = get_meter(__name__)
+_ADAPTER_LAST_EVENT_AGE = _meter.create_gauge(
+    "nora.adapter.last.event.age",
+    unit="s",
+)
+_LAST_EVENT_AGE = _meter.create_gauge(
+    "nora.last.event.age",
+    unit="s",
+)
+
 
 PRUNE_INTERVAL_SECONDS = 300.0
 DEBOUNCE_SWEEP_INTERVAL_SECONDS = 300.0
@@ -70,6 +84,7 @@ async def build_app(config_path: Path, *, cfg: config.Config | None = None) -> A
     if cfg is None:
         cfg = _startup_config(config_path)
     deps = await build_dependencies(cfg)
+    publish_tick_age(deps.heartbeat_loop)
     return App(cfg=cfg, deps=deps, config_path=config_path)
 
 
@@ -115,7 +130,7 @@ class App:
             adapter=deps.adapter, adapters=deps.registry.adapters,
             registry=deps.registry,
             store=deps.audit, honcho=deps.memory,
-            doctrine_store=deps.doctrine_store, metrics=deps.metrics,
+            doctrine_store=deps.doctrine_store,
             started_at=started_at, llm_state=deps.llm_state,
             identity_file=self.cfg.identity_file, policy_file=self.cfg.policy_file,
             index_state=deps.index_state, config_reload=deps.config_reload.status,
@@ -192,7 +207,6 @@ class App:
             register_bridge_routes(health_app, runtime=deps.bridge_runtime)
         self._health_runner = await serve(health_app, self.cfg.http.port)
 
-        deps.background.spawn(heartbeat(deps.metrics))
         # What this process loaded: its deploy, its three config files, and
         # every doctrine and Dreamer load from now on, so `nora snapshot --at
         # T` can say what was in force. Spawned, never awaited: a slow or
@@ -462,11 +476,9 @@ class App:
                 age = health.last_event_age_seconds
                 if age is None:
                     continue
-                self.deps.metrics.gauge(
-                    "nora_adapter_last_event_age_seconds", age, platform=adapter.platform,
-                )
+                _ADAPTER_LAST_EVENT_AGE.set(age, {"platform": adapter.platform})
                 if adapter.platform == "signal":
-                    self.deps.metrics.gauge("nora_last_event_age_seconds", age)
+                    _LAST_EVENT_AGE.set(age)
 
     @staticmethod
     async def _record_revisions(recorder: RevisionRecorder, *, started_at: datetime) -> None:

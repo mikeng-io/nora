@@ -508,8 +508,8 @@ async def test_cancelled_model_pass_has_its_own_complete_lifecycle(
     from strands.hooks import BeforeModelCallEvent, HookProvider
 
     from nora.agent.guards import ReplyGuard
-    from nora.obs.metrics import Metrics
     from nora.subject.eval_evidence import read_events, validate_events
+    from nora.testing.metrics import metric_readback
 
     class DenyModel(HookProvider):
         def register_hooks(self, registry, **kwargs):
@@ -548,7 +548,7 @@ async def test_cancelled_model_pass_has_its_own_complete_lifecycle(
                                               temperature=0, client=client, tool_choice="auto")
         model.update_config(stream=False)
         guard = ReplyGuard(conversation_id="generated", budgets={"generated_finish": 1},
-                           terminal={"generated_finish"}, metrics=Metrics())
+                           terminal={"generated_finish"}, metrics=metric_readback())
         with eval_host_lock() as fd:
             evidence = capture(fd)
             with evidence.capture(trace.get_tracer_provider()):

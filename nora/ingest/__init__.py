@@ -8,7 +8,7 @@ a confidence without changing the seam.
 `EngagePolicy` lives here rather than in `engagement/` because the gate runs on
 the INGEST pipeline — placing it the other way round inverts the dependency.
 
-May import: `nora.domain`, `nora.tag`, `nora.obs.metrics`.
+May import: `nora.domain`, `nora.tag`, `OpenTelemetry metrics`.
 May NOT import: `nora.config`, `strands`.
 """
 

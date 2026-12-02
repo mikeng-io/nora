@@ -27,9 +27,9 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from nora.domain.models import ConversationTarget
-from nora.obs.metrics import Metrics
 from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.registry import AdapterRegistry
+from nora.testing.metrics import metric_readback
 
 ROOM = "1183780976338188"
 GROUP = ConversationTarget("instagram", ROOM, "group")
@@ -121,7 +121,7 @@ async def test_an_authenticated_bridge_registers_NORMALLY(bridge):
     _box, base_url = bridge
     cfg = _PlatformsCfg(instagram=_InstagramCfg(enabled=True, base_url=base_url))
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert "instagram" in registry
     adapter = registry.get("instagram")
@@ -139,7 +139,7 @@ async def test_a_CHECKPOINTED_bridge_still_lets_the_registry_BUILD(bridge, caplo
     cfg = _PlatformsCfg(instagram=_InstagramCfg(enabled=True, base_url=base_url))
 
     with caplog.at_level(logging.ERROR, logger="nora.instagram.adapter"):
-        registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+        registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert "instagram" in registry
     assert registry.get("instagram").degraded is True
@@ -155,7 +155,7 @@ async def test_an_UNREACHABLE_bridge_degrades_rather_than_refusing_to_start():
     checkpoint: it is not a misconfiguration, and Signal has done nothing."""
     cfg = _PlatformsCfg(instagram=_InstagramCfg(enabled=True, base_url="http://127.0.0.1:1"))
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert registry.get("instagram").degraded is True
 
@@ -169,7 +169,7 @@ async def test_a_DEGRADED_adapter_contributes_NO_self_alias(bridge):
     box["body"] = {**box["body"], "session": "checkpointed"}
     cfg = _PlatformsCfg(instagram=_InstagramCfg(enabled=True, base_url=base_url))
 
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
+    registry = await AdapterRegistry.from_config(cfg, metrics=metric_readback())
 
     assert "instagram" not in registry.identities
     assert registry.self_aliases() == frozenset()
@@ -177,7 +177,7 @@ async def test_a_DEGRADED_adapter_contributes_NO_self_alias(bridge):
 
 
 async def test_a_DISABLED_instagram_is_built_by_no_one():
-    registry = await AdapterRegistry.from_config(_PlatformsCfg(), metrics=Metrics())
+    registry = await AdapterRegistry.from_config(_PlatformsCfg(), metrics=metric_readback())
 
     assert "instagram" not in registry
     assert len(registry) == 0

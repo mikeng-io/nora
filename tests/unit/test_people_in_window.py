@@ -47,9 +47,9 @@ from nora.domain.models import (
 )
 from nora.domain.ports import Recollection
 from nora.domain.reminders import Reminder, ReminderState
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing.fakes import FakeMemoryStore, FakeRecordStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 T0 = datetime(2026, 9, 11, 22, 20, tzinfo=UTC)
 
@@ -61,8 +61,8 @@ BEN = PersonRef(person_id="ben", name="Ben", honcho_peer_id="ben")
 
 
 @pytest.fixture
-def metrics() -> Metrics:
-    return Metrics()
+def metrics() -> RecordedMetrics:
+    return metric_readback()
 
 
 @pytest.fixture
@@ -108,7 +108,7 @@ async def _records(*rows: tuple[str, str]) -> FakeRecordStore:
 
 def _path(
     persons: Persons, records: FakeRecordStore, memory: FakeMemoryStore,
-    doctrine_store, metrics: Metrics, **kw,
+    doctrine_store, metrics: RecordedMetrics, **kw,
 ) -> FirePath:
     """The shipped `config.example.toml` numbers, spelled here rather than
     defaulted: `FirePath`'s own defaults are 0 (inert), so a test that let them
@@ -135,7 +135,7 @@ def _path(
 
 
 async def test_the_participation_turn_carries_what_she_remembers_about_each_speaker(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The defect itself. Two people speak in the window; both resolve; both
     get their own conclusions, read as `(observer=nora, observed=them)`."""
@@ -185,7 +185,7 @@ async def test_the_block_reaches_the_prompt_under_its_own_tag() -> None:
 
 
 async def test_a_reminder_occasion_reads_no_memory_at_all(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """Participation ONLY — `_read_decisions`' restriction, one tier over. A
     reminder firing was decided when its row was written, so handing it four
@@ -202,7 +202,7 @@ async def test_a_reminder_occasion_reads_no_memory_at_all(
 
 
 async def test_an_unmapped_speaker_is_not_read_and_not_rendered(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """`honcho_peer_id` is the roster's canonical id; there is no memory under a
     phone number. An unmapped sender contributes nothing rather than a row keyed
@@ -222,7 +222,7 @@ async def test_an_unmapped_speaker_is_not_read_and_not_rendered(
 
 
 async def test_her_own_rows_are_not_read_as_a_speaker(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """Her own account is `<self>`, read separately from the culture store. A
     Nora row in the window must not produce an entry for her inside
@@ -257,7 +257,7 @@ async def test_her_own_rows_are_not_read_as_a_speaker(
 
 
 async def test_the_participation_turn_makes_no_read_of_her_own_representation(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """Her own account is `<self>` (the culture store), not
     `representation(target=None)` (observer == observed); no Honcho call may be
@@ -281,7 +281,7 @@ async def test_the_participation_turn_makes_no_read_of_her_own_representation(
 
 
 async def test_the_search_query_is_the_windows_own_text(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """A participation occasion has NO inbound message — `occasion.body` is
     `""` by construction and the header says so — so the window is the only
@@ -391,7 +391,7 @@ def test_a_forged_closing_tag_inside_a_conclusion_cannot_break_out() -> None:
 
 
 async def test_no_more_speakers_are_read_than_the_bound_allows(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The bound is on the READS, not just on the render: one Honcho round trip
     per speaker, on the front of a turn that already holds the conversation's
@@ -414,7 +414,7 @@ async def test_no_more_speakers_are_read_than_the_bound_allows(
 
 
 async def test_no_more_conclusions_are_asked_for_than_the_bound_allows(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """`max_conclusions` is the token bound and it is asked of the STORE, not
     trimmed after — a read that fetched eight and rendered three would pay the
@@ -434,7 +434,7 @@ async def test_no_more_conclusions_are_asked_for_than_the_bound_allows(
 
 @pytest.mark.parametrize("knob", ["people_in_window_speakers", "people_in_window_conclusions"])
 async def test_zero_turns_the_block_off_without_a_single_read(
-    knob: str, persons: Persons, doctrine_store, metrics: Metrics,
+    knob: str, persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """0 is the operator's off switch and it must cost nothing — a block
     disabled in config that still pays for the round trip is a knob that
@@ -454,7 +454,8 @@ async def test_zero_turns_the_block_off_without_a_single_read(
 
 
 async def test_a_honcho_failure_costs_the_block_never_the_turn(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """`peer_card`'s rule, applied twice. A raising memory port must leave a
     TURN standing with a thinner prompt — and must be COUNTED, because a block
@@ -474,12 +475,13 @@ async def test_a_honcho_failure_costs_the_block_never_the_turn(
 
     assert ctx.people_in_window == ()
     assert ctx.transcript != ()                    # the TURN survived
-    assert metrics.get(
-        "nora_errors_total", stage="fire_people_in_window", platform="signal") == 1
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="fire_people_in_window", platform="signal") == 1
 
 
 async def test_one_speakers_failed_recall_costs_that_speaker_not_the_block(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """`return_exceptions=True`: four speakers are four reads, and one of them
     raising must not take the other three with it. This is the property a bare
@@ -501,12 +503,13 @@ async def test_one_speakers_failed_recall_costs_that_speaker_not_the_block(
     ))
 
     assert dict(ctx.people_in_window) == {"Miles Novak": ("known",)}
-    assert metrics.get(
-        "nora_errors_total", stage="fire_people_in_window", platform="signal") == 1
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="fire_people_in_window", platform="signal") == 1
 
 
 async def test_an_unreachable_honcho_is_counted_not_reported_as_nothing_known(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """R-27's three states. `Recollection(reachable=False)` is an OUTAGE; the
     fake distinguishes it from a peer it has never heard of (`reachable=True,
@@ -522,12 +525,13 @@ async def test_an_unreachable_honcho_is_counted_not_reported_as_nothing_known(
     ))
 
     assert ctx.people_in_window == ()
-    assert metrics.get(
-        "nora_errors_total", stage="fire_people_in_window", platform="signal") == 1
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="fire_people_in_window", platform="signal") == 1
 
 
 async def test_an_unknown_peer_is_silence_not_an_error(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The other side of the same distinction: the live instance answers 200
     with an empty string for a peer it has never heard of, which is a genuinely
@@ -542,11 +546,12 @@ async def test_an_unknown_peer_is_silence_not_an_error(
     ))
 
     assert ctx.people_in_window == ()
-    assert metrics.get("nora_errors_total", stage="fire_people_in_window") == 0
+    assert recorded_metrics.get('nora.stage.unavailable', stage="fire_people_in_window") == 0
 
 
 async def test_a_port_that_never_answers_is_bounded_and_counted(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The third state, and the one the two `except`s cannot reach: a port that
     does not raise and does not return. These reads run while the heartbeat
@@ -574,8 +579,8 @@ async def test_a_port_that_never_answers_is_bounded_and_counted(
 
     assert ctx.people_in_window == ()
     assert ctx.transcript != ()
-    assert metrics.get(
-        "nora_errors_total", stage="fire_memory", platform="signal") == 1
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="fire_memory", platform="signal") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -641,7 +646,7 @@ def test_the_tag_path_renders_no_people_in_window_block() -> None:
 
 
 async def test_the_query_takes_the_newest_human_rows_not_what_is_left_after_hers(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """Her own rows are dropped BEFORE the window is sliced: slicing first would let
     a window whose newest six rows were four of her replies yield a two-row

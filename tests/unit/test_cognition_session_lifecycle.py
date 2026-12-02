@@ -37,9 +37,9 @@ from nora.app.wake import WakeEvaluator
 from nora.domain.cognition_session import Room
 from nora.domain.stimuli import NewStimulus, UnitView, WakeHook, WakePolicy
 from nora.domain.ticks import due_tick_of_ms
-from nora.obs.metrics import Metrics
 from nora.testing.cognition_grounding import EmptyGrounder
 from nora.testing.cognition_store import InMemoryCognitionStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from nora.testing.stimuli import InMemoryStimulusStore
 
 HK = ZoneInfo("Asia/Hong_Kong")
@@ -75,8 +75,6 @@ class Clock:
 
 async def ok(agent: ScriptedAgent, tools: list[Any]) -> CognitionRunResult:
     return CognitionRunResult(stop_reason="end_turn")
-
-
 
 
 async def boom(agent: ScriptedAgent, tools: list[Any]) -> CognitionRunResult:
@@ -191,7 +189,7 @@ class Rig:
     ledger: InMemoryCognitionStore
     stimuli: InMemoryStimulusStore
     clock: Clock
-    metrics: Metrics
+    metrics: RecordedMetrics
     agent: ScriptedAgent
     runner: CognitionSessionRunner
     executor: SubconsciousExecutor
@@ -239,7 +237,7 @@ def _rig(
     ledger = InMemoryCognitionStore()
     stimuli = InMemoryStimulusStore(ledger=ledger)
     clock = Clock(T)
-    metrics = Metrics()
+    metrics = metric_readback()
     agent = agent or ScriptedAgent()
 
     async def _pending(unit: str, since_ms: int) -> Any:
@@ -288,8 +286,6 @@ def _rig(
         clock=clock, settle_seconds=0, on_wake=executor.wake_hook,
     )
     return Rig(ledger, stimuli, clock, metrics, agent, runner, executor, ev)
-
-
 
 # ---------------------------------------------------------------------------
 # the Standing fold is the session's AUTOMATIC completion hook, not a verb
@@ -346,7 +342,7 @@ async def test_a_session_with_an_empty_record_folds_nothing():
 # the evaluator and the runner share ONE typed hook
 # ---------------------------------------------------------------------------
 
-async def test_a_would_wake_through_the_real_evaluator_produces_a_session_row():
+async def test_a_would_wake_through_the_real_evaluator_produces_a_session_row(recorded_metrics):
     rig = _rig()
     await rig.say()
     rig.clock.advance(1)
@@ -360,7 +356,7 @@ async def test_a_would_wake_through_the_real_evaluator_produces_a_session_row():
     assert session.unit == "u1"
     assert rig.agent.calls == 1
     assert rig.ends() == ["closed"]
-    assert rig.metrics.get("nora_errors_total", stage="cognition_session") == 0
+    assert recorded_metrics.get('nora.stage.unavailable', stage="cognition_session") == 0
     assert session_id == 1
 
 
@@ -378,7 +374,9 @@ def test_the_runner_hook_and_the_evaluators_call_share_one_signature():
     assert required <= wanted
 
 
-async def test_a_hook_failure_is_recorded_on_the_session_and_counted_not_only_logged():
+async def test_a_hook_failure_is_recorded_on_the_session_and_counted_not_only_logged(
+    recorded_metrics,
+):
     rig = _rig(agent=ScriptedAgent(script=[boom]))
     await rig.say()
     rig.clock.advance(1)
@@ -388,13 +386,13 @@ async def test_a_hook_failure_is_recorded_on_the_session_and_counted_not_only_lo
     assert len(rig.ledger.sessions) == 1
     assert rig.ends() == ["failed"]
     assert "the model loop blew up" in rig.detail()
-    assert rig.metrics.get("nora_cognition_session_ended_total", outcome="failed") == 1
+    assert recorded_metrics.get('nora.cognition.session.ended', outcome="failed") == 1
     # The hook goes through the Dreamer lane, so a session failure surfaces
     # as the lane's counted `unavailable`, not as the evaluator's
     # hook-raised `nora_errors_total` (the session's own `failed` row above
     # is the durable half of the same signal).
-    assert rig.metrics.get(
-        "nora_dream_sample_total", adaptor="cognition", status="unavailable",
+    assert recorded_metrics.get(
+        'nora.dream.sample', adaptor="cognition", outcome="unavailable",
     ) == 1
 
 
@@ -460,7 +458,9 @@ async def test_a_closed_session_does_advance_the_watermark():
     assert view.mark is not None and view.mark.through_stimulus_id == 1
 
 
-async def test_a_timed_out_session_is_cancelled_recorded_timeout_and_strands_nothing():
+async def test_a_timed_out_session_is_cancelled_recorded_timeout_and_strands_nothing(
+    recorded_metrics,
+):
     async def hang(agent: ScriptedAgent, tools: list[Any]) -> CognitionRunResult:
         return await agent.block(tools)
 
@@ -473,12 +473,14 @@ async def test_a_timed_out_session_is_cancelled_recorded_timeout_and_strands_not
 
     assert agent.cancelled, "the model loop must be cancelled at the wall clock"
     assert rig.ends() == ["timeout"]
-    assert rig.metrics.get("nora_cognition_session_ended_total", outcome="timeout") == 1
+    assert recorded_metrics.get('nora.cognition.session.ended', outcome="timeout") == 1
     view = await rig.stimuli.view(unit="u1", mode="live", now_ms=rig.clock.ms, limit=100)
     assert [s.id for s in view.pending] == [1]
 
 
-async def test_a_long_session_blocks_a_second_on_the_same_unit_through_a_strong_cue_cut():
+async def test_a_long_session_blocks_a_second_on_the_same_unit_through_a_strong_cue_cut(
+    recorded_metrics,
+):
     agent = ScriptedAgent(script=[blocked, ok])
     rig = _rig(agent=agent)
     await rig.say()
@@ -495,14 +497,14 @@ async def test_a_long_session_blocks_a_second_on_the_same_unit_through_a_strong_
     assert await rig.tick() == []
     assert len(rig.stimuli.wakes) == 1
     assert agent.calls == 1
-    assert rig.metrics.get("nora_cognition_wake_deferred_total", brake="single_flight") >= 1
+    assert recorded_metrics.get('nora.cognition.wake.deferred', brake="single_flight") >= 1
 
     agent.release.set()
     await rig.settle()
     assert rig.ends() == ["closed"]
 
 
-async def test_the_cooldown_runs_from_the_sessions_end_not_from_the_wake():
+async def test_the_cooldown_runs_from_the_sessions_end_not_from_the_wake(recorded_metrics):
     agent = ScriptedAgent(script=[blocked, ok])
     rig = _rig(agent=agent)
     await rig.say()
@@ -515,7 +517,7 @@ async def test_the_cooldown_runs_from_the_sessions_end_not_from_the_wake():
     await rig.say()
     rig.clock.advance(100)               # 100 s after it ended: inside the cooldown
     assert await rig.tick() == []
-    assert rig.metrics.get("nora_cognition_wake_deferred_total", brake="cooldown") >= 1
+    assert recorded_metrics.get('nora.cognition.wake.deferred', brake="cooldown") >= 1
     rig.clock.advance(250)
     assert len(await rig.tick()) == 1
 
@@ -538,7 +540,7 @@ async def test_a_session_still_running_after_a_restart_still_holds_its_unit():
         calls.append(wake_id)
 
     reborn = WakeEvaluator(
-        store=rig.stimuli, units=lambda: ("u1",), policy=POLICY, metrics=Metrics(),
+        store=rig.stimuli, units=lambda: ("u1",), policy=POLICY, metrics=metric_readback(),
         tz=HK, clock=rig.clock, settle_seconds=0, on_wake=noop,
     )
     assert await reborn.tick() == []
@@ -547,7 +549,9 @@ async def test_a_session_still_running_after_a_restart_still_holds_its_unit():
     await rig.settle()
 
 
-async def test_a_wake_with_no_outcome_blocks_its_unit_and_no_later_wake_swallows_it():
+async def test_a_wake_with_no_outcome_blocks_its_unit_and_no_later_wake_swallows_it(
+    recorded_metrics,
+):
     """M1: a tracked wake whose session never wrote anything (a kill between
     the wake row and the session row) holds its unit while it is young — so no
     W3 can start inside that window and take W2's range — and past the timeout
@@ -580,7 +584,7 @@ async def test_a_wake_with_no_outcome_blocks_its_unit_and_no_later_wake_swallows
         rig.clock.advance(250)
         await rig.say(cues=("datetime",))
         assert await rig.tick() == []
-    assert rig.metrics.get("nora_cognition_wake_deferred_total", brake="single_flight") >= 3
+    assert recorded_metrics.get('nora.cognition.wake.deferred', brake="single_flight") >= 3
     assert rig.agent.calls == 1
 
     # Past the timeout (and its cooldown) W2 is expired: the next wake starts
@@ -698,7 +702,7 @@ async def test_a_failed_outcome_write_leaves_stimuli_pending_once():
     assert rig.carried() == []          # pending once, never consumed twice
 
 
-async def test_more_than_two_units_in_flight_is_refused_on_real_sessions():
+async def test_more_than_two_units_in_flight_is_refused_on_real_sessions(recorded_metrics):
     agent = ScriptedAgent(script=[blocked])
     rig = _rig(agent=agent, units=("u1", "u2", "u3"))
     for unit in ("u1", "u2", "u3"):
@@ -707,14 +711,14 @@ async def test_more_than_two_units_in_flight_is_refused_on_real_sessions():
     written = await rig.tick()
     await asyncio.sleep(0)
     assert len(written) == 2
-    assert rig.metrics.get("nora_cognition_wake_deferred_total", brake="concurrency") == 1
+    assert recorded_metrics.get('nora.cognition.wake.deferred', brake="concurrency") == 1
 
     # 120 s later, counting 60 s per would-wake would call both sessions over and
     # admit the third. They are still running.
     rig.clock.advance(120)
     assert await rig.tick() == []
     assert len(rig.stimuli.wakes) == 2
-    assert rig.metrics.get("nora_cognition_wake_deferred_total", brake="concurrency") == 2
+    assert recorded_metrics.get('nora.cognition.wake.deferred', brake="concurrency") == 2
 
     agent.release.set()
     await rig.settle()
@@ -755,14 +759,9 @@ async def test_items_past_max_items_come_back_on_the_next_agenda():
     )  # canonical tool binding beside label
 
 
-
-
-
-
 # ---------------------------------------------------------------------------
 # MINOR 6: a room is named, never guessed; a read tool is on the allowlist
 # ---------------------------------------------------------------------------
-
 
 
 async def test_a_read_tool_off_the_allowlist_is_refused_and_the_session_fails_closed():
@@ -822,7 +821,7 @@ def test_the_guard_error_is_a_value_error():
 # MINOR 7: shutdown cancels what is in flight and records it
 # ---------------------------------------------------------------------------
 
-async def test_shutdown_cancels_an_in_flight_session_and_records_it_cancelled():
+async def test_shutdown_cancels_an_in_flight_session_and_records_it_cancelled(recorded_metrics):
     agent = ScriptedAgent(script=[blocked])
     rig = _rig(agent=agent)
     await rig.say()
@@ -840,7 +839,7 @@ async def test_shutdown_cancels_an_in_flight_session_and_records_it_cancelled():
 
     assert agent.cancelled
     assert rig.ends() == ["cancelled"]
-    assert rig.metrics.get("nora_cognition_session_ended_total", outcome="cancelled") == 1
+    assert recorded_metrics.get('nora.cognition.session.ended', outcome="cancelled") == 1
     view = await rig.stimuli.view(unit="u1", mode="live", now_ms=rig.clock.ms, limit=100)
     assert [s.id for s in view.pending] == [1]
 
@@ -944,7 +943,9 @@ async def test_the_lane_settles_every_exit_once_and_refuses_a_second_dispatch():
     ]
 
 
-async def test_a_hook_that_raises_synchronously_does_not_abort_the_tick_for_other_units():
+async def test_a_hook_that_raises_synchronously_does_not_abort_the_tick_for_other_units(
+    recorded_metrics,
+):
     seen: list[str] = []
 
     def hook(*, unit: str, view: UnitView, wake_id: int, now_ms: int) -> Awaitable[None]:
@@ -959,7 +960,7 @@ async def test_a_hook_that_raises_synchronously_does_not_abort_the_tick_for_othe
     ledger = InMemoryCognitionStore()
     stimuli = InMemoryStimulusStore(ledger=ledger)
     clock = Clock(T)
-    metrics = Metrics()
+    metrics = metric_readback()
     ev = WakeEvaluator(
         store=stimuli, units=lambda: ("u1", "u2"), policy=POLICY, metrics=metrics, tz=HK,
         clock=clock, settle_seconds=0, on_wake=hook,
@@ -974,7 +975,7 @@ async def test_a_hook_that_raises_synchronously_does_not_abort_the_tick_for_othe
     await ev.drain()
     assert len(written) == 2
     assert seen == ["u1", "u2"]
-    assert metrics.get("nora_errors_total", stage="cognition_session") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="cognition_session") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -1107,7 +1108,7 @@ async def test_a_cancelled_self_wake_never_fires_and_an_uncancelled_one_does():
     assert rig2.stimuli.wakes[-1].reason == "self"
 
 
-async def test_a_moved_self_wake_fires_once_at_the_new_time_and_never_at_the_old():
+async def test_a_moved_self_wake_fires_once_at_the_new_time_and_never_at_the_old(recorded_metrics):
     holder: list[Rig] = []
     _answers, set_it, _cancel = _wake_script(holder)
 
@@ -1141,10 +1142,9 @@ async def test_a_moved_self_wake_fires_once_at_the_new_time_and_never_at_the_old
     assert rig.stimuli.wakes[-1].reason == "self"
     fired = [p for _, p, _ in rig.ledger.paces if p.transition == "fired"]
     assert [p.wake_ref for p in fired] == ["ref1"]
-    # and it is counted (`nora_self_wake_total`), once per move/create/fire it saw
-    assert rig.metrics.get("nora_self_wake_total", outcome="fired") == 1
-    assert rig.metrics.get("nora_self_wake_total", outcome="created") == 1
-    assert rig.metrics.get("nora_self_wake_total", outcome="moved") == 1
+    assert recorded_metrics.get('nora.self.wake', outcome="fired") == 1
+    assert recorded_metrics.get('nora.self.wake', outcome="created") == 1
+    assert recorded_metrics.get('nora.self.wake', outcome="moved") == 1
 
     after_self = len(rig.stimuli.wakes)
     rig.clock.advance(3600)
@@ -1435,7 +1435,7 @@ async def test_a_second_cancel_cannot_interrupt_the_cancelled_outcome_write():
 # The guarded wake write and a close that fails on its own
 # ---------------------------------------------------------------------------
 
-async def test_a_late_close_between_the_read_and_the_write_refuses_the_new_wake():
+async def test_a_late_close_between_the_read_and_the_write_refuses_the_new_wake(recorded_metrics):
     """The evaluator reads W1 as EXPIRED (no outcome, past the timeout) and
     decides a new wake over W1's stimuli. If W1's session closes before the
     write, the decision is stale: the guarded write refuses it, so W1's
@@ -1469,7 +1469,7 @@ async def test_a_late_close_between_the_read_and_the_write_refuses_the_new_wake(
     assert await rig.tick() == []
     assert [w.id for w in rig.stimuli.wakes] == [w1]
     assert rig.agent.calls == 0
-    assert rig.metrics.get("nora_cognition_wake_deferred_total", brake="single_flight") == 1
+    assert recorded_metrics.get('nora.cognition.wake.deferred', brake="single_flight") == 1
 
 
 async def test_a_failed_close_is_recorded_failed_and_its_stimuli_return_with_no_strike():

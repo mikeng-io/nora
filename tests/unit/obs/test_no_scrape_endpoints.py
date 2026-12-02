@@ -8,7 +8,6 @@ from redis.asyncio import Redis
 
 from nora.analytics.__main__ import _health_app as analytics_health
 from nora.obs.health import LLMState, build_health_app
-from nora.obs.metrics import Metrics
 from nora.platform.bridge.projection import _fleet_health_app
 from nora.platform.discord.bridge_app import DiscordBridge
 from nora.presence.__main__ import _health_app as presence_health
@@ -22,7 +21,7 @@ def _nora_app():
     return build_health_app(
         adapter=SinkSender(), store=FakeRecordStore(), honcho=FakeMemoryStore(),
         doctrine_store=SimpleNamespace(get=lambda: SimpleNamespace(sha256="generated")),
-        metrics=Metrics(), started_at=0.0, llm_state=LLMState(),
+        started_at=0.0, llm_state=LLMState(),
     )
 
 

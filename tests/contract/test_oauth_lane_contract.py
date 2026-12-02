@@ -28,7 +28,7 @@ from nora.app.oauth_keepalive import KeepaliveTiming, OAuthKeepalive
 from nora.infra.image_gen.oauth_lane import RotatingOAuthLane
 from nora.infra.image_gen.openai_codex_oauth import OpenAICodexOAuth
 from nora.infra.image_gen.xai_oauth import XaiOAuth
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 LANES = ("xai", "openai_codex")
 DAY = 86400.0
@@ -127,9 +127,9 @@ def _sleeper(clock: Clock, slept: list[float], stop_after: int):
 
 
 async def _run_keeper(lane: RotatingOAuthLane, clock: Clock, *, stop_after: int,
-                      interval: float = DAY, metrics: Metrics | None = None) -> list[float]:
+                      interval: float = DAY, metrics: RecordedMetrics | None = None) -> list[float]:
     slept: list[float] = []
-    keeper = OAuthKeepalive(metrics or Metrics(), clock=clock,
+    keeper = OAuthKeepalive(metrics or metric_readback(), clock=clock,
                             sleep=_sleeper(clock, slept, stop_after), rand=lambda: 0.0)
     keeper.register(lane, KeepaliveTiming(interval_seconds=interval))
     with pytest.raises(asyncio.CancelledError):
@@ -323,6 +323,7 @@ async def test_a_transient_failure_of_a_live_call_is_logged(kind, tmp_path, issu
 
 @pytest.mark.parametrize("kind", LANES)
 async def test_a_rotation_held_only_in_memory_raises_the_refused_gauge(
+    recorded_metrics,
     kind, tmp_path, issuer, monkeypatch,
 ):
     """Refreshed, but the write failed: a restart now loses the chain. The
@@ -332,7 +333,7 @@ async def test_a_rotation_held_only_in_memory_raises_the_refused_gauge(
 
     base, srv = issuer
     clock = srv["clock"]
-    metrics = Metrics()
+    metrics = metric_readback()
     lane = _lane(kind, tmp_path, base, clock)
     OAuthKeepalive(metrics, clock=clock).register(lane, KeepaliveTiming(interval_seconds=DAY))
     real_replace = os.replace
@@ -342,10 +343,10 @@ async def test_a_rotation_held_only_in_memory_raises_the_refused_gauge(
 
     monkeypatch.setattr(os, "replace", failing_replace)
     assert (await _call(lane)()).status == "ok"  # type: ignore[attr-defined]
-    assert metrics.get("nora_oauth_refresh_refused", lane=kind) == 1
+    assert recorded_metrics.get('nora.oauth.refresh.refused', lane=kind) == 1
     monkeypatch.setattr(os, "replace", real_replace)
     assert (await _call(lane)()).status == "ok"  # type: ignore[attr-defined]
-    assert metrics.get("nora_oauth_refresh_refused", lane=kind) == 0
+    assert recorded_metrics.get('nora.oauth.refresh.refused', lane=kind) == 0
     assert srv["sent"] == ["rt-boot"]
 
 
@@ -397,39 +398,41 @@ async def test_a_refused_refresh_is_logged_with_its_lane_and_never_its_token(
 
 
 @pytest.mark.parametrize("kind", LANES)
-async def test_the_gauges_follow_the_lane_from_boot_through_a_refusal(kind, tmp_path, issuer):
+async def test_the_gauges_follow_the_lane_from_boot_through_a_refusal(
+    recorded_metrics, kind, tmp_path, issuer
+):
     base, srv = issuer
     clock = srv["clock"]
-    metrics = Metrics()
+    metrics = metric_readback()
     lane = _lane(kind, tmp_path, base, clock)
     keeper = OAuthKeepalive(metrics, clock=clock)
     keeper.register(lane, KeepaliveTiming(interval_seconds=DAY))
-    assert metrics.get("nora_oauth_last_refresh_timestamp_seconds", lane=kind) == 0
-    assert metrics.get("nora_oauth_refresh_interval_seconds", lane=kind) == DAY
+    assert recorded_metrics.get('nora.oauth.last.refresh.timestamp', lane=kind) == 0
+    assert recorded_metrics.get('nora.oauth.refresh.interval', lane=kind) == DAY
 
     refreshed = await lane.refresh(unless_refreshed_since=0.0)  # the keeper's path
     assert not isinstance(refreshed, str)
-    assert metrics.get("nora_oauth_last_refresh_timestamp_seconds", lane=kind) == clock.now
-    assert metrics.get("nora_oauth_access_expiry_timestamp_seconds", lane=kind) == pytest.approx(
+    assert recorded_metrics.get('nora.oauth.last.refresh.timestamp', lane=kind) == clock.now
+    assert recorded_metrics.get('nora.oauth.access.expiry.timestamp', lane=kind) == pytest.approx(
         clock.now + 10 * DAY, abs=1,
     )
 
     # A restart publishes the state file's link, not 0.
-    rebooted = Metrics()
+    rebooted = metric_readback()
     OAuthKeepalive(rebooted, clock=clock).register(
         _lane(kind, tmp_path, base, clock), KeepaliveTiming(interval_seconds=DAY),
     )
-    assert rebooted.get("nora_oauth_last_refresh_timestamp_seconds", lane=kind) == clock.now
+    assert recorded_metrics.get('nora.oauth.last.refresh.timestamp', lane=kind) == clock.now
 
     srv["live"].clear()
     clock.now += DAY
     assert isinstance(await lane.refresh(unless_refreshed_since=clock.now), str)
-    assert metrics.get("nora_oauth_refresh_refused", lane=kind) == 1
-    assert metrics.get("nora_oauth_refresh_failures_total", lane=kind, reason="auth") == 1
+    assert recorded_metrics.get('nora.oauth.refresh.refused', lane=kind) == 1
+    assert recorded_metrics.get('nora.oauth.refresh.failures', lane=kind, reason="auth") == 1
     # A live call's failure counts too: the observer sits on the lane.
     clock.now += 10 * DAY  # the access token has expired, so the call refreshes
     await _call(lane)()
-    assert metrics.get("nora_oauth_refresh_failures_total", lane=kind, reason="auth") == 2
+    assert recorded_metrics.get('nora.oauth.refresh.failures', lane=kind, reason="auth") == 2
 
 
 @pytest.mark.parametrize("kind", LANES)

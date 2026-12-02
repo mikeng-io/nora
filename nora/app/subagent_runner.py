@@ -61,7 +61,6 @@ from nora.domain.turn_deadline import turn_deadline
 from nora.instructions.frontmatter import parse_document
 from nora.language.subagent_render import render_brief
 from nora.obs.logging import bind_tag_id
-from nora.obs.metrics import Metrics
 
 log = logging.getLogger("nora.app.subagent_runner")
 
@@ -110,7 +109,7 @@ def load_system_prompt(doctrine: Path, constraints: Path) -> str:
 
 class SubagentRunner:
     def __init__(
-        self, *, models: Any, retry: factory.RetryPolicy, metrics: Metrics,
+        self, *, models: Any, retry: factory.RetryPolicy, metrics: Any,
         tools: SubagentToolSource, system_prompt: str, skills_dir: Path,
         budget: AdaptorBudget, clock: Callable[[], datetime], tz: str,
         result_caps: Mapping[str, int] | None = None,

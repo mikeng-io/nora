@@ -39,7 +39,6 @@ from nora.agent.token_reservation import TokenReservation
 from nora.app.agent_runner import DEFAULT_MAX_TRACE_CHARS
 from nora.app.cognition_session import SESSION_TOKENS, AdaptorBudget, CognitionRunResult
 from nora.domain.stimuli import LIMIT_STOP_REASONS
-from nora.obs.metrics import Metrics
 
 log = logging.getLogger("nora.app.cognition_agent_runner")
 
@@ -53,7 +52,7 @@ class DreamerAgentRunner:
     one owner, one deadline vocabulary and one spend handoff."""
 
     def __init__(
-        self, *, runtime: DreamerRuntime, metrics: Metrics | None = None,
+        self, *, runtime: DreamerRuntime, metrics: Any | None = None,
         agent_name: str = "cognition",
         param_names: Mapping[str, frozenset[str]] | None = None,
         result_caps: Mapping[str, int] | None = None,
@@ -64,7 +63,7 @@ class DreamerAgentRunner:
         per-tool, memory or pass-wide call ceiling (DEC-247), only the
         loop's rounds, tokens and clock."""
         self._runtime = runtime
-        self._metrics = metrics if metrics is not None else Metrics()
+        self._metrics = metrics if metrics is not None else None
         self._agent_name = agent_name
         self._param_names = param_names
         self._result_caps = dict(result_caps or {})
@@ -117,13 +116,11 @@ class DreamerAgentRunner:
                 otel_trace.get_current_span().set_attributes({
                     "nora.outcome": "timeout", "error.type": "TimeoutError",
                 })
-                self._metrics.inc("nora_errors_total", stage="cognition_session")
                 raise
             except Exception as exc:
                 otel_trace.get_current_span().set_attributes({
                     "nora.outcome": "failed", "error.type": type(exc).__qualname__,
                 })
-                self._metrics.inc("nora_errors_total", stage="cognition_session")
                 raise
             otel_trace.get_current_span().set_attributes({"nora.outcome": (
                 "failed" if result.stop_reason in LIMIT_STOP_REASONS else "ok")})

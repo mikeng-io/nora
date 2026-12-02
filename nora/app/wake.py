@@ -34,6 +34,8 @@ from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.ports import NewWakeOutcome, StimulusStore
 from nora.domain.stimuli import (
     NO_CAUSE,
@@ -53,6 +55,19 @@ from nora.domain.stimuli import (
     unit_in_flight,
 )
 from nora.domain.ticks import seconds_to_boundary
+from nora.ingest.stages.stimulus import INGEST_STIMULUS
+from nora.obs.logging import STAGE_UNAVAILABLE
+
+_meter = get_meter(__name__)
+_COGNITION_STIMULI_STRUCK = _meter.create_counter("nora.cognition.stimuli.struck")
+_COGNITION_WAKE_DEFERRED = _meter.create_counter("nora.cognition.wake.deferred")
+_COGNITION_WAKE_RECLAIMED = _meter.create_counter("nora.cognition.wake.reclaimed")
+_COGNITION_WAKE = _meter.create_counter("nora.cognition.wake")
+_STIMULUS_PENDING_AGE = _meter.create_gauge(
+    "nora.stimulus.pending.age",
+    unit="s",
+)
+
 
 log = logging.getLogger("nora.app.wake")
 
@@ -204,14 +219,14 @@ class WakeEvaluator:
             self._publish_age(view, now_ms)
             verdict = decide(view, self._policy, now_ms)
             if verdict.brake is not None:
-                self._metrics.inc("nora_cognition_wake_deferred_total", brake=verdict.brake)
+                _COGNITION_WAKE_DEFERRED.add(1, {"brake": verdict.brake})
                 continue
             if verdict.reason is None:
                 continue
             if len(flying) >= self._policy.max_concurrent_sessions:
                 # The global bound. The unit stays pending and is looked at again next
                 # tick.
-                self._metrics.inc("nora_cognition_wake_deferred_total", brake="concurrency")
+                _COGNITION_WAKE_DEFERRED.add(1, {"brake": 'concurrency'})
                 continue
             wake_id = await self.record(view, verdict, verdict.reason, cutoff_ms)
             if wake_id is not None:
@@ -240,7 +255,7 @@ class WakeEvaluator:
             # its awaited body) must not abort the tick for the units after
             # this one: their wakes are already decided.
             log.exception("cognition wake hook raised (unit=%s wake_id=%s)", unit, wake_id)
-            self._metrics.inc("nora_errors_total", stage="cognition_session")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'cognition_session'})
             return
         if not inspect.isawaitable(outcome):
             return
@@ -250,7 +265,7 @@ class WakeEvaluator:
                 await outcome
             except Exception:
                 log.exception("cognition wake hook failed (unit=%s wake_id=%s)", unit, wake_id)
-                self._metrics.inc("nora_errors_total", stage="cognition_session")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'cognition_session'})
 
         task = asyncio.ensure_future(_run())
         self._background.add(task)
@@ -297,7 +312,7 @@ class WakeEvaluator:
             )
         except Exception:
             log.exception("wake evaluator: could not list the wakes a restart left open")
-            self._metrics.inc("nora_errors_total", stage="cognition_reclaim")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'cognition_reclaim'})
             return 0
         released = 0
         for wake in orphans:
@@ -318,11 +333,11 @@ class WakeEvaluator:
                 )
             except Exception:
                 log.exception("wake evaluator: could not release orphaned wake %s", wake.id)
-                self._metrics.inc("nora_errors_total", stage="cognition_reclaim")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'cognition_reclaim'})
                 continue
             if recorded.written:
                 released += 1
-                self._metrics.inc("nora_cognition_wake_reclaimed_total")
+                _COGNITION_WAKE_RECLAIMED.add(1)
         if released:
             log.warning(
                 "cognition: released %d wake(s) a previous process left open (cancelled, "
@@ -418,7 +433,7 @@ class WakeEvaluator:
                     timeout=self._timeout,
                 )
                 if sid is not None:
-                    self._metrics.inc("nora_stimulus_total", kind="time", cue="none")
+                    INGEST_STIMULUS.add(1, {"kind": 'time', "cue": 'none'})
             view = await asyncio.wait_for(
                 self._store.view(
                     unit=unit, mode=self._mode, now_ms=cutoff_ms, limit=self._limit,
@@ -439,7 +454,7 @@ class WakeEvaluator:
             )
         except Exception:
             log.exception("wake evaluator: could not read unit %s; skipped this tick", unit)
-            self._metrics.inc("nora_errors_total", stage="cognition_wake")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'cognition_wake'})
             return None
 
     async def _strike_failed(self, view: UnitView, now_ms: int) -> UnitView:
@@ -470,7 +485,7 @@ class WakeEvaluator:
                 timeout=self._timeout,
             ):
                 wrote += 1
-        self._metrics.inc("nora_cognition_stimuli_struck_total", float(wrote), reason="failed")
+        _COGNITION_STIMULI_STRUCK.add(float(wrote), {"reason": 'failed'})
         log.error(
             "cognition: unit %s failed %d sessions in a row because of its agenda; struck "
             "%d stimulus(es) it could not process (reason=failed)",
@@ -487,7 +502,7 @@ class WakeEvaluator:
         backed up."""
         eligible = [s.pending_since_ms for s in view.pending if can_wake(s, view)]
         age = (now_ms - min(eligible)) / 1000 if eligible else 0.0
-        self._metrics.gauge("nora_stimulus_pending_age_seconds", max(0.0, age), unit=view.unit)
+        _STIMULUS_PENDING_AGE.set(max(0.0, age), {"unit": view.unit})
 
     async def record(
         self, view: UnitView, verdict: Verdict, reason: WakeReason, at_ms: int,
@@ -535,18 +550,16 @@ class WakeEvaluator:
             )
         except Exception:
             log.exception("wake evaluator: could not record a wake for %s", view.unit)
-            self._metrics.inc("nora_errors_total", stage="cognition_wake")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'cognition_wake'})
             return None
         if wake_id is None:
             log.info(
                 "wake evaluator: %s changed between its read and its write; read again "
                 "next tick", view.unit,
             )
-            self._metrics.inc("nora_cognition_wake_deferred_total", brake="single_flight")
+            _COGNITION_WAKE_DEFERRED.add(1, {"brake": 'single_flight'})
             return None
-        self._metrics.inc(
-            "nora_cognition_wake_total", reason=reason, mode=self._mode,
-        )
+        _COGNITION_WAKE.add(1, {"reason": reason, "mode": self._mode})
         log.info(
             "cognition wake (%s): unit=%s reason=%s stimuli=%d eligible=%d "
             "through=%d cut_cooldown=%s",
@@ -572,4 +585,4 @@ async def wake_loop(
             await evaluator.tick()
         except Exception:
             log.exception("cognition wake tick failed")
-            metrics.inc("nora_errors_total", stage="cognition_wake")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'cognition_wake'})

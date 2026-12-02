@@ -22,8 +22,8 @@ from typing import Any
 import pytest
 
 from nora.app.cognition_session import SESSION_TOKENS, TokenSpend
-from nora.obs.metrics import Metrics
 from nora.testing.cognition_store import InMemoryCognitionStore
+from nora.testing.metrics import RecordedMetrics
 from nora.testing.stimuli import InMemoryStimulusStore
 from tests.unit.cognition_rig import NOW, Stores, iso
 from tests.unit.cognition_rig import session as _session
@@ -52,8 +52,8 @@ class _Ledger(InMemoryCognitionStore):
         return await super().record_pace(**kw)
 
 
-class _Counting(Metrics):
-    """A `Metrics` whose counter raises, as one does on an undeclared name."""
+class _Counting(RecordedMetrics):
+    """A `RecordedMetrics` whose counter raises, as one does on an undeclared name."""
 
     def __init__(self, *, broken: bool = False) -> None:
         super().__init__()

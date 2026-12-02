@@ -47,7 +47,6 @@ from nora.infra.social.render import (
 from nora.infra.social.views import ItemView, PostView, Reading, StoryView
 from nora.infra.vision import preprocess as _preprocess
 from nora.infra.vision.client import VisionResult
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy
 from nora.testing import (
@@ -57,6 +56,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeVideoReadingStore,
 )
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
@@ -591,7 +591,7 @@ def world(bridge, tmp_path, monkeypatch):
     vision = RecordingVision()
     videos = FakeVideoReadingStore()
     descriptions = FakeMediaDescriptionStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     client = InstagramSocialClient(base_url=root, timeout_seconds=5.0)
     router = SocialRouter(
         default=None, exceptions=dict.fromkeys(EXCEPTION_ROUTES, client),
@@ -718,16 +718,16 @@ async def test_a_story_frame_is_read_but_never_written_to_a_cache(world):
     assert len(world.vision.prompts) == 6   # nothing was kept to serve from
 
 
-async def test_an_automatic_reading_is_counted_apart_from_the_models_own(world):
+async def test_an_automatic_reading_is_counted_apart_from_the_models_own(recorded_metrics, world):
     """`nora_media_fetch_total{caller}`: `instagram_read` for the readings,
     `model` for a `media_fetch` the model makes itself."""
     await world.make()(link=_POST_LINK)
-    assert world.metrics.get("nora_media_fetch_total", caller="instagram_read") == 3
-    assert world.metrics.get("nora_media_fetch_total", caller="model") == 0
+    assert recorded_metrics.get('nora.media.fetch', caller="instagram_read") == 3
+    assert recorded_metrics.get('nora.media.fetch', caller="model") == 0
 
     await world.tools()["media_fetch"](url=_URLS[0])
-    assert world.metrics.get("nora_media_fetch_total", caller="model") == 1
-    assert world.metrics.get("nora_media_fetch_total", caller="instagram_read") == 3
+    assert recorded_metrics.get('nora.media.fetch', caller="model") == 1
+    assert recorded_metrics.get('nora.media.fetch', caller="instagram_read") == 3
 
 
 async def test_one_failed_item_says_so_and_the_others_still_return(world):

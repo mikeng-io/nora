@@ -33,8 +33,8 @@ from nora.language.character import (
     PersonKey,
 )
 from nora.language.character_session import AccountNotRecordableError
-from nora.obs.metrics import Metrics
 from nora.testing import InMemoryCharacterEvidence, InMemoryCultureStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 pytestmark = pytest.mark.asyncio
 
@@ -98,7 +98,7 @@ FORMER = {"ada": ("ada-old",)}
 
 
 def _session(
-    store: SqlSocialStreamStore, metrics: Metrics | None = None,
+    store: SqlSocialStreamStore, metrics: RecordedMetrics | None = None,
     record: InMemoryCharacterEvidence | None = None,
 ):
     evidence = PersonEvidence(
@@ -429,18 +429,18 @@ async def test_a_hostile_caption_cannot_close_the_block_or_forge_a_citation(soci
     assert answer["reason"] == "unresolved_citation"
 
 
-async def test_the_screen_applies_to_a_social_session(social) -> None:
+async def test_the_screen_applies_to_a_social_session(recorded_metrics, social) -> None:
     store, engine = social
     await _record(store, "9001", media=LEAK, caption="weekend")
     await _perceived(engine, LEAK, "a note reading +85291234567")
-    metrics = Metrics()
+    metrics = metric_readback()
     adaptor = _session(store, metrics=metrics)
 
     out = await _wake(adaptor)
     # The description carried an identifier: withheld whole, the item kept.
     assert _cites(out) == ["9001"]
     assert "+852" not in out and "shows=" not in out
-    assert metrics.get("nora_egress_blocks_total", kind="phone") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="phone") == 1
 
     # The write verb, as the runtime hands it to the model: an account that
     # would carry an identifier is refused before it is staged (R-18/R-28).
@@ -587,14 +587,14 @@ def _selected_background_adaptor(access, engine, example_config, kind):
     persons = access.persons_view()
     character = _character_adaptors(
         allowlist=_population_rooms(), cfg=example_config, content_checks=False,
-        engine=engine, metrics=Metrics(), note_store=None,
+        engine=engine, metrics=metric_readback(), note_store=None,
         persons=persons, access=access)
     adaptor = next(a for a in character.adaptors if a.name == "character-person")
     if kind == "profile":
         _, adaptors, *_ = _profile_person_adaptors(
             allowlist=_population_rooms(), cfg=example_config, character=character,
             clock=lambda: NOW, content_checks=False, engine=engine, media_join=None,
-            metrics=Metrics(), persons=persons, profile_collective_keys={},
+            metrics=metric_readback(), persons=persons, profile_collective_keys={},
             profile_index=None, access=access)
         adaptor = next(a for a in adaptors if a.name == "profile-person")
     return adaptor

@@ -14,7 +14,6 @@ need to simulate an operator edit build their own `DreamerInstructions` over
 from pathlib import Path
 
 from nora.instructions.dreamer import DreamerInstructions
-from nora.obs.metrics import Metrics
 
 ROOT = Path(__file__).resolve().parents[1]
 SHIPPED_DREAMER = ROOT / "nora" / "dreamer"
@@ -22,7 +21,7 @@ SHIPPED_DREAMER = ROOT / "nora" / "dreamer"
 
 def shipped_objectives() -> DreamerInstructions:
     return DreamerInstructions(
-        SHIPPED_DREAMER, reload="startup", strict=True, metrics=Metrics(),
+        SHIPPED_DREAMER, reload="startup", strict=True,
     )
 
 

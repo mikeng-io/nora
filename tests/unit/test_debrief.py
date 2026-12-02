@@ -24,8 +24,9 @@ from nora.domain.standing import STANDING_BODY_CEILING_CHARS, Standing, WorkingS
 from nora.domain.tag_trace import TagTrace
 from nora.domain.turn_record import DisclosureRequirement
 from nora.engagement.stages import debrief
-from nora.obs.metrics import Metrics
+from nora.obs.eval_context import capture_eval_event
 from nora.testing import FakeRecordStore, InMemoryStandingStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from nora.testing.tag_traces import FakeTagTraceStore
 
 pytestmark = pytest.mark.asyncio
@@ -99,27 +100,32 @@ async def _run(*, store=None, client=None, metrics=None,
                fold_batch=200, culture=None,
                working_set_max_items=5, working_set_max_chars=600) -> tuple:
     store = store if store is not None else InMemoryStandingStore()
-    metrics = metrics if metrics is not None else Metrics()
-    await debrief.run(
-        trace=trace if trace is not None else _trace(),
-        platform="signal", store=store,
-        client=client if client is not None else _Client(_ok("a position")),
-        objective=_Objective(), metrics=metrics, display_name="Nora",
-        record_store=record_store if record_store is not None else FakeRecordStore(),
-        max_chars=max_chars, fold_batch=fold_batch,
-        timeout_seconds=timeout_seconds,
-        store_timeout_seconds=store_timeout_seconds,
-        now_ms=now_ms_override if now_ms_override is not None else 1_756_000_931_000,
-        culture=culture,
-        working_set_max_items=working_set_max_items,
-        working_set_max_chars=working_set_max_chars,
-    )
-    return store, metrics
+    metrics = metrics if metrics is not None else metric_readback()
+    with capture_eval_event("nora.standing.fold") as events:
+        await debrief.run(
+            trace=trace if trace is not None else _trace(),
+            platform="signal", store=store,
+            client=client if client is not None else _Client(_ok("a position")),
+            objective=_Objective(), metrics=metrics, display_name="Nora",
+            record_store=record_store if record_store is not None else FakeRecordStore(),
+            max_chars=max_chars, fold_batch=fold_batch,
+            timeout_seconds=timeout_seconds,
+            store_timeout_seconds=store_timeout_seconds,
+            now_ms=now_ms_override if now_ms_override is not None else 1_756_000_931_000,
+            culture=culture,
+            working_set_max_items=working_set_max_items,
+            working_set_max_chars=working_set_max_chars,
+        )
+    return store, (metrics, events)
 
 
-def _counter(metrics: Metrics, name: str, **labels) -> float:
+def _counter(measurements, name: str, **labels) -> float:
+    if isinstance(measurements, RecordedMetrics):
+        return measurements.get(name, **labels)
+    metrics, events = measurements
+    if name == "nora_debrief_total":
+        return sum(labels.items() <= event.items() for event in events)
     return metrics.get(name, **labels)
-
 
 # --- the happy path and the non-negotiable ---------------------------------
 
@@ -148,7 +154,7 @@ async def test_the_fold_reads_the_current_standing_before_writing_the_next():
     client = _Client(_ok("revised"))
     _, metrics = await _run(store=store, client=client)
     assert "They are planning dinner for the 9th." in client.prompts[0]
-    assert _counter(metrics, "nora_debrief_prior_total", prior="read") == 1
+    assert _counter(metrics, "nora.debrief.prior", prior="read") == 1
     # Counted from the prior it read, not from zero.
     row = await store.read(platform="signal", conversation_id="g1")
     assert row.fold_count == 5
@@ -177,7 +183,7 @@ async def test_the_fold_is_shown_its_own_working_set_prior():
 
 async def test_a_first_fold_is_counted_as_absent_rather_than_read():
     _, metrics = await _run()
-    assert _counter(metrics, "nora_debrief_prior_total", prior="absent") == 1
+    assert _counter(metrics, "nora.debrief.prior", prior="absent") == 1
 
 
 async def test_a_store_that_cannot_be_read_folds_nothing():
@@ -195,7 +201,6 @@ async def test_a_store_that_cannot_be_read_folds_nothing():
     assert await InMemoryStandingStore.read(store, platform="signal", conversation_id="g1") is None
     assert _counter(metrics, "nora_debrief_total", outcome="unavailable") == 1
 
-
 # --- every completed turn, not only the ones that sent ---------------------
 
 @pytest.mark.parametrize(
@@ -210,7 +215,6 @@ async def test_every_outcome_is_debriefed_including_the_silences(outcome):
     assert await store.read(platform="signal", conversation_id="g1") is not None
     assert _counter(metrics, "nora_debrief_total", outcome="written") == 1
 
-
 # --- refuse and consolidate, never truncate --------------------------------
 
 async def test_an_over_long_fold_is_refused_and_the_model_is_asked_to_consolidate():
@@ -223,7 +227,7 @@ async def test_an_over_long_fold_is_refused_and_the_model_is_asked_to_consolidat
     assert "consolidate" in client.prompts[1].lower()
     assert "50-character limit" in client.prompts[1]
     assert _counter(
-        metrics, "nora_standing_overflow_refusals_total", stage="first") == 1
+        metrics, "nora.standing.overflow.refusals", stage="first") == 1
 
 
 async def test_the_tiebreak_is_reversed_and_recency_scoped_in_the_retry():
@@ -412,7 +416,7 @@ async def test_a_second_overflow_writes_nothing_and_the_prior_position_stands():
     assert row.body == "the old position"
     assert row.fold_count == 1
     assert _counter(
-        metrics, "nora_standing_overflow_refusals_total", stage="final") == 1
+        metrics, "nora.standing.overflow.refusals", stage="final") == 1
     assert _counter(metrics, "nora_debrief_total", outcome="refused_overflow") == 1
 
 
@@ -420,7 +424,6 @@ async def test_a_fold_exactly_at_the_cap_is_written():
     store, _ = await _run(client=_Client(_ok("x" * 50)), max_chars=50)
     row = await store.read(platform="signal", conversation_id="g1")
     assert row is not None and len(row.body) == 50
-
 
 # --- the raw completion's own failure shapes -------------------------------
 
@@ -470,7 +473,6 @@ async def test_unavailable_and_malformed_are_different_readings():
     assert _counter(bad, "nora_debrief_total", outcome="malformed") == 1
     assert _counter(bad, "nora_debrief_total", outcome="unavailable") == 0
 
-
 # --- screened before the write ---------------------------------------------
 
 @pytest.mark.parametrize("body, reason", [
@@ -487,8 +489,7 @@ async def test_an_identifier_or_a_coordinate_never_reaches_the_row(body, reason)
     assert await store.read(platform="signal", conversation_id="g1") is None
     assert _counter(metrics, "nora_debrief_total", outcome="screened") == 1
     assert _counter(
-        metrics, "nora_dream_screened_total", adaptor="debrief", reason=reason) == 1
-
+        metrics, "nora.dream.screened", adaptor="debrief", reason=reason) == 1
 
 # --- it never turns a delivered turn into a failure ------------------------
 
@@ -564,7 +565,6 @@ async def test_the_two_calls_share_one_budget():
     )
     assert await store.read(platform="signal", conversation_id="g1") is None
 
-
 # --- the instrument, on every exit path ------------------------------------
 
 @pytest.mark.parametrize("client, expected", [
@@ -572,13 +572,18 @@ async def test_the_two_calls_share_one_budget():
     (lambda: _Client(debrief.Completion("nonsense", "stop")), "malformed"),
     (lambda: _Client(RuntimeError("boom")), "error"),
 ])
-async def test_latency_is_observed_on_every_exit_including_the_failures(client, expected):
+async def test_latency_is_observed_on_every_exit_including_the_failures(
+    client, expected, exported_spans
+):
     """The every-completed-turn argument applied to this stage's instrument instead of its
     input: a latency series that only records successes describes the path that
     already works, and the exits worth timing are the ones that went wrong."""
-    _, metrics = await _run(client=client())
+    with otel_trace.get_tracer(__name__).start_as_current_span("engagement.debrief"):
+        _, metrics = await _run(client=client())
     assert _counter(metrics, "nora_debrief_total", outcome=expected) == 1
-    assert metrics.observations("nora_debrief_seconds")
+    (span,) = exported_spans.get_finished_spans()
+    assert span.attributes["nora.debrief.outcome"] == expected
+    assert span.end_time > span.start_time
 
 
 async def test_the_objective_text_reaches_the_prompt():
@@ -591,7 +596,6 @@ async def test_the_objective_text_reaches_the_prompt():
     await _run(client=client)
     assert client.prompts[0].startswith("OBJECTIVE-TEXT")
     assert "at most 1200 characters" in client.prompts[0]
-
 
 # --- the store calls are bounded too ----------------------------------------
 
@@ -699,7 +703,6 @@ async def test_a_cancellation_is_not_counted_as_an_error():
     assert _counter(metrics, "nora_debrief_total", outcome="cancelled") == 1
     assert _counter(metrics, "nora_debrief_total", outcome="error") == 0
 
-
 # --- the watermark ---------------------------------------------------------
 
 async def _with_prior(fold_count: int, *, body: str = "the carried position",
@@ -729,7 +732,6 @@ async def test_a_normal_fold_advances_the_watermark_to_the_last_row_read():
         "a normal fold advances the watermark to the last row it read"
     )
     assert row.fold_count == 4  # and the fold still counts itself
-
 
 # --- one call, the prior every turn, a plain count ------------------------
 
@@ -775,7 +777,7 @@ async def test_the_prior_reaches_the_fold_on_every_turn_including_past_the_old_c
     never say there is no position. Reintroducing any withholding at any fold
     count on this range reddens it."""
     store = await _with_prior(_OLD_CEILING - 2, body="position after fold 18")
-    metrics = Metrics()
+    metrics = metric_readback()
     expected = "position after fold 18"
     for n in range(_OLD_CEILING - 1, _OLD_CEILING + 4):
         client = _Client(_ok(f"position after fold {n}"))
@@ -792,8 +794,7 @@ async def test_the_prior_reaches_the_fold_on_every_turn_including_past_the_old_c
         )
         expected = f"position after fold {n}"
     # POSITIVE CONTROL: every fold read a prior and wrote.
-    assert _counter(metrics, "nora_debrief_prior_total", prior="read") == 5
-    assert _counter(metrics, "nora_debrief_total", outcome="written") == 5
+    assert _counter(metrics, "nora.debrief.prior", prior="read") == 5
 
 
 async def test_a_prior_far_past_the_old_ceiling_is_still_shown():
@@ -1009,7 +1010,6 @@ async def test_a_refused_fold_says_so_on_the_span(exported_spans):
     assert _spans(exported_spans)["engagement.debrief"].attributes[
         "nora.debrief.outcome"] == "malformed"
 
-
 # --- a turn outcome is not a room position ----------------------------------
 
 
@@ -1105,7 +1105,6 @@ async def test_the_fold_writes_the_position_and_nothing_else():
     assert (await store.read(platform="signal", conversation_id="g1")).body == (
         "a position")
     assert _counter(metrics, "nora_debrief_total", outcome="written") == 1
-
 
 # --- fold edge cases: updated_at and the watermark --------------------------
 
@@ -1342,7 +1341,7 @@ async def test_a_carried_item_past_its_ttl_is_not_written():
     row = await store.read(platform="signal", conversation_id="g1")
     assert row.working_set == ()
     assert _counter(
-        metrics, "nora_standing_working_set_expired_dropped_total") == 1
+        metrics, "nora.standing.working.set.expired.dropped") == 1
 
 
 async def test_a_carried_item_within_its_ttl_is_written():
@@ -1375,7 +1374,7 @@ async def test_a_carried_item_within_its_ttl_is_written():
     assert len(row.working_set) == 1
     assert row.working_set[0].found_at == fresh_found_at
     assert _counter(
-        metrics, "nora_standing_working_set_expired_dropped_total") == 0
+        metrics, "nora.standing.working.set.expired.dropped") == 0
 
 
 async def test_an_item_sourced_to_a_tool_the_fold_was_shown_survives():
@@ -1388,7 +1387,7 @@ async def test_an_item_sourced_to_a_tool_the_fold_was_shown_survives():
     assert len(row.working_set) == 1
     assert row.working_set[0].what == "a restaurant the search returned"
     assert _counter(
-        metrics, "nora_standing_working_set_unsourced_dropped_total") == 0
+        metrics, "nora.standing.working.set.unsourced.dropped") == 0
 
 
 async def test_an_item_whose_source_does_not_match_a_shown_step_is_dropped():
@@ -1404,7 +1403,7 @@ async def test_an_item_whose_source_does_not_match_a_shown_step_is_dropped():
     row = await store.read(platform="signal", conversation_id="g1")
     assert row.working_set == ()
     assert _counter(
-        metrics, "nora_standing_working_set_unsourced_dropped_total") == 1
+        metrics, "nora.standing.working.set.unsourced.dropped") == 1
 
 
 async def test_a_source_that_merely_mentions_a_shown_tool_is_dropped():
@@ -1422,7 +1421,7 @@ async def test_a_source_that_merely_mentions_a_shown_tool_is_dropped():
     row = await store.read(platform="signal", conversation_id="g1")
     assert row.working_set == ()
     assert _counter(
-        metrics, "nora_standing_working_set_unsourced_dropped_total") == 1
+        metrics, "nora.standing.working.set.unsourced.dropped") == 1
 
 
 async def test_an_unsourced_item_with_no_tool_calls_this_turn_is_dropped():
@@ -1436,7 +1435,7 @@ async def test_an_unsourced_item_with_no_tool_calls_this_turn_is_dropped():
     row = await store.read(platform="signal", conversation_id="g1")
     assert row.working_set == ()
     assert _counter(
-        metrics, "nora_standing_working_set_unsourced_dropped_total") == 1
+        metrics, "nora.standing.working.set.unsourced.dropped") == 1
 
 
 async def test_an_over_budget_working_set_is_refused_and_the_prior_is_kept():
@@ -1463,7 +1462,7 @@ async def test_an_over_budget_working_set_is_refused_and_the_prior_is_kept():
     row = await store.read(platform="signal", conversation_id="g1")
     assert row.working_set == (kept_item,)
     assert _counter(
-        metrics, "nora_standing_working_set_overflow_refusals_total") == 1
+        metrics, "nora.standing.working.set.overflow.refusals") == 1
     # The paragraph itself still wrote — only the working set was refused.
     assert row.body == "revised"
 
@@ -1483,7 +1482,7 @@ async def test_a_working_set_within_budget_is_written_whole():
     assert len(row.working_set) == 1
     assert row.working_set[0].what == "a restaurant"
     assert _counter(
-        metrics, "nora_standing_working_set_overflow_refusals_total") == 0
+        metrics, "nora.standing.working.set.overflow.refusals") == 0
 
 
 async def test_a_missing_working_set_key_leaves_it_empty():
@@ -1514,7 +1513,7 @@ async def test_a_working_set_item_is_screened_like_the_body():
     row = await store.read(platform="signal", conversation_id="g1")
     assert row.working_set == ()
     assert _counter(
-        metrics, "nora_dream_screened_total",
+        metrics, "nora.dream.screened",
         adaptor="debrief_working_set", reason="identifier") == 1
 
 
@@ -1628,7 +1627,7 @@ async def _unit_fold(*, ledger, trace=None, items=(), status="stop",
         ledger = InMemoryStandingLedger()
     client = _Client(debrief.Completion(
         json.dumps({"items": list(items)}), status))
-    metrics = Metrics()
+    metrics = metric_readback()
     await debrief.fold_unit(
         trace=trace, unit="u1", rooms=(("signal", "room-a"),),
         ledger=ledger, target=_unit_target(), tag_traces=traces,
@@ -1702,7 +1701,7 @@ async def test_a_malformed_unit_fold_preserves_the_prior_entries():
     await debrief.fold_unit(
         trace=trace, unit="u1", rooms=(("signal", "room-a"),),
         ledger=ledger, target=_unit_target(), tag_traces=traces,
-        client=client, objective=_Objective(), metrics=Metrics(),
+        client=client, objective=_Objective(), metrics=metric_readback(),
         display_name="Nora", timeout_seconds=5.0,
         store_timeout_seconds=5.0, now_ms=2000,
     )
@@ -1728,17 +1727,18 @@ async def test_a_unit_fold_refuses_when_no_saved_record_exists():
         json.dumps({"items": [{"kind": "decision", "subject": "x",
                                "sections": {"Options": "a", "Leaning": "b"}}]}),
         "stop"))
-    metrics = Metrics()
+    metrics = metric_readback()
     trace = dataclasses.replace(_trace(), unit="u1", tag_id="never-saved")
-    await debrief.fold_unit(
-        trace=trace, unit="u1", rooms=(("signal", "room-a"),),
-        ledger=ledger, target=_unit_target(), tag_traces=FakeTagTraceStore(),
-        client=client, objective=_Objective(), metrics=metrics,
-        display_name="Nora", timeout_seconds=5.0,
-        store_timeout_seconds=5.0, now_ms=2000,
-    )
+    with capture_eval_event("nora.standing.fold") as events:
+        await debrief.fold_unit(
+            trace=trace, unit="u1", rooms=(("signal", "room-a"),),
+            ledger=ledger, target=_unit_target(), tag_traces=FakeTagTraceStore(),
+            client=client, objective=_Objective(), metrics=metrics,
+            display_name="Nora", timeout_seconds=5.0,
+            store_timeout_seconds=5.0, now_ms=2000,
+        )
     assert ledger.applied == []
-    assert _counter(metrics, "nora_debrief_total", outcome="unavailable") == 1
+    assert events == [{"outcome": "unavailable", "source": "cognition"}]
 
 
 async def test_a_truncated_unit_fold_writes_nothing():

@@ -149,9 +149,12 @@ async def _finalize(index: int, ctx: dict[str, Any], *, subject: Any,
     events = read_events(evidence_path)
     subset = (session_events(events, session_id=session_id)
               if session_id is not None else [])
-    before_tokens = ctx.get("tokens")
-    tokens = (subject.deps.metrics.get("nora_cognition_unit_tokens_total")
-              - before_tokens) if before_tokens is not None else None
+    tokens = sum(
+        int(event["attributes"]["tokens"])
+        for event in events
+        if event.get("name") == "nora.cognition.unit.tokens"
+        and event.get("attributes", {}).get("session_id") == str(session_id)
+    )
     trajectory = wake_trajectory(
         subset, wake_id=int(wake["id"]), session_id=session_id,
         tokens=tokens or None)
@@ -169,7 +172,7 @@ async def _finalize(index: int, ctx: dict[str, Any], *, subject: Any,
         after = await state_mod.snapshot(
             cast(AsyncEngine, reads), unit=scope.unit, rooms=scope.rooms,
             profile_keys=scope.profile_keys, now_ms=_now_ms(),
-            metrics=subject.deps.metrics)
+            metrics=None)
     diff = state_mod.diff(before, after)
     causes = _evidence_causes(
         ctx, subset, trajectory, scope=scope, session_id=session_id,

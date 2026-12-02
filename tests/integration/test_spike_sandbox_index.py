@@ -43,8 +43,8 @@ from nora.infra.sql.schema import (
     SOCIAL_POLL,
     STIMULUS,
 )
-from nora.obs.metrics import Metrics
 from nora.subject.sandbox import sandbox_as_of
+from nora.testing.metrics import metric_readback
 from scripts import memory_graph_spike as spike
 
 MODEL_ID = "synthetic-embedder.gguf@0000feedbeef"
@@ -223,8 +223,8 @@ async def test_the_replay_preparation_indexes_the_restored_sandbox(clean_pg_url,
                 # The real route inspect takes: WakeMemory.prepare through the
                 # composed SqlComprehendRecords and SqlMemoryGraph.
                 memory = WakeMemory(
-                    graph=SqlMemoryGraph(sandbox, metrics=Metrics()),
-                    records=records, metrics=Metrics())
+                    graph=SqlMemoryGraph(sandbox, metrics=metric_readback()),
+                    records=records, metrics=metric_readback())
                 async def enrich(rows, **_):
                     return tuple(rows)
                 records.media_join = SimpleNamespace(enrich=enrich)

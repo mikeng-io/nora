@@ -28,9 +28,9 @@ from nora.agent.tools import build_tool_specs
 from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import ImageResult
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeBlobStore, FakeMediaObjectStore, FakeRecordStore, FakeRosterSource
+from nora.testing.metrics import metric_readback
 from scripts.ingest_self_asset import ingest_self, skill_self_handle
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -99,7 +99,7 @@ def persons(tmp_path):
 def _tool(persons, *, store, media_store, blob_store, generator, refs_allowed=True):
     specs = build_tool_specs(
         store=store, conversation_id=HERE, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
         room=Room(platform="signal", conversation_id=HERE,
                   roster_source=FakeRosterSource(groups={}), persons=persons),
         transit_source=None, image_generator=generator,

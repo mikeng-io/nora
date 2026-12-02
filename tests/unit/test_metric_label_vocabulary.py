@@ -1,20 +1,23 @@
-"""A label VALUE a call site raises is declared in the metric's help text.
+"""Report only vocabulary from the graph projection's outcomes."""
 
-`test_every_recorded_metric_is_declared` covers metric NAMES and states
-labels out of scope; `test_metric_specs_stages` pins `nora_errors_total`'s
-stage values. The projection skip counter's `outcome=` is the other value
-that must not silently widen: `graph_entry_about` refuses a relation
-fail-closed with `outcome="ungrounded"`, and a value the code can raise but
-the declaration omits is a series nobody can graph.
-"""
+import ast
+from pathlib import Path
 
 from nora.domain.memory_admission import GRAPH_PROJECTION_OUTCOMES
-from nora.obs.metric_specs import _COUNTERS
 
 
-def test_the_ungrounded_projection_outcome_is_declared() -> None:
-    assert "ungrounded" in GRAPH_PROJECTION_OUTCOMES
-    spec = next(
-        s for s in _COUNTERS if s.name == "nora_memory_graph_projection_total"
-    )
-    assert "ungrounded" in spec.help_text
+def test_the_ungrounded_projection_outcome_is_declared():
+    root = Path(__file__).resolve().parents[2]
+    tree = ast.parse((root / "nora/infra/sql/graph_entry_about.py").read_text())
+    outcome_names = {
+        value.value
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.value.id == "MEMORY_GRAPH_PROJECTION"
+        and len(call.args) == 2 and isinstance(call.args[1], ast.Dict)
+        for value in ast.walk(call.args[1].values[0])
+        if isinstance(value, ast.Constant) and isinstance(value.value, str)
+    }
+    assert "ungrounded" in outcome_names
+    assert outcome_names <= set(GRAPH_PROJECTION_OUTCOMES)

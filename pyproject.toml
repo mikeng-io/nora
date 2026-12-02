@@ -11,7 +11,6 @@ dependencies = [
     "pydantic>=2.14.3",
     "sqlalchemy>=2.1.8",
     "alembic>=1.20.1",
-    "prometheus-client>=0.26.0",
     "structlog>=26.1.0",
     "opentelemetry-exporter-otlp-proto-http>=1.45.2",
     "pillow>=13.0.0",
@@ -216,7 +215,7 @@ source_modules = [
     "nora.memory.domain", "nora.people.domain", "nora.social.domain",
     "nora.subagents.domain", "nora.voice.domain",
 ]
-forbidden_modules = ["aiohttp", "strands", "sqlalchemy", "pydantic", "prometheus_client", "opentelemetry", "yaml", "openai"]
+forbidden_modules = ["aiohttp", "strands", "sqlalchemy", "pydantic", "opentelemetry", "yaml", "openai"]
 
 [[tool.importlinter.contracts]]
 name = "the room policy is composed in, never imported by a lower layer"

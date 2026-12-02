@@ -32,9 +32,9 @@ from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.infra.social.instagram_client import SEARCH_MAX_ACCOUNTS, InstagramSocialClient
 from nora.infra.social.router import SocialRouter
-from nora.obs.metrics import Metrics
 from nora.social.adapters.tools.shared import _INSTAGRAM_SEARCH_MAX_ACCOUNTS, social_read_vocabulary
 from nora.testing import FakeMemoryStore, FakeSocialProvider
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
@@ -105,7 +105,7 @@ def _specs(social, *, metrics=None, fire_turn=False, dream_adaptor=""):
     return ToolRegistry(social=social).specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
         persons=_NoPersons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or Metrics(), room=room,
+        metrics=metrics or metric_readback(), room=room,
         fire_turn=fire_turn, dream_adaptor=dream_adaptor,
     )
 
@@ -405,16 +405,16 @@ async def test_an_unwired_bridge_row_never_fails_over_to_the_default():
     assert default.calls == []
 
 
-async def test_the_call_is_counted_and_the_query_is_never_logged(world, caplog):
+async def test_the_call_is_counted_and_the_query_is_never_logged(recorded_metrics, world, caplog):
     """The query is a name typed about a person: it is on no log line, even
     on the failure path, which is where a message most often echoes input."""
-    metrics = Metrics()
+    metrics = metric_readback()
     fake, search = world(metrics=metrics)
     fake.search = _fixture("accounts_search_checkpointed_409.json")
     with caplog.at_level(logging.DEBUG):
         await search(query="secret_example_query")
-    assert metrics.get(
-        "nora_tool_calls_total", tool="instagram_search", status="unavailable",
+    assert recorded_metrics.get(
+        'nora.tool.calls', tool="instagram_search", outcome="unavailable",
     ) == 1
     assert fake.calls == [("GET", "/accounts", ["secret_example_query"])]
     # Nora's own log lines only: the FAKE bridge's aiohttp access log prints

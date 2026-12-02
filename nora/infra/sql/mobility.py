@@ -150,7 +150,7 @@ class SqlMobilityStore:
     ) -> None:
         """`metrics` is INJECTED, never imported — see `PresenceStore`'s
         docstring: `nora.infra` sits below `nora.obs` in the import-linter
-        layers, so importing `nora.obs.metrics` here would break that
+        layers, so importing `OpenTelemetry metrics` here would break that
         boundary. `None` means this store does not count. `build_id` binds
         the instance to one build; None reads the current one."""
         self._engine = engine

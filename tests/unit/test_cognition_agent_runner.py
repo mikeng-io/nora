@@ -21,7 +21,7 @@ from nora.agent import factory
 from nora.agent.dreamer import as_strands_tools
 from nora.app.cognition_agent_runner import DreamerAgentRunner
 from nora.app.cognition_session import AdaptorBudget
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.fakes import dreamer_runtime_for
 
 
@@ -30,7 +30,7 @@ class _Models:
         return object()
 
 
-def _runner(metrics: Metrics) -> DreamerAgentRunner:
+def _runner(metrics: RecordedMetrics) -> DreamerAgentRunner:
     return DreamerAgentRunner(
         runtime=dreamer_runtime_for(
             models=_Models(),
@@ -72,15 +72,15 @@ def _patch(monkeypatch: pytest.MonkeyPatch, invoke: Any) -> list[list[Any]]:
     return handed
 
 
-async def test_a_model_failure_is_raised_and_counted_not_returned(monkeypatch):
+async def test_a_model_failure_is_raised_and_counted_not_returned(recorded_metrics, monkeypatch):
     async def invoke(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("the provider fell over")
 
     _patch(monkeypatch, invoke)
-    metrics = Metrics()
+    metrics = metric_readback()
     with pytest.raises(RuntimeError, match="fell over"):
         await _run(_runner(metrics))
-    assert metrics.get("nora_errors_total", stage="cognition_session") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="cognition_session") == 1
 
 
 async def test_a_timeout_is_raised_not_returned_as_a_stop_reason(monkeypatch):
@@ -89,7 +89,7 @@ async def test_a_timeout_is_raised_not_returned_as_a_stop_reason(monkeypatch):
 
     _patch(monkeypatch, invoke)
     with pytest.raises(TimeoutError):
-        await _run(_runner(Metrics()), budget_seconds=0.05)
+        await _run(_runner(metric_readback()), budget_seconds=0.05)
 
 
 async def test_a_loop_that_returns_hands_its_stop_reason_back_and_gets_strands_tools(monkeypatch):
@@ -100,7 +100,7 @@ async def test_a_loop_that_returns_hands_its_stop_reason_back_and_gets_strands_t
         return Result()
 
     handed = _patch(monkeypatch, invoke)
-    result = await _run(_runner(Metrics()))
+    result = await _run(_runner(metric_readback()))
     assert result.stop_reason == "end_turn"
     # A plain closure is not a Strands tool; the runner adapts it (ADR 0015).
     (tool,) = handed[0]
@@ -126,7 +126,7 @@ async def test_a_run_hands_up_the_tokens_the_loop_spent(monkeypatch):
         return _Result({"inputTokens": 900, "outputTokens": 100, "totalTokens": 1000})
 
     _patch(monkeypatch, invoke)
-    result = await _run(_runner(Metrics()))
+    result = await _run(_runner(metric_readback()))
     assert (result.stop_reason, result.total_tokens) == ("end_turn", 1000)
 
 
@@ -140,7 +140,7 @@ async def test_a_result_with_no_readable_usage_is_none_never_zero(monkeypatch, u
         return _Result(usage)
 
     _patch(monkeypatch, invoke)
-    assert (await _run(_runner(Metrics()))).total_tokens is None
+    assert (await _run(_runner(metric_readback()))).total_tokens is None
 
 
 # -- the tokens a loop spent when it did NOT return --------------------------------------
@@ -184,7 +184,7 @@ async def test_a_loop_that_failed_timed_out_or_was_cut_off_leaves_what_it_spent(
 ):
     usage = {"inputTokens": 7000, "outputTokens": 500, "totalTokens": 7500}
     _spend_patch(monkeypatch, usage, _raises(exc))
-    total, outcome = await _spent_by(_runner(Metrics()))
+    total, outcome = await _spent_by(_runner(metric_readback()))
     assert total == 7500 and isinstance(outcome, type(exc))      # raised, not swallowed
 
 
@@ -213,7 +213,7 @@ async def test_a_cancelled_loop_leaves_its_partial_record_and_its_spend(
     token = SESSION_TOKENS.set(spend)
     try:
         with pytest.raises(asyncio.CancelledError):
-            await _run(_runner(Metrics()))
+            await _run(_runner(metric_readback()))
     finally:
         SESSION_TOKENS.reset(token)
     assert spend.total == 7500
@@ -226,7 +226,7 @@ async def test_a_loop_that_failed_with_no_usage_leaves_none_and_a_broken_reading
     monkeypatch,
 ):
     _spend_patch(monkeypatch, {"totalTokens": 0}, _raises(RuntimeError("down")))
-    total, outcome = await _spent_by(_runner(Metrics()))
+    total, outcome = await _spent_by(_runner(metric_readback()))
     assert total is None and isinstance(outcome, RuntimeError)
 
     class Broken:
@@ -236,11 +236,11 @@ async def test_a_loop_that_failed_with_no_usage_leaves_none_and_a_broken_reading
 
     monkeypatch.setattr(factory, "create_dream_agent", lambda **kw: Broken())
     monkeypatch.setattr(factory, "invoke", _raises(RuntimeError("down")))
-    total, outcome = await _spent_by(_runner(Metrics()))
+    total, outcome = await _spent_by(_runner(metric_readback()))
     assert total is None and str(outcome) == "down"
 
 
 async def test_a_run_outside_a_session_leaves_nothing_anywhere(monkeypatch):
     _spend_patch(monkeypatch, {"totalTokens": 5}, _raises(RuntimeError("down")))
     with pytest.raises(RuntimeError):
-        await _run(_runner(Metrics()))
+        await _run(_runner(metric_readback()))

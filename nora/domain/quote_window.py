@@ -26,8 +26,7 @@ import it. `metrics` is injected rather than imported for the same
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
-from typing import Any
+from collections.abc import Callable, Iterable
 
 from nora.domain.models import Quote, TranscriptRow
 from nora.domain.ports import RecordStore
@@ -68,12 +67,12 @@ class QuoteWindow:
         self,
         *,
         audit: RecordStore,
-        metrics: Any,
+        observer: Callable[[str, str], None] | None = None,
         quote_margin: int = 10,
         quote_window_multiplier: int = 3,
     ) -> None:
         self._audit = audit
-        self._metrics = metrics
+        self._observer = observer
         self._quote_margin = quote_margin
         self._quote_window_multiplier = quote_window_multiplier
 
@@ -175,5 +174,6 @@ class QuoteWindow:
             ))
         except Exception:
             log.exception("context collection failed; continuing with an empty transcript")
-            self._metrics.inc("nora_errors_total", stage=stage, platform=platform)
+            if self._observer is not None:
+                self._observer(stage, platform)
             return ()

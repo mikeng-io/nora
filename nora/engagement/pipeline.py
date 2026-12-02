@@ -84,10 +84,12 @@ from typing import Any
 
 from opentelemetry import context as otel_context
 from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
 from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.access import IdentityAccess
 from nora.agent.catalog.model import turn_occasion
+from nora.agent.guards import record_silent_failure
 from nora.agent.intent_router import route_intent
 from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import (
@@ -123,6 +125,27 @@ from .stages import admission, command, debrief, deliver, feedback, indicate, in
 from .stages.admission import Admission
 from .stages.indicate import Indicator
 from .stages.invoke import AgentRunner
+
+PARTIAL_REPLIES = get_meter(__name__).create_counter("nora.partial.replies")
+RECOVERED_REPLIES = get_meter(__name__).create_counter("nora.recovered.replies")
+
+
+_meter = get_meter(__name__)
+_BUDGET_DRAFTS_DELIVERED = _meter.create_counter("nora.budget.drafts.delivered")
+_ENGAGEMENT_OUTCOMES = _meter.create_counter("nora.engagement.outcomes")
+_LOOP_EXHAUSTED_FALLBACKS = _meter.create_counter("nora.loop.exhausted.fallbacks")
+_MESSAGES_PER_TAG = _meter.create_histogram(
+    "nora.messages.per.tag",
+    explicit_bucket_boundaries_advisory=(0, 1, 2, 3, 4, 5, 10),
+)
+_SALVAGED_REPLIES = _meter.create_counter("nora.salvaged.replies")
+_TAG_LATENCY = _meter.create_histogram(
+    "nora.tag.latency",
+    unit="s",
+    explicit_bucket_boundaries_advisory=(0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30),
+)
+_TAGTRACE_WRITES = _meter.create_counter("nora.tagtrace.writes")
+
 
 log = logging.getLogger("nora.engagement.pipeline")
 
@@ -165,7 +188,6 @@ def _outcome_label(trace: TagTrace | None) -> str:
             f"{sorted(_ENGAGEMENT_METRIC_OUTCOMES)}, got {label!r}"
         )
     return label
-
 
 
 def _nothing_answered(handle: Any) -> bool:
@@ -919,9 +941,7 @@ class EngagementPipeline:
                 )
                 if salvable:
                     if await handle.deliverer.deliver(final_text, source="salvaged"):
-                        self._metrics.inc(
-                            "nora_salvaged_replies_total", platform=msg.platform,
-                        )
+                        _SALVAGED_REPLIES.add(1, {"platform": msg.platform})
                         log.warning(
                             "salvaged a partial reply cut off at max_tokens "
                             "(tag=%s, %d chars)", request.tag_id, len(final_text),
@@ -1003,9 +1023,7 @@ class EngagementPipeline:
                 if drafted and await handle.deliverer.deliver(
                     drafted, source="drafted"
                 ):
-                    self._metrics.inc(
-                        "nora_budget_drafts_delivered_total", reason=stop_reason,
-                    )
+                    _BUDGET_DRAFTS_DELIVERED.add(1, {"reason": stop_reason})
                     log.warning(
                         "delivered a draft from an exhausted loop "
                         "(tag=%s, reason=%s, %d chars)",
@@ -1014,9 +1032,7 @@ class EngagementPipeline:
                 elif await handle.deliverer.deliver(
                     _EXHAUSTED_FALLBACK, source="fallback"
                 ):
-                    self._metrics.inc(
-                        "nora_loop_exhausted_fallbacks_total", reason=stop_reason,
-                    )
+                    _LOOP_EXHAUSTED_FALLBACKS.add(1, {"reason": stop_reason})
 
             # DEC-93: she WROTE a reply and did not put it through the tool.
             #
@@ -1065,7 +1081,7 @@ class EngagementPipeline:
                 and await handle.deliverer.deliver(final_text, source="recovered")
             ):
                 recovered_delivered = True
-                self._metrics.inc("nora_recovered_replies_total", platform=msg.platform)
+                RECOVERED_REPLIES.add(1, {"platform": msg.platform})
                 log.warning(
                     "recovered a reply the model wrote WITHOUT calling send_reply "
                     "(tag=%s, %d chars, after_heads_up=%s) — without a heads-up "
@@ -1175,10 +1191,7 @@ class EngagementPipeline:
             # the nine sites — this is R-5's last-resort signal, and A8 filters
             # on `audience="tag"`, so an unlabelled increment would be excluded
             # from the one alarm that is meant to catch a total handler fault.
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="handler_error",
-                platform=msg.platform, audience="tag",
-            )
+            record_silent_failure(reason='handler_error', platform=msg.platform, audience='tag')
             # The shared decision log, and THIS branch is the failure the log exists
             # to make visible: a tag turn that re-derived an answer participation
             # had just sent and died doing it. Without a row here the log says
@@ -1233,51 +1246,6 @@ class EngagementPipeline:
             # has its own series, `nora_debrief_seconds`, and the two answer
             # two different questions.
             total = time.perf_counter() - started
-            # THE DEBRIEF. Four things about this
-            # placement are load-bearing and none of them is obvious:
-            # 1. **It is in the `finally`, not at the end of the `try`.** It
-            #    runs on EVERY completed turn, and three of them — `not ok`
-            #    (timeout/llm_error), `not delivered` (an R-5 silence or a
-            #    guard veto), and the outer `except` — leave the `try`
-            #    before `completed = True` is ever reached. A debrief hung off
-            #    the happy path would review only the turns that already work,
-            #    and R-5 silence is the decision most likely to be wrong in a
-            #    way nobody complains about.
-            #
-            # 2. **It is BEFORE `release_and_dispatch`, so it holds the
-            #    slot** — deliberately. That is what makes it a stage rather
-            #    than a background job, and it is why its cost lands on the
-            #    SECOND person queued behind a busy conversation rather than
-            #    on the person it is reviewing, who already has their reply.
-            #    The worst-case hold is asserted at STARTUP by
-            #    `Config._the_standing_slot_hold_fits_its_budget`, and this
-            #    comment deliberately does NOT restate the arithmetic. The
-            #    validator and `STANDING_STORE_CALLS_PER_FOLD` are the single
-            #    place that number lives.
-            #
-            # 3. **`completed` is already final by the time this runs**, which
-            #    is the same requirement as «mark the turn completed BEFORE
-            #    awaiting the debrief» expressed by placement instead of
-            #    by ordering two statements. An escape here must not be able to
-            #    leave `completed` False, because `deliver.truncation_reason`
-            #    reads it and would report a partial reply — and a false
-            #    `nora_partial_replies_total` — on a turn that sent a complete
-            #    one.
-            #
-            # 4. **`debrief.run` never raises**, by construction: its whole
-            #    body is inside one `try` whose `except` is `BaseException`
-            #    (a cancellation is not an `Exception`). The `try/except/
-            #    finally` around the call here is therefore belt-and-braces,
-            #    and it stays anyway because what it protects is
-            #    unrecoverable. An exception raised inside a `finally` skips
-            #    the REST of that `finally` — and the statement immediately
-            #    below is the one that releases R-10's per-conversation lock
-            #    and dispatches R-30's queue, so a wedged conversation would
-            #    answer nobody, forever, with no error anywhere. The `except`
-            #    is the second half: this block is inside the `finally`, so a
-            #    fault here is past the outer handler and would propagate
-            #    straight out of `run` — an outage far wider than one tag,
-            #    caused by a stage reviewing a turn that already finished.
             try:
                 await self._debrief(
                     trace=trace, platform=msg.platform, culture=culture,
@@ -1325,8 +1293,7 @@ class EngagementPipeline:
                             bound_rooms=(source,),
                             sent_message_ids=handle.deliverer.sent_message_ids if handle else (),
                         )
-                        self._metrics.inc(
-                            "nora_tagtrace_writes_total", outcome=trace.outcome)
+                        _TAGTRACE_WRITES.add(1, {"outcome": trace.outcome})
                         try:
                             await asyncio.wait_for(
                                 self._tag_trace_store.save(trace), timeout=10,
@@ -1340,13 +1307,12 @@ class EngagementPipeline:
                     if disposition is None:
                         self._slots.release_and_dispatch(key)
             # Both latency histograms use the same pre-debrief total.
-            self._metrics.observe("nora_tag_latency_seconds", total)
-            self._metrics.observe("nora_overhead_seconds", max(0.0, total - llm_elapsed))
+            _TAG_LATENCY.record(total)
             # One observation per ADMITTED tag, silent turns included as 0 —
-            # see `nora.obs.metric_specs`. The `send_reply` budget caps it, so
+            # see `the instrument declaration`. The `send_reply` budget caps it, so
             # while that budget is 1 the series is flat by construction.
             messages = handle.deliverer.delivered_count if handle is not None else 0
-            self._metrics.observe("nora_messages_per_tag", float(messages))
+            _MESSAGES_PER_TAG.record(float(messages))
             # THE TURN'S DISPOSITION, on the turn's own span. Every
             # one of these already exists as a metric, and a metric cannot
             # answer «what happened on THIS tag» — the series say what share of turns
@@ -1375,9 +1341,7 @@ class EngagementPipeline:
             # `audience` is in the label set because a participation
             # outcome landing here unlabelled would be indistinguishable from
             # a tag's. This pipeline passes the literal — it IS the tag path.
-            self._metrics.inc(
-                "nora_engagement_outcomes_total", outcome=outcome_label, audience="tag",
-            )
+            _ENGAGEMENT_OUTCOMES.add(1, {"outcome": outcome_label, "audience": 'tag'})
             otel_trace.get_current_span().set_attributes({
                 "nora.outcome": outcome_label,
                 "nora.delivered": delivered,
@@ -1401,7 +1365,5 @@ class EngagementPipeline:
                         "partial_reply: %d message(s) sent, then %s (tag=%s)",
                         messages, reason, request.tag_id,
                     )
-                    self._metrics.inc(
-                        "nora_partial_replies_total", reason=reason, platform=msg.platform,
-                    )
+                    PARTIAL_REPLIES.add(1, {"reason": reason, "platform": msg.platform})
             clear_tag_id()

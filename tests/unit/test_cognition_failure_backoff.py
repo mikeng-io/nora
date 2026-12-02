@@ -145,7 +145,7 @@ async def test_an_always_failing_agenda_without_the_fix_is_288_sessions_a_day():
     assert rig.agent.calls == 288
 
 
-async def test_an_always_failing_static_agenda_stops_after_five_sessions():
+async def test_an_always_failing_static_agenda_stops_after_five_sessions(recorded_metrics):
     """Three messages that always fail: 5 sessions (300 + 600 + 1200 + 2400 s
     apart), then the three stimuli are struck with reason `failed` and nothing
     more wakes for them, that day or after."""
@@ -156,12 +156,14 @@ async def test_an_always_failing_static_agenda_stops_after_five_sessions():
     assert rig.agent.calls == 5
     assert rig.ends() == ["failed"] * 5
     assert rig.stimuli.retracted == {1, 2, 3}
-    assert rig.metrics.get("nora_cognition_stimuli_struck_total", reason="failed") == 3
+    assert recorded_metrics.get('nora.cognition.stimuli.struck', reason="failed") == 3
     await _run(rig, ticks=DAY_TICKS, chatty=False)               # a second day
     assert rig.agent.calls == 5
 
 
-async def test_an_always_failing_chatty_room_is_10_sessions_on_day_one_and_4_a_day_after():
+async def test_an_always_failing_chatty_room_is_10_sessions_on_day_one_and_4_a_day_after(
+    recorded_metrics,
+):
     """The worst case: something new is always pending. The first day is the
     backoff climbing (300, 600, 1200, 2400, 4800, 9600 s, then 6 h), and every
     later day is the 6 h cap: 4 sessions."""
@@ -173,7 +175,7 @@ async def test_an_always_failing_chatty_room_is_10_sessions_on_day_one_and_4_a_d
     await _run(rig, ticks=DAY_TICKS, chatty=True)
     assert rig.agent.calls - day_one == 8                        # days two and three
     # Failing stimuli are struck once the streak reaches the limit, every time.
-    assert rig.metrics.get("nora_cognition_stimuli_struck_total", reason="failed") > 0
+    assert recorded_metrics.get('nora.cognition.stimuli.struck', reason="failed") > 0
 
 
 async def test_a_stimulus_that_arrived_after_the_failed_wakes_is_not_struck_unseen():
@@ -254,7 +256,9 @@ def test_the_classification_is_narrow_and_unknown_is_infrastructure(exc, cause):
     assert classify_failure(exc) == cause
 
 
-async def test_twenty_infrastructure_failures_back_off_to_the_cap_and_strike_nothing():
+async def test_twenty_infrastructure_failures_back_off_to_the_cap_and_strike_nothing(
+    recorded_metrics,
+):
     """A provider outage of days: 20 failed sessions in a row, every stimulus
     the failing wakes claimed still pending, the wait between sessions climbing
     to and held at the 6 h cap, and the first session after recovery processes
@@ -270,7 +274,7 @@ async def test_twenty_infrastructure_failures_back_off_to_the_cap_and_strike_not
     await rig.settle()
     assert rig.ends() == ["failed"] * 20 + ["closed"]
     assert rig.stimuli.retracted == set()
-    assert rig.metrics.get("nora_cognition_stimuli_struck_total", reason="failed") == 0
+    assert recorded_metrics.get('nora.cognition.stimuli.struck', reason="failed") == 0
     starts = [w.at_ms for w in rig.stimuli.wakes]
     gaps = [(b - a) // S for a, b in itertools.pairwise(starts)]
     cap = int(POLICY.backoff_max_seconds)

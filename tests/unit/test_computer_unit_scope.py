@@ -17,7 +17,6 @@ from nora.domain.computer import computer_scope, computer_unit_scope
 from nora.domain.computer_context import ComputerContextCaps
 from nora.domain.computer_leases import ComputerLeases, lease_key
 from nora.engagement.computer_context import ComputerContextReader
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import (
     FakeBlobStore,
@@ -27,6 +26,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from nora.testing.metrics import metric_readback
 
 ROOMS = {
     ("signal", "s"): "team",
@@ -60,7 +60,7 @@ def kit(tmp_path):
             persons=persons,
             honcho=None,
             deliverer=None,
-            metrics=Metrics(),
+            metrics=metric_readback(),
             room=room,
             transit_source=None,
             blob_store=FakeBlobStore(),
@@ -166,7 +166,7 @@ async def test_browser_and_context_bind_the_same_unit_as_the_tools(kit):
         runtime=runtime,
         caps=ComputerContextCaps(),
         clock=lambda: datetime.now(UTC),
-        metrics=Metrics(),
+        metrics=metric_readback(),
         unit_for=lambda p, c: ROOMS.get((p, c)),
     )
     signal, discord, private = await asyncio.gather(
@@ -203,7 +203,7 @@ async def test_migrated_recent_audit_keeps_unit_context_visible_after_the_lapsed
         runtime=runtime,
         caps=ComputerContextCaps(),
         clock=lambda: now,
-        metrics=Metrics(),
+        metrics=metric_readback(),
         unit_for=lambda p, c: ROOMS.get((p, c)),
     )
     view = await reader.read(platform="discord", conversation_id="d")

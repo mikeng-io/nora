@@ -23,9 +23,9 @@ from aiohttp.test_utils import TestServer
 
 from nora.app.summons_inbox import SummonsInbox
 from nora.domain.summons import SummonsCard
-from nora.obs.metrics import Metrics
 from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.instagram.summons import parse_summons
+from nora.testing.metrics import metric_readback
 
 ROOM = "340282366841710300949128114321096419"
 RECEIVED_MS = 1790150400000  # 2026-09-23T08:00:00Z
@@ -170,8 +170,8 @@ async def _listen(adapter: InstagramAdapter, events: list[dict[str, Any] | str],
     return got
 
 
-async def test_a_summons_reaches_the_sink_and_never_room_ingest():
-    metrics = Metrics()
+async def test_a_summons_reaches_the_sink_and_never_room_ingest(recorded_metrics):
+    metrics = metric_readback()
     inbox = SummonsInbox(enabled=True, metrics=metrics)
     adapter = InstagramAdapter("http://unused", summons=inbox)
     got = await _listen(
@@ -185,11 +185,11 @@ async def test_a_summons_reaches_the_sink_and_never_room_ingest():
     first = await inbox.get(wait_seconds=0)
     second = await inbox.get(wait_seconds=0)
     assert (first.resolved, second.resolved) == (True, False)
-    assert metrics.get("nora_summons_intake_total", outcome="queued") == 2
+    assert recorded_metrics.get('nora.summons.intake', outcome="queued") == 2
 
 
-async def test_a_malformed_summons_is_counted_and_never_ingested():
-    metrics = Metrics()
+async def test_a_malformed_summons_is_counted_and_never_ingested(recorded_metrics):
+    metrics = metric_readback()
     inbox = SummonsInbox(enabled=True, metrics=metrics)
     adapter = InstagramAdapter("http://unused", summons=inbox)
     got = await _listen(
@@ -198,17 +198,17 @@ async def test_a_malformed_summons_is_counted_and_never_ingested():
     )
     assert [m.body for m in got] == ["a room message"]
     assert len(inbox) == 0
-    assert metrics.get("nora_summons_intake_total", outcome="malformed") == 1
+    assert recorded_metrics.get('nora.summons.intake', outcome="malformed") == 1
 
 
-async def test_with_the_summons_off_a_card_is_counted_dropped_and_never_ingested():
-    metrics = Metrics()
+async def test_with_the_summons_off_a_card_is_counted_dropped_and_never_ingested(recorded_metrics):
+    metrics = metric_readback()
     inbox = SummonsInbox(enabled=False, metrics=metrics)
     adapter = InstagramAdapter("http://unused", summons=inbox)
     got = await _listen(adapter, [_event(), _message()], until=lambda got: len(got) >= 1)
     assert [m.body for m in got] == ["a room message"]
     assert len(inbox) == 0
-    assert metrics.get("nora_summons_intake_total", outcome="disabled") == 1
+    assert recorded_metrics.get('nora.summons.intake', outcome="disabled") == 1
 
 
 async def test_an_adapter_with_no_sink_drops_a_summons_and_ingests_nothing_of_it():
@@ -224,10 +224,10 @@ async def test_the_registry_hands_the_inbox_to_the_instagram_adapter():
     from nora.platform.registry import AdapterRegistry
     from tests.unit.test_instagram_degradation import _InstagramCfg, _PlatformsCfg
 
-    inbox = SummonsInbox(enabled=True, metrics=Metrics())
+    inbox = SummonsInbox(enabled=True, metrics=metric_readback())
     cfg = _PlatformsCfg(instagram=_InstagramCfg(enabled=True, base_url="http://127.0.0.1:1"))
     registry = await AdapterRegistry.from_config(
-        cfg, metrics=Metrics(), instagram_summons=inbox,
+        cfg, metrics=metric_readback(), instagram_summons=inbox,
     )
     adapter = registry.get("instagram")
     assert isinstance(adapter, InstagramAdapter)
@@ -253,7 +253,7 @@ async def test_a_summons_never_reaches_the_room_parser_even_if_it_would_accept_i
         return real(_message())
 
     monkeypatch.setattr(adapter_module, "parse_event", accepting)
-    inbox = SummonsInbox(enabled=True, metrics=Metrics())
+    inbox = SummonsInbox(enabled=True, metrics=metric_readback())
     adapter = InstagramAdapter("http://unused", summons=inbox)
     got = await _listen(
         adapter, [_event(), _message()],

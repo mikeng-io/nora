@@ -13,8 +13,8 @@ from typing import Any
 
 from nora.agent.links import UNSAVED_DOCUMENT_NOTE, LinkCarry, own_document_link_pattern
 from nora.engagement.stages import deliver
-from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.unit.test_engagement_deliver import (
     BUDGETS,
     TARGET,
@@ -135,7 +135,7 @@ def test_the_pattern_reads_the_origin_without_a_scheme_or_trailing_slash() -> No
 # ---- the delivery path she speaks through ------------------------------------------------------
 
 
-def _handle(adapter: _FakeAdapter, metrics: Metrics):
+def _handle(adapter: _FakeAdapter, metrics: RecordedMetrics):
     return deliver.build(
         store=FakeRecordStore(), adapter=adapter, target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="t1", nora_sender_id="nora", conversation_id="g1",
@@ -143,41 +143,45 @@ def _handle(adapter: _FakeAdapter, metrics: Metrics):
     )
 
 
-async def test_a_reply_with_a_made_up_link_is_sent_without_it_and_counted() -> None:
+async def test_a_reply_with_a_made_up_link_is_sent_without_it_and_counted(recorded_metrics) -> None:
     """Her final text, after a publish that failed. The room hears the
     rest of what she said, never the invented link, and it is counted."""
-    adapter, metrics = _FakeAdapter(), Metrics()
+    adapter, metrics = _FakeAdapter(), metric_readback()
     handle = _handle(adapter, metrics)
     handle.links.claim_documents(PUBLIC)
     assert await handle.deliverer.deliver(f"份 document 整咗：{MADE_UP}\n四張相入咗") is True
     (_, sent) = adapter.sent[0]
     assert "documents/" not in sent and "四張相入咗" in sent
-    assert metrics.get("nora_reply_links_carried_total", outcome="stripped") == 1
+    assert recorded_metrics.get('nora.reply.links.carried', outcome="stripped") == 1
 
 
-async def test_a_published_documents_link_reaches_the_room_in_the_reply_she_wrote() -> None:
-    adapter, metrics = _FakeAdapter(), Metrics()
+async def test_a_published_documents_link_reaches_the_room_in_the_reply_she_wrote(
+    recorded_metrics,
+) -> None:
+    adapter, metrics = _FakeAdapter(), metric_readback()
     handle = _handle(adapter, metrics)
     handle.links.claim_documents(PUBLIC)
     handle.links.mint_document(REAL, published=True)
     assert await handle.deliverer.deliver("搞掂，要登入先睇到。") is True
     assert adapter.sent[0][1].endswith(REAL)
-    assert metrics.get("nora_reply_links_carried_total", outcome="document_added") == 1
-    assert metrics.get("nora_reply_links_carried_total", outcome="appended") == 0, (
+    assert recorded_metrics.get('nora.reply.links.carried', outcome="document_added") == 1
+    assert recorded_metrics.get('nora.reply.links.carried', outcome="appended") == 0, (
         "the place-link counter is not moved by a document"
     )
 
 
-async def test_a_reply_that_was_only_a_made_up_link_sends_nothing_and_says_why() -> None:
+async def test_a_reply_that_was_only_a_made_up_link_sends_nothing_and_says_why(
+    recorded_metrics,
+) -> None:
     """R-4 reads the draft, so a reply that was nothing but the link passed it; once the link is
     removed what is left is empty, and a blank message must not go out in its place."""
-    adapter, metrics = _FakeAdapter(), Metrics()
+    adapter, metrics = _FakeAdapter(), metric_readback()
     handle = _handle(adapter, metrics)
     handle.links.claim_documents(PUBLIC)
     assert await handle.deliverer.deliver(MADE_UP) is False
     assert adapter.sent == []
     assert handle.deliverer.last_outcome == "empty_reply"
-    assert metrics.get("nora_silent_failures_total", reason="empty_reply") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="empty_reply") == 1
 
 
 # ---- the tools that mint -----------------------------------------------------------------------
@@ -209,7 +213,7 @@ async def _tools_with(carrier: LinkCarry, service: Any = None) -> dict[str, Any]
     )
     specs = ToolRegistry(documents=service or _service()).specs(
         store=_Rows(), conversation_id=ROOM, conversation_type="group", persons=_Persons(),
-        honcho=FakeMemoryStore(), deliverer=SinkSender(), metrics=Metrics(), room=room,
+        honcho=FakeMemoryStore(), deliverer=SinkSender(), metrics=metric_readback(), room=room,
         links=carrier,
     )
     return {s.name: s.call for s in specs}
@@ -264,7 +268,7 @@ async def test_the_link_goes_with_one_message_not_every_message_of_the_turn() ->
     """The link is not appended to every message of a turn, the canned fallback
     included: a message that carried it settles it; the next one does not."""
     adapter = _FakeAdapter()
-    handle = _handle(adapter, Metrics())
+    handle = _handle(adapter, metric_readback())
     handle.links.claim_documents(PUBLIC)
     handle.links.mint_document(REAL, published=True)
     assert await handle.deliverer.deliver("搞掂。") is True
@@ -276,7 +280,7 @@ async def test_the_link_goes_with_one_message_not_every_message_of_the_turn() ->
 
 async def test_a_link_that_was_due_but_not_sent_stays_due_for_the_next_message() -> None:
     adapter = _FakeAdapter(succeed=False)
-    handle = _handle(adapter, Metrics())
+    handle = _handle(adapter, metric_readback())
     handle.links.claim_documents(PUBLIC)
     handle.links.mint_document(REAL, published=True)
     assert await handle.deliverer.deliver("搞掂。") is False        # the send failed
@@ -294,7 +298,7 @@ async def test_the_recorded_copy_of_a_gif_caption_never_keeps_a_made_up_link() -
     handle = deliver.build(
         store=store, adapter=adapter, target=TARGET, doctrine=_doctrine(), canary="C",
         tag_id="t1", nora_sender_id="nora", conversation_id="g1", budgets=BUDGETS,
-        terminal=TERMINAL, metrics=Metrics(), audience="tag", composer=None,
+        terminal=TERMINAL, metrics=metric_readback(), audience="tag", composer=None,
     )
     handle.links.claim_documents(PUBLIC)
     await handle.deliverer.deliver(
@@ -374,7 +378,7 @@ async def test_a_publish_that_stored_a_document_carries_no_note() -> None:
 
 async def test_the_note_reaches_the_room_once_through_the_delivery_path() -> None:
     adapter = _FakeAdapter()
-    handle = _handle(adapter, Metrics())
+    handle = _handle(adapter, metric_readback())
     handle.links.document_tried()
     assert await handle.deliverer.deliver("份嘢整好喇") is True
     assert await handle.deliverer.deliver("仲等你答") is True
@@ -399,7 +403,7 @@ def test_a_publish_that_was_tried_and_refused_marks_any_message_after_it() -> No
 
 async def test_only_a_message_the_turn_ends_on_follows_a_catalog_read_alone() -> None:
     adapter = _FakeAdapter()
-    handle = _handle(adapter, Metrics())
+    handle = _handle(adapter, metric_readback())
     handle.links.document_called()
     assert await handle.deliverer.deliver("等我整") is True
     assert await handle.deliverer.deliver("整好喇", source="recovered") is True

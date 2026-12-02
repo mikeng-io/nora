@@ -19,13 +19,13 @@ from nora.domain.managed import (
     PersonLifecycle,
 )
 from nora.domain.management import Actor, ActorKind, Scope, ScopeKind
-from nora.obs.metrics import Metrics
 from nora.people import AccountSessions
 from nora.people.adapters.tools import _make_member_update
 from nora.people.app.managed import ManagedServices
 from nora.people.wire import managed_services
 from nora.policy import load_policy
 from nora.testing.managed import FakeBindingStore
+from nora.testing.metrics import metric_readback
 from nora.web.management_api import ProvisioningCredential, register_management_routes
 from nora.web.management_auth import AuthenticationVerifier
 from nora.web.management_sessions import register_session_routes
@@ -238,7 +238,7 @@ async def test_ory_admin_keys_never_reach_a_tool_result(tmp_path):
     assert outcome.status is OutcomeStatus.UNAVAILABLE
     assert outcome.detail == "transport:OSError"
     deps = SimpleNamespace(
-        metrics=Metrics(),
+        metrics=metric_readback(),
         room_management=SimpleNamespace(
             invoke=lambda *_args, **_kw: outcome,
             render=lambda _result: "generated-render"),

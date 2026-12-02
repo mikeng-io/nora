@@ -44,8 +44,13 @@ from collections.abc import Callable
 from typing import NoReturn, Protocol
 
 import httpx
+from opentelemetry.metrics import get_meter
 
 from .scopes import undeclared_write_scopes
+
+_meter = get_meter(__name__)
+_GOOGLE_INVALID_GRANT = _meter.create_counter("nora.google.invalid.grant")
+
 
 log = logging.getLogger("nora.google")
 
@@ -59,7 +64,7 @@ _MAX_TOKEN_BODY = 64 * 1024
 
 
 class Counter(Protocol):
-    """`nora.obs.metrics.Metrics` as this module uses it; injected, since
+    """`the former recording interface` as this module uses it; injected, since
     `nora.infra` sits below `nora.obs` in the layers contract."""
 
     def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
@@ -213,7 +218,7 @@ class GoogleCredentials:
             return payload
         error = str(payload.get("error", ""))
         if error == "invalid_grant":
-            self._metrics.inc("nora_google_invalid_grant_total")
+            _GOOGLE_INVALID_GRANT.add(1)
             log.error(
                 "Google refused the refresh token (invalid_grant: %s). The sign-in is "
                 "revoked or expired; run scripts/google_auth.py and replace the "

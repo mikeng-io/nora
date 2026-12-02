@@ -61,6 +61,8 @@ import logging
 from dataclasses import replace
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.media import (
     COVER_ROLE,
     MediaBlob,
@@ -77,6 +79,13 @@ from nora.ingest.comprehension import MediaComprehension, Subject
 from nora.ingest.exif import strip_exif
 from nora.ingest.stickers import StickerReader
 from nora.platform.registry import MediaSourceRegistry
+
+_meter = get_meter(__name__)
+_MEDIA_ATTACHMENTS = _meter.create_counter("nora.media.attachments")
+_MEDIA_CUSTODY = _meter.create_counter("nora.media.custody")
+_SPEECH_TRANSCRIPTIONS = _meter.create_counter("nora.speech.transcriptions")
+_STICKER_DESCRIPTIONS = _meter.create_counter("nora.sticker.descriptions")
+
 
 log = logging.getLogger("nora.ingest.media")
 
@@ -134,11 +143,7 @@ async def run(
     if not message.media:
         return message
     for ref in message.media:
-        metrics.inc(
-            "nora_media_attachments_total",
-            platform=message.platform,
-            label=label_for(ref),
-        )
+        _MEDIA_ATTACHMENTS.add(1, {"platform": message.platform, "label": label_for(ref)})
     source = sources.for_platform(message.platform) if sources is not None else None
     if source is None or blobs is None:
         # `not_configured` when custody is off entirely; `not_supported` when
@@ -171,12 +176,11 @@ async def run(
             # `level` is `StickerOutcome.level`'s own vocabulary
             # (identity/content/none), NOT `nora_media_fetch_total`'s
             # true/false `cached` — a separate label name on purpose.
-            metrics.inc(
-                "nora_sticker_descriptions_total",
-                platform=message.platform,
-                status="ok" if blob else (outcome.reason or "unavailable"),
-                level=outcome.level,
-            )
+            _STICKER_DESCRIPTIONS.add(1, {
+                "platform": message.platform,
+                "level": outcome.level,
+                "outcome": 'ok' if blob else outcome.reason or 'unavailable',
+            })
         else:
             taken = await _take(ref=ref, source=source, blobs=blobs, metrics=metrics,
                                 platform=message.platform)
@@ -214,16 +218,12 @@ async def run(
                 )
                 if stt_outcome.available:
                     raw = stt_outcome.text
-                    metrics.inc(
-                        "nora_speech_transcriptions_total",
-                        platform=message.platform, status="ok",
-                    )
+                    _SPEECH_TRANSCRIPTIONS.add(1, {"platform": message.platform, "outcome": 'ok'})
                 else:
-                    metrics.inc(
-                        "nora_speech_transcriptions_total",
-                        platform=message.platform,
-                        status=stt_outcome.reason or "unavailable",
-                    )
+                    _SPEECH_TRANSCRIPTIONS.add(1, {
+                        "platform": message.platform,
+                        "outcome": stt_outcome.reason or 'unavailable',
+                    })
         # A shared item's still picture is RECORDED as one, not only rendered
         # as one (`[cover image …]`): `media_json` is all `media_fetch` has
         # when it serves the handle, and the ref's `on_demand` does not survive
@@ -398,4 +398,4 @@ async def _take(
 
 
 def _count(metrics: Any, *, platform: str, status: str, n: int = 1) -> None:
-    metrics.inc("nora_media_custody_total", n, platform=platform, status=status)
+    _MEDIA_CUSTODY.add(n, {"platform": platform, "outcome": status})

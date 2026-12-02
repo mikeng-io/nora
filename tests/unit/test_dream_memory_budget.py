@@ -40,7 +40,7 @@ from nora.agent.dreamer import (
     DreamerRuntime,
 )
 from nora.agent.ports import ToolSpec, adapt
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.unit.test_dreamer_runtime import _Adaptor as _RuntimeAdaptor
 from tests.unit.test_dreamer_runtime import _Sink
 
@@ -211,9 +211,9 @@ class _Models:
 
 
 def _runtime(model: Model, tools: _Tools, *, budget: AdaptorBudget = BUDGET) -> tuple[
-    DreamerRuntime, Metrics
+    DreamerRuntime, RecordedMetrics
 ]:
-    metrics = Metrics()
+    metrics = metric_readback()
     return DreamerRuntime(
         models=_Models(model),
         instructions=_Instructions(),
@@ -294,24 +294,24 @@ async def test_a_third_memory_read_is_answered_unavailable_and_the_pass_complete
     assert adaptor.sink.commits, "the pass still commits what it decided"
 
 
-async def test_the_ceiling_counts_across_verbs_rather_than_per_verb():
+async def test_the_ceiling_counts_across_verbs_rather_than_per_verb(recorded_metrics):
     """The control that names the defect. Every one of these three calls is the
     FIRST call of its own verb, so every per-tool budget is untouched — the
     arrangement a per-tool-only budget admits in full.
     """
     model = _ScriptedModel(["about", "search_memory_workspace", "ask_memory", None])
     tools = _Tools(["about", "ask_memory", "search_memory_workspace"])
-    runtime, metrics = _runtime(model, tools)
+    runtime, _metrics = _runtime(model, tools)
 
     await runtime.run(adaptor=_Adaptor(frozenset(tools.read_only())), key="f", batch=())
 
     assert tools.ran == ["about", "search_memory_workspace"]
-    assert metrics.get(
-        "nora_dream_guard_vetoes_total", adaptor="proactive", rule="memory-budget",
+    assert recorded_metrics.get(
+        'nora.dream.guard.vetoes', adaptor="proactive", rule="memory-budget",
     ) == 1
 
 
-async def test_a_pass_inside_its_ration_is_untouched():
+async def test_a_pass_inside_its_ration_is_untouched(recorded_metrics):
     """The positive control. Same loop, same verbs, one fewer call: nothing is
     refused, nothing is rewritten, and a `== 0` on the refusal counter means
     something because this run genuinely RAN (docs/engineering/code-standards.md: pair every
@@ -319,7 +319,7 @@ async def test_a_pass_inside_its_ration_is_untouched():
     """
     model = _ScriptedModel(["about", "ask_memory", None])
     tools = _Tools(["about", "ask_memory", "search_memory_workspace"])
-    runtime, metrics = _runtime(model, tools)
+    runtime, _metrics = _runtime(model, tools)
 
     outcome = await runtime.run(
         adaptor=_Adaptor(frozenset(tools.read_only())), key="f", batch=(),
@@ -327,8 +327,8 @@ async def test_a_pass_inside_its_ration_is_untouched():
 
     assert tools.ran == ["about", "ask_memory"]
     assert outcome.status == "ok"
-    assert metrics.get(
-        "nora_dream_guard_vetoes_total", adaptor="proactive", rule="memory-budget",
+    assert recorded_metrics.get(
+        'nora.dream.guard.vetoes', adaptor="proactive", rule="memory-budget",
     ) == 0
 
 
@@ -347,7 +347,7 @@ async def test_a_non_memory_verb_is_never_charged_to_the_memory_ration():
     assert tools.ran == ["note_read", "note_read", "about", "ask_memory"]
 
 
-async def test_the_ration_resets_for_the_next_pass():
+async def test_the_ration_resets_for_the_next_pass(recorded_metrics):
     """Per PASS, never per adaptor lifetime.
 
     ONE runtime, ONE model, TWO `run` calls on different units — and the
@@ -358,7 +358,7 @@ async def test_the_ration_resets_for_the_next_pass():
     """
     tools = _Tools(["about", "ask_memory"])
     model = _ScriptedModel(["about", "ask_memory", None, "about", "ask_memory", None])
-    runtime, metrics = _runtime(model, tools)
+    runtime, _metrics = _runtime(model, tools)
 
     await runtime.run(adaptor=_Adaptor(frozenset(tools.read_only())), key="f", batch=())
     assert tools.ran == ["about", "ask_memory"]
@@ -371,12 +371,12 @@ async def test_the_ration_resets_for_the_next_pass():
         "the second pass gets its own ration, on the same runtime"
     )
     assert outcome.status == "ok"
-    assert metrics.get(
-        "nora_dream_guard_vetoes_total", adaptor="proactive", rule="memory-budget",
+    assert recorded_metrics.get(
+        'nora.dream.guard.vetoes', adaptor="proactive", rule="memory-budget",
     ) == 0
 
 
-async def test_a_pass_that_keeps_asking_ends_visibly_rather_than_silently():
+async def test_a_pass_that_keeps_asking_ends_visibly_rather_than_silently(recorded_metrics):
     """THE PATHOLOGICAL ARM, pinned because it is reachable and because nothing
     else in this file drives a model that does not stop.
 
@@ -397,7 +397,7 @@ async def test_a_pass_that_keeps_asking_ends_visibly_rather_than_silently():
     turns = 5
     tools = _Tools(["about", "ask_memory"])
     model = _ScriptedModel(["about"] * (turns + 2))
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         model, tools,
         budget=AdaptorBudget(
             turns=turns, total_tokens=100_000, output_tokens=4_000,
@@ -414,11 +414,11 @@ async def test_a_pass_that_keeps_asking_ends_visibly_rather_than_silently():
         "no envelope was ever returned, so nobody read this batch"
     )
     assert outcome.stop_reason == "limit_turns", "the cap is named, not inferred"
-    assert metrics.get(
-        "nora_dream_guard_vetoes_total", adaptor="proactive", rule="memory-budget",
+    assert recorded_metrics.get(
+        'nora.dream.guard.vetoes', adaptor="proactive", rule="memory-budget",
     ) >= 1
-    assert metrics.get(
-        "nora_dream_run_total", adaptor="proactive", status="nothing_found",
+    assert recorded_metrics.get(
+        'nora.dream.run.outcomes', adaptor="proactive", outcome="nothing_found",
     ) == 0, "a pass that never decided must not read as a quiet day"
 
 
@@ -474,7 +474,7 @@ def _guard(budget: int | None = 2) -> DreamGuard:
     return DreamGuard(
         adaptor="proactive",
         budgets=dict.fromkeys(MEMORY_TOOLS, 4) | {"note_read": 4},
-        metrics=Metrics(),
+        metrics=metric_readback(),
         memory_tools=MEMORY_TOOLS,
         memory_budget=budget,
     )
@@ -619,7 +619,7 @@ def test_the_guard_rule_labels_come_from_one_vocabulary():
     memory-budget for the pass's memory ration spent. They are different
     findings that must not collapse: `tool-budget` is not carried on `R-7`, or
     «is a ceiling binding» would be unanswerable from this series — see
-    `GuardRule`'s own note and `nora/obs/metric_specs.py`.
+    `GuardRule`'s own note and `the instrument declaration`.
 
     **`R-99` is the fourth**: an argument the tool's own signature does not
     declare, from the SAME `nora.agent.guards.unknown_arguments_veto`
@@ -630,7 +630,7 @@ def test_the_guard_rule_labels_come_from_one_vocabulary():
         "R-7", "memory-budget", "tool-budget", "R-99", "pass-budget",
     }
 
-    m = Metrics()
+    m = metric_readback()
     guard = DreamGuard(
         adaptor="proactive", budgets={"about": 1}, metrics=m,
         memory_tools=MEMORY_TOOLS, memory_budget=1,
@@ -647,7 +647,7 @@ def test_the_guard_rule_labels_come_from_one_vocabulary():
     emitted = {
         dict(labels)["rule"]
         for (name, labels) in m.snapshot()
-        if name == "nora_dream_guard_vetoes_total"
+        if name == "nora.dream.guard.vetoes"
     }
     assert emitted == GUARD_RULES, "a rule the guard emits is not in the vocabulary"
 
@@ -749,7 +749,7 @@ def test_the_pass_tool_ceiling_binds_over_every_verb_together():
     of them a memory verb: only a ceiling over the whole pass can refuse the
     third. The refusal is R-27 `unavailable` with the constant reason, and the
     call is not charged."""
-    m = Metrics()
+    m = metric_readback()
     guard = DreamGuard(
         adaptor="note-candidates",
         budgets={"load_transcript": 4, "note_read": 3, "web_search": 4},
@@ -768,20 +768,20 @@ def test_the_pass_tool_ceiling_binds_over_every_verb_together():
 
 def test_a_guard_with_no_pass_budget_refuses_nothing_on_it():
     guard = DreamGuard(
-        adaptor="proactive", budgets={"note_read": 9}, metrics=Metrics(),
+        adaptor="proactive", budgets={"note_read": 9}, metrics=metric_readback(),
     )
     for i in range(6):
         assert _run(guard, "note_read", f"t{i}").cancel_tool is None
 
 
-async def test_the_configured_pass_ceiling_binds_through_the_real_loop():
+async def test_the_configured_pass_ceiling_binds_through_the_real_loop(recorded_metrics):
     """`AdaptorBudget.max_tool_calls` reaches the guard the runtime builds.
     Three NON-memory verbs, each its own first call, so neither the memory
     ration nor any per-tool ceiling can refuse the third: only the pass cap
     of 2 does, and the pass still finishes."""
     model = _ScriptedModel(["note_read", "now", "web_search", None])
     tools = _Tools(["note_read", "now", "web_search"])
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         model, tools, budget=replace(BUDGET, max_tool_calls=2),
     )
 
@@ -793,6 +793,6 @@ async def test_the_configured_pass_ceiling_binds_through_the_real_loop():
     body = json.loads(_tool_results(model)[2]["content"][0]["text"])
     assert TOOL_BUDGET_REASON in body["note"]
     assert outcome.status == "ok"
-    assert metrics.get(
-        "nora_dream_guard_vetoes_total", adaptor="proactive", rule="pass-budget",
+    assert recorded_metrics.get(
+        'nora.dream.guard.vetoes', adaptor="proactive", rule="pass-budget",
     ) == 1

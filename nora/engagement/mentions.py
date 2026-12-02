@@ -56,10 +56,16 @@ import logging
 from collections.abc import Set
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.agent.egress import scan_identifiers
 from nora.domain.models import TagContext, TranscriptRow
 from nora.persons import Persons
 from nora.platform.signal.parser import PLACEHOLDER, MentionSpan, mention_spans
+
+_meter = get_meter(__name__)
+_UNMAPPED_MENTIONS = _meter.create_counter("nora.unmapped.mentions")
+
 
 log = logging.getLogger("nora.engagement.mentions")
 
@@ -193,5 +199,5 @@ class MentionRenderer:
             if scan_identifiers(ref.name, content_checks=self._content_checks):
                 break
             return f"@{ref.name}"
-        self._metrics.inc("nora_unmapped_mentions_total", platform=platform)
+        _UNMAPPED_MENTIONS.add(1, {"platform": platform})
         return UNKNOWN

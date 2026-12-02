@@ -18,7 +18,7 @@ from nora.agent import factory
 from nora.agent.dream_guard import DreamGuard
 from nora.app.cognition_agent_runner import DreamerAgentRunner
 from nora.app.cognition_session import AdaptorBudget
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.fakes import dreamer_runtime_for
 from tests.unit.test_dream_memory_budget import (
     BUDGET,
@@ -41,7 +41,7 @@ class _Models:
         return self._model
 
 
-def _runner(model: _ScriptedModel, metrics: Metrics) -> DreamerAgentRunner:
+def _runner(model: _ScriptedModel, metrics: RecordedMetrics) -> DreamerAgentRunner:
     return DreamerAgentRunner(
         runtime=dreamer_runtime_for(
             models=_Models(model), metrics=metrics,
@@ -59,12 +59,12 @@ def _budget(turns: int) -> AdaptorBudget:
     )
 
 
-def _vetoes_for(metrics: Metrics, adaptor: str, rule: str) -> float:
-    return metrics.get("nora_dream_guard_vetoes_total", adaptor=adaptor, rule=rule)
+def _vetoes_for(metrics: RecordedMetrics, adaptor: str, rule: str) -> float:
+    return metrics.get("nora.dream.guard.vetoes", adaptor=adaptor, rule=rule)
 
 
-def _vetoes(metrics: Metrics, rule: str) -> float:
-    return metrics.get("nora_dream_guard_vetoes_total", adaptor="cognition", rule=rule)
+def _vetoes(metrics: RecordedMetrics, rule: str) -> float:
+    return metrics.get("nora.dream.guard.vetoes", adaptor="cognition", rule=rule)
 
 
 async def test_fifty_calls_of_one_tool_are_not_vetoed():
@@ -73,7 +73,7 @@ async def test_fifty_calls_of_one_tool_are_not_vetoed():
     vetoed or refused."""
     tools = _Tools(["about", "note_read"])
     model = _ScriptedModel(["about"] * 50 + [None])
-    metrics = Metrics()
+    metrics = metric_readback()
     live = _runner(model, metrics)
 
     result = await live.run(
@@ -93,7 +93,7 @@ async def test_a_session_stops_at_its_turn_cap_and_says_so():
     stops asking, and it is named, not inferred."""
     tools = _Tools(["about"])
     model = _ScriptedModel(["about"] * 60)
-    metrics = Metrics()
+    metrics = metric_readback()
 
     result = await _runner(model, metrics).run(
         system_prompt="s", prompt="p", tools=tools.build(key="k", names=frozenset({"about"})),
@@ -110,7 +110,7 @@ async def test_a_session_still_refuses_an_argument_the_tool_does_not_declare():
     """R-99 is a safety check, not a budget: the session keeps it."""
     tools = _Tools(["about"])
     model = _ScriptedModel(["about", None], inputs=['{"file": "x"}'])
-    metrics = Metrics()
+    metrics = metric_readback()
 
     await _runner(model, metrics).run(
         system_prompt="s", prompt="p", tools=tools.build(key="k", names=frozenset({"about"})),
@@ -124,7 +124,7 @@ async def test_a_session_still_refuses_an_argument_the_tool_does_not_declare():
 async def test_a_session_still_refuses_a_tool_it_does_not_hold():
     tools = _Tools(["about"])
     model = _ScriptedModel(["note_read", None])
-    metrics = Metrics()
+    metrics = metric_readback()
 
     await _runner(model, metrics).run(
         system_prompt="s", prompt="p", tools=tools.build(key="k", names=frozenset({"about"})),
@@ -154,7 +154,7 @@ def test_every_other_adaptor_keeps_its_per_tool_ceiling():
     `subagent`, which DEC-247's amendment (DEC-282) exempts by name. The sub-agent's own half
     is `tests/unit/test_subagent_worker.py::
     test_the_workers_guard_has_no_call_ceiling_and_every_other_adaptors_keeps_its_own`."""
-    guard = DreamGuard(adaptor="proactive", budgets={"about": 4}, metrics=Metrics())
+    guard = DreamGuard(adaptor="proactive", budgets={"about": 4}, metrics=metric_readback())
     message = _veto_after(guard, 4)
     assert message is not None
     assert "You already called about 4 time(s)" in message
@@ -181,7 +181,7 @@ def test_the_session_guard_is_the_same_class_with_the_ceiling_switched_off():
     """The same four calls, the same budget map, one flag: the only difference
     between the session and every other adaptor is `per_tool_ceilings`."""
     guard = DreamGuard(
-        adaptor="cognition", budgets={"about": 4}, metrics=Metrics(),
+        adaptor="cognition", budgets={"about": 4}, metrics=metric_readback(),
         per_tool_ceilings=False,
     )
     assert _veto_after(guard, 4) is None

@@ -22,7 +22,7 @@ from strands.hooks import (
 )
 
 from nora.agent.dream_guard import DreamGuard
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 #: One tool with room for a batch, one with a single call — enough to tell a
 #: ceiling from a default-deny without a second fixture.
@@ -30,13 +30,13 @@ BUDGETS = {"place_info": 3, "now": 1}
 
 
 def _guard(
-    metrics: Metrics | None = None, budgets: dict[str, int] | None = None,
+    metrics: RecordedMetrics | None = None, budgets: dict[str, int] | None = None,
     param_names: dict[str, frozenset[str]] | None = None,
 ) -> DreamGuard:
     return DreamGuard(
         adaptor="room_language",
         budgets=BUDGETS if budgets is None else budgets,
-        metrics=metrics or Metrics(),
+        metrics=metrics or metric_readback(),
         param_names=param_names,
     )
 
@@ -88,19 +88,19 @@ class _AfterToolCall:
 # ---- R-7: default-deny, and the ceiling ------------------------------------
 
 
-def test_a_tool_outside_the_budgets_is_vetoed():
+def test_a_tool_outside_the_budgets_is_vetoed(recorded_metrics):
     """R-7's default-deny half — the one that stops the model inventing a tool.
 
     The adaptor grants a tool subset; anything else was never granted, and in a
     background loop there is no human to notice the difference between a tool
     that failed and a tool that never existed.
     """
-    m = Metrics()
+    m = metric_readback()
     message = _guard(m).evaluate("write_fact", {})
     assert message is not None
     assert "write_fact" in message
     assert "does not exist" in message
-    assert m.get("nora_dream_guard_vetoes_total", rule="R-7") == 1
+    assert recorded_metrics.get('nora.dream.guard.vetoes', rule="R-7") == 1
 
 
 def test_the_unknown_tool_message_names_the_tools_that_do_exist():
@@ -239,7 +239,7 @@ def test_a_parallel_batch_larger_than_the_pass_ceiling_admits_only_the_ceiling()
     `_before_tool` every call sees the pre-batch count and all five run.
     """
     g = DreamGuard(
-        adaptor="room_language", budgets=BUDGETS, metrics=Metrics(), pass_budget=2,
+        adaptor="room_language", budgets=BUDGETS, metrics=metric_readback(), pass_budget=2,
     )
     calls = [("place_info", "b1"), ("now", "b2"), ("place_info", "b3"),
              ("place_info", "b4"), ("now", "b5")]
@@ -259,22 +259,22 @@ def test_a_parallel_batch_larger_than_the_pass_ceiling_admits_only_the_ceiling()
 # ---- the metric --------------------------------------------------------
 
 
-def test_vetoes_are_counted_with_the_adaptor_label():
+def test_vetoes_are_counted_with_the_adaptor_label(recorded_metrics):
     """`nora_dream_guard_vetoes_total{adaptor, rule}`. The adaptor label is the
     point: a veto means an objective asked for a tool its own subset never
     granted, and an unlabelled series cannot say which objective."""
-    m = Metrics()
+    m = metric_readback()
     DreamGuard(adaptor="room_language", budgets=BUDGETS, metrics=m).evaluate("rm_rf", {})
     DreamGuard(adaptor="peer_facts", budgets=BUDGETS, metrics=m).evaluate("rm_rf", {})
     DreamGuard(adaptor="peer_facts", budgets=BUDGETS, metrics=m).evaluate("rm_rf", {})
-    assert m.get("nora_dream_guard_vetoes_total", adaptor="room_language") == 1
-    assert m.get("nora_dream_guard_vetoes_total", adaptor="peer_facts", rule="R-7") == 2
+    assert recorded_metrics.get('nora.dream.guard.vetoes', adaptor="room_language") == 1
+    assert recorded_metrics.get('nora.dream.guard.vetoes', adaptor="peer_facts", rule="R-7") == 2
 
 
-def test_an_admitted_call_is_not_a_veto():
-    m = Metrics()
+def test_an_admitted_call_is_not_a_veto(recorded_metrics):
+    m = metric_readback()
     _guard(m).evaluate("now", {})
-    assert m.get("nora_dream_guard_vetoes_total", adaptor="room_language") == 0
+    assert recorded_metrics.get('nora.dream.guard.vetoes', adaptor="room_language") == 0
 
 
 # ---- the critical property: this guard cannot end a turn -------------------
@@ -382,7 +382,7 @@ def test_a_hook_failure_never_escapes_the_loop():
 
 def _capped_guard(cap: int) -> DreamGuard:
     return DreamGuard(
-        adaptor="fact-adjudication", budgets=BUDGETS, metrics=Metrics(),
+        adaptor="fact-adjudication", budgets=BUDGETS, metrics=metric_readback(),
         result_caps={"place_info": cap},
     )
 
@@ -507,10 +507,11 @@ def test_a_vetoed_unknown_argument_call_never_ran_and_consumes_no_budget():
     )
 
 
-def test_r99_vetoes_are_counted_under_their_own_rule():
-    m = Metrics()
+def test_r99_vetoes_are_counted_under_their_own_rule(recorded_metrics):
+    m = metric_readback()
     _guard(m, param_names={"place_info": frozenset({"name"})}).evaluate(
         "place_info", {"bogus": "x"},
     )
-    assert m.get("nora_dream_guard_vetoes_total", adaptor="room_language", rule="R-99") == 1
-
+    assert (
+        recorded_metrics.get("nora.dream.guard.vetoes", adaptor="room_language", rule="R-99") == 1
+    )

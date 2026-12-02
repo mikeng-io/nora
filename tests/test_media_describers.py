@@ -46,7 +46,7 @@ class _RecordingVision:
 
 # ---- the describer gap is `unavailable`, and for its OWN reason --------------
 
-async def test_a_voice_note_is_unavailable_when_audio_is_switched_off(wiring):
+async def test_a_voice_note_is_unavailable_when_audio_is_switched_off(recorded_metrics, wiring):
     """R-27: a wiring gap is «I couldn't check», NEVER «there's nothing there».
 
     The blob IS stored (`PNG_SHA`) and the reason label is asserted, so deleting
@@ -59,8 +59,8 @@ async def test_a_voice_note_is_unavailable_when_audio_is_switched_off(wiring):
     out = await _call(tool, code=PNG_SHA[:6])
     assert out["status"] == "unavailable"
     assert wiring["vision"].calls == 0
-    assert wiring["metrics"].get(
-        "nora_media_fetch_total", status="unavailable", cached="false") == 1
+    assert recorded_metrics.get(
+        'nora.media.fetch', outcome="unavailable", cached="false") == 1
     # The note has to name the modality, or she cannot say the true thing.
     assert "audio" in out["note"]
 

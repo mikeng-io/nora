@@ -25,8 +25,8 @@ from nora.language.character import (
     PersonKey,
 )
 from nora.language.character_session import AccountNotRecordableError
-from nora.obs.metrics import Metrics
 from nora.testing import InMemoryCharacterEvidence, InMemoryCultureStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 T0 = 1_790_000_000_000
 NOW = datetime.fromtimestamp((T0 + 86_400_000) / 1000, tz=UTC)
@@ -47,7 +47,7 @@ def _msg(rid: int, room: str, body: str) -> RoomMessage:
 
 
 def _adaptor(
-    store: InMemoryCultureStore | None = None, metrics: Metrics | None = None,
+    store: InMemoryCultureStore | None = None, metrics: RecordedMetrics | None = None,
 ) -> CharacterPersonAdaptor:
     return CharacterPersonAdaptor(
         culture=store or InMemoryCultureStore(),
@@ -109,7 +109,7 @@ async def test_a_cited_account_is_written_under_the_persons_unit_key():
 
 
 async def test_a_citation_the_session_was_not_handed_is_refused(recorded_metrics):
-    m = Metrics()
+    m = metric_readback()
     adaptor = _adaptor(metrics=m)
     await adaptor.inputs(key=KEY, batch=BATCH)
     revise, _keep = adaptor.verbs(key=KEY)
@@ -127,7 +127,7 @@ async def test_another_persons_name_is_not_an_entity_of_this_session():
 
 
 async def test_an_unsettled_session_holds_and_a_kept_one_spends_the_batch(recorded_metrics):
-    m = Metrics()
+    m = metric_readback()
     adaptor = _adaptor(metrics=m)
     await adaptor.inputs(key=KEY, batch=BATCH)
     try:

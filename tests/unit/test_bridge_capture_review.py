@@ -33,7 +33,6 @@ from typing import Any
 import pytest
 
 from nora.domain.actions import ActionOwner
-from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import Envelope
 from nora.platform.bridge.journal import Journal, JournalError
@@ -45,6 +44,7 @@ from nora.platform.bridge.service import (
     resolve_clockless_transition,
 )
 from nora.platform.discord.bridge_app import DiscordBridge
+from nora.testing.metrics import metric_readback
 
 ACCT = "it-acct"
 GUILD, CHAN, MEMBER, TARGET = "11111", "22222", "33333", "44444"
@@ -534,7 +534,7 @@ class TestProducerTelemetry:
         captured = exported_spans.get_finished_spans()
         capture_trace = int(env.trace["traceparent"].split("-")[1], 16)
         pub = JournalPublisher(
-            journal=journal, producer=producer, metrics=Metrics())
+            journal=journal, producer=producer, metrics=metric_readback())
         task = asyncio.ensure_future(pub.run())
         try:
             for _ in range(200):
@@ -556,16 +556,16 @@ class TestProducerTelemetry:
         assert capture_trace in linked
 
     async def test_lifecycle_lines_and_counters_on_the_capture_path(
-            self, tmp_path, caplog):
+        self, recorded_metrics, tmp_path, caplog):
         """`captured` lifecycle evidence lands when the append lands — the
         JSON line and the `nora_bridge_queue_events_total` tick."""
-        metrics = Metrics()
+        metrics = metric_readback()
         bridge, journal, _, _ = _bridge(tmp_path, metrics=metrics)
         with caplog.at_level(logging.INFO,
                              logger="nora.platform.bridge.telemetry"):
             await bridge._capture_message(_message())
         assert len(_envelopes(journal)) == 1
-        assert metrics.get("nora_bridge_queue_events_total",
+        assert recorded_metrics.get('nora.bridge.queue.events',
                            platform="discord", event="captured") == 1
         assert any("bridge captured" in r.getMessage()
                    for r in caplog.records)
@@ -575,7 +575,7 @@ class TestProducerTelemetry:
         """A synthetic credential-class error rides as its KIND only — the
         allowlist passes `error` (a closed vocabulary), never a message
         or credential bytes, even with the redactor off."""
-        metrics = Metrics()
+        metrics = metric_readback()
         with caplog.at_level(logging.WARNING,
                              logger="nora.platform.bridge.telemetry"):
             bt.lifecycle(metrics, "delivery_uncertain", platform="signal",

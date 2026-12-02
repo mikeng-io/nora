@@ -25,7 +25,6 @@ from nora.domain.models import ConversationTarget
 from nora.domain.ports import PlatformIdentity, ReactionResult, SendResult
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import BRIDGE_WORK
-from nora.obs.metrics import Metrics
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_control import BridgeDiscordAdapter
@@ -37,6 +36,7 @@ from nora.platform.registry import (
 from nora.platform.signal.adapter import SignalAdapter
 from nora.platform.whatsapp.adapter import WhatsAppAdapter
 from nora.testing import HANG, FakePlatformAdapter
+from nora.testing.metrics import metric_readback
 
 IDENTITY = PlatformIdentity(platform="telegram", primary="tg-nora")
 
@@ -149,7 +149,7 @@ async def test_a_degraded_platform_hears_and_sends_nothing_until_promoted(
     discord_bridge = BridgeDiscordAdapter(
         delegate=BridgeAdapter("discord", endpoint), control=control, speaker=_Speaker())
     direct = {
-        "signal": SignalAdapter("http://127.0.0.1:1", "+852999", metrics=Metrics()),
+        "signal": SignalAdapter("http://127.0.0.1:1", "+852999"),
         "discord": DiscordAdapter("tok"),
         "whatsapp": WhatsAppAdapter("http://127.0.0.1:1"),
         "instagram": InstagramAdapter("http://127.0.0.1:1"),
@@ -198,7 +198,7 @@ async def test_a_degraded_platform_hears_and_sends_nothing_until_promoted(
     fake = FakePlatformAdapter(identities=[RuntimeError("logged out"), IDENTITY])
     registry = AdapterRegistry(adapters={"telegram": fake})
     fake.degrade("logged out")
-    metrics = Metrics()
+    metrics = metric_readback()
     listen = asyncio.ensure_future(runtime.supervise_adapter(runtime.SupervisedAdapter(
         platform="telegram", listen=functools.partial(
             _listen_when_live, registry, fake, {"on_message": _ignore})), metrics))
@@ -270,7 +270,7 @@ class _AliasConsumers:
         self.reply = ReplyToNoraPolicy(view)
         nobody = SimpleNamespace(resolve=lambda platform, value: None)
         self.renderer = MentionRenderer(persons=nobody, display_name="Nora",
-                                        self_ids=view, metrics=Metrics())
+                                        self_ids=view, metrics=metric_readback())
         self.addressed = _Addressed()
         self.lessons = LessonEvidence(
             store=self.addressed, book=None,
@@ -351,7 +351,7 @@ async def test_promotion_registers_identity_before_the_first_event(
     fake.on_first_listen = lambda: probes.setdefault("listen", registered())
     listen = asyncio.ensure_future(runtime.supervise_adapter(runtime.SupervisedAdapter(
         platform="telegram", listen=functools.partial(
-            _listen_when_live, registry, fake, {"on_message": _ignore})), Metrics()))
+            _listen_when_live, registry, fake, {"on_message": _ignore})), metric_readback()))
     redis = _CountingRedis(on_first=lambda: probes.setdefault("stream", registered()))
     reader = asyncio.ensure_future(StreamReader(
         platform="telegram", account_key="a", redis=redis, store=_ElectedStore(),
@@ -409,14 +409,14 @@ async def test_platform_state_gauge_is_one_hot_and_follows_promotion():
     off = SimpleNamespace(enabled=False)
     cfg = SimpleNamespace(signal=off, discord=off, whatsapp=off, instagram=off,
                           telegram=SimpleNamespace(enabled=True))
-    metrics = Metrics()
+    metrics = metric_readback()
     registry = await AdapterRegistry.from_config(
         cfg, metrics=metrics, table=(*PLATFORMS, PlatformEntry("telegram", build)))
 
     def states() -> dict[str, dict[str, float]]:
         out: dict[str, dict[str, float]] = {}
         for (name, labels), value in metrics.snapshot().items():
-            if name == "nora_platform_state":
+            if name == "nora.platform.state":
                 d = dict(labels)
                 out.setdefault(d["platform"], {})[d["state"]] = value
         return out

@@ -49,7 +49,7 @@ from nora.agent.dreamer import (
 )
 from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.domain.ports import Proposal
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 
 def _REMIND_GRANT() -> AdaptorGrant:
@@ -60,7 +60,6 @@ BUDGET = AdaptorBudget(
     turns=4, total_tokens=10_000, output_tokens=1_000, timeout_seconds=5.0,
 )
 SHA = "c" * 64
-
 
 # ---------------------------------------------------------------------------
 # doubles
@@ -78,12 +77,10 @@ class _InstructionStore:
     """The real store reads the corpus PER CALL and this one counts the calls,
     because "read per run, never cached at construction" (DEC-128) is a
     property no assertion about the returned text can see."""
-
     def __init__(self, *, sha: str = SHA, raises: bool = False) -> None:
         self._sha = sha
         self._raises = raises
         self.calls = 0
-
     def for_objective(self, name: str) -> _Instructions:
         self.calls += 1
         if self._raises:
@@ -98,7 +95,6 @@ class _ToolSource:
     """Builds nothing. The runtime never inspects a tool object beyond reading
     its name for the guard's budget, so an empty list exercises every path this
     file cares about without dragging the whole tag-path collaborator graph in."""
-
     def __init__(self, *, ceiling: frozenset[str] | None = None) -> None:
         self._ceiling = ceiling if ceiling is not None else frozenset(
             {"load_transcript", "now", "web_search"}
@@ -187,13 +183,13 @@ class _Result:
 def _runtime(
     monkeypatch, *, raw: str | None = None, invoke=None,
     instructions: _InstructionStore | None = None,
-    tools: _ToolSource | None = None, metrics: Metrics | None = None,
+    tools: _ToolSource | None = None, metrics: RecordedMetrics | None = None,
     budgets: dict[str, AdaptorBudget] | None = None,
     replies: list[str] | None = None,
     schedules: dict[str, AdaptorSchedule] | None = None,
     grants: dict[str, AdaptorGrant] | None = None,
     store_timeout_seconds: float = 5.0,
-) -> tuple[DreamerRuntime, Metrics]:
+) -> tuple[DreamerRuntime, RecordedMetrics]:
     """Wires the runtime with the Strands boundary replaced.
 
     `create_dream_agent`, `invoke` and `final_text` are the three points where
@@ -205,7 +201,7 @@ def _runtime(
     in order; `raw` is the single-answer form and repeats. A sampling run
     calls the boundary N times, so a fixture that could only answer once
     would make every sample identical and the union untestable."""
-    metrics = metrics or Metrics()
+    metrics = metrics or metric_readback()
     monkeypatch.setattr(factory, "create_dream_agent", lambda **kw: object())
     monkeypatch.setattr(
         factory, "invoke",
@@ -251,7 +247,6 @@ def _completed(value):
     fut.set_result(value)
     return fut
 
-
 # ---------------------------------------------------------------------------
 # the envelope — where "nobody read this" is separated from "there was nothing"
 # ---------------------------------------------------------------------------
@@ -291,7 +286,6 @@ def test_an_oversized_body_is_refused_rather_than_parsed():
     an over-eager ITEM COUNT, which is capped rather than refused."""
     huge = '{"observations": [' + ",".join(['{"term": "a"}'] * 40_000) + "]}"
     assert parse_envelope(huge, key="observations") is None
-
 
 # ---------------------------------------------------------------------------
 # the ceiling — the hard line, enforced twice on purpose
@@ -383,16 +377,17 @@ async def test_the_ceiling_is_rechecked_per_run_and_reports_unavailable(monkeypa
     assert outcome.status == "unavailable"
     assert sink.commits == []          # the sink was never reached
 
-
 # ---------------------------------------------------------------------------
 # the three states
 # ---------------------------------------------------------------------------
 
 
-async def test_a_well_formed_return_is_validated_screened_written_and_ok(monkeypatch):
+async def test_a_well_formed_return_is_validated_screened_written_and_ok(
+    recorded_metrics, monkeypatch
+):
     sink = _Sink()
     adaptor = _Adaptor(sink=sink)
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         monkeypatch,
         raw='{"observations": [{"term": "big walk"}, {"term": "gourd"}]}',
     )
@@ -403,7 +398,10 @@ async def test_a_well_formed_return_is_validated_screened_written_and_ok(monkeyp
     assert outcome.written == 2
     assert outcome.instruction_sha256 == SHA
     assert len(sink.commits) == 1
-    assert metrics.get("nora_dream_run_total", adaptor="test-adaptor", status="ok") == 1
+    assert (
+        recorded_metrics.get("nora.dream.run.outcomes", adaptor="test-adaptor", outcome="ok")
+        == 1
+    )
 
 
 async def test_every_proposal_carries_the_runs_own_provenance(monkeypatch):
@@ -422,6 +420,7 @@ async def test_every_proposal_carries_the_runs_own_provenance(monkeypatch):
 
 
 async def test_a_well_formed_empty_return_is_nothing_found_and_still_commits(
+    recorded_metrics,
     monkeypatch,
 ):
     """The decay path. `commit(key, ())` is a REAL call a sink may act on:
@@ -429,7 +428,7 @@ async def test_a_well_formed_empty_return_is_nothing_found_and_still_commits(
     empty call to do it, so treating an empty result as "nothing to do, skip
     the call" silently fades nothing."""
     sink = _Sink()
-    runtime, metrics = _runtime(monkeypatch, raw='{"observations": []}')
+    runtime, _metrics = _runtime(monkeypatch, raw='{"observations": []}')
 
     outcome = await runtime.run(adaptor=_Adaptor(sink=sink), key="g1", batch=())
 
@@ -437,12 +436,13 @@ async def test_a_well_formed_empty_return_is_nothing_found_and_still_commits(
     assert outcome.written == 0
     assert len(sink.commits) == 1              # CALLED, with nothing
     assert sink.commits[0][1] == ()
-    assert metrics.get(
-        "nora_dream_run_total", adaptor="test-adaptor", status="nothing_found",
+    assert recorded_metrics.get(
+        'nora.dream.run.outcomes', adaptor="test-adaptor", outcome="nothing_found",
     ) == 1
 
 
 async def test_a_return_that_parses_but_carries_the_wrong_shape_never_reaches_the_sink(
+    recorded_metrics,
     monkeypatch,
 ):
     """`unavailable`, and the sink is not called AT ALL — which is what makes it
@@ -450,14 +450,14 @@ async def test_a_return_that_parses_but_carries_the_wrong_shape_never_reaches_th
     `ExtractionUnparseableError`'s guarantee expressed as a value: the watermark
     must not advance past a batch nobody read."""
     sink = _Sink()
-    runtime, metrics = _runtime(monkeypatch, raw='{"results": [{"term": "a"}]}')
+    runtime, _metrics = _runtime(monkeypatch, raw='{"results": [{"term": "a"}]}')
 
     outcome = await runtime.run(adaptor=_Adaptor(sink=sink), key="g1", batch=())
 
     assert outcome.status == "unavailable"
     assert sink.commits == []
-    assert metrics.get(
-        "nora_dream_run_total", adaptor="test-adaptor", status="unavailable",
+    assert recorded_metrics.get(
+        'nora.dream.run.outcomes', adaptor="test-adaptor", outcome="unavailable",
     ) == 1
 
 
@@ -558,7 +558,6 @@ async def test_an_unsettled_session_is_a_warning_and_a_crashing_accept_is_an_err
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert len(errors) == 1 and errors[0].exc_info is not None
 
-
 # ---------------------------------------------------------------------------
 # bounds — the ones that fail QUIETLY if they are missing
 # ---------------------------------------------------------------------------
@@ -590,13 +589,15 @@ async def test_a_hung_model_call_is_bounded_and_reported_unavailable(monkeypatch
 @pytest.mark.parametrize(
     "reason", ["limit_turns", "limit_total_tokens", "limit_output_tokens"],
 )
-async def test_each_limit_stop_reason_is_reported_not_swallowed(monkeypatch, reason):
+async def test_each_limit_stop_reason_is_reported_not_swallowed(
+    recorded_metrics, monkeypatch, reason
+):
     """Strands raises nothing and logs nothing when a cap binds — `stop_reason`
     is the only channel there is. A runtime that dropped it would report a
     budget-exhausted loop exactly the way it reports a healthy quiet one, four
     keys every 300s, with nobody watching."""
     sink = _Sink()
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         monkeypatch, raw='{"observations": []}',
         invoke=lambda *a, **kw: _completed(_Result(stop_reason=reason)),
     )
@@ -604,17 +605,17 @@ async def test_each_limit_stop_reason_is_reported_not_swallowed(monkeypatch, rea
     outcome = await runtime.run(adaptor=_Adaptor(sink=sink), key="g1", batch=())
 
     assert outcome.stop_reason == reason
-    assert metrics.get(
-        "nora_dream_stop_reason_total", adaptor="test-adaptor", reason=reason,
+    assert recorded_metrics.get(
+        'nora.dream.stop.reason', adaptor="test-adaptor", reason=reason,
     ) == 1
 
 
-async def test_an_over_eager_item_count_is_capped_and_counted(monkeypatch):
+async def test_an_over_eager_item_count_is_capped_and_counted(recorded_metrics, monkeypatch):
     """Capped, never silently: a cap nobody counts reads as «we wrote
     everything it found»."""
     sink = _Sink()
     body = ",".join(f'{{"term": "t{i}"}}' for i in range(MAX_ITEMS + 5))
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         monkeypatch, raw='{"observations": [' + body + "]}",
     )
 
@@ -622,8 +623,8 @@ async def test_an_over_eager_item_count_is_capped_and_counted(monkeypatch):
 
     assert outcome.status == "ok"
     assert outcome.written == MAX_ITEMS
-    assert metrics.get(
-        "nora_dream_screened_total", adaptor="test-adaptor", reason="cap",
+    assert recorded_metrics.get(
+        'nora.dream.screened', adaptor="test-adaptor", reason="cap",
     ) == 5
 
 
@@ -634,7 +635,6 @@ async def test_the_budget_defaults_rather_than_raising_for_an_unknown_adaptor(
     it and never a `KeyError` at tick time."""
     runtime, _ = _runtime(monkeypatch, raw='{"observations": []}')
     assert runtime.budget_for("an-adaptor-nobody-configured") == BUDGET
-
 
 # ---------------------------------------------------------------------------
 # provenance — the property that looks correct forever when it is wrong
@@ -701,7 +701,6 @@ async def test_a_scope_keyed_adaptor_supplies_no_unit(monkeypatch):
     await runtime.run(adaptor=_Adaptor(sink=sink), key="g1", batch=())
 
     assert tools.built[0][2] is None
-
 
 # ---------------------------------------------------------------------------
 # the tool source — two independent guards, and a hand-list that cannot rot
@@ -882,7 +881,7 @@ def test_the_tool_source_never_builds_a_tool_outside_the_ceiling():
 
     source = RegistryToolSource(
         registry=ToolRegistry(), store=None, persons=None, honcho=None,
-        metrics=Metrics(),
+        metrics=metric_readback(),
         home_rooms={"friends": HomeRoom(
             unit="friends", platform="signal", conversation_id="g1",
         )},
@@ -933,7 +932,7 @@ def test_a_home_room_grant_builds_the_room_the_operator_named():
     roster = object()
     source = RegistryToolSource(
         registry=registry, store=None, persons=None, honcho=None,
-        metrics=Metrics(),
+        metrics=metric_readback(),
         home_rooms={"friends": HomeRoom(
             unit="friends", platform="signal", conversation_id="g1",
             location_trusted=True,
@@ -968,7 +967,7 @@ def test_a_home_room_grant_with_no_home_room_falls_back_closed():
     registry = _RecordingRegistry()
     source = RegistryToolSource(
         registry=registry, store=None, persons=None, honcho=None,
-        metrics=Metrics(), home_rooms={},
+        metrics=metric_readback(), home_rooms={},
     )
 
     source.build(
@@ -998,7 +997,7 @@ def test_a_SCOPE_keyed_grant_resolves_the_adaptors_OWN_room():
     roster = object()
     source = RegistryToolSource(
         registry=registry, store=None, persons=None, honcho=None,
-        metrics=Metrics(),
+        metrics=metric_readback(),
         home_rooms={},
         scope_rooms={"g1": HomeRoom(
             unit="friends", platform="discord", conversation_id="g1",
@@ -1026,13 +1025,14 @@ def test_a_SCOPE_keyed_grant_resolves_the_adaptors_OWN_room():
 
 
 def test_a_scope_keyed_grant_for_an_unknown_room_falls_back_closed_and_says_so(
+    recorded_metrics,
     caplog,
 ):
     """The grant said «stand in a real room» and the key names no policy
     conversation: the empty room, no acts, and a LOUD line naming the SCOPE —
     not the unit, which is `None` here and would have read as the config
     fault the unit branch describes."""
-    metrics = Metrics()
+    metrics = metric_readback()
     source = RegistryToolSource(
         registry=_RecordingRegistry(), store=None, persons=None, honcho=None,
         metrics=metrics, scope_rooms={},
@@ -1044,8 +1044,8 @@ def test_a_scope_keyed_grant_for_an_unknown_room_falls_back_closed_and_says_so(
             adaptor="culture", grant=AdaptorGrant(home_room=True),
         )
 
-    assert metrics.get(
-        "nora_dream_home_room_missing_total", adaptor="culture", unit="",
+    assert recorded_metrics.get(
+        'nora.dream.home.room.missing', adaptor="culture", unit="",
     ) == 1
     said = [r.getMessage() for r in caplog.records]
     assert any("'g-unknown'" in m and "scope" in m for m in said), said
@@ -1058,7 +1058,7 @@ def test_two_broken_scopes_are_logged_SEPARATELY_not_collapsed_onto_one():
     one."""
     source = RegistryToolSource(
         registry=_RecordingRegistry(), store=None, persons=None, honcho=None,
-        metrics=Metrics(), scope_rooms={},
+        metrics=metric_readback(), scope_rooms={},
     )
 
     with caplog_at_error() as records:
@@ -1093,7 +1093,7 @@ def caplog_at_error():
         logger.removeHandler(handler)
 
 
-def test_the_missing_home_room_is_counted_every_pass_and_logged_once(caplog):
+def test_the_missing_home_room_is_counted_every_pass_and_logged_once(recorded_metrics, caplog):
     """A CONFIG state, not an incident: true on every dream until somebody
     edits policy.toml.
 
@@ -1102,7 +1102,7 @@ def test_the_missing_home_room_is_counted_every_pass_and_logged_once(caplog):
     carries the news: «this adaptor has been inert here for a week» has to
     stay answerable.
     """
-    metrics = Metrics()
+    metrics = metric_readback()
     source = RegistryToolSource(
         registry=_RecordingRegistry(), store=None, persons=None, honcho=None,
         metrics=metrics, home_rooms={},
@@ -1119,11 +1119,11 @@ def test_the_missing_home_room_is_counted_every_pass_and_logged_once(caplog):
             adaptor="proactive", grant=_REMIND_GRANT(),
         )
 
-    assert metrics.get(
-        "nora_dream_home_room_missing_total", adaptor="proactive", unit="wedding",
+    assert recorded_metrics.get(
+        'nora.dream.home.room.missing', adaptor="proactive", unit="wedding",
     ) == 3
-    assert metrics.get(
-        "nora_dream_home_room_missing_total", adaptor="proactive", unit="friends",
+    assert recorded_metrics.get(
+        'nora.dream.home.room.missing', adaptor="proactive", unit="friends",
     ) == 1
     said = [r.getMessage() for r in caplog.records if "names none" in r.getMessage()]
     assert len(said) == 2, "once per unit, not once per pass"
@@ -1138,7 +1138,7 @@ def test_without_a_grant_the_build_is_byte_for_byte_the_old_one():
     registry = _RecordingRegistry()
     source = RegistryToolSource(
         registry=registry, store=None, persons=None, honcho=None,
-        metrics=Metrics(),
+        metrics=metric_readback(),
         home_rooms={"friends": HomeRoom(
             unit="friends", platform="signal", conversation_id="g1",
             location_trusted=True,
@@ -1173,7 +1173,7 @@ def test_without_a_grant_a_SCOPE_keyed_build_is_the_closed_empty_room():
     registry = _RecordingRegistry()
     source = RegistryToolSource(
         registry=registry, store=None, persons=None, honcho=None,
-        metrics=Metrics(),
+        metrics=metric_readback(),
         scope_rooms={"g1": HomeRoom(
             unit="friends", platform="discord", conversation_id="g1",
             location_trusted=True,
@@ -1200,7 +1200,7 @@ def test_the_tool_source_builds_the_unit_safe_tools():
 
     source = RegistryToolSource(
         registry=ToolRegistry(), store=None, persons=None, honcho=None,
-        metrics=Metrics(),
+        metrics=metric_readback(),
     )
 
     built = source.build(key="nora", names=frozenset({"now", "calculate"}))
@@ -1219,11 +1219,10 @@ def test_asking_for_nothing_builds_nothing_and_touches_no_collaborator():
 
     source = RegistryToolSource(
         registry=ToolRegistry(), store=None, persons=None, honcho=None,
-        metrics=Metrics(),
+        metrics=metric_readback(),
     )
 
     assert source.build(key="nora", names=frozenset()) == []
-
 
 # ---- the second axis: room-scoped vs unit-safe -----------------------
 
@@ -1334,7 +1333,7 @@ async def test_the_per_run_check_refuses_the_same_thing_the_startup_check_does(
     assert sink.commits == []
 
 
-async def test_a_blank_prompt_skips_the_model_and_still_commits(monkeypatch):
+async def test_a_blank_prompt_skips_the_model_and_still_commits(recorded_metrics, monkeypatch):
     """The fire condition.
 
     An adaptor with `uses_watermark = False` gets no lag, quiet or age
@@ -1352,7 +1351,7 @@ async def test_a_blank_prompt_skips_the_model_and_still_commits(monkeypatch):
         async def inputs(self, *, key, batch):
             return "   \n  "
 
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         monkeypatch, raw='{"observations": [{"term": "a"}]}',
         invoke=lambda *a, **kw: (invoked.append(1), _completed(_Result()))[1],
     )
@@ -1362,8 +1361,8 @@ async def test_a_blank_prompt_skips_the_model_and_still_commits(monkeypatch):
     assert outcome.status == "nothing_found"
     assert invoked == [], "a model was called with nothing to reason about"
     assert len(sink.commits) == 1 and sink.commits[0][1] == ()
-    assert metrics.get(
-        "nora_dream_run_total", adaptor="test-adaptor", status="nothing_found",
+    assert recorded_metrics.get(
+        'nora.dream.run.outcomes', adaptor="test-adaptor", outcome="nothing_found",
     ) == 1
 
 
@@ -1639,7 +1638,6 @@ def test_an_adaptor_tool_ceiling_for_a_tool_it_lacks_grants_nothing():
     assert budgets == {"note_read": 8}
     assert "remind" not in budgets
 
-
 # ---------------------------------------------------------------------------
 # per-fire sampling — N model calls per run, unioned. The union raises recall
 # on an axis where precision cannot be spent: an entry shape one sample
@@ -1669,12 +1667,12 @@ def test_a_schedule_cannot_ask_for_zero_samples():
         AdaptorSchedule(min_interval_seconds=1, batch_limit=1, samples=0)
 
 
-async def test_three_samples_make_three_calls_and_union_their_items(monkeypatch):
+async def test_three_samples_make_three_calls_and_union_their_items(recorded_metrics, monkeypatch):
     """The whole point: an item ONE sample saw reaches the sink. The three
     replies are disjoint, so a runtime that kept only the last would write
     one row and a runtime that kept the first would write one row."""
     sink = _Sink()
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         monkeypatch,
         replies=[
             '{"observations": [{"term": "a"}]}',
@@ -1690,8 +1688,8 @@ async def test_three_samples_make_three_calls_and_union_their_items(monkeypatch)
     assert outcome.written == 3, "every sample's item reached the sink"
     (_key, proposals) = sink.commits[0]
     assert [p.payload["term"] for p in proposals] == ["a", "b", "c"]
-    assert metrics.get(
-        "nora_dream_sample_total", adaptor="test-adaptor", status="ok") == 3
+    assert recorded_metrics.get(
+        'nora.dream.sample', adaptor="test-adaptor", outcome="ok") == 3
 
 
 async def test_identical_items_across_samples_collapse(monkeypatch):
@@ -1716,13 +1714,13 @@ async def test_identical_items_across_samples_collapse(monkeypatch):
     assert [p.payload["term"] for p in proposals] == ["a", "b"]
 
 
-async def test_one_unreadable_sample_does_not_lose_the_others(monkeypatch):
+async def test_one_unreadable_sample_does_not_lose_the_others(recorded_metrics, monkeypatch):
     """R-27, one level down. A sample that returned prose is `unavailable` FOR
     THAT SAMPLE and is counted; the run read the batch through the samples
     that worked, so it is `ok` and the watermark may advance. Reporting the
     whole run unavailable here would hold a batch that WAS read."""
     sink = _Sink()
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         monkeypatch,
         replies=[
             "I could not find anything useful.",
@@ -1735,18 +1733,18 @@ async def test_one_unreadable_sample_does_not_lose_the_others(monkeypatch):
 
     assert outcome.status == "ok"
     assert outcome.written == 1
-    assert metrics.get(
-        "nora_dream_sample_total", adaptor="test-adaptor", status="ok") == 1
-    assert metrics.get(
-        "nora_dream_sample_total", adaptor="test-adaptor",
-        status="unavailable") == 1
+    assert recorded_metrics.get(
+        'nora.dream.sample', adaptor="test-adaptor", outcome="ok") == 1
+    assert recorded_metrics.get(
+        'nora.dream.sample', adaptor="test-adaptor",
+        outcome="unavailable") == 1
 
 
-async def test_every_sample_unreadable_is_an_unavailable_run(monkeypatch):
+async def test_every_sample_unreadable_is_an_unavailable_run(recorded_metrics, monkeypatch):
     """The positive control for the test above: when NO sample was readable,
     nobody read the batch, and that is the outcome that holds the cursor."""
     sink = _Sink()
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         monkeypatch,
         replies=["prose", "more prose"],
         schedules=_sampled(2),
@@ -1757,9 +1755,9 @@ async def test_every_sample_unreadable_is_an_unavailable_run(monkeypatch):
     assert outcome.status == "unavailable"
     assert outcome.written == 0
     assert sink.commits == [], "nothing is written on a run nobody could read"
-    assert metrics.get(
-        "nora_dream_sample_total", adaptor="test-adaptor",
-        status="unavailable") == 2
+    assert recorded_metrics.get(
+        'nora.dream.sample', adaptor="test-adaptor",
+        outcome="unavailable") == 2
 
 
 async def test_a_sampling_run_that_finds_nothing_is_nothing_found(monkeypatch):
@@ -1779,7 +1777,7 @@ async def test_a_sampling_run_that_finds_nothing_is_nothing_found(monkeypatch):
     assert len(sink.commits) == 1, "the decay contract still gets its call"
 
 
-async def test_a_blank_prompt_takes_no_sample_at_all(monkeypatch):
+async def test_a_blank_prompt_takes_no_sample_at_all(recorded_metrics, monkeypatch):
     """Sampling multiplies MODEL CALLS, and the cheapest call is the one not
     made: an adaptor whose `inputs` render nothing still short-circuits before
     the first sample, N or no N."""
@@ -1789,7 +1787,7 @@ async def test_a_blank_prompt_takes_no_sample_at_all(monkeypatch):
             return ""
 
     sink = _Sink()
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         monkeypatch, raw='{"observations": [{"term": "a"}]}',
         schedules=_sampled(5),
     )
@@ -1797,8 +1795,8 @@ async def test_a_blank_prompt_takes_no_sample_at_all(monkeypatch):
     outcome = await runtime.run(adaptor=_Blank(sink=sink), key="g1", batch=())
 
     assert outcome.status == "nothing_found"
-    assert metrics.get(
-        "nora_dream_sample_total", adaptor="test-adaptor", status="ok") == 0
+    assert recorded_metrics.get(
+        'nora.dream.sample', adaptor="test-adaptor", outcome="ok") == 0
 
 
 async def test_each_sample_gets_its_own_guard(monkeypatch):
@@ -1825,7 +1823,7 @@ async def test_each_sample_gets_its_own_guard(monkeypatch):
         models=_Models(), instructions=_InstructionStore(), tools=_ToolSource(),
         budgets={}, default_budget=BUDGET,
         retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
-        metrics=Metrics(), model_name="deepseek-v4-flash",
+        metrics=metric_readback(), model_name="deepseek-v4-flash",
         schedules=_sampled(3),
     )
 
@@ -1835,7 +1833,6 @@ async def test_each_sample_gets_its_own_guard(monkeypatch):
     assert len({id(g) for g in guards}) == 3, (
         "each sample must get a fresh guard; a shared one shares its ledger"
     )
-
 
 # ---------------------------------------------------------------------------
 # the store phases are bounded, and a timeout is COUNTED
@@ -1880,6 +1877,7 @@ class _Wedged(_Adaptor):
 
 
 async def test_a_wedged_inputs_is_cut_off_counted_and_the_unit_released(
+    recorded_metrics,
     monkeypatch,
 ):
     """The whole defect in one test: the run RETURNS (so `dream_loop`'s
@@ -1888,7 +1886,7 @@ async def test_a_wedged_inputs_is_cut_off_counted_and_the_unit_released(
     timeout lands on its own series rather than being absorbed into the
     `unavailable` a 429 also produces."""
     adaptor = _Wedged(sink=_Sink(), phase="inputs")
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         monkeypatch, raw='{"observations": [{"term": "a"}]}',
         store_timeout_seconds=0.01,
     )
@@ -1899,17 +1897,18 @@ async def test_a_wedged_inputs_is_cut_off_counted_and_the_unit_released(
 
     assert adaptor.blocked.is_set(), "inputs was never entered — nothing hung"
     assert outcome.status == "unavailable"
-    assert metrics.get(
-        "nora_dream_store_timeout_total", adaptor="test-adaptor",
+    assert recorded_metrics.get(
+        'nora.dream.store.timeout', adaptor="test-adaptor",
         phase="inputs",
     ) == 1
-    assert metrics.get(
-        "nora_dream_store_timeout_total", adaptor="test-adaptor",
+    assert recorded_metrics.get(
+        'nora.dream.store.timeout', adaptor="test-adaptor",
         phase="commit",
     ) == 0, "a wedged inputs must not be reported as a wedged commit"
 
 
 async def test_a_wedged_commit_is_cut_off_counted_and_the_unit_released(
+    recorded_metrics,
     monkeypatch,
 ):
     """The other half. `commit` is where the tier WRITES, so this is the one
@@ -1918,7 +1917,7 @@ async def test_a_wedged_commit_is_cut_off_counted_and_the_unit_released(
     commit that never returns leaves the unit dead and nothing re-selects
     that."""
     adaptor = _Wedged(sink=_Sink(), phase="commit")
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         monkeypatch, raw='{"observations": [{"term": "a"}]}',
         store_timeout_seconds=0.01,
     )
@@ -1933,13 +1932,13 @@ async def test_a_wedged_commit_is_cut_off_counted_and_the_unit_released(
 
     assert adaptor.blocked.is_set(), "commit was never entered — nothing hung"
     assert outcome.status == "unavailable"
-    assert metrics.get(
-        "nora_dream_store_timeout_total", adaptor="test-adaptor",
+    assert recorded_metrics.get(
+        'nora.dream.store.timeout', adaptor="test-adaptor",
         phase="commit",
     ) == 1
 
 
-async def test_the_blank_prompt_commit_is_bounded_too(monkeypatch):
+async def test_the_blank_prompt_commit_is_bounded_too(recorded_metrics, monkeypatch):
     """The decay path's `commit(key, ())` is a SECOND call site, on the branch
     that never reaches the model at all. The fire condition returns before any of
     the model machinery is built, so a bound applied only to the normal path
@@ -1950,7 +1949,7 @@ async def test_the_blank_prompt_commit_is_bounded_too(monkeypatch):
             return "   \n  "
 
     adaptor = _BlankWedged(sink=_Sink(), phase="commit")
-    runtime, metrics = _runtime(monkeypatch, store_timeout_seconds=0.01)
+    runtime, _metrics = _runtime(monkeypatch, store_timeout_seconds=0.01)
 
     outcome = await asyncio.wait_for(
         runtime.run(adaptor=adaptor, key="g1", batch=()), timeout=5,
@@ -1958,13 +1957,13 @@ async def test_the_blank_prompt_commit_is_bounded_too(monkeypatch):
 
     assert adaptor.blocked.is_set()
     assert outcome.status == "unavailable"
-    assert metrics.get(
-        "nora_dream_store_timeout_total", adaptor="test-adaptor",
+    assert recorded_metrics.get(
+        'nora.dream.store.timeout', adaptor="test-adaptor",
         phase="commit",
     ) == 1
 
 
-async def test_a_store_phase_inside_the_bound_is_not_cut_off(monkeypatch):
+async def test_a_store_phase_inside_the_bound_is_not_cut_off(recorded_metrics, monkeypatch):
     """**The positive control, and it is not optional here.** Every assertion
     above is satisfied by a runtime that cancels `inputs` unconditionally, and
     a bound that fires on a healthy store is worse than none: it would turn
@@ -1979,7 +1978,7 @@ async def test_a_store_phase_inside_the_bound_is_not_cut_off(monkeypatch):
             slept.append(0.01)
             return f"inputs for {key}"
 
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         monkeypatch, raw='{"observations": [{"term": "a"}]}',
         store_timeout_seconds=5.0,
     )
@@ -1988,8 +1987,8 @@ async def test_a_store_phase_inside_the_bound_is_not_cut_off(monkeypatch):
 
     assert slept == [0.01], "the slow phase did not run to completion"
     assert outcome.status == "ok"
-    assert metrics.get(
-        "nora_dream_store_timeout_total", adaptor="test-adaptor",
+    assert recorded_metrics.get(
+        'nora.dream.store.timeout', adaptor="test-adaptor",
         phase="inputs",
     ) == 0
 
@@ -2007,13 +2006,12 @@ def test_the_bound_is_the_adaptors_own_declared_call_count(monkeypatch):
     assert runtime.store_bound_for(_Adaptor(sink=_Sink())) == 5.0
     assert runtime.store_bound_for(_Ten(sink=_Sink())) == 50.0
 
-
 # ---------------------------------------------------------------------------
 # a batch the screen takes ALL of is named, not inferred
 # ---------------------------------------------------------------------------
 
 
-async def test_a_batch_the_screen_rejects_entirely_is_counted(monkeypatch):
+async def test_a_batch_the_screen_rejects_entirely_is_counted(recorded_metrics, monkeypatch):
     """The silent failure, given a name.
 
     An adaptor whose objective asks the model to echo a row id back has every
@@ -2027,7 +2025,7 @@ async def test_a_batch_the_screen_rejects_entirely_is_counted(monkeypatch):
     its own series."""
     sink = _Sink()
     adaptor = _Adaptor(sink=sink)
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         monkeypatch,
         raw='{"observations": [{"term": "a", "id": '
             '"7c9e6679-7425-40de-944b-e07fc1f90ae7"}]}',
@@ -2040,44 +2038,46 @@ async def test_a_batch_the_screen_rejects_entirely_is_counted(monkeypatch):
         "that this run cannot make"
     )
     assert outcome.written == 0
-    assert metrics.get(
-        "nora_dream_empty_after_screen_total", adaptor="test-adaptor") == 1
-    assert metrics.get(
-        "nora_dream_screened_total", adaptor="test-adaptor",
+    assert recorded_metrics.get(
+        'nora.dream.empty.after.screen', adaptor="test-adaptor") == 1
+    assert recorded_metrics.get(
+        'nora.dream.screened', adaptor="test-adaptor",
         reason="identifier") == 1
 
 
-async def test_a_batch_that_survives_the_screen_is_not_counted(monkeypatch):
+async def test_a_batch_that_survives_the_screen_is_not_counted(recorded_metrics, monkeypatch):
     """The control for the series above: `nora_dream_empty_after_screen_total`
     has to be structurally zero on a healthy adaptor, or it is an alarm nobody
     can act on."""
-    runtime, metrics = _runtime(
+    runtime, _metrics = _runtime(
         monkeypatch, raw='{"observations": [{"term": "big walk"}]}')
 
     outcome = await runtime.run(adaptor=_Adaptor(sink=_Sink()), key="g1", batch=())
 
     assert outcome.status == "ok"
-    assert metrics.get(
-        "nora_dream_empty_after_screen_total", adaptor="test-adaptor") == 0
+    assert recorded_metrics.get(
+        'nora.dream.empty.after.screen', adaptor="test-adaptor") == 0
 
 
 async def test_a_model_that_returned_nothing_is_not_counted_as_a_rejection(
+    recorded_metrics,
     monkeypatch,
 ):
     """And the other side of the same line: an EMPTY envelope is
     `nothing_found` and is not a screen event. Without this the counter would
     also fire on every quiet tick, which is the fastest way to make an alarm
     worthless."""
-    runtime, metrics = _runtime(monkeypatch, raw='{"observations": []}')
+    runtime, _metrics = _runtime(monkeypatch, raw='{"observations": []}')
 
     outcome = await runtime.run(adaptor=_Adaptor(sink=_Sink()), key="g1", batch=())
 
     assert outcome.status == "nothing_found"
-    assert metrics.get(
-        "nora_dream_empty_after_screen_total", adaptor="test-adaptor") == 0
+    assert recorded_metrics.get(
+        'nora.dream.empty.after.screen', adaptor="test-adaptor") == 0
 
 
 async def test_a_collaborators_own_timeout_is_not_counted_as_the_runtimes(
+    recorded_metrics,
     monkeypatch,
 ):
     """**Since 3.10 `socket.timeout IS TimeoutError`**, so an aiohttp read
@@ -2095,14 +2095,14 @@ async def test_a_collaborators_own_timeout_is_not_counted_as_the_runtimes(
         async def inputs(self, *, key, batch):
             raise TimeoutError("the driver's own command_timeout")
 
-    runtime, metrics = _runtime(monkeypatch, store_timeout_seconds=30.0)
+    runtime, _metrics = _runtime(monkeypatch, store_timeout_seconds=30.0)
 
     outcome = await runtime.run(
         adaptor=_InnerTimeout(sink=_Sink()), key="g1", batch=())
 
     assert outcome.status == "unavailable", "a failed read is still unavailable"
-    assert metrics.get(
-        "nora_dream_store_timeout_total", adaptor="test-adaptor",
+    assert recorded_metrics.get(
+        'nora.dream.store.timeout', adaptor="test-adaptor",
         phase="inputs",
     ) == 0, (
         "the collaborator's own clock was reported as the runtime's wall "
@@ -2159,14 +2159,13 @@ async def test_a_dream_pass_publishes_its_own_deadline_to_its_tools(monkeypatch)
         models=_Models(), instructions=_InstructionStore(), tools=_ToolSource(),
         budgets={}, default_budget=BUDGET,
         retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
-        metrics=Metrics(), model_name="deepseek-v4-flash",
+        metrics=metric_readback(), model_name="deepseek-v4-flash",
     )
 
     await runtime.run(adaptor=_Adaptor(sink=_Sink()), key="g1", batch=())
 
     assert seen and seen[0] is not None, seen
     assert BUDGET.timeout_seconds - 1.0 < seen[0] <= BUDGET.timeout_seconds
-
 
 # ---------------------------------------------------------------------------
 # the rows a pass loaded reach its grounding
@@ -2229,7 +2228,6 @@ async def test_an_adaptor_with_no_saw_gets_the_unchanged_build(monkeypatch):
     await runtime.run(adaptor=_Adaptor(sink=_Sink()), key="g1", batch=())
     assert tools.on_rows_given == [False]
 
-
 # ---------------------------------------------------------------------------
 # an adaptor's own write verbs (`character_revise`)
 # ---------------------------------------------------------------------------
@@ -2260,7 +2258,9 @@ class _VerbAdaptor(_Adaptor):
         return tuple(self.staged)
 
 
-async def test_a_verb_adaptor_holds_its_verbs_screened_and_needs_no_envelope(monkeypatch):
+async def test_a_verb_adaptor_holds_its_verbs_screened_and_needs_no_envelope(
+    recorded_metrics, monkeypatch
+):
     """The verb is offered beside the read tools, under a budget (R-7's
     default-deny would veto a name with none), a call carrying an identifier is
     REFUSED before the verb runs (the envelope screen, applied to arguments),
@@ -2277,7 +2277,7 @@ async def test_a_verb_adaptor_holds_its_verbs_screened_and_needs_no_envelope(mon
         answers.append(await verb(text="ring her on +85291234567"))
         return _Result()
 
-    runtime, metrics = _runtime(monkeypatch, invoke=_invoke, raw="prose, no envelope")
+    runtime, _metrics = _runtime(monkeypatch, invoke=_invoke, raw="prose, no envelope")
     monkeypatch.setattr(
         factory, "create_dream_agent",
         lambda **kw: built.update(tools=kw["tools"], guard=kw["guard"]) or object(),
@@ -2293,8 +2293,8 @@ async def test_a_verb_adaptor_holds_its_verbs_screened_and_needs_no_envelope(mon
     assert proposal.payload == "they decide by attrition"
     assert proposal.instruction_sha256 == SHA
     assert built["guard"].evaluate("stage", {"text": "x"}) is None
-    assert metrics.get(
-        "nora_dream_screened_total", adaptor="test-adaptor", reason="identifier",
+    assert recorded_metrics.get(
+        'nora.dream.screened', adaptor="test-adaptor", reason="identifier",
     ) == 1
 
 

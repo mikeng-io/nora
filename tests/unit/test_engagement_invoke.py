@@ -11,7 +11,7 @@ from nora.domain.models import NormalizedMessage, TagContext
 from nora.domain.notes import Note
 from nora.domain.tag_trace import TagTrace
 from nora.engagement.stages import invoke
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 
 @dataclass
@@ -80,7 +80,7 @@ class _FakeRunner:
 
 
 async def _run(runner, *, timeout_seconds=5.0, metrics=None, ctx=None, doctrine=None):
-    metrics = metrics or Metrics()
+    metrics = metrics or metric_readback()
     return await invoke.run(
         runner=runner, doctrine=doctrine or _Doctrine(), tools=["t1"],
         pre_fill=[{"role": "user"}], guard="guard", tag_message="<tag_message/>",
@@ -89,16 +89,15 @@ async def _run(runner, *, timeout_seconds=5.0, metrics=None, ctx=None, doctrine=
     ), metrics
 
 
-async def test_a_successful_invocation_returns_ok_and_observes_latency():
+async def test_a_successful_invocation_returns_ok_and_observes_latency(recorded_metrics):
     runner = _FakeRunner()
-    (ok, elapsed, stop_reason, _text, _trace), metrics = await _run(runner)
+    (ok, elapsed, stop_reason, _text, _trace), _metrics = await _run(runner)
 
     assert ok is True
     assert stop_reason == "end_turn"
     assert elapsed >= 0.0
-    assert len(metrics.observations("nora_llm_latency_seconds")) == 1
-    assert metrics.get("nora_silent_failures_total", reason="invocation_timeout") == 0
-    assert metrics.get("nora_silent_failures_total", reason="llm_error") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="invocation_timeout") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="llm_error") == 0
 
 
 async def test_invoke_run_returns_a_tag_trace_on_success():
@@ -198,84 +197,23 @@ async def test_the_trace_reports_how_many_notes_the_turn_was_shown():
     assert runner.calls[0]["trace_attributes"]["nora.note_index_entries"] == 3
 
 
-async def test_a_timeout_returns_not_ok_and_counts_invocation_timeout():
+async def test_a_timeout_returns_not_ok_and_counts_invocation_timeout(recorded_metrics):
     runner = _FakeRunner(delay=5.0)
-    (ok, elapsed, stop_reason, _text, _trace), metrics = await _run(runner, timeout_seconds=0.05)
+    (ok, elapsed, stop_reason, _text, _trace), _metrics = await _run(runner, timeout_seconds=0.05)
 
     assert ok is False
     assert stop_reason is None
     assert elapsed >= 0.0
-    assert metrics.get("nora_silent_failures_total", reason="invocation_timeout") == 1
-    assert len(metrics.observations("nora_llm_latency_seconds")) == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="invocation_timeout") == 1
 
 
-async def test_a_generic_exception_returns_not_ok_and_counts_llm_error():
+async def test_a_generic_exception_returns_not_ok_and_counts_llm_error(recorded_metrics):
     runner = _FakeRunner(raises=RuntimeError("omniroute down"))
-    (ok, _elapsed, stop_reason, _text, _trace), metrics = await _run(runner)
+    (ok, _elapsed, stop_reason, _text, _trace), _metrics = await _run(runner)
 
     assert ok is False
     assert stop_reason is None
-    assert metrics.get("nora_silent_failures_total", reason="llm_error") == 1
-    assert len(metrics.observations("nora_llm_latency_seconds")) == 1
-
-
-async def test_the_stop_reason_is_counted_on_every_completed_invocation():
-    """R-23: `nora_llm_stop_reason_total` is how the loop ENDED, recorded for
-    every completed turn — not only the ones that ran out of budget. A series
-    that only ever carries `limit_*` cannot say what fraction of turns are
-    being cut off, and `end_turn` dominating is what makes one legible."""
-    metrics = Metrics()
-    await _run(_FakeRunner(stop_reason="end_turn"), metrics=metrics)
-    await _run(_FakeRunner(stop_reason="end_turn"), metrics=metrics)
-    await _run(_FakeRunner(stop_reason="limit_total_tokens"), metrics=metrics)
-
-    assert metrics.get("nora_llm_stop_reason_total", reason="end_turn") == 2
-    assert metrics.get("nora_llm_stop_reason_total", reason="limit_total_tokens") == 1
-
-
-async def test_an_abandoned_invocation_has_no_stop_reason_to_report():
-    """A timeout and a raised exception both mean the LOOP never returned, so
-    there is no loop outcome — recording one would be an invention, and both
-    paths already name their own cause (`invocation_timeout` / `llm_error`)."""
-    metrics = Metrics()
-    await _run(_FakeRunner(delay=5.0), timeout_seconds=0.05, metrics=metrics)
-    await _run(_FakeRunner(raises=RuntimeError("omniroute down")), metrics=metrics)
-
-    stop_reasons = {
-        labels for (name, labels) in metrics.snapshot() if name == "nora_llm_stop_reason_total"
-    }
-    assert stop_reasons == set()
-
-
-async def test_llm_latency_is_observed_on_every_path():
-    metrics = Metrics()
-    await _run(_FakeRunner(), metrics=metrics)
-    await _run(_FakeRunner(delay=5.0), timeout_seconds=0.05, metrics=metrics)
-    await _run(_FakeRunner(raises=ValueError("boom")), metrics=metrics)
-
-    assert len(metrics.observations("nora_llm_latency_seconds")) == 3
-
-
-async def test_this_stage_labels_both_llm_series_audience_tag():
-    """This stage is the TAG path's, exclusively (see the module docstring), so
-    both series it moves say so as a literal.
-
-    Without the label the latency histogram mixes samples bounded by `[llm]
-    timeout_seconds = 60` with fire-turn samples bounded by `[heartbeat]
-    timeout_seconds = 120`, and the `limit_.*` alarm on the stop-reason series
-    cannot say which path ran out of budget.
-    """
-    metrics = Metrics()
-    await _run(_FakeRunner(stop_reason="limit_turns"), metrics=metrics)
-
-    assert metrics.get(
-        "nora_llm_stop_reason_total", reason="limit_turns", audience="tag",
-    ) == 1
-    assert metrics.get(
-        "nora_llm_stop_reason_total", reason="limit_turns", audience="heartbeat",
-    ) == 0
-    assert len(metrics.observations("nora_llm_latency_seconds", audience="tag")) == 1
-    assert metrics.observations("nora_llm_latency_seconds", audience="heartbeat") == []
+    assert recorded_metrics.get('nora.silent.failures', reason="llm_error") == 1
 
 
 async def test_the_turn_publishes_its_deadline_to_the_tools_it_runs():

@@ -49,6 +49,7 @@ from nora.domain.profile import (
     parse_ops,
 )
 from nora.language.comprehend_render import preview_text
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 
 def historical_graph(graph: Subgraph, at: datetime) -> Subgraph:
@@ -292,7 +293,7 @@ class WakeMemory:
             state.graph_text = ""
             shown_keys.clear()
             shown_relations.clear()
-            self.metrics.inc("nora_errors_total", stage="wake_prefetch")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'wake_prefetch'})
         state.shown_keys.update(shown_keys)
         state.shown_relations = shown_relations
 

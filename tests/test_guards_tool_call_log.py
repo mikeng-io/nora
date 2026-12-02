@@ -7,8 +7,8 @@ from nora.agent.ports import adapt
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.domain.models import PersonRef
-from nora.obs.metrics import Metrics
 from nora.testing import FakeAgentRunner, FakeMemoryStore, FakeToolCallLogStore, ScriptedTurn
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.fakes import SinkSender
 
 CACHEABLE = frozenset({"place_info", "route", "web_search", "weather", "transit"})
@@ -34,7 +34,7 @@ def _log(store=None, clock=None):
     return ToolCallLog(
         conversation_id="conv-1", conversation_type="group", tag_id="tag-1",
         cacheable=CACHEABLE, store=store or FakeToolCallLogStore(),
-        metrics=Metrics(), clock=clock or (lambda: datetime(2026, 8, 14, tzinfo=UTC)),
+        metrics=metric_readback(), clock=clock or (lambda: datetime(2026, 8, 14, tzinfo=UTC)),
     )
 
 
@@ -115,7 +115,7 @@ async def test_the_default_clock_produces_a_row_a_real_construction_would_write(
     store = FakeToolCallLogStore()
     log = ToolCallLog(
         conversation_id="conv-1", conversation_type="group", tag_id="tag-1",
-        cacheable=CACHEABLE, store=store, metrics=Metrics(),
+        cacheable=CACHEABLE, store=store, metrics=metric_readback(),
     )
     event = _Event(
         tool_use={"name": "place_info", "input": {"name": "Yoho Mall"}},
@@ -144,8 +144,8 @@ async def test_a_write_failure_is_swallowed_not_raised():
     await log._after_tool_async(event)  # must not raise
 
 
-async def test_a_successful_write_increments_the_writes_counter():
-    metrics = Metrics()
+async def test_a_successful_write_increments_the_writes_counter(recorded_metrics):
+    metrics = metric_readback()
     log = ToolCallLog(
         conversation_id="conv-1", conversation_type="group", tag_id="tag-1",
         cacheable=CACHEABLE, store=FakeToolCallLogStore(), metrics=metrics,
@@ -156,17 +156,17 @@ async def test_a_successful_write_increments_the_writes_counter():
         result=_wrapped({"status": "ok", "rating": 4.2}),
     )
     await log._after_tool_async(event)
-    assert metrics.get(
-        "nora_tool_call_log_writes_total", tool="place_info", outcome="ok",
+    assert recorded_metrics.get(
+        'nora.tool.call.log.writes', tool="place_info", outcome="ok",
     ) == 1
 
 
-async def test_a_failed_write_increments_the_writes_counter_as_failed():
+async def test_a_failed_write_increments_the_writes_counter_as_failed(recorded_metrics):
     class _BrokenStore:
         async def append(self, entry):
             raise ConnectionError("db unreachable")
 
-    metrics = Metrics()
+    metrics = metric_readback()
     log = ToolCallLog(
         conversation_id="conv-1", conversation_type="group", tag_id="tag-1",
         cacheable=CACHEABLE, store=_BrokenStore(), metrics=metrics,
@@ -177,8 +177,8 @@ async def test_a_failed_write_increments_the_writes_counter_as_failed():
         result=_wrapped({"status": "ok", "rating": 4.2}),
     )
     await log._after_tool_async(event)
-    assert metrics.get(
-        "nora_tool_call_log_writes_total", tool="place_info", outcome="failed",
+    assert recorded_metrics.get(
+        'nora.tool.call.log.writes', tool="place_info", outcome="failed",
     ) == 1
 
 
@@ -229,10 +229,12 @@ def _e2e_room() -> Room:
     )
 
 
-async def _run_the_chain(*, tool_call_log_clock=None) -> tuple[Metrics, FakeToolCallLogStore, dict]:
+async def _run_the_chain(
+    *, tool_call_log_clock=None
+) -> tuple[RecordedMetrics, FakeToolCallLogStore, dict]:
     """Builds the real tools + real guard + real ToolCallLog, exactly the
     shape `deliver.build` wires them, and replays place_info → recall_lookups
-    through `FakeAgentRunner`. Returns the `Metrics` and the
+    through `FakeAgentRunner`. Returns the `RecordedMetrics` and the
     `FakeToolCallLogStore` so the caller can inspect the written row.
 
     `tool_call_log_clock` defaults to None — meaning `ToolCallLog` is
@@ -240,7 +242,7 @@ async def _run_the_chain(*, tool_call_log_clock=None) -> tuple[Metrics, FakeTool
     construction site (`deliver.build`). A caller may pass the naive
     `datetime.now` here to reproduce the naive-clock failure.
     """
-    metrics = Metrics()
+    metrics = metric_readback()
     store = FakeToolCallLogStore()
     registry = ToolRegistry(route=_FakeRoute(), tool_call_log_store=store)
     specs = registry.specs(
@@ -277,16 +279,16 @@ async def _run_the_chain(*, tool_call_log_clock=None) -> tuple[Metrics, FakeTool
     return metrics, store, specs_by_name
 
 
-async def test_the_whole_chain_writes_and_reads_together():
-    metrics, store, specs_by_name = await _run_the_chain()
+async def test_the_whole_chain_writes_and_reads_together(recorded_metrics):
+    _metrics, store, specs_by_name = await _run_the_chain()
 
     rows = await store.recent(
         conversation_id=CONVERSATION, since=datetime(2020, 1, 1, tzinfo=UTC), limit=10,
     )
     assert len(rows) == 1
     assert rows[0].tool_name == "place_info"
-    assert metrics.get(
-        "nora_tool_call_log_writes_total", tool="place_info", outcome="ok",
+    assert recorded_metrics.get(
+        'nora.tool.call.log.writes', tool="place_info", outcome="ok",
     ) == 1
 
     # Independently re-exercise `recall_lookups` against the SAME store the
@@ -298,17 +300,17 @@ async def test_the_whole_chain_writes_and_reads_together():
     assert recall_result["entries"][0]["tool_name"] == "place_info"
 
 
-async def test_the_whole_chain_goes_red_if_fix_1s_bug_returns():
+async def test_the_whole_chain_goes_red_if_fix_1s_bug_returns(recorded_metrics):
     """The mutation proof: passing a naive-clock default explicitly makes the
     write fail silently, behind `ToolCallLog`'s own swallow-and-log — so no row
     ever lands and this end-to-end chain cannot see one either."""
-    metrics, store, _specs_by_name = await _run_the_chain(tool_call_log_clock=datetime.now)
+    _metrics, store, _specs_by_name = await _run_the_chain(tool_call_log_clock=datetime.now)
     rows = await store.recent(
         conversation_id=CONVERSATION, since=datetime(2020, 1, 1, tzinfo=UTC), limit=10,
     )
     assert rows == []
-    assert metrics.get(
-        "nora_tool_call_log_writes_total", tool="place_info", outcome="ok",
+    assert recorded_metrics.get(
+        'nora.tool.call.log.writes', tool="place_info", outcome="ok",
     ) == 0
 
 
@@ -328,7 +330,7 @@ async def test_every_non_ok_recall_lookups_status_carries_a_note():
         specs = ToolRegistry(tool_call_log_store=store).specs(
             store=_FakeStore(), conversation_id=CONVERSATION, conversation_type="group",
             persons=_FakePersons(MILES), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-            metrics=Metrics(), room=_e2e_room(),
+            metrics=metric_readback(), room=_e2e_room(),
         )
         return next(s for s in specs if s.name == "recall_lookups").call
 

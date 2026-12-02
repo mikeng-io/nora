@@ -15,8 +15,8 @@ from nora.agent import clock, prefill
 from nora.agent import runtime_tools as tools_module
 from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
+from nora.testing.metrics import metric_readback
 
 #: A production-shaped instant: `datetime.now().astimezone()` in the container
 #: carries an offset and «HKT», never a zone key.
@@ -27,7 +27,7 @@ def _now_tool(**kw):
     persons = Persons(by_person={}, index={})
     specs = build_tool_specs(**kw,
         store=None, conversation_id="g1", conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
         transit_source=None,

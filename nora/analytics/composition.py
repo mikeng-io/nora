@@ -36,7 +36,6 @@ from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.rollups import SqlRollupStore, UnitRooms
 from nora.infra.sql.social_stream import readable_social_store
 from nora.infra.sql.stimuli import SqlStimulusStore
-from nora.obs.metrics import Metrics
 from nora.persons import Persons, PersonsError
 from nora.policy import Policy, PolicyError, load_policy
 
@@ -153,7 +152,7 @@ def _units_from_policy(policy: Policy, persons: Persons) -> tuple[UnitRooms, ...
     return tuple(out)
 
 
-def _file_identity(cfg: Config, metrics: Metrics) -> tuple[Persons, Policy, ReloadFiles]:
+def _file_identity(cfg: Config) -> tuple[Persons, Policy, ReloadFiles]:
     def validate_persons(persons: Persons) -> None:
         if not _subjects_from_identity(persons):
             raise AnalyticsStartupError(
@@ -163,7 +162,7 @@ def _file_identity(cfg: Config, metrics: Metrics) -> tuple[Persons, Policy, Relo
         reload_files = ReloadFiles(
             policy_path=cfg.policy_file, identity_path=cfg.identity_file,
             ai_peer=cfg.honcho.ai_peer, default_workspace=cfg.honcho.workspace_id,
-            metrics=metrics, validate_persons=validate_persons,
+            validate_persons=validate_persons,
         )
     except (PersonsError, PolicyError, ValueError) as exc:
         raise AnalyticsStartupError(f"identity/policy error: {exc}") from exc
@@ -175,7 +174,7 @@ def build_rollup(
     cfg: Config, *, access: IdentityAccess | None = None,
     policy: Policy | None = None, engine: AsyncEngine | None = None,
 ) -> AnalyticsDependencies:
-    metrics = Metrics()
+    metrics = None
     analytics = cfg.analytics
     if not analytics.enabled:
         log.info("analytics is disabled (analytics.enabled = false) — rollup inert")
@@ -197,7 +196,7 @@ def build_rollup(
         subjects = LiveSequence(lambda: inputs.current.subjects)
         units = LiveSequence(lambda: inputs.current.units)
     else:
-        persons, policy, reload_files = _file_identity(cfg, metrics)
+        persons, policy, reload_files = _file_identity(cfg)
         subjects = LiveSequence(lambda: _subjects_from_identity(persons))
         units = LiveSequence(lambda: _units_from_policy(policy, persons))
 
@@ -320,7 +319,7 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
                 boot.units_declared, boot._unit_workspace):
             raise RestartRequiredError("analytics policy unit workspace")
 
-    reload = FileReload(cfg.policy_file, policy, load_policy, validate, Metrics())
+    reload = FileReload(cfg.policy_file, policy, load_policy, validate)
     engine = create_sql_engine(database_url)
     try:
         async with ClientSession() as session:

@@ -13,6 +13,7 @@ import pytest
 from nora.access import IdentityAccess
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import PolicyError, load_policy
+from nora.testing.metrics import metric_readback
 
 GUILD = "100000000000000042"
 CHANNEL_A = "100000000000000101"
@@ -275,7 +276,6 @@ def test_an_entry_with_neither_id_nor_guild_is_refused(tmp_path):
 from nora.domain.models import NormalizedMessage, PersonRef  # noqa: E402
 from nora.ingest.pipeline import IngestPipeline  # noqa: E402
 from nora.ingest.policy import TriggerTextPolicy  # noqa: E402
-from nora.obs.metrics import Metrics  # noqa: E402
 from nora.persons import Persons  # noqa: E402
 from nora.testing.fakes import FakeMemoryStore, FakeRecordStore  # noqa: E402
 
@@ -316,7 +316,7 @@ def _pipeline(allowlist, memory, spawned, stimulus_calls, monkeypatch, audit=Non
         audit=audit or FakeRecordStore(), memory=memory,
         policy=TriggerTextPolicy("nora.000"), allowlist=allowlist,
         access=IdentityAccess.for_files(persons=_persons(), policy=allowlist),
-        metrics=Metrics(), spawn=spawned.append,
+        metrics=metric_readback(), spawn=spawned.append,
         stimulus_wiring=object(),
     )
 

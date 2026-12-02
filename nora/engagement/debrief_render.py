@@ -77,7 +77,6 @@ from nora.domain.standing_ledger import LedgerEntry
 from nora.domain.tag_trace import TagTrace
 from nora.language.culture_render import render_culture
 from nora.language.profile_render import render_profile
-from nora.obs.metrics import Metrics
 
 #: What this renderer carries, declared as data.
 #:
@@ -337,7 +336,7 @@ def shown_step_tool_names(messages: Sequence[Mapping[str, Any]]) -> frozenset[st
     return frozenset(names)
 
 
-def _steps(messages: Sequence[Mapping[str, Any]], *, metrics: Metrics) -> str:
+def _steps(messages: Sequence[Mapping[str, Any]], *, metrics: Any) -> str:
     """The model exchange, flattened to lines the fold can read.
 
     **Defensive throughout, for `tag_trace_extract`'s reason**: the blocks are
@@ -470,7 +469,7 @@ def _tool_result_text(content: Any) -> str:
 
 
 def _block(
-    block: Mapping[str, Any], *, metrics: Metrics,
+    block: Mapping[str, Any], *, metrics: Any,
 ) -> tuple[str, str | None]:
     """One content block as `(rendered, kind)`; `kind` is `"thinking"` for a
     step of private reasoning and `None` for everything else.
@@ -522,7 +521,7 @@ def _fold_rows(
 
 
 def render_debrief_turn(
-    *, trace: TagTrace, display_name: str, metrics: Metrics,
+    *, trace: TagTrace, display_name: str, metrics: Any,
     since_rows: Sequence[TranscriptRow] = (), tz: tzinfo | None = None,
 ) -> str:
     """The whole turn — outcome, transcript, steps — as one block.
@@ -556,7 +555,7 @@ def render_debrief_turn(
 
 
 def _turn_block(
-    *, trace: TagTrace, display_name: str, metrics: Metrics,
+    *, trace: TagTrace, display_name: str, metrics: Any,
     since_rows: Sequence[TranscriptRow], tz: tzinfo | None,
 ) -> ContextBlock:
     """`render_debrief_turn`'s `<turn>`, as the block `render_debrief_input`
@@ -596,7 +595,7 @@ def render_debrief_input(
     trace: TagTrace,
     prior: Standing | None,
     display_name: str,
-    metrics: Metrics,
+    metrics: Any,
     since_rows: Sequence[TranscriptRow] = (),
     tz: tzinfo | None = None,
     culture: CultureRevision | None = None,

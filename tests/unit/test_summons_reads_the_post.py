@@ -42,7 +42,6 @@ from nora.infra.social import PersonsSubjectIndex
 from nora.infra.social.summons_client import InstagramSummonsClient
 from nora.infra.vision import preprocess as _preprocess
 from nora.infra.vision.client import VisionResult
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import (
     FakeAgentRunner,
@@ -53,6 +52,7 @@ from nora.testing import (
     InMemorySummonsLedger,
     ScriptedTurn,
 )
+from nora.testing.metrics import metric_readback
 from tests.unit.summons_bridge import (
     MEDIA_ID,
     SHORTCODE,
@@ -183,13 +183,13 @@ class World:
         self.videos = FakeVideoReadingStore()
         self.media_objects = FakeMediaObjectStore()
         self.ledger = InMemorySummonsLedger()
-        self.metrics = Metrics()
+        self.metrics = metric_readback()
         identity = tmp_path / "identity.toml"
         identity.write_text(_IDENTITY)
         self.persons = load_persons(identity)
         self.doctrine = DoctrineStore(
             DOCTRINE_DIR, canary="CANARY-7f3a", strict=True,
-            tool_names=ToolRegistry().tool_names(), metrics=self.metrics,
+            tool_names=ToolRegistry().tool_names(),
         )
         self.registry = ToolRegistry(
             vision=self.vision, blobs=self.blobs, video_readings=self.videos,
@@ -468,12 +468,14 @@ async def test_reading_the_post_stores_nothing_and_reaches_no_room(world):
     assert len(world.vision.prompts) == 4
 
 
-async def test_the_readings_are_counted_as_the_summons_not_as_her_own_looks(world):
+async def test_the_readings_are_counted_as_the_summons_not_as_her_own_looks(
+    recorded_metrics, world
+):
     world.items(_image(0), _image(1))
     await world.occasion().run(_card())
-    assert world.metrics.get("nora_media_fetch_total", caller="summons") == 2
-    assert world.metrics.get("nora_media_fetch_total", caller="model") == 0
-    assert world.metrics.get("nora_media_fetch_total", caller="instagram_read") == 0
+    assert recorded_metrics.get('nora.media.fetch', caller="summons") == 2
+    assert recorded_metrics.get('nora.media.fetch', caller="model") == 0
+    assert recorded_metrics.get('nora.media.fetch', caller="instagram_read") == 0
 
 
 # ---- the cheap gates still read nothing -------------------------------------------

@@ -39,8 +39,8 @@ from nora.language.culture import (
     AccountNotRecordableError,
     CultureAdaptor,
 )
-from nora.obs.metrics import Metrics
 from nora.testing import InMemoryCultureStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 T0 = 1_757_000_000_000
 KEY = "discord/g1"
@@ -100,7 +100,7 @@ def _note(title: str = "dinner on the 20th") -> Note:
 
 def _adaptor(
     store: _Store,
-    metrics: Metrics | None = None,
+    metrics: RecordedMetrics | None = None,
     *,
     notes: _Notes | None = None,
     label: str | None = "Zone 42",
@@ -200,7 +200,7 @@ async def test_a_raising_resolver_still_renders_on_the_floor_and_the_pass_commit
     def resolve_names(rows, platform):
         raise RuntimeError("the roster is unreachable")
 
-    metrics = Metrics()
+    metrics = metric_readback()
     store = _Store()
     adaptor = _adaptor(
         store, metrics,
@@ -428,7 +428,7 @@ async def test_a_citation_of_a_row_the_session_was_NOT_shown_is_refused(recorded
     citation resolves to a row the session was handed, or the write is refused
     with a reason the model can act on, and nothing is staged. A citation
     nobody can resolve is a claim nobody can re-derive."""
-    m = Metrics()
+    m = metric_readback()
     adaptor = _adaptor(_Store(), m)
     revise, _keep = await _session(adaptor)
     answer = await revise(entity="room", body="an account", citations=["7", "999"])
@@ -479,7 +479,7 @@ async def test_an_entity_this_session_does_not_write_is_refused():
 async def test_no_change_is_a_valid_close_and_writes_nothing(recorded_metrics):
     """«The messages add nothing» settles the room: the batch is spent and the
     previous account stands, which the objective says is usually right."""
-    m = Metrics()
+    m = metric_readback()
     adaptor = _adaptor(_Store(), m)
     _revise, keep = await _session(adaptor)
     assert await keep(entity="room", why="dinner talk, nothing new") == {"status": "ok"}
@@ -501,7 +501,7 @@ async def test_a_session_that_never_settles_the_room_RAISES_and_HOLDS(recorded_m
     revised nor kept, so the batch was not folded. Raising makes the run
     `unavailable`, which holds the watermark (`tests/unit/test_dreamer_runtime.
     py::test_an_accept_that_RAISES_is_unavailable_and_never_reaches_commit`)."""
-    m = Metrics()
+    m = metric_readback()
     adaptor = _adaptor(_Store(), m)
     await _session(adaptor)
     with pytest.raises(AccountNotRecordableError):
@@ -514,7 +514,7 @@ async def test_the_third_unsettled_session_of_one_batch_in_a_row_advances_past_i
     failing would be re-read for ever. The third in a row of the SAME batch
     (named by its first row) returns `()` instead, counted `abandoned`; a
     different batch, or a settled session, starts the run again."""
-    m = Metrics()
+    m = metric_readback()
     adaptor = _adaptor(_Store(), m)
     for _ in range(2):
         await _session(adaptor)
@@ -570,7 +570,7 @@ async def test_a_BYTE_IDENTICAL_account_is_not_appended(recorded_metrics):
     """The chain's whole content is that each link differs from the one before.
     A link carrying no information makes the history longer without making it
     richer."""
-    m = Metrics()
+    m = metric_readback()
     store = _Store(_revision("the same account"))
     written = await _adaptor(store, m).commit(
         key=KEY, proposals=[_proposal("the same account")], now_ms=T0,
@@ -617,7 +617,7 @@ async def test_a_foreign_payload_RAISES_rather_than_being_skipped():
 async def test_an_outcome_outside_the_vocabulary_raises():
     """A typo in a metric label creates a NEW series rather than an error, and
     the old one silently goes flat."""
-    a = _adaptor(_Store(), Metrics())
+    a = _adaptor(_Store(), metric_readback())
     with pytest.raises(ValueError, match="vocabulary"):
         a._inc("typo")
 

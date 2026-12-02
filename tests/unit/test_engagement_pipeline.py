@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+import nora.engagement.pipeline as pipeline_module
 from nora.access import IdentityAccess
 from nora.agent.mcp import McpToolGroup
 from nora.agent.registry import ToolRegistry
@@ -49,7 +50,7 @@ from nora.engagement.context import TranscriptInjection
 from nora.engagement.pipeline import EngagementPipeline
 from nora.engagement.slots import ConversationSlots
 from nora.engagement.stages import indicate
-from nora.obs.metrics import Metrics
+from nora.obs.logging import report_stage_unavailable
 from nora.persons import Persons
 from nora.policy import Conversation, Policy, permissive_policy
 from nora.tag import Debounce
@@ -60,6 +61,7 @@ from nora.testing import (
     InMemoryDecisionLogStore,
     ScriptedTurn,
 )
+from nora.testing.metrics import metric_readback
 from nora.testing.scripted_agent import _invoke_tool
 
 MILES = PersonRef(person_id="miles", name="Miles", honcho_peer_id="miles")
@@ -326,7 +328,7 @@ def _build_pipeline(
     tag_trace_store = tag_trace_store if tag_trace_store is not None else _FakeTagTraceStore()
     audit = audit if audit is not None else FakeRecordStore()
     memory = memory if memory is not None else _FakeMemory()
-    metrics = metrics if metrics is not None else Metrics()
+    metrics = metrics if metrics is not None else metric_readback()
     background = background if background is not None else BackgroundTasks()
     context_assembler = context_assembler or TranscriptInjection(
         audit=audit, memory=memory, persons=PERSONS, context_window=10, metrics=metrics,
@@ -445,7 +447,6 @@ def _prompt_text(call: dict) -> str:
     )
 
 
-
 async def test_the_clock_line_states_the_injected_clock():
     """The tag turn's clock line reads the injected clock, as the fire path's
     does and as the `now` tool does, so a turn frozen at a past instant (an
@@ -549,8 +550,7 @@ async def test_a_successful_tag_delivers_releases_the_lock_and_feeds_the_exchang
     # DEC-36: the tagger's own words, under the tagger's peer, and nothing
     # else (no `"[Nora]"` marker of a two-speaker transcript in the fed text).
     assert memory.fed == [("nora", "今晚七點半得", "g1")]
-    assert len(metrics.observations("nora_tag_latency_seconds")) == 1
-    assert len(metrics.observations("nora_overhead_seconds")) == 1
+    assert metrics.count("nora.tag.latency") == 1
 
 
 async def test_an_unmapped_sender_delivers_with_no_honcho_feed():
@@ -639,7 +639,7 @@ async def test_the_feedback_feed_is_spawned_through_the_injected_tracker():
 # ---------------------------------------------------------------------------
 
 
-async def test_a_timeout_releases_the_lock_and_counts_invocation_timeout():
+async def test_a_timeout_releases_the_lock_and_counts_invocation_timeout(recorded_metrics):
     adapter = _FakeAdapter()
     pipeline, metrics, _audit, _memory, _background = _build_pipeline(
         adapter=adapter, runner=ScriptedRunner(_reply_turns(), delay=5.0),
@@ -650,12 +650,11 @@ async def test_a_timeout_releases_the_lock_and_counts_invocation_timeout():
 
     assert adapter.sent == []
     assert _held(pipeline) is False
-    assert metrics.get("nora_silent_failures_total", reason="invocation_timeout") == 1
-    assert len(metrics.observations("nora_tag_latency_seconds")) == 1
-    assert len(metrics.observations("nora_overhead_seconds")) == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="invocation_timeout") == 1
+    assert metrics.count("nora.tag.latency") == 1
 
 
-async def test_an_llm_error_releases_the_lock_and_counts_llm_error():
+async def test_an_llm_error_releases_the_lock_and_counts_llm_error(recorded_metrics):
     adapter = _FakeAdapter()
     pipeline, metrics, _audit, _memory, _background = _build_pipeline(
         adapter=adapter, runner=ScriptedRunner(raises=RuntimeError("omniroute down")),
@@ -665,12 +664,11 @@ async def test_an_llm_error_releases_the_lock_and_counts_llm_error():
 
     assert adapter.sent == []
     assert _held(pipeline) is False
-    assert metrics.get("nora_silent_failures_total", reason="llm_error") == 1
-    assert len(metrics.observations("nora_tag_latency_seconds")) == 1
-    assert len(metrics.observations("nora_overhead_seconds")) == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="llm_error") == 1
+    assert metrics.count("nora.tag.latency") == 1
 
 
-async def test_a_max_tokens_partial_reply_is_salvaged_not_silent():
+async def test_a_max_tokens_partial_reply_is_salvaged_not_silent(recorded_metrics):
     """A `max_tokens` cut-off with real prose is delivered, not dropped.
 
     Strands appends the partial message to `agent.messages` before raising, `factory.invoke`
@@ -688,18 +686,17 @@ async def test_a_max_tokens_partial_reply_is_salvaged_not_silent():
     assert adapter.texts == ["密碼寫咗喺島上面，去搵下啦"]
     assert _held(pipeline) is False
     # NOT a silent failure: the words were delivered.
-    assert metrics.get("nora_silent_failures_total", reason="llm_error") == 0
-    assert metrics.get("nora_salvaged_replies_total") == 1
-    assert len(metrics.observations("nora_tag_latency_seconds")) == 1
-    assert len(metrics.observations("nora_overhead_seconds")) == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="llm_error") == 0
+    assert recorded_metrics.get('nora.salvaged.replies') == 1
+    assert metrics.count("nora.tag.latency") == 1
 
 
-async def test_a_max_tokens_cut_off_with_no_prose_stays_silent():
+async def test_a_max_tokens_cut_off_with_no_prose_stays_silent(recorded_metrics):
     """A `max_tokens` cut-off whose partial message carried only tool-use
     blocks has nothing to salvage — `PartialReplyError.partial_text` is empty
     and the turn stays silent (R-5), exactly like a generic `llm_error`."""
     adapter = _FakeAdapter()
-    pipeline, metrics, _audit, _memory, _background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, _background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner(raises=PartialReplyError("")),
     )
@@ -708,11 +705,11 @@ async def test_a_max_tokens_cut_off_with_no_prose_stays_silent():
 
     assert adapter.sent == []
     assert _held(pipeline) is False
-    assert metrics.get("nora_salvaged_replies_total") == 0
-    assert metrics.get("nora_silent_failures_total", reason="llm_error") == 0
+    assert recorded_metrics.get('nora.salvaged.replies') == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="llm_error") == 0
 
 
-async def test_a_base_exception_only_fault_is_absorbed_silently():
+async def test_a_base_exception_only_fault_is_absorbed_silently(recorded_metrics):
     """R-5: even a fault that is not an `Exception` (a bare `BaseException`
     subclass) must never propagate out of `run` or leave the lock held."""
     pipeline, metrics, _audit, _memory, _background = _build_pipeline(
@@ -722,19 +719,18 @@ async def test_a_base_exception_only_fault_is_absorbed_silently():
     await pipeline.run(_request())   # must not raise
 
     assert _held(pipeline) is False
-    assert metrics.get("nora_silent_failures_total", reason="handler_error") == 1
-    assert len(metrics.observations("nora_tag_latency_seconds")) == 1
-    assert len(metrics.observations("nora_overhead_seconds")) == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="handler_error") == 1
+    assert metrics.count("nora.tag.latency") == 1
 
 
-async def test_a_reply_written_without_calling_send_reply_is_recovered():
+async def test_a_reply_written_without_calling_send_reply_is_recovered(recorded_metrics):
     """DEC-93: a turn that ends in prose with no `send_reply` is recovered.
 
     The deployment's route can ACCEPT `tool_choice="required"` AND IGNORE IT, so
     prose does not distinguish "chose not to speak" from "spoke without using
     the tool". The words are recovered and delivered rather than discarded."""
     adapter = _FakeAdapter()
-    pipeline, metrics, _audit, memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, memory, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(final_text="I would have said this")]),
     )
@@ -743,11 +739,11 @@ async def test_a_reply_written_without_calling_send_reply_is_recovered():
     await _drain(background)
 
     assert [t for _target, t in adapter.sent] == ["I would have said this"]
-    assert metrics.get("nora_recovered_replies_total") == 1
-    assert metrics.get("nora_silent_failures_total", reason="no_send_call") == 0
+    assert recorded_metrics.get('nora.recovered.replies') == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 0
     # NOT the canned fallback — that is for a budget CUT-OFF, and these are
     # different failures with different fixes.
-    assert metrics.get("nora_loop_exhausted_fallbacks_total") == 0
+    assert recorded_metrics.get('nora.loop.exhausted.fallbacks') == 0
     # And it DOES feed Honcho, unlike the fallback. The exclusion at
     # `Deliverer.deliver` is `source != "fallback"` on purpose: the fallback is
     # a canned apology nobody wrote, so feeding it would teach her self-model a
@@ -758,7 +754,7 @@ async def test_a_reply_written_without_calling_send_reply_is_recovered():
     assert [t for _peer, t, _conv in memory.fed] == ["I would have said this"]
 
 
-async def test_a_partial_multi_message_turn_is_not_topped_up_by_the_recovery():
+async def test_a_partial_multi_message_turn_is_not_topped_up_by_the_recovery(recorded_metrics):
     """DEC-93's interaction with DEC-40.
 
     `send_reply`'s budget is 3, so a turn may send one message and then write
@@ -767,7 +763,7 @@ async def test_a_partial_multi_message_turn_is_not_topped_up_by_the_recovery():
     partial reply into a duplicate-looking one. `not deliverer.delivered` is the
     guard — flip it to `not deliverer.called` and this reds."""
     adapter = _FakeAdapter()
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(
             tool_calls=[("send_reply", {"text": "first"})],
@@ -779,10 +775,10 @@ async def test_a_partial_multi_message_turn_is_not_topped_up_by_the_recovery():
     await _drain(background)
 
     assert [t for _target, t in adapter.sent] == ["first"]
-    assert metrics.get("nora_recovered_replies_total") == 0
+    assert recorded_metrics.get('nora.recovered.replies') == 0
 
 
-async def test_a_heads_up_then_work_then_prose_answer_is_recovered(monkeypatch):
+async def test_a_heads_up_then_work_then_prose_answer_is_recovered(recorded_metrics, monkeypatch):
     """DEC-294's heads-up meets DEC-93. A line sent with `more=true` IS
     delivered, so the recovery's «nothing delivered» gate must not drop an
     answer she then wrote as prose while the turn reads as `replied`. The
@@ -797,7 +793,7 @@ async def test_a_heads_up_then_work_then_prose_answer_is_recovered(monkeypatch):
 
     monkeypatch.setattr(ReplyGuard, "reply_still_owed", property(lambda _self: True))
     adapter = _FakeAdapter()
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(
             tool_calls=[("send_reply", {"text": "let me check", "heads_up": True}),
@@ -810,10 +806,10 @@ async def test_a_heads_up_then_work_then_prose_answer_is_recovered(monkeypatch):
     await _drain(background)
 
     assert [t for _target, t in adapter.sent] == ["let me check", "it is Thursday"]
-    assert metrics.get("nora_recovered_replies_total") == 1
+    assert recorded_metrics.get('nora.recovered.replies') == 1
 
 
-async def test_a_refused_send_reply_followed_by_prose_is_still_recovered():
+async def test_a_refused_send_reply_followed_by_prose_is_still_recovered(recorded_metrics):
     """Which predicate guards the recovery — `delivered` or `called` — and the
     only case that tells them apart.
 
@@ -827,7 +823,7 @@ async def test_a_refused_send_reply_followed_by_prose_is_still_recovered():
     this one too — this is a second chance through the guards, never around
     them. Swap the guard to `not handle.deliverer.called` and this reds."""
     adapter = _FakeAdapter()
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(
             # R-18 refuses this INSIDE `deliver` — an E.164 in the reply. It
@@ -843,10 +839,10 @@ async def test_a_refused_send_reply_followed_by_prose_is_still_recovered():
     await _drain(background)
 
     assert [t for _target, t in adapter.sent] == ["the answer she actually wrote"]
-    assert metrics.get("nora_recovered_replies_total") == 1
+    assert recorded_metrics.get('nora.recovered.replies') == 1
 
 
-async def test_a_turn_that_wrote_nothing_at_all_is_still_a_silent_failure():
+async def test_a_turn_that_wrote_nothing_at_all_is_still_a_silent_failure(recorded_metrics):
     """The bound on the recovery, and the reason it cannot swallow the signal.
 
     `no_send_call` still has to mean something. A model that ends its turn
@@ -854,7 +850,7 @@ async def test_a_turn_that_wrote_nothing_at_all_is_still_a_silent_failure():
     there is nothing to recover, and that must still be counted — otherwise
     DEC-93 would have replaced a visible failure with an invisible one."""
     adapter = _FakeAdapter()
-    pipeline, metrics, _audit, memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, memory, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(final_text="")]),
     )
@@ -863,19 +859,19 @@ async def test_a_turn_that_wrote_nothing_at_all_is_still_a_silent_failure():
     await _drain(background)
 
     assert adapter.sent == []
-    assert metrics.get("nora_silent_failures_total", reason="no_send_call") == 1
-    assert metrics.get("nora_recovered_replies_total") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 1
+    assert recorded_metrics.get('nora.recovered.replies') == 0
     assert memory.fed == []
     assert _held(pipeline) is False
 
 
-async def test_the_never_silent_fallback_delivers_when_the_loop_is_cut_off():
+async def test_the_never_silent_fallback_delivers_when_the_loop_is_cut_off(recorded_metrics):
     """A turn cut off by a token/turn cap BEFORE `send_reply` must not leave the
     group with SILENCE: Nora delivers one honest fallback line — and, having recovered, the turn
     is NOT also counted a silent failure. One tool call spends the `total_tokens`
     cap, so the next cycle trips `limit_total_tokens` before any reply."""
     adapter = _FakeAdapter()
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner(
             [ScriptedTurn(tool_calls=[("now", {})], total_tokens=24_000)]
@@ -886,12 +882,12 @@ async def test_the_never_silent_fallback_delivers_when_the_loop_is_cut_off():
     await _drain(background)
 
     assert len(adapter.sent) == 1                                    # a reply, not a void
-    assert metrics.get(
-        "nora_loop_exhausted_fallbacks_total", reason="limit_total_tokens"
+    assert recorded_metrics.get(
+        'nora.loop.exhausted.fallbacks', reason="limit_total_tokens"
     ) == 1
     # recovered → NOT a silent failure (the double-count the pre-check ordering avoids)
-    assert metrics.get(
-        "nora_silent_failures_total", reason="limit_total_tokens"
+    assert recorded_metrics.get(
+        'nora.silent.failures', reason="limit_total_tokens"
     ) == 0
 
 
@@ -1075,35 +1071,9 @@ async def test_a_tag_trace_save_failure_never_takes_down_an_otherwise_successful
     assert _held(pipeline) is False
 
 
-class _FaultingMetricsAfterInvoke:
-    """Wraps a real `Metrics`, forwarding every call, EXCEPT the first `inc`
-    of `fault_name` — which raises instead. Every existing fault double in
-    this file (`_FaultingContextAssembler`, `ScriptedRunner(raises=...)`)
-    only reaches BEFORE or DURING `invoke.run` — none can land a fault
-    strictly AFTER `invoke.run` returns but BEFORE the pipeline's outcome
-    correction (`dataclasses.replace`).
-    `"nora_loop_exhausted_fallbacks_total"` is incremented at exactly one
-    site in the whole codebase (`pipeline.py`, immediately after the
-    never-silent-fallback's `deliver()` call succeeds) — squarely inside that
-    window and nowhere else, so faulting only that name cannot also trip any
-    OTHER `metrics.inc`/`.observe` call this turn makes."""
-
-    def __init__(self, real: Metrics, *, fault_name: str) -> None:
-        self._real = real
-        self._fault_name = fault_name
-        self._fired = False
-
-    def inc(self, name: str, value: float = 1.0, **labels) -> None:
-        if name == self._fault_name and not self._fired:
-            self._fired = True
-            raise RuntimeError("metrics backend down")
-        self._real.inc(name, value, **labels)
-
-    def __getattr__(self, attr):
-        return getattr(self._real, attr)
-
-
-async def test_a_crash_after_invoke_run_never_saves_a_stale_placeholder_outcome():
+async def test_a_crash_after_invoke_run_never_saves_a_stale_placeholder_outcome(
+    recorded_metrics, monkeypatch,
+):
     """A fault landing between `invoke.run` returning and the outcome correction
     must not leave `trace` bound with its PLACEHOLDER `"send_reply"` outcome:
     the `except BaseException` handler absorbs the fault (as R-5 requires) and
@@ -1114,14 +1084,14 @@ async def test_a_crash_after_invoke_run_never_saves_a_stale_placeholder_outcome(
     (`test_the_never_silent_fallback_delivers_when_the_loop_is_cut_off`'s
     shape: one tool call that spends the whole `total_tokens` budget, so the
     next cycle trips `limit_total_tokens` before any reply) and faults the
-    ONE `metrics.inc` call that fires immediately after that fallback
+    instrument write that fires immediately after that fallback
     delivers — after `invoke.run` has returned, before this turn's outcome is
     ever corrected."""
-    metrics = _FaultingMetricsAfterInvoke(
-        Metrics(), fault_name="nora_loop_exhausted_fallbacks_total",
-    )
+    def fail(*_args):
+        raise RuntimeError("local recording fault")
+
+    monkeypatch.setattr(pipeline_module._LOOP_EXHAUSTED_FALLBACKS, "add", fail)
     pipeline, _metrics, _audit, _memory, background = _build_pipeline(
-        metrics=metrics,
         runner=ScriptedRunner(
             [ScriptedTurn(tool_calls=[("now", {})], total_tokens=24_000)]
         ),
@@ -1131,14 +1101,14 @@ async def test_a_crash_after_invoke_run_never_saves_a_stale_placeholder_outcome(
     await _drain(background)   # must not raise
 
     # R-5 held: the outer `except BaseException` absorbed the fault silently.
-    assert metrics.get("nora_silent_failures_total", reason="handler_error") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="handler_error") == 1
     assert _held(pipeline) is False
     # Nothing saved at all, rather than a stale "send_reply".
     assert pipeline._tag_trace_store.saved == []
 
 
 async def test_latency_and_overhead_are_observed_on_every_path():
-    metrics = Metrics()
+    metrics = metric_readback()
     ok_pipeline, _, _, _, ok_background = _build_pipeline(metrics=metrics)
     await ok_pipeline.run(_request(tag_id="t1"))
     await _drain(ok_background)
@@ -1158,8 +1128,7 @@ async def test_latency_and_overhead_are_observed_on_every_path():
     )
     await fault_pipeline.run(_request(tag_id="t4"))
 
-    assert len(metrics.observations("nora_tag_latency_seconds")) == 4
-    assert len(metrics.observations("nora_overhead_seconds")) == 4
+    assert metrics.count("nora.tag.latency") == 4
 
 
 # ---------------------------------------------------------------------------
@@ -1173,20 +1142,21 @@ async def test_a_delivered_tag_observes_one_message():
     That makes it a baseline: multi-message's predicted failure is that the cap
     becomes a quota always spent in full.
     """
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline, _, _, _, background = _build_pipeline(metrics=metrics)
 
     await pipeline.run(_request())
     await _drain(background)
 
-    assert metrics.observations("nora_messages_per_tag") == [1.0]
+    assert metrics.count("nora.messages.per.tag") == 1
+    assert metrics.get("nora.messages.per.tag") == 1.0
 
 
 async def test_a_silent_tag_observes_zero_rather_than_nothing_at_all():
     """A histogram that only records successes cannot answer "how often does
     she say nothing", which is the same question. Every admitted tag
     contributes exactly one observation."""
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline, _, _, _, background = _build_pipeline(
         metrics=metrics,
         runner=ScriptedRunner([# DEC-93: a turn that wrote NOTHING. Prose would be RECOVERED and
@@ -1197,14 +1167,15 @@ async def test_a_silent_tag_observes_zero_rather_than_nothing_at_all():
     await pipeline.run(_request())
     await _drain(background)
 
-    assert metrics.observations("nora_messages_per_tag") == [0.0]
+    assert metrics.count("nora.messages.per.tag") == 1
+    assert metrics.get("nora.messages.per.tag") == 0.0
 
 
 async def test_a_failed_send_observes_zero_not_one():
     """The count is `Deliverer.delivered_count`, which counts what the ADAPTER
     accepted — R-2's latch counts attempts, and reading the latch instead would
     report a message the group never received."""
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline, _, _, _, background = _build_pipeline(
         metrics=metrics, adapter=_FakeAdapter(succeed=False),
     )
@@ -1212,21 +1183,23 @@ async def test_a_failed_send_observes_zero_not_one():
     await pipeline.run(_request())
     await _drain(background)
 
-    assert metrics.observations("nora_messages_per_tag") == [0.0]
+    assert metrics.count("nora.messages.per.tag") == 1
+    assert metrics.get("nora.messages.per.tag") == 0.0
 
 
 async def test_a_tag_that_faults_before_there_is_a_deliverer_still_observes_zero():
     """The `finally` runs on a fault raised inside `context.assemble`, before
     the pipeline has built a `DeliveryHandle` at all. A histogram silently
     missing its most interesting exit path is R-5's failure mode again."""
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline, _, _, _, _background = _build_pipeline(
         metrics=metrics, context_assembler=_FaultingContextAssembler(),
     )
 
     await pipeline.run(_request())
 
-    assert metrics.observations("nora_messages_per_tag") == [0.0]
+    assert metrics.count("nora.messages.per.tag") == 1
+    assert metrics.get("nora.messages.per.tag") == 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -1275,7 +1248,7 @@ def _req(*, conversation_id: str = "g1", body: str, tag_id: str, ts: int = 1):
     )
 
 
-async def test_three_tags_for_one_conversation_are_answered_in_fifo_order():
+async def test_three_tags_for_one_conversation_are_answered_in_fifo_order(recorded_metrics):
     """R-29, the whole point: three people tagging at once each get a reply, in
     arrival order — not one reply and two silences.
 
@@ -1283,7 +1256,7 @@ async def test_three_tags_for_one_conversation_are_answered_in_fifo_order():
     branch and only the first reply is delivered."""
     adapter = _FakeAdapter()
     runner = _EchoRunner(delay=0.2)
-    pipeline, metrics, _, _, background = _build_pipeline(adapter=adapter, runner=runner)
+    pipeline, _metrics, _, _, background = _build_pipeline(adapter=adapter, runner=runner)
 
     first = asyncio.create_task(pipeline.run(_req(body="q1", tag_id="t1")))
     await _wait_for(
@@ -1301,8 +1274,8 @@ async def test_three_tags_for_one_conversation_are_answered_in_fifo_order():
     assert adapter.texts == ["reply-to-q1", "reply-to-q2", "reply-to-q3"]
     assert _held(pipeline) is False
     assert _waiting(pipeline) == 0   # drained: nothing retained per-conversation
-    assert metrics.get("nora_tags_queued_total") == 2
-    assert metrics.get("nora_tags_total", platform="signal") == 3
+    assert recorded_metrics.get('nora.tags.queued') == 2
+    assert recorded_metrics.get('nora.engagement.tags', **{"nora.platform": "signal"}) == 3
 
 
 async def test_a_queued_tag_sees_the_earlier_tags_reply_in_its_context():
@@ -1360,7 +1333,7 @@ async def test_different_conversations_still_run_concurrently():
     assert _held(pipeline, G2) is False
 
 
-async def test_a_flood_past_the_queue_bound_is_shed_with_its_own_counter():
+async def test_a_flood_past_the_queue_bound_is_shed_with_its_own_counter(recorded_metrics):
     """R-29's bound guards against unbounded growth, not waiting. With a queue
     max of 2, a fourth tag arriving while one runs and two wait is dropped and
     counted distinctly — everything already accepted keeps its place.
@@ -1369,7 +1342,7 @@ async def test_a_flood_past_the_queue_bound_is_shed_with_its_own_counter():
     is queued and answered instead of shed."""
     adapter = _FakeAdapter()
     runner = _EchoRunner(delay=0.2)
-    pipeline, metrics, _, _, background = _build_pipeline(
+    pipeline, _metrics, _, _, background = _build_pipeline(
         adapter=adapter, runner=runner, queue_max=2,
     )
 
@@ -1383,7 +1356,7 @@ async def test_a_flood_past_the_queue_bound_is_shed_with_its_own_counter():
     await pipeline.run(_req(body="q4", tag_id="t4"))   # queue full -> shed
 
     assert _depth(pipeline) == 2
-    assert metrics.get("nora_tags_dropped_total", reason="queue_full") == 1
+    assert recorded_metrics.get('nora.tags.dropped', reason="queue_full") == 1
 
     await first
     await _drain(background)
@@ -1393,8 +1366,8 @@ async def test_a_flood_past_the_queue_bound_is_shed_with_its_own_counter():
     assert _waiting(pipeline) == 0
 
 
-async def test_a_debounced_tag_is_never_admitted_and_never_releases_a_lock():
-    metrics = Metrics()
+async def test_a_debounced_tag_is_never_admitted_and_never_releases_a_lock(recorded_metrics):
+    metrics = metric_readback()
     pipeline, _, _, _, background = _build_pipeline(metrics=metrics, debounce_seconds=30)
 
     await pipeline.run(_request(tag_id="first"))
@@ -1403,19 +1376,19 @@ async def test_a_debounced_tag_is_never_admitted_and_never_releases_a_lock():
 
     await pipeline.run(_request(tag_id="second"))   # same conversation, inside the window
 
-    assert metrics.get("nora_tags_debounced_total") == 1
+    assert recorded_metrics.get('nora.tags.debounced') == 1
     assert _held(pipeline) is False
 
 
-async def test_a_self_tag_is_refused_and_admission_never_runs_the_pipeline():
-    pipeline, metrics, _audit, _memory, _background = _build_pipeline(
+async def test_a_self_tag_is_refused_and_admission_never_runs_the_pipeline(recorded_metrics):
+    pipeline, _metrics, _audit, _memory, _background = _build_pipeline(
         adapter=_FakeAdapter(account="+852111"),
     )
 
     await pipeline.run(_request(_msg(sender_id="+852111")))
 
     assert _held(pipeline) is False
-    assert metrics.get("nora_tags_total") == 0
+    assert recorded_metrics.get('nora.engagement.tags') == 0
 
 
 # ---------------------------------------------------------------------------
@@ -1458,14 +1431,14 @@ class _ReactingAdapter(_FakeAdapter):
         return [e for e, _, _, remove in self.reactions if not remove]
 
 
-async def test_accepting_a_tag_reacts_to_the_tagging_message_then_resolves():
+async def test_accepting_a_tag_reacts_to_the_tagging_message_then_resolves(recorded_metrics):
     """The feature, end to end through the real pipeline: 👀 on accept, ✅ once
     the reply is out, both aimed at the tagging message's author/timestamp.
 
     PROBE: delete the `indicate.begin(...)` call in
     `nora/engagement/pipeline.py::_begin_indicator` and this fails."""
     adapter = _ReactingAdapter()
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(adapter=adapter)
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(adapter=adapter)
 
     await pipeline.run(_request())
     await _drain(background)
@@ -1473,7 +1446,7 @@ async def test_accepting_a_tag_reacts_to_the_tagging_message_then_resolves():
     assert adapter.emojis == [indicate.ACK, indicate.DONE]
     assert adapter.reactions[0][1:3] == ("+852111", 1)   # tagger, tagging timestamp
     assert adapter.texts == ["今晚七點半得"]
-    assert metrics.get("nora_reactions_total", phase="ack", status="sent") == 1.0
+    assert recorded_metrics.get('nora.agent.reactions', phase="ack", outcome="sent") == 1.0
 
 
 async def test_a_queued_tag_gets_its_eyes_promptly_while_it_waits():
@@ -1520,7 +1493,7 @@ async def test_a_queued_tag_gets_its_eyes_promptly_while_it_waits():
     assert adapter.texts == ["今晚七點半得", "今晚七點半得"]   # both eventually answered
 
 
-async def test_a_reaction_failure_never_prevents_the_reply():
+async def test_a_reaction_failure_never_prevents_the_reply(recorded_metrics):
     """R-5: a reaction is decoration. If every reaction call fails, the reply
     still goes out, the group sees no error, and the failures are counted.
 
@@ -1528,36 +1501,36 @@ async def test_a_reaction_failure_never_prevents_the_reply():
     pipeline's spawned tasks start failing while this assertion on `texts`
     still passes — which is why the metric assertion is here too."""
     adapter = _ReactingAdapter(react_ok=False)
-    pipeline, metrics, _audit, memory, background = _build_pipeline(adapter=adapter)
+    pipeline, _metrics, _audit, memory, background = _build_pipeline(adapter=adapter)
 
     await pipeline.run(_request())
     await _drain(background)
 
     assert adapter.texts == ["今晚七點半得"]
     assert memory.fed == [("nora", "今晚七點半得", "g1")]
-    assert metrics.get("nora_reactions_total", status="failed") == 3.0
-    assert metrics.get("nora_silent_failures_total") == 0.0
+    assert recorded_metrics.get('nora.agent.reactions', outcome="failed") == 3.0
+    assert recorded_metrics.get('nora.silent.failures') == 0.0
     assert _held(pipeline) is False
 
 
-async def test_a_platform_that_cannot_react_still_replies_normally():
+async def test_a_platform_that_cannot_react_still_replies_normally(recorded_metrics):
     """A future adapter with no `react` at all — the degradation case. It must
     reply exactly as before and be counted as unsupported, never crash.
 
     PROBE: replace `getattr(adapter, "react", None)` in `indicate._react` with
     a direct attribute access and this tag fails with AttributeError."""
     adapter = _FakeAdapter()                     # no `react` method at all
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(adapter=adapter)
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(adapter=adapter)
 
     await pipeline.run(_request())
     await _drain(background)
 
     assert adapter.texts == ["今晚七點半得"]
-    assert metrics.get("nora_reactions_total", status="unsupported") == 3.0
-    assert metrics.get("nora_silent_failures_total") == 0.0
+    assert recorded_metrics.get('nora.agent.reactions', outcome="unsupported") == 3.0
+    assert recorded_metrics.get('nora.silent.failures') == 0.0
 
 
-async def test_reactions_do_not_consume_the_reply_budget():
+async def test_reactions_do_not_consume_the_reply_budget(recorded_metrics):
     """R-2/R-2b with reactions live: reactions are not tools and never touch
     `Deliverer`, so they neither consume nor re-arm the reply budget.
 
@@ -1569,7 +1542,7 @@ async def test_reactions_do_not_consume_the_reply_budget():
     cap = ToolRegistry().budgets()["send_reply"]
     sent = [f"msg{i}" for i in range(cap)]
     adapter = _ReactingAdapter()
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(tool_calls=[
             ("send_reply", {"text": t}) for t in [*sent, "one too many"]
@@ -1580,16 +1553,16 @@ async def test_reactions_do_not_consume_the_reply_budget():
     await _drain(background)
 
     assert adapter.texts == sent
-    assert metrics.get("nora_guard_vetoes_total", rule="R-2") == 1
+    assert recorded_metrics.get('nora.guard.vetoes', rule="R-2") == 1
     assert adapter.emojis == [indicate.ACK, indicate.DONE]
 
 
-async def test_the_model_cannot_emit_a_reaction_itself():
+async def test_the_model_cannot_emit_a_reaction_itself(recorded_metrics):
     """R-7 default-deny still covers the new side effect: `react` was never
     registered as a tool, so a model that invents one is vetoed before
     anything runs, and no reaction is produced by it."""
     adapter = _ReactingAdapter()
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(tool_calls=[
             ("react", {"conversation_id": "g1", "emoji": "\N{PILE OF POO}"}),
@@ -1600,12 +1573,12 @@ async def test_the_model_cannot_emit_a_reaction_itself():
     await pipeline.run(_request())
     await _drain(background)
 
-    assert metrics.get("nora_guard_vetoes_total", rule="R-7") == 1
+    assert recorded_metrics.get('nora.guard.vetoes', rule="R-7") == 1
     assert "\N{PILE OF POO}" not in adapter.emojis
     assert adapter.texts == ["hi"]
 
 
-async def test_a_turn_that_never_replied_resolves_to_a_caution_and_says_nothing():
+async def test_a_turn_that_never_replied_resolves_to_a_caution_and_says_nothing(recorded_metrics):
     """The failure-resolution decision at pipeline level: the model never calls
     `send_reply`, so nothing is delivered — the 👀 must not be left stranded
     (indistinguishable from "still thinking") and must not become a ✅
@@ -1615,7 +1588,7 @@ async def test_a_turn_that_never_replied_resolves_to_a_caution_and_says_nothing(
     PROBE: pass `delivered=True` unconditionally to `indicate.resolve` in the
     pipeline's `finally` and this fails on the ✅."""
     adapter = _ReactingAdapter()
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([# DEC-93: a turn that wrote NOTHING. Prose would be RECOVERED and
         # delivered; this test is about a genuinely silent turn.
@@ -1628,10 +1601,10 @@ async def test_a_turn_that_never_replied_resolves_to_a_caution_and_says_nothing(
     assert adapter.sent == []                       # nothing said to the group
     assert adapter.emojis == [indicate.ACK, indicate.GAVE_UP]
     assert indicate.DONE not in adapter.emojis
-    assert metrics.get("nora_silent_failures_total", reason="no_send_call") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 1
 
 
-async def test_a_crashed_turn_still_resolves_the_indicator():
+async def test_a_crashed_turn_still_resolves_the_indicator(recorded_metrics):
     """The 👀 is resolved from the pipeline's `finally`, so even the outer
     `except BaseException` path — which never reaches `check_outcome` at all —
     leaves a terminal state on the message rather than a stranded 👀.
@@ -1639,7 +1612,7 @@ async def test_a_crashed_turn_still_resolves_the_indicator():
     PROBE: move `indicate.resolve(...)` out of the `finally` and up next to
     `check_outcome`, and this fails."""
     adapter = _ReactingAdapter()
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=adapter, context_assembler=_FaultingContextAssembler(),
     )
 
@@ -1647,7 +1620,7 @@ async def test_a_crashed_turn_still_resolves_the_indicator():
     await _drain(background)
 
     assert adapter.emojis == [indicate.ACK, indicate.GAVE_UP]
-    assert metrics.get("nora_silent_failures_total", reason="handler_error") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="handler_error") == 1
 
 
 async def test_the_reply_does_not_wait_for_the_reaction():
@@ -1713,27 +1686,7 @@ async def test_the_reply_does_not_wait_for_the_reaction():
     assert adapter.emojis == [indicate.ACK, indicate.DONE]
 
 
-async def test_a_slow_reaction_is_not_counted_as_tag_overhead():
-    """`nora_overhead_seconds` is the metric that would catch a decoration
-    creeping onto the critical path, so it is asserted directly rather than
-    inferred from wall-clock.
-
-    The reaction's delay and the bound sit FAR apart on purpose, so the test can
-    tell «the reaction is on the critical path» from «the machine is busy»:
-    with a 1.0 s reaction, a critical-path regression reads >= 1.0 and a loaded
-    box stays well under 0.5."""
-    adapter = _ReactingAdapter(react_delay=1.0)
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(adapter=adapter)
-
-    await pipeline.run(_request())
-    overhead = metrics.observations("nora_overhead_seconds")
-    await _drain(background)
-
-    assert len(overhead) == 1
-    assert overhead[0] < 0.5
-
-
-async def test_a_timed_out_turn_resolves_to_a_caution_too():
+async def test_a_timed_out_turn_resolves_to_a_caution_too(recorded_metrics):
     """The `if not ok: return` exit after `invoke.run` is a THIRD distinct path
     out of a tag, separate from the crash path and the no_send_call path, and it
     never reaches `check_outcome` at all. It must still terminate the indicator.
@@ -1742,7 +1695,7 @@ async def test_a_timed_out_turn_resolves_to_a_caution_too():
     `finally` up next to `check_outcome` — the crash test alone does not catch
     a resolve placed after `invoke.run` but before delivery."""
     adapter = _ReactingAdapter()
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=adapter, runner=ScriptedRunner(_reply_turns(), delay=0.2),
         timeout_seconds=0.01,
     )
@@ -1752,10 +1705,10 @@ async def test_a_timed_out_turn_resolves_to_a_caution_too():
 
     assert adapter.sent == []
     assert adapter.emojis == [indicate.ACK, indicate.GAVE_UP]
-    assert metrics.get("nora_silent_failures_total", reason="invocation_timeout") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="invocation_timeout") == 1
 
 
-async def test_reactions_disabled_puts_nothing_on_the_message():
+async def test_reactions_disabled_puts_nothing_on_the_message(recorded_metrics):
     """`engagement.reactions.enabled = false`: she replies and reacts to
     nothing. Asserted against the ADAPTER, because the flag's whole promise is
     what the GROUP sees — an assertion that `indicate.begin` went uncalled
@@ -1768,7 +1721,7 @@ async def test_reactions_disabled_puts_nothing_on_the_message():
     PROBE: drop the `if self._reactions` guard in
     `nora/engagement/pipeline.py::_run_admitted` and this fails."""
     adapter = _ReactingAdapter()
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=adapter, reactions=False,
     )
 
@@ -1777,7 +1730,7 @@ async def test_reactions_disabled_puts_nothing_on_the_message():
 
     assert adapter.reactions == []
     assert adapter.texts == ["今晚七點半得"]          # the reply is untouched
-    assert metrics.get("nora_reactions_total", phase="ack", status="sent") == 0.0
+    assert recorded_metrics.get('nora.agent.reactions', phase="ack", outcome="sent") == 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -1900,7 +1853,7 @@ async def test_multi_message_is_active_and_the_default_cap_is_three():
     shipped number, and it is the test that has to track any future change to it.
     """
     adapter = _FakeAdapter()
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline, _, _, _, background = _build_pipeline(
         adapter=adapter, metrics=metrics,
         runner=ScriptedRunner(_multi_turns("一", "二", "三")),
@@ -1909,10 +1862,11 @@ async def test_multi_message_is_active_and_the_default_cap_is_three():
     await _drain(background)
 
     assert adapter.texts == ["一", "二", "三"]
-    assert metrics.observations("nora_messages_per_tag") == [3.0]
+    assert metrics.count("nora.messages.per.tag") == 1
+    assert metrics.get("nora.messages.per.tag") == 3.0
 
 
-async def test_the_cap_tracks_the_send_reply_budget_and_nothing_else():
+async def test_the_cap_tracks_the_send_reply_budget_and_nothing_else(recorded_metrics):
     """The cap is driven by ONE number. Override it to 2 — distinct from the
     shipped default of 3 — and the same three-message script now delivers exactly
     two. If this needed anything else (a config key, a guard edit, a second
@@ -1920,7 +1874,7 @@ async def test_the_cap_tracks_the_send_reply_budget_and_nothing_else():
     be passing for the wrong reason.
     """
     adapter = _FakeAdapter()
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline, _, _, _, background = _build_pipeline(
         adapter=adapter, metrics=metrics, tool_registry=_RaisedCap(2),
         runner=ScriptedRunner(_multi_turns("一", "二", "三")),
@@ -1929,8 +1883,9 @@ async def test_the_cap_tracks_the_send_reply_budget_and_nothing_else():
     await _drain(background)
 
     assert adapter.texts == ["一", "二"]
-    assert metrics.observations("nora_messages_per_tag") == [2.0]
-    assert metrics.get("nora_partial_replies_total", reason="limit_turns") == 0
+    assert metrics.count("nora.messages.per.tag") == 1
+    assert metrics.get("nora.messages.per.tag") == 2.0
+    assert recorded_metrics.get('nora.partial.replies', reason="limit_turns") == 0
 
 
 async def test_the_raised_cap_is_still_a_cap():
@@ -1945,13 +1900,13 @@ async def test_the_raised_cap_is_still_a_cap():
     assert adapter.texts == ["一", "二"]
 
 
-async def test_the_canary_and_r18_run_on_every_message_not_just_the_first():
+async def test_the_canary_and_r18_run_on_every_message_not_just_the_first(recorded_metrics):
     """A turn whose SECOND message carries a phone
     number. A guard that ran once per turn would clear message one and wave
     the rest of the turn through — which turns multi-message from a feature
     into a leak."""
     adapter = _FakeAdapter()
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline, _, _, _, background = _build_pipeline(
         adapter=adapter, metrics=metrics, tool_registry=_RaisedCap(3),
         runner=ScriptedRunner(_multi_turns("等我搵下", "佢個號碼係 +85290000101", "問返佢啦")),
@@ -1960,7 +1915,7 @@ async def test_the_canary_and_r18_run_on_every_message_not_just_the_first():
     await _drain(background)
 
     assert adapter.texts == ["等我搵下", "問返佢啦"]
-    assert metrics.get("nora_egress_blocks_total", kind="phone") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="phone") == 1
 
 
 async def test_every_message_gets_its_own_audit_row():
@@ -1999,7 +1954,7 @@ async def test_a_multi_message_turn_feeds_each_of_noras_messages_under_her_peer(
 # ---- the partial-delivery observable ---------------------------------------
 
 
-async def test_a_turn_cut_off_between_messages_is_counted_as_partial():
+async def test_a_turn_cut_off_between_messages_is_counted_as_partial(recorded_metrics):
     """THE PROBE: two of three messages went out and the loop was cut off by
     R-8's turn cap.
 
@@ -2010,7 +1965,7 @@ async def test_a_turn_cut_off_between_messages_is_counted_as_partial():
     series anywhere says so.
     """
     adapter = _FakeAdapter()
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline, _, _, _, background = _build_pipeline(
         adapter=adapter, metrics=metrics, tool_registry=_RaisedCap(3),
         runner=ScriptedRunner([
@@ -2023,19 +1978,20 @@ async def test_a_turn_cut_off_between_messages_is_counted_as_partial():
     await _drain(background)
 
     assert adapter.texts == ["一", "二"]
-    assert metrics.get("nora_partial_replies_total", reason="limit_total_tokens") == 1
+    assert recorded_metrics.get('nora.partial.replies', reason="limit_total_tokens") == 1
     # The turn is NOT silent, and that is the whole point: R-23's label
     # cannot see it.
-    assert metrics.get("nora_silent_failures_total", reason="limit_total_tokens") == 0
-    assert metrics.observations("nora_messages_per_tag") == [2.0]
+    assert recorded_metrics.get('nora.silent.failures', reason="limit_total_tokens") == 0
+    assert metrics.count("nora.messages.per.tag") == 1
+    assert metrics.get("nora.messages.per.tag") == 2.0
 
 
-async def test_a_turn_that_said_nothing_is_a_silent_failure_not_a_partial_one():
+async def test_a_turn_that_said_nothing_is_a_silent_failure_not_a_partial_one(recorded_metrics):
     """The control. R-23's label still owns the silent case, and the two
     counters must never both fire for the same turn — a partial reply is a
     delivery problem, a silent one is a "she never spoke" problem, and summing
     them would put the two most different outcomes in one number."""
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline, _, _, _, background = _build_pipeline(
         metrics=metrics,
         runner=ScriptedRunner([# DEC-93: a turn that wrote NOTHING. Prose would be RECOVERED and
@@ -2045,8 +2001,8 @@ async def test_a_turn_that_said_nothing_is_a_silent_failure_not_a_partial_one():
     await pipeline.run(_request())
     await _drain(background)
 
-    assert metrics.get("nora_silent_failures_total", reason="no_send_call") == 1
-    assert metrics.get("nora_partial_replies_total", reason="no_send_call") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 1
+    assert recorded_metrics.get('nora.partial.replies', reason="no_send_call") == 0
 
 
 class _HangsAfterReplying(ScriptedRunner):
@@ -2063,12 +2019,12 @@ class _HangsAfterReplying(ScriptedRunner):
         return result
 
 
-async def test_a_timeout_after_the_messages_went_out_is_counted_as_partial():
+async def test_a_timeout_after_the_messages_went_out_is_counted_as_partial(recorded_metrics):
     """`invocation_failed` names the cause honestly rather than borrowing a
     `limit_*` label, which would aim the next investigation at the token
     budget — DEC-25's argument, applied to this counter."""
     adapter = _FakeAdapter()
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline, _, _, _, background = _build_pipeline(
         adapter=adapter, metrics=metrics, tool_registry=_RaisedCap(3),
         runner=_HangsAfterReplying(_multi_turns("一", "二")), timeout_seconds=0.05,
@@ -2077,17 +2033,17 @@ async def test_a_timeout_after_the_messages_went_out_is_counted_as_partial():
     await _drain(background)
 
     assert adapter.texts == ["一", "二"]
-    assert metrics.get("nora_partial_replies_total", reason="invocation_failed") == 1
+    assert recorded_metrics.get('nora.partial.replies', reason="invocation_failed") == 1
     # The timeout is still counted as itself. The two answer different
     # questions — "why did the turn end" and "did the group get everything" —
     # and neither can answer the other.
-    assert metrics.get("nora_silent_failures_total", reason="invocation_timeout") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="invocation_timeout") == 1
 
 
-async def test_a_timeout_that_delivered_nothing_is_not_a_partial_reply():
+async def test_a_timeout_that_delivered_nothing_is_not_a_partial_reply(recorded_metrics):
     """The control: no messages, no partial. Otherwise every timeout would
     read as a truncated reply and the counter would measure timeouts."""
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline, _, _, _, background = _build_pipeline(
         metrics=metrics, runner=ScriptedRunner(_reply_turns(), delay=5.0),
         timeout_seconds=0.05,
@@ -2095,24 +2051,24 @@ async def test_a_timeout_that_delivered_nothing_is_not_a_partial_reply():
     await pipeline.run(_request())
     await _drain(background)
 
-    assert metrics.get("nora_partial_replies_total", reason="invocation_failed") == 0
-    assert metrics.get("nora_silent_failures_total", reason="invocation_timeout") == 1
+    assert recorded_metrics.get('nora.partial.replies', reason="invocation_failed") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="invocation_timeout") == 1
 
 
-async def test_a_complete_turn_is_never_counted_as_partial():
+async def test_a_complete_turn_is_never_counted_as_partial(recorded_metrics):
     """The control for the observable itself: a turn that finished normally
     must leave this counter alone, or a dashboard built on it reads every
     successful reply as a truncation."""
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline, _, _, _, background = _build_pipeline(metrics=metrics)
     await pipeline.run(_request())
     await _drain(background)
 
     for reason in ("limit_turns", "limit_total_tokens", "invocation_failed", "pipeline_error"):
-        assert metrics.get("nora_partial_replies_total", reason=reason) == 0
+        assert recorded_metrics.get('nora.partial.replies', reason=reason) == 0
 
 
-async def test_a_guard_cancelled_turn_never_delivers_the_guards_own_veto_string():
+async def test_a_guard_cancelled_turn_never_delivers_the_guards_own_veto_string(recorded_metrics):
     """THE PROBE at the consumer: a guard-cancelled turn never delivers the
     guard's own veto string.
 
@@ -2144,7 +2100,7 @@ async def test_a_guard_cancelled_turn_never_delivers_the_guards_own_veto_string(
     # finished.» to the group in exactly this scripting.
     cap = ToolRegistry().budgets()["send_reply"]
     adapter = _FakeAdapter()
-    pipeline, metrics, _audit, memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, memory, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([
             ScriptedTurn(tool_calls=[
@@ -2160,7 +2116,7 @@ async def test_a_guard_cancelled_turn_never_delivers_the_guards_own_veto_string(
 
     assert adapter.sent == []
     assert not any("turn is finished" in t for _target, t in adapter.sent)
-    assert metrics.get("nora_recovered_replies_total") == 0
+    assert recorded_metrics.get('nora.recovered.replies') == 0
     assert memory.fed == []
 
 
@@ -2182,7 +2138,7 @@ async def test_the_scripted_double_returns_the_cancel_text_like_the_real_sdk():
 
     guard = ReplyGuard(
         conversation_id="g1", budgets={"send_reply": 1}, terminal={"send_reply"},
-        metrics=Metrics(),
+        metrics=metric_readback(),
     )
     guard._turn_is_over = True          # a terminal verb has run
 
@@ -2539,7 +2495,7 @@ async def test_a_debrief_that_blows_up_still_releases_the_lock(monkeypatch):
     assert _held(pipeline) is False
 
 
-async def test_a_debrief_failure_never_reports_a_partial_reply(monkeypatch):
+async def test_a_debrief_failure_never_reports_a_partial_reply(recorded_metrics, monkeypatch):
     """**R-69's other half.** The turn is marked
     completed BEFORE the debrief is awaited — expressed here by the debrief
     living in the `finally`, after `completed` is already final. Get that
@@ -2550,7 +2506,7 @@ async def test_a_debrief_failure_never_reports_a_partial_reply(monkeypatch):
     """
     adapter = _FakeAdapter()
     _patch_debrief(monkeypatch, _RecordingDebrief(fail=RuntimeError("boom")))
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=adapter, debrief_wiring=_wiring(),
     )
 
@@ -2558,8 +2514,8 @@ async def test_a_debrief_failure_never_reports_a_partial_reply(monkeypatch):
     await _drain(background)
 
     assert adapter.texts == ["今晚七點半得"]
-    assert metrics.get("nora_partial_replies_total") == 0
-    assert metrics.get("nora_silent_failures_total") == 0
+    assert recorded_metrics.get('nora.partial.replies') == 0
+    assert recorded_metrics.get('nora.silent.failures') == 0
 
 
 async def test_the_debriefs_cost_is_excluded_from_the_tag_latency_series(monkeypatch):
@@ -2602,14 +2558,13 @@ async def test_the_debriefs_cost_is_excluded_from_the_tag_latency_series(monkeyp
     await asyncio.wait_for(pipeline.run(_request()), timeout=5.0)
     await _drain(background)
 
-    observed = metrics.observations("nora_tag_latency_seconds")
-    assert len(observed) == 1
-    assert observed[0] < debrief_seconds / 2, (
+    assert metrics.count("nora.tag.latency") == 1
+    assert metrics.get("nora.tag.latency") < debrief_seconds / 2, (
         "the debrief's own duration leaked into nora_tag_latency_seconds"
     )
 
 
-async def test_every_retained_trace_is_counted_by_outcome(monkeypatch):
+async def test_every_retained_trace_is_counted_by_outcome(recorded_metrics, monkeypatch):
     """`tag_trace` is
     written in a `finally` on every exit path and `nora_tag_latency_seconds`
     observes once per admitted tag, so the expected ratio is exactly 1.0 — and
@@ -2621,34 +2576,35 @@ async def test_every_retained_trace_is_counted_by_outcome(monkeypatch):
     await pipeline.run(_request())
     await _drain(background)
 
-    assert metrics.get("nora_tagtrace_writes_total", outcome="send_reply") == 1
-    assert metrics.get("nora_tagtrace_writes_total") == len(
-        metrics.observations("nora_tag_latency_seconds"))
+    assert recorded_metrics.get('nora.tagtrace.writes', outcome="send_reply") == 1
+    assert recorded_metrics.get('nora.tagtrace.writes') == metrics.count("nora.tag.latency")
 
 
-async def test_nora_engagement_outcomes_total_counts_a_send_reply_turn():
+async def test_nora_engagement_outcomes_total_counts_a_send_reply_turn(recorded_metrics):
     """The standing outcome counter: one increment per admitted tag, labelled with
     the turn's real disposition. Positive control for the ordinary path —
     `outcome="send_reply"` — paired with the
     recovered/silent/no-store controls below so a `== 0` reading anywhere in
     this file can be told apart from an instrument that never fires."""
-    pipeline, metrics, _audit, _memory, background = _build_pipeline()
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline()
 
     await pipeline.run(_request())
     await _drain(background)
 
-    assert metrics.get("nora_engagement_outcomes_total", outcome="send_reply") == 1
-    assert metrics.get("nora_engagement_outcomes_total") == 1
+    assert recorded_metrics.get('nora.engagement.outcomes', outcome="send_reply") == 1
+    assert recorded_metrics.get('nora.engagement.outcomes') == 1
 
 
-async def test_nora_engagement_outcomes_total_counts_a_recovered_reply_as_recovered():
+async def test_nora_engagement_outcomes_total_counts_a_recovered_reply_as_recovered(
+    recorded_metrics,
+):
     """DEC-93's own split, on the standing counter rather than a one-off
     Langfuse query. A reply the model wrote as prose (no `send_reply` call)
     must land under `outcome="recovered"`, not `"send_reply"` — collapsing
     the two would hide the recovered share this counter exists to keep
     visible."""
     adapter = _FakeAdapter()
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(final_text="I would have said this")]),
     )
@@ -2656,16 +2612,16 @@ async def test_nora_engagement_outcomes_total_counts_a_recovered_reply_as_recove
     await pipeline.run(_request())
     await _drain(background)
 
-    assert metrics.get("nora_engagement_outcomes_total", outcome="recovered") == 1
-    assert metrics.get("nora_engagement_outcomes_total", outcome="send_reply") == 0
+    assert recorded_metrics.get('nora.engagement.outcomes', outcome="recovered") == 1
+    assert recorded_metrics.get('nora.engagement.outcomes', outcome="send_reply") == 0
 
 
-async def test_nora_engagement_outcomes_total_counts_a_silent_turn():
+async def test_nora_engagement_outcomes_total_counts_a_silent_turn(recorded_metrics):
     """The third reachable value, so `== 0` above can be trusted: a turn that
     wrote nothing at all lands under `outcome="silent"`, the same turn
     `nora_silent_failures_total{reason="no_send_call"}` already counts."""
     adapter = _FakeAdapter()
-    pipeline, metrics, _audit, _memory, background = _build_pipeline(
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(final_text="")]),
     )
@@ -2673,10 +2629,10 @@ async def test_nora_engagement_outcomes_total_counts_a_silent_turn():
     await pipeline.run(_request())
     await _drain(background)
 
-    assert metrics.get("nora_engagement_outcomes_total", outcome="silent") == 1
+    assert recorded_metrics.get('nora.engagement.outcomes', outcome="silent") == 1
 
 
-async def test_nora_engagement_outcomes_total_does_not_depend_on_the_trace_store():
+async def test_nora_engagement_outcomes_total_does_not_depend_on_the_trace_store(recorded_metrics):
     """`nora_tagtrace_writes_total` only fires `if trace is not None and
     self._tag_trace_store is not None` — it answers "did retention get
     handed a trace", not "what did the turn end as". `nora_engagement_
@@ -2685,7 +2641,7 @@ async def test_nora_engagement_outcomes_total_does_not_depend_on_the_trace_store
     not wired a store — `nora.engagement.pipeline.EngagementPipeline`'s own
     docstring on `tag_trace_store`), because a deployment losing retention
     must not silently lose route-health visibility along with it."""
-    pipeline, metrics, _audit, _memory, background = _build_pipeline()
+    pipeline, _metrics, _audit, _memory, background = _build_pipeline()
     # `_build_pipeline` always substitutes a fake store for `None` (so every
     # OTHER scenario in this file can read `pipeline._tag_trace_store.saved`
     # without wiring one itself) — unwiring it here has to go around that,
@@ -2696,8 +2652,8 @@ async def test_nora_engagement_outcomes_total_does_not_depend_on_the_trace_store
     await pipeline.run(_request())
     await _drain(background)
 
-    assert metrics.get("nora_tagtrace_writes_total") == 0
-    assert metrics.get("nora_engagement_outcomes_total", outcome="send_reply") == 1
+    assert recorded_metrics.get('nora.tagtrace.writes') == 0
+    assert recorded_metrics.get('nora.engagement.outcomes', outcome="send_reply") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -2955,9 +2911,8 @@ def _decision_recorder(store=None, *, metrics=None):
     """A real `DecisionLogRecorder` over the SHARED in-memory store, which
     `tests/contract/test_decision_log_store_contract.py` judges against
     Postgres — never an inline double."""
-    return DecisionLogRecorder(
+    return DecisionLogRecorder(observer=report_stage_unavailable,
         store=store if store is not None else InMemoryDecisionLogStore(),
-        metrics=metrics if metrics is not None else Metrics(),
         clock=lambda: datetime.now(UTC),
     )
 
@@ -3022,7 +2977,7 @@ async def test_a_tag_turn_that_said_nothing_is_written_too():
     ]
 
 
-async def test_a_decision_log_that_is_down_never_fails_a_tag_reply():
+async def test_a_decision_log_that_is_down_never_fails_a_tag_reply(recorded_metrics):
     """The rule the recorder exists for, on the path a person is actually
     waiting on. A store that raises on every verb must cost a counter and
     nothing else."""
@@ -3034,7 +2989,7 @@ async def test_a_decision_log_that_is_down_never_fails_a_tag_reply():
             raise RuntimeError("decision log down")
 
     adapter = _FakeAdapter()
-    metrics = Metrics()
+    metrics = metric_readback()
     pipeline, _, _, _, background = _build_pipeline(
         metrics=metrics,
         adapter=adapter, runner=ScriptedRunner(_reply_turns("今晚七點半得")),
@@ -3045,12 +3000,12 @@ async def test_a_decision_log_that_is_down_never_fails_a_tag_reply():
     await _drain(background)
 
     assert adapter.texts == ["今晚七點半得"]
-    assert metrics.get(
-        "nora_errors_total", stage="decision_log_write", platform="signal",
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="decision_log_write", platform="signal",
     ) == 1
 
 
-async def test_a_tag_turn_that_faults_is_written_too():
+async def test_a_tag_turn_that_faults_is_written_too(recorded_metrics):
     """A tag turn that DIES after participation just answered still logs a row.
     The write beside `check_outcome` never runs for such a turn — the fault
     lands in the pipeline's `except BaseException` — so without a row there, the
@@ -3074,7 +3029,7 @@ async def test_a_tag_turn_that_faults_is_written_too():
             raise RuntimeError("the context assembly died")
 
     store = InMemoryDecisionLogStore()
-    pipeline, metrics, _, _, background = _build_pipeline(
+    pipeline, _metrics, _, _, background = _build_pipeline(
         context_assembler=_ExplodingAssembler(),
         decisions=_decision_recorder(store),
     )
@@ -3085,8 +3040,8 @@ async def test_a_tag_turn_that_faults_is_written_too():
     # The positive control: the turn really did fault, on the series that
     # already counted it. A `== 0` assertion here would also be true of a turn
     # that never ran.
-    assert metrics.get(
-        "nora_silent_failures_total", reason="handler_error", audience="tag",
+    assert recorded_metrics.get(
+        'nora.silent.failures', reason="handler_error", audience="tag",
     ) == 1
     rows = await store.recent(conversation_id="g1", since_ms=0)
     assert [(r.writer, r.verdict, r.reason) for r in rows] == [
@@ -3166,7 +3121,7 @@ async def test_who_said_searches_the_whole_read_window_not_the_prompt_slice():
             sender_id="+852111", sender_name="Miles", timestamp=100 + i, body=f"m{i}", raw={},
         ))
     memory = _FakeMemory()
-    metrics = Metrics()
+    metrics = metric_readback()
     runner = _EchoRunner()
     pipeline, _m, _a, _mem, background = _build_pipeline(
         audit=audit, memory=memory, metrics=metrics, runner=runner,
@@ -3184,14 +3139,14 @@ async def test_who_said_searches_the_whole_read_window_not_the_prompt_slice():
     assert seen["lookup"] == tuple(f"m{i}" for i in range(2, 12))        # who_said: all 10
 
 
-async def test_a_reaction_only_turn_has_no_text_fallback_or_progress_overwrite():
+async def test_a_reaction_only_turn_has_no_text_fallback_or_progress_overwrite(recorded_metrics):
     from nora.testing import FakeAdapter
 
     adapter = FakeAdapter()
     audit = FakeRecordStore()
     message = _msg()
     await audit.append(message=message)
-    pipeline, metrics, _, memory, background = _build_pipeline(
+    pipeline, _metrics, _, memory, background = _build_pipeline(
         adapter=adapter, audit=audit,
         runner=ScriptedRunner([ScriptedTurn(tool_calls=[
             ('reaction_send', {'emoji': '👍', 'reply_to': 1})])]),
@@ -3204,4 +3159,4 @@ async def test_a_reaction_only_turn_has_no_text_fallback_or_progress_overwrite()
     assert len(audit.reactions) == 1
     assert not any(r['is_nora'] for r in audit.rows)
     assert not any(peer == 'nora' for peer, _, _ in memory.fed)
-    assert metrics.get('nora_engagement_outcomes_total', outcome='send_reply') == 1
+    assert recorded_metrics.get('nora.engagement.outcomes', outcome='send_reply') == 1

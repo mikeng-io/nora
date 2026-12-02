@@ -12,6 +12,7 @@ from typing import Any
 
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.ports import RecordStore
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger("nora.ingest.audit")
 
@@ -57,5 +58,5 @@ async def run(
         )
     except Exception:
         log.exception("audit append failed; dropping message")
-        metrics.inc("nora_errors_total", stage="ambient", platform=message.platform)
+        STAGE_UNAVAILABLE.add(1, {"stage": 'ambient', "platform": message.platform})
         return None

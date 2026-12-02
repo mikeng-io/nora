@@ -40,6 +40,7 @@ from nora.domain.memory_graph import (
     validate_relation,
 )
 from nora.infra.sql.graph_projection import (
+    MEMORY_GRAPH_PROJECTION,
     ProjectionContext,
     _endpoint,
     _scopes,
@@ -126,10 +127,7 @@ async def project_about(
             for unit, persons in node_scopes.items()
         }
     if refused is not None or not resolved:
-        if cfg.metrics is not None:
-            cfg.metrics.inc(
-                "nora_memory_graph_projection_total", outcome=refused or "ungrounded"
-            )
+        MEMORY_GRAPH_PROJECTION.add(1, {"outcome": refused or 'ungrounded'})
         return
     for unit, persons in scopes.items():
         unit_sources = {

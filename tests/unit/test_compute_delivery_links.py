@@ -23,10 +23,10 @@ from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.models import PersonRef
 from nora.domain.ports import JobResult, JobStatus
 from nora.engagement.slots import ConversationSlots
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Policy, load_policy
 from nora.testing import FakeAgentRunner, FakeComputeBackend, FakeComputeJobStore, ScriptedTurn
+from nora.testing.metrics import metric_readback
 from tests.unit.test_document_links_are_minted import PUBLIC, _service
 from tests.unit.test_document_tools import _doc
 from tests.unit.test_fire_path import _fire_path, _FireAdapter
@@ -67,7 +67,7 @@ async def _deliver(doctrine_store, persons, reply, document_ids, service):
     """Run one finished job through the poller and a real fire turn; return what was sent."""
     adapter = _FireAdapter()
     path = _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=Metrics(), adapter=adapter,
+        doctrine_store=doctrine_store, persons=persons, metrics=metric_readback(), adapter=adapter,
         registry=ToolRegistry(documents=service),
         runner=FakeAgentRunner([
             ScriptedTurn(tool_calls=[("send_reply", {"text": reply})], final_text=reply),
@@ -83,7 +83,7 @@ async def _deliver(doctrine_store, persons, reply, document_ids, service):
     poller = ComputeJobPoller(
         policy=_room_policy(),
         store=store, backends={"subagent": backend}, speak=path.speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=Metrics(),
+        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=metric_readback(),
         tick_seconds=1.0, clock=lambda: NOW, documents=service,
     )
     await poller.tick()

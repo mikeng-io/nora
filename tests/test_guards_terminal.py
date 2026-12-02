@@ -30,7 +30,7 @@ from nora.agent.registry import ToolRegistry
 from nora.app.agent_runner import LiveAgentRunner
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget, NormalizedMessage, TagContext
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from tests.fakes import FixedModelSource, SinkSender
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
@@ -92,7 +92,7 @@ class _NeverLatches:
 def _guard(*, terminal, deliverer=None, metrics=None, budgets=None) -> ReplyGuard:
     return ReplyGuard(
         conversation_id="g1", budgets=budgets or BUDGETS, terminal=terminal,
-        deliverer=deliverer, metrics=metrics or Metrics(),
+        deliverer=deliverer, metrics=metrics or metric_readback(),
     )
 
 
@@ -164,7 +164,7 @@ def test_replies_end_the_turn_at_the_cap_not_before():
     guard = ReplyGuard(
         conversation_id="g1", budgets=ToolRegistry().budgets(),
         terminal=ToolRegistry().terminal_tools(), deliverer=_NeverLatches(),
-        metrics=Metrics(),
+        metrics=metric_readback(),
     )
     # Every recorded reply BUT the last (delivered nothing) leaves the turn open.
     for _ in range(cap - 1):
@@ -198,7 +198,7 @@ def test_every_spec_carries_the_declaration_the_registry_reports():
     specs = registry.specs(
         store=_Store(), conversation_id="g1", conversation_type="group",
         persons=_Persons(), honcho=None, deliverer=_NeverLatches(),
-        metrics=Metrics(), room=None,
+        metrics=metric_readback(), room=None,
     )
     assert {s.name for s in specs if s.terminal} == set(registry.terminal_tools())
 
@@ -281,14 +281,14 @@ async def _drive(*, terminal, budgets=None) -> _AlwaysCallsNow:
     deliverer = Deliverer(
         store=_Store(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="t1", nora_sender_id="nora", message_cap=1, audience="tag",
-        metrics=Metrics(),
+        metrics=metric_readback(),
     )
     tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
                           budget=budgets["now"]))
     await LiveAgentRunner(models=FixedModelSource(model), retry=RETRY).invoke(
         doctrine=_doctrine(), tools=[tool], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=budgets, terminal=terminal,
-                         deliverer=deliverer, metrics=Metrics()),
+                         deliverer=deliverer, metrics=metric_readback()),
         tag_message="<tag_message/>", ctx=_ctx(), trace_attributes={},
         limits={"turns": 4, "output_tokens": 12_000, "total_tokens": 64_000},
     )

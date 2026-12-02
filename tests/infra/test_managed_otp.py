@@ -14,10 +14,10 @@ from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, Per
 from nora.domain.otp import OtpUnavailableError
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.otp import SqlOtpStore
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing.fakes import FakeAdapter, FakeRecordStore
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
+from nora.testing.metrics import metric_readback
 from tests.test_doctrine_loader import write
 
 PHONE = Identifier("signal", "phone", "+85290000101")
@@ -44,15 +44,26 @@ phone = "+85290000102"
     doctrine = tmp_path / "doctrine"
     doctrine.mkdir()
     write(doctrine, "constraints.md", name="guardrails", order=40, body="# Guardrails\nBe kind.")
-    metrics, adapter, records = Metrics(), FakeAdapter(), FakeRecordStore()
+    metrics, adapter, records = metric_readback(), FakeAdapter(), FakeRecordStore()
 
     def service(store):
-        return OtpService(store=store, persons=load_persons(identity),
-            bindings=bindings, registry=registry, adapters={"signal": adapter}, records=records,
-            doctrine_store=DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora",
-                                         metrics=metrics), canary="CANARY-1", metrics=metrics,
-            secret=b"generated-otp-storage-key", ttl=timedelta(minutes=5), max_attempts=3,
-            max_per_hour=10, max_per_day=20, clock=lambda: datetime.now(UTC))
+        return OtpService(
+            store=store,
+            persons=load_persons(identity),
+            bindings=bindings,
+            registry=registry,
+            adapters={"signal": adapter},
+            records=records,
+            doctrine_store=DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora"),
+            canary="CANARY-1",
+            metrics=metrics,
+            secret=b"generated-otp-storage-key",
+            ttl=timedelta(minutes=5),
+            max_attempts=3,
+            max_per_hour=10,
+            max_per_day=20,
+            clock=lambda: datetime.now(UTC),
+        )
 
     try:
         yield service(SqlOtpStore(engine)), service, engine, adapter, bindings, registry

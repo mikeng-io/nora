@@ -40,7 +40,6 @@ from nora.infra.sql.schema import SOCIAL_PERCEPTION, STIMULUS
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.infra.sql.stimuli import SqlStimulusStore
 from nora.ingest.comprehension import MediaComprehension
-from nora.obs.metrics import Metrics
 from nora.testing import (
     FakeBlobStore,
     FakeMediaObjectStore,
@@ -49,6 +48,7 @@ from nora.testing import (
     FakeSocialSubjectIndex,
 )
 from nora.testing.fakes import FakeMediaInterpreter, FakeMemoryStore
+from nora.testing.metrics import RecordedMetrics
 from nora.testing.stimuli import InMemorySourceHealthLog
 
 HK = ZoneInfo("Asia/Hong_Kong")
@@ -101,7 +101,7 @@ class World:
     store: SqlSocialStreamStore
     engine: Any
     clock: Clock = field(default_factory=Clock)
-    metrics: Metrics = field(default_factory=Metrics)
+    metrics: RecordedMetrics = field(default_factory=RecordedMetrics)
     blobs: FakeBlobStore = field(default_factory=FakeBlobStore)
     media_objects: FakeMediaObjectStore = field(default_factory=FakeMediaObjectStore)
     interpreter: FakeMediaInterpreter = field(
@@ -207,7 +207,7 @@ async def world(_db: str) -> AsyncIterator[World]:
 # ---- perception ---------------------------------------------------------------
 
 
-async def test_an_item_is_perceived_once_and_told_what_it_is(world) -> None:
+async def test_an_item_is_perceived_once_and_told_what_it_is(recorded_metrics, world) -> None:
     await world.seed("s1", kind="story_frame", collab=False)
     perception = world.perception()
 
@@ -224,7 +224,7 @@ async def test_an_item_is_perceived_once_and_told_what_it_is(world) -> None:
     assert context.startswith("This is one frame of a story on Instagram, posted ")
     posted = (world.clock.now - timedelta(days=1, hours=1)).astimezone(HK)
     assert f"posted {posted:%Y-%m-%d %H:%M}" in context
-    assert world.metrics.get("nora_perception_total", source="social", outcome="ok") == 1
+    assert recorded_metrics.get('nora.app.perception', source="social", outcome="ok") == 1
 
 
 async def test_a_frame_whose_bytes_expired_unread_is_failed_as_expired_with_no_call(world) -> None:
@@ -315,6 +315,7 @@ async def test_a_failed_read_is_tried_again_on_a_later_day(world) -> None:
 
 
 async def test_a_polled_read_raises_one_stimulus_per_unit_after_its_items_are_perceived(
+    recorded_metrics,
     world,
 ) -> None:
     """The real poller records a story read; the pass then perceives one frame
@@ -353,7 +354,7 @@ async def test_a_polled_read_raises_one_stimulus_per_unit_after_its_items_are_pe
     assert {r.person_id for r in rows} == {"ada"}
     assert all("datetime" in r.cues for r in rows), "the caption's date is a cue"
     assert {r.at_ms for r in rows} == {int(frames[1].taken_at.timestamp() * 1000)}
-    assert world.metrics.get("nora_stimulus_total", kind="social", cue="datetime") == 2
+    assert recorded_metrics.get('nora.ingest.stimulus', kind="social", cue="datetime") == 2
 
     await world.perception().tick()        # a restart: a new pass, the same Record
     assert len(await world.stimuli()) == 2, "the read is announced once"

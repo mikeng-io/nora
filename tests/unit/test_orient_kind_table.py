@@ -983,9 +983,9 @@ async def test_possible_existing_registers_only_what_the_returned_cards_emit():
     from dataclasses import replace as _replace
 
     from nora.app.cognition_memory import WakeMemory
-    from nora.obs.metrics import Metrics
     from nora.testing.comprehend import InMemoryComprehendRecords
     from nora.testing.memory_graph import FakeMemoryGraph
+    from nora.testing.metrics import metric_readback
 
     class _WideWalk(FakeMemoryGraph):
         """A store whose walk returns every incident edge, past fan_out."""
@@ -993,7 +993,7 @@ async def test_possible_existing_registers_only_what_the_returned_cards_emit():
             return await self._walk(seeds, _replace(query, fan_out=99, nodes=99))
 
     memory = WakeMemory(graph=_WideWalk(), records=InMemoryComprehendRecords(),
-                        metrics=Metrics())
+                        metrics=metric_readback())
     state = _state(memory)
     at = AT + timedelta(hours=1)
     memory.graph.entities["e1"] = Entity("e1", "event", "unit-1", "generated gala ball")
@@ -1037,9 +1037,9 @@ async def test_possible_existing_grants_nothing_when_the_call_fails_after_lookup
 
     from nora.app.cognition_memory import WakeMemory
     from nora.domain.memory_graph import Subgraph
-    from nora.obs.metrics import Metrics
     from nora.testing.comprehend import InMemoryComprehendRecords
     from nora.testing.memory_graph import FakeMemoryGraph
+    from nora.testing.metrics import metric_readback
 
     class _ConnectedWalkFails(FakeMemoryGraph):
         """Candidate walks answer; the post-admission connected walk (no
@@ -1053,7 +1053,7 @@ async def test_possible_existing_grants_nothing_when_the_call_fails_after_lookup
 
     graph = _ConnectedWalkFails()
     memory = WakeMemory(graph=graph, records=InMemoryComprehendRecords(),
-                        metrics=Metrics())
+                        metrics=metric_readback())
     state = _state(memory)
     at = AT + timedelta(hours=1)
     graph.entities["e1"] = Entity("e1", "event", "unit-1", "generated gala ball")

@@ -18,10 +18,10 @@ from nora.language.culture_render import (
     read_character,
     render_character,
 )
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import permissive_policy
 from nora.testing import InMemoryCultureStore
+from nora.testing.metrics import metric_readback
 
 NOW = datetime(2026, 10, 7, tzinfo=UTC)
 IDS = {"ada": "+85200000001", "bo": "+85200000002", "cy": "+85200000003",
@@ -120,7 +120,7 @@ async def test_only_the_people_in_the_turn_are_read_from_the_store():
             ROSTER, access=ACCESS, message=msg, tagger=REFS["ada"],
             transcript=[_row("bo", 1)],
         ),
-        stage="tag_character", platform="signal", metrics=Metrics(),
+        stage="tag_character", platform="signal", metrics=metric_readback(),
     )
     assert [n for n, _ in got] == ["Ada", "Bo"]
     assert store.reads == [character_key("friends", "ada"), character_key("friends", "bo")]
@@ -219,7 +219,7 @@ async def test_the_tag_assembler_reads_only_the_people_in_the_turn():
     assembler = object.__new__(TranscriptInjection)
     assembler._culture_reader = store
     assembler._policy = _UnitPolicy()
-    assembler._metrics = Metrics()
+    assembler._metrics = metric_readback()
     assembler._persons = PERSONS
     assembler._access = ACCESS
     async def _roster(msg):
@@ -237,7 +237,7 @@ async def test_the_fire_path_reads_only_the_people_in_the_window():
     path = object.__new__(FirePath)
     path._culture = store
     path._policy = _UnitPolicy()
-    path._metrics = Metrics()
+    path._metrics = metric_readback()
     path._persons = PERSONS
     path._access = ACCESS
     path._standing_store_timeout_seconds = 5.0

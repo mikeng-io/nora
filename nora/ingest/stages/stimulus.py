@@ -41,10 +41,16 @@ from collections.abc import Callable, Set
 from dataclasses import dataclass
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.cues import cues_of
 from nora.domain.models import EditedMessage, NormalizedMessage
 from nora.domain.ports import StimulusStore
 from nora.domain.stimuli import MessageItem, NewStimulus
+from nora.obs.logging import STAGE_UNAVAILABLE
+
+INGEST_STIMULUS = get_meter(__name__).create_counter("nora.ingest.stimulus")
+
 
 log = logging.getLogger("nora.ingest.stimulus")
 
@@ -125,7 +131,7 @@ async def run(
         return sid
     except Exception:
         log.exception("stimulus stage failed; the item is recorded, its stimulus is not")
-        metrics.inc("nora_errors_total", stage="stimulus", platform=message.platform)
+        STAGE_UNAVAILABLE.add(1, {"stage": 'stimulus', "platform": message.platform})
         return None
 
 
@@ -171,7 +177,7 @@ async def run_typed(
         return ("failed", None, reason or "unknown")
     except Exception:
         log.exception("stimulus stage failed; the item is recorded, its stimulus is not")
-        metrics.inc("nora_errors_total", stage="stimulus", platform=message.platform)
+        STAGE_UNAVAILABLE.add(1, {"stage": 'stimulus', "platform": message.platform})
         return ("failed", None, "exception")
 
 
@@ -256,13 +262,13 @@ async def run_observation(
                     else int(wiring.clock() * 1000))),
             timeout=wiring.timeout_seconds)
         for cue in cues or ("none",):
-            metrics.inc("nora_stimulus_total", kind="observation", cue=cue)
+            INGEST_STIMULUS.add(1, {"kind": 'observation', "cue": cue})
         if sid is not None:
             return ("written", sid, None)
         return ("failed", None, "append_returned_none")
     except Exception:
         log.exception("observation stimulus stage failed")
-        metrics.inc("nora_errors_total", stage="stimulus", platform=platform)
+        STAGE_UNAVAILABLE.add(1, {"stage": 'stimulus', "platform": platform})
         return ("failed", None, "exception")
 
 
@@ -301,5 +307,5 @@ async def _append(
         timeout=wiring.timeout_seconds,
     )
     for cue in cues or ("none",):
-        metrics.inc("nora_stimulus_total", kind="message", cue=cue)
+        INGEST_STIMULUS.add(1, {"kind": 'message', "cue": cue})
     return (sid, None if sid is not None else "append_returned_none")

@@ -40,7 +40,6 @@ from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.toolkit.pages import _URL_AND_LINK_DIFFER
 from nora.infra.social import instagram_client, render, results
-from nora.obs.metrics import Metrics
 from nora.social.adapters.tools.shared import (
     _INSTAGRAM_FAILED,
     _INSTAGRAM_OFF,
@@ -53,6 +52,7 @@ from nora.social.adapters.tools.shared import (
     _X_OFF,
 )
 from nora.testing import FakeMemoryStore
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 _DASH = re.compile("[–—]")
@@ -79,7 +79,7 @@ def _calls() -> dict:
     specs = ToolRegistry().specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
         persons=_NoPersons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room,
+        metrics=metric_readback(), room=room,
     )
     return {s.name: s.call for s in specs if s.name in _TOOLS}
 
@@ -212,7 +212,7 @@ async def test_a_refusal_in_a_turn_nobody_asked_for_carries_no_dash():
     specs = ToolRegistry().specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
         persons=_NoPersons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room, fire_turn=True,
+        metrics=metric_readback(), room=room, fire_turn=True,
     )
     read = next(s.call for s in specs if s.name == "instagram_read")
     for arg in (

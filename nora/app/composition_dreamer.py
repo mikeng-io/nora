@@ -35,7 +35,6 @@ from nora.domain.stimuli import WakeHook, WakePolicy
 from nora.infra.sql.dream_schedule import SqlDreamScheduleClock
 from nora.infra.sql.stimuli import SqlStimulusStore
 from nora.language.lessons import CognitionLessons
-from nora.obs.metrics import Metrics
 
 """Dreamer and Cognition wiring steps."""
 
@@ -47,7 +46,7 @@ log = logging.getLogger("nora.app.composition")
 
 def _build_wake_evaluator(
     cfg: Config, store: SqlStimulusStore, units: Callable[[], Sequence[str]],
-    metrics: Metrics, on_wake: WakeHook | None,
+    metrics: Any, on_wake: WakeHook | None,
     session_units: Callable[[], Collection[str]] | None = None, floors_ready: bool = True,
     upcoming: Callable[[str, int], Awaitable[Sequence[tuple[str, str]]]] | None = None,
 ) -> WakeEvaluator:

@@ -38,9 +38,15 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.access import IdentityAccess
 from nora.domain.models import NormalizedMessage
 from nora.policy import Policy
+
+_meter = get_meter(__name__)
+_DENIED_CONVERSATIONS = _meter.create_counter("nora.denied.conversations")
+
 
 log = logging.getLogger("nora.ingest.scope")
 
@@ -54,7 +60,7 @@ async def run(
         message.conversation_type == "dm"
         and await access.resolve_account(message.platform, message.sender_id) is None
     ):
-        metrics.inc("nora_denied_conversations_total", platform=message.platform)
+        _DENIED_CONVERSATIONS.add(1, {"platform": message.platform})
         # No sender id in the line: it is somebody's number, and they are
         # nobody Nora knows.
         log.warning(
@@ -64,7 +70,7 @@ async def run(
         return False
     if policy.conversation(message.platform, message.conversation_id) is not None:
         return True
-    metrics.inc("nora_denied_conversations_total", platform=message.platform)
+    _DENIED_CONVERSATIONS.add(1, {"platform": message.platform})
     # A 1:1 chat's id is the person's number, so it is named "dm" here: the
     # operator admits a known person's DM by the id identity.toml already holds.
     where = "dm" if message.conversation_type == "dm" else message.conversation_id

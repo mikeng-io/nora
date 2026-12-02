@@ -34,12 +34,12 @@ from nora.domain.models import NormalizedMessage, PersonRef, TagContext
 from nora.domain.ports import EngageDecision, EngagementRequest
 from nora.engagement.context import TranscriptInjection
 from nora.language.computer_render import estimate_tokens
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeRecordStore
 from nora.testing.memory_graph import FakeMemoryGraph
 from nora.testing.memory_index import FakeMemoryIndex, FakeQueryEmbedder
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 MODEL = "model-a"
 ROOM = "signal:g1"
@@ -96,7 +96,7 @@ class _Memory:
         return []
 
 
-def _search(index: FakeMemoryIndex, metrics: Metrics) -> MemorySearch:
+def _search(index: FakeMemoryIndex, metrics: RecordedMetrics) -> MemorySearch:
     graph = FakeMemoryGraph()
     graph.indexed.update(index.nodes)
     room = pointer_entity("room", "u1", "signal:g1", "Generated room")
@@ -110,10 +110,10 @@ def _search(index: FakeMemoryIndex, metrics: Metrics) -> MemorySearch:
 
 async def _assemble(
     index: FakeMemoryIndex | None, msg: NormalizedMessage, *,
-    audit: FakeRecordStore | None = None, metrics: Metrics | None = None,
+    audit: FakeRecordStore | None = None, metrics: RecordedMetrics | None = None,
     persons: Persons = _PERSONS, clock: Any = None, shared: Any = None,
 ) -> TagContext:
-    metrics = metrics or Metrics()
+    metrics = metrics or metric_readback()
     policy = _policy()
     assembler = TranscriptInjection(
         audit=audit or FakeRecordStore(), memory=_Memory(),  # type: ignore[arg-type]
@@ -205,16 +205,16 @@ async def test_a_room_outside_the_policy_is_never_searched() -> None:
     assert ctx.recalled == () and index.calls == []
 
 
-async def test_a_failed_search_renders_unavailable_and_is_counted() -> None:
+async def test_a_failed_search_renders_unavailable_and_is_counted(recorded_metrics) -> None:
     """R-27: failed retrieval is visible to the model, never an empty success."""
-    metrics = Metrics()
+    metrics = metric_readback()
     index = FakeMemoryIndex(fail=RuntimeError("index down"))
     ctx = await _assemble(index, _msg(), metrics=metrics)
     assert ctx.recalled == ({"status": "unavailable", "text": "Memory could not be checked."},)
     body = build_prefill(ctx, display_name="Nora", context_window=10)[1]["content"][0]["text"]
     assert "unavailable" in body and "nothing_found" not in body
-    assert metrics.get("nora_errors_total", stage="tag_prefetch") == 1
-    assert metrics.get("nora_memory_search_total", status="unavailable") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="tag_prefetch") == 1
+    assert recorded_metrics.get('nora.memory.search', outcome="unavailable") == 1
 
 
 async def test_an_unfinished_index_says_so_on_the_block() -> None:
@@ -374,8 +374,8 @@ async def test_the_messages_own_attachment_is_not_recalled() -> None:
     assert _texts(ctx) == ["shared before"]
 
 
-async def test_a_graph_that_is_unavailable_is_counted_not_a_dead_turn() -> None:
-    metrics = Metrics()
+async def test_a_graph_that_is_unavailable_is_counted_not_a_dead_turn(recorded_metrics) -> None:
+    metrics = metric_readback()
     index = FakeMemoryIndex(
         [IndexedNode("message", "1", "ramen crawl", 10**16, origin_room="signal:g2")],
         embed_model=MODEL,
@@ -389,7 +389,7 @@ async def test_a_graph_that_is_unavailable_is_counted_not_a_dead_turn() -> None:
     assert ctx.recalled == ({"status": "unavailable", "text": "Memory could not be checked."},)
     body = build_prefill(ctx, display_name="Nora", context_window=10)[1]["content"][0]["text"]
     assert "unavailable" in body and "nothing_found" not in body
-    assert metrics.get("nora_errors_total", stage="tag_prefetch") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="tag_prefetch") == 1
 
 
 async def test_the_prefetch_preview_keeps_the_sources_time() -> None:
@@ -404,7 +404,9 @@ async def test_the_prefetch_preview_keeps_the_sources_time() -> None:
     assert str(int((at - timedelta(days=2)).timestamp() * 1000)) in ctx.recalled[0]["text"]
 
 
-async def test_a_search_past_its_bound_is_unavailable_and_counted(monkeypatch: Any) -> None:
+async def test_a_search_past_its_bound_is_unavailable_and_counted(
+    recorded_metrics, monkeypatch: Any
+) -> None:
     import asyncio
 
     from nora.engagement import context
@@ -414,18 +416,18 @@ async def test_a_search_past_its_bound_is_unavailable_and_counted(monkeypatch: A
             await asyncio.sleep(60)
 
     monkeypatch.setattr(context, "PREFETCH_TIMEOUT_SECONDS", 0.05)
-    metrics = Metrics()
+    metrics = metric_readback()
     ctx = await _assemble(_Stuck([]), _msg(), metrics=metrics)
     assert ctx.recalled == ({"status": "unavailable", "text": "Memory could not be checked."},)
     body = build_prefill(ctx, display_name="Nora", context_window=10)[1]["content"][0]["text"]
     assert "unavailable" in body and "nothing_found" not in body
-    assert metrics.get("nora_errors_total", stage="tag_prefetch") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="tag_prefetch") == 1
 
 
 async def test_prefetch_injects_new_graph_about_without_shared_words() -> None:
     from nora.domain.memory_graph import Entity, Relation
 
-    metrics = Metrics()
+    metrics = metric_readback()
     index = FakeMemoryIndex([IndexedNode("reading", "breakfast", "breakfast poll", OLD,
         origin_room=ROOM, persons=("miles",))], embed_model=MODEL)
     search = _search(index, metrics)

@@ -21,13 +21,13 @@ from opentelemetry import trace as otel_trace
 from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.models import PersonRef
 from nora.ingest.comprehension import MediaComprehension, Subject
-from nora.obs.metrics import Metrics
 from nora.testing import (
     FakeBlobStore,
     FakeMediaInterpreter,
     FakeMediaObjectStore,
     FakeMemoryStore,
 )
+from nora.testing.metrics import metric_readback
 
 MILES = PersonRef(person_id="miles", name="Miles", honcho_peer_id="miles")
 
@@ -75,7 +75,7 @@ def _job(
         store=store if store is not None else FakeMediaObjectStore(),
         interpreter=interpreter if interpreter is not None else FakeMediaInterpreter(),
         memory=memory if memory is not None else FakeMemoryStore(),
-        metrics=metrics if metrics is not None else Metrics(),
+        metrics=metrics if metrics is not None else metric_readback(),
         spawn=spawn,
         stickers_enabled=stickers_enabled,
     )
@@ -154,12 +154,12 @@ async def test_the_bytes_come_back_from_custody_rather_than_across_the_spawn():
 # --- R-27's three states ----------------------------------------------------
 
 
-async def test_a_medium_nothing_can_read_is_nothing_found_and_never_a_model_call():
+async def test_a_medium_nothing_can_read_is_nothing_found_and_never_a_model_call(recorded_metrics):
     """A PDF, an archive, a Discord lottie declared `application/json`. This is
     a real, final answer ABOUT those bytes — not a failure — and saying so is
     what stops the job retrying it on every future sighting. Handing JSON to a
     vision model is not a degraded read, it is a wrong one."""
-    metrics = Metrics()
+    metrics = metric_readback()
     interpreter = FakeMediaInterpreter()
     job, spawn = _job(interpreter=interpreter, metrics=metrics)
 
@@ -167,39 +167,39 @@ async def test_a_medium_nothing_can_read_is_nothing_found_and_never_a_model_call
     await spawn.drain()
 
     assert interpreter.calls == []
-    assert metrics.get(
-        "nora_media_comprehension_total", platform="signal", label="document",
-        status="nothing_found", reason="unreadable",
+    assert recorded_metrics.get(
+        'nora.media.comprehension', platform="signal", label="document",
+        outcome="nothing_found", reason="unreadable",
     ) == 1
 
 
-async def test_a_blob_that_cannot_be_opened_is_unavailable_not_nothing_found():
+async def test_a_blob_that_cannot_be_opened_is_unavailable_not_nothing_found(recorded_metrics):
     """Custody said the bytes were held and the store cannot produce them — a
     rotated key, a pruned volume. That says NOTHING about what the image was,
     so it can never be «there was nothing there» (R-27)."""
-    metrics = Metrics()
+    metrics = metric_readback()
     job, spawn = _job(blobs=FakeBlobStore(), metrics=metrics)
 
     _schedule(job, _subject())
     await spawn.drain()
 
-    assert metrics.get(
-        "nora_media_comprehension_total", platform="signal", label="image",
-        status="unavailable", reason="blob",
+    assert recorded_metrics.get(
+        'nora.media.comprehension', platform="signal", label="image",
+        outcome="unavailable", reason="blob",
     ) == 1
-    assert metrics.get(
-        "nora_media_comprehension_total", platform="signal", label="image",
-        status="nothing_found", reason="blob",
+    assert recorded_metrics.get(
+        'nora.media.comprehension', platform="signal", label="image",
+        outcome="nothing_found", reason="blob",
     ) == 0
 
 
-async def test_an_already_read_sha256_is_not_read_again():
+async def test_an_already_read_sha256_is_not_read_again(recorded_metrics):
     """A description is a pure function of the bytes, so the same meme
     forwarded five times is ONE read. Counted `nothing_found`/`already_read`
     rather than `ok`: nothing was comprehended on this pass, and counting a
     cache hit as ok would make the ok rate say the describer is working when it
     might not have run for days."""
-    metrics = Metrics()
+    metrics = metric_readback()
     store = FakeMediaObjectStore([MediaObject(
         sha256=SHA, media_type="image/png", size=4, source="inbound",
         title="a cat", description="a cartoon cat", content="",
@@ -213,9 +213,9 @@ async def test_an_already_read_sha256_is_not_read_again():
 
     assert interpreter.calls == []
     assert store.comprehended == []
-    assert metrics.get(
-        "nora_media_comprehension_total", platform="signal", label="image",
-        status="nothing_found", reason="already_read",
+    assert recorded_metrics.get(
+        'nora.media.comprehension', platform="signal", label="image",
+        outcome="nothing_found", reason="already_read",
     ) == 1
 
 
@@ -299,10 +299,10 @@ async def test_a_voice_note_keeps_its_words_even_when_the_summary_fails():
     assert store.comprehended == [(SHA, "", "", "喂你今日得唔得閒啊", "")]
 
 
-async def test_a_voice_note_with_no_transcript_claims_nothing():
+async def test_a_voice_note_with_no_transcript_claims_nothing(recorded_metrics):
     """STT failed, or the note was silent. There is nothing to summarize and
     nothing to claim — never a guessed transcript (R-27)."""
-    metrics = Metrics()
+    metrics = metric_readback()
     store = FakeMediaObjectStore()
     job, spawn = _job(store=store, metrics=metrics)
 
@@ -310,9 +310,9 @@ async def test_a_voice_note_with_no_transcript_claims_nothing():
     await spawn.drain()
 
     assert store.comprehended == []
-    assert metrics.get(
-        "nora_media_comprehension_total", platform="signal", label="voice note",
-        status="unavailable", reason="empty",
+    assert recorded_metrics.get(
+        'nora.media.comprehension', platform="signal", label="voice note",
+        outcome="unavailable", reason="empty",
     ) == 1
 
 
@@ -379,7 +379,7 @@ async def test_stickers_are_excluded_when_the_operator_switched_them_off():
     spawn.discard()
 
 
-async def test_a_collaborator_that_raises_costs_the_read_and_nothing_else():
+async def test_a_collaborator_that_raises_costs_the_read_and_nothing_else(recorded_metrics):
     """The job runs in a spawned task, where an exception would surface only as
     a done-callback log line. It is counted `unavailable`/`error` instead, and
     the in-flight slot is released so the next sighting is not wedged."""
@@ -388,15 +388,15 @@ async def test_a_collaborator_that_raises_costs_the_read_and_nothing_else():
         async def describe(self, *, data, media_type, label=""):
             raise RuntimeError("gateway on fire")
 
-    metrics = Metrics()
+    metrics = metric_readback()
     job, spawn = _job(interpreter=_Explodes(), metrics=metrics)
 
     _schedule(job, _subject())
     await spawn.drain()
 
-    assert metrics.get(
-        "nora_media_comprehension_total", platform="signal", label="image",
-        status="unavailable", reason="error",
+    assert recorded_metrics.get(
+        'nora.media.comprehension', platform="signal", label="image",
+        outcome="unavailable", reason="error",
     ) == 1
 
     # Not wedged: the same sha256 schedules again rather than being swallowed
@@ -409,7 +409,7 @@ async def test_a_collaborator_that_raises_costs_the_read_and_nothing_else():
 # --- what the screen catches on the way to memory ---------------------------
 
 
-async def test_an_identifier_in_a_comprehension_never_reaches_memory():
+async def test_an_identifier_in_a_comprehension_never_reaches_memory(recorded_metrics):
     """Memory is screened too. The text rides to Honcho screened by
     `scan_identifiers`; a render-time screen is the stricter position for the
     TRANSCRIPT and no position at all for memory, which does not render.
@@ -421,7 +421,7 @@ async def test_an_identifier_in_a_comprehension_never_reaches_memory():
     does: memory still records that media arrived and claims nothing about it.
     """
     memory = FakeMemoryStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     interpreter = FakeMediaInterpreter(
         "a card reading +85212345678", title="a business card")
     job, spawn = _job(interpreter=interpreter, memory=memory, metrics=metrics)
@@ -434,7 +434,7 @@ async def test_an_identifier_in_a_comprehension_never_reaches_memory():
     assert "85212345678" not in text
     assert "business card" not in text, "the whole detail goes, not just the digits"
     assert SHA[:6] in text, "the marker stays — media DID arrive"
-    assert metrics.get("nora_egress_blocks_total", kind="phone") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="phone") == 1
 
 
 async def test_a_clean_comprehension_still_reaches_memory_whole():
@@ -588,7 +588,7 @@ async def test_a_whole_read_carries_no_caveat_into_memory():
     assert "watched" not in memory.fed[0][1]
 
 
-async def test_a_write_that_did_not_land_is_not_counted_ok():
+async def test_a_write_that_did_not_land_is_not_counted_ok(recorded_metrics):
     """`SqlMediaObjectStore.comprehend` answers False on any database failure
     and the job must not count `ok` on it — the «a tick that wrote nothing
     reporting ok» shape docs/engineering/conventions-rationale.md names.
@@ -606,7 +606,7 @@ async def test_a_write_that_did_not_land_is_not_counted_ok():
         async def comprehend(self, **kw):
             return False
 
-    metrics = Metrics()
+    metrics = metric_readback()
     memory = FakeMemoryStore()
     store = _WriteFails()
     job, spawn = _job(store=store, memory=memory, metrics=metrics)
@@ -614,13 +614,13 @@ async def test_a_write_that_did_not_land_is_not_counted_ok():
     _schedule(job, _subject(), person=MILES)
     await spawn.drain()
 
-    assert metrics.get(
-        "nora_media_comprehension_total", platform="signal", label="image",
-        status="unavailable", reason="store") == 1
+    assert recorded_metrics.get(
+        'nora.media.comprehension', platform="signal", label="image",
+        outcome="unavailable", reason="store") == 1
 
-    assert metrics.get(
-        "nora_media_comprehension_total", platform="signal", label="image",
-        status="ok", reason="") == 0
+    assert recorded_metrics.get(
+        'nora.media.comprehension', platform="signal", label="image",
+        outcome="ok", reason="") == 0
     assert memory.fed == [], "nothing reached memory that nothing stored"
 
 
@@ -671,13 +671,13 @@ async def test_a_voice_note_whose_words_changed_is_still_written():
     assert [c[3] for c in store.comprehended] == ["first", "second"]
 
 
-async def test_an_unreadable_index_does_not_look_like_an_unread_blob():
+async def test_an_unreadable_index_does_not_look_like_an_unread_blob(recorded_metrics):
     """The already-read gate must tell a missing row from an unreachable
     database: `get` answers `None` for both, so a transient outage would read
     as «not yet comprehended» and the job would re-run the describer. On a
     video that is a fresh ten-window read, paid for by an index that was merely
     briefly down."""
-    metrics = Metrics()
+    metrics = metric_readback()
     interpreter = FakeMediaInterpreter()
     job, spawn = _job(
         interpreter=interpreter, store=FakeMediaObjectStore(fail=True),
@@ -687,9 +687,9 @@ async def test_an_unreadable_index_does_not_look_like_an_unread_blob():
     await spawn.drain()
 
     assert interpreter.calls == [], "the describer ran against an unknown row"
-    assert metrics.get(
-        "nora_media_comprehension_total", platform="signal", label="image",
-        status="unavailable", reason="store") == 1
+    assert recorded_metrics.get(
+        'nora.media.comprehension', platform="signal", label="image",
+        outcome="unavailable", reason="store") == 1
 
 
 async def test_concurrent_reads_are_bounded():
@@ -733,7 +733,7 @@ async def test_concurrent_reads_are_bounded():
     spawn = _CollectingSpawn()
     job = MediaComprehension(
         blobs=blobs, store=FakeMediaObjectStore(),
-        interpreter=_Slow(), memory=FakeMemoryStore(), metrics=Metrics(),
+        interpreter=_Slow(), memory=FakeMemoryStore(), metrics=metric_readback(),
         spawn=spawn, max_concurrent=3,
     )
     job.schedule(

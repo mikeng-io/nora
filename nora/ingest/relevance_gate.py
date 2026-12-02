@@ -65,13 +65,13 @@ import asyncio
 import json
 import logging
 import re
-import time
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 from xml.sax.saxutils import escape
 
 from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
 from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 from pydantic import BaseModel, Field
 
@@ -89,8 +89,12 @@ from nora.domain.ports import RecordStore
 from nora.domain.prompt import age as _age
 from nora.domain.prompt import one_line as _one_line
 from nora.domain.provenance import instruction_sha256
-from nora.obs.metrics import Metrics
+from nora.obs.logging import STAGE_UNAVAILABLE
 from nora.persons import Persons
+
+_meter = get_meter(__name__)
+_RELEVANCE_GATE = _meter.create_counter("nora.relevance.gate")
+
 
 log = logging.getLogger("nora.ingest.relevance_gate")
 
@@ -102,7 +106,7 @@ Verdict = Literal["go", "no_go"]
 VerdictSource = Literal["model", "fail_closed"]
 
 #: The fail-closed reasons, one label per distinguishable failure. This tuple
-#: IS the metric's label vocabulary — `nora/obs/metric_specs.py` reads it from
+#: IS the metric's label vocabulary — `the instrument declaration` reads it from
 #: here rather than restating it, because a hand-copied vocabulary drifts.
 GATE_ERROR_KINDS: tuple[str, ...] = (
     "call_failed",     # transport error, provider refusal — never reached a body
@@ -507,7 +511,7 @@ class RelevanceGate:
         client: ModelClient,
         prompts: PromptSource,
         records: RecordStore,
-        metrics: Metrics,
+        metrics: Any,
         persons: Persons | None = None,
         standing: StandingReader | None = None,
         transcript_limit: int = 40,
@@ -584,6 +588,10 @@ class RelevanceGate:
             "nora.relevance_gate.source": verdict.source,
             "nora.relevance_gate.error_kind": verdict.error_kind or "",
         })
+        if verdict.source == "fail_closed":
+            span = otel_trace.get_current_span()
+            span.set_attribute("error.type", verdict.error_kind or "call_failed")
+            span.set_status(otel_trace.StatusCode.ERROR)
         self._count(verdict, platform, conversation_id)
 
     async def decide(self, *, platform: str, conversation_id: str) -> GateVerdict:
@@ -652,7 +660,6 @@ class RelevanceGate:
                 raise
 
     async def _ask(self, system: str, prompt: str) -> GateVerdict:
-        started = time.perf_counter()
         try:
             completion = await asyncio.wait_for(
                 self._client.complete(system=system, prompt=prompt),
@@ -674,17 +681,6 @@ class RelevanceGate:
         except Exception:
             log.exception("relevance gate call failed; failing closed")
             return _fail_closed("call_failed")
-        finally:
-            # EVERY exit, including the two failures — `nora_debrief_seconds`'s
-            # rule one stage over: a latency series that records only successes
-            # describes the path that already works. The timeout samples are
-            # CENSORED at the ceiling (a call cut at 20s may have wanted 45),
-            # so this reads as «how long the gate is willing to wait», and the
-            # top bucket paired with `{kind="timeout"}` is what says the
-            # ceiling is the binding constraint rather than the provider.
-            self._metrics.observe(
-                "nora_relevance_gate_seconds", time.perf_counter() - started,
-            )
         if completion.finish_reason == "length":
             # NOT parsed. See the module docstring: a truncated JSON body can
             # parse into something shorter and wrong. The REAL stop reason
@@ -774,9 +770,7 @@ class RelevanceGate:
             ))
         except Exception:
             log.exception("relevance gate transcript read failed; failing closed")
-            self._metrics.inc(
-                "nora_errors_total", stage="relevance_gate_context", platform=platform,
-            )
+            STAGE_UNAVAILABLE.add(1, {"stage": 'relevance_gate_context', "platform": platform})
             return None
         if self._media_join is not None:
             # Fail-SOFT, like the standing fold's: this runs before a cheap
@@ -805,9 +799,7 @@ class RelevanceGate:
             )
         except Exception:
             log.exception("relevance gate standing read failed")
-            self._metrics.inc(
-                "nora_errors_total", stage="relevance_gate_standing", platform=platform,
-            )
+            STAGE_UNAVAILABLE.add(1, {"stage": 'relevance_gate_standing', "platform": platform})
             return None
         # The BODY AND ITS AGE. The instruction's fourth category — «a
         # commitment SHE made that is being followed up … only the standing
@@ -823,16 +815,12 @@ class RelevanceGate:
             # in the same series as a chosen one is R-23's bug: the healthy
             # outcome and the broken one become indistinguishable exactly when
             # someone needs to tell them apart.
-            self._metrics.inc(
-                "nora_relevance_gate_errors_total",
-                kind=verdict.error_kind or "call_failed", platform=platform,
-                conversation_id=conversation_id,
-            )
             return
-        self._metrics.inc(
-            "nora_relevance_gate_total", verdict=verdict.verdict, platform=platform,
-            conversation_id=conversation_id,
-        )
+        _RELEVANCE_GATE.add(1, {
+            "verdict": verdict.verdict,
+            "platform": platform,
+            "conversation_id": conversation_id,
+        })
 
 
 def parse_verdict(raw: str) -> GateVerdict:

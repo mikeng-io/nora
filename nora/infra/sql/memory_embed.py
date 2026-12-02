@@ -53,6 +53,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from opentelemetry.metrics import get_meter
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.memory_index import (
@@ -69,6 +70,11 @@ from nora.infra.embedder import (
 )
 from nora.infra.sql import memory_index
 from nora.infra.sql.memory_index import EMBED_MAX_ATTEMPTS, Embeddable
+
+_meter = get_meter(__name__)
+_MEMORY_EMBED = _meter.create_counter("nora.memory.embed")
+_MEMORY_EMBED_TRUNCATED = _meter.create_counter("nora.memory.embed.truncated")
+
 
 __all__ = ["MemoryEmbedWorker"]
 
@@ -156,8 +162,7 @@ class MemoryEmbedWorker:
         return tried
 
     def _count(self, outcome: EmbedOutcome) -> None:
-        if self._metrics is not None:
-            self._metrics.inc("nora_memory_embed_total", outcome=outcome)
+        _MEMORY_EMBED.add(1, {"outcome": outcome})
 
     async def _one(self, item: Embeddable, media_type: str) -> EmbedOutcome | None:
         """Embed one node and store or record the result. None: an image
@@ -193,8 +198,8 @@ class MemoryEmbedWorker:
                 )
             # Only a vector that was stored stands for a cut text: a node
             # that changed meanwhile is embedded again, and counted then.
-            if truncated and stored and self._metrics is not None:
-                self._metrics.inc("nora_memory_embed_truncated_total", kind=item.kind)
+            if truncated and stored:
+                _MEMORY_EMBED_TRUNCATED.add(1, {"kind": item.kind})
             return "ok"
         except (EmbedderUnavailableError, _BlobUnavailableError) as exc:
             prefix = "blob" if isinstance(exc, _BlobUnavailableError) else "unavailable"

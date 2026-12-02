@@ -23,7 +23,6 @@ from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import DeliveryStatus, NormalizedMessage
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.transit import TransitClient
-from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
 from nora.testing import FakeMemoryStore, FakeRecordStore, FakeRosterSource
 from nora.testing.managed import (
@@ -33,6 +32,7 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 from tests.unit.test_cognition_record_query_ids import NOW, ROOM, _Record, _stream
 from tests.unit.test_cognition_record_query_ids import policy as policy
@@ -73,7 +73,7 @@ async def _tools(policy, *, on_rows=None, services=None, record=None):
     tools = build_tools(
         store=store, conversation_id=ROOM, conversation_type='group',
         persons=services.access.persons_view(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room,
+        metrics=metric_readback(), room=room,
         transit_source=TransitClient(kmb_base_url='http://127.0.0.1:1',
             mtr_schedule_url='http://127.0.0.1:1/s', mtr_routes_url='http://127.0.0.1:1/r.csv',
             timeout_seconds=0.5),

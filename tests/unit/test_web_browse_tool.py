@@ -24,7 +24,6 @@ from nora.computer.wire import browse
 from nora.domain.computer import BrowseOutcome, computer_unit_scope
 from nora.infra.computer.browser import ActionPolicy, Element, Snapshot
 from nora.infra.computer.manager import TabUnavailable
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy
 from nora.testing import (
@@ -35,6 +34,7 @@ from nora.testing import (
     FakeSandboxRuntime,
     FakeStreamRedis,
 )
+from nora.testing.metrics import metric_readback
 
 ALIAS = "configured-flash"
 SITE = "https://offers.example.org/item"
@@ -57,7 +57,7 @@ def bindings_for(tmp_path):
     persons = load_persons(path)
     return {
         "store": None, "conversation_id": ROOM, "conversation_type": "group", "persons": persons,
-        "honcho": None, "deliverer": None, "metrics": Metrics(),
+        "honcho": None, "deliverer": None, "metrics": metric_readback(),
         "room": Room(platform="signal", conversation_id=ROOM, persons=persons, roster_source=None),
     }
 

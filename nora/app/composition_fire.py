@@ -4,11 +4,13 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.app.composition_helpers import _reasoning_effort
 from nora.app.compute_poller import ComputeJobPoller
 from nora.app.compute_poller import recover as compute_poller_recover
 from nora.app.fire import FirePath, proactive_occasion, reminder_occasion
-from nora.app.heartbeat import HeartbeatLoop, publish_idle_gauge, recover
+from nora.app.heartbeat import HeartbeatLoop, recover
 from nora.app.participation import ParticipationTrigger
 from nora.app.proactive_screen import ProactiveScreen
 from nora.app.raw_clients import _RelevanceGateModelClient
@@ -16,10 +18,13 @@ from nora.domain.video import VIDEO_KIND
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.participation_state import SqlParticipationStateStore
 from nora.ingest.relevance_gate import RelevanceGate
-from nora.obs.metrics import Metrics
 from nora.policy import Policy
 
 from .fire import FAILED_POLICY, lost_job_occasion
+
+_meter = get_meter(__name__)
+_COMPUTE_LOST_TOLD = _meter.create_counter("nora.compute.lost.told")
+
 
 """Fire-path, heartbeat, gate and trigger wiring steps."""
 
@@ -28,7 +33,7 @@ log = logging.getLogger("nora.app.composition")
 
 
 async def _tell_about_lost_jobs(
-    jobs: list[Any], speak: Any, slots: ConversationSlots, metrics: Metrics,
+    jobs: list[Any], speak: Any, slots: ConversationSlots, metrics: Any,
     policy: Policy, access: Any,
 ) -> None:
     """Close the promise each lost job left open, one room at a time."""
@@ -45,7 +50,7 @@ async def _tell_about_lost_jobs(
                 job.requester_person_id,
                 job.conversation_id,
             )
-            metrics.inc("nora_compute_lost_told_total", outcome=FAILED_POLICY)
+            _COMPUTE_LOST_TOLD.add(1, {"outcome": FAILED_POLICY})
             continue
         key = (job.platform, job.conversation_id)
         # `try_acquire`, the heartbeat's rule: a room already mid-turn is not
@@ -55,14 +60,14 @@ async def _tell_about_lost_jobs(
                 "could not tell %s about a lost job: the room is mid-turn",
                 job.conversation_id,
             )
-            metrics.inc("nora_compute_lost_told_total", outcome="busy")
+            _COMPUTE_LOST_TOLD.add(1, {"outcome": 'busy'})
             continue
         try:
             outcome = await speak(lost_job_occasion(job))
-            metrics.inc("nora_compute_lost_told_total", outcome=outcome)
+            _COMPUTE_LOST_TOLD.add(1, {"outcome": outcome})
         except Exception:
             log.exception("failed to tell %s about a lost job", job.conversation_id)
-            metrics.inc("nora_compute_lost_told_total", outcome="failed_error")
+            _COMPUTE_LOST_TOLD.add(1, {"outcome": 'failed_error'})
         finally:
             slots.release_and_dispatch(key)
 
@@ -96,10 +101,6 @@ async def build_recover(
         # is wired its pending rows are polled again rather than swept as lost.
         durable_kinds=(frozenset({VIDEO_KIND}) if VIDEO_KIND in compute_backends else frozenset()),
     )
-    # The liveness gauge is seeded HERE, not in `HeartbeatLoop.__init__` alone —
-    # otherwise every deployment on the shipped default (`enabled = false`)
-    # exports 0.0 forever, which reads identically to "ticked a moment ago".
-    publish_idle_gauge(metrics)
     return RecoverWiring(lost_jobs=lost_jobs)
 
 
@@ -408,6 +409,7 @@ def _path_lost_jobs(
 @dataclass(frozen=True)
 class HeartbeatWiring:
     proactive_screen: Any
+    loop: HeartbeatLoop | None
 
 
 def heartbeat(
@@ -421,8 +423,9 @@ def heartbeat(
     # "would this row be refused" should not require turning the loop on.
     proactive_screen = ProactiveScreen(policy=allowlist, notes=note_store)
 
+    loop = None
     if cfg.heartbeat.enabled and fire_path is not None:
-        heartbeat = HeartbeatLoop(
+        loop = HeartbeatLoop(
             store=reminders,
             # The SAME `slots` the engagement pipeline holds. Two instances
             # would be two locks and no serialisation at all.
@@ -439,8 +442,8 @@ def heartbeat(
             # heartbeat is, not only when the adaptor is: a proactive row written yesterday must be…
             proactive=proactive_screen,
         )
-        background.spawn(heartbeat.run())
-    return HeartbeatWiring(proactive_screen=proactive_screen)
+        background.spawn(loop.run())
+    return HeartbeatWiring(proactive_screen=proactive_screen, loop=loop)
 
 
 @dataclass(frozen=True)

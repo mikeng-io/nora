@@ -24,8 +24,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from nora.agent.tag_trace_extract import extract_tag_trace
-from nora.obs.metrics import Metrics
 from nora.testing import FakeAgentRunner, ScriptedTurn
+from nora.testing.metrics import metric_readback
 
 from .test_engagement_pipeline import _build_pipeline, _drain, _request
 
@@ -74,7 +74,7 @@ class _ReasoningCapturingRunner(FakeAgentRunner):
         trace = extract_tag_trace(
             agent, baseline=0, tag_id=ctx.tag_id,
             conversation_id=ctx.message.conversation_id, transcript=(),
-            outcome="send_reply", max_chars=10_000, metrics=Metrics(),
+            outcome="send_reply", max_chars=10_000, metrics=metric_readback(),
         )
         return stop_reason, final_text, trace
 

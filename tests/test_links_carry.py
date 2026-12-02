@@ -14,7 +14,7 @@ from nora.agent.links import LinkCarry
 from nora.agent.tools import build_tools
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.models import ConversationTarget
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
 
@@ -133,7 +133,7 @@ def _place_info_tool(links):
     persons = Persons(by_person={}, index={})
     tools = build_tools(
         store=None, conversation_id="g1", conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
         transit_source=None, route_source=_Places(),
@@ -168,7 +168,7 @@ async def test_a_refused_or_unavailable_lookup_offers_nothing():
     persons = Persons(by_person={}, index={})
     down = {t.tool_name: t for t in build_tools(
         store=None, conversation_id="g1", conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
         transit_source=None, route_source=_Down(), links=links,
@@ -203,7 +203,7 @@ def doctrine(tmp_path):
     d = tmp_path / "doctrine"
     d.mkdir()
     write(d, "constraints.md", name="guardrails", order=40, body=GUARDRAIL_BODY)
-    return DoctrineStore(d, canary="CANARY-1", display_name="Nora", metrics=Metrics()).get()
+    return DoctrineStore(d, canary="CANARY-1", display_name="Nora").get()
 
 
 def _deliverer(store, doctrine, sink, links, metrics=None):
@@ -213,19 +213,19 @@ def _deliverer(store, doctrine, sink, links, metrics=None):
     return Deliverer(store=store, adapter=sink, target=TARGET, doctrine=doctrine,
                      canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
                      message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
-                     metrics=metrics or Metrics(), links=links)
+                     metrics=metrics or metric_readback(), links=links)
 
 
-async def test_the_group_gets_the_link_the_model_dropped(store, doctrine):
+async def test_the_group_gets_the_link_the_model_dropped(recorded_metrics, store, doctrine):
     links = LinkCarry()
     links.offer(anchor="Soi.29", url=SHORT)
     sink = SinkSender()
-    metrics = Metrics()
+    metrics = metric_readback()
     assert await _deliverer(store, doctrine, sink, links, metrics).deliver(
         "去 Soi.29 啦，唔使諗",
     ) is True
     assert sink.texts == ["去 Soi.29 啦，唔使諗\n" + SHORT]
-    assert metrics.get("nora_reply_links_carried_total", outcome="appended") == 1
+    assert recorded_metrics.get('nora.reply.links.carried', outcome="appended") == 1
 
 
 async def test_the_audit_row_carries_the_link_the_group_saw(store, doctrine):
@@ -240,33 +240,33 @@ async def test_the_audit_row_carries_the_link_the_group_saw(store, doctrine):
     assert d.sent_texts == ("Soi.29 好食\n" + SHORT,)
 
 
-async def test_an_empty_reply_is_never_rescued_into_a_link(store, doctrine):
+async def test_an_empty_reply_is_never_rescued_into_a_link(recorded_metrics, store, doctrine):
     """R-4 runs FIRST. The reverse is the obvious guess, which is exactly why
     `strip_markdown` states it too — a reply that is nothing but a URL is not a
     reply she wrote."""
     links = LinkCarry()
     links.offer(anchor="Soi.29", url=SHORT)
     sink = SinkSender()
-    metrics = Metrics()
+    metrics = metric_readback()
     assert await _deliverer(store, doctrine, sink, links, metrics).deliver("   ") is False
     assert sink.texts == []
-    assert metrics.get(
-        "nora_silent_failures_total", reason="empty_reply", platform="signal",
+    assert recorded_metrics.get(
+        'nora.silent.failures', reason="empty_reply", platform="signal",
         audience="tag",
     ) == 1
 
 
-async def test_a_reply_naming_nothing_is_sent_exactly_as_written(store, doctrine):
+async def test_a_reply_naming_nothing_is_sent_exactly_as_written(recorded_metrics, store, doctrine):
     links = LinkCarry()
     links.offer(anchor="Soi.29", url=SHORT)
     sink = SinkSender()
-    metrics = Metrics()
+    metrics = metric_readback()
     await _deliverer(store, doctrine, sink, links, metrics).deliver("今晚煮飯")
     assert sink.texts == ["今晚煮飯"]
-    assert metrics.get("nora_reply_links_carried_total", outcome="appended") == 0
+    assert recorded_metrics.get('nora.reply.links.carried', outcome="appended") == 0
 
 
-async def test_the_leak_guard_sees_the_appended_bytes(store, doctrine):
+async def test_the_leak_guard_sees_the_appended_bytes(recorded_metrics, store, doctrine):
     """The carry runs BEFORE R-6/R-18, so the guards measure what LEAVES. A
     transformation sitting in front of a fail-closed guard without the guard
     seeing its output opens a hole; this proves the ordering by carrying a
@@ -274,12 +274,12 @@ async def test_the_leak_guard_sees_the_appended_bytes(store, doctrine):
     links = LinkCarry()
     links.offer(anchor="Soi.29", url="https://x.test/+85298765432")
     sink = SinkSender()
-    metrics = Metrics()
+    metrics = metric_readback()
     assert await _deliverer(store, doctrine, sink, links, metrics).deliver(
         "Soi.29 得",
     ) is False
     assert sink.texts == []
-    assert metrics.get("nora_egress_blocks_total", kind="phone") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="phone") == 1
 
 
 async def test_a_deliverer_built_without_a_carrier_behaves_exactly_as_before(store, doctrine):
@@ -292,7 +292,7 @@ async def test_a_deliverer_built_without_a_carrier_behaves_exactly_as_before(sto
     d = Deliverer(store=store, adapter=sink, target=TARGET, doctrine=doctrine,
                   canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
                   message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
-                  metrics=Metrics())
+                  metrics=metric_readback())
     assert await d.deliver("Soi.29 好食") is True
     assert sink.texts == ["Soi.29 好食"]
 
@@ -310,7 +310,7 @@ async def test_deliver_build_hands_out_the_same_carrier_it_gave_the_sender(store
         store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
         canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
         conversation_id="g1", budgets=NATIVE_TOOL_BUDGETS,
-        terminal=("send_reply",), metrics=Metrics(), audience="tag", composer=None,
+        terminal=("send_reply",), metrics=metric_readback(), audience="tag", composer=None,
     )
     handle.links.offer(anchor="Soi.29", url=SHORT)
     await handle.deliverer.deliver("Soi.29 好食")
@@ -329,7 +329,7 @@ async def test_place_info_through_a_shared_carrier_reaches_the_group(store, doct
         store=store, adapter=sink, target=TARGET, doctrine=doctrine,
         canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
         conversation_id="g1", budgets=NATIVE_TOOL_BUDGETS,
-        terminal=("send_reply",), metrics=Metrics(), audience="tag", composer=None,
+        terminal=("send_reply",), metrics=metric_readback(), audience="tag", composer=None,
     )
     await _place_info_tool(handle.links)._tool_func(name="Soi.29")
     await handle.deliverer.deliver("Soi.29 4.3 分，抵食，不過唔設訂位")

@@ -42,13 +42,13 @@ from PIL import Image
 
 from nora.domain.media import MediaBlob, MediaRef
 from nora.ingest.stickers import StickerReader
-from nora.obs.metrics import Metrics
 from nora.platform.signal.parser import parse_event
 from nora.testing import (
     FakeBlobStore,
     FakeMediaDescriptionStore,
     FakeMediaSource,
 )
+from nora.testing.metrics import metric_readback
 
 TOKEN = "sticker:8c6ce85a:15"  # noqa: S105
 BYTES = b"\x89PNG\r\n\x1a\n sticker-ish"
@@ -64,7 +64,7 @@ def _source(payload: bytes | None = BYTES) -> FakeMediaSource:
 def _reader(store, blobs=None, metrics=None) -> StickerReader:
     return StickerReader(
         blobs=blobs or FakeBlobStore(), descriptions=store,
-        metrics=metrics if metrics is not None else Metrics(),
+        metrics=metrics if metrics is not None else metric_readback(),
     )
 
 

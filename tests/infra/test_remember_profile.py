@@ -24,10 +24,10 @@ from nora.domain.profile import ProfileWriteResult
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.profile import SqlProfileStore
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeMemoryStore, FakeRosterSource
 from nora.testing.memory_index import FakeMemoryIndex
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 from tests.test_room_tools import (
     _UNREACHABLE_TRANSIT,
@@ -103,14 +103,14 @@ def _remember(
         persons=persons,
         honcho=FakeMemoryStore(),
         deliverer=SinkSender(),
-        metrics=Metrics(),
+        metrics=metric_readback(),
         room=room,
         transit_source=_UNREACHABLE_TRANSIT,
         question="",
         context_window=40,
         lineage=lineage,
         supplied_unit=UNIT,
-        memory_retrieval=MemorySearch(FakeMemoryIndex([]), Metrics()),
+        memory_retrieval=MemorySearch(FakeMemoryIndex([]), metric_readback()),
         profile=store if wired else None,
         transcript=tuple(
             TranscriptRow(
@@ -188,9 +188,9 @@ async def test_without_a_known_speaker_nothing_is_saved(persons: Any, store: Any
     tool = {t.tool_name: t for t in build_tools(
         store=_NullStore(), conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room, transit_source=_UNREACHABLE_TRANSIT,
+        metrics=metric_readback(), room=room, transit_source=_UNREACHABLE_TRANSIT,
         question="", context_window=40, lineage=_LINEAGE, supplied_unit=UNIT,
-        memory_retrieval=MemorySearch(FakeMemoryIndex([]), Metrics()), profile=store,
+        memory_retrieval=MemorySearch(FakeMemoryIndex([]), metric_readback()), profile=store,
     )}["remember"]
     result = await _call(tool, content="vegetarian")
     assert result["status"] == "refused" and result["note"].startswith("Nothing was saved")
@@ -242,14 +242,14 @@ def _dispute(
         persons=persons,
         honcho=FakeMemoryStore(),
         deliverer=SinkSender(),
-        metrics=Metrics(),
+        metrics=metric_readback(),
         room=room,
         transit_source=_UNREACHABLE_TRANSIT,
         question="",
         context_window=40,
         lineage=_LINEAGE,
         supplied_unit=UNIT,
-        memory_retrieval=MemorySearch(FakeMemoryIndex([]), Metrics()),
+        memory_retrieval=MemorySearch(FakeMemoryIndex([]), metric_readback()),
         profile=store if wired else None,
         transcript=(
             TranscriptRow(
@@ -327,7 +327,7 @@ async def test_profile_dispute_is_not_on_the_honcho_surface(persons: Any, store:
     built = build_tools(
         store=_NullStore(), conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room, transit_source=_UNREACHABLE_TRANSIT,
+        metrics=metric_readback(), room=room, transit_source=_UNREACHABLE_TRANSIT,
         question="", context_window=40, lineage=_LINEAGE, supplied_unit=UNIT,
     )
     assert "profile_dispute" not in {t.tool_name for t in built}

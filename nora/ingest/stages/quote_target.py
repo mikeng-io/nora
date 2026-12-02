@@ -20,6 +20,7 @@ from typing import Any
 
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import RecordStore
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger("nora.ingest.quote_target")
 
@@ -38,7 +39,7 @@ async def run(*, message: NormalizedMessage, audit: RecordStore, metrics: Any) -
         )
     except Exception:
         log.exception("quote target lookup failed; keeping the quote as sent")
-        metrics.inc("nora_errors_total", stage="quote_target", platform=message.platform)
+        STAGE_UNAVAILABLE.add(1, {"stage": 'quote_target', "platform": message.platform})
         return message
     if ts == quote.quoted_ts:
         return message

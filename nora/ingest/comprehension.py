@@ -54,12 +54,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any
 
 from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
 
 from nora.agent.egress import scan_identifiers
 from nora.domain.media import (
@@ -76,7 +76,13 @@ from nora.domain.ports import (
     MediaObjectStore,
     MemoryStore,
 )
+from nora.infra.honcho.client import FEED_OUTCOMES
 from nora.obs.eval_context import attach_evidence
+from nora.obs.logging import EGRESS_BLOCKS
+
+_meter = get_meter(__name__)
+_MEDIA_COMPREHENSION = _meter.create_counter("nora.media.comprehension")
+
 
 log = logging.getLogger("nora.ingest.comprehension")
 
@@ -320,7 +326,6 @@ class MediaComprehension:
             # when it might not have run for days.
             return self._count(platform, label, "nothing_found", "already_read")
 
-        started = time.perf_counter()
         if label in CONTENT_LABELS:
             result = await self._read_transcript(subject)
             content = subject.transcript
@@ -338,9 +343,6 @@ class MediaComprehension:
                 data=data, media_type=blob.media_type, label=label, **extra,
             )
             content = result.content
-        self._metrics.observe(
-            "nora_media_comprehension_seconds", time.perf_counter() - started,
-        )
 
         if not result.available:
             status = self._count(platform, label, "unavailable", result.reason or "vision")
@@ -497,7 +499,7 @@ class MediaComprehension:
                 "a media comprehension would have carried a %s identifier into "
                 "memory — feeding the marker alone", kind,
             )
-            self._metrics.inc("nora_egress_blocks_total", kind=kind)
+            EGRESS_BLOCKS.add(1, {"kind": kind})
             detail = ""
         text = f"{marker}\n{detail}" if detail else marker
         try:
@@ -512,7 +514,7 @@ class MediaComprehension:
         except Exception:
             log.exception("comprehension feed failed; memory is never load-bearing")
             ok = False
-        self._metrics.inc("honcho_feed_success" if ok else "honcho_feed_failure")
+        FEED_OUTCOMES.add(1, {"outcome": "ok" if ok else "unavailable"})
 
     @staticmethod
     def _already_read(existing: MediaObject, label: str) -> bool:
@@ -532,9 +534,9 @@ class MediaComprehension:
 
     def _count(self, platform: str, label: str, status: str, reason: str) -> Perceived:
         """Count one outcome, onto the metric and the span, and answer it."""
-        self._metrics.inc(
-            "nora_media_comprehension_total",
-            platform=platform, label=label, status=status, reason=reason,
+        _MEDIA_COMPREHENSION.add(
+            1,
+            {"platform": platform, "label": label, "reason": reason, "outcome": status},
         )
         # THE SAME R-27 ANSWER ONTO THE SPAN. The counter says how many reads
         # ended which way across the deployment; the span says how THIS one

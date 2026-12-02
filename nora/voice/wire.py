@@ -14,7 +14,6 @@ from nora.infra.sql.music_session import SqlMusicSessionStore
 from nora.infra.tts import TextFormatter as SpeechTextFormatter
 from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
-from nora.obs.metrics import Metrics
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_control import (
     BridgeDiscordPresence,
@@ -286,7 +285,7 @@ def platforms(
 def _speech_formatter(
     cfg: Any,
     prompts: DoctrineStore,
-    metrics: Metrics,
+    metrics: Any,
 ) -> SpeechTextFormatter | None:
     """`[speech.tts.format]`'s formatter, or None."""
     fmt = cfg.speech.tts.format

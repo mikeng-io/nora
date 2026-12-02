@@ -53,11 +53,20 @@ import enum
 import logging
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import PlatformIdentity
 from nora.tag import Debounce
 
 from ..slots import ConversationSlots
+
+_meter = get_meter(__name__)
+_ENGAGEMENT_TAGS = _meter.create_counter("nora.engagement.tags")
+_TAGS_DEBOUNCED = _meter.create_counter("nora.tags.debounced")
+_TAGS_DROPPED = _meter.create_counter("nora.tags.dropped")
+_TAGS_QUEUED = _meter.create_counter("nora.tags.queued")
+
 
 log = logging.getLogger("nora.engagement.admission")
 
@@ -89,7 +98,7 @@ def run(
     key = (message.platform, message.conversation_id)
     if not debounce.allow(key):                             # R-9
         log.info("debounced tag in %s", message.conversation_id)
-        metrics.inc("nora_tags_debounced_total")
+        _TAGS_DEBOUNCED.add(1)
         return Admission.REJECTED
 
     if slots.held(key):                                     # R-10: a turn is running
@@ -99,7 +108,7 @@ def run(
                 "tag_dropped_queue_full in %s (depth=%d, max=%d)",
                 message.conversation_id, depth, maximum,
             )
-            metrics.inc("nora_tags_dropped_total", reason="queue_full")
+            _TAGS_DROPPED.add(1, {"reason": 'queue_full'})
             return Admission.QUEUE_FULL
         log.info(
             "tag_queued in %s (depth=%d)", message.conversation_id, depth,
@@ -107,10 +116,10 @@ def run(
         # Counted the same as a run-now tag: a queued tag IS accepted for
         # handling, just later — dequeue does not pass back through here, so
         # this is the one and only place it is counted.
-        metrics.inc("nora_tags_total", platform=message.platform)
-        metrics.inc("nora_tags_queued_total")
+        _ENGAGEMENT_TAGS.add(1, {"nora.platform": message.platform})
+        _TAGS_QUEUED.add(1)
         return Admission.QUEUED
 
     slots.acquire(key)                                      # R-10: acquire
-    metrics.inc("nora_tags_total", platform=message.platform)
+    _ENGAGEMENT_TAGS.add(1, {"nora.platform": message.platform})
     return Admission.RUN_NOW

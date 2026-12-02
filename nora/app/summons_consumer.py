@@ -43,11 +43,12 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
+from typing import Any
 
-from nora.app.summons import SummonsOccasion
+from nora.app.summons import APP_SUMMONS, SummonsOccasion
 from nora.app.summons_inbox import SummonsInbox
 from nora.domain.summons import SummonsLedger, SummonsOutcome
-from nora.obs.metrics import Metrics
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger("nora.app.summons_consumer")
 
@@ -77,7 +78,7 @@ class SummonsConsumer:
         inbox: SummonsInbox,
         occasion: SummonsOccasion,
         ledger: SummonsLedger,
-        metrics: Metrics,
+        metrics: Any,
         clock: Callable[[], datetime],
     ) -> None:
         self._inbox = inbox
@@ -127,9 +128,7 @@ class SummonsConsumer:
                     "now %s (never retried: whether a comment went out is "
                     "unknown)", n, state,
                 )
-                self._metrics.inc(
-                    "nora_summons_total", n, outcome=state, mode=self._occasion.mode,
-                )
+                APP_SUMMONS.add(n, {"outcome": state, "mode": self._occasion.mode})
         return sum(swept.values())
 
     async def step(self, *, wait_seconds: float | None = RETRY_SECONDS) -> None:
@@ -156,7 +155,7 @@ class SummonsConsumer:
             await step()
         except Exception as exc:  # noqa: BLE001 — a loop that must outlive any step
             log.error("summons %s failed (%s)", what, type(exc).__name__)
-            self._metrics.inc("nora_errors_total", stage="summons_consumer")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'summons_consumer'})
             # A failing step must not become a hot loop.
             self._pause = RETRY_SECONDS
 

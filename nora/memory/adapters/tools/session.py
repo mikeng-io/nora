@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any, Literal
 
-from nora.agent.dream_screen import offence
+from nora.agent.dream_screen import DREAM_SCREENED, offence
 from nora.app.comprehend import Statement
 from nora.app.proactive_screen import CANCELLED_NOTE_RETIRED
 from nora.app.session_verbs import (
@@ -74,7 +74,7 @@ def _memo_screen(
     if found is None:
         return None
     reason, path = found
-    self._inc("nora_dream_screened_total", adaptor="cognition", reason=reason)
+    DREAM_SCREENED.add(1, {"adaptor": 'cognition', "reason": reason})
     return _refused(
         reason,
         f"`{path}` carries an {reason}; only a `## Kept` line may hold what "

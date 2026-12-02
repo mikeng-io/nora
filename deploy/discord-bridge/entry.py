@@ -58,7 +58,6 @@ from nora.infra.sql.music_queue import SqlMusicQueueStore
 from nora.infra.sql.music_session import SqlMusicSessionStore
 from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
-from nora.obs.metrics import Metrics
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.queue import StreamProducer
 from nora.platform.bridge.service import (
@@ -196,7 +195,7 @@ async def main(cfg: config.Config) -> None:
     voice_guild_ids = hub.guild_ids if hub is not None else frozenset()
 
     redis = aioredis.from_url(os.environ["NORA_REDIS_URL"])
-    metrics = Metrics()
+    metrics = None
     # The shared durable halves (nora.platform.bridge.service) — the same
     # collaborators Signal runs: the ONE journal→stream publisher (capture
     # never enqueues directly; the head blocks on a Redis failure and

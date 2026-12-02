@@ -72,7 +72,6 @@ from nora.language.character import (
     _within_budget,
     room_cultures_block,
 )
-from nora.obs.metrics import Metrics
 
 _PROFILE_SESSION = get_meter(__name__).create_counter("nora.profile.session")
 
@@ -645,7 +644,7 @@ class ProfilePersonAdaptor:
         keys: Mapping[str, PersonKey],
         name_of: Callable[[str | None], str],
         clock_ms: Callable[[], int],
-        metrics: Metrics | None = None,
+        metrics: Any | None = None,
         clock: Callable[[], datetime] | None = None,
         render: bool = False,
         media_join: MediaJoin | None = None,

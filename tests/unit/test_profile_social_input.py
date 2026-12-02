@@ -181,7 +181,6 @@ async def test_chat_media_readings_reach_profile_without_becoming_sender_claims(
     from nora.domain.media_join import MediaJoin
     from nora.domain.models import DeliveryStatus, TranscriptRow
     from nora.language.profile import Mention
-    from nora.obs.metrics import Metrics
     from nora.testing import FakeMediaObjectStore
 
     rows = []
@@ -209,7 +208,7 @@ async def test_chat_media_readings_reach_profile_without_becoming_sender_claims(
         evidence=_evidence(reads, None), reads=reads, keys={KEY: PK},
         name_of=lambda _pid: "Ada", clock_ms=lambda: T0, clock=lambda: NOW,
         media_join=MediaJoin(store=FakeMediaObjectStore(objects),
-                             screen=scan_identifiers, metrics=Metrics()),
+                             screen=scan_identifiers),
     )
     rendered = await adaptor.inputs(key=KEY, batch=[
         rows[0], Mention(message=replace(rows[2], row=replace(

@@ -72,7 +72,6 @@ from nora.language.profile import (
     _Run,
     _said,
 )
-from nora.obs.metrics import Metrics
 
 __all__ = [
     "PROFILE_COLLECTIVE_ADAPTOR_NAMES",
@@ -294,7 +293,7 @@ class ProfileCollectiveAdaptor(ProfilePersonAdaptor):
         keys: Mapping[str, CollectiveKey],
         name_of: Callable[[str | None], str],
         clock_ms: Callable[[], int],
-        metrics: Metrics | None = None,
+        metrics: Any | None = None,
         clock: Callable[[], datetime] | None = None,
         render: bool = False,
         media_join: Any = None,

@@ -21,6 +21,7 @@ from nora.domain.media_join import MediaJoin
 from nora.domain.models import TranscriptRow
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.notes import SqlNoteStore
+from nora.obs.eval_context import capture_eval_event
 from nora.persons import Persons
 
 from .obtain import Subject
@@ -105,15 +106,6 @@ def with_roster_senders(
     return named
 
 
-def _samples(subject: Subject, status: str) -> int:
-    """`nora_dream_sample_total{status=...}`, summed over adaptors."""
-    return int(sum(
-        v for key, v in subject.deps.metrics.snapshot().items()
-        if key and key[0] == "nora_dream_sample_total"
-        and ("status", status) in (key[1] or ())
-    ))
-
-
 def adaptor_names(subject: Subject) -> tuple[str, ...]:
     return tuple(a.name for a in subject.deps.dream_adaptors)
 
@@ -196,8 +188,6 @@ async def dream(
             raise LookupError("entity adaptor requires a known entity_key")
         key = entity_key
     before = await _notebook(subject, workspace)
-    ok_before = _samples(subject, "ok")
-    failed_before = _samples(subject, "unavailable")
 
     # The production order, verbatim: read the batch, join media, run.
     # The BATCH is always the room's, whatever the key is: a workspace-keyed
@@ -249,7 +239,8 @@ async def dream(
     if chosen.key_kind != "entity":
         batch = list(await join.enrich(batch, path="dreamer_eval")) if batch else []
 
-    outcome = await runtime.run(adaptor=chosen, key=key, batch=batch)
+    with capture_eval_event("nora.dream.sample") as samples:
+        outcome = await runtime.run(adaptor=chosen, key=key, batch=batch)
 
     after = await _notebook(subject, workspace)
     changed = [("create", title) for nid, (title, _h) in after.items()
@@ -263,6 +254,6 @@ async def dream(
         stop_reason=outcome.stop_reason,
         changed=tuple(sorted(changed)),
         written=outcome.written,
-        samples_ok=_samples(subject, "ok") - ok_before,
-        samples_failed=_samples(subject, "unavailable") - failed_before,
+        samples_ok=sum(sample["outcome"] == "ok" for sample in samples),
+        samples_failed=sum(sample["outcome"] == "unavailable" for sample in samples),
     )

@@ -96,7 +96,9 @@ def _known(person_id: str) -> bool:
     return person_id in KNOWN
 
 
-async def test_a_malformed_rollup_is_skipped_recorded_and_consumed_and_a_readable_one_is_an_item():
+async def test_a_malformed_rollup_is_skipped_recorded_and_consumed_and_a_readable_one_is_an_item(
+    recorded_metrics,
+):
     good, bad = "deviation|silence|ada|1", "deviation|silence||2"     # no person: never readable
     rig = _rig(person_known=_known)
     for ref in (good, bad):
@@ -110,14 +112,16 @@ async def test_a_malformed_rollup_is_skipped_recorded_and_consumed_and_a_readabl
     assert item["stimulus_ids"] == [1]
     assert session.agenda["skipped_stimulus_ids"] == [2]        # recorded, never silent
     assert session.agenda["retained_stimulus_ids"] == []
-    assert rig.metrics.get("nora_cognition_stimuli_skipped_total", reason="unreadable_rollup") == 1
+    assert recorded_metrics.get('nora.cognition.stimuli.skipped', reason="unreadable_rollup") == 1
     assert rig.ends() == ["closed"]
     assert 2 not in {sid for sid, *_ in rig.carried()}          # consumed: no carry, no wedge
     view = await rig.stimuli.view(unit="u1", mode="live", now_ms=rig.clock.ms, limit=10)
     assert 2 not in {x.id for x in view.pending}
 
 
-async def test_a_readable_rollup_cut_by_max_items_is_deferred_and_carried_not_skipped():
+async def test_a_readable_rollup_cut_by_max_items_is_deferred_and_carried_not_skipped(
+    recorded_metrics,
+):
     """Readability is decided from the roster, not by the grounder: the grounder
     only builds lines for the items the agenda kept, so a readable rollup cut at
     `max_items` would be labelled unreadable, dropped from `deferred` and lost,
@@ -134,13 +138,15 @@ async def test_a_readable_rollup_cut_by_max_items_is_deferred_and_carried_not_sk
     assert [i["stimulus_ids"] for i in session.agenda["items"]] == [[1]]
     assert 2 in session.agenda["deferred_stimulus_ids"]
     assert session.agenda["skipped_stimulus_ids"] == []
-    assert rig.metrics.get("nora_cognition_stimuli_skipped_total", reason="unreadable_rollup") == 0
+    assert recorded_metrics.get('nora.cognition.stimuli.skipped', reason="unreadable_rollup") == 0
     assert (2, 0, "carried", False) in rig.carried()             # returned to the next agenda
     view = await rig.stimuli.view(unit="u1", mode="live", now_ms=rig.clock.ms, limit=10)
     assert 2 in {x.id for x in view.pending}          # not consumed
 
 
-async def test_a_rollup_the_roster_does_not_know_yet_is_retained_and_returns_once_it_does():
+async def test_a_rollup_the_roster_does_not_know_yet_is_retained_and_returns_once_it_does(
+    recorded_metrics,
+):
     """The choice (DEC-245): a roster miss is not permanent. The stimulus is
     RETAINED as a carry row that waits, so it is never consumed unseen, never
     raises the `rollup` trigger (a waiting stimulus does not wake), and is an
@@ -155,7 +161,7 @@ async def test_a_rollup_the_roster_does_not_know_yet_is_retained_and_returns_onc
     (_, first, _), = rig.ledger.sessions
     assert _rollup_items(first) == [] and rig.ends() == ["closed"]
     assert (1, 0, "carried", True) in rig.carried()
-    assert rig.metrics.get("nora_cognition_stimuli_skipped_total",
+    assert recorded_metrics.get('nora.cognition.stimuli.skipped',
                            reason="roster_miss_rollup") == 1
     # ... it is still pending, and it does NOT wake the unit again, however long we wait
     for _ in range(3):

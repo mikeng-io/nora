@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 
 from opentelemetry import baggage
 from opentelemetry import context as otel_context
@@ -14,6 +15,22 @@ log = logging.getLogger(__name__)
 EVAL_EVIDENCE_KEY = "nora.eval.evidence"
 EVAL_CAPTURE_BAGGAGE = "nora.eval.capture"
 
+_EventCapture = tuple[str, list[dict[str, str]]]
+_event_captures: ContextVar[tuple[_EventCapture, ...]] = ContextVar(
+    "eval_event_captures", default=(),
+)
+
+
+@contextmanager
+def capture_eval_event(name: str) -> Iterator[list[dict[str, str]]]:
+    """Collect one evidence event within the current subject operation."""
+    captured: list[dict[str, str]] = []
+    token = _event_captures.set((*_event_captures.get(), (name, captured)))
+    try:
+        yield captured
+    finally:
+        _event_captures.reset(token)
+
 
 def eval_capture_enabled() -> bool:
     return callable(otel_context.get_value(EVAL_EVIDENCE_KEY))
@@ -21,6 +38,9 @@ def eval_capture_enabled() -> bool:
 
 def record_eval_event(name: str, attributes: dict[str, str]) -> None:
     """Keep eval content only in the private process-local recorder."""
+    for wanted, captured in _event_captures.get():
+        if wanted == name:
+            captured.append(attributes.copy())
     evidence = otel_context.get_value(EVAL_EVIDENCE_KEY)
     if callable(evidence):
         evidence("event", name=name, attributes=attributes)

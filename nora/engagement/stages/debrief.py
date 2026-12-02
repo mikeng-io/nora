@@ -107,13 +107,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import tzinfo
 from typing import Any, Protocol
 
 from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
 from opentelemetry.util.types import AttributeValue
 
 from nora.agent.dream_screen import screen
@@ -144,7 +144,21 @@ from nora.engagement.debrief_render import (
     shown_step_tool_names,
 )
 from nora.infra.sql.standing_revise import standing_revise
-from nora.obs.metrics import Metrics
+from nora.obs.eval_context import record_eval_event
+
+_meter = get_meter(__name__)
+_DEBRIEF_PRIOR = _meter.create_counter("nora.debrief.prior")
+_STANDING_OVERFLOW_REFUSALS = _meter.create_counter("nora.standing.overflow.refusals")
+_STANDING_WORKING_SET_EXPIRED_DROPPED = _meter.create_counter(
+    "nora.standing.working.set.expired.dropped"
+)
+_STANDING_WORKING_SET_OVERFLOW_REFUSALS = _meter.create_counter(
+    "nora.standing.working.set.overflow.refusals"
+)
+_STANDING_WORKING_SET_UNSOURCED_DROPPED = _meter.create_counter(
+    "nora.standing.working.set.unsourced.dropped"
+)
+
 
 log = logging.getLogger("nora.engagement.debrief")
 
@@ -296,7 +310,7 @@ def _working_set(
     prior: tuple[WorkingSetItem, ...],
     max_items: int,
     max_chars: int,
-    metrics: Metrics,
+    metrics: Any,
     content_checks: bool = True,
 ) -> tuple[WorkingSetItem, ...]:
     """The revised `working_set`, from the model's raw array
@@ -373,12 +387,12 @@ def _working_set(
             # EXACTLY — equality, never a substring match, so a description
             # that merely mentions the tool cannot pass as sourced.
             if not any(name.lower() == source.lower() for name in shown_steps):
-                metrics.inc("nora_standing_working_set_unsourced_dropped_total")
+                _STANDING_WORKING_SET_UNSOURCED_DROPPED.add(1)
                 continue
         elif now_ms - carried > ttl_ms:
             # A CARRY-FORWARD past its own TTL: dropped here, deterministically
             # — never kept merely because the model re-stated it.
-            metrics.inc("nora_standing_working_set_expired_dropped_total")
+            _STANDING_WORKING_SET_EXPIRED_DROPPED.add(1)
             continue
         candidates.append(WorkingSetItem(
             what=what, source=source,
@@ -410,7 +424,7 @@ def _working_set(
         working_set_to_json(survivors), separators=(",", ":"), ensure_ascii=False,
     ))
     if len(survivors) > max_items or rendered_chars > max_chars:
-        metrics.inc("nora_standing_working_set_overflow_refusals_total")
+        _STANDING_WORKING_SET_OVERFLOW_REFUSALS.add(1)
         return prior
     return survivors
 
@@ -463,10 +477,6 @@ class Wiring:
     working_set_max_chars: int = DEFAULT_WORKING_SET_MAX_CHARS
 
 
-
-
-
-
 def _fold_lineage(prior: Standing | None, requirements: dict[str, Any]) -> Any:
     """The lineage a fold's write carries: the prior's, UNION the entries
     the retained Record's own `DisclosureRequirement`s produce, on EVERY
@@ -515,7 +525,7 @@ async def fold_unit(
     tag_traces: Any,
     client: ModelClient,
     objective: ObjectiveSource,
-    metrics: Metrics,
+    metrics: Any,
     display_name: str,
     timeout_seconds: float,
     store_timeout_seconds: float,
@@ -541,7 +551,6 @@ async def fold_unit(
 
     Never raises: this runs after the session's outcome is already recorded.
     """
-    started = time.perf_counter()
     outcome = "error"
     try:
         # The saved Record's own identity — `save` is fire-and-forget and the
@@ -670,9 +679,8 @@ async def fold_unit(
                       trace.tag_id)
         outcome = "error"
     finally:
-        metrics.inc("nora_debrief_total", outcome=outcome, source="cognition")
-        metrics.observe(
-            "nora_debrief_seconds", time.perf_counter() - started)
+        record_eval_event("nora.standing.fold", {"outcome": outcome, "source": "cognition"})
+        otel_trace.get_current_span().set_attribute("nora.debrief.outcome", outcome)
 
 
 #: Sections an item's write may name, by kind — `check_ledger_op`'s own
@@ -827,7 +835,6 @@ def _unchanged(entry: Any, subject: str, sections: dict[str, str]) -> bool:
     )
 
 
-
 async def run(
     *,
     trace: TagTrace,
@@ -835,7 +842,7 @@ async def run(
     store: StandingStore,
     client: ModelClient,
     objective: ObjectiveSource,
-    metrics: Metrics,
+    metrics: Any,
     display_name: str,
     record_store: RecordStore,
     max_chars: int,
@@ -868,7 +875,6 @@ async def run(
     failures — a latency series that only records successes describes the path
     that already works.
     """
-    started = time.perf_counter()
     outcome = "error"
     cid = trace.conversation_id if conversation_id is None else conversation_id
     try:
@@ -889,10 +895,7 @@ async def run(
             )
             outcome = "unavailable"
             return
-        metrics.inc(
-            "nora_debrief_prior_total",
-            prior="read" if prior is not None else "absent",
-        )
+        _DEBRIEF_PRIOR.add(1, {"prior": 'read' if prior is not None else 'absent'})
 
 
         # THE WATERMARK BATCH READ. The fold reads the NEXT `fold_batch` rows
@@ -981,7 +984,7 @@ async def run(
             first = _check(reply, trace.tag_id)
             if first[0] is None or len(first[0]) <= max_chars:
                 return first
-            metrics.inc("nora_standing_overflow_refusals_total", stage="first")
+            _STANDING_OVERFLOW_REFUSALS.add(1, {"stage": 'first'})
             # Its OWN span, not a second event on the first one. The retry is a
             # different prompt producing a different answer, and a trace that
             # folded them together would show one generation whose input does
@@ -1009,7 +1012,7 @@ async def run(
             # The second refusal. Nothing is written and the PRIOR position
             # stands — a coherent stale position beats a sentence cut in half,
             # and truncating here would be a silent eviction.
-            metrics.inc("nora_standing_overflow_refusals_total", stage="final")
+            _STANDING_OVERFLOW_REFUSALS.add(1, {"stage": 'final'})
             log.warning(
                 "debrief: the fold would not fit %d characters even after "
                 "consolidating (tag=%s); keeping the prior position",
@@ -1201,21 +1204,7 @@ async def run(
         log.exception("debrief failed (tag=%s); keeping the prior position",
                       trace.tag_id)
     finally:
-        metrics.observe("nora_debrief_seconds", time.perf_counter() - started)
-        metrics.inc("nora_debrief_total", outcome=outcome)
-        # The fold's verdict on the span the pipeline opened around this call.
-        # `nora_debrief_total` already carries it as a series; the span is what
-        # makes «this fold, on this tag» answerable — and it sits beside the
-        # generation children, so a `refused_overflow` is one click from the
-        # over-long body that caused it. In the `finally` because every exit
-        # sets `outcome` and then leaves by a different door.
-        #
-        # `outcome` and nothing else: it is a local `str` that cannot raise on
-        # read. `client.model` is an injected property, and this `finally` sits
-        # past every handler in this function — a raise from someone else's
-        # getter here would escape `run`, which the module docstring promises
-        # can never happen. The model name is on the generation children, where
-        # a raise is inside the guarded region.
+        record_eval_event("nora.standing.fold", {"outcome": outcome, "source": source})
         otel_trace.get_current_span().set_attributes({"nora.debrief.outcome": outcome})
 
 

@@ -25,8 +25,8 @@ from nora.agent.room import Room
 from nora.agent.surface import WORKER_ONLY_TOOLS
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget
-from nora.obs.metrics import Metrics
 from nora.testing import FakeBrowserRunner, FakeMemoryStore, FakeSandboxRuntime
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,7 +54,7 @@ def _deliverer() -> Deliverer:
     return Deliverer(
         store=_FakeStore(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="t1", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag", metrics=Metrics(),
+        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag", metrics=metric_readback(),
     )
 
 
@@ -119,7 +119,7 @@ def _surface(registry: ToolRegistry, *, defer: bool):
     return registry.surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
-        metrics=Metrics(), room=_room(), defer=defer,
+        metrics=metric_readback(), room=_room(), defer=defer,
     )
 
 
@@ -172,7 +172,7 @@ def _built_tools(registry: ToolRegistry, *, dream_adaptor: str = "proactive") ->
     return registry.build(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
-        metrics=Metrics(), room=_room(), dream_adaptor=dream_adaptor,
+        metrics=metric_readback(), room=_room(), dream_adaptor=dream_adaptor,
     )
 
 
@@ -288,7 +288,7 @@ def test_non_discord_catalog_omits_music_tools():
     signal = registry.surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
-        metrics=Metrics(), room=signal_room,
+        metrics=metric_readback(), room=signal_room,
     )
     assert not {t.tool_name for t in signal.tools} & music
     # The catalogue is derived from the SAME admitted set, so it cannot
@@ -297,7 +297,7 @@ def test_non_discord_catalog_omits_music_tools():
     discord = registry.surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
-        metrics=Metrics(), room=_room(),
+        metrics=metric_readback(), room=_room(),
     )
     assert music <= {t.tool_name for t in discord.tools}
     assert music <= discord.admitted
@@ -556,7 +556,7 @@ def test_specs_carry_the_same_budgets_as_budgets():
         # The DECLARED surface — see `_built_tools`. Without an adaptor name
         # this compares the table against the tag catalog, which is missing
         # `search_memory_workspace` on purpose.
-        metrics=Metrics(), room=_room(), dream_adaptor="proactive",
+        metrics=metric_readback(), room=_room(), dream_adaptor="proactive",
     )
     # Every BUILT spec's budget matches `budgets`. `budgets` is a superset:
     # it also carries the plugin-provided `skills` budget (DEC-50), which R-7
@@ -586,7 +586,7 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
     agent = factory.create_agent(
         model=model, system_prompt="p", tools=tools, pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=ToolRegistry().budgets(),
-                        terminal=ToolRegistry().terminal_tools(), metrics=Metrics()),
+                        terminal=ToolRegistry().terminal_tools(), metrics=metric_readback()),
         trace_attributes={},
         retry=factory.build_retry_policy(timeout_seconds=30.0),
     )
@@ -630,7 +630,7 @@ def test_every_tool_declares_whether_it_can_be_asked_about_another_moment():
         # The DECLARED surface — see `_built_tools`. Without an adaptor name
         # this compares the table against the tag catalog, which is missing
         # `search_memory_workspace` on purpose.
-        metrics=Metrics(), room=_room(), dream_adaptor="proactive",
+        metrics=metric_readback(), room=_room(), dream_adaptor="proactive",
     )
     assert {s.name: s.time_shiftable for s in specs} == {
         name: spec.time_shiftable
@@ -801,7 +801,7 @@ def test_unauthorized_conversations_veto_message_never_names_mcp_tools():
     budgets = registry.budgets()  # allowed_mcp defaults empty: unauthorized
     guard = ReplyGuard(
         conversation_id="g1", budgets=budgets, terminal=registry.terminal_tools(),
-        metrics=Metrics(),
+        metrics=metric_readback(),
     )
     message = guard.evaluate("totally_made_up_tool", {})
     assert message is not None
@@ -852,7 +852,7 @@ async def test_the_built_surface_gates_a_servers_tools_on_its_aggregate_budget()
     tools = {t.tool_name: t for t in registry.build(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
-        metrics=Metrics(), room=_room(), allowed_mcp=frozenset({"demo"}),
+        metrics=metric_readback(), room=_room(), allowed_mcp=frozenset({"demo"}),
     ) if t.tool_name.startswith("demo_")}
     assert set(tools) == {"demo_server_status", "demo_weekly"}
     first = [e async for e in tools["demo_server_status"].stream({"toolUseId": "a"}, {})]
@@ -880,7 +880,7 @@ def test_build_includes_only_the_allowed_mcp_servers_tools():
     tools = registry.build(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
-        metrics=Metrics(), room=_room(), allowed_mcp=frozenset({"demo"}),
+        metrics=metric_readback(), room=_room(), allowed_mcp=frozenset({"demo"}),
     )
     names = {t.tool_name for t in tools}
     assert {"demo_server_status", "demo_weekly"} <= names

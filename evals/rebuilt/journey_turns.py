@@ -325,7 +325,7 @@ async def observed_turn(ctx: dict[str, Any], *, subject: Any, driver: Any,
         after = await state_mod.snapshot(
             cast(AsyncEngine, reads), unit=scope.unit, rooms=scope.rooms,
             profile_keys=scope.profile_keys, now_ms=_now_ms(),
-            metrics=subject.deps.metrics)
+            metrics=None)
     trajectory = wake_trajectory(
         bound, wake_id=binding["wake_id"],
         session_id=binding["session_id"], tokens=None)

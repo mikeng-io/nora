@@ -19,7 +19,6 @@ from nora.domain.managed import (
     room_scope_id,
 )
 from nora.domain.management import Scope, ScopeKind
-from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
 from nora.testing import FakeRosterSource
 from nora.testing.managed import (
@@ -28,6 +27,7 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.metrics import metric_readback
 from nora.testing.reminders import FakeReminderStore
 from tests.unit.test_scoped_engagement_names import (
     _M_PERSON,
@@ -56,7 +56,7 @@ def _tools(room, store):
     deps = ToolDeps(
         store=None, conversation_id="g1", conversation_type="group",
         persons=room.access.persons_view(), honcho=None, deliverer=None,
-        metrics=Metrics(), room=room, transit_source=None,
+        metrics=metric_readback(), room=room, transit_source=None,
         reminders=store, clock=lambda: _T0)
     return {tool.name: tool.call for tool in build(deps)}
 
@@ -206,7 +206,7 @@ async def test_a_sibling_only_requesters_due_reminder_fails_the_fire_time_rechec
         store=store,
         slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
         access=access, clock=lambda: _T0 + timedelta(hours=3),
-        metrics=Metrics(), tick_seconds=60.0, fire=_fire)
+        metrics=metric_readback(), tick_seconds=60.0, fire=_fire)
     await loop.tick()
 
     # The denial at the consumer's own (room, person) re-check: the

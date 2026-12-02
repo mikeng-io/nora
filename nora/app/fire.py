@@ -72,11 +72,12 @@ from datetime import datetime
 from typing import Any
 
 from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
 from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.access import IdentityAccess
 from nora.agent.catalog.model import turn_occasion
-from nora.agent.guards import ReplyGuard
+from nora.agent.guards import ReplyGuard, record_silent_failure
 from nora.agent.lineage import (
     LineagePolicy,
     excluded,
@@ -181,6 +182,7 @@ from nora.engagement.computer_context import ComputerContextReader
 from nora.engagement.context import StandingNotesReader, tag_provenance
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.mentions import MentionRenderer
+from nora.engagement.pipeline import PARTIAL_REPLIES, RECOVERED_REPLIES
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.stages import deliver, feedback
 from nora.engagement.stages.invoke import AgentRunner
@@ -196,10 +198,16 @@ from nora.obs.determination import (
     render_mirror,
     window_from,
 )
-from nora.obs.logging import bind_tag_id, clear_tag_id
-from nora.obs.metrics import Metrics
+from nora.obs.logging import STAGE_UNAVAILABLE, bind_tag_id, clear_tag_id
 from nora.persons import Persons
 from nora.policy import Policy
+
+_meter = get_meter(__name__)
+_PARTICIPATION_SILENCE = _meter.create_counter("nora.participation.silence")
+_PARTICIPATION_SPOKE = _meter.create_counter("nora.participation.spoke")
+_PROACTIVE_SILENCE = _meter.create_counter("nora.proactive.silence")
+_PROACTIVE_SPOKE = _meter.create_counter("nora.proactive.spoke")
+
 
 log = logging.getLogger("nora.app.fire")
 
@@ -219,11 +227,11 @@ FAILED_TIMEOUT = "failed_timeout"
 
 # The three `nora_errors_total{stage=...}` labels the participation turn's
 # memory reads raise. NAMED CONSTANTS, not literals at the call
-# site, for the reason `nora/obs/metric_specs.py` states about label
+# site, for the reason `the instrument declaration` states about label
 # vocabularies: an operator filtering on a stage is filtering on a string, and
 # a stage spelled two ways is two series neither of which is the truth. They
-# are declared in `metric_specs`' own `nora_errors_total` description, and
-# `tests/unit/test_metric_specs_stages.py` is what keeps the two from drifting.
+# are declared in `instrument declarations`' own `nora_errors_total` description, and
+# `tests/unit/test_instrument declarations_stages.py` is what keeps the two from drifting.
 #
 # TWO and not one, because they are two different failures and an operator
 # must not have to guess which half of the context went blind: a speaker's
@@ -587,7 +595,7 @@ class FirePath:
         records: RecordStore,
         memory: MemoryStore,
         doctrine_store: DoctrineStore,
-        metrics: Metrics,
+        metrics: Any,
         runner: AgentRunner,
         adapters: Mapping[str, PlatformAdapter],
         registry: ToolRegistry,
@@ -900,9 +908,7 @@ class FirePath:
                 # turn beats no turn (R-5-adjacent). The counter is what says the
                 # turn ran blind.
                 log.exception("fire context read failed; continuing with an empty transcript")
-                self._metrics.inc(
-                    "nora_errors_total", stage="fire_context", platform=occasion.platform,
-                )
+                STAGE_UNAVAILABLE.add(1, {"stage": 'fire_context', "platform": occasion.platform})
 
         # The same one-name-space projection the tag path applies (DEC-80). A fire
         # turn renders the SAME transcript block through the SAME prefill, so
@@ -932,9 +938,7 @@ class FirePath:
                 # Its OWN stage, not `fire_context`: an operator asking which
                 # half of the context went blind must not have to guess.
                 log.exception("fire peer_card read failed; continuing without it")
-                self._metrics.inc(
-                    "nora_errors_total", stage="fire_peer_card", platform=occasion.platform,
-                )
+                STAGE_UNAVAILABLE.add(1, {"stage": 'fire_peer_card', "platform": occasion.platform})
 
         # The unit is resolved ONCE per turn and read by several tiers (notes,
         # memos, the decision log), so the `notes` guard is not the whole
@@ -1075,9 +1079,7 @@ class FirePath:
             )
         except Exception:
             log.exception("fire presence read failed; continuing with the network alone")
-            self._metrics.inc(
-                "nora_errors_total", stage="fire_presence", platform=occasion.platform,
-            )
+            STAGE_UNAVAILABLE.add(1, {"stage": 'fire_presence', "platform": occasion.platform})
             return None
 
     async def _read_memory(
@@ -1128,10 +1130,7 @@ class FirePath:
             # RAISE, and this catches a port that simply never answers while
             # the heartbeat holds this conversation's slot.
             log.exception("fire memory read exceeded its bound; continuing without it")
-            self._metrics.inc(
-                "nora_errors_total", stage=STAGE_FIRE_MEMORY,
-                platform=occasion.platform,
-            )
+            STAGE_UNAVAILABLE.add(1, {"stage": STAGE_FIRE_MEMORY, "platform": occasion.platform})
             return ()
         return people
 
@@ -1196,15 +1195,15 @@ class FirePath:
                     "fire people-in-window read failed for one speaker; "
                     "continuing without them", exc_info=result,
                 )
-                self._metrics.inc(
-                    "nora_errors_total", stage=STAGE_FIRE_PEOPLE,
-                    platform=occasion.platform,
+                STAGE_UNAVAILABLE.add(
+                    1,
+                    {"stage": STAGE_FIRE_PEOPLE, "platform": occasion.platform},
                 )
                 continue
             if not result.reachable:
-                self._metrics.inc(
-                    "nora_errors_total", stage=STAGE_FIRE_PEOPLE,
-                    platform=occasion.platform,
+                STAGE_UNAVAILABLE.add(
+                    1,
+                    {"stage": STAGE_FIRE_PEOPLE, "platform": occasion.platform},
                 )
                 continue
             if result.conclusions:
@@ -1321,10 +1320,7 @@ class FirePath:
                 "tier cannot be scoped to a unit; continuing without it",
                 occasion.platform, occasion.conversation_id,
             )
-            self._metrics.inc(
-                "nora_errors_total", stage="fire_unit",
-                platform=occasion.platform,
-            )
+            STAGE_UNAVAILABLE.add(1, {"stage": 'fire_unit', "platform": occasion.platform})
             return None
         if convo is None:
             log.warning(
@@ -1332,10 +1328,7 @@ class FirePath:
                 "be scoped to a unit; continuing without it",
                 occasion.platform, occasion.conversation_id,
             )
-            self._metrics.inc(
-                "nora_errors_total", stage="fire_unit",
-                platform=occasion.platform,
-            )
+            STAGE_UNAVAILABLE.add(1, {"stage": 'fire_unit', "platform": occasion.platform})
             return None
         return convo.unit
 
@@ -1357,10 +1350,7 @@ class FirePath:
             return tuple(await self._notes.standing(unit=unit))
         except Exception:
             log.exception("fire note-index read failed; continuing without it")
-            self._metrics.inc(
-                "nora_errors_total", stage="fire_notes",
-                platform=occasion.platform,
-            )
+            STAGE_UNAVAILABLE.add(1, {"stage": 'fire_notes', "platform": occasion.platform})
             return ()
 
     async def _read_memos(self, occasion: Event, unit: str | None) -> tuple[Memo, ...]:
@@ -1373,9 +1363,7 @@ class FirePath:
             return tuple(await self._memos.kept(unit=unit))
         except Exception:
             log.exception("fire memo-index read failed; continuing without it")
-            self._metrics.inc(
-                "nora_errors_total", stage="fire_memos", platform=occasion.platform,
-            )
+            STAGE_UNAVAILABLE.add(1, {"stage": 'fire_memos', "platform": occasion.platform})
             return ()
 
     async def _read_culture(self, occasion: Event) -> CultureRevision | None:
@@ -1668,9 +1656,7 @@ class FirePath:
             ), timeout=self._standing_store_timeout_seconds)
         except Exception:
             log.exception("fire shared-state read failed")
-            self._metrics.inc(
-                "nora_errors_total", stage="shared_state",
-                platform=occasion.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'shared_state', "platform": occasion.platform})
             return SharedView(
                 unit=unit, status="unavailable",
                 as_of_ms=int(time.time() * 1000),
@@ -1783,10 +1769,7 @@ class FirePath:
                     "unreadable (%s) in %s",
                     sorted(missing_required), occasion.conversation_id,
                 )
-                self._metrics.inc(
-                    "nora_errors_total", stage="shared_state",
-                    platform=occasion.platform,
-                )
+                STAGE_UNAVAILABLE.add(1, {"stage": 'shared_state', "platform": occasion.platform})
                 return "failed_error"
         # TRUE SHADOW: while the mirror is wired, a participation turn NEVER
         # live-sends — `send_permitted` is forced False so the Deliverer holds
@@ -2215,18 +2198,14 @@ class FirePath:
             if self._llm_state is not None:
                 self._llm_state.last_success_at = time.time()
             if proactive:
-                self._metrics.inc(
-                    "nora_proactive_spoke_total", platform=occasion.platform,
-                )
+                _PROACTIVE_SPOKE.add(1, {"platform": occasion.platform})
                 await self._determined(
                     occasion, ctx, doctrine, verdict="spoke",
                     texts=handle.deliverer.sent_texts, held=False,
                     stop_reason=stop_reason,
                 )
             if participation:
-                self._metrics.inc(
-                    "nora_participation_spoke_total", platform=occasion.platform,
-                )
+                _PARTICIPATION_SPOKE.add(1, {"platform": occasion.platform})
                 await self._determined(
                     occasion, ctx, doctrine, verdict="spoke",
                     texts=handle.deliverer.sent_texts, held=False,
@@ -2239,9 +2218,10 @@ class FirePath:
             return SENT
         except Exception:
             log.exception("fire turn failed (tag=%s); staying silent", ctx.tag_id)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="handler_error",
-                platform=occasion.platform, audience=audience,
+            record_silent_failure(
+                reason='handler_error',
+                platform=occasion.platform,
+                audience=audience,
             )
             # Whatever the invocation reported, this turn did NOT reach its end —
             # which is what makes `pipeline_error` reachable for a fault raised
@@ -2266,10 +2246,7 @@ class FirePath:
                         "partial_reply: %d %s message(s) sent, then %s "
                         "(tag=%s)", messages, occasion.kind, reason, ctx.tag_id,
                     )
-                    self._metrics.inc(
-                        "nora_partial_replies_total", reason=reason,
-                        platform=occasion.platform,
-                    )
+                    PARTIAL_REPLIES.add(1, {"reason": reason, "platform": occasion.platform})
 
     async def _invoke(
         self,
@@ -2312,7 +2289,6 @@ class FirePath:
         branch below never fires on that occasion, so there it is only ever a
         draft, never a delivered message.
         """
-        started = time.perf_counter()
         stop_reason: str | None = None
         # DEC-93: the prose the model wrote instead of calling `send_reply`.
         # A fire turn has nobody watching a 👀, but it has the same tool-choice
@@ -2367,29 +2343,16 @@ class FirePath:
                 )
         except TimeoutError:
             log.error("fire turn invocation_timeout (tag=%s)", ctx.tag_id)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="invocation_timeout",
-                platform=platform, audience=audience,
+            record_silent_failure(
+                reason='invocation_timeout',
+                platform=platform,
+                audience=audience,
             )
             failure = FAILED_TIMEOUT
         except Exception:
             log.exception("fire turn llm_error (tag=%s); staying silent", ctx.tag_id)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="llm_error",
-                platform=platform, audience=audience,
-            )
+            record_silent_failure(reason='llm_error', platform=platform, audience=audience)
             failure = FAILED_ERROR
-        finally:
-            # `audience` on both, and it is not symmetry for its own sake: this
-            # turn was bounded by `[heartbeat] timeout_seconds`, not the tag
-            # tier's, so an unlabelled sample blends two populations with two
-            # different ceilings and describes neither. Same for the stop
-            # reason — the `limit_.*` alarm has to say which path ran out of
-            # budget, because the caps differ.
-            self._metrics.observe(
-                "nora_llm_latency_seconds", time.perf_counter() - started,
-                audience=audience,
-            )
         # AFTER the try/finally and before anything is recovered or delivered,
         # for `nora.engagement.stages.invoke.run`'s reason: a fire turn that
         # timed out or raised still writes what its loop had already done, and
@@ -2403,10 +2366,6 @@ class FirePath:
         # store await here would wedge it.
         if reasoning_watch is not None:
             await reasoning_watch.flush()
-        if stop_reason is not None:
-            self._metrics.inc(
-                "nora_llm_stop_reason_total", reason=stop_reason, audience=audience,
-            )
         # DEC-93, before the silent-failure accounting: recover the prose she
         # wrote without routing it through the tool. Same narrow conditions as
         # the tag path — `end_turn` only, nothing delivered, non-empty — and
@@ -2431,7 +2390,7 @@ class FirePath:
             and final_text.strip()
             and await deliverer.deliver(final_text, source="recovered")
         ):
-            self._metrics.inc("nora_recovered_replies_total", platform=platform)
+            RECOVERED_REPLIES.add(1, {"platform": platform})
             log.warning(
                 "fire turn recovered a reply written WITHOUT send_reply "
                 "(tag=%s, %d chars)", ctx.tag_id, len(final_text),
@@ -2452,16 +2411,12 @@ class FirePath:
                 # malfunction and falls through to `nora_silent_failures_total`
                 # below, NEVER here, or the budget-cut signal would read as
                 # success.
-                self._metrics.inc(
-                    "nora_participation_silence_total", platform=platform,
-                )
+                _PARTICIPATION_SILENCE.add(1, {"platform": platform})
             elif proactive and stop_reason not in deliver.BUDGET_STOP_REASONS:
                 # The same healthy default for the proactive act turn: she read
                 # the room again and declined her own earlier intention. Its
                 # own series, same budget-cut exclusion.
-                self._metrics.inc(
-                    "nora_proactive_silence_total", platform=platform,
-                )
+                _PROACTIVE_SILENCE.add(1, {"platform": platform})
             else:
                 # The loop finished and she never called `send_reply`, or one of
                 # R-8's caps cut it off. Labelled the way `check_outcome` labels it
@@ -2472,10 +2427,7 @@ class FirePath:
                     stop_reason if stop_reason in deliver.BUDGET_STOP_REASONS else "no_send_call"
                 )
                 log.warning("fire turn %s (tag=%s); nothing was sent", reason, ctx.tag_id)
-                self._metrics.inc(
-                    "nora_silent_failures_total", reason=reason,
-                    platform=platform, audience=audience,
-                )
+                record_silent_failure(reason=reason, platform=platform, audience=audience)
         if self._tag_trace_store is not None:
             from nora.domain.tag_trace import TagTrace
             convo = (self._policy.conversation(platform, ctx.message.conversation_id)
@@ -2670,15 +2622,15 @@ class FirePath:
                     "participation shadow mirror not delivered: %s (tag=%s)",
                     handle.deliverer.last_outcome or "unknown", ctx.tag_id,
                 )
-                self._metrics.inc(
-                    "nora_errors_total", stage="participation_shadow",
-                    platform=occasion.platform,
+                STAGE_UNAVAILABLE.add(
+                    1,
+                    {"stage": 'participation_shadow', "platform": occasion.platform},
                 )
         except Exception:
             log.exception("participation shadow mirror failed (tag=%s)", ctx.tag_id)
-            self._metrics.inc(
-                "nora_errors_total", stage="participation_shadow",
-                platform=occasion.platform,
+            STAGE_UNAVAILABLE.add(
+                1,
+                {"stage": 'participation_shadow', "platform": occasion.platform},
             )
 
     async def post_gate_verdict(
@@ -2769,17 +2721,12 @@ class FirePath:
                     handle.deliverer.last_outcome or "unknown",
                     platform, conversation_id,
                 )
-                self._metrics.inc(
-                    "nora_errors_total", stage="relevance_gate_shadow",
-                    platform=platform,
-                )
+                STAGE_UNAVAILABLE.add(1, {"stage": 'relevance_gate_shadow', "platform": platform})
         except Exception:
             log.exception(
                 "relevance gate shadow post failed (%s/%s)", platform, conversation_id,
             )
-            self._metrics.inc(
-                "nora_errors_total", stage="relevance_gate_shadow", platform=platform,
-            )
+            STAGE_UNAVAILABLE.add(1, {"stage": 'relevance_gate_shadow', "platform": platform})
 
     async def _gate_verdict_text(
         self, *, platform: str, conversation_id: str, score: float | None,
@@ -2883,9 +2830,7 @@ class FirePath:
             # omitted label records `platform=""` (`Metrics._full_labels`) — a
             # sample invisible to `nora_errors_total{platform="signal"}`, which
             # is the filter an operator reaches for first.
-            self._metrics.inc(
-                "nora_errors_total", stage="fire_feedback", platform=platform,
-            )
+            STAGE_UNAVAILABLE.add(1, {"stage": 'fire_feedback', "platform": platform})
 
 
 def _window_query(transcript: Sequence[TranscriptRow]) -> str:

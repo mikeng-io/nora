@@ -16,6 +16,7 @@ from time import monotonic
 from typing import Any
 
 import sqlalchemy as sa
+from opentelemetry.metrics import get_meter
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -46,8 +47,21 @@ from nora.infra.sql.schema import (
     RELATION_EVIDENCE,
 )
 
-# Each branch probes an endpoint index. Scope is applied inside each probe,
-# including the seed probe. Record relations establish reachability only.
+_meter = get_meter(__name__)
+_MEMORY_GRAPH_WALK_DEPTH = _meter.create_histogram(
+    "nora.memory.graph.walk.depth",
+    explicit_bucket_boundaries_advisory=(0, 1, 2, 3, 4),
+)
+_MEMORY_GRAPH_WALK_NODES = _meter.create_histogram(
+    "nora.memory.graph.walk.nodes",
+    explicit_bucket_boundaries_advisory=(0, 1, 5, 10, 20, 50, 100, 200),
+)
+_MEMORY_GRAPH_WALK = _meter.create_histogram(
+    "nora.memory.graph.walk", unit="s",
+    explicit_bucket_boundaries_advisory=(0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30),
+)
+
+# Scope applies inside each endpoint probe, including the seed.
 WALK_SQL = """
 WITH RECURSIVE paths(kind, id, depth, seen, edge) AS (
  SELECT s.kind, s.id, 0, ARRAY[s.kind || ':' || s.id], NULL::text
@@ -106,7 +120,6 @@ def walk_sql(query: Walk) -> tuple[str, dict[str, Any]]:
     from sqlalchemy.dialects import postgresql
 
     from nora.infra.sql.memory_read import _in_scope
-
     n = MEMORY_NODE.alias("scoped_node")
     scoped_select = sa.select(n.c.kind, n.c.source_id, n.c.origin_room).where(
         _in_scope(n, query.scope)
@@ -116,7 +129,6 @@ def walk_sql(query: Walk) -> tuple[str, dict[str, Any]]:
         compile_kwargs={"render_postcompile": True},
     )
     predicate = re.sub(r":(\w+)::([A-Z]+(?:\[\])?)", r"CAST(:\1 AS \2)", str(compiled))
-
     # Correlated endpoint probes use the memory_node key index. No whole-unit preload.
     def permitted(kind: str, ident: str) -> str:
         # Only code-owned column expressions and a compiled bound predicate enter SQL.
@@ -142,7 +154,6 @@ def walk_sql(query: Walk) -> tuple[str, dict[str, Any]]:
                 AND (CAST(:until_ms AS bigint) IS NULL
                   OR extract(epoch FROM page.fetched_at)*1000<=:until_ms)
                 AND CAST(:only_person AS text) IS NULL)))"""  # noqa: S608
-
     conditions = [permitted("r.src_kind", "r.src_id"), permitted("r.dst_kind", "r.dst_id")]
     conditions.append("""(NOT (r.rel=ANY(CAST(:location_rels AS text[]))) OR (
         r.persons <@ CAST(:presence AS text[]) AND NOT EXISTS (
@@ -233,7 +244,6 @@ async def node_fields(conn: AsyncConnection, keys: set[Key]) -> dict[Key, Mappin
     from uuid import UUID
 
     from nora.infra.sql import schema
-
     tables = {
         "message": schema.MESSAGES,
         "note": schema.NOTE,
@@ -393,11 +403,9 @@ class SqlMemoryGraph:
         self.engine = engine
         self.metrics = metrics
         self.statement_timeout_ms = statement_timeout_ms
-
     async def upsert_entity(self, entity: Entity) -> Entity:
         async with self.engine.begin() as conn:
             return await upsert_entity(conn, entity)
-
     async def stage_and_admit(
         self,
         *,
@@ -484,7 +492,6 @@ class SqlMemoryGraph:
                     )
                 )
             return admitted
-
     async def aliases(self, *, unit: str) -> Mapping[str, Key]:
         async with self.engine.begin() as conn:
             rows = (
@@ -503,7 +510,6 @@ class SqlMemoryGraph:
                 for r in rows
                 for name in (r["name"], *r["aliases"])
             }
-
     async def candidates(
         self,
         *,
@@ -558,7 +564,6 @@ class SqlMemoryGraph:
                 .mappings()
                 .all()
             )
-
             def rank(r: Mapping[Any, Any]) -> tuple[Any, ...]:
                 attrs = r["attributes"]
                 point = attrs.get("location")
@@ -576,12 +581,10 @@ class SqlMemoryGraph:
                     and datetime.fromisoformat(end) >= window[0]
                 )
                 return (not r["exact"], distance, not overlap, -r["score"], r["id"])
-
             return tuple(
                 entity_row({column.name: r[column.name] for column in ENTITY.c})
                 for r in sorted(rows, key=rank)[: max(0, min(limit, 5))]
             )
-
     async def topic_activity(self, *, unit: str, topic: Key, at: datetime) -> TopicActivity:
         if topic[0] != "topic":
             raise ValueError("topic key required")
@@ -622,7 +625,6 @@ class SqlMemoryGraph:
             return TopicActivity("ok" if persons else "nothing_found", persons)
         except (SQLAlchemyError, OSError, TimeoutError):
             return TopicActivity("unavailable")
-
     async def walk(self, seeds: tuple[Key, ...], query: Walk) -> Subgraph:
         started = monotonic()
         result = Subgraph("unavailable")
@@ -702,7 +704,6 @@ class SqlMemoryGraph:
                 }
                 if source_keys:
                     from nora.infra.sql.memory_read import _columns, _node
-
                     n = MEMORY_NODE.alias("n")
                     stmt = sa.select(*_columns(n)).where(
                         sa.tuple_(n.c.kind, n.c.source_id).in_(index_keys)
@@ -752,10 +753,9 @@ class SqlMemoryGraph:
         except (SQLAlchemyError, OSError, TimeoutError):
             result = Subgraph("unavailable")
         finally:
-            if self.metrics is not None:
-                self.metrics.observe("nora_memory_graph_walk_seconds", monotonic() - started)
-                self.metrics.observe("nora_memory_graph_walk_nodes", len(result.nodes))
-                self.metrics.observe("nora_memory_graph_walk_depth", depth)
+            _MEMORY_GRAPH_WALK.record(monotonic() - started)
+            _MEMORY_GRAPH_WALK_NODES.record(len(result.nodes))
+            _MEMORY_GRAPH_WALK_DEPTH.record(depth)
         return result
 
     async def enqueue(self, item: WorkItem) -> WorkItem:

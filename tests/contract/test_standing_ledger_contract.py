@@ -10,7 +10,7 @@ from nora.domain.tag_trace import TagTrace
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.standing_ledger import SqlStandingLedger
 from nora.infra.sql.tag_traces import SqlTagTraceStore
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from nora.testing.standing_ledger import InMemoryStandingLedger
 
 
@@ -49,7 +49,7 @@ async def ledger(request):
             await conn.execute(sa.text(
                 "TRUNCATE standing_decision, standing_commitment, "
                 "standing_thread, tag_trace CASCADE"))
-        s = SqlStandingLedger(engine, metrics=Metrics())
+        s = SqlStandingLedger(engine, metrics=metric_readback())
         traces = SqlTagTraceStore(engine)
         from nora.domain.lineage import message as origin_message
         from nora.domain.turn_record import DisclosureRequirement

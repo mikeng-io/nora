@@ -748,27 +748,9 @@ series look plausible on their own.
 
 ### A declared metric with no call site is a lie
 
-An UNdeclared metric is a `KeyError` at the first increment. A declared one
-with no increment renders its `# HELP`/`# TYPE` header and nothing else, which
-on a dashboard is a series that is genuinely always zero: the reading «this
-never happens», not «this is not wired».
-
-Two on master then — `nora_fact_candidates_total` and
-`nora_fact_entity_unresolved_total` in `nora/obs/metric_specs.py`. *(Both went
-with the knowledge tier when it was deprecated and deleted on 2026-09-07, issue
-#115 — the instance stands as the war-story, and the rule it earned is
-unchanged.)* The second was named in the note tier's own block as «the exact
-defect this block was written to close» — the argument for shipping three note
-counters instead of the ten that tier's spec names — while it sat unwired
-itself. `nora_store_busy_total` scans the same way and is NOT an instance: its call site was deliberately deleted with the SQLite WAL
-apparatus (DEC-51), and the name is retained because names are append-only.
-
-The declared-metric gate exists:
-`tests/architecture/test_every_recorded_metric_is_declared.py` checks recorded
-names against declarations. A call site whose name it cannot read statically
-must be pinned there, never skipped. This checks increments have declarations;
-the reverse question, a declared name with no call site, still needs the scan
-over `nora/obs/metric_specs.py` and `metrics.inc(` (issue #56).
+Every instrument is declared and recorded by its owner.
+`tests/architecture/test_every_recorded_metric_is_declared.py` checks both
+directions against the OpenTelemetry instrument declarations and calls.
 
 ### Label vocabularies are derived, never hand-copied
 

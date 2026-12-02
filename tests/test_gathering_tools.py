@@ -10,9 +10,9 @@ from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.app.gatherings import GatheringService
 from nora.domain.models import PersonRef
-from nora.obs.metrics import Metrics
 from nora.testing import FakeMemoryStore, FakeRosterSource
 from nora.testing.gatherings import FakeGatheringStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.fakes import SinkSender
 
 MILES = PersonRef(person_id="miles", name="Miles Novak", honcho_peer_id="miles")
@@ -107,7 +107,7 @@ def _room(
 def _tools(
     *,
     events: GatheringService | None,
-    metrics: Metrics | None = None,
+    metrics: RecordedMetrics | None = None,
     tagger: PersonRef | None = MILES,
     conversation_id: str = GROUP,
     trigger_message_ids: tuple[int, ...] = (),
@@ -120,7 +120,7 @@ def _tools(
         persons=_FakePersons(MILES),
         honcho=FakeMemoryStore(),
         deliverer=SinkSender(),
-        metrics=metrics or Metrics(),
+        metrics=metrics or metric_readback(),
         room=_room(
             tagger=tagger, conversation_id=conversation_id,
             trigger_message_ids=trigger_message_ids,

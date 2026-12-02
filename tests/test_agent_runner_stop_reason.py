@@ -24,7 +24,7 @@ from nora.agent.registry import ToolRegistry
 from nora.app.agent_runner import LiveAgentRunner
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import NormalizedMessage, TagContext
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from tests.fakes import FixedModelSource
 
 BUDGETS = ToolRegistry().budgets()
@@ -134,7 +134,7 @@ async def _run(
     stop_reason, _final_text, _trace = await runner.invoke(
         doctrine=_doctrine(), tools=[_tool()], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-                         metrics=Metrics()),
+                         metrics=metric_readback()),
         tag_message="<tag_message/>", limits=limits, ctx=_ctx(), trace_attributes={},
     )
     return stop_reason, model
@@ -253,7 +253,7 @@ async def _run_returning_text(
     return await runner.invoke(
         doctrine=_doctrine(), tools=[_tool()], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-                         metrics=Metrics()),
+                         metrics=metric_readback()),
         tag_message="<tag_message/>", limits=limits, ctx=_ctx(), trace_attributes={},
     )
 
@@ -279,7 +279,7 @@ def test_a_guard_cancelled_model_call_is_not_treated_as_her_words():
     assert scan_reply(veto) is None            # R-18 cannot see it
     guard = ReplyGuard(
         conversation_id="g1", budgets={"send_reply": 1}, terminal={"send_reply"},
-        metrics=Metrics(),
+        metrics=metric_readback(),
     )
     assert guard.cancelled_model_call is False
 
@@ -341,7 +341,7 @@ async def _run_recording(
     stop_reason, final_text, _trace = await runner.invoke(
         doctrine=_doctrine(), tools=[_tool()], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-                         metrics=Metrics()),
+                         metrics=metric_readback()),
         tag_message="<tag_message/>", limits=limits, ctx=_ctx(), trace_attributes={},
     )
     return stop_reason, final_text, model

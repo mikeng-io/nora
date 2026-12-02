@@ -43,7 +43,6 @@ from nora.infra.video_gen import (
     MiniMaxVideoBackend,
 )
 from nora.obs.logging import bind_tag_id, setup_logging
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import permissive_policy
 from nora.testing import (
@@ -55,6 +54,7 @@ from nora.testing import (
     FakeRecordStore,
     ScriptedTurn,
 )
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.unit.test_fire_path import _fire_path, _FireAdapter
 from tests.unit.test_subagent_tools import _room
 from tests.unit.test_subagent_worker import MILES, PLATFORM, ROOM, _Persons
@@ -68,14 +68,12 @@ CLIP = (
     "?Expires=1791000000&OSSAccessKeyId=LTAI5tExampleKey&Signature=abc%2Fdef%3D"
 )
 
-
 # ---- the provider, as a mock transport ---------------------------------------------------
 
 
 class _Provider:
     """MiniMax's two endpoints. `create` is the answer to the POST; `polls` the successive
     answers to GET, the last one repeating."""
-
     def __init__(self, *, create: httpx.Response | Exception | None = None,
                  polls: list[httpx.Response | Exception] | None = None,
                  clips: list[httpx.Response | Exception] | None = None) -> None:
@@ -120,13 +118,12 @@ class _Clock:
 
 
 def _backend(provider: _Provider, clock: _Clock | None = None,
-             metrics: Metrics | None = None) -> MiniMaxVideoBackend:
+             metrics: RecordedMetrics | None = None) -> MiniMaxVideoBackend:
     return MiniMaxVideoBackend(
         api_key="k", model="MiniMax-H3", resolution="480P", duration_seconds=15, ratio="3:4",
-        metrics=metrics or Metrics(), transport=httpx.MockTransport(provider.handler),
+        metrics=metrics or metric_readback(), transport=httpx.MockTransport(provider.handler),
         clock=clock or _Clock(),
     )
-
 
 # ---- the adapter -------------------------------------------------------------------------
 
@@ -181,11 +178,11 @@ def test_a_request_never_holds_a_first_frame_and_references():
     httpx.Response(500, text="upstream down"),
     httpx.Response(200, json={"base_resp": {"status_code": 2013, "status_msg": "invalid params"}}),
 ])
-async def test_a_refused_create_starts_nothing(answer):
-    metrics = Metrics()
+async def test_a_refused_create_starts_nothing(recorded_metrics, answer):
+    metrics = metric_readback()
     out = await _backend(_Provider(create=answer), metrics=metrics).start(VideoRequest("x"))
     assert out.status == "refused" and out.job_id == ""
-    assert metrics.get("nora_video_jobs_total", outcome="refused") == 1
+    assert recorded_metrics.get('nora.video.jobs', outcome="refused") == 1
 
 
 async def test_an_unreachable_provider_at_create_is_unavailable():
@@ -206,7 +203,6 @@ async def test_a_reference_that_is_not_an_image_is_refused_before_any_call():
         VideoRequest("x", references=(VideoReference("b" * 64, b"not an image"),)))
     assert out.status == "refused"
     assert provider.requests == []
-
 
 # ---- clips and voice notes as references ---------------------------------------------------
 
@@ -351,12 +347,11 @@ async def test_succeeded_without_a_link_is_a_failure_not_a_blank_delivery():
         job_id="T123@1790000000")
     assert (out.status, out.failure_reason) == (JobStatus.FAILED, "no_url")
 
-
 # ---- fetching the finished clip (keep it, send it) ------------------------------------------
 
 
 def _done(clips: list[httpx.Response | Exception], clock: _Clock | None = None,
-          metrics: Metrics | None = None) -> tuple[MiniMaxVideoBackend, _Provider]:
+          metrics: RecordedMetrics | None = None) -> tuple[MiniMaxVideoBackend, _Provider]:
     provider = _Provider(polls=[_task("succeeded", content={"url": CLIP})], clips=clips)
     return _backend(provider, clock=clock, metrics=metrics), provider
 
@@ -367,16 +362,16 @@ async def _ready(backend: MiniMaxVideoBackend) -> JobResult:
     return await backend.fetch_result(job_id="T123@1790000000", result=polled)
 
 
-async def test_a_succeeded_clip_is_fetched_and_its_bytes_ride_on_the_result():
-    metrics = Metrics()
+async def test_a_succeeded_clip_is_fetched_and_its_bytes_ride_on_the_result(recorded_metrics):
+    metrics = metric_readback()
     backend, provider = _done([httpx.Response(200, content=MP4)], metrics=metrics)
     out = await _ready(backend)
     assert (out.status, out.media, out.media_type) == (JobStatus.SUCCEEDED, MP4, "video/mp4")
     assert out.summary == READY_SUMMARY and out.report == READY_SUMMARY
     assert [str(r.url) for r in provider.requests if r.url.host.endswith("aliyuncs.com")] == [
         CLIP]
-    assert metrics.get("nora_video_clip_keep_total", outcome="downloaded") == 1
-    assert metrics.get("nora_video_jobs_total", outcome="succeeded") == 1
+    assert recorded_metrics.get('nora.video.clip.keep', outcome="downloaded") == 1
+    assert recorded_metrics.get('nora.video.jobs', outcome="succeeded") == 1
 
 
 def _unsized(data: bytes) -> httpx.Response:
@@ -393,34 +388,38 @@ def _unsized(data: bytes) -> httpx.Response:
      "too_large"),
     (_unsized(MP4 + b"\x00" * MAX_CLIP_BYTES), "too_large"),
 ])
-async def test_bytes_that_can_never_be_the_clip_deliver_its_link_at_once(answer, outcome):
+async def test_bytes_that_can_never_be_the_clip_deliver_its_link_at_once(
+    recorded_metrics, answer, outcome
+):
     """A body that is not an MP4 (an error page answered 200) or is past the cap is never
     attached: the link goes instead, and she is told it is a link that expires."""
-    metrics = Metrics()
+    metrics = metric_readback()
     backend, _ = _done([answer], metrics=metrics)
     out = await _ready(backend)
     assert (out.status, out.url, out.media) == (JobStatus.SUCCEEDED, CLIP, None)
     assert out.summary == LINK_SUMMARY and "24 hours" in out.summary
-    assert metrics.get("nora_video_clip_keep_total", outcome=outcome) == 1
+    assert recorded_metrics.get('nora.video.clip.keep', outcome=outcome) == 1
 
 
 @pytest.mark.parametrize("failure", [httpx.ConnectError("blip"), httpx.Response(403),
                                      httpx.ReadTimeout("slow")])
-async def test_a_failed_fetch_waits_for_the_next_tick_then_delivers_the_link(failure):
+async def test_a_failed_fetch_waits_for_the_next_tick_then_delivers_the_link(
+    recorded_metrics, failure
+):
     """Transient: the row stays pending (RUNNING) and the next tick fetches again; past the
     deadline the link is delivered rather than the clip lost."""
-    metrics = Metrics()
+    metrics = metric_readback()
     clock = _Clock()
     backend, _ = _done([failure], clock=clock, metrics=metrics)
     first = await _ready(backend)
     assert first.status is JobStatus.RUNNING
-    assert metrics.get("nora_video_clip_keep_total", outcome="retry") == 1
-    assert metrics.get("nora_video_jobs_total", outcome="succeeded") == 0
+    assert recorded_metrics.get('nora.video.clip.keep', outcome="retry") == 1
+    assert recorded_metrics.get('nora.video.jobs', outcome="succeeded") == 0
     clock.t += KEEP_DEADLINE_SECONDS + 1
     last = await _ready(backend)
     assert (last.status, last.url, last.media) == (JobStatus.SUCCEEDED, CLIP, None)
     assert last.summary == LINK_SUMMARY
-    assert metrics.get("nora_video_clip_keep_total", outcome="gave_up") == 1
+    assert recorded_metrics.get('nora.video.clip.keep', outcome="gave_up") == 1
 
 
 async def test_a_fetch_that_fails_once_then_succeeds_delivers_the_clip():
@@ -442,14 +441,16 @@ async def test_a_fetch_that_never_finishes_is_cut_at_its_wall(monkeypatch):
     assert (await _ready(backend)).status is JobStatus.RUNNING
 
 
-async def test_a_held_room_costs_no_download_and_the_clip_is_fetched_once_it_is_free():
+async def test_a_held_room_costs_no_download_and_the_clip_is_fetched_once_it_is_free(
+    recorded_metrics,
+):
     """The fetch waits for the room's slot. Held on tick 1: no fetch, the
     row stays pending. Free on tick 2: one fetch, delivered with the clip."""
     store = FakeComputeJobStore()
     job = _row(VIDEO_KIND)
     await store.create(job)
     provider = _Provider(polls=[_task("succeeded", content={"url": CLIP})])
-    metrics = Metrics()
+    metrics = metric_readback()
     slots = ConversationSlots(maxlen=16, spawn=lambda c: None)
     spoken: list[Any] = []
 
@@ -470,14 +471,14 @@ async def test_a_held_room_costs_no_download_and_the_clip_is_fetched_once_it_is_
     await poller.tick()
     assert fetches() == 0 and spoken == []
     assert (await store.get(job.id)).state is ComputeJobState.PENDING
-    assert metrics.get("nora_video_clip_keep_total", outcome="downloaded") == 0
+    assert recorded_metrics.get('nora.video.clip.keep', outcome="downloaded") == 0
     slots.release_and_dispatch((job.platform, job.conversation_id))
     await poller.tick()
     assert fetches() == 1
     (event,) = spoken
     assert event.attachments[0].content == MP4 and event.attached_urls == ()
     assert (await store.get(job.id)).state is ComputeJobState.DONE
-    assert metrics.get("nora_video_clip_keep_total", outcome="downloaded") == 1
+    assert recorded_metrics.get('nora.video.clip.keep', outcome="downloaded") == 1
 
 
 async def test_a_fetch_that_must_wait_leaves_the_row_unclaimed_for_the_next_tick():
@@ -497,7 +498,7 @@ async def test_a_fetch_that_must_wait_leaves_the_row_unclaimed_for_the_next_tick
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={VIDEO_KIND: _backend(provider)}, speak=speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=Metrics(),
+        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=metric_readback(),
         tick_seconds=1.0, clock=lambda: NOW,
     )
     await poller.tick()
@@ -531,7 +532,6 @@ def test_the_signed_link_never_reaches_the_log(tmp_path, caplog):
     assert all("/output/clip_8f2a.mp4 " in m for m in fetched)
     assert "Signature=" not in text and "Expires=" not in text and "OSSAccessKeyId" not in text
     assert not any("?" in m.split(" ")[3] for m in fetched)
-
 
 # ---- the desk: the daily cap ---------------------------------------------------------------
 
@@ -651,7 +651,7 @@ async def _deliver_through_the_poller(
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={VIDEO_KIND: backend}, speak=speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=Metrics(),
+        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=metric_readback(),
         tick_seconds=1.0, clock=lambda: NOW,
     )
     await poller.tick()
@@ -897,7 +897,6 @@ async def test_a_held_clip_from_yesterday_does_not_count_against_today():
     assert (second.status, second.reason) == ("unavailable", "row_not_written")
     assert len(starter.calls) == 2
 
-
 # ---- the tool --------------------------------------------------------------------------------
 
 
@@ -984,7 +983,6 @@ class _Media:
             [{"sha256": sha, "media_type": media_type} for sha, media_type in self._held])
         return [row]
 
-
 #: Stand-ins for a clip, a voice note and a document someone sent; the desk's starter never
 #: decodes them, so only their media types (as ingest recorded them) matter here.
 CLIP_BYTES = b"\x00\x00\x00\x18ftypisom-clip"
@@ -1011,7 +1009,7 @@ async def _tool_rig(
                             blobs=blobs)
     specs = registry.specs(
         store=_Media(*held), conversation_id=ROOM, conversation_type="group",
-        persons=_Persons(), honcho=None, deliverer=None, metrics=Metrics(), room=_room(),
+        persons=_Persons(), honcho=None, deliverer=None, metrics=metric_readback(), room=_room(),
     )
     tools = {s.name: s.call for s in specs}
     return (tools["video_create"], sha), starter, store
@@ -1036,7 +1034,7 @@ async def test_after_a_refused_reference_the_words_only_call_still_runs():
     budget must not veto that call because the refused one spent it."""
     (call, sha), starter, _ = await _tool_rig(refs=False)
     guard = ReplyGuard(conversation_id=ROOM, budgets=ToolRegistry().budgets(),
-                       terminal=ToolRegistry().terminal_tools(), metrics=Metrics())
+                       terminal=ToolRegistry().terminal_tools(), metrics=metric_readback())
     bind_tag_id("tag-w")
     assert guard.evaluate("video_create", {"prompt": "x", "reference": sha[:6]}) is None
     assert (await call(prompt="a cat sings", reference=sha[:6]))["status"] == "unavailable"
@@ -1250,7 +1248,7 @@ async def test_a_refusal_that_says_why_reaches_her_note():
     registry = ToolRegistry(video=_desk(store, _Refusing()), video_ref_kinds=frozenset())
     specs = registry.specs(
         store=_Media(), conversation_id=ROOM, conversation_type="group", persons=_Persons(),
-        honcho=None, deliverer=None, metrics=Metrics(), room=_room(),
+        honcho=None, deliverer=None, metrics=metric_readback(), room=_room(),
     )
     call = {s.name: s.call for s in specs}["video_create"]
     bind_tag_id("tag-r")
@@ -1267,7 +1265,6 @@ async def test_the_cap_refusal_says_why():
     out = await call(prompt="two")
     assert out["status"] == "refused"
     assert "limit" in out["note"] and "1 of 1" in out["note"]
-
 
 # ---- boot recovery ---------------------------------------------------------------------------
 
@@ -1287,11 +1284,10 @@ async def test_recovery_keeps_a_durable_video_row_pending_and_sweeps_the_rest():
     video, worker = _row(VIDEO_KIND), _row(SUBAGENT_KIND, "bj1")
     await store.create(video)
     await store.create(worker)
-    swept = await recover(store=store, metrics=Metrics(), now=NOW,
+    swept = await recover(store=store, metrics=metric_readback(), now=NOW,
                           durable_kinds=frozenset({VIDEO_KIND}))
     assert [r.id for r in swept] == [worker.id]
     assert (await store.get(video.id)).state is ComputeJobState.PENDING
-
 
 # ---- delivery --------------------------------------------------------------------------------
 
@@ -1342,7 +1338,7 @@ async def _deliver_a_finished_clip(
     adapter = _AttachingAdapter()
     prompts: list[str] = []
     records = FakeRecordStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics, adapter=adapter,
         registry=ToolRegistry(), records=records,
@@ -1370,7 +1366,9 @@ async def _deliver_a_finished_clip(
             "records": records, "metrics": metrics, "job": job}
 
 
-async def test_a_finished_clip_is_kept_and_reaches_the_room_as_an_attachment(doctrine_store):
+async def test_a_finished_clip_is_kept_and_reaches_the_room_as_an_attachment(
+    recorded_metrics, doctrine_store
+):
     """The clip is in Nora's own storage, the room receives the video
     itself, and the provider's link appears neither in the room nor in what she read."""
     blobs, media = FakeBlobStore(), FakeMediaObjectStore()
@@ -1401,12 +1399,14 @@ async def test_a_finished_clip_is_kept_and_reaches_the_room_as_an_attachment(doc
     assert sha in str(row.get("media_json"))
     # The job row keeps the provider link (provenance; the cap counts the clip regardless).
     assert out["row"].state is ComputeJobState.DONE and out["row"].result_url == CLIP
-    metrics = out["metrics"]
-    assert metrics.get("nora_video_clip_keep_total", outcome="stored") == 1
-    assert metrics.get("nora_reply_links_carried_total", outcome="media_attached") == 1
+    out["metrics"]
+    assert recorded_metrics.get('nora.video.clip.keep', outcome="stored") == 1
+    assert recorded_metrics.get('nora.reply.links.carried', outcome="media_attached") == 1
 
 
-async def test_a_clip_the_store_refused_is_still_attached_and_counted(doctrine_store):
+async def test_a_clip_the_store_refused_is_still_attached_and_counted(
+    recorded_metrics, doctrine_store
+):
     """A failed store costs the library entry, never the delivery (`generate_image`'s rule)."""
     media = FakeMediaObjectStore()
     out = await _deliver_a_finished_clip(
@@ -1415,8 +1415,8 @@ async def test_a_clip_the_store_refused_is_still_attached_and_counted(doctrine_s
     assert media.saved == []
     ((attachment,),) = out["adapter"].attached
     assert attachment.content == MP4
-    assert out["metrics"].get("nora_video_clip_keep_total", outcome="unstored") == 1
-    assert out["metrics"].get("nora_video_clip_keep_total", outcome="stored") == 0
+    assert recorded_metrics.get('nora.video.clip.keep', outcome="unstored") == 1
+    assert recorded_metrics.get('nora.video.clip.keep', outcome="stored") == 0
 
 
 async def test_a_finished_clip_reaches_the_room_with_its_link(doctrine_store):

@@ -20,7 +20,6 @@ from nora.domain.media_join import MediaJoin
 from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stages import media as media_stage
-from nora.obs.metrics import Metrics
 from nora.platform.instagram.parser import parse_event
 from nora.platform.registry import MediaSourceRegistry
 from nora.testing import (
@@ -30,6 +29,7 @@ from nora.testing import (
     FakeMediaSource,
     FakeMemoryStore,
 )
+from nora.testing.metrics import metric_readback
 
 THUMB_URL = "https://cdn.example/thumb.jpg"
 PHOTO_URL = "https://cdn.example/photo.jpg"
@@ -112,7 +112,7 @@ class _Wiring:
         self.spawn = _CollectingSpawn()
         self.job = MediaComprehension(
             blobs=self.blobs, store=self.store, interpreter=self.interpreter,
-            memory=FakeMemoryStore(), metrics=Metrics(), spawn=self.spawn,
+            memory=FakeMemoryStore(), metrics=metric_readback(), spawn=self.spawn,
         )
         source = FakeMediaSource({
             f"attachment:{THUMB_URL}": PIXELS,
@@ -127,7 +127,7 @@ class _Wiring:
         assert message is not None
         staged = await media_stage.run(
             message=message, sources=self.sources, blobs=self.blobs,
-            media_store=self.store, metrics=Metrics(), comprehension=self.job,
+            media_store=self.store, metrics=metric_readback(), comprehension=self.job,
         )
         await self.spawn.drain()
         return staged
@@ -187,7 +187,7 @@ async def test_an_unread_thumbnail_renders_a_bare_handle_that_claims_nothing():
     wiring = _Wiring()
     shared = await wiring.ingest(_shared_reel_event())
     join = MediaJoin(
-        store=wiring.store, screen=scan_identifiers, metrics=Metrics(),
+        store=wiring.store, screen=scan_identifiers,
         render_chars=240,
     )
 
@@ -271,7 +271,7 @@ async def test_a_share_with_a_link_takes_nothing_into_custody():
     assert wiring.interpreter.calls == []
     assert _row(staged).media_json is None
     join = MediaJoin(
-        store=wiring.store, screen=scan_identifiers, metrics=Metrics(),
+        store=wiring.store, screen=scan_identifiers,
         render_chars=240,
     )
     (rendered,) = await join.enrich([_row(staged)])

@@ -2,7 +2,7 @@ import types
 
 from nora.agent.guards import ReplyGuard
 from nora.agent.registry import ToolRegistry
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 BUDGETS = ToolRegistry().budgets()
 TERMINAL = ToolRegistry().terminal_tools()
@@ -37,7 +37,7 @@ class FakeAfterEvent:
 
 def _guard(metrics=None):
     return ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-                      metrics=metrics or Metrics())
+                      metrics=metrics or metric_readback())
 
 
 def test_before_tool_allows_a_valid_call():
@@ -56,7 +56,9 @@ def test_before_tool_sets_cancel_tool_with_the_corrective_message():
     assert "already sent your reply" in event.cancel_tool
 
 
-def test_before_tool_counts_an_out_of_schema_conversation_and_still_allows_the_call():
+def test_before_tool_counts_an_out_of_schema_conversation_and_still_allows_the_call(
+    recorded_metrics,
+):
     """DEC-24's scope counter, through the hook the SDK actually calls.
 
     `BeforeToolCallEvent` carries the model's RAW `tool_use["input"]` — Strands
@@ -66,12 +68,12 @@ def test_before_tool_counts_an_out_of_schema_conversation_and_still_allows_the_c
     the time the tool body runs. The call must not be cancelled — vetoing it is
     the `no_send_call` bug DEC-21 fixed.
     """
-    m = Metrics()
+    m = metric_readback()
     g = _guard(m)
     event = FakeBeforeEvent("send_reply", {"conversation_id": "gEVIL", "text": "hi"})
     g._before_tool(event)
     assert event.cancel_tool is None
-    assert m.get("nora_tool_scope_violations_total", tool="send_reply") == 1
+    assert recorded_metrics.get('nora.tool.scope.violations', tool="send_reply") == 1
 
 
 def test_after_tool_records_a_successful_call():

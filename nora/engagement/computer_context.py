@@ -32,6 +32,8 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.computer import SandboxStatus, StateResult, anything_running, computer_unit_scope
 from nora.domain.computer_context import (
     ComputerContextCaps,
@@ -54,6 +56,11 @@ from nora.domain.computer_sessions import (
 )
 from nora.domain.computer_tasks import ComputerTask
 from nora.domain.ports import SandboxRuntime
+from nora.obs.logging import STAGE_UNAVAILABLE
+
+_meter = get_meter(__name__)
+_COMPUTER_CONTEXT_MACHINE_UNREAD = _meter.create_counter("nora.computer.context.machine.unread")
+
 
 log = logging.getLogger("nora.computer.context")
 
@@ -122,10 +129,10 @@ class ComputerContextReader:
                 self._runtime.state(scope=scope), self._caps.read_timeout_seconds,
             )
         except TimeoutError:
-            self._inc("nora_computer_context_machine_unread_total", reason="timeout")
+            _COMPUTER_CONTEXT_MACHINE_UNREAD.add(1, {"reason": 'timeout'})
             return None
         if state.status is not SandboxStatus.OK:
-            self._inc("nora_computer_context_machine_unread_total", reason="unavailable")
+            _COMPUTER_CONTEXT_MACHINE_UNREAD.add(1, {"reason": 'unavailable'})
             return None
         read_at = self._clock()
         self._cache[scope] = (self._monotonic(), state, read_at)
@@ -142,7 +149,7 @@ class ComputerContextReader:
             return await self._read(platform, conversation_id, conversation_type)
         except Exception:
             log.exception("computer context read failed; rendering no block")
-            self._inc("nora_errors_total", stage="computer_context", platform=platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'computer_context', "platform": platform})
             return None
 
     def _scope(self, platform: str, conversation_id: str,

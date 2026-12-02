@@ -33,6 +33,7 @@ from typing import Any
 
 from opentelemetry import trace as otel_trace
 
+from nora.agent.guards import record_silent_failure
 from nora.agent.outbound import OutboundComposer
 from nora.domain import audience as audience_names
 from nora.domain.ports import EngagementRequest
@@ -121,10 +122,7 @@ async def run(
         # `audience="tag"` as a literal — this pipeline's only audience;
         # the same label the tag path's own outer handler emits, so the
         # command's silent fault lands on the same alarm surface.
-        metrics.inc(
-            "nora_silent_failures_total", reason="handler_error",
-            platform=msg.platform, audience="tag",
-        )
+        record_silent_failure(reason='handler_error', platform=msg.platform, audience='tag')
     finally:
         if disposition is not None:
             disposition["value"] = outcome

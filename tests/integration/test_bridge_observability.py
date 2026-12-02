@@ -40,9 +40,9 @@ import pytest
 import sqlalchemy as sa
 from opentelemetry.trace import Link
 
-from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.inspection import CONSUMER_GROUP, QueueInspector
+from nora.testing.metrics import metric_readback
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "deploy" / "otel-queue-fixture"
@@ -51,7 +51,6 @@ JAEGER = "http://localhost:16686"
 SINK = "http://localhost:5318"
 PLATFORM = "signal"
 STREAM = "nq:in:signal:synthetic-obs-test"
-
 
 # ---------------------------------------------------------------------------
 # The disposable collector fixture + an OTLP provider under the REAL sampler
@@ -149,7 +148,6 @@ def _sink_spans() -> list[dict]:
 
 def _trace_id_of(span) -> str:
     return f"{span.get_span_context().trace_id:032x}"
-
 
 # ---------------------------------------------------------------------------
 # A minimal RESP client — the redis-py SHAPES on the real wire
@@ -332,7 +330,6 @@ async def redis_client(redis_server):
     yield client
     await client.close()
 
-
 # ---------------------------------------------------------------------------
 # The durable side — real Postgres, the 0141 columns the queries touch
 # ---------------------------------------------------------------------------
@@ -418,7 +415,7 @@ async def _insert_work(engine, *, platform=PLATFORM, kind="turn",
 class TestLinkedLifecycle:
     async def test_enqueue_reclaim_ack_exports_linked_roots(
             self, otlp, redis_client, engine):
-        metrics = Metrics()
+        metrics = metric_readback()
         queued_ms = _now_ms()
 
         # ① Enqueue while the app is absent — the stream exists before any
@@ -764,7 +761,7 @@ class TestInspection:
             await redis_client.xreadgroup(
                 CONSUMER_GROUP, "c-1", {stream: ">"}, count=1)
         await asyncio.sleep(0.03)
-        metrics = Metrics()
+        metrics = metric_readback()
         inspector = QueueInspector(redis_client, metrics=metrics)
         measured = await inspector.inspect([stream], platform=PLATFORM)
         assert measured.status == "ok"
@@ -780,11 +777,12 @@ class TestInspection:
         assert metrics.get(metric, platform=PLATFORM) == 0
 
     async def test_waiting_is_never_delivered_not_stream_length(
-            self, redis_client):
+        self, redis_client, recorded_metrics,
+    ):
         stream = "nq:in:signal:obs-inspect"
         for i in range(3):
             await redis_client.xadd(stream, {"env": json.dumps({"i": i})})
-        metrics = Metrics()
+        metrics = metric_readback()
         insp = QueueInspector(redis_client, metrics=metrics)
 
         # the group does not exist yet: every entry waits (not "checked 0
@@ -812,28 +810,29 @@ class TestInspection:
         assert snap.waiting_entries == 2 and snap.pending_entries == 0
         # gauges were written for a real read (the positive control for the
         # unavailable test below)
-        assert metrics.get("nora_bridge_queue_waiting_entries",
+        assert recorded_metrics.get('nora.bridge.queue.waiting.entries',
                            platform=PLATFORM) == 2
 
-    async def test_unavailable_is_not_zero(self, redis_server):
+    async def test_unavailable_is_not_zero(self, recorded_metrics, redis_server):
         host, port = redis_server
         dead = _MiniRedis(host, port)
         await dead.connect()
         await dead.close()                    # dead wire
-        metrics = Metrics()
+        metrics = metric_readback()
         insp = QueueInspector(dead, metrics=metrics)
         snap = await insp.inspect(["nq:in:signal:dead"], platform=PLATFORM)
         assert snap.status == "unavailable"
         assert snap.waiting_entries is None and snap.pending_entries is None
         # a failed read publishes NO backlog sample — and the inspection
         # itself is what got counted
-        assert metrics.get("nora_bridge_inspections_total",
-                           platform=PLATFORM, result="unavailable") == 1
-        assert metrics.get("nora_bridge_queue_waiting_entries",
+        assert recorded_metrics.get('nora.bridge.inspections',
+                           platform=PLATFORM, outcome="unavailable") == 1
+        assert recorded_metrics.get('nora.bridge.queue.waiting.entries',
                            platform=PLATFORM) == 0
 
     async def test_degraded_read_is_unavailable_with_sections_kept(
-            self, redis_server):
+        self, redis_server, recorded_metrics,
+    ):
         """[healthy, failed] must NOT publish a fresh-0 aggregate or the
         healthy half's 1 as the whole — the aggregate is unmeasurable, so
         `unavailable` + `partial`, sections retained, no gauge."""
@@ -842,7 +841,7 @@ class TestInspection:
         client = _OneStreamDies(host, port, doomed=stream_dead)
         await client.connect()
         await client.xadd(stream_ok, {"env": "{}"})
-        metrics = Metrics()
+        metrics = metric_readback()
         insp = QueueInspector(client, metrics=metrics)
         snap = await insp.inspect([stream_ok, stream_dead],
                                   platform=PLATFORM)
@@ -857,14 +856,15 @@ class TestInspection:
         assert next(s for s in snap.streams
                     if s.stream == stream_dead).error
         # no aggregate gauge — the counter records the inspection itself
-        assert metrics.get("nora_bridge_queue_waiting_entries",
+        assert recorded_metrics.get('nora.bridge.queue.waiting.entries',
                            platform=PLATFORM) == 0
-        assert metrics.get("nora_bridge_inspections_total",
-                           platform=PLATFORM, result="unavailable") == 1
+        assert recorded_metrics.get('nora.bridge.inspections',
+                           platform=PLATFORM, outcome="unavailable") == 1
         await client.close()
 
     async def test_db_depth_deferred_retained_uncertain(
-            self, redis_client, engine):
+        self, redis_client, engine, recorded_metrics,
+    ):
         for state, offset in (("pending", -50), ("retryable_failure", 30_000),
                               ("failed_retained", 0), ("done", 0),
                               ("uncertain", 0)):
@@ -877,7 +877,7 @@ class TestInspection:
                 " VALUES ('act-u1', :p, 'synthetic', 'work', 'w-x',"
                 " 'send_reply', '{}'::jsonb, 'h-u1', 'uncertain')"),
                 {"p": PLATFORM})
-        metrics = Metrics()
+        metrics = metric_readback()
         insp = QueueInspector(redis_client, engine=engine, metrics=metrics)
         snap = await insp.inspect([], platform=PLATFORM)
         assert snap.status == "ok"
@@ -886,9 +886,9 @@ class TestInspection:
         assert snap.uncertain_actions == 1
         assert snap.oldest_due_seconds is not None \
             and snap.oldest_due_seconds >= 0
-        assert metrics.get("nora_bridge_deferred_work_entries",
+        assert recorded_metrics.get('nora.bridge.deferred.work.entries',
                            platform=PLATFORM, state="pending") == 1
-        assert metrics.get("nora_bridge_retained_actions",
+        assert recorded_metrics.get('nora.bridge.retained.actions',
                            platform=PLATFORM, state="uncertain") == 1
 
         async with engine.begin() as conn:
@@ -900,11 +900,11 @@ class TestInspection:
                 {"p": PLATFORM})
         empty = await insp.inspect([], platform=PLATFORM)
         assert empty.status == "nothing_found"
-        assert metrics.get("nora_bridge_deferred_work_entries",
+        assert recorded_metrics.get('nora.bridge.deferred.work.entries',
                            platform=PLATFORM, state="pending") == 0
-        assert metrics.get("nora_bridge_retained_work_entries",
+        assert recorded_metrics.get('nora.bridge.retained.work.entries',
                            platform=PLATFORM, state="failed_retained") == 0
-        assert metrics.get("nora_bridge_retained_actions",
+        assert recorded_metrics.get('nora.bridge.retained.actions',
                            platform=PLATFORM, state="uncertain") == 0
 
     async def test_db_failure_marks_unavailable_not_empty(
@@ -912,7 +912,7 @@ class TestInspection:
         from sqlalchemy.ext.asyncio import create_async_engine
         bad = create_async_engine(
             clean_pg_url.replace("/t_", "/db_that_does_not_exist_"))
-        metrics = Metrics()
+        metrics = metric_readback()
         insp = QueueInspector(redis_client, engine=bad, metrics=metrics)
         await redis_client.xadd("nq:in:signal:dbf", {"env": "{}"})
         snap = await insp.inspect(["nq:in:signal:dbf"], platform=PLATFORM)
@@ -1090,7 +1090,7 @@ class TestCollectorOutage:
                 previous_attempt=None,
             ):
                 pass
-            metrics = Metrics()
+            metrics = metric_readback()
             bt.lifecycle(metrics, "enqueued", platform=PLATFORM,
                          event_id="ev-outage")
             otlp.force_flush()          # export fails here — silently
@@ -1159,7 +1159,7 @@ def _jaeger_operation(operation: str, want: int,
 
 class TestRealCaptureBoundary:
     async def test_capture_freezes_context_then_publishes_linked(
-            self, otlp, redis_server, tmp_path):
+        self, recorded_metrics, otlp, redis_server, tmp_path):
         """`DiscordBridge._capture_message` → `JournalCaptureSink` →
         `Journal` → `JournalPublisher` → `StreamProducer` on a REAL
         `redis.asyncio` client. Jaeger proves: the envelope's traceparent IS
@@ -1177,7 +1177,7 @@ class TestRealCaptureBoundary:
         client = aioredis.Redis(host=host, port=port)
         stream = f"{STREAM}:real-boundary"
         journal = Journal(tmp_path / "journal.jsonl")
-        metrics = Metrics()
+        metrics = metric_readback()
         producer = StreamProducer(client, stream)
         publisher = JournalPublisher(
             journal=journal, producer=producer, metrics=metrics)
@@ -1237,7 +1237,7 @@ class TestRealCaptureBoundary:
         assert len(pub["spans"]) == 1
 
         # The wired metrics answer at the same boundary.
-        assert metrics.get("nora_bridge_queue_events_total",
+        assert recorded_metrics.get('nora.bridge.queue.events',
                            platform="discord", event="captured") == 1
-        assert metrics.get("nora_bridge_queue_events_total",
+        assert recorded_metrics.get('nora.bridge.queue.events',
                            platform="discord", event="enqueued") == 1

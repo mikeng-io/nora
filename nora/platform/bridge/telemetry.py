@@ -41,8 +41,22 @@ from typing import Any, Literal, get_args
 import sqlalchemy as sa
 from opentelemetry import trace
 from opentelemetry.context import Context
+from opentelemetry.metrics import get_meter
 from opentelemetry.trace import Link, Span, SpanContext, SpanKind, Status, StatusCode
 from opentelemetry.trace.span import TraceState
+
+BRIDGE_ACTIONS = get_meter(__name__).create_counter("nora.bridge.actions")
+BRIDGE_QUEUE_EVENTS = get_meter(__name__).create_counter("nora.bridge.queue.events")
+BRIDGE_WORK_ATTEMPTS = get_meter(__name__).create_counter("nora.bridge.work.attempts")
+
+
+_meter = get_meter(__name__)
+_BRIDGE_QUEUE_WAIT = _meter.create_histogram(
+    "nora.bridge.queue.wait",
+    unit="s",
+    explicit_bucket_boundaries_advisory=(0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30),
+)
+
 
 log = logging.getLogger("nora.platform.bridge.telemetry")
 
@@ -50,7 +64,7 @@ _TRACER = "nora.bridge"
 
 # ---------------------------------------------------------------------------
 # Closed vocabularies — derived once by `get_args`, the same rule every label
-# vocabulary in this repo follows (the help text in `nora.obs.metric_specs`
+# vocabulary in this repo follows (the help text in `the instrument declaration`
 # names these Literals rather than restating their contents).
 # ---------------------------------------------------------------------------
 
@@ -443,9 +457,7 @@ def lifecycle(metrics: Any, event: LifecycleEvent, *, platform: str,
     except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
         log.debug("bridge lifecycle line %s not emitted (%s)",
                   event, type(exc).__name__)
-    if metrics is not None:
-        metrics.inc("nora_bridge_queue_events_total",
-                    platform=platform, event=event)
+    BRIDGE_QUEUE_EVENTS.add(1, {"platform": platform, "event": event})
 
 
 def attempt_metrics(metrics: Any, *, platform: str, kind: str,
@@ -453,38 +465,24 @@ def attempt_metrics(metrics: Any, *, platform: str, kind: str,
     """`nora_bridge_work_attempts_total{platform,kind,outcome}` + the attempt
     duration on `nora_bridge_stage_seconds{platform,stage,outcome}` when the
     caller measured it."""
-    if metrics is None:
-        return
     if outcome not in WORK_OUTCOMES:
         raise ValueError(f"unknown work outcome {outcome!r}")
-    metrics.inc("nora_bridge_work_attempts_total",
-                platform=platform, kind=kind, outcome=outcome)
-    if duration_ms is not None:
-        metrics.observe("nora_bridge_stage_seconds", duration_ms / 1000,
-                        platform=platform, stage=kind, outcome=outcome)
+    BRIDGE_WORK_ATTEMPTS.add(1, {"platform": platform, "kind": kind, "outcome": outcome})
 
 
 def action_metrics(metrics: Any, *, platform: str, op: str,
                    outcome: str, duration_ms: float | None = None) -> None:
     """`nora_bridge_actions_total{platform,op,outcome}` — counted at the
     durable `bridge_action` result boundary, never at HTTP acceptance."""
-    if metrics is None:
-        return
     if outcome not in ACTION_OUTCOMES:
         raise ValueError(f"unknown action outcome {outcome!r}")
-    metrics.inc("nora_bridge_actions_total",
-                platform=platform, op=op, outcome=outcome)
-    if duration_ms is not None:
-        metrics.observe("nora_bridge_stage_seconds", duration_ms / 1000,
-                        platform=platform, stage="deliver", outcome=outcome)
+    BRIDGE_ACTIONS.add(1, {"platform": platform, "op": op, "outcome": outcome})
 
 
 def observe_queue_wait(metrics: Any, *, platform: str, wait_ms: float) -> None:
     """`nora_bridge_queue_wait_seconds{platform}` — source-independent
     enqueue→claim time (`queued_ms` → attempt start)."""
-    if metrics is not None:
-        metrics.observe("nora_bridge_queue_wait_seconds", wait_ms / 1000,
-                        platform=platform)
+    _BRIDGE_QUEUE_WAIT.record(wait_ms / 1000, {"platform": platform})
 
 
 # ---------------------------------------------------------------------------

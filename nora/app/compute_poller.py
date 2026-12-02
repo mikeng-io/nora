@@ -14,6 +14,8 @@ from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
+from opentelemetry.metrics import get_meter
+
 from nora.access import IdentityAccess
 from nora.app.documents_service import room_names_audience
 from nora.app.fire import FAILED_ERROR, FAILED_POLICY, SENT, compute_occasion
@@ -36,10 +38,15 @@ from nora.domain.ports import (
 )
 from nora.domain.subagent import job_title
 from nora.engagement.slots import ConversationSlots, Key
+from nora.infra.video_gen import VIDEO_CLIP_KEEP
 from nora.language.checkpoint_render import render_checkpoint
-from nora.obs.metrics import Metrics
+from nora.obs.logging import STAGE_UNAVAILABLE
 from nora.persons import Persons
 from nora.policy import Policy
+
+_meter = get_meter(__name__)
+_COMPUTE_JOBS_DELIVERED = _meter.create_counter("nora.compute.jobs.delivered")
+
 
 log = logging.getLogger("nora.app.compute_poller")
 
@@ -97,7 +104,7 @@ class ComputeJobPoller:
         backends: Mapping[str, ComputeBackend],
         speak: Callable[[Event], Awaitable[str]],
         slots: ConversationSlots,
-        metrics: Metrics,
+        metrics: Any,
         tick_seconds: float,
         clock: Callable[[], datetime],
         policy: Policy,
@@ -164,7 +171,7 @@ class ComputeJobPoller:
                     "compute jobs %s failed while polling/delivering; the rest "
                     "of the tick continues", [str(job.id) for job in jobs],
                 )
-                self._metrics.inc("nora_errors_total", stage="compute_poller")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'compute_poller'})
 
     async def _read_back(
         self, job: ComputeJob, ids: tuple[str, ...],
@@ -242,9 +249,9 @@ class ComputeJobPoller:
                 "(blob store or media index %s)", job.id,
                 "not wired" if self._blobs is None or self._media is None else "refused",
             )
-            self._metrics.inc("nora_video_clip_keep_total", outcome="unstored")
+            VIDEO_CLIP_KEEP.add(1, {"outcome": 'unstored'})
             return None
-        self._metrics.inc("nora_video_clip_keep_total", outcome="stored")
+        VIDEO_CLIP_KEEP.add(1, {"outcome": 'stored'})
         return MediaBlob(sha256=sha256, media_type=media_type, size=len(data))
 
     def _occasion(
@@ -289,7 +296,7 @@ class ComputeJobPoller:
     def _row_error(self, job: ComputeJob, stage: str) -> None:
         """One row failed alone: logged and counted, and its siblings carry on."""
         log.exception("compute job %s failed while %s; its siblings continue", job.id, stage)
-        self._metrics.inc("nora_errors_total", stage="compute_poller")
+        STAGE_UNAVAILABLE.add(1, {"stage": 'compute_poller'})
 
     async def _mark(
         self, job: ComputeJob, state: ComputeJobState, outcome: str, **fields: Any,
@@ -300,7 +307,7 @@ class ComputeJobPoller:
         except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
             self._row_error(job, "marking")
             return
-        self._metrics.inc("nora_compute_jobs_delivered_total", outcome=outcome)
+        _COMPUTE_JOBS_DELIVERED.add(1, {"outcome": outcome})
 
     async def _deliver(self, jobs: list[ComputeJob]) -> None:
         """Deliver one room's finished jobs, for one requester, as one occasion."""
@@ -312,7 +319,7 @@ class ComputeJobPoller:
         if not self._slots.try_acquire(slot):
             log.info("compute jobs deferred: slot held (%d)", len(finished))
             for _ in finished:
-                self._metrics.inc("nora_compute_jobs_delivered_total", outcome=DEFERRED)
+                _COMPUTE_JOBS_DELIVERED.add(1, {"outcome": DEFERRED})
             return
         try:
             verdict = await self._access_or_files().permitted(
@@ -340,9 +347,7 @@ class ComputeJobPoller:
                             failure_reason=FAILED_POLICY,
                         )
                     else:
-                        self._metrics.inc(
-                            "nora_compute_jobs_delivered_total", outcome=FAILED_POLICY,
-                        )
+                        _COMPUTE_JOBS_DELIVERED.add(1, {"outcome": FAILED_POLICY})
                 return
             claimed = await self._claimed(finished)
             if not claimed:
@@ -355,7 +360,7 @@ class ComputeJobPoller:
                 log.exception(
                     "compute jobs %s: the delivery turn raised", [str(j.id) for j, _, _ in claimed],
                 )
-                self._metrics.inc("nora_errors_total", stage="compute_poller")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'compute_poller'})
                 outcome = FAILED_ERROR
             # `SENT`, never the literal `"sent"`: the string decides the ROW's
             # terminal state, so a typo would record a delivery that never
@@ -410,11 +415,11 @@ class ComputeJobPoller:
                 await self.tick()
             except Exception:
                 log.exception("compute job poller tick failed")
-                self._metrics.inc("nora_errors_total", stage="compute_poller")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'compute_poller'})
 
 
 async def recover(
-    *, store: ComputeJobStore, metrics: Metrics, now: datetime,
+    *, store: ComputeJobStore, metrics: Any, now: datetime,
     durable_kinds: frozenset[str] = frozenset(),
 ) -> list[ComputeJob]:
     """Boot recovery. BOTH non-terminal states resolve to `FAILED`; the
@@ -465,7 +470,5 @@ async def recover(
         )
     swept = [*firing, *pending]
     if swept:
-        metrics.inc(
-            "nora_compute_jobs_delivered_total", len(swept), outcome="failed_error",
-        )
+        _COMPUTE_JOBS_DELIVERED.add(len(swept), {"outcome": 'failed_error'})
     return swept

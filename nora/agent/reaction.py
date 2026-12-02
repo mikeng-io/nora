@@ -30,6 +30,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.blocks import (
     BlockKey,
     ContextBlock,
@@ -46,6 +48,10 @@ from nora.domain.ports import GifSource, OutboundAttachment
 from nora.domain.prompt import escape, one_line
 
 from .egress import scan_identifiers
+
+_meter = get_meter(__name__)
+_AGENT_REACTION = _meter.create_counter("nora.agent.reaction")
+
 
 log = logging.getLogger("nora.agent.reaction")
 
@@ -176,7 +182,7 @@ class ReactionPicker:
         self._timeout_seconds = timeout_seconds
 
     def _count(self, outcome: str) -> None:
-        self._metrics.inc("nora_reaction_total", outcome=outcome)
+        _AGENT_REACTION.add(1, {"outcome": outcome})
 
     async def pick(self, *, recent: str, reply: str) -> Reaction | None:
         try:

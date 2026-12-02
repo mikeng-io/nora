@@ -26,6 +26,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, NamedTuple, Protocol
 
+from opentelemetry.metrics import get_meter
 from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.access import IdentityAccess
@@ -113,8 +114,14 @@ from nora.language.computer_render import estimate_tokens
 from nora.language.culture_render import read_character, read_culture
 from nora.language.lesson_render import ActiveLessons, read_lessons
 from nora.language.profile_render import ProfileHeads, authored_identity, read_profile
+from nora.obs.logging import STAGE_UNAVAILABLE
 from nora.persons import Persons
 from nora.policy import Policy
+
+_meter = get_meter(__name__)
+_NOTE_INDEX_ENTRIES = _meter.create_gauge("nora.note.index.entries")
+_PEER_CARD_EMPTY = _meter.create_counter("nora.peer.card.empty")
+
 
 log = logging.getLogger(__name__)
 
@@ -484,10 +491,10 @@ class TranscriptInjection:
             ), timeout=PREFETCH_TIMEOUT_SECONDS)
         except Exception:  # noqa: BLE001 — the bound, or anything else: unavailable, counted
             log.warning("memory pre-fetch did not answer; reporting unavailable")
-            self._metrics.inc("nora_errors_total", stage="tag_prefetch", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'tag_prefetch', "platform": msg.platform})
             return _Prefetch(target, {"status": "unavailable"}, None, now)
         if found["status"] == "unavailable":
-            self._metrics.inc("nora_errors_total", stage="tag_prefetch", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'tag_prefetch', "platform": msg.platform})
         graphs = [g for _, g in cache.get("_subgraphs", []) if g is not None]
         return _Prefetch(target, found, graphs[0] if graphs else None, now)
 
@@ -506,7 +513,7 @@ class TranscriptInjection:
             return self._render_recalled(prefetch, msg, shown)
         except Exception:
             log.exception("memory pre-fetch render failed; reporting unavailable")
-            self._metrics.inc("nora_errors_total", stage="tag_prefetch", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'tag_prefetch', "platform": msg.platform})
             return ({"status": "unavailable", "text": "Memory could not be checked."},)
 
     def _render_recalled(
@@ -873,7 +880,7 @@ class TranscriptInjection:
             )
         except Exception:
             log.exception("presence read failed; continuing with the network alone")
-            self._metrics.inc("nora_errors_total", stage="presence", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'presence', "platform": msg.platform})
             return None
 
     async def _recent(self, msg: NormalizedMessage) -> tuple[TranscriptRow, ...]:
@@ -901,7 +908,7 @@ class TranscriptInjection:
             ))
         except Exception:
             log.exception("context collection failed; continuing with an empty transcript")
-            self._metrics.inc("nora_errors_total", stage="context", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'context', "platform": msg.platform})
             return ()
 
     async def _peer_card(
@@ -931,13 +938,11 @@ class TranscriptInjection:
                 # the four it was — only `Recollection`'s two-axis shape can,
                 # and giving `peer_card` that is a port change — but it makes
                 # «her card stopped appearing» visible to an operator.
-                self._metrics.inc(
-                    "nora_peer_card_empty_total", platform=msg.platform)
+                _PEER_CARD_EMPTY.add(1, {"platform": msg.platform})
             return card
         except Exception:
             log.exception("peer-card read failed; continuing without it")
-            self._metrics.inc(
-                "nora_errors_total", stage="peer_card", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'peer_card', "platform": msg.platform})
             return ()
 
     async def _recall_tagger(
@@ -977,12 +982,10 @@ class TranscriptInjection:
             )
         except Exception:
             log.exception("tagger-card recall failed; continuing without it")
-            self._metrics.inc(
-                "nora_errors_total", stage="tagger_card", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'tagger_card', "platform": msg.platform})
             return ()
         if not recall.reachable:
-            self._metrics.inc(
-                "nora_errors_total", stage="tagger_card", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'tagger_card', "platform": msg.platform})
             return ()
         return recall.conclusions
 
@@ -1010,8 +1013,7 @@ class TranscriptInjection:
                 "be scoped to a unit; continuing without it",
                 msg.platform, msg.conversation_id,
             )
-            self._metrics.inc(
-                "nora_errors_total", stage="shared_state", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'shared_state', "platform": msg.platform})
             return SharedView(
                 unit="", status="unavailable",
                 as_of_ms=int(self._clock().timestamp() * 1000),
@@ -1083,8 +1085,7 @@ class TranscriptInjection:
             # thinker the wired route retired. `unavailable` keeps the
             # record-only route and says why.
             log.exception("shared-state read failed; continuing without it")
-            self._metrics.inc(
-                "nora_errors_total", stage="shared_state", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'shared_state', "platform": msg.platform})
             return SharedView(
                 unit=convo.unit, status="unavailable",
                 as_of_ms=int(self._clock().timestamp() * 1000),
@@ -1126,8 +1127,7 @@ class TranscriptInjection:
             )
         except Exception:
             log.exception("observation reads failed; continuing without them")
-            self._metrics.inc(
-                "nora_errors_total", stage="observations", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'observations', "platform": msg.platform})
             return (), (), True, 0, 0
 
         # `observation_summary`/`head_summary` are sync renderers — file-mode
@@ -1283,9 +1283,7 @@ class TranscriptInjection:
                 except Exception:
                     log.exception("retained source read failed for %s",
                                   ref.handle[:16])
-                    self._metrics.inc(
-                        "nora_errors_total", stage="observations",
-                        platform=msg.platform)
+                    STAGE_UNAVAILABLE.add(1, {"stage": 'observations', "platform": msg.platform})
                     head = None
                 out.append(RetainedSource(
                     ref=ref, matter=note.title,
@@ -1349,9 +1347,7 @@ class TranscriptInjection:
         except Exception:
             log.exception(
                 "observation target read failed; continuing without it")
-            self._metrics.inc(
-                "nora_errors_total", stage="observations",
-                platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'observations', "platform": msg.platform})
             return {}, {}
 
     async def _memos(self, msg: NormalizedMessage) -> tuple[Memo, ...]:
@@ -1373,13 +1369,13 @@ class TranscriptInjection:
                 "no policy conversation for %s/%s; the memo index cannot be scoped "
                 "to a unit; continuing without it", msg.platform, msg.conversation_id,
             )
-            self._metrics.inc("nora_errors_total", stage="memos", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'memos', "platform": msg.platform})
             return ()
         try:
             return tuple(await self._memos_store.kept(unit=convo.unit))
         except Exception:
             log.exception("memo-index read failed; continuing without it")
-            self._metrics.inc("nora_errors_total", stage="memos", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'memos', "platform": msg.platform})
             return ()
 
     async def _notes(self, msg: NormalizedMessage) -> tuple[Note, ...]:
@@ -1430,15 +1426,13 @@ class TranscriptInjection:
                 "scoped to a unit; continuing without it",
                 msg.platform, msg.conversation_id,
             )
-            self._metrics.inc(
-                "nora_errors_total", stage="notes", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'notes', "platform": msg.platform})
             return ()
         try:
             standing = await self._notes_store.standing(unit=convo.unit)
         except Exception:
             log.exception("note-index read failed; continuing without it")
-            self._metrics.inc(
-                "nora_errors_total", stage="notes", platform=msg.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'notes', "platform": msg.platform})
             return ()
         # `config.toml`'s [notes] section names this metric as "the tell": the
         # reading that matters is whether the index grows faster than it earns.
@@ -1453,8 +1447,7 @@ class TranscriptInjection:
         # `unavailable`-as-`nothing_found` collapse R-27 exists to prevent. The
         # wiring gap has `nora_errors_total{stage="notes"}`; absence here says
         # the reading was not taken.
-        self._metrics.gauge(
-            "nora_note_index_entries", len(standing), unit=convo.unit)
+        _NOTE_INDEX_ENTRIES.set(len(standing), {"unit": convo.unit})
         return standing
 
 

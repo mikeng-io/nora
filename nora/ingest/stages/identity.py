@@ -32,9 +32,15 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.access import IdentityAccess
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.persons import sanitize_unmapped
+
+_meter = get_meter(__name__)
+_UNMAPPED_SENDERS = _meter.create_counter("nora.unmapped.senders")
+
 
 log = logging.getLogger("nora.ingest.identity")
 
@@ -45,7 +51,7 @@ async def run(
     """Return the mapped person, or `None` if the sender is unmapped."""
     person = await access.resolve_ref(message.platform, message.sender_id)
     if person is None:
-        metrics.inc("nora_unmapped_senders_total", platform=message.platform)
+        _UNMAPPED_SENDERS.add(1, {"platform": message.platform})
         # Redacted: the raw id is already in the audit row's `raw_json`, and
         # `nora persons pending` is where the operator gets a pasteable copy.
         # Logs are a separate exposure surface and do not need it.

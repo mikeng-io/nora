@@ -14,7 +14,7 @@ import pytest
 import nora.app.assess_run as assess_run
 from nora.app.assess_run import AssessDisabledError, render, run_nightly
 from nora.domain.assess import AssessReport, DqCheckResult
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 
 async def test_run_nightly_refuses_when_mode_is_off():
@@ -78,7 +78,7 @@ class _FakeEngine:
         return _cm()
 
 
-async def test_run_nightly_counts_fail_and_error_on_separate_metrics(monkeypatch):
+async def test_run_nightly_counts_fail_and_error_on_separate_metrics(recorded_metrics, monkeypatch):
     """`nora_dq_failures_total` and `nora_dq_errors_total`
     must be two distinct series — a check that raised is not the same fact
     as a check that ran clean and found a violation."""
@@ -98,7 +98,7 @@ async def test_run_nightly_counts_fail_and_error_on_separate_metrics(monkeypatch
         return results
 
     monkeypatch.setattr(assess_run, "run_deterministic_checks", _fake_checks)
-    metrics = Metrics()
+    metrics = metric_readback()
 
     outcome = await run_nightly(
         _FakeEngine(), mode="on", record=False, metrics=metrics,
@@ -106,16 +106,16 @@ async def test_run_nightly_counts_fail_and_error_on_separate_metrics(monkeypatch
 
     assert outcome.report.failing_checks == ("cross_room_duplicate_events",)
     assert outcome.report.errored_checks == ("happened_place_mismatch",)
-    assert metrics.get(
-        "nora_dq_failures_total", check="cross_room_duplicate_events",
+    assert recorded_metrics.get(
+        'nora.dq.failures', check="cross_room_duplicate_events",
     ) == 1.0
-    assert metrics.get(
-        "nora_dq_errors_total", check="happened_place_mismatch",
+    assert recorded_metrics.get(
+        'nora.dq.errors', check="happened_place_mismatch",
     ) == 1.0
     # Neither series bleeds into the other.
-    assert metrics.get(
-        "nora_dq_errors_total", check="cross_room_duplicate_events",
+    assert recorded_metrics.get(
+        'nora.dq.errors', check="cross_room_duplicate_events",
     ) == 0.0
-    assert metrics.get(
-        "nora_dq_failures_total", check="happened_place_mismatch",
+    assert recorded_metrics.get(
+        'nora.dq.failures', check="happened_place_mismatch",
     ) == 0.0

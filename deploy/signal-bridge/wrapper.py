@@ -43,7 +43,6 @@ from nora.domain.ports import (
     TextStyle,
 )
 from nora.infra.sql.bridge_store import SqlBridgeStore
-from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import (
     Envelope,
@@ -282,7 +281,7 @@ class Bridge:
         rpc_client: Callable[..., Any] | None = None,
         redis_client: Any | None = None,
         store: SqlBridgeStore | None = None,
-        metrics: Metrics | None = None,
+        metrics: Any | None = None,
     ) -> None:
         _valid_account_key(cfg)
         self.cfg = cfg
@@ -743,7 +742,7 @@ async def supervise() -> None:
     # Preflight BEFORE the child may receive a byte — every restart, not once.
     journal.probe()
     cfg.attach_dir.mkdir(parents=True, exist_ok=True)
-    bridge = Bridge(cfg, metrics=Metrics())
+    bridge = Bridge(cfg, metrics=None)
     replay_task = asyncio.ensure_future(bridge.replay_journal())
     child = await asyncio.create_subprocess_exec(
         # signal-cli's raw JSON-RPC binds LOOPBACK only: co-networked

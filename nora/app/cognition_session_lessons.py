@@ -10,6 +10,8 @@ import logging
 from dataclasses import replace
 from typing import Any
 
+from nora.obs.logging import STAGE_UNAVAILABLE
+
 #: The declared blocks one `shown` read feeds (`cognition_render._BLOCKS`):
 #: when that read fails they all render `status="unavailable"`, never empty.
 LESSON_BLOCKS = ("held_lessons", "lesson_corrections", "lesson_episodes")
@@ -19,7 +21,6 @@ log = logging.getLogger("nora.app.cognition_session")
 
 async def read(
     lessons: Any, *, unit: str, grounding: Any, historical: bool,
-    inc: Any,
 ) -> tuple[Any, Any]:
     """`shown` into the grounding, and the view handed back with it: the closed
     `response` episodes and corrections past the unit's `lessons` cursor, with
@@ -34,7 +35,7 @@ async def read(
         view = await lessons.shown(unit=unit)
     except Exception:
         log.exception("cognition lesson evidence read failed (unit=%s)", unit)
-        inc("nora_errors_total", stage="cognition_lessons")
+        STAGE_UNAVAILABLE.add(1, {"stage": "cognition_lessons"})
         return replace(grounding, unavailable=(
             grounding.unavailable | frozenset(LESSON_BLOCKS))), None
     return replace(grounding, lesson_evidence=view), view
@@ -69,7 +70,7 @@ def verbs(
 
 async def settle(
     lessons: Any, *, unit: str, state: Any, session_id: int,
-    historical: bool, now_ms: int, inc: Any,
+    historical: bool, now_ms: int,
 ) -> None:
     """The lessons cursor moves on the CLOSE, never before: a session that
     failed, timed out or was refused keeps its batch for the next one. The
@@ -87,4 +88,4 @@ async def settle(
         )
     except Exception:
         log.exception("cognition lesson settle failed (unit=%s)", unit)
-        inc("nora_errors_total", stage="cognition_lessons")
+        STAGE_UNAVAILABLE.add(1, {"stage": "cognition_lessons"})

@@ -31,7 +31,6 @@ from nora.domain.computer import (
 )
 from nora.domain.computer_leases import ComputerLeases
 from nora.domain.computer_tasks import ComputerTask
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import (
     FakeBlobStore,
@@ -44,6 +43,7 @@ from nora.testing import (
     FakeSandboxRuntime,
     FakeStreamRedis,
 )
+from nora.testing.metrics import metric_readback
 
 NOW = datetime(2026, 2, 1, 12, 0, tzinfo=UTC)
 CID = "g-computer"
@@ -96,7 +96,7 @@ class _Rig:
         return {
             "store": None, "conversation_id": conversation_id,
             "conversation_type": conversation_type, "persons": persons,
-            "honcho": None, "deliverer": None, "metrics": Metrics(),
+            "honcho": None, "deliverer": None, "metrics": metric_readback(),
             "room": room}
 
 

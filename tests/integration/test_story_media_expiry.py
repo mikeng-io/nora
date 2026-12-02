@@ -43,8 +43,8 @@ from nora.infra.sql.schema import (
     STICKER_INDEX,
 )
 from nora.infra.sql.social_stream import SqlSocialStreamStore
-from nora.obs.metrics import Metrics
 from nora.testing import FakeBlobStore
+from nora.testing.metrics import RecordedMetrics
 from tests.integration.test_snapshot_holds_what_was_held import APPEND, ROWS
 
 ADA = "10000001"
@@ -90,7 +90,7 @@ class World:
     store: SqlSocialStreamStore
     engine: Any
     clock: Clock = field(default_factory=Clock)
-    metrics: Metrics = field(default_factory=Metrics)
+    metrics: RecordedMetrics = field(default_factory=RecordedMetrics)
     #: Run inside each `delete`, before its check: a writer racing the pass.
     racing: Callable[[str], Awaitable[None]] | None = None
     #: The memory index's answer, when the pass is given one.
@@ -154,10 +154,10 @@ class World:
         return sha in self.blobs.blobs
 
     def deleted(self, reason: str) -> int:
-        return int(self.metrics.get("nora_social_story_bytes_deleted_total", reason=reason))
+        return int(self.metrics.get("nora.social.story.bytes.deleted", reason=reason))
 
     def unembedded(self) -> int:
-        return int(self.metrics.get("nora_social_story_unembedded_total"))
+        return int(self.metrics.get("nora.social.story.unembedded"))
 
 
 @pytest.fixture
@@ -511,7 +511,7 @@ async def test_references_are_checked_again_just_before_each_deletion(world) -> 
     assert len(await world.tombstones()) == 1
 
 
-async def test_a_deletion_that_fails_writes_no_tombstone(world) -> None:
+async def test_a_deletion_that_fails_writes_no_tombstone(recorded_metrics, world) -> None:
     sha = await world.seed("s1")
     world.clock.days(1 + MAX)
 
@@ -522,7 +522,7 @@ async def test_a_deletion_that_fails_writes_no_tombstone(world) -> None:
 
     assert world.held(sha)
     assert await world.tombstones() == []
-    assert world.metrics.get("nora_errors_total", stage="social_story_expiry") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="social_story_expiry") == 1
 
     world.racing = None
     await world.expiry().tick()

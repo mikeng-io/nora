@@ -5,6 +5,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import boto3
 from openai import AsyncOpenAI
@@ -14,7 +15,6 @@ from nora.config import Config
 from nora.domain.ports import BlobStore, ImageGenerator
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
 from nora.infra.blobs.cipher import BlobCipher
-from nora.obs.metrics import Metrics
 from nora.platform.bridge.client import BridgeEndpoint, BridgeMediaSource
 from nora.platform.discord.media import DiscordMediaSource
 from nora.platform.instagram.media import InstagramMediaSource
@@ -149,7 +149,7 @@ def _describe_max_bytes(cfg: Config) -> dict[str, int]:
 
 def _image_gen_wiring(
     cfg: Config,
-    metrics: Metrics,
+    metrics: Any,
     environ: Mapping[str, str],
     *,
     state_dir: Path,

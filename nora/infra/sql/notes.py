@@ -1019,7 +1019,7 @@ class SqlNoteStore:
         This store still takes no `Metrics` itself (module docstring: "no
         config, no clock, no metrics"); a plain callback is what lets the
         caller own that observation without this store importing
-        `nora.obs.metrics` or `nora.language`.
+        `OpenTelemetry metrics` or `nora.language`.
 
         Either of the first two swaps matching no row raises
         `StaleNoteHeadError` and the transaction rolls back, so nothing is

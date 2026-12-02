@@ -20,11 +20,11 @@ from nora.domain.external_files import file_refs_in
 from nora.domain.models import NormalizedMessage
 from nora.infra.external_files.google_drive import GoogleDriveSource
 from nora.infra.google.auth import GoogleCredentials
-from nora.obs.metrics import Metrics
 from nora.testing import FakeMemoryStore
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
 from nora.testing.fakes import FakeRecordStore
 from nora.testing.google_drive import GDOC, GSHEET, DriveFile, FakeDriveServer
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.fakes import SinkSender
 
 ID = "1SynthDocLink000000000000"
@@ -59,8 +59,11 @@ def _server() -> FakeDriveServer:
 def _drive(server: FakeDriveServer) -> GoogleDriveSource:
     return GoogleDriveSource(
         credentials=GoogleCredentials(
-            client_id="cid", client_secret="cs",  # noqa: S106 - a test value
-            refresh_token=server.refresh_token, metrics=Metrics(), transport=server.transport,
+            client_id="cid",
+            client_secret="cs",  # noqa: S106 - a test value
+            refresh_token=server.refresh_token,
+            metrics=metric_readback(),
+            transport=server.transport,
         ),
         transport=server.transport,
     )
@@ -77,13 +80,13 @@ async def _store(*posts: tuple[str, str]) -> FakeRecordStore:
     return store
 
 
-def _tool(source, store=None, metrics: Metrics | None = None):
+def _tool(source, store=None, metrics: RecordedMetrics | None = None):
     room = Room(platform="signal", conversation_id="g1", roster_source=None,
                 persons=_NoPersons())
     specs = ToolRegistry(external_files=source, google_account="nora@example.org").specs(
         store=store or FakeRecordStore(), conversation_id="g1", conversation_type="group",
         persons=_NoPersons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or Metrics(), room=room,
+        metrics=metrics or metric_readback(), room=room,
     )
     return {s.name: s.call for s in specs}["file_fetch"]
 
@@ -96,9 +99,9 @@ def _no_secret_in(out: dict, *file_ids: str) -> None:
     assert "google" not in text.lower() and "http" not in text.lower(), text
 
 
-async def test_a_code_from_this_room_opens_the_file_wrapped_and_without_its_id():
+async def test_a_code_from_this_room_opens_the_file_wrapped_and_without_its_id(recorded_metrics):
     store = await _store(("g1", f"plan {DOC_URL} ok"))
-    metrics = Metrics()
+    metrics = metric_readback()
     out = await _tool(_drive(_server()), store, metrics)(code=_code(ID))
     assert out["status"] == "ok"
     assert (out["name"], out["kind"], out["part"], out["parts"]) == (
@@ -107,7 +110,7 @@ async def test_a_code_from_this_room_opens_the_file_wrapped_and_without_its_id()
     assert out["text"].startswith("<shared_file ") and "# Day one" in out["text"]
     assert out["text"].count("<shared_file ") == 1 and out["note"]
     _no_secret_in(out, ID)
-    assert metrics.get("nora_tool_calls_total", tool="file_fetch", status="ok") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="file_fetch", outcome="ok") == 1
 
 
 async def test_a_link_opens_and_is_never_echoed():
@@ -152,11 +155,11 @@ async def test_a_picture_is_not_text_and_the_note_points_at_media_fetch():
     _no_secret_in(out, photo)
 
 
-async def test_unwired_is_unavailable_never_nothing_found():
-    metrics = Metrics()
+async def test_unwired_is_unavailable_never_nothing_found(recorded_metrics):
+    metrics = metric_readback()
     out = await _tool(None, metrics=metrics)(link=DOC_URL)
     assert out["status"] == "unavailable" and out["note"]
-    assert metrics.get("nora_tool_calls_total", tool="file_fetch", status="unavailable") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="file_fetch", outcome="unavailable") == 1
 
 
 @pytest.mark.parametrize("args", [{}, {"code": "abcdef", "link": DOC_URL}, {"code": "  "}])

@@ -16,9 +16,9 @@ import pytest
 
 from nora.app import adoption
 from nora.domain.models import NormalizedMessage, PersonRef
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing.fakes import FakeMemoryStore, FakeRecordStore
+from nora.testing.metrics import metric_readback
 
 MILES = PersonRef(person_id="miles", name="Miles", honcho_peer_id="miles")
 
@@ -41,7 +41,7 @@ def _msg(*, body="hello", ts=1, sender="+852111", platform="signal") -> Normaliz
 async def _run(audit, memory, persons, metrics=None, **kw):
     return await adoption.backfill(
         audit=audit, memory=memory, persons=persons,
-        metrics=metrics if metrics is not None else Metrics(),
+        metrics=metrics if metrics is not None else metric_readback(),
         start_delay_seconds=0.0, **kw,
     )
 
@@ -70,13 +70,13 @@ async def test_a_now_mapped_sender_is_fed_and_marked():
     assert counts.failed == 0
 
 
-async def test_adoption_is_counted():
-    metrics = Metrics()
+async def test_adoption_is_counted(recorded_metrics):
+    metrics = metric_readback()
     audit = FakeRecordStore()
     await audit.append(message=_msg())
     await _run(audit, FakeMemoryStore(), _persons(), metrics)
-    assert metrics.get("nora_lazy_adoptions_total", platform="signal") == 1
-    assert metrics.get("nora_adoption_failures_total") == 0
+    assert recorded_metrics.get('nora.lazy.adoptions', platform="signal") == 1
+    assert recorded_metrics.get('nora.adoption.failures') == 0
 
 
 async def test_the_counts_are_logged_even_when_nothing_was_found(caplog):
@@ -170,13 +170,13 @@ async def test_a_honcho_failure_leaves_the_row_unmarked_for_the_next_start():
     assert again.marked == 1
 
 
-async def test_a_honcho_failure_is_counted():
-    metrics = Metrics()
+async def test_a_honcho_failure_is_counted(recorded_metrics):
+    metrics = metric_readback()
     audit = FakeRecordStore()
     await audit.append(message=_msg())
     await _run(audit, FakeMemoryStore(fail=True), _persons(), metrics)
-    assert metrics.get("nora_adoption_failures_total", platform="signal") == 1
-    assert metrics.get("nora_lazy_adoptions_total") == 0
+    assert recorded_metrics.get('nora.adoption.failures', platform="signal") == 1
+    assert recorded_metrics.get('nora.lazy.adoptions') == 0
 
 
 async def test_a_raising_memory_store_neither_crashes_nor_marks():
@@ -221,21 +221,21 @@ async def test_one_failing_row_does_not_abort_the_rows_behind_it():
     assert audit.rows[1]["person_id"] == "miles"
 
 
-async def test_a_failing_audit_store_is_logged_and_counted_never_fatal():
+async def test_a_failing_audit_store_is_logged_and_counted_never_fatal(recorded_metrics):
     """Same discipline as `prune_loop`: the sweep dies, the process does not."""
 
     class BrokenAudit(FakeRecordStore):
         async def unattributed(self, *, limit: int):
             raise RuntimeError("db down")
 
-    metrics = Metrics()
+    metrics = metric_readback()
     counts = await _run(BrokenAudit(), FakeMemoryStore(), _persons(), metrics)
 
     assert counts == adoption.AdoptionCounts()
-    assert metrics.get("nora_errors_total", stage="adoption") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="adoption") == 1
 
 
-async def test_partial_progress_survives_a_mid_sweep_store_failure():
+async def test_partial_progress_survives_a_mid_sweep_store_failure(recorded_metrics):
     """A row already fed AND marked stays adopted when a later write blows up."""
 
     class FailsOnSecondMark(FakeRecordStore):
@@ -250,7 +250,7 @@ async def test_partial_progress_survives_a_mid_sweep_store_failure():
             await super().set_person_id(row_id=row_id, person_id=person_id)
 
     audit = FailsOnSecondMark()
-    metrics = Metrics()
+    metrics = metric_readback()
     for i in (1, 2, 3):
         await audit.append(message=_msg(body=f"m{i}", ts=i))
 
@@ -259,7 +259,7 @@ async def test_partial_progress_survives_a_mid_sweep_store_failure():
     assert counts.marked == 1
     assert audit.rows[0]["person_id"] == "miles"
     assert audit.rows[1]["person_id"] is None
-    assert metrics.get("nora_errors_total", stage="adoption") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="adoption") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -267,10 +267,10 @@ async def test_partial_progress_survives_a_mid_sweep_store_failure():
 # ---------------------------------------------------------------------------
 
 
-async def test_running_twice_does_not_double_feed_or_double_mark():
+async def test_running_twice_does_not_double_feed_or_double_mark(recorded_metrics):
     audit = FakeRecordStore()
     memory = FakeMemoryStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     await audit.append(message=_msg(body="once"))
 
     first = await _run(audit, memory, _persons(), metrics)
@@ -280,7 +280,7 @@ async def test_running_twice_does_not_double_feed_or_double_mark():
     assert first.marked == 1
     assert second.scanned == 0
     assert second.marked == 0
-    assert metrics.get("nora_lazy_adoptions_total") == 1
+    assert recorded_metrics.get('nora.lazy.adoptions') == 1
 
 
 # ---------------------------------------------------------------------------
@@ -297,7 +297,7 @@ async def test_the_sweep_waits_before_touching_the_single_writer():
     await audit.append(message=_msg())
 
     task = asyncio.create_task(adoption.backfill(
-        audit=audit, memory=memory, persons=_persons(), metrics=Metrics(),
+        audit=audit, memory=memory, persons=_persons(), metrics=metric_readback(),
         start_delay_seconds=5.0,
     ))
     await asyncio.sleep(0.05)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from types import SimpleNamespace
 
+from nora.agent.guards import NOTE_REVISE_REFUSED
 from nora.agent.toolkit.ports import NoteCollaborator
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.rooms import _speaker
@@ -452,7 +453,7 @@ async def _note_revise__notebook(c):
     c.parent = c.note_heads.get(c.note.id)
     if c.parent is None:
         _record(c.metrics, "note_revise", "refused", reason="not_read")
-        c.metrics.inc("nora_note_revise_refused_total", reason="title_moved")
+        NOTE_REVISE_REFUSED.add(1, {"reason": 'title_moved'})
         return (
             True,
             None,
@@ -497,7 +498,7 @@ async def _note_revise__append(c):
     except StaleNoteHeadError:
         c.note_heads.pop(c.note.id, None)
         _record(c.metrics, "note_revise", "unavailable", reason="stale_head")
-        c.metrics.inc("nora_note_revise_refused_total", reason="stale_head")
+        NOTE_REVISE_REFUSED.add(1, {"reason": 'stale_head'})
         return (
             True,
             None,

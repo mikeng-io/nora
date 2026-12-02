@@ -38,6 +38,8 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Set
 from dataclasses import dataclass, field
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.live import LiveSet
 from nora.domain.platform_state import PLATFORM_STATES, PlatformState
 from nora.domain.ports import MediaSource, PlatformAdapter, PlatformIdentity
@@ -59,8 +61,11 @@ from nora.platform.discord.music_notify import ResolveMusicChannel, no_music_cha
 from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.signal.account import AccountError, derive_account
 from nora.platform.signal.adapter import SignalAdapter
-from nora.platform.signal.self_id import MetricsSink
 from nora.platform.whatsapp.adapter import WhatsAppAdapter
+
+_meter = get_meter(__name__)
+_PLATFORM_STATE = _meter.create_gauge("nora.platform.state")
+
 
 log = logging.getLogger("nora.platform.registry")
 
@@ -144,7 +149,6 @@ class BuildContext:
     keywords — one value, so a new platform's builder takes the same single
     argument every other one does."""
 
-    metrics: MetricsSink
     discord_token: str = ""
     music_manager: MusicPlayerManager | None = None
     discord_speaker: Any = None
@@ -191,7 +195,7 @@ async def _build_signal(cfg: Any, ctx: BuildContext) -> Built:
         # (0.14.7 serves no accounts endpoint) — fatal, never degraded.
         raise AdapterRegistryError(f"signal account error: {exc}") from exc
     return Built(SignalAdapter(
-        cfg.base_url, account, metrics=ctx.metrics,
+        cfg.base_url, account,
         dm_recipients=ctx.dm_recipients.get("signal", frozenset()),
         # The private consent seam is bound to the DERIVED daemon account
         # (never the configured claim), so provenance the parser checks is
@@ -326,7 +330,6 @@ class AdapterRegistry:
     adapters: dict[str, PlatformAdapter] = field(default_factory=dict)
     identities: dict[str, PlatformIdentity] = field(default_factory=dict)
     states: dict[str, PlatformState] = field(default_factory=dict)
-    metrics: MetricsSink | None = None
     _bridged: dict[str, bool] = field(default_factory=dict, repr=False)
     _live: dict[str, asyncio.Event] = field(default_factory=dict, repr=False)
     _aliases: LiveSet[str] = field(init=False, repr=False)
@@ -346,7 +349,7 @@ class AdapterRegistry:
         cls,
         platforms: Any,
         *,
-        metrics: MetricsSink,
+        metrics: Any = None,
         discord_token: str = "",
         music_manager: MusicPlayerManager | None = None,
         discord_speaker: Any = None,
@@ -384,7 +387,7 @@ class AdapterRegistry:
         `sleep`/`clock` are the time seam for the bounded bridge wait.
         `table` is the platform table — a test passes its own row."""
         ctx = BuildContext(
-            metrics=metrics, discord_token=discord_token,
+            discord_token=discord_token,
             music_manager=music_manager, discord_speaker=discord_speaker,
             voice_hub=voice_hub, voice_guild_ids=voice_guild_ids,
             resolve_music_channel=resolve_music_channel,
@@ -431,7 +434,7 @@ class AdapterRegistry:
                 states[entry.name] = "live"
 
         registry = cls(adapters=adapters, identities=identities, states=states,
-                       metrics=metrics, _bridged=bridged)
+                       _bridged=bridged)
         registry.publish_states()
         return registry
 
@@ -458,13 +461,12 @@ class AdapterRegistry:
     def publish_states(self) -> None:
         """`nora_platform_state{platform,state}`, one-hot over
         `PLATFORM_STATES`, for every platform the registry knows."""
-        if self.metrics is None:
-            return
         for platform, current in self.states.items():
             for state in PLATFORM_STATES:
-                self.metrics.gauge("nora_platform_state",
-                                   1.0 if state == current else 0.0,
-                                   platform=platform, state=state)
+                _PLATFORM_STATE.set(
+                    1.0 if state == current else 0.0,
+                    {"platform": platform, "state": state},
+                )
 
     def promote(self, platform: str, identity: PlatformIdentity) -> None:
         """Make a degraded platform live. THE ORDER IS R-12's: the identity is

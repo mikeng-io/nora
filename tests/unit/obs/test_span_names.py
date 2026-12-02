@@ -3,7 +3,6 @@ import json
 from pathlib import Path
 
 from nora.engagement.context import tag_provenance
-from nora.obs.metrics import Metrics
 
 
 def test_trace_attributes_carry_the_provenance_fields(tmp_path):
@@ -14,7 +13,7 @@ def test_trace_attributes_carry_the_provenance_fields(tmp_path):
     d = tmp_path / "p"
     d.mkdir()
     write(d, "identity.md", name="soul", order=10, body="x")
-    doctrine = DoctrineStore(d, canary="C", metrics=Metrics()).get()
+    doctrine = DoctrineStore(d, canary="C").get()
     msg = NormalizedMessage("signal", "g1", "group", "+1", "Miles", 1, "hi", {})
     attrs = tag_provenance(TagContext("t1", msg, None, (), (), 0.0), doctrine.sha256)
     assert attrs["nora.tag_id"] == "t1"
@@ -32,7 +31,7 @@ def test_trace_attributes_never_carry_message_content(tmp_path):
     write(d, "identity.md", name="soul", order=10, body="x")
     msg = NormalizedMessage("signal", "g1", "group", "+1", "Miles", 1, "a private thing", {})
     attrs = tag_provenance(TagContext("t1", msg, None, (), (), 0.0),
-                             DoctrineStore(d, canary="C", metrics=Metrics()).get().sha256)
+                             DoctrineStore(d, canary="C").get().sha256)
     assert "a private thing" not in json.dumps(attrs)
 
 
@@ -66,7 +65,7 @@ def test_every_domain_span_name_is_in_the_contract_set():
     assert declared == _DOMAIN_NAMES
 
 
-async def test_an_idle_dreamer_tick_exports_no_span(monkeypatch, exported_spans):
+async def test_an_idle_dreamer_tick_exports_no_span(recorded_metrics, monkeypatch, exported_spans):
     from tests.unit.test_dreamer_runtime import _Adaptor, _runtime, _Sink
 
     class Empty(_Adaptor):
@@ -74,11 +73,16 @@ async def test_an_idle_dreamer_tick_exports_no_span(monkeypatch, exported_spans)
             return ""
 
     sink = _Sink()
-    runtime, metrics = _runtime(monkeypatch)
+    runtime, _metrics = _runtime(monkeypatch)
     outcome = await runtime.run(adaptor=Empty(sink=sink), key="g1", batch=())
     assert outcome.status == "nothing_found"
     assert len(sink.commits) == 1
-    assert metrics.get("nora_dream_run_total", adaptor="test-adaptor", status="nothing_found") == 1
+    assert (
+        recorded_metrics.get(
+            "nora.dream.run.outcomes", adaptor="test-adaptor", outcome="nothing_found"
+        )
+        == 1
+    )
     assert exported_spans.get_finished_spans() == ()
 
 

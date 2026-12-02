@@ -58,6 +58,8 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, Protocol
 
+from opentelemetry.metrics import CallbackOptions, Observation, get_meter
+
 from nora.app.proactive_screen import PROACTIVE_KIND, ProactiveScreen
 from nora.domain.reminders import (
     Reminder,
@@ -67,7 +69,12 @@ from nora.domain.reminders import (
 )
 from nora.domain.ticks import seconds_to_boundary
 from nora.engagement.slots import ConversationSlots, Key
-from nora.obs.metrics import Metrics
+from nora.obs.logging import STAGE_UNAVAILABLE
+
+_meter = get_meter(__name__)
+_HEARTBEAT_DEFERRALS = _meter.create_counter("nora.heartbeat.deferrals")
+_REMINDERS_FIRED = _meter.create_counter("nora.reminders.fired")
+
 
 log = logging.getLogger("nora.app.heartbeat")
 
@@ -132,7 +139,7 @@ class HeartbeatLoop:
         slots: ConversationSlots,
         access: _Access,
         clock: Callable[[], datetime],
-        metrics: Metrics,
+        metrics: Any,
         tick_seconds: float,
         fire: Callable[[Sequence[Reminder]], Awaitable[str]],
         proactive: ProactiveScreen | None = None,
@@ -155,14 +162,8 @@ class HeartbeatLoop:
         # other stall. A gauge that published 0 until the first tick would
         # report perfect health for a loop that never started.
         self._last_tick_at = clock()
-        metrics.gauge_function(
-            "nora_heartbeat_last_tick_age_seconds", self._last_tick_age_seconds,
-        )
 
-    def _last_tick_age_seconds(self) -> float:
-        """Evaluated by prometheus-client at scrape time. Deliberately reads the
-        clock ITSELF rather than being handed a value — that is the whole
-        difference between a liveness signal and a stale number."""
+    def tick_age_seconds(self) -> float:
         return (self._clock() - self._last_tick_at).total_seconds()
 
     async def tick(self) -> None:
@@ -193,7 +194,7 @@ class HeartbeatLoop:
                     "the rest of the tick continues",
                     len(rows), rows[0].requester_person_id, turn_key[1],
                 )
-                self._metrics.inc("nora_errors_total", stage="heartbeat")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'heartbeat'})
         # Only a tick that got here counts as a tick. A pass that raised leaves
         # this stamp alone, so the liveness gauge climbs through a failing loop
         # exactly as it does through a stopped one.
@@ -219,7 +220,7 @@ class HeartbeatLoop:
                 await self.tick()
             except Exception:
                 log.exception("heartbeat tick failed")
-                self._metrics.inc("nora_errors_total", stage="heartbeat")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'heartbeat'})
 
     async def _one_turn(
         self, rows: Sequence[Reminder], *, slot: Key, now: datetime,
@@ -247,7 +248,7 @@ class HeartbeatLoop:
             # distinct reminders.
             log.info("heartbeat deferred %d reminder(s) in %s: slot held",
                      len(allowed), slot[1])
-            self._metrics.inc("nora_heartbeat_deferrals_total")
+            _HEARTBEAT_DEFERRALS.add(1)
             return
         try:
             await self._run_turn(allowed, now=now)
@@ -475,7 +476,7 @@ class HeartbeatLoop:
                     "reminder %s could not be resolved to %s; it stays FIRING "
                     "and boot recovery will sweep it (§8.2)", row.id, state,
                 )
-                self._metrics.inc("nora_errors_total", stage="heartbeat")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'heartbeat'})
 
     async def _resolve(
         self, row: Reminder, state: ReminderState, *, outcome: str, now: datetime,
@@ -487,7 +488,7 @@ class HeartbeatLoop:
         operator asking "when did she stop being allowed in that group?" needs.
         """
         await self._store.mark(row.id, state, fired_at=now, outcome=outcome)
-        self._metrics.inc("nora_reminders_fired_total", outcome=outcome)
+        _REMINDERS_FIRED.add(1, {"outcome": outcome})
 
 
 def _state_for(outcome: str) -> ReminderState:
@@ -545,29 +546,18 @@ def _by_turn(rows: Sequence[Reminder]) -> dict[TurnKey, list[Reminder]]:
     return groups
 
 
-def publish_idle_gauge(metrics: Metrics) -> None:
-    """Bind `nora_heartbeat_last_tick_age_seconds` to the "not running" sentinel.
+def publish_tick_age(loop: HeartbeatLoop | None) -> None:
+    """Measure the loop's age on collection, including while a tick stalls."""
+    def observe(_options: CallbackOptions) -> tuple[Observation]:
+        age = loop.tick_age_seconds() if loop is not None else HEARTBEAT_NOT_RUNNING
+        return (Observation(age),)
 
-    Called unconditionally at startup, because the gauge's whole purpose is to
-    be readable when the loop is NOT. Bound only inside `HeartbeatLoop.__init__`
-    it would be absent from every deployment running with
-    `[heartbeat] enabled = false`, and an unbound prometheus gauge exports
-    `0.0` — the same number a healthy loop exports a moment after it ticks.
-
-    A climbing age would be the other option and is worse: a deliberately
-    disabled heartbeat would page someone every time the threshold passed. The
-    sentinel says "off", not "stalled", and no real tick age can be negative.
-
-    `HeartbeatLoop.__init__` rebinds the same series when the loop IS built
-    (`Gauge.set_function` replaces its callback), so the order of the two calls
-    does not matter.
-    """
-    metrics.gauge_function(
-        "nora_heartbeat_last_tick_age_seconds", lambda: HEARTBEAT_NOT_RUNNING,
+    get_meter(__name__).create_observable_gauge(
+        "nora.heartbeat.last.tick.age", unit="s", callbacks=[observe],
     )
 
 
-async def recover(*, store: ReminderStore, metrics: Metrics, now: datetime) -> int:
+async def recover(*, store: ReminderStore, metrics: Any, now: datetime) -> int:
     """Boot recovery: rows a crash left FIRING resolve to FAILED, counted.
 
     `now` is the moment the sweep ran, stamped onto every row it resolves. The
@@ -596,5 +586,5 @@ async def recover(*, store: ReminderStore, metrics: Metrics, now: datetime) -> i
     # One increment per REMINDER, matching every other site on this series: the
     # metric counts reminders resolved, so a sweep of three must move it by
     # three or the totals stop reconciling.
-    metrics.inc("nora_reminders_fired_total", swept, outcome="failed_error")
+    _REMINDERS_FIRED.add(swept, {"outcome": 'failed_error'})
     return swept

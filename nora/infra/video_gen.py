@@ -62,15 +62,23 @@ from collections.abc import Callable
 from typing import Any, Protocol
 
 import httpx
+from opentelemetry.metrics import get_meter
 
 from nora.domain.ports import JobResult, JobStatus, LaunchRequest
 from nora.domain.video import ReferenceKind, VideoReference, VideoRequest, VideoStart
 from nora.infra.video_refs import Fitted, Runner, fit_audio, fit_video
 
+VIDEO_CLIP_KEEP = get_meter(__name__).create_counter("nora.video.clip.keep")
+
+
+_meter = get_meter(__name__)
+_VIDEO_JOBS = _meter.create_counter("nora.video.jobs")
+
+
 log = logging.getLogger("nora.video_gen")
 
 class Counter(Protocol):
-    """`nora.obs.metrics.Metrics` as this module uses it; injected, since `nora.infra` sits
+    """`the former recording interface` as this module uses it; injected, since `nora.infra` sits
     below `nora.obs` in the layers contract."""
 
     def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
@@ -202,7 +210,7 @@ class MiniMaxVideoBackend:
         return {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
 
     def _count(self, outcome: str) -> None:
-        self._metrics.inc("nora_video_jobs_total", outcome=outcome)
+        _VIDEO_JOBS.add(1, {"outcome": outcome})
 
     # ---- create ----------------------------------------------------------------------------
 
@@ -488,7 +496,7 @@ class MiniMaxVideoBackend:
         return "downloaded", data
 
     def _keep(self, outcome: str) -> None:
-        self._metrics.inc("nora_video_clip_keep_total", outcome=outcome)
+        VIDEO_CLIP_KEEP.add(1, {"outcome": outcome})
 
     def _still_running(self, task_id: str, overdue: bool) -> JobResult:
         if not overdue:

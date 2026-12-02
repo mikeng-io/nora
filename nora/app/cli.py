@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import functools
 import json
 import os
 import sys
@@ -35,7 +34,6 @@ from opentelemetry import trace as otel_trace
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
-from nora.agent.egress import scan_identifiers
 from nora.app import config_cli, lessons_cli, report
 from nora.app.assess_run import AssessDisabledError
 from nora.app.assess_run import render as assess_render
@@ -59,7 +57,6 @@ from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
 from nora.config import Config, ConfigError, load
 from nora.domain.lessons import Lesson
-from nora.domain.media_join import MediaJoin
 from nora.domain.models import UnattributedRow
 from nora.domain.participation_measures import Refusal
 from nora.domain.ports import ChannelDirectory
@@ -79,7 +76,6 @@ from nora.infra.sql.lessons import SqlLessonStore
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.tension import SqlTensionStore
-from nora.obs.metrics import Metrics
 from nora.persons import Persons, PersonsError, load_persons
 from nora.platform.discord import directory as discord_directory
 from nora.platform.discord.channels import (
@@ -920,13 +916,10 @@ async def cmd_memory_backfill(args: argparse.Namespace) -> int:
     media_engine = create_readonly_sql_engine(url)
     # The daemon's media join, over a read-only engine: what a photo showed
     # rides in the replayed row, as it does in lazy adoption's.
-    media_join = MediaJoin(
-        store=SqlMediaObjectStore(media_engine),
-        screen=functools.partial(scan_identifiers, content_checks=cfg.content_checks.enabled),
-        metrics=Metrics(),
-        render_chars=cfg.media.comprehension_render_chars,
-        timeout_seconds=cfg.media.join_timeout_seconds,
-    )
+    from importlib import import_module
+
+    media_wire = import_module("nora.media").wire
+    media_join = media_wire.join(cfg, SqlMediaObjectStore(media_engine)).media_join
     try:
         result = await backfill_unit(
             unit=args.unit, policy=policy, persons=persons, router=router,

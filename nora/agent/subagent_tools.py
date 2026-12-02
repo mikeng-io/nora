@@ -35,7 +35,6 @@ from collections.abc import Mapping, Set
 from typing import Any
 
 from nora.domain.models import PersonRef
-from nora.obs.metrics import Metrics
 
 from .registry import ToolRegistry
 from .room import Room
@@ -100,7 +99,7 @@ class SubagentToolSource:
 
     def __init__(
         self, *, registry: ToolRegistry, store: Any, persons: Any, honcho: Any,
-        metrics: Metrics, rosters: Mapping[str, Any] | None = None,
+        metrics: Any, rosters: Mapping[str, Any] | None = None,
         self_ids: Set[str] = frozenset(), access: Any = None,
     ) -> None:
         self._registry = registry

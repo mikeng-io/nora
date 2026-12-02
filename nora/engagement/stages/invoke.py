@@ -60,6 +60,7 @@ import time
 from collections.abc import Callable
 from typing import Any, Protocol
 
+from nora.agent.guards import record_silent_failure
 from nora.domain.errors import PartialReplyError
 from nora.domain.models import TagContext
 from nora.domain.tag_trace import TagTrace
@@ -185,9 +186,10 @@ async def run(
         trace = dataclasses.replace(trace, transcript=ctx.transcript)
     except TimeoutError:
         log.error("invocation_timeout (tag=%s)", ctx.tag_id)
-        metrics.inc(
-            "nora_silent_failures_total", reason="invocation_timeout",
-            platform=ctx.message.platform, audience=audience,
+        record_silent_failure(
+            reason='invocation_timeout',
+            platform=ctx.message.platform,
+            audience=audience,
         )
         ok = False
         trace = _blank_trace(ctx=ctx, outcome="timeout")
@@ -208,15 +210,11 @@ async def run(
         trace = _blank_trace(ctx=ctx, outcome="llm_error")
     except Exception:
         log.exception("llm_error (tag=%s); staying silent", ctx.tag_id)
-        metrics.inc(
-            "nora_silent_failures_total", reason="llm_error",
-            platform=ctx.message.platform, audience=audience,
-        )
+        record_silent_failure(reason='llm_error', platform=ctx.message.platform, audience=audience)
         ok = False
         trace = _blank_trace(ctx=ctx, outcome="llm_error")
     finally:
         elapsed = time.perf_counter() - started
-        metrics.observe("nora_llm_latency_seconds", elapsed, audience=audience)
     # AFTER the try/finally, so a turn that timed out or raised still writes
     # what its loop had already done — those are exactly the turns whose model
     # calls are least visible from anywhere else. NOT inside the `finally`:
@@ -238,12 +236,6 @@ async def run(
     # is safe on every path through the stage.
     if reasoning_watch is not None:
         await reasoning_watch.flush()
-    if stop_reason is not None:
-        # Every completed invocation, not just the ones that ran out of
-        # budget: a series that only ever carries `limit_*` cannot say what
-        # fraction of turns are being cut off, and `end_turn` being the
-        # overwhelming majority is the thing that makes a `limit_*` legible.
-        metrics.inc("nora_llm_stop_reason_total", reason=stop_reason, audience=audience)
     if captured.trace is not None:
         trace = dataclasses.replace(
             captured.trace, outcome=trace.outcome, transcript=ctx.transcript,

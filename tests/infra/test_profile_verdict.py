@@ -31,8 +31,8 @@ from nora.language.profile_verdict import (
     ProfileVerdictAdaptor,
     ProfileVerdictEvidence,
 )
-from nora.obs.metrics import Metrics
 from nora.testing import InMemoryCharacterEvidence
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 DAY = 86_400_000
 T0 = 1_790_000_000_000
@@ -87,7 +87,7 @@ async def _guess(env: Any, *, observable: str, window_end: int,
 
 
 def _adaptor(env: Any, *, reads: Any = None, rollup: Any = None,
-             metrics: Metrics | None = None,
+             metrics: RecordedMetrics | None = None,
              keys: Any = KEYS) -> ProfileVerdictAdaptor:
     return ProfileVerdictAdaptor(
         store=env.store, reads=reads or InMemoryCharacterEvidence(),
@@ -118,7 +118,7 @@ async def test_a_countable_observable_is_judged_by_code_never_the_model(recorded
     adaptor = _adaptor(env)
     due, _ = await adaptor.evidence.newest(key=UNIT, after=0, limit=5)
     assert await adaptor.inputs(key=UNIT, batch=due) == ""
-    metrics = Metrics()
+    metrics = metric_readback()
     adaptor = _adaptor(env, metrics=metrics)
     # No current build yet: unknown, not expired.
     assert await adaptor.commit(key=UNIT, proposals=(), now_ms=T0 + 40 * DAY) == 1
@@ -179,7 +179,7 @@ async def test_a_prose_observable_is_the_models_and_the_window_is_in_the_prompt(
                       ts=T0 + 35 * DAY, body="after the window")
     reads.add_message(id=13, platform="signal", room="room-b", person_id="ada",
                       ts=T0 + 10 * DAY, body="a room that does not list them")
-    adaptor = _adaptor(env, reads=reads, metrics=Metrics())
+    adaptor = _adaptor(env, reads=reads, metrics=metric_readback())
     due, _ = await adaptor.evidence.newest(key=UNIT, after=0, limit=5)
     out = await adaptor.inputs(key=UNIT, batch=due)
     assert '<guess id="H1" about="Ada"' in out

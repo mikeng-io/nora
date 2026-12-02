@@ -56,7 +56,7 @@ class SqlLanguageStore:
         """`metrics` is INJECTED, never imported — the same discipline
         `SqlRecordStore.__init__` documents: `nora.infra` sits BELOW
         `nora.obs` in import-linter's layers contract, so importing
-        `nora.obs.metrics` here (even lazily, inside a method) breaks that
+        `OpenTelemetry metrics` here (even lazily, inside a method) breaks that
         contract. `Any` rather than `Metrics` for the same reason; `None`
         (the default) means this store simply does not count, which is
         correct for every unit test that does not care."""

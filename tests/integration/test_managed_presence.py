@@ -18,11 +18,11 @@ from nora.infra.sql import create_sql_engine, run_migrations
 from nora.infra.sql.managed_identity import MANAGED_MUTATION_LOCK, SqlBindingStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.schema import PRESENCE_FIXES
-from nora.obs.metrics import Metrics
 from nora.people import ManagedPresenceAccounts
 from nora.presence.collector import CircleSpec, PresenceCollector
 from nora.presence.composition import PresenceStartupError, build_collector
 from nora.testing.managed import FakeIdentityRegistry
+from nora.testing.metrics import metric_readback
 from tests.integration.managed_ory import ory as _ory
 
 ory = _ory
@@ -402,7 +402,7 @@ async def location(case):
         store = SelectedPresenceStore(case.engine, access=access)
         deps = ToolDeps(store=None, conversation_id="generated-location-room",
             conversation_type="group",
-            persons=access.persons_view(), honcho=None, deliverer=None, metrics=Metrics(),
+            persons=access.persons_view(), honcho=None, deliverer=None, metrics=metric_readback(),
             room=room, transit_source=None, presence_source=store, presence_circles=(),
             content_checks=True, location_trusted=True)
         yield SimpleNamespace(access=access, deps=deps, room=room, server=server,
@@ -446,7 +446,9 @@ async def test_location_tool_uses_only_the_trusted_room_nickname(case, location)
     assert "lat" not in absent
 
 
-async def test_location_tool_rechecks_authority_after_the_sql_read(case, location, caplog):
+async def test_location_tool_rechecks_authority_after_the_sql_read(
+    case, location, caplog, recorded_metrics,
+):
     from dataclasses import replace
 
     from nora.location.adapters.selected_presence import SelectedPresenceStore
@@ -465,9 +467,8 @@ async def test_location_tool_rechecks_authority_after_the_sql_read(case, locatio
     out = await tool("Generated Global Presence")
     assert out["status"] == "unavailable"
     assert "lat" not in out and "Generated Global Presence" not in str(out)
-    outcomes = [line for line in location.deps.metrics.render().splitlines()
-                if line.startswith("nora_tool_calls_total{") and 'tool="where_is"' in line]
-    assert len(outcomes) == 1 and 'status="unavailable"' in outcomes[0]
+    assert recorded_metrics.get("nora.tool.calls", tool="where_is") == 1
+    assert recorded_metrics.get("nora.tool.calls", tool="where_is", outcome="unavailable") == 1
     logged = [record.getMessage() for record in caplog.records
               if record.getMessage().startswith("tool where_is status=")]
     assert len(logged) == 1 and "status=unavailable" in logged[0]
@@ -590,7 +591,7 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
         assert outcome.status.value == "complete" and remote
         await case.bindings.correlate_kratos(person_id=PERSON, kratos_identity_id=remote)
         access = wired.services.access
-        selected = presence(cfg, case.engine, Metrics(), None, access)
+        selected = presence(cfg, case.engine, metric_readback(), None, access)
         room = Room(platform="signal", conversation_id="generated-location-room", access=access,
             roster_source=FakeRosterSource(groups={"generated-location-room": (
                 frozenset({"+85290000140"}),)}))

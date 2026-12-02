@@ -1,5 +1,5 @@
 """structlog-backed JSON-line logging with secret redaction (R-16, spec C.9)
-and a periodic heartbeat.
+and secret screening.
 
 Every log call in this codebase goes through plain stdlib `logging.getLogger`
 — there is no `structlog.get_logger()` call site anywhere, and this module
@@ -20,7 +20,6 @@ task without being threaded through every call signature in between.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 import sys
@@ -29,6 +28,15 @@ from typing import Any, TextIO
 
 import structlog
 from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
+
+_meter = get_meter(__name__)
+STAGE_UNAVAILABLE = _meter.create_counter("nora.stage.unavailable")
+EGRESS_BLOCKS = _meter.create_counter("nora.egress.blocks")
+
+
+def report_stage_unavailable(stage: str, platform: str) -> None:
+    STAGE_UNAVAILABLE.add(1, {"stage": stage, "platform": platform})
 
 _Processor = Any  # structlog.typing.Processor isn't exported in every version
 
@@ -287,31 +295,3 @@ def setup_logging(*, level: str, secrets: list[str], stream: TextIO | None = Non
     root.addHandler(handler)
     scrub_root_handlers(secrets)
     drop_http_client_url_queries()
-
-
-async def heartbeat(metrics: Any, *, interval: float = 60.0) -> None:
-    """Ingest counters every `interval` seconds until cancelled — **INFO when
-    they MOVED, DEBUG when they did not.**
-
-    "The process is alive" is answered by `/health` (polled by the container
-    healthcheck and `deploy/watchdog.sh`), so the log does not restate it every
-    minute. "Work happened, and here is how much" is an event and stays at INFO.
-
-    Consequence: an idle-but-alive deployment emits nothing at the default
-    level, so the log alone does not distinguish idle from dead; use `/health`
-    and the `nora_*` gauges.
-    """
-    log = logging.getLogger("nora.heartbeat")
-    previous: tuple[Any, ...] | None = None
-    while True:
-        await asyncio.sleep(interval)
-        counters = {
-            "messages_total": metrics.get("nora_messages_total"),
-            "tags_total": metrics.get("nora_tags_total"),
-        }
-        current = tuple(counters.values())
-        # First beat is INFO whatever it says: it is the one that records where
-        # the counters STARTED, which is what makes every later delta readable.
-        moved = previous is None or current != previous
-        previous = current
-        log.log(logging.INFO if moved else logging.DEBUG, "heartbeat", extra=counters)

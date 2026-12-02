@@ -63,7 +63,6 @@ from pathlib import Path
 import pytest
 
 from nora.doctrine.loader import DoctrineStore, parse_section
-from nora.obs.metrics import Metrics
 
 DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 
@@ -177,7 +176,7 @@ def test_the_pinned_sha_is_the_digest_of_what_the_prompt_actually_carries():
     body, the whole file, or anything else that is not what was served.
     """
     store = DoctrineStore(
-        DOCTRINE_DIR, strict=True, reload="startup", canary="C", metrics=Metrics(),
+        DOCTRINE_DIR, strict=True, reload="startup", canary="C",
     )
     served = store.get(applies_to="tag").doctrine_text
     sections = _sections()
@@ -247,7 +246,7 @@ def test_the_pin_covers_the_description_because_the_description_is_served(tmp_pa
 
     # (2) — grounded first: if this string were not served, (1) would be pedantry.
     served = DoctrineStore(
-        dest, strict=True, reload="startup", canary="C", metrics=Metrics(),
+        dest, strict=True, reload="startup", canary="C",
     ).get(applies_to="tag").doctrine_text
     assert injected in served, (
         "the description no longer reaches the prompt — if the loader stopped "

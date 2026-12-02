@@ -24,7 +24,6 @@ from nora.language.profile_collective import (
     CollectiveKey,
     ProfileCollectiveAdaptor,
 )
-from nora.obs.metrics import Metrics
 from nora.testing import FakeMediaObjectStore, InMemoryCharacterEvidence, InMemoryCultureStore
 from nora.testing.scripted_agent import limit_stop_reason
 
@@ -78,7 +77,7 @@ async def test_collective_tool_description_names_its_account_and_recovery(kind, 
 @pytest.mark.parametrize("kind", ["unit", "room", "nora"])
 def test_collective_objective_explains_single_speaker_citations_and_settlement(kind):
     text = " ".join(DreamerInstructions(
-        Path("nora/dreamer"), metrics=Metrics(),
+        Path("nora/dreamer"),
     ).for_objective(f"profile-{kind}").text.split())
     assert "Every citation on that line must be a message from that same speaker" in text
     assert "including on keep/revise" in text
@@ -172,7 +171,7 @@ async def test_collective_sources_are_bounded_and_only_selected_sources_are_cita
         kind=kind, source_inputs=source_store, members={key: ("ada", "bo")})
     adaptor.evidence = evidence
     adaptor._media_join = MediaJoin(store=FakeMediaObjectStore(objects),
-        screen=lambda _text: None, metrics=Metrics(), render_chars=4000)
+        screen=lambda _text: None, render_chars=4000)
     batch, _ = await evidence.newest(key=key, after=0, limit=100)
     assert len([r for r in batch if isinstance(r, PersonSourceRevision)]) == len(sources)
     # Exercise one combined allowance across both source kinds.

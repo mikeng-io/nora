@@ -2,7 +2,6 @@ import pytest
 
 from nora.agent.guards import LeakGuard
 from nora.doctrine.loader import DoctrineStore
-from nora.obs.metrics import Metrics
 from tests.test_doctrine_loader import write
 
 BODY = (
@@ -18,7 +17,7 @@ def doctrine(tmp_path):
     write(d, "identity.md", name="soul", order=10, body="You are Nora, in a private group.")
     write(d, "constraints.md", name="guardrails", order=40, body=BODY)
     return DoctrineStore(d, canary="CANARY-7f3a", display_name="Nora",
-                        trigger="nora.000", metrics=Metrics()).get()
+                        trigger="nora.000").get()
 
 
 @pytest.fixture
@@ -95,7 +94,7 @@ def test_a_recital_of_what_the_model_was_shown_is_caught_across_a_dash(tmp_path)
     d = tmp_path / "doctrine"
     d.mkdir()
     write(d, "constraints.md", name="guardrails", order=40, body=body)
-    guard = LeakGuard(DoctrineStore(d, canary="C", metrics=Metrics()).get(), canary="C",
+    guard = LeakGuard(DoctrineStore(d, canary="C").get(), canary="C",
                       min_span=40)
     # 44 characters with the comma at 20: every 40-character window crosses it.
     shown = "never a failure here, when you cannot answer"

@@ -44,7 +44,7 @@ from .knowledge import (
     know,
     last_row_id,
     settle,
-    silent_failures,
+    turn_failures,
     watch,
 )
 from .memory_workspace import (
@@ -152,9 +152,9 @@ __all__ = [
     "seed_lessons",
     "settle",
     "shared_database_versions",
-    "silent_failures",
     "source_coverage",
     "sweep_stale_draw_workspaces",
     "sweep_stale_private_blank_templates",
+    "turn_failures",
     "watch",
 ]

@@ -10,7 +10,7 @@ from evals.rebuilt.entry import standing_unit
 from nora.agent.shared_state import read_shared
 from nora.domain.standing_ledger import LedgerEntry
 from nora.domain.tag_trace import TagTrace
-from nora.obs.metrics import Metrics
+from nora.obs.eval_context import record_eval_event
 from nora.testing.standing_ledger import InMemoryStandingLedger
 from nora.testing.tag_traces import FakeTagTraceStore
 from tests.objectives import shipped_objectives
@@ -47,7 +47,6 @@ async def _setup(monkeypatch, *, trace_changes=None, outcome_code="written", kee
     monkeypatch.setattr("nora.infra.sql.create_readonly_sql_engine", lambda _url: engine)
     monkeypatch.setattr("nora.infra.sql.tag_traces.SqlTagTraceStore", lambda _engine: source)
     ledger = InMemoryStandingLedger()
-    metrics = Metrics()
     calls = []
 
     async def complete(**kwargs):
@@ -60,7 +59,7 @@ async def _setup(monkeypatch, *, trace_changes=None, outcome_code="written", kee
                 subject="generated pending check", body="## Owed\nThe check is scheduled.",
                 opened_at=2000, last_revised_at=2000,
             ))
-        metrics.inc("nora_debrief_total", outcome=outcome_code, source="cognition")
+        record_eval_event("nora.standing.fold", {"outcome": outcome_code, "source": "cognition"})
 
     rooms = (("signal", "generated-a"), ("discord", "generated-b"))
 
@@ -83,7 +82,7 @@ async def _setup(monkeypatch, *, trace_changes=None, outcome_code="written", kee
         unit="generated-unit",
         cfg=SimpleNamespace(doctrine=SimpleNamespace(display_name="Nora")),
         deps=SimpleNamespace(
-            cognition_runner=runner, metrics=metrics,
+            cognition_runner=runner,
             fire_path=SimpleNamespace(_read_shared=destination, destinations=destinations),
             engagement=SimpleNamespace(_debrief_wiring=SimpleNamespace(objective=shipped_objectives())),
         ),

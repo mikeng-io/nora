@@ -18,6 +18,7 @@ from typing import Any
 from nora.domain.external_files import render_file_links
 from nora.domain.models import EditedMessage, NormalizedMessage, PersonRef
 from nora.domain.ports import MemoryStore
+from nora.infra.honcho.client import FEED_OUTCOMES
 
 
 def edit_text(*, body: str, first_body: str | None) -> str:
@@ -92,7 +93,7 @@ async def _feed(
         peer_id=peer_id, text=text, conversation_id=conversation_id,
         metadata=metadata,
     )
-    metrics.inc("honcho_feed_success" if ok else "honcho_feed_failure")
+    FEED_OUTCOMES.add(1, {"outcome": "ok" if ok else "unavailable"})
     # `feed` POSTs; a False may mean the post landed and the response was
     # lost — an UNCONFIRMED effect a durable caller must not blindly replay.
     return "fed" if ok else "feed_unconfirmed"

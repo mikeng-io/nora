@@ -34,6 +34,7 @@ from typing import Any, Literal
 
 from nora.domain.models import EditedMessage, NormalizedMessage
 from nora.domain.ports import RecordStore
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger("nora.ingest.edit_record")
 
@@ -61,6 +62,6 @@ async def run(
         await audit.append_edit(message_id=original.id, message=message)
     except Exception:
         log.exception("edit append failed; dropping the edit")
-        metrics.inc("nora_errors_total", stage="edit_record", platform=message.platform)
+        STAGE_UNAVAILABLE.add(1, {"stage": 'edit_record', "platform": message.platform})
         return "audit_refused"
     return "recorded_unchanged" if unchanged else "recorded"

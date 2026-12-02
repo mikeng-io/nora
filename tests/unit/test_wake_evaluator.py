@@ -22,7 +22,7 @@ import pytest
 
 from nora.app.wake import Floor, WakeEvaluator
 from nora.domain.stimuli import NewStimulus, WakePolicy
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from nora.testing.stimuli import InMemoryStimulusStore
 
 HK = ZoneInfo("Asia/Hong_Kong")
@@ -51,7 +51,7 @@ def _setup(*, units=("nora",), policy=POLICY, floors=(), start=T, settle=0.0, on
            upcoming=None):
     store = InMemoryStimulusStore()
     clock = Clock(start)
-    metrics = Metrics()
+    metrics = metric_readback()
     ev = WakeEvaluator(
         store=store, units=lambda: units, policy=policy, metrics=metrics,
         floors=floors, tz=HK, clock=clock, settle_seconds=settle, on_wake=on_wake,
@@ -69,7 +69,6 @@ async def _say(store, clock, *, unit="nora", cues=(), waits=False, kind="message
         cues=tuple(cues), waits=waits, due_ms=due_ms,
     ), recorded_at_ms=clock.ms)
 
-
 # ── the triggers ─────────────────────────────────────────────────────────────
 
 
@@ -86,15 +85,15 @@ def test_wake_policy_bare_default_quiet_seconds_is_1800():
     assert WakePolicy().quiet_seconds == 1800.0
 
 
-async def test_settled_fires_after_quiet_seconds_and_not_before():
-    ev, store, clock, metrics = _setup()
+async def test_settled_fires_after_quiet_seconds_and_not_before(recorded_metrics):
+    ev, store, clock, _metrics = _setup()
     await _say(store, clock)
     clock.advance(1799)
     assert await ev.tick() == []
     clock.advance(1)
     assert len(await ev.tick()) == 1
     assert store.wakes[0].reason == "settled" and store.wakes[0].mode == "live"
-    assert metrics.get("nora_cognition_wake_total", reason="settled", mode="live") == 1
+    assert recorded_metrics.get('nora.cognition.wake', reason="settled", mode="live") == 1
 
 
 async def test_a_strong_cue_fires_after_cue_quiet_seconds():
@@ -135,18 +134,18 @@ async def test_max_age_fires_in_a_room_that_never_goes_quiet():
     assert [w.reason for w in store.wakes] == ["max_age"]
 
 
-async def test_a_rollup_stimulus_alone_never_wakes_the_unit():
+async def test_a_rollup_stimulus_alone_never_wakes_the_unit(recorded_metrics):
     """DEC-279: a Rollup stimulus rides the next wake and starts none, not after
     `rollup_delay_seconds`, not at `max_age`, not by piling up to `batch_max`.
     Nor does it read as a unit backed up."""
-    ev, store, clock, metrics = _setup()
+    ev, store, clock, _metrics = _setup()
     for n in range(POLICY.batch_max + 1):
         await _say(store, clock, kind="rollup", ref=f"deviation|anomaly|p1|{n}")
     for _ in range(10):
         clock.advance(3 * POLICY.max_age_seconds)
         assert await ev.tick() == []
     assert store.wakes == []
-    assert metrics.get("nora_stimulus_pending_age_seconds", unit="nora") == 0.0
+    assert recorded_metrics.get('nora.stimulus.pending.age', unit="nora") == 0.0
     assert [k for _, k in await _pending(store, clock=clock)] == ["rollup"] * 6
 
 
@@ -210,8 +209,8 @@ async def test_the_watermark_survives_a_restart():
 # ── the brakes ───────────────────────────────────────────────────────────────
 
 
-async def test_single_flight_holds_a_unit_while_its_would_session_runs():
-    ev, store, clock, metrics = _setup(policy=WakePolicy(
+async def test_single_flight_holds_a_unit_while_its_would_session_runs(recorded_metrics):
+    ev, store, clock, _metrics = _setup(policy=WakePolicy(
         quiet_seconds=600, batch_max=2, cooldown_seconds=0, session_seconds=60))
     await _say(store, clock)
     await _say(store, clock)
@@ -220,21 +219,21 @@ async def test_single_flight_holds_a_unit_while_its_would_session_runs():
     await _say(store, clock)
     clock.advance(30)
     assert await ev.tick() == []                      # still «running»
-    assert metrics.get("nora_cognition_wake_deferred_total", brake="single_flight") == 1
+    assert recorded_metrics.get('nora.cognition.wake.deferred', brake="single_flight") == 1
     clock.advance(30)
     await ev.tick()
     assert [w.reason for w in store.wakes] == ["batch", "batch"]
 
 
-async def test_the_cooldown_holds_a_settled_unit():
-    ev, store, clock, metrics = _setup(policy=WakePolicy(
+async def test_the_cooldown_holds_a_settled_unit(recorded_metrics):
+    ev, store, clock, _metrics = _setup(policy=WakePolicy(
         quiet_seconds=0, cooldown_seconds=300, session_seconds=60))
     await _say(store, clock)
     await ev.tick()
     clock.advance(61)
     await _say(store, clock)
     assert await ev.tick() == []
-    assert metrics.get("nora_cognition_wake_deferred_total", brake="cooldown") == 1
+    assert recorded_metrics.get('nora.cognition.wake.deferred', brake="cooldown") == 1
     clock.advance(300)
     await ev.tick()
     assert len(store.wakes) == 2
@@ -256,14 +255,14 @@ async def test_one_strong_cue_may_cut_the_cooldown_once():
     ]
 
 
-async def test_at_most_max_concurrent_sessions_across_units():
-    ev, store, clock, metrics = _setup(units=("a", "b", "c"), policy=WakePolicy(
+async def test_at_most_max_concurrent_sessions_across_units(recorded_metrics):
+    ev, store, clock, _metrics = _setup(units=("a", "b", "c"), policy=WakePolicy(
         quiet_seconds=0, max_concurrent_sessions=2, session_seconds=60))
     for unit in ("a", "b", "c"):
         await _say(store, clock, unit=unit)
     await ev.tick()
     assert sorted(w.unit for w in store.wakes) == ["a", "b"]
-    assert metrics.get("nora_cognition_wake_deferred_total", brake="concurrency") == 1
+    assert recorded_metrics.get('nora.cognition.wake.deferred', brake="concurrency") == 1
     clock.advance(60)
     await ev.tick()
     assert sorted(w.unit for w in store.wakes) == ["a", "b", "c"]
@@ -347,7 +346,6 @@ async def test_a_shadow_tick_writes_a_would_wake_and_nothing_else():
     assert len(written) == 1 and len(store.wakes) == 1
     assert store.wakes[0].mode == "live"
     assert store.stimuli == before
-
 
 
 # ── the two ways a watermark could lose a stimulus ─────────────────────────────
@@ -434,27 +432,29 @@ async def test_on_wake_is_called_once_per_would_wake_with_the_wake_id():
     assert calls == [("nora", wake_ids[0])]
 
 
-async def test_on_wake_a_failing_hook_is_caught_and_counted_never_taking_the_tick_down():
+async def test_on_wake_a_failing_hook_is_caught_and_counted_never_taking_the_tick_down(
+    recorded_metrics,
+):
     async def hook(*, unit, view, wake_id, now_ms):
         raise RuntimeError("a session blew up")
 
-    ev, store, clock, metrics = _setup(policy=WakePolicy(quiet_seconds=0), on_wake=hook)
+    ev, store, clock, _metrics = _setup(policy=WakePolicy(quiet_seconds=0), on_wake=hook)
     await _say(store, clock)
     clock.advance(1)
     wake_ids = await ev.tick()  # the tick itself must not raise
     await ev.drain()
     assert wake_ids != []
-    assert metrics.get("nora_errors_total", stage="cognition_session") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="cognition_session") == 1
 
 
-async def test_on_wake_a_sync_hook_with_no_awaitable_return_is_a_no_op():
+async def test_on_wake_a_sync_hook_with_no_awaitable_return_is_a_no_op(recorded_metrics):
     calls = []
 
     def hook(*, unit, view, wake_id, now_ms):
         calls.append(wake_id)
         # returns None, not a coroutine — must not be scheduled or awaited
 
-    ev, store, clock, metrics = _setup(policy=WakePolicy(quiet_seconds=0), on_wake=hook)
+    ev, store, clock, _metrics = _setup(policy=WakePolicy(quiet_seconds=0), on_wake=hook)
     await _say(store, clock)
     clock.advance(1)
     await ev.tick()
@@ -467,7 +467,7 @@ async def test_on_wake_a_sync_hook_with_no_awaitable_return_is_a_no_op():
     # inside the background task, caught the same way — so the only way to
     # tell "never scheduled" apart from "scheduled and its error was caught"
     # is that NEITHER a background task NOR an error is left behind.
-    assert metrics.get("nora_errors_total", stage="cognition_session") == 0
+    assert recorded_metrics.get('nora.stage.unavailable', stage="cognition_session") == 0
 
 
 # ── a time or self wake claims only its own kind (DEC-245), and the ─────
@@ -567,7 +567,7 @@ def _floor_setup(*, floors_ready, units=("nora",), session_units=None):
     store = InMemoryStimulusStore()
     clock = Clock(int(dt.datetime(2026, 9, 28, 7, 5, tzinfo=HK).timestamp() * 1000))
     ev = WakeEvaluator(
-        store=store, units=lambda: units, policy=POLICY, metrics=Metrics(),
+        store=store, units=lambda: units, policy=POLICY, metrics=metric_readback(),
         floors=(Floor(7, 0),), tz=HK, clock=clock, settle_seconds=0,
         on_wake=_noop_hook, session_units=session_units, floors_ready=floors_ready,
     )
@@ -647,7 +647,7 @@ async def test_a_pending_time_stimulus_does_not_ride_a_room_wake_when_its_kind_i
     assert [s.kind for s in view.pending] == ["time"]          # listed unclaimed, still pending
 
 
-AGE = "nora_stimulus_pending_age_seconds"
+AGE = "nora.stimulus.pending.age"
 
 
 async def _time_floor(store, clock, *, hours_old):
@@ -825,10 +825,10 @@ _COOLDOWN = WakePolicy(
 )
 
 
-async def test_the_cooldown_cut_obeys_the_rule_after_a_strong_cue_wake():
+async def test_the_cooldown_cut_obeys_the_rule_after_a_strong_cue_wake(recorded_metrics):
     # batch_max=2 gives the second pair a trigger to be held by the cooldown;
     # settled never fires, so the first wake is the strong cue.
-    ev, store, clock, metrics = _setup(policy=WakePolicy(
+    ev, store, clock, _metrics = _setup(policy=WakePolicy(
         quiet_seconds=1800, cue_quiet_seconds=0, batch_max=2, max_age_seconds=3600,
         cooldown_seconds=300, session_seconds=60))
     await _say(store, clock, cues=("datetime",))
@@ -837,7 +837,7 @@ async def test_the_cooldown_cut_obeys_the_rule_after_a_strong_cue_wake():
     await _say(store, clock, cues=("datetime",))
     await _say(store, clock)
     assert await ev.tick() == []                        # a bare datetime cuts nothing
-    assert metrics.get("nora_cognition_wake_deferred_total", brake="cooldown") == 1
+    assert recorded_metrics.get('nora.cognition.wake.deferred', brake="cooldown") == 1
     await _say(store, clock, cues=("rsvp",))
     await ev.tick()                                     # an rsvp does
     assert [(w.reason, w.cut_cooldown) for w in store.wakes] == [

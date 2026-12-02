@@ -40,6 +40,7 @@ from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.schema import NOTE, NOTE_REVISION
 from nora.infra.sql.standing import SqlStandingStore
+from nora.obs.eval_context import capture_eval_event
 
 from .obtain import Subject
 
@@ -527,28 +528,9 @@ async def settle(
         spawned.close()
 
 
-def silent_failures(subject: Subject) -> float:
-    """`nora_silent_failures_total`, summed over every label set.
-
-    Production's OWN instrumentation for "she did not speak and it was not a
-    choice": `handler_error`, `invocation_timeout`, `no_send_call`,
-    `audit_write_failed`. An entry point reads it before and after a turn, and a
-    rise means the turn did not run — which must never be graded as silence.
-
-    Needed because the tag path gives its caller nothing else. `speak` returns
-    an outcome token and the gate returns a `source`; `Dispatcher.on_message`
-    returns `None` and swallows the turn into a background task, so without this
-    an unreachable provider produces "no rows, no error" — indistinguishable
-    from a deliberate silence, and scored as one.
-
-    Summed rather than read per-reason: the question here is "did anything go
-    wrong", and enumerating the reasons would put a list in the eval layer that
-    has to be kept in step with `nora/obs/metric_specs.py`.
-    """
-    return sum(
-        v for key, v in subject.deps.metrics.snapshot().items()
-        if key and key[0] == "nora_silent_failures_total"
-    )
+def turn_failures():
+    """Observe failures from the production turn within this eval call."""
+    return capture_eval_event("nora.silent.failures")
 
 
 async def heard(

@@ -27,8 +27,8 @@ from nora.domain.ports import PlatformIdentity
 from nora.engagement.slots import ConversationSlots
 from nora.engagement.stages import admission
 from nora.engagement.stages.admission import Admission
-from nora.obs.metrics import Metrics
 from nora.tag import Debounce
+from nora.testing.metrics import metric_readback
 
 QUEUE_MAX = 16
 G1 = ("signal", "g1")
@@ -82,7 +82,7 @@ def _run(msg, identity, debounce, slots, metrics):
 def test_a_self_tag_is_refused():
     verdict = _run(
         _msg(sender_id="+852000"), _identity(primary="+852000"),
-        Debounce(30, clock=_FakeClock()), _slots(), Metrics(),
+        Debounce(30, clock=_FakeClock()), _slots(), metric_readback(),
     )
 
     assert verdict is Admission.REJECTED
@@ -95,16 +95,16 @@ def test_a_self_tag_arriving_under_a_non_primary_alias_is_refused():
     verdict = _run(
         _msg(sender_id="uuid-abc"),
         _identity(primary="+852000", aliases=frozenset({"uuid-abc"})),
-        Debounce(30, clock=_FakeClock()), _slots(), Metrics(),
+        Debounce(30, clock=_FakeClock()), _slots(), metric_readback(),
     )
 
     assert verdict is Admission.REJECTED
 
 
-def test_a_debounced_tag_is_refused_and_counted():
+def test_a_debounced_tag_is_refused_and_counted(recorded_metrics):
     clock = _FakeClock()
     debounce = Debounce(30, clock=clock)
-    metrics = Metrics()
+    metrics = metric_readback()
     slots = _slots()
     identity = _identity()
 
@@ -115,15 +115,15 @@ def test_a_debounced_tag_is_refused_and_counted():
 
     assert first is Admission.RUN_NOW
     assert second is Admission.REJECTED
-    assert metrics.get("nora_tags_debounced_total") == 1
+    assert recorded_metrics.get('nora.tags.debounced') == 1
 
 
-def test_a_second_concurrent_tag_for_the_same_conversation_is_queued_not_dropped():
+def test_a_second_concurrent_tag_for_the_same_conversation_is_queued_not_dropped(recorded_metrics):
     """R-30: the in-flight key from the first tag is still held (the pipeline
     has not released it), so a second tag for the same conversation is QUEUED
     rather than dropped. Admission does not
     acquire the slot for the queued tag; the running turn still owns it."""
-    metrics = Metrics()
+    metrics = metric_readback()
     slots = _slots()
     identity = _identity()
 
@@ -132,38 +132,38 @@ def test_a_second_concurrent_tag_for_the_same_conversation_is_queued_not_dropped
 
     assert first is Admission.RUN_NOW
     assert second is Admission.QUEUED
-    assert metrics.get("nora_tags_queued_total") == 1
+    assert recorded_metrics.get('nora.tags.queued') == 1
     # A queued tag IS accepted for handling, so it is counted like a run-now one.
-    assert metrics.get("nora_tags_total", platform="signal") == 2
+    assert recorded_metrics.get('nora.engagement.tags', **{"nora.platform": "signal"}) == 2
     # A queued tag is not an in-flight drop.
-    assert metrics.get("nora_tags_dropped_total", reason="in_flight") == 0
+    assert recorded_metrics.get('nora.tags.dropped', reason="in_flight") == 0
     # The queued tag left the first tag's lock untouched, and the caller — not
     # this stage — is what actually puts it in the queue.
     assert slots.held(G1) is True
     assert slots.depth(G1) == 0
 
 
-def test_a_tag_arriving_at_a_full_queue_is_dropped_with_its_own_counter():
+def test_a_tag_arriving_at_a_full_queue_is_dropped_with_its_own_counter(recorded_metrics):
     """R-30's flood bound: when the queue is already at the slots' `maxlen`, the
     NEWEST arrival is shed — a distinct outcome and a distinct counter from the
     debounce drop."""
-    metrics = Metrics()
+    metrics = metric_readback()
     slots = _slots(held=(G1,), depth=QUEUE_MAX)
     identity = _identity()
 
     verdict = _run(_msg(), identity, Debounce(0, clock=_FakeClock()), slots, metrics)
 
     assert verdict is Admission.QUEUE_FULL
-    assert metrics.get("nora_tags_dropped_total", reason="queue_full") == 1
+    assert recorded_metrics.get('nora.tags.dropped', reason="queue_full") == 1
     # A shed flood tag is NOT counted as accepted-for-handling and NOT queued.
-    assert metrics.get("nora_tags_total", platform="signal") == 0
-    assert metrics.get("nora_tags_queued_total") == 0
+    assert recorded_metrics.get('nora.engagement.tags', **{"nora.platform": "signal"}) == 0
+    assert recorded_metrics.get('nora.tags.queued') == 0
 
 
 def test_the_last_slot_before_the_bound_still_queues():
     """Boundary: depth == max_depth - 1 is the last acceptable slot; it queues,
     the next (depth == max_depth) is the one that is shed."""
-    metrics = Metrics()
+    metrics = metric_readback()
     slots = _slots(held=(G1,), depth=QUEUE_MAX - 1)
     identity = _identity()
 
@@ -175,7 +175,7 @@ def test_the_last_slot_before_the_bound_still_queues():
 def test_a_different_conversation_is_admitted_concurrently():
     """Proves the lock is per-conversation, not global: a second conversation
     runs now rather than queueing behind the first."""
-    metrics = Metrics()
+    metrics = metric_readback()
     slots = _slots()
     debounce = Debounce(0, clock=_FakeClock())
     identity = _identity()

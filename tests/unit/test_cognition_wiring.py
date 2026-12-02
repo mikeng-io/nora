@@ -41,9 +41,9 @@ from nora.config import DreamBudgetConfig
 from nora.domain.cognition_ground import Grounding
 from nora.domain.cognition_session import Room
 from nora.domain.stimuli import Stimulus, UnitView
-from nora.obs.metrics import Metrics
 from nora.testing.cognition_grounding import EmptyGrounder, StaticGrounder
 from nora.testing.cognition_store import InMemoryCognitionStore
+from nora.testing.metrics import metric_readback
 from nora.testing.stimuli import InMemoryStimulusStore
 from tests.fakes import dreamer_runtime_for
 from tests.unit.cognition_view import blocks, items, named
@@ -374,12 +374,12 @@ async def test_probe_runs_one_hand_written_item_and_writes_no_outcome():
     assert len(ledger.sessions) == 1 and stimuli.outcomes == {}
 
 
-async def test_a_closed_session_is_counted_by_outcome():
-    metrics = Metrics()
+async def test_a_closed_session_is_counted_by_outcome(recorded_metrics):
+    metrics = metric_readback()
     runner, _s, _l = _runner(agent=_Agent(), metrics=metrics)
     await _wake(runner, (_stim(1, HOME),))
-    assert metrics.get("nora_cognition_session_ended_total", outcome="closed") == 1
-    assert metrics.get("nora_cognition_session_total", mode="live") == 1
+    assert recorded_metrics.get('nora.cognition.session.ended', outcome="closed") == 1
+    assert recorded_metrics.get('nora.cognition.session', mode="live") == 1
 
 
 # ---- the agent runner: the guard and the trace -------------------------------
@@ -406,7 +406,7 @@ def _patch_agent(monkeypatch: pytest.MonkeyPatch, invoke: Any) -> None:
 def _live(**kw: Any) -> DreamerAgentRunner:
     return DreamerAgentRunner(
         runtime=dreamer_runtime_for(
-            models=_Models(), metrics=kw.pop("metrics", Metrics()),
+            models=_Models(), metrics=kw.pop("metrics", metric_readback()),
             retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
         ), **kw,
     )

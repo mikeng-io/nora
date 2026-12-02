@@ -54,8 +54,8 @@ from nora.infra.sql.schema import (
     MEMORY_PROJECTION_QUEUE,
 )
 from nora.infra.sql.social_stream import SqlSocialStreamStore
-from nora.obs.metrics import Metrics
 from nora.testing.memory_index import FakeQueryEmbedder, bag_of_words
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 NOW = 1_790_000_000_000
 MODEL = "model-a.gguf@0000+fmt1"
@@ -190,7 +190,7 @@ async def _anchor(engine: Any) -> None:
 
 async def _search(
     engine: Any, query: str, *, seeds: str, room: RoomFacts = _B,
-    person: str | None = None, metrics: Metrics | None = None, embed: bool = True,
+    person: str | None = None, metrics: RecordedMetrics | None = None, embed: bool = True,
     target: RenderRoom | None = None,
 ) -> MemorySearchResult:
     if seeds in ("dense", "fresh"):
@@ -199,10 +199,10 @@ async def _search(
                 await _anchor(engine)
         elif embed:
             await _embed_all(engine)
-        search = MemorySearch(SqlMemoryIndex(engine), metrics or Metrics(),
+        search = MemorySearch(SqlMemoryIndex(engine), metrics or metric_readback(),
                               embedder=FakeQueryEmbedder(), model=MODEL, drain_seconds=60.0)
     else:
-        search = MemorySearch(SqlMemoryIndex(engine), metrics or Metrics())
+        search = MemorySearch(SqlMemoryIndex(engine), metrics or metric_readback())
     return await search.search(
         query=query, person_id=person, target=target or _target(room), depth="low",
         now_ms=NOW, social_off=(),
@@ -509,17 +509,19 @@ async def test_k_partial_while_the_index_is_incomplete_or_queued(
     assert (await _search(engine, seeds=seeds, query="nothing like this")).status == "partial"
 
 
-async def test_k_unavailable_on_a_database_error(pg_admin: Any, seeds: str) -> None:
+async def test_k_unavailable_on_a_database_error(
+    recorded_metrics, pg_admin: Any, seeds: str
+) -> None:
     url = (
         f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
         f"@{pg_admin.host}:{pg_admin.port}/t_memory_scope_no_such_db"
     )
     eng = create_sql_engine(url)
-    metrics = Metrics()
+    metrics = metric_readback()
     try:
         found = await _search(eng, seeds=seeds, query="ramen", metrics=metrics, embed=False)
     finally:
         await eng.dispose()
     assert found.status == "unavailable"
     assert found.hits == ()
-    assert metrics.get("nora_memory_search_total", status="unavailable") == 1
+    assert recorded_metrics.get('nora.memory.search', outcome="unavailable") == 1

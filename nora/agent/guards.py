@@ -11,6 +11,7 @@ from collections.abc import Callable, Collection, Mapping
 from datetime import datetime
 from typing import Any, Protocol
 
+from opentelemetry.metrics import get_meter
 from pydantic import TypeAdapter
 from strands.hooks import (
     AfterModelCallEvent,
@@ -23,6 +24,7 @@ from strands.hooks import (
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.toolkit.clock import utc_now
+from nora.obs.logging import EGRESS_BLOCKS
 
 from ..doctrine.loader import Doctrine
 from ..domain.actions import ActionOwner
@@ -37,13 +39,34 @@ from ..domain.models import (
 )
 from ..domain.notes import note_handle
 from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
-from ..obs.metrics import Metrics
+from ..obs.eval_context import record_eval_event
 from . import tool_choice
 from .call_ledger import CallLedger
 from .egress import LeakGuard, scan_reply
 from .links import LinkCarry
 from .markdown import render_markdown
 from .outbound import Outbound, OutboundComposer
+
+NOTE_REVISE_REFUSED = get_meter(__name__).create_counter("nora.note.revise.refused")
+AGENT_REACTIONS = get_meter(__name__).create_counter("nora.agent.reactions")
+_SILENT_FAILURES = get_meter(__name__).create_counter("nora.silent.failures")
+
+
+def record_silent_failure(*, reason: str, platform: str, audience: str) -> None:
+    attributes = {"reason": reason, "platform": platform, "audience": audience}
+    _SILENT_FAILURES.add(1, attributes)
+    record_eval_event("nora.silent.failures", attributes)
+
+
+
+_meter = get_meter(__name__)
+_GUARD_VETOES = _meter.create_counter("nora.guard.vetoes")
+_LEAK_BLOCKS = _meter.create_counter("nora.leak.blocks")
+_AGENT_REPLIES = _meter.create_counter("nora.agent.replies")
+_REPLY_LINKS_CARRIED = _meter.create_counter("nora.reply.links.carried")
+_TOOL_CALL_LOG_WRITES = _meter.create_counter("nora.tool.call.log.writes")
+_TOOL_SCOPE_VIOLATIONS = _meter.create_counter("nora.tool.scope.violations")
+
 
 log = logging.getLogger("nora.guards")
 
@@ -141,7 +164,7 @@ class Deliverer:
         nora_sender_id: str,
         message_cap: int,
         audience: str,
-        metrics: Metrics,
+        metrics: Any,
         on_delivered: DeliveredObserver | None = None,
         composer: OutboundComposer | None = None,
         links: LinkCarry | None = None,
@@ -219,6 +242,11 @@ class Deliverer:
         # failed there; both are False. A field rather than a richer return type,
         # because `deliver`'s bool is what every tool call site reads.
         self._last_outcome = ""
+
+    def _silent_failure(self, reason: str) -> None:
+        record_silent_failure(
+            reason=reason, platform=self._target.platform, audience=self._audience,
+        )
     @property
     def last_outcome(self) -> str:
         """How the last `deliver` ended: `"sent"`, or the reason it did not.
@@ -325,25 +353,22 @@ class Deliverer:
         """An authored reaction is a reply, recorded beside its target, never as text."""
         self._send_calls += 1
         if self.exhausted:
-            self._metrics.inc("nora_guard_vetoes_total", rule="R-2")
+            _GUARD_VETOES.add(1, {"rule": 'R-2'})
             self._last_outcome = "cap_spent"
             return False
         if not emoji.strip():
-            self._metrics.inc("nora_silent_failures_total", reason="empty_reply",
-                              platform=self._target.platform, audience=self._audience)
+            self._silent_failure('empty_reply')
             self._last_outcome = "empty_reply"
             return False
         if self._leak.check(emoji):
-            self._metrics.inc("nora_leak_blocks_total")
-            self._metrics.inc("nora_silent_failures_total", reason="doctrine_leak",
-                              platform=self._target.platform, audience=self._audience)
+            _LEAK_BLOCKS.add(1)
+            self._silent_failure('doctrine_leak')
             self._last_outcome = "doctrine_leak"
             return False
         kind = scan_reply(emoji, content_checks=self._content_checks)
         if kind:
-            self._metrics.inc("nora_egress_blocks_total", kind=kind)
-            self._metrics.inc("nora_silent_failures_total", reason="egress_block",
-                              platform=self._target.platform, audience=self._audience)
+            EGRESS_BLOCKS.add(1, {"kind": kind})
+            self._silent_failure('egress_block')
             self._last_outcome = "egress_block"
             return False
         if not self._send_permitted:
@@ -366,13 +391,14 @@ class Deliverer:
             self._on_delivered.finish_reaction(ok=ok)
         status = "sent" if ok else "failed" if supported else "unsupported"
         self._last_outcome = "sent" if ok else "send_failed" if supported else "unsupported"
-        self._metrics.inc("nora_reactions_total", phase="reply", status=status,
-                          platform=self._target.platform)
+        AGENT_REACTIONS.add(
+            1,
+            {"phase": 'reply', "platform": self._target.platform, "outcome": status},
+        )
         if supported:
-            self._metrics.inc("nora_replies_total", status=status, platform=self._target.platform)
+            _AGENT_REPLIES.add(1, {"platform": self._target.platform, "outcome": status})
         if not ok and supported:
-            self._metrics.inc("nora_silent_failures_total", reason="send_failed",
-                              platform=self._target.platform, audience=self._audience)
+            self._silent_failure('send_failed')
         if not ok:
             return False
         self._reaction_delivered = True
@@ -409,7 +435,7 @@ class Deliverer:
                 "delivery refused: %d message(s) already spent of %d (tag=%s)",
                 self._attempts, self._message_cap, self._tag_id,
             )
-            self._metrics.inc("nora_guard_vetoes_total", rule="R-2")
+            _GUARD_VETOES.add(1, {"rule": 'R-2'})
             self._last_outcome = "cap_spent"
             return False
 
@@ -425,10 +451,7 @@ class Deliverer:
 
         if (not text or not text.strip()) and not attachments:  # R-4
             log.warning("delivery refused: empty reply (tag=%s)", self._tag_id)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="empty_reply",
-                platform=self._target.platform, audience=self._audience,
-            )
+            self._silent_failure('empty_reply')
             self._last_outcome = "empty_reply"
             return False
 
@@ -453,22 +476,19 @@ class Deliverer:
         text, carried = self._links.apply(text, final=source != "tool")
         documents = self._links.documents_added - documents_before
         if carried - documents > 0:
-            self._metrics.inc("nora_reply_links_carried_total", outcome="appended")
+            _REPLY_LINKS_CARRIED.add(1, {"outcome": 'appended'})
         if documents:
-            self._metrics.inc("nora_reply_links_carried_total", outcome="document_added")
+            _REPLY_LINKS_CARRIED.add(1, {"outcome": 'document_added'})
         if self._links.stripped > stripped_before:
             # R-100: a link to one of our documents that no tool handed her this
             # turn.
-            self._metrics.inc("nora_reply_links_carried_total", outcome="stripped")
+            _REPLY_LINKS_CARRIED.add(1, {"outcome": 'stripped'})
             if not text.strip() and not attachments:
                 # R-4 again, on what is left: a reply that was only a made-up link
                 # is now empty, and a blank message must not go out.
                 log.warning("delivery refused: empty after removing a made-up link (tag=%s)",
                             self._tag_id)
-                self._metrics.inc(
-                    "nora_silent_failures_total", reason="empty_reply",
-                    platform=self._target.platform, audience=self._audience,
-                )
+                self._silent_failure('empty_reply')
                 self._last_outcome = "empty_reply"
                 return False
 
@@ -498,11 +518,8 @@ class Deliverer:
         reason = self._leak.check(styled.text) or self._leak.check(drafted)  # R-6
         if reason:
             log.error("doctrine_leak_blocked: %s (tag=%s)", reason, self._tag_id)
-            self._metrics.inc("nora_leak_blocks_total")
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="doctrine_leak",
-                platform=self._target.platform, audience=self._audience,
-            )
+            _LEAK_BLOCKS.add(1)
+            self._silent_failure('doctrine_leak')
             self._last_outcome = "doctrine_leak"
             return False
 
@@ -522,11 +539,8 @@ class Deliverer:
         )
         if kind:
             log.error("egress_blocked: %s (tag=%s)", kind, self._tag_id)
-            self._metrics.inc("nora_egress_blocks_total", kind=kind)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="egress_block",
-                platform=self._target.platform, audience=self._audience,
-            )
+            EGRESS_BLOCKS.add(1, {"kind": kind})
+            self._silent_failure('egress_block')
             self._last_outcome = "egress_block"
             return False
 
@@ -587,10 +601,7 @@ class Deliverer:
             )
         except Exception:
             log.exception("audit_write_failed (tag=%s); staying silent", self._tag_id)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="audit_write_failed",
-                platform=self._target.platform, audience=self._audience,
-            )
+            self._silent_failure('audit_write_failed')
             self._last_outcome = "audit_write_failed"
             return False
 
@@ -651,7 +662,7 @@ class Deliverer:
             # `sent_texts` and never feeds her Honcho self-model card.
             if source != "fallback" and (not attachments or outbound.text.strip()):
                 self._sent_texts.append(outbound.text)
-            self._metrics.inc("nora_replies_total", status="sent", platform=self._target.platform)
+            _AGENT_REPLIES.add(1, {"platform": self._target.platform, "outcome": 'sent'})
             # DEC-83: the group can see the reply now, so mark the turn done now
             # rather than when the agent loop drains, a whole extra model round
             # trip later. Told to a collaborator, not a callback (the
@@ -665,25 +676,18 @@ class Deliverer:
             # Not a proven non-send: its own status and reason, never folded
             # into `failed` — and still a possible silent failure, so the
             # counter keeps it visible under the honest reason.
-            self._metrics.inc("nora_replies_total", status="uncertain",
-                              platform=self._target.platform)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="send_uncertain",
-                platform=self._target.platform, audience=self._audience,
-            )
+            _AGENT_REPLIES.add(1, {"platform": self._target.platform, "outcome": 'uncertain'})
+            self._silent_failure('send_uncertain')
         else:
-            self._metrics.inc("nora_replies_total", status="failed", platform=self._target.platform)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="send_failed",
-                platform=self._target.platform, audience=self._audience,
-            )
+            _AGENT_REPLIES.add(1, {"platform": self._target.platform, "outcome": 'failed'})
+            self._silent_failure('send_failed')
         if result.ok:
             # R-100: a document link that went out in this message is not added
             # to the next one.
             self._links.mark_sent(text)
             if carried_media:
                 self._links.media_sent()
-                self._metrics.inc("nora_reply_links_carried_total", outcome="media_attached")
+                _REPLY_LINKS_CARRIED.add(1, {"outcome": 'media_attached'})
         # The row still RESOLVES on an uncertain send — as `uncertain`, not
         # `failed` (a pending row would keep the live_invocation owner valid
         # and invite a blind second send; calling it failed misreports an
@@ -814,7 +818,7 @@ class ToolCallLog(HookProvider):
 
     def __init__(
         self, *, conversation_id: str, conversation_type: str, tag_id: str,
-        cacheable: frozenset[str], store: Any, metrics: Metrics,
+        cacheable: frozenset[str], store: Any, metrics: Any,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         self._conversation_id = conversation_id
@@ -856,15 +860,14 @@ class ToolCallLog(HookProvider):
                 created_at=self._clock(),
             )
             await self._store.append(entry)
-            self._metrics.inc("nora_tool_call_log_writes_total", tool=name, outcome="ok")
+            _TOOL_CALL_LOG_WRITES.add(1, {"tool": name, "outcome": 'ok'})
         except Exception:
             # Decoration on a turn that has already completed correctly without
             # it: a log write must never cost the reply that already went out.
             log.exception("ToolCallLog write failed; ignoring")
-            self._metrics.inc(
-                "nora_tool_call_log_writes_total",
-                tool=name if "name" in locals() else "unknown",
-                outcome="failed",
+            _TOOL_CALL_LOG_WRITES.add(
+                1,
+                {"tool": name if 'name' in locals() else 'unknown', "outcome": 'failed'},
             )
 
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
@@ -893,7 +896,7 @@ class ReplyGuard(HookProvider):
 
     def __init__(
         self, *, conversation_id: str, budgets: Mapping[str, int],
-        terminal: Collection[str], deliverer=None, metrics: Metrics,
+        terminal: Collection[str], deliverer=None, metrics: Any,
         forced_first_tool: str | None = None,
         lookups: Collection[str] | None = None,
         param_names: Mapping[str, frozenset[str]] | None = None,
@@ -980,7 +983,7 @@ class ReplyGuard(HookProvider):
         self._param_names: Mapping[str, frozenset[str]] | None = param_names
 
     def _veto(self, rule: str, message: str) -> str:
-        self._metrics.inc("nora_guard_vetoes_total", rule=rule)
+        _GUARD_VETOES.add(1, {"rule": rule})
         log.warning("guard veto %s: %s", rule, message)
         return message
 
@@ -1054,7 +1057,7 @@ class ReplyGuard(HookProvider):
                 "parameter of any tool); the bound %r is used regardless",
                 tool_name, target, self._conversation_id,
             )
-            self._metrics.inc("nora_tool_scope_violations_total", tool=tool_name)
+            _TOOL_SCOPE_VIOLATIONS.add(1, {"tool": tool_name})
 
         # R-7's per-tool budget, and for `send_reply` the message cap. THIS CHECK
         # RUNS BEFORE R-2's latch below, and that ordering is half of DEC-32.
@@ -1211,12 +1214,7 @@ class ReplyGuard(HookProvider):
         if tool_name == "note_revise":
             title = (tool_input or {}).get("title") or ""
             if note_handle(title) not in self._notes_read:
-                # Beside `_veto`'s own `nora_guard_vetoes_total{rule="R-55"}`, not
-                # instead of it: that series answers "which rule fired" across every
-                # guard; this one answers "why did a note_revise not land", whose
-                # other two reasons are in the TOOL and never reach a veto.
-                self._metrics.inc(
-                    "nora_note_revise_refused_total", reason="not_read")
+                NOTE_REVISE_REFUSED.add(1, {"reason": 'not_read'})
                 return self._veto(
                     "R-55",
                     f"You have not read {title!r} this turn. Call note_read on it "

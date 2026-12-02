@@ -2,7 +2,6 @@ from aiohttp import web
 
 from nora.domain.identity import Identifier
 from nora.domain.models import ConversationTarget
-from nora.obs.metrics import Metrics
 from nora.platform.signal.adapter import SignalAdapter
 
 
@@ -41,7 +40,7 @@ def _receive_event(*, source: str, group_id: str | None = "g", text: str = "hi")
 
 
 def test_adapter_declares_its_platform():
-    assert SignalAdapter("http://x", "+1", metrics=Metrics()).platform == "signal"
+    assert SignalAdapter("http://x", "+1").platform == "signal"
 
 
 def test_parse_is_not_on_the_public_surface():
@@ -59,7 +58,7 @@ async def test_listen_parses_and_forwards_only_parseable_events():
     connection itself (`SignalListener`) is swapped for a canned feed here;
     that half is `test_signal_listener.py`'s job.
     """
-    adapter = SignalAdapter("http://x", "+852999", metrics=Metrics())
+    adapter = SignalAdapter("http://x", "+852999")
     events = [
         _receive_event(source="+852111", group_id=None),        # DM — dropped
         _receive_event(source="+852999", group_id="g"),         # self-send — dropped (R-12)
@@ -89,7 +88,7 @@ async def test_listen_forwarding_unparseable_events_would_fail_the_drop_case():
     """PROBE: if the adapter forwarded every event instead of dropping the
     unparseable ones, this same drop-case assertion would fail — this test IS
     that check, the permanent guard against that regression."""
-    adapter = SignalAdapter("http://x", "+852999", metrics=Metrics())
+    adapter = SignalAdapter("http://x", "+852999")
     events = [_receive_event(source="+852111", group_id=None)]  # a DM: must be dropped
 
     async def _fake_listen(on_event):
@@ -109,7 +108,7 @@ async def test_listen_forwarding_unparseable_events_would_fail_the_drop_case():
 
 
 async def test_health_reports_connection_state():
-    adapter = SignalAdapter("http://x", "+1", metrics=Metrics())
+    adapter = SignalAdapter("http://x", "+1")
     health = await adapter.health()
     assert health.platform == "signal"
     assert health.connected is False
@@ -117,7 +116,7 @@ async def test_health_reports_connection_state():
 
 
 async def test_send_delegates_to_the_sender():
-    adapter = SignalAdapter("http://127.0.0.1:1", "+1", metrics=Metrics())
+    adapter = SignalAdapter("http://127.0.0.1:1", "+1")
     # unreachable daemon → not ok, never an exception
     result = await adapter.send(target=ConversationTarget("signal", "g", "group"), text="x")
     assert result.ok is False
@@ -129,7 +128,7 @@ async def test_resolve_identity_always_includes_the_primary(aiohttp_server):
     must actually reach that constructor."""
     server = await aiohttp_server(_rpc_app(None, None))
     adapter = SignalAdapter(
-        str(server.make_url("")).rstrip("/"), "+852999", metrics=Metrics(),
+        str(server.make_url("")).rstrip("/"), "+852999",
     )
     identity = await adapter.resolve_identity()
     assert identity.platform == "signal"
@@ -147,7 +146,7 @@ async def test_resolve_identity_includes_a_uuid_alias_when_the_daemon_reports_on
         _rpc_app({"number": "+852999", "uuid": "uuid-abc"}, None)
     )
     adapter = SignalAdapter(
-        str(server.make_url("")).rstrip("/"), "+852999", metrics=Metrics(),
+        str(server.make_url("")).rstrip("/"), "+852999",
     )
     identity = await adapter.resolve_identity()
     assert "uuid-abc" in identity.aliases
@@ -164,7 +163,7 @@ async def test_resolve_identity_publishes_typed_identifiers_not_just_strings(
         _rpc_app({"number": "+852999", "uuid": "uuid-abc", "username": "nora.000"}, None)
     )
     adapter = SignalAdapter(
-        str(server.make_url("")).rstrip("/"), "+852999", metrics=Metrics(),
+        str(server.make_url("")).rstrip("/"), "+852999",
     )
     identity = await adapter.resolve_identity()
     assert Identifier("signal", "uuid", "uuid-abc") in identity.identifiers
@@ -182,7 +181,7 @@ async def test_resolve_identity_is_idempotent(aiohttp_server):
         _rpc_app({"number": "+852999", "uuid": "uuid-abc"}, None)
     )
     adapter = SignalAdapter(
-        str(server.make_url("")).rstrip("/"), "+852999", metrics=Metrics(),
+        str(server.make_url("")).rstrip("/"), "+852999",
     )
     first = await adapter.resolve_identity()
     second = await adapter.resolve_identity()

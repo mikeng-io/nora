@@ -30,7 +30,6 @@ from nora.infra.blobs import FilesystemBlobStore
 from nora.infra.blobs.cipher import BlobCipher
 from nora.ingest.stages import media as media_stage
 from nora.ingest.stickers import StickerReader
-from nora.obs.metrics import Metrics
 from nora.platform.registry import MediaSourceRegistry
 from nora.testing import (
     FakeBlobStore,
@@ -39,6 +38,7 @@ from nora.testing import (
     FakeMediaSource,
     FakeTranscriber,
 )
+from nora.testing.metrics import metric_readback
 
 JPEG = b"\xff\xd8\xff\xe0 pretend jpeg"
 JPEG_SHA = hashlib.sha256(JPEG).hexdigest()
@@ -337,10 +337,10 @@ async def test_delete_makes_a_blob_gone_and_is_idempotent(tmp_path):
 # --- the stage --------------------------------------------------------------
 
 
-async def test_a_message_with_no_attachments_never_touches_the_collaborators():
+async def test_a_message_with_no_attachments_never_touches_the_collaborators(recorded_metrics):
     """The ordinary case — every message this deployment has ever seen — costs
     one `if`, and must not count a custody outcome it did not have."""
-    metrics = Metrics()
+    metrics = metric_readback()
     source = FakeMediaSource()
     message = _msg(body="早晨", refs=())
     out = await media_stage.run(
@@ -349,16 +349,16 @@ async def test_a_message_with_no_attachments_never_touches_the_collaborators():
     )
     assert out is message
     assert source.fetched == []
-    assert metrics.get("nora_media_custody_total") == 0
+    assert recorded_metrics.get('nora.media.custody') == 0
 
 
-async def test_a_discord_ref_is_never_fetched_by_the_signal_source():
+async def test_a_discord_ref_is_never_fetched_by_the_signal_source(recorded_metrics):
     """Each platform's media is fetched by its own source: one
     `SignalMediaSource` serving every platform would hand a Discord snowflake
     to signal-cli's `getAttachment`, which can only say `not_found` —
     a reason that reads like Discord lost the file."""
     signal_source = FakeMediaSource({"sig-1": b"bytes"})
-    metrics = Metrics()
+    metrics = metric_readback()
 
     message = _msg(platform="discord", body="[image]",
                     refs=(MediaRef(platform_id="sig-1", media_type="image/jpeg"),))
@@ -369,12 +369,12 @@ async def test_a_discord_ref_is_never_fetched_by_the_signal_source():
 
     assert signal_source.fetched == [], "the Signal source must not see a Discord ref"
     assert out.body == message.body
-    assert metrics.get("nora_media_custody_total", platform="discord",
-                        status="not_supported") == 1
+    assert recorded_metrics.get('nora.media.custody', platform="discord",
+                        outcome="not_supported") == 1
 
 
-async def test_custody_puts_the_handle_in_the_body_and_the_hash_in_the_row():
-    metrics = Metrics()
+async def test_custody_puts_the_handle_in_the_body_and_the_hash_in_the_row(recorded_metrics):
+    metrics = metric_readback()
     blobs = FakeBlobStore()
     message = _msg(
         body="睇下 [image]",
@@ -389,8 +389,8 @@ async def test_custody_puts_the_handle_in_the_body_and_the_hash_in_the_row():
         MediaBlob(sha256=JPEG_SHA, media_type="image/jpeg", size=len(JPEG), filename="a.jpg"),
     )
     assert blobs.blobs[JPEG_SHA] == JPEG
-    assert metrics.get("nora_media_custody_total", status="stored") == 1
-    assert metrics.get("nora_media_attachments_total", label="image") == 1
+    assert recorded_metrics.get('nora.media.custody', outcome="stored") == 1
+    assert recorded_metrics.get('nora.media.attachments', label="image") == 1
 
 
 async def test_every_custodied_inbound_byte_gains_a_media_object_row():
@@ -399,7 +399,7 @@ async def test_every_custodied_inbound_byte_gains_a_media_object_row():
     photo Miles sends must land as a source='inbound' row with platform and
     conversation provenance, first-source-wins (the store's
     on_conflict_do_nothing) and description empty."""
-    metrics = Metrics()
+    metrics = metric_readback()
     store = FakeMediaObjectStore()
     message = NormalizedMessage(
         platform="signal", conversation_id="g1", conversation_type="group",
@@ -429,11 +429,11 @@ async def test_a_sticker_gains_no_second_index_row():
     ONE transaction with its sticker_index identity; the stage must not race
     it with a second writer. A sticker with a description store wired writes
     exactly one row — from the sticker reader, not this stage."""
-    metrics = Metrics()
+    metrics = metric_readback()
     store = FakeMediaObjectStore()
     reader = StickerReader(
         blobs=FakeBlobStore(), descriptions=FakeMediaDescriptionStore(),
-        metrics=Metrics(),
+        metrics=metric_readback(),
     )
     sticker_ref = MediaRef(
         platform_id="st1", media_type="image/webp", sticker=True, filename="s.webp",
@@ -457,7 +457,7 @@ async def test_the_recorded_size_is_measured_not_the_platforms_claim():
             MediaRef(platform_id="att1", media_type="image/jpeg", size=999_999),
         )),
         sources=MediaSourceRegistry([FakeMediaSource({"att1": JPEG})]),
-        blobs=FakeBlobStore(), metrics=Metrics(),
+        blobs=FakeBlobStore(), metrics=metric_readback(),
     )
     assert out.media_blobs[0].size == len(JPEG)
 
@@ -475,7 +475,7 @@ async def test_a_wildcard_subtype_is_ground_against_the_bytes():
             MediaRef(platform_id="att1", media_type="image/*"),
         ), platform="signal"),
         sources=MediaSourceRegistry([FakeMediaSource({"att1": JPEG})]),
-        blobs=FakeBlobStore(), metrics=Metrics(),
+        blobs=FakeBlobStore(), metrics=metric_readback(),
     )
     assert out.media_blobs[0].media_type == "image/jpeg"
     assert out.body == f"[image {JPEG_SHA[:6]}]"
@@ -492,7 +492,7 @@ async def test_a_wildcard_the_sniff_cannot_read_keeps_the_half_that_was_observed
             MediaRef(platform_id="att1", media_type="image/*"),
         )),
         sources=MediaSourceRegistry([FakeMediaSource({"att1": unknown})]),
-        blobs=FakeBlobStore(), metrics=Metrics(),
+        blobs=FakeBlobStore(), metrics=metric_readback(),
     )
     assert out.media_blobs[0].media_type == "image/*"
     assert label_for(MediaRef(platform_id="att1", media_type="image/*")) == "image"
@@ -507,7 +507,7 @@ async def test_a_sniff_that_contradicts_the_declared_top_level_is_discarded():
             MediaRef(platform_id="att1", media_type="audio/*"),
         )),
         sources=MediaSourceRegistry([FakeMediaSource({"att1": JPEG})]),
-        blobs=FakeBlobStore(), metrics=Metrics(),
+        blobs=FakeBlobStore(), metrics=metric_readback(),
     )
     assert out.media_blobs[0].media_type == "audio/*"
 
@@ -520,15 +520,15 @@ async def test_a_declared_subtype_is_never_second_guessed_by_the_bytes():
             MediaRef(platform_id="att1", media_type="image/png"),
         )),
         sources=MediaSourceRegistry([FakeMediaSource({"att1": JPEG})]),
-        blobs=FakeBlobStore(), metrics=Metrics(),
+        blobs=FakeBlobStore(), metrics=metric_readback(),
     )
     assert out.media_blobs[0].media_type == "image/png"
 
 
-async def test_an_unfetchable_attachment_records_the_message_without_a_claim():
+async def test_an_unfetchable_attachment_records_the_message_without_a_claim(recorded_metrics):
     """Degrade honestly: the row still says an image arrived, it just never
     claims Nora has it — and the loss is counted with its reason."""
-    metrics = Metrics()
+    metrics = metric_readback()
     message = _msg(body="[image]", refs=(
         MediaRef(platform_id="gone", media_type="image/jpeg"),
     ))
@@ -538,12 +538,12 @@ async def test_an_unfetchable_attachment_records_the_message_without_a_claim():
     )
     assert out.body == "[image]"
     assert out.media_blobs == ()
-    assert metrics.get("nora_media_custody_total", status="not_found") == 1
-    assert metrics.get("nora_media_custody_total", status="stored") == 0
+    assert recorded_metrics.get('nora.media.custody', outcome="not_found") == 1
+    assert recorded_metrics.get('nora.media.custody', outcome="stored") == 0
 
 
-async def test_a_daemon_that_is_down_costs_the_bytes_and_never_the_message():
-    metrics = Metrics()
+async def test_a_daemon_that_is_down_costs_the_bytes_and_never_the_message(recorded_metrics):
+    metrics = metric_readback()
     out = await media_stage.run(
         message=_msg(body="[voice note]", refs=(
             MediaRef(platform_id="att1", media_type="audio/aac", voice_note=True),
@@ -552,11 +552,11 @@ async def test_a_daemon_that_is_down_costs_the_bytes_and_never_the_message():
         blobs=FakeBlobStore(), metrics=metrics,
     )
     assert out.body == "[voice note]"
-    assert metrics.get("nora_media_custody_total", status="unreachable") == 1
+    assert recorded_metrics.get('nora.media.custody', outcome="unreachable") == 1
 
 
-async def test_a_disk_that_refuses_the_write_is_counted_not_swallowed():
-    metrics = Metrics()
+async def test_a_disk_that_refuses_the_write_is_counted_not_swallowed(recorded_metrics):
+    metrics = metric_readback()
     out = await media_stage.run(
         message=_msg(body="[image]", refs=(
             MediaRef(platform_id="att1", media_type="image/jpeg"),
@@ -566,14 +566,14 @@ async def test_a_disk_that_refuses_the_write_is_counted_not_swallowed():
     )
     assert out.body == "[image]"
     assert out.media_blobs == ()
-    assert metrics.get("nora_media_custody_total", status="store_failed") == 1
+    assert recorded_metrics.get('nora.media.custody', outcome="store_failed") == 1
 
 
-async def test_custody_not_being_wired_is_counted_rather_than_passed_over():
+async def test_custody_not_being_wired_is_counted_rather_than_passed_over(recorded_metrics):
     """A message that carried an attachment while custody was switched off is
     exactly the loss an operator needs to see, and it is invisible in every
     other series."""
-    metrics = Metrics()
+    metrics = metric_readback()
     out = await media_stage.run(
         message=_msg(body="[image] [video]", refs=(
             MediaRef(platform_id="a", media_type="image/png"),
@@ -582,12 +582,12 @@ async def test_custody_not_being_wired_is_counted_rather_than_passed_over():
         sources=None, blobs=None, metrics=metrics,
     )
     assert out.body == "[image] [video]"
-    assert metrics.get("nora_media_custody_total", status="not_configured") == 2
-    assert metrics.get("nora_media_attachments_total") == 2
+    assert recorded_metrics.get('nora.media.custody', outcome="not_configured") == 2
+    assert recorded_metrics.get('nora.media.attachments') == 2
 
 
-async def test_one_failure_among_several_does_not_cost_the_others_their_handles():
-    metrics = Metrics()
+async def test_one_failure_among_several_does_not_cost_the_others_their_handles(recorded_metrics):
+    metrics = metric_readback()
     png = b"\x89PNG stand-in"
     message = _msg(body="[image] [video] [document]", refs=(
         MediaRef(platform_id="ok1", media_type="image/png"),
@@ -603,8 +603,8 @@ async def test_one_failure_among_several_does_not_cost_the_others_their_handles(
         f"[image {hashlib.sha256(png).hexdigest()[:6]}] [video] [document {JPEG_SHA[:6]}]"
     )
     assert len(out.media_blobs) == 2
-    assert metrics.get("nora_media_custody_total", status="stored") == 2
-    assert metrics.get("nora_media_custody_total", status="not_found") == 1
+    assert recorded_metrics.get('nora.media.custody', outcome="stored") == 2
+    assert recorded_metrics.get('nora.media.custody', outcome="not_found") == 1
 
 
 async def test_the_same_bytes_twice_are_stored_once_and_share_a_handle():
@@ -618,7 +618,7 @@ async def test_the_same_bytes_twice_are_stored_once_and_share_a_handle():
             MediaRef(platform_id="second", media_type="image/jpeg", filename="forwarded.jpg"),
         )),
         sources=MediaSourceRegistry([FakeMediaSource({"first": JPEG, "second": JPEG})]),
-        blobs=blobs, metrics=Metrics(),
+        blobs=blobs, metrics=metric_readback(),
     )
     assert out.body == f"[image {JPEG_SHA[:6]}] [image {JPEG_SHA[:6]}]"
     assert len(blobs.blobs) == 1
@@ -634,7 +634,7 @@ async def test_the_stage_asks_the_source_for_the_platforms_own_id():
         message=_msg(body="[image]", refs=(
             MediaRef(platform_id="att-xyz", media_type="image/jpeg", filename="a.jpg"),
         )),
-        sources=MediaSourceRegistry([source]), blobs=FakeBlobStore(), metrics=Metrics(),
+        sources=MediaSourceRegistry([source]), blobs=FakeBlobStore(), metrics=metric_readback(),
     )
     assert source.fetched == ["att-xyz"]
 
@@ -651,7 +651,7 @@ async def test_every_held_medium_becomes_a_comprehension_subject():
     a transcript already in hand, never a second listen)."""
     reader = StickerReader(
         blobs=FakeBlobStore(), descriptions=FakeMediaDescriptionStore(),
-        metrics=Metrics(),
+        metrics=metric_readback(),
     )
     job = _RecordingComprehension()
     media = (
@@ -668,7 +668,7 @@ async def test_every_held_medium_becomes_a_comprehension_subject():
         message=_msg(platform="signal", body="[image] [voice note] [video] [sticker]",
                      refs=media),
         sources=MediaSourceRegistry([source]), blobs=FakeBlobStore(),
-        metrics=Metrics(), stickers=reader, comprehension=job,
+        metrics=metric_readback(), stickers=reader, comprehension=job,
     )
 
     assert [s.label for s in job.subjects] == [
@@ -691,7 +691,7 @@ async def test_a_medium_whose_bytes_never_landed_is_never_scheduled():
             MediaRef(platform_id="here", media_type="image/jpeg"),
         )),
         sources=MediaSourceRegistry([FakeMediaSource({"here": JPEG})]),
-        blobs=FakeBlobStore(), metrics=Metrics(), comprehension=job,
+        blobs=FakeBlobStore(), metrics=metric_readback(), comprehension=job,
     )
 
     assert len(job.subjects) == 1
@@ -704,7 +704,7 @@ async def test_a_stickers_body_carries_the_handle_and_nothing_else():
     the render-time join in `nora/engagement/context.py` instead."""
     reader = StickerReader(
         blobs=FakeBlobStore(), descriptions=FakeMediaDescriptionStore(),
-        metrics=Metrics(),
+        metrics=metric_readback(),
     )
     ref = MediaRef(platform_id="", media_type="image/png", sticker=True,
                    fetch_token="sticker:p:1")  # noqa: S106
@@ -712,7 +712,7 @@ async def test_a_stickers_body_carries_the_handle_and_nothing_else():
     out = await media_stage.run(
         message=_msg(body="haha [sticker]", refs=(ref,)),
         sources=MediaSourceRegistry([FakeMediaSource({"sticker:p:1": b"\x89PNG"})]),
-        blobs=FakeBlobStore(), metrics=Metrics(), stickers=reader,
+        blobs=FakeBlobStore(), metrics=metric_readback(), stickers=reader,
         comprehension=_RecordingComprehension(),
     )
 
@@ -732,7 +732,7 @@ async def test_a_voice_notes_transcript_rides_the_subject_not_the_body():
     out = await media_stage.run(
         message=_msg(body="[voice note]", refs=(ref,)),
         sources=MediaSourceRegistry([FakeMediaSource({"a1": b"aac"})]),
-        blobs=FakeBlobStore(), metrics=Metrics(),
+        blobs=FakeBlobStore(), metrics=metric_readback(),
         transcriber=FakeTranscriber("喂你今日得唔得閒啊"),
         comprehension=job,
     )
@@ -752,7 +752,7 @@ async def test_a_sticker_with_no_reader_wired_keeps_its_handle():
     out = await media_stage.run(
         message=_msg(body="[sticker]", refs=(ref,)),
         sources=MediaSourceRegistry([FakeMediaSource({"sticker:p:1": b"\x89PNG"})]),
-        blobs=FakeBlobStore(), metrics=Metrics(), stickers=None,
+        blobs=FakeBlobStore(), metrics=metric_readback(), stickers=None,
     )
 
     assert out.body.startswith("[sticker ") and ":" not in out.body
@@ -768,7 +768,7 @@ async def test_a_failing_attachment_does_not_shift_the_stickers_own_handle():
     sticker_png = b"\x89PNG sticker bytes"
     reader = StickerReader(
         blobs=FakeBlobStore(), descriptions=FakeMediaDescriptionStore(),
-        metrics=Metrics(),
+        metrics=metric_readback(),
     )
     refs = (
         # Fails: not present in the source's blob dict at all.
@@ -780,7 +780,7 @@ async def test_a_failing_attachment_does_not_shift_the_stickers_own_handle():
     out = await media_stage.run(
         message=_msg(body="[image] [sticker]", refs=refs),
         sources=MediaSourceRegistry([FakeMediaSource({"sticker:p:1": sticker_png})]),
-        blobs=FakeBlobStore(), metrics=Metrics(), stickers=reader,
+        blobs=FakeBlobStore(), metrics=metric_readback(), stickers=reader,
     )
 
     sticker_handle = hashlib.sha256(sticker_png).hexdigest()[:6]
@@ -799,7 +799,7 @@ async def test_a_voice_notes_words_are_recorded_even_with_no_comprehension_wired
     out = await media_stage.run(
         message=_msg(body="[voice note]", refs=(ref,)),
         sources=MediaSourceRegistry([FakeMediaSource({"a1": b"aac"})]),
-        blobs=FakeBlobStore(), media_store=store, metrics=Metrics(),
+        blobs=FakeBlobStore(), media_store=store, metrics=metric_readback(),
         transcriber=FakeTranscriber("喂你今日得唔得閒啊"),
         comprehension=None,          # the flag is off
     )
@@ -825,7 +825,7 @@ async def test_a_voice_note_does_not_wait_on_a_model_for_its_words():
     await media_stage.run(
         message=_msg(body="[voice note]", refs=(ref,)),
         sources=MediaSourceRegistry([FakeMediaSource({"a1": b"aac"})]),
-        blobs=FakeBlobStore(), media_store=store, metrics=Metrics(),
+        blobs=FakeBlobStore(), media_store=store, metrics=metric_readback(),
         transcriber=FakeTranscriber("喂你今日得唔得閒啊"),
         comprehension=job,
     )
@@ -846,7 +846,7 @@ async def test_a_failed_transcription_writes_no_content_at_all():
     await media_stage.run(
         message=_msg(body="[voice note]", refs=(ref,)),
         sources=MediaSourceRegistry([FakeMediaSource({"a1": b"aac"})]),
-        blobs=FakeBlobStore(), media_store=store, metrics=Metrics(),
+        blobs=FakeBlobStore(), media_store=store, metrics=metric_readback(),
         transcriber=FakeTranscriber(available=False, reason="error"),
         comprehension=None,
     )
@@ -858,7 +858,7 @@ async def test_a_failed_transcription_writes_no_content_at_all():
     await media_stage.run(
         message=_msg(body="[voice note]", refs=(ref,)),
         sources=MediaSourceRegistry([FakeMediaSource({"a1": b"aac"})]),
-        blobs=FakeBlobStore(), media_store=store, metrics=Metrics(),
+        blobs=FakeBlobStore(), media_store=store, metrics=metric_readback(),
         transcriber=FakeTranscriber("喂你今日得唔得閒啊"),
         comprehension=None,
     )

@@ -4,7 +4,6 @@ from pathlib import Path
 import yaml
 
 from nora.domain.computer import SandboxStatus
-from nora.obs.metrics import DECLARED_NAMES
 from scripts.signoz_provision import _rule_payload
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,17 +17,16 @@ def _rules():
 def test_the_rules_exist_and_read_series_the_code_declares():
     rules = _rules()
     for name, metric in (
-        ('ComputerDown', 'nora_computer_up'),
-        ('ComputerCallsFailing', 'nora_computer_calls_total'),
-        ('ComputerAuditFailing', 'nora_computer_audit_failures_total'),
+        ('ComputerDown', 'nora.computer.up'),
+        ('ComputerCallsFailing', 'nora.computer.calls'),
+        ('ComputerAuditFailing', 'nora.computer.audit.failures'),
     ):
         assert metric in rules[name]['query']
-        assert metric in DECLARED_NAMES
 
 
 def test_computer_down_is_not_an_absence_rule():
     rule = _rules()['ComputerDown']
-    assert rule['query'] == 'nora_computer_up'
+    assert rule['query'] == 'nora.computer.up'
     assert rule['op'] == 'equal' and rule['target'] == 0
     assert rule['window'] == '5m' and rule['match'] == 'all_the_times'
 
@@ -45,4 +43,4 @@ def test_the_failure_status_is_one_the_runtime_emits():
 
 
 def test_the_generic_unavailable_rule_leaves_the_computer_series_to_its_own():
-    assert '__name__!="nora_computer_calls_total"' in _rules()['UnavailableOutcomes']['query']
+    assert '__name__!="nora.computer.calls"' in _rules()['UnavailableOutcomes']['query']

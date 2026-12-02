@@ -20,8 +20,8 @@ import pytest
 
 from nora.app.summons_consumer import MAX_BACKOFF_SECONDS, RETRY_SECONDS, SummonsConsumer
 from nora.app.summons_inbox import SummonsInbox
-from nora.obs.metrics import Metrics
 from nora.testing import InMemorySummonsLedger, ScriptedTurn
+from nora.testing.metrics import metric_readback
 from tests.unit.summons_bridge import (
     STRANGER_IGID,
     FakeSummonsBridge,
@@ -64,26 +64,26 @@ def _reads(fake: FakeSummonsBridge) -> list[str]:
 # ---- the inbox ------------------------------------------------------------------
 
 
-def test_a_card_is_queued_only_when_the_summons_is_on_and_counted_either_way():
-    metrics = Metrics()
+def test_a_card_is_queued_only_when_the_summons_is_on_and_counted_either_way(recorded_metrics):
+    metrics = metric_readback()
     off = SummonsInbox(enabled=False, metrics=metrics)
     off.offer(_card())
     assert len(off) == 0
-    assert metrics.get("nora_summons_intake_total", outcome="disabled") == 1
+    assert recorded_metrics.get('nora.summons.intake', outcome="disabled") == 1
     on = SummonsInbox(enabled=True, metrics=metrics)
     on.offer(_card())
     assert len(on) == 1
-    assert metrics.get("nora_summons_intake_total", outcome="queued") == 1
+    assert recorded_metrics.get('nora.summons.intake', outcome="queued") == 1
     on.malformed()
-    assert metrics.get("nora_summons_intake_total", outcome="malformed") == 1
+    assert recorded_metrics.get('nora.summons.intake', outcome="malformed") == 1
 
 
-async def test_a_full_inbox_drops_the_oldest_card_and_counts_it():
-    metrics = Metrics()
+async def test_a_full_inbox_drops_the_oldest_card_and_counts_it(recorded_metrics):
+    metrics = metric_readback()
     inbox = SummonsInbox(enabled=True, metrics=metrics, maxsize=2)
     for i in range(3):
         inbox.offer(_card(message_id=f"mid.${i}"))
-    assert metrics.get("nora_summons_intake_total", outcome="overflow") == 1
+    assert recorded_metrics.get('nora.summons.intake', outcome="overflow") == 1
     assert [(await inbox.get(wait_seconds=0)).message_id for _ in range(2)] == [
         "mid.$1", "mid.$2",
     ]
@@ -91,7 +91,7 @@ async def test_a_full_inbox_drops_the_oldest_card_and_counts_it():
 
 
 async def test_a_waiting_consumer_is_woken_by_an_offer():
-    inbox = SummonsInbox(enabled=True, metrics=Metrics())
+    inbox = SummonsInbox(enabled=True, metrics=metric_readback())
     waiter = asyncio.create_task(inbox.get(wait_seconds=5))
     await asyncio.sleep(0)
     inbox.offer(_card())
@@ -126,7 +126,7 @@ async def test_one_card_per_step_oldest_first(world):
     assert "/mentions" not in _reads(world.fake)
 
 
-async def test_the_same_card_delivered_twice_is_worked_once(world):
+async def test_the_same_card_delivered_twice_is_worked_once(recorded_metrics, world):
     consumer = _consumer(world)
     consumer._inbox.offer(_card())
     consumer._inbox.offer(_card())
@@ -134,7 +134,7 @@ async def test_the_same_card_delivered_twice_is_worked_once(world):
     await consumer.step(wait_seconds=0)
     assert len(world.ledger._rows) == 1
     assert len(_reads(world.fake)) == 2
-    assert world.metrics.get("nora_summons_total", outcome="already_claimed",
+    assert recorded_metrics.get('nora.app.summons', outcome="already_claimed",
                              mode="dry_run") == 1
 
 
@@ -260,7 +260,7 @@ class _LeakyLedger(InMemorySummonsLedger):
         )
 
 
-async def test_a_failed_step_logs_its_type_never_its_parameters(world, caplog):
+async def test_a_failed_step_logs_its_type_never_its_parameters(recorded_metrics, world, caplog):
     world.ledger = _LeakyLedger()
     consumer = _consumer(world)
     with caplog.at_level(logging.DEBUG, logger="nora.app.summons_consumer"):
@@ -268,5 +268,5 @@ async def test_a_failed_step_logs_its_type_never_its_parameters(world, caplog):
     assert "RuntimeError" in caplog.text
     assert "victim" not in caplog.text and "10000999" not in caplog.text
     assert all(r.exc_info is None for r in caplog.records)
-    assert world.metrics.get("nora_errors_total", stage="summons_consumer") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="summons_consumer") == 1
     assert consumer.pause_seconds == RETRY_SECONDS  # never a hot loop

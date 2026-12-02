@@ -28,10 +28,10 @@ from nora.agent.tools import build_tools
 from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.domain.record_query import RecordHit
 from nora.infra.transit import TransitClient
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.testing import FakeMemoryStore, FakeRecordStore
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 NOW = datetime(2026, 9, 29, 4, 0, tzinfo=UTC)
@@ -102,7 +102,7 @@ def _cognition_tool(policy, persons) -> Any:
     source = RegistryToolSource(
         registry=ToolRegistry(record=_Record(), lineage=LineagePolicy.from_policy(policy)),
         store=FakeRecordStore(), persons=persons, honcho=FakeMemoryStore(),
-        metrics=Metrics(),
+        metrics=metric_readback(),
         scope_rooms={ROOM: HomeRoom(unit="u1", platform="signal", conversation_id=ROOM)},
     )
     built = source.build(
@@ -116,7 +116,7 @@ def _tag_tool(policy, persons) -> Any:
     tools = build_tools(
         store=FakeRecordStore(), conversation_id=ROOM, conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(),
+        metrics=metric_readback(),
         room=Room(platform="signal", conversation_id=ROOM, roster_source=None, persons=persons),
         transit_source=TransitClient(
             kmb_base_url="http://127.0.0.1:1", mtr_schedule_url="http://127.0.0.1:1/s",

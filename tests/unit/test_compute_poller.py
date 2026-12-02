@@ -1,10 +1,10 @@
 """`ComputeJobPoller` — a finished compute job, delivered through
 `FirePath.speak`, with no real model call. A stub `speak` that
 answers an outcome string, a real `ConversationSlots` (its
-`spawn` is a no-op — nothing here ever queues), and a real `Metrics()`.
+`spawn` is a no-op — nothing here ever queues), and a real `metric_readback()`.
 
 `fake_slots`/`fake_metrics` below are the construction
-`ConversationSlots(maxlen=..., spawn=lambda c: None)` and `Metrics()`, the same
+`ConversationSlots(maxlen=..., spawn=lambda c: None)` and `metric_readback()`, the same
 one `tests/unit/test_heartbeat_loop.py` builds inline per test.
 """
 
@@ -24,10 +24,10 @@ from nora.app.fire import FAILED_POLICY
 from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.ports import JobResult, JobStatus
 from nora.engagement.slots import ConversationSlots
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Policy, load_policy, permissive_policy
 from nora.testing import FakeComputeBackend, FakeComputeJobStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 
 @pytest.fixture
@@ -36,8 +36,8 @@ def fake_slots() -> ConversationSlots:
 
 
 @pytest.fixture
-def fake_metrics() -> Metrics:
-    return Metrics()
+def fake_metrics() -> RecordedMetrics:
+    return metric_readback()
 
 
 def _pending_job(**overrides):
@@ -148,7 +148,9 @@ async def test_a_job_never_delivered_twice(fake_slots, fake_metrics):
     assert spoken == []
 
 
-async def test_a_turn_that_did_not_speak_still_ends_the_job(fake_slots, fake_metrics):
+async def test_a_turn_that_did_not_speak_still_ends_the_job(
+    recorded_metrics, fake_slots, fake_metrics
+):
     """`speak` returning anything but `SENT` — a policy refusal, a timeout, a
     turn that raised — is still TERMINAL for the row. One job, one delivery,
     ever: leaving it FIRING would be a row no tick ever picks up again (only
@@ -182,14 +184,15 @@ async def test_a_turn_that_did_not_speak_still_ends_the_job(fake_slots, fake_met
     fetched = await store.get(job.id)
     assert fetched.state is ComputeJobState.FAILED
     assert fetched.completed_at is not None
-    assert fake_metrics.get(
-        "nora_compute_jobs_delivered_total", outcome=FAILED_POLICY,
+    assert recorded_metrics.get(
+        'nora.compute.jobs.delivered', outcome=FAILED_POLICY,
     ) == 1
     # And it is gone from the poller's own batch — never a second attempt.
     assert await store.pending(limit=10) == []
 
 
 async def test_a_held_slot_defers_the_delivery_and_says_so_in_the_series(
+    recorded_metrics,
     fake_slots, fake_metrics,
 ):
     """A tag owns its conversation, so a finished job WAITS rather than
@@ -228,15 +231,15 @@ async def test_a_held_slot_defers_the_delivery_and_says_so_in_the_series(
     await poller.tick()
 
     assert spoken == []
-    assert fake_metrics.get(
-        "nora_compute_jobs_delivered_total", outcome="deferred",
+    assert recorded_metrics.get(
+        'nora.compute.jobs.delivered', outcome="deferred",
     ) == 1
     # Deferred is the one non-terminal outcome: the row is untouched.
     fetched = await store.get(job.id)
     assert fetched.state is ComputeJobState.PENDING
 
 
-async def test_boot_recovery_fails_pending_rows_a_restart_orphaned(fake_metrics):
+async def test_boot_recovery_fails_pending_rows_a_restart_orphaned(recorded_metrics, fake_metrics):
     """The restart defect, at the seam that fixes it.
 
     An in-process backend's job registry is IN-MEMORY, so a `PENDING` row that
@@ -273,8 +276,8 @@ async def test_boot_recovery_fails_pending_rows_a_restart_orphaned(fake_metrics)
     assert "restart" in still_pending.error
     assert "unknown job_id" not in still_pending.error
     assert (await store.get(crashed.id)).state is ComputeJobState.FAILED
-    assert fake_metrics.get(
-        "nora_compute_jobs_delivered_total", outcome="failed_error",
+    assert recorded_metrics.get(
+        'nora.compute.jobs.delivered', outcome="failed_error",
     ) == 2
 
 
@@ -655,7 +658,7 @@ async def test_a_lost_job_is_not_spoken_after_restart_once_its_grant_is_gone():
 
     await _tell_about_lost_jobs(
         jobs=[job], speak=speak, slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
-        metrics=Metrics(), policy=_policy(persons='["someone-else"]'),
+        metrics=metric_readback(), policy=_policy(persons='["someone-else"]'),
         access=IdentityAccess.for_files(
             persons=Persons(by_person={}, index={}),
             policy=_policy(persons='["someone-else"]')),
@@ -676,7 +679,7 @@ async def test_a_lost_job_is_still_told_while_the_grant_stands():
 
     await _tell_about_lost_jobs(
         jobs=[job], speak=speak, slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
-        metrics=Metrics(), policy=_policy(),
+        metrics=metric_readback(), policy=_policy(),
         access=IdentityAccess.for_files(
             persons=Persons(by_person={}, index={}), policy=_policy()),
     )
@@ -684,6 +687,7 @@ async def test_a_lost_job_is_still_told_while_the_grant_stands():
 
 
 async def test_jobs_finished_together_in_one_conversation_are_one_message(
+    recorded_metrics,
     fake_slots, fake_metrics,
 ):
     """A restart that closes N queued jobs for one room must not start N turns. The jobs of
@@ -724,4 +728,4 @@ async def test_jobs_finished_together_in_one_conversation_are_one_message(
     assert [(await store.get(j.id)).state for j in mine] == [ComputeJobState.DONE] * 3
     assert (await store.get(other.id)).state is ComputeJobState.DONE
     assert (await store.get(running.id)).state is ComputeJobState.PENDING
-    assert fake_metrics.get("nora_compute_jobs_delivered_total", outcome="sent") == 4
+    assert recorded_metrics.get('nora.compute.jobs.delivered', outcome="sent") == 4

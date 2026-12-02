@@ -40,9 +40,9 @@ from nora.agent.link_owners import (
 )
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
-from nora.obs.metrics import Metrics
 from nora.testing import FakeMemoryStore
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 
@@ -68,7 +68,7 @@ def _built_specs(*, files_wired: bool = True):
     return ToolRegistry(external_files=source).specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
         persons=_NoPersons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room,
+        metrics=metric_readback(), room=room,
     )
 
 
@@ -494,10 +494,10 @@ async def test_with_no_files_source_a_fetcher_runs_on_a_file_link():
         return {"status": "ok"}
 
     link_inputs = NATIVE_TOOLS["web_fetch"].link_inputs
-    unwired = _link_owner_wrapped("web_fetch", fetch, link_inputs, Metrics(),
+    unwired = _link_owner_wrapped("web_fetch", fetch, link_inputs, metric_readback(),
                                   frozenset({"file_fetch"}))
     assert await unwired(url=_FILE_LINK) == {"status": "ok"}
     assert ran == [_FILE_LINK]
-    wired = _link_owner_wrapped("web_fetch", fetch, link_inputs, Metrics())
+    wired = _link_owner_wrapped("web_fetch", fetch, link_inputs, metric_readback())
     redirected = await wired(url=_FILE_LINK)
     assert redirected["status"] == "nothing_found" and "file_fetch" in redirected["note"]

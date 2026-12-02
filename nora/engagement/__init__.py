@@ -9,7 +9,7 @@ matching `nora.ingest`'s convention of not re-exporting its pipeline class.
 assembling the `TagContext` a reply needs and admitting a tag (debounce,
 in-flight, self-tag) before it ever reaches a model.
 
-May import: `nora.domain`, `nora.persons`, `nora.tag`, `nora.obs.metrics`.
+May import: `nora.domain`, `nora.persons`, `nora.tag`, `OpenTelemetry metrics`.
 May NOT import: `nora.config`, `strands` — `Deliverer`/`ReplyGuard` stay in
 `nora/agent/` because they are `strands.HookProvider`s, and pulling them into
 `engagement/` would drag strands across the boundary

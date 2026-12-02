@@ -33,7 +33,6 @@ from nora.domain.computer import (
 )
 from nora.domain.models import PersonRef
 from nora.obs.logging import bind_tag_id, clear_tag_id
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import (
     FakeBlobStore,
@@ -41,6 +40,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from nora.testing.metrics import metric_readback
 
 GROUP = "g-computer"
 OTHER_GROUP = "g-elsewhere"
@@ -74,7 +74,7 @@ def _tools(persons, *, computer=None, events=None, settings=None, metrics=None,
         unit_for=lambda platform, cid: cid,
         store=None, conversation_id=conversation_id, conversation_type="group",
         persons=persons, honcho=None, deliverer=None,
-        metrics=metrics if metrics is not None else Metrics(),
+        metrics=metrics if metrics is not None else metric_readback(),
         room=room, transit_source=None, blob_store=blobs,
         fire_turn=fire_turn, dream_adaptor=dream_adaptor,
         computer=computer, computer_events=events, computer_settings=settings,
@@ -366,7 +366,7 @@ async def test_a_call_whose_started_row_fails_is_refused_and_never_runs(persons,
     runtime = FakeSandboxRuntime()
     events = FakeComputerEventStore()
     events.fail = {"started"}
-    metrics = Metrics()
+    metrics = metric_readback()
     tools = _tools(persons, computer=runtime, events=events, metrics=metrics)
     for call, kwargs in _calls(tools):
         out = await call(**kwargs)
@@ -395,7 +395,7 @@ async def test_a_failed_finished_row_still_returns_the_result_and_is_counted(
     runtime.script("echo hi", RunResult(SandboxStatus.OK, exit_code=0, stdout="hi\n"))
     events = FakeComputerEventStore()
     events.fail = {"finished"}
-    metrics = Metrics()
+    metrics = metric_readback()
     tools = _tools(persons, computer=runtime, events=events, metrics=metrics)
     out = await tools["computer_run"](command="echo hi")
     assert out["status"] == "ok"
@@ -409,7 +409,7 @@ async def test_a_failed_blob_put_still_returns_the_result_and_the_row_says_so(
     runtime = FakeSandboxRuntime()
     runtime.script("echo hi", RunResult(SandboxStatus.OK, exit_code=0, stdout="hi\n"))
     events = FakeComputerEventStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     tools = _tools(persons, computer=runtime, events=events, metrics=metrics,
                    blobs=FakeBlobStore(fail_on_put=True))
     out = await tools["computer_run"](command="echo hi")

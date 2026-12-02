@@ -18,7 +18,6 @@ import pytest
 from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs
 from nora.domain.ports import DiscordPresenceState, SteamPlayerState, VoiceChannelRef
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import (
     FakeDiscordPresenceSource,
@@ -26,6 +25,7 @@ from nora.testing import (
     FakeSteamPresenceProvider,
     FakeVoicePresenceSource,
 )
+from nora.testing.metrics import metric_readback
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
 NORA = frozenset({"+85290000100"})
@@ -99,7 +99,7 @@ def _online_now(
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=None, deliverer=None,
-        metrics=metrics if metrics is not None else Metrics(),
+        metrics=metrics if metrics is not None else metric_readback(),
         room=_room(persons, members=members, fail=fail, tagger=tagger, roster=roster),
         transit_source=None,
         online_source=online_source, voice_source=voice_source,
@@ -113,7 +113,7 @@ def _by_person(out):
 
 
 def _labelled(metrics, name, label_key, label_value):
-    """`Metrics.snapshot()` keys samples `(name, sorted label pairs)`; this
+    """`RecordedMetrics.snapshot()` keys samples `(name, sorted label pairs)`; this
     says whether one sample of `name` carries the given label value."""
     return any(
         n == name and (label_key, label_value) in labels
@@ -199,12 +199,12 @@ async def test_names_filter_drops_outsiders(persons):
 
 async def test_names_matching_nobody_in_scope_is_nothing_found(persons):
     steam = FakeSteamPresenceProvider(players={"333": OUTSIDER_ONLINE})
-    metrics = Metrics()
+    metrics = metric_readback()
     tool = _online_now(persons, online_source=steam, metrics=metrics)
     out = await tool("online", names=["Sam"])
     assert out["status"] == "nothing_found"
     # ...and it is COUNTED as the tool's own nothing_found.
-    assert _labelled(metrics, "nora_tool_calls_total", "status", "nothing_found")
+    assert _labelled(metrics, "nora.tool.calls", "status", "nothing_found")
 
 
 # ---- the honesty rules — mutation-check targets ----

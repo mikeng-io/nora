@@ -36,8 +36,7 @@ from nora.agent.registry import ToolRegistry
 from nora.config import Config
 from nora.config import load as load_config
 from nora.doctrine.loader import DoctrineStore
-from nora.obs.metrics import Metrics
-from nora.testing.metrics import RecordedMetrics, metric_reader
+from nora.testing.metrics import RecordedMetrics, capture_metric_readback, metric_reader
 from tests.builders import copy_example_config
 from tests.infra.pg_baseline import PgBaseline
 
@@ -88,7 +87,6 @@ def build_test_doctrine_store() -> DoctrineStore:
         canary=DOCTRINE_CANARY, display_name=DOCTRINE_DISPLAY_NAME,
         trigger=DOCTRINE_TRIGGER, language_hint="zh-HK",
         tool_names=ToolRegistry().tool_names(),
-        metrics=Metrics(),
     )
 
 
@@ -134,9 +132,10 @@ def _metric_reader():
         yield reader
 
 
-@pytest.fixture
-def recorded_metrics(_metric_reader) -> RecordedMetrics:
-    return RecordedMetrics(_metric_reader)
+@pytest.fixture(autouse=True)
+def recorded_metrics(_metric_reader) -> Iterator[RecordedMetrics]:
+    with capture_metric_readback(_metric_reader) as recording:
+        yield recording
 
 
 @pytest.fixture

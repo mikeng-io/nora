@@ -8,6 +8,7 @@ from nora.agent.memory_search import MemorySearch, room_label, scope_for_async
 from nora.agent.room import RoomView
 from nora.agent.security import scan_identifiers
 from nora.agent.toolkit.results import (
+    AGENT_RECALL,
     _memory_day,
     _memory_hits_result,
     _memory_result,
@@ -392,7 +393,7 @@ def _make_ask_memory(deps):
         if answer is None:
             # chat returns None for both unreachable and nothing-to-say; neither
             # is a licence to claim ignorance of the PERSON. Report unavailable.
-            metrics.inc("nora_recall_total", status="unavailable")
+            AGENT_RECALL.add(1, {"outcome": 'unavailable'})
             _record_room(metrics, "ask_memory", "unavailable")
             return {
                 "status": "unavailable",
@@ -408,7 +409,7 @@ def _make_ask_memory(deps):
             # `status="empty"` to match `about`'s all-withheld path (nothing usable
             # surfaced), not a new label value: the recall metric keeps its
             # ok/empty/unavailable cardinality.
-            metrics.inc("nora_recall_total", status="empty")
+            AGENT_RECALL.add(1, {"outcome": 'empty'})
             _record_room(metrics, "ask_memory", "ok", withheld=1)
             return {
                 "status": "nothing_known",
@@ -417,7 +418,7 @@ def _make_ask_memory(deps):
                 "note": "I worked something out but can't repeat it here. Answer "
                 "from what you already know, or say you're not sure.",
             }
-        metrics.inc("nora_recall_total", status="ok")
+        AGENT_RECALL.add(1, {"outcome": 'ok'})
         _record_room(metrics, "ask_memory", "ok", depth=level)
         return _memory_result(
             {

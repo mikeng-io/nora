@@ -7,7 +7,6 @@ import pytest
 
 from nora.agent.registry import ToolRegistry
 from nora.doctrine.loader import DoctrineStore, parse_section
-from nora.obs.metrics import Metrics
 
 DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 
@@ -101,7 +100,7 @@ def _path(name: str) -> Path:
 
 def _shipped(**kw):
     return DoctrineStore(DOCTRINE_DIR, canary="C", strict=True,
-                         tool_names=ToolRegistry().tool_names(), metrics=Metrics(), **kw)
+                         tool_names=ToolRegistry().tool_names(), **kw)
 
 
 def test_exactly_the_expected_files_ship():

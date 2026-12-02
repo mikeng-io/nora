@@ -153,6 +153,7 @@ from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
 import sqlalchemy as sa
+from opentelemetry.metrics import get_meter
 from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -202,6 +203,10 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM_STATE,
 )
 from nora.infra.sql.tag_traces import body_turn_lineage
+
+_meter = get_meter(__name__)
+_MEMORY_PROJECTION = _meter.create_counter("nora.memory.projection")
+
 
 __all__ = [
     "EMBED_MAX_ATTEMPTS",
@@ -318,9 +323,9 @@ async def _guarded(
     left behind, in the same savepoint, so the queue holds only what is still
     unprojected (its length is the index's health)."""
     from nora.infra.sql.graph_projection import context
-    graph_context = context(conn)
-    if metrics is None and graph_context is not None:
-        metrics = graph_context.metrics
+    context(conn)
+    if False:
+        pass
     outcome: ProjectionOutcome = "ok"
     try:
         async with conn.begin_nested():
@@ -340,8 +345,7 @@ async def _guarded(
             kind, type(exc).__name__,
         )
         outcome = await _queue(conn, kind, source_ids, type(exc).__name__)
-    if metrics is not None:
-        metrics.inc(_METRIC, kind=kind, outcome=outcome)
+    _MEMORY_PROJECTION.add(1, {"kind": kind, "outcome": outcome})
 
 
 async def _queue(
@@ -382,7 +386,6 @@ async def _queue(
         )
         return "lost"
     return "queued"
-
 
 # --- messages and their attachments ------------------------------------------
 
@@ -566,7 +569,6 @@ async def media_types(
         out.update({sid: types.get(sha, "") for sid, sha in others.items()})
     return out
 
-
 # --- the social stream ---------------------------------------------------------
 
 
@@ -732,7 +734,6 @@ async def story_frame_embedded(
         .having(sa.func.bool_and(done))
     )
     return {by_id[sid] for sid in rows.scalars()}
-
 
 # --- the Notebook ------------------------------------------------------------
 
@@ -1364,8 +1365,7 @@ async def reproject_episodes(conn: AsyncConnection, *, metrics: Any = None) -> N
                 "memory projection of a build switch could not read (%s, %s)",
                 kind, type(exc).__name__,
             )
-            if metrics is not None:
-                metrics.inc(_METRIC, kind=kind, outcome="lost")
+            _MEMORY_PROJECTION.add(1, {"kind": kind, "outcome": 'lost'})
             continue
         stale = sorted(held - {e.key for e in found})
 

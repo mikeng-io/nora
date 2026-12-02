@@ -2,7 +2,7 @@
 that satisfy these shapes live elsewhere.
 
 Standard library only, same rule as the rest of `nora/domain`: if a port needs
-aiohttp, strands, sqlalchemy, pydantic or prometheus_client to express itself,
+aiohttp, strands, sqlalchemy, pydantic or OpenTelemetry to express itself,
 the port is wrong. `nora.domain.models`, `nora.domain.identity` and
 `nora.domain.utf16` are the only allowed sibling imports; `Styled` needs the
 UTF-16 arithmetic to check its own invariant, and a copy here would drift from

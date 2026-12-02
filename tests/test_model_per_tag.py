@@ -38,7 +38,7 @@ from nora.agent.tool_choice import AFTER_SPEAKING, FIRST_CALL
 from nora.app.agent_runner import LiveAgentRunner
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import NormalizedMessage, TagContext
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 # `now` is the terminal verb here, with room for two calls: the guard relaxes
@@ -148,7 +148,7 @@ async def _run_tag(runner: LiveAgentRunner, tag: str) -> None:
     await runner.invoke(
         doctrine=_doctrine(tag), tools=[tool], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-                         metrics=Metrics()),
+                         metrics=metric_readback()),
         tag_message="<tag_message/>", ctx=_ctx(), trace_attributes={}, limits=LIMITS,
     )
 

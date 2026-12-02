@@ -38,6 +38,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.agent import factory, tool_choice
 from nora.agent.guards import ReplyGuard
 from nora.agent.tag_trace_extract import extract_tag_trace
@@ -47,7 +49,10 @@ from nora.domain.models import TagContext
 from nora.domain.tag_trace import TagTrace
 from nora.domain.turn_deadline import seconds_left
 from nora.domain.turn_record import retain_exchange
-from nora.obs.metrics import Metrics
+
+_meter = get_meter(__name__)
+_BUDGET_DRAFTS = _meter.create_counter("nora.budget.drafts")
+
 
 log = logging.getLogger(__name__)
 
@@ -152,7 +157,7 @@ class LiveAgentRunner:
         skills_dir: Path | None = None,
         agent_name: str = factory.DEFAULT_AGENT_NAME,
         max_trace_chars: int = DEFAULT_MAX_TRACE_CHARS,
-        metrics: Metrics | None = None,
+        metrics: Any | None = None,
         draft_timeout_seconds: float = DEFAULT_DRAFT_TIMEOUT_SECONDS,
     ) -> None:
         self._models = models
@@ -178,7 +183,7 @@ class LiveAgentRunner:
         # metrics so `nora_tagtrace_truncations_total` lands where `/metrics`
         # actually reads it; a fallback instance is only ever read by tests
         # and evals that do not assert on that counter.
-        self._metrics = metrics if metrics is not None else Metrics()
+        self._metrics = metrics if metrics is not None else None
         # See DEFAULT_DRAFT_TIMEOUT_SECONDS. Injected through __init__ like
         # every other collaborator (no `*_fn` hooks, no `_for_test` params), so
         # a test can drive the timeout without a clock.
@@ -306,10 +311,9 @@ class LiveAgentRunner:
                     limits=DEFAULT_DRAFT_LIMITS,
                 )
                 drafted = bool(text.strip())
-                self._metrics.inc(
-                    "nora_budget_drafts_total",
-                    outcome="drafted" if drafted else "empty",
-                    reason=stop_reason,
+                _BUDGET_DRAFTS.add(
+                    1,
+                    {"outcome": 'drafted' if drafted else 'empty', "reason": stop_reason},
                 )
         finally:
             trace = extract_tag_trace(

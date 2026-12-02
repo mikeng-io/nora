@@ -14,7 +14,6 @@ from nora.domain.models import NormalizedMessage
 from nora.engagement.slots import ConversationSlots
 from nora.engagement.stages import admission
 from nora.engagement.stages.admission import Admission
-from nora.obs.metrics import Metrics
 from nora.platform.signal.adapter import SignalAdapter
 from nora.platform.signal.self_id import (
     ALIASES_METRIC,
@@ -22,6 +21,7 @@ from nora.platform.signal.self_id import (
     derive_identifiers,
 )
 from nora.tag import Debounce
+from nora.testing.metrics import metric_readback
 
 pytestmark = pytest.mark.asyncio
 
@@ -95,10 +95,10 @@ async def _url(aiohttp_server, app) -> str:
 async def test_the_working_rpc_yields_every_typed_id_form(aiohttp_server):
     """listContacts gives phone + ACI + username; getUserStatus gives the PNI.
     All four are `Identifier`s in the `id_kinds("signal")` vocabulary."""
-    metrics = Metrics()
+    metrics = metric_readback()
     url = await _url(aiohttp_server, _rpc_app())
 
-    identifiers = await derive_identifiers(url, PRIMARY, metrics=metrics)
+    identifiers = await derive_identifiers(url, PRIMARY)
 
     assert identifiers == frozenset({
         Identifier("signal", "phone", PRIMARY),
@@ -115,10 +115,10 @@ async def test_the_aci_and_the_pni_are_both_kept(aiohttp_server):
     """The trap: `getUserStatus` returns the PNI, not
     the ACI, so a fix wired to it alone would have collected the wrong UUID and
     still looked like it worked. `sourceUuid` on a real envelope is the ACI."""
-    metrics = Metrics()
+    metric_readback()
     url = await _url(aiohttp_server, _rpc_app())
 
-    values = {i.value for i in await derive_identifiers(url, PRIMARY, metrics=metrics)}
+    values = {i.value for i in await derive_identifiers(url, PRIMARY)}
 
     assert ACI in values, "the ACI (listContacts) must be recognised as Nora's own"
     assert PNI in values, "the PNI (getUserStatus) must be recognised as Nora's own"
@@ -127,10 +127,10 @@ async def test_the_aci_and_the_pni_are_both_kept(aiohttp_server):
 
 async def test_an_unreachable_daemon_counts_the_degradation():
     """R-17's core: enrichment failing is not fatal, but it is never silent."""
-    metrics = Metrics()
+    metrics = metric_readback()
 
     identifiers = await derive_identifiers(
-        "http://127.0.0.1:1", PRIMARY, metrics=metrics, timeout=0.5,
+        "http://127.0.0.1:1", PRIMARY, timeout=0.5,
     )
 
     assert identifiers == frozenset()
@@ -144,10 +144,10 @@ async def test_a_daemon_serving_only_the_old_404_endpoint_counts_the_degradation
     """The production shape, exactly. `/api/v1/accounts` is the ONLY endpoint
     this fake serves and `/api/v1/rpc` 404s — the mirror image of the real
     daemon — which must still be counted rather than logged and forgotten."""
-    metrics = Metrics()
+    metrics = metric_readback()
     url = await _url(aiohttp_server, _accounts_only_app())
 
-    identifiers = await derive_identifiers(url, PRIMARY, metrics=metrics)
+    identifiers = await derive_identifiers(url, PRIMARY)
 
     assert identifiers == frozenset()
     assert metrics.get(DEGRADED_METRIC, platform="signal", reason="unreachable") == 1.0
@@ -158,13 +158,13 @@ async def test_a_daemon_with_no_matching_contact_row_counts_that_reason(aiohttp_
     """The daemon answered — with somebody else's rows. Distinguishable from
     `unreachable`, because it means the parse broke (a signal-cli upgrade), not
     that the network did."""
-    metrics = Metrics()
+    metrics = metric_readback()
     url = await _url(
         aiohttp_server,
         _rpc_app(contacts=[{"number": "+15550000000", "uuid": "someone-else"}]),
     )
 
-    identifiers = await derive_identifiers(url, PRIMARY, metrics=metrics)
+    identifiers = await derive_identifiers(url, PRIMARY)
 
     assert {i.value for i in identifiers} == {PNI}
     assert (
@@ -179,10 +179,10 @@ async def test_a_jsonrpc_error_object_is_a_degradation_not_a_success(aiohttp_ser
     """`listAccounts` answers `-32601 Method not implemented` on this daemon; an
     error object carries no `result` key, and must never be read as an empty
     success."""
-    metrics = Metrics()
+    metrics = metric_readback()
     url = await _url(aiohttp_server, _rpc_app(contacts_error=True))
 
-    identifiers = await derive_identifiers(url, PRIMARY, metrics=metrics)
+    identifiers = await derive_identifiers(url, PRIMARY)
 
     assert {i.value for i in identifiers} == {PNI}
     assert (
@@ -192,10 +192,10 @@ async def test_a_jsonrpc_error_object_is_a_degradation_not_a_success(aiohttp_ser
 
 
 async def test_a_missing_user_status_is_counted_separately(aiohttp_server):
-    metrics = Metrics()
+    metrics = metric_readback()
     url = await _url(aiohttp_server, _rpc_app(status=[]))
 
-    identifiers = await derive_identifiers(url, PRIMARY, metrics=metrics)
+    identifiers = await derive_identifiers(url, PRIMARY)
 
     # USERNAME deliberately absent: a renameable handle is never a matchable
     # identity — only the phone number / uuid is stable.
@@ -225,6 +225,7 @@ def _slots() -> ConversationSlots:
 
 
 async def test_degraded_identity_enrichment_is_counted_and_r12_still_holds(
+    recorded_metrics,
     aiohttp_server,
 ):
     """R-17, end to end through the real adapter.
@@ -241,9 +242,9 @@ async def test_degraded_identity_enrichment_is_counted_and_r12_still_holds(
     does not have — so `/api/v1/rpc` 404s and the derivation genuinely fails.
     Nothing is stubbed.
     """
-    metrics = Metrics()
+    metrics = metric_readback()
     url = await _url(aiohttp_server, _accounts_only_app())
-    adapter = SignalAdapter(url, PRIMARY, metrics=metrics)
+    adapter = SignalAdapter(url, PRIMARY)
 
     identity = await adapter.resolve_identity()
 
@@ -265,7 +266,7 @@ async def test_degraded_identity_enrichment_is_counted_and_r12_still_holds(
         metrics=metrics,
     )
     assert verdict is Admission.REJECTED
-    assert metrics.get("nora_tags_total", platform="signal") == 0.0
+    assert recorded_metrics.get('nora.engagement.tags', **{"nora.platform": "signal"}) == 0.0
 
 
 async def test_enrichment_widens_r12_to_the_aci_it_could_not_see_before(
@@ -275,14 +276,14 @@ async def test_enrichment_widens_r12_to_the_aci_it_could_not_see_before(
     self-send arriving under her ACI is refused ONLY when enrichment worked.
     Under the degraded set the same message is admitted as somebody else's tag
     — which is the R-12 hole this closes."""
-    working = Metrics()
-    degraded = Metrics()
+    working = metric_readback()
+    degraded = metric_readback()
 
     enriched = await SignalAdapter(
-        await _url(aiohttp_server, _rpc_app()), PRIMARY, metrics=working,
+        await _url(aiohttp_server, _rpc_app()), PRIMARY,
     ).resolve_identity()
     fallback = await SignalAdapter(
-        await _url(aiohttp_server, _accounts_only_app()), PRIMARY, metrics=degraded,
+        await _url(aiohttp_server, _accounts_only_app()), PRIMARY,
     ).resolve_identity()
 
     assert ACI in enriched.aliases
@@ -303,10 +304,10 @@ async def test_enrichment_widens_r12_to_the_aci_it_could_not_see_before(
 async def test_the_account_may_be_configured_as_a_uuid(aiohttp_server):
     """`platforms.signal.account` is free-form; the self row is found by number
     OR uuid so an operator who pasted the ACI is not silently unenriched."""
-    metrics = Metrics()
+    metrics = metric_readback()
     url = await _url(aiohttp_server, _rpc_app())
 
-    identifiers = await derive_identifiers(url, ACI, metrics=metrics)
+    identifiers = await derive_identifiers(url, ACI)
 
     assert Identifier("signal", "phone", PRIMARY) in identifiers
     assert (

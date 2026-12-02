@@ -397,7 +397,6 @@ async def test_initial_cached_recovery_past_old_cursor_is_bounded_and_durable(
     from nora.infra.sql.profile import SqlProfileStore
     from nora.language.character import CharacterRoom, PersonKey
     from nora.language.profile import ProfileEvidence, ProfilePersonAdaptor
-    from nora.obs.metrics import Metrics
     from nora.testing import InMemoryCultureStore
 
     sha = 'c' * 64
@@ -437,8 +436,7 @@ async def test_initial_cached_recovery_past_old_cursor_is_bounded_and_durable(
         profile=profile, culture=InMemoryCultureStore(), evidence=first, reads=reads,
         keys={KEY: pk}, name_of=lambda _: 'Synthetic', clock_ms=lambda: T0 + 1000,
         clock=lambda: datetime.fromtimestamp((T0 + 1000) / 1000, UTC),
-        media_join=MediaJoin(store=SqlMediaObjectStore(env), screen=scan_identifiers,
-                             metrics=Metrics()),
+        media_join=MediaJoin(store=SqlMediaObjectStore(env), screen=scan_identifiers),
     )
     rendered = await adaptor.inputs(key=KEY, batch=batch)
     assert 'existing synthetic scene' in rendered and 'n="10"' in rendered
@@ -510,7 +508,7 @@ async def test_operator_media_retry_wakes_once_without_resetting_or_acknowledgin
     from nora.domain.media_join import MediaJoin
     from nora.infra.sql.language import SqlLanguageStore
     from nora.infra.sql.media_objects import SqlMediaObjectStore
-    from nora.obs.metrics import Metrics
+    from nora.testing.metrics import metric_readback
 
     sha = 'a' * 64
     await message(env, media=json.dumps([{'sha256': sha, 'media_type': 'image/png'}]))
@@ -531,7 +529,7 @@ async def test_operator_media_retry_wakes_once_without_resetting_or_acknowledgin
                                      last_message_id=boundary)
     # Wire the now-working reader, exactly as a deployed reader fix does.
     _, _, source, evidence, adaptor = wired(env, media_join=MediaJoin(
-        store=SqlMediaObjectStore(env), screen=lambda _: None, metrics=Metrics()))
+        store=SqlMediaObjectStore(env), screen=lambda _: None))
     sched = AdaptorSchedule(min_interval_seconds=604800, wake_batch=100, batch_limit=100)
     calls = []
 
@@ -547,7 +545,7 @@ async def test_operator_media_retry_wakes_once_without_resetting_or_acknowledgin
 
     async def tick():
         return await _dream_evidence_once(adaptor=adaptor, runtime=Runner(), language=language,
-            metrics=Metrics(), evidence=evidence, key=KEY, sched=sched, batch_limit=100,
+            metrics=metric_readback(), evidence=evidence, key=KEY, sched=sched, batch_limit=100,
             max_age_seconds=604800)
 
     assert await tick() is None and calls == []
@@ -730,7 +728,6 @@ async def test_response_projection_keeps_question_context_and_only_subject_reply
     from nora.domain.media_join import MediaJoin
     from nora.infra.sql.media_objects import SqlMediaObjectStore
     from nora.infra.sql.schema import ROLLUP_RESPONSE
-    from nora.obs.metrics import Metrics
 
     sha = 'f' * 64
     await message(env, ident=9, person='nora', own=True, ts=T0 - 1,
@@ -754,7 +751,7 @@ async def test_response_projection_keeps_question_context_and_only_subject_reply
     assert {r.row.id for r in reply.roots} == {10}
     assert dict(reply.properties)['quoted_replies_by_subject'] == '1'
     _, _, _, _, adaptor = wired(env, media_join=MediaJoin(
-        store=SqlMediaObjectStore(env), screen=lambda _: None, metrics=Metrics()))
+        store=SqlMediaObjectStore(env), screen=lambda _: None))
     rendered = await adaptor.inputs(key=KEY, batch=[reply])
     assert 'Which format works for you?' in rendered and 'target cached scene' in rendered
     assert 'another responder' not in rendered

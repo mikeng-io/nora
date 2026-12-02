@@ -24,9 +24,9 @@ from nora.domain.note_body import (
 )
 from nora.domain.stimuli import Stimulus, UnitView
 from nora.instructions.dreamer import DreamerInstructions
-from nora.obs.metrics import Metrics
 from nora.testing.cognition_grounding import EmptyGrounder
 from nora.testing.cognition_store import InMemoryCognitionStore
+from nora.testing.metrics import metric_readback
 from nora.testing.stimuli import InMemoryStimulusStore
 from tests.objectives import SHIPPED_DREAMER, shipped_objectives
 
@@ -271,7 +271,7 @@ def test_a_skill_edited_on_the_bind_mount_is_live_at_the_next_session(tmp_path):
     import time
 
     root = _editable_tree(tmp_path)
-    store = DreamerInstructions(root, metrics=Metrics())        # reload = mtime
+    store = DreamerInstructions(root)        # reload = mtime
     skills = session_guidance(store)
     before_text, before = skills.resolved()
     assert "The notebook carries the unit's affairs between conversations" in before_text
@@ -301,7 +301,7 @@ def _build_with(instructions: Any, skills: SessionGuidance) -> Any:
 
     stub: Any = SimpleNamespace()
     return build_cognition_runner(
-        cfg=stub, models=stub, retry=stub, metrics=Metrics(),
+        cfg=stub, models=stub, retry=stub, metrics=metric_readback(),
         tools=SimpleNamespace(tool_param_names=lambda: {}),
         instructions=instructions, store=stub, stimulus_store=stub,
         note_titles=stub, room_proactive=stub, notes=stub, events=stub, standing=stub,

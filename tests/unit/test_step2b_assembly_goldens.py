@@ -59,8 +59,8 @@ from nora.domain.standing import Standing, WorkingSetItem
 from nora.domain.tag_trace import TagTrace
 from nora.engagement.debrief_render import render_debrief_input
 from nora.engagement.stages import debrief
-from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore, InMemoryStandingStore
+from nora.testing.metrics import metric_readback
 from tests.unit.test_reaction import _Gifs
 
 GOLDEN: dict[str, Any] = json.loads(
@@ -141,7 +141,7 @@ async def _pick(
     )
     picker = ReactionPicker(
         client=model, prompts=_Prompts(instruction), gifs=_Gifs(*gifs),
-        metrics=Metrics(), timeout_seconds=5.0,
+        metrics=metric_readback(), timeout_seconds=5.0,
     )
     await picker.pick(recent=render_recent(rows, display_name="Nora"), reply=reply)
     return model.calls
@@ -305,7 +305,7 @@ def _input(**kw: Any) -> str:
     kw.setdefault("trace", _trace(rows=_ordinary_rows()))
     kw.setdefault("prior", None)
     kw.setdefault("display_name", "Nora")
-    kw.setdefault("metrics", Metrics())
+    kw.setdefault("metrics", metric_readback())
     kw.setdefault("tz", UTC)
     return render_debrief_input(**kw)
 
@@ -421,7 +421,7 @@ async def _tag_fold(
     await debrief.run(
         trace=trace if trace is not None else _trace(rows=_ordinary_rows()),
         platform="signal", store=store, client=client,
-        objective=_Objective(objective), metrics=Metrics(), display_name="Nora",
+        objective=_Objective(objective), metrics=metric_readback(), display_name="Nora",
         record_store=FakeRecordStore(), max_chars=max_chars, fold_batch=200,
         timeout_seconds=5.0, store_timeout_seconds=5.0, now_ms=T + 10 * H + 1_000,
         tz=UTC, culture=culture, working_set_max_items=ws_items,

@@ -795,15 +795,15 @@ def _doctrine_store() -> Any:
 
 
 def _turn(event: Event) -> dict[str, Any]:
-    from nora.obs.metrics import Metrics
     from nora.persons import Persons
     from nora.testing import FakeAgentRunner
+    from nora.testing.metrics import metric_readback
     from tests.unit.test_fire_path import _fire_path, _send_turns
 
     calls: list[dict] = []
     persons = Persons(by_person={"miles": MILES}, index={("signal", "+85212345678"): "miles"})
     path = _fire_path(
-        doctrine_store=_doctrine_store(), persons=persons, metrics=Metrics(),
+        doctrine_store=_doctrine_store(), persons=persons, metrics=metric_readback(),
         runner=FakeAgentRunner(_send_turns("ok"), on_call=calls.append),
         participation_runner=FakeAgentRunner(_send_turns("ok"), on_call=calls.append),
     )

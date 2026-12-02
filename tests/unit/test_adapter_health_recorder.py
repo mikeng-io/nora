@@ -5,13 +5,15 @@ from __future__ import annotations
 
 from nora.app.source_health import AdapterHealthRecorder
 from nora.domain.ports import AdapterHealth
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from nora.testing.stimuli import InMemorySourceHealthLog
 
 
 def _recorder(log=None):
     log = log if log is not None else InMemorySourceHealthLog()
-    return AdapterHealthRecorder(log=log, metrics=Metrics(), clock=lambda: 1_790_000_000.0), log
+    return AdapterHealthRecorder(
+        log=log, metrics=metric_readback(), clock=lambda: 1_790_000_000.0
+    ), log
 
 
 async def test_the_first_sample_and_every_change_are_recorded_and_a_steady_state_is_not():
@@ -67,7 +69,7 @@ async def test_a_connected_socket_that_delivers_nothing_is_stale_not_up():
     assert log.outcomes("signal") == ["up", "stale", "up"]
 
 
-async def test_a_hung_write_times_out_and_is_retried():
+async def test_a_hung_write_times_out_and_is_retried(recorded_metrics):
     """A write that never returns must not freeze the sampler (it publishes
     the liveness gauges too): bounded, counted, retried next sample."""
     import asyncio
@@ -81,11 +83,14 @@ async def test_a_hung_write_times_out_and_is_retried():
             return await super().record(**kwargs)
 
     log = _Hung()
-    metrics = Metrics()
+    metrics = metric_readback()
     rec = AdapterHealthRecorder(log=log, metrics=metrics, timeout_seconds=0.01)
     await asyncio.wait_for(rec.sample(AdapterHealth(platform="signal", connected=True)), 1)
     assert log.rows == []
-    assert metrics.get("nora_errors_total", stage="source_health", platform="signal") == 1
+    assert (
+        recorded_metrics.get("nora.stage.unavailable", stage="source_health", platform="signal")
+        == 1
+    )
     log.hang = False
     await rec.sample(AdapterHealth(platform="signal", connected=True))
     assert log.outcomes("signal") == ["up"]

@@ -10,6 +10,7 @@ from nora.app.composition import build_dependencies
 from nora.domain.models import NormalizedMessage
 from nora.ingest.stages import scope
 from nora.presence.composition import build_collector
+from nora.testing.metrics import metric_readback
 from tests.builders import override_config
 from tests.test_composition import cfg as cfg
 from tests.test_composition import owned_dependencies as owned_dependencies
@@ -23,9 +24,10 @@ def room(room_id, label):
 
 
 @pytest.fixture
-async def running(cfg, monkeypatch):
+async def running(cfg, monkeypatch, recorded_metrics):
     monkeypatch.setattr("nora.config_reload.POLL_SECONDS", 0.01)
     deps = await build_dependencies(cfg)
+    deps.metrics = recorded_metrics
     try:
         yield deps
     finally:
@@ -36,7 +38,7 @@ async def running(cfg, monkeypatch):
 async def reloaded(deps, file, outcome, count=1):
     async with asyncio.timeout(2):
         while deps.metrics.get(  # noqa: ASYNC110 — observe the real asynchronous poller
-            "nora_config_reloads_total", file=file, outcome=outcome,
+            "nora.config.reloads", file=file, outcome=outcome,
         ) < count:
             await asyncio.sleep(0.005)
 
@@ -46,7 +48,7 @@ async def admitted(deps, room_id):
         message=NormalizedMessage(
             "signal", room_id, "group", "+85212345678", "Miles", 1, "hi", {},
         ),
-        policy=deps.ingest._allowlist, access=deps.access, metrics=deps.metrics,
+        policy=deps.ingest._allowlist, access=deps.access, metrics=metric_readback(),
     )
 
 
@@ -103,7 +105,7 @@ async def test_invalid_policy_keeps_the_last_applied_policy_and_counts_refused(r
     assert await admitted(running, "g2")
     assert not await admitted(running, "g1")
     await asyncio.sleep(0.04)
-    assert running.metrics.get("nora_config_reloads_total", outcome="refused") == 1
+    assert running.metrics.get("nora.config.reloads", outcome="refused") == 1
     assert running.config_reload.status()["policy"]["stale"]
 
 
@@ -116,7 +118,7 @@ async def test_restart_only_policy_change_refuses_the_entire_candidate(running, 
     assert await admitted(running, "g1")
     assert not await admitted(running, "g2")
     assert not running.ingest._allowlist.units_declared
-    assert running.metrics.get("nora_config_reloads_total", outcome="applied") == 0
+    assert running.metrics.get("nora.config.reloads", outcome="applied") == 0
 
 
 async def test_identity_reload_resolves_a_new_person_and_keeps_last_good(running, cfg):

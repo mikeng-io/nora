@@ -12,9 +12,9 @@ import pytest
 from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs
 from nora.domain.ports import ImageResult
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeBlobStore, FakeMediaObjectStore, FakeRecordStore, FakeRosterSource
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 GIF = b"GIF89a" + b"\x00" * 16
@@ -55,7 +55,7 @@ def persons(tmp_path):
 def _tool(persons, generator, deliverer):
     specs = build_tool_specs(
         store=FakeRecordStore(), conversation_id="g", conversation_type="group",
-        persons=persons, honcho=None, deliverer=deliverer, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=deliverer, metrics=metric_readback(),
         room=Room(platform="signal", conversation_id="g",
                   roster_source=FakeRosterSource(groups={}), persons=persons),
         transit_source=None, image_generator=generator, image_refs_allowed=False,

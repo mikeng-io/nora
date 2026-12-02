@@ -22,9 +22,9 @@ from nora.domain.models import DeliveryStatus, PersonRef, TranscriptRow
 from nora.domain.record_query import RecordHit
 from nora.domain.self_presence import KnownRoom, UnitRooms
 from nora.language.cognition_render import _BLOCKS, RenderBudget, render_agenda
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing import FakeMediaObjectStore
+from nora.testing.metrics import metric_readback
 from tests.unit.test_media_join import SHA, _obj
 
 NOW = 1_800_000_000_000
@@ -153,7 +153,6 @@ async def build(
         media_join=MediaJoin(
             store=FakeMediaObjectStore([_obj(title="generated picture")]),
             screen=scan_reply,
-            metrics=Metrics(),
         ),
         room_for=lambda *a: Binding(),
         screen=scan_reply,
@@ -322,7 +321,7 @@ async def test_shared_document_index_keeps_the_agenda_rooms_existing_alias_bindi
         store=store,
         room_ids=lambda p, c: frozenset({"alpha", "alpha-alias"}),
         clock=lambda: datetime.fromtimestamp(NOW / 1000, UTC),
-        metrics=Metrics(),
+        metrics=metric_readback(),
         shared_room=lambda u, p, c: u == "u" and p == "signal" and c in {"alpha", "alpha-alias"},
     )
     grounding, _ = await build(documents=source)

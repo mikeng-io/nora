@@ -217,11 +217,11 @@ async def test_a_wake_at_call_is_recorded_with_a_minted_ref():
 
 def wake_memory():
     from nora.app.cognition_memory import WakeMemory
-    from nora.obs.metrics import Metrics
     from nora.testing.comprehend import InMemoryComprehendRecords
     from nora.testing.memory_graph import FakeMemoryGraph
+    from nora.testing.metrics import metric_readback
     return WakeMemory(graph=FakeMemoryGraph(), records=InMemoryComprehendRecords(),
-                      metrics=Metrics())
+                      metrics=metric_readback())
 
 
 def proposal(items=None):
@@ -1132,7 +1132,7 @@ async def test_mixed_agenda_keeps_message_room_and_author():
     assert "Generated room plan" in state.graph_text
 
 
-async def test_identifier_graph_node_is_dropped_from_wake_input():
+async def test_identifier_graph_node_is_dropped_from_wake_input(recorded_metrics):
     from nora.domain.cognition_ground import Grounding, RecordItem
     from nora.domain.memory_graph import Entity, Relation, pointer_entity
     from nora.testing.cognition_grounding import StaticGrounder
@@ -1155,7 +1155,7 @@ async def test_identifier_graph_node_is_dropped_from_wake_input():
     inspection = await runner.inspect(view=view, now_ms=NOW)
     assert "Generated safe message" in inspection["agenda"]
     assert identifier not in inspection["agenda"]
-    assert memory.metrics.get("nora_errors_total", stage="wake_prefetch") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="wake_prefetch") == 1
     assert agent.calls == 0
     memory.content_checks = False
     inspection = await runner.inspect(view=view, now_ms=NOW)
@@ -1166,9 +1166,9 @@ async def test_native_transcript_rendered_file_text_is_the_proposals_evidence():
     from nora.agent.room import Room as ToolRoom
     from nora.agent.tools import build_tool_specs
     from nora.domain.models import NormalizedMessage
-    from nora.obs.metrics import Metrics
     from nora.persons import Persons
     from nora.testing import FakeMemoryStore, FakeRecordStore, FakeRosterSource
+    from nora.testing.metrics import metric_readback
     from tests.fakes import SinkSender
 
     raw = "dinner plan https://docs.google.com/document/d/generatedfile123/edit"
@@ -1192,7 +1192,7 @@ async def test_native_transcript_rendered_file_text_is_the_proposals_evidence():
         specs = build_tool_specs(
             store=store, conversation_id="home-room", conversation_type="group",
             persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-            metrics=Metrics(), room=room, transit_source=None,
+            metrics=metric_readback(), room=room, transit_source=None,
             clock=lambda: datetime.fromtimestamp(NOW / 1000, UTC),
             on_rows=kw["on_rows"])
         native = next(spec.call for spec in specs if spec.name == "load_transcript")

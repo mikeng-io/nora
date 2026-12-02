@@ -27,8 +27,7 @@ async def test_the_direct_signal_adapter_lands_every_send_and_react(
     group = ConversationTarget(
         platform="signal", conversation_id="g", conversation_type="group")
     with landed_platform_transports():
-        adapter = SignalAdapter("http://127.0.0.1:1", "+15550000000",
-                                metrics=None)
+        adapter = SignalAdapter("http://127.0.0.1:1", "+15550000000")
     sent = await adapter.send(target=group, text="hi")
     reacted = await adapter.react(
         target=group, emoji="👀", to_author="a", to_timestamp=1)

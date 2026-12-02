@@ -22,7 +22,6 @@ from nora.ingest.policy import (
     VoiceNotePolicy,
     VoiceWakePolicy,
 )
-from nora.obs.metrics import Metrics
 from nora.persons import DIRECT_PLATFORMS, Persons
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeRoster
 from nora.platform.discord.adapter import DiscordAdapter
@@ -42,7 +41,7 @@ from nora.policy import Policy
 
 async def _presence_preflight(
     allowlist: Policy, rosters: Mapping[str, RosterSource], persons: Persons,
-    circles: Sequence[Circle], metrics: Metrics, self_ids: Set[str] = frozenset(),
+    circles: Sequence[Circle], metrics: Any, self_ids: Set[str] = frozenset(),
     access: Any = None,
 ) -> None:
     """The R-21/R-31 disclosure pre-flight: for every policy"""

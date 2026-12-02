@@ -20,7 +20,7 @@ import pytest
 from nora.agent.speech_format import SpeechFormatter
 from nora.domain.ports import SpeakResult
 from nora.infra.tts import MiniMaxTtsSpeaker
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 _CLIP = b"\xff\xfb\x90\x00fake-mp3-frames"
 
@@ -269,7 +269,7 @@ class _Instruction:
 
 def _formatter(answer: str) -> SpeechFormatter:
     return SpeechFormatter(
-        client=_ScriptedModel(answer), prompts=_Instruction(), metrics=Metrics(),
+        client=_ScriptedModel(answer), prompts=_Instruction(), metrics=metric_readback(),
         timeout_seconds=1.0, min_chars=1, max_chars=200,
     )
 

@@ -47,6 +47,7 @@ from collections.abc import Callable
 from typing import Any
 
 from nora.domain.ports import AdapterHealth, SourceHealthLog
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger("nora.app.source_health")
 
@@ -104,4 +105,4 @@ class AdapterHealthRecorder:
         if ok:
             self._last[platform] = state
         else:
-            self._metrics.inc("nora_errors_total", stage="source_health", platform=platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'source_health', "platform": platform})

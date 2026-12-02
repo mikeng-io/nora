@@ -48,7 +48,7 @@ def test_the_rotation_verifies_the_old_token_refused_and_the_new_one_accepted() 
     assert "old token:" in section and "new token:" in section
     # By header file, not on a command line: neither token appears in `ps`.
     assert "-H @/tmp/h.old" in section and "-H @/tmp/h.new" in section
-    assert "nora_computer_up" in section
+    assert "nora.computer.up" in section
 
 
 def test_the_operating_table_no_longer_says_a_unit_restart_is_a_rotation() -> None:

@@ -81,8 +81,8 @@ async def test_outbound_arguments_are_screened_before_the_tool_runs(name, argume
     from nora.agent.comprehend_tools import ComprehendRead, LookupState
     from nora.agent.fetch_watch import GraphFetched, _result_of
     from nora.agent.ports import ToolSpec, adapt
-    from nora.obs.metrics import Metrics
     from nora.testing.comprehend import InMemoryComprehendRecords
+    from nora.testing.metrics import metric_readback
 
     public = "https://example.invalid/volleyball" if argument in {"url", "link"} else "volleyball"
     calls = []
@@ -98,7 +98,7 @@ async def test_outbound_arguments_are_screened_before_the_tool_runs(name, argume
         return {"status": "ok", "text": value}
 
     records, fetched = InMemoryComprehendRecords(), GraphFetched()
-    state = LookupState(fetched, UNIT, 1, records, Metrics(), ("Generated Person",))
+    state = LookupState(fetched, UNIT, 1, records, metric_readback(), ("Generated Person",))
     tool = ComprehendRead(adapt(ToolSpec(
         name=name, description="", schema={}, call=outbound,
     )), state)
@@ -274,8 +274,8 @@ async def test_a_memory_read_marks_repeats_and_counts_what_is_new():
     from nora.agent.comprehend_tools import ComprehendRead, LookupState
     from nora.agent.fetch_watch import GraphFetched, _result_of
     from nora.agent.ports import ToolSpec, adapt
-    from nora.obs.metrics import Metrics
     from nora.testing.comprehend import InMemoryComprehendRecords
+    from nora.testing.metrics import metric_readback
 
     async def read():
         return {
@@ -285,7 +285,7 @@ async def test_a_memory_read_marks_repeats_and_counts_what_is_new():
         }
 
     state = LookupState(
-        GraphFetched(), UNIT, 1, InMemoryComprehendRecords(), Metrics(), ())
+        GraphFetched(), UNIT, 1, InMemoryComprehendRecords(), metric_readback(), ())
     tool = ComprehendRead(
         adapt(ToolSpec(name="memory_search", description="", schema={}, call=read)),
         state,
@@ -312,14 +312,14 @@ async def test_an_unavailable_read_carries_no_saturation_claim():
     from nora.agent.comprehend_tools import ComprehendRead, LookupState
     from nora.agent.fetch_watch import GraphFetched, _result_of
     from nora.agent.ports import ToolSpec, adapt
-    from nora.obs.metrics import Metrics
     from nora.testing.comprehend import InMemoryComprehendRecords
+    from nora.testing.metrics import metric_readback
 
     async def read():
         return {"status": "unavailable", "reason": "database unreachable"}
 
     state = LookupState(
-        GraphFetched(), UNIT, 1, InMemoryComprehendRecords(), Metrics(), ())
+        GraphFetched(), UNIT, 1, InMemoryComprehendRecords(), metric_readback(), ())
     tool = ComprehendRead(
         adapt(ToolSpec(name="memory_read", description="", schema={}, call=read)),
         state,

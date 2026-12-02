@@ -55,7 +55,7 @@ class PresenceStore:
     ) -> None:
         """`metrics` is INJECTED, never imported, for the reason
         `SqlRecordStore` documents: `nora.infra` sits below `nora.obs` in the
-        import-linter layers, so importing `nora.obs.metrics` here breaks
+        import-linter layers, so importing `OpenTelemetry metrics` here breaks
         contract. `None` means this store does not count — correct for unit
         tests that assert only on rows."""
         self._engine = engine

@@ -13,8 +13,8 @@ import pytest
 from nora.app.computer_sweeper import ComputerSessionSweeper, SweepRules
 from nora.app.runtime import computer_sweep_loop
 from nora.domain.computer_leases import ComputerLeases, lease_key
-from nora.obs.metrics import Metrics
 from nora.testing import FakeComputerEventStore, FakeComputerSessionStore, FakeSandboxRuntime
+from nora.testing.metrics import metric_readback
 
 T0 = datetime(2026, 9, 30, 12, tzinfo=UTC)
 SCOPE = "ab" * 16
@@ -155,7 +155,7 @@ async def test_a_call_holding_the_lease_defers_the_sweep(world):
     assert await sweeper.sweep_once() == 1
 
 
-async def test_the_loop_survives_a_failing_sweep_and_counts_it():
+async def test_the_loop_survives_a_failing_sweep_and_counts_it(recorded_metrics):
     calls = 0
     thrice = asyncio.Event()
 
@@ -167,13 +167,13 @@ async def test_the_loop_survives_a_failing_sweep_and_counts_it():
                 thrice.set()
             raise RuntimeError("down")
 
-    metrics = Metrics()
+    metrics = metric_readback()
     task = asyncio.create_task(computer_sweep_loop(Boom(), metrics, interval_seconds=0.001))
     await asyncio.wait_for(thrice.wait(), 5)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert metrics.get("nora_errors_total", stage="computer_sweep") >= 2
+    assert recorded_metrics.get('nora.stage.unavailable', stage="computer_sweep") >= 2
 
 
 # -- processes outside tmux ---------------------------------------------------

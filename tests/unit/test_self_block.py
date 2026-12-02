@@ -25,8 +25,8 @@ from nora.domain.events import Event
 from nora.language.cognition_render import _BLOCKS as COGNITION_BLOCKS
 from nora.language.cognition_render import render_agenda
 from nora.language.culture_render import render_self
-from nora.obs.metrics import Metrics
 from nora.testing import InMemoryCultureStore
+from nora.testing.metrics import metric_readback
 
 NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
 UNIT = "friends"
@@ -93,7 +93,7 @@ def _fire_path(culture, policy) -> FirePath:
     path = object.__new__(FirePath)
     path._culture = culture
     path._policy = policy
-    path._metrics = Metrics()
+    path._metrics = metric_readback()
     path._standing_store_timeout_seconds = 5.0
     # Pre-switch (45 §5): no Profile reader wired, so the culture reads run.
     path._profile_reader = None
@@ -320,7 +320,7 @@ async def test_a_location_off_room_of_a_mixed_unit_reads_no_account_on_tag(tmp_p
     assembler = object.__new__(TranscriptInjection)
     assembler._culture_reader = culture
     assembler._policy = _policy(tmp_path)
-    assembler._metrics = Metrics()
+    assembler._metrics = metric_readback()
     assembler._profile_reader = None
 
     def msg(platform, cid):

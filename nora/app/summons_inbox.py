@@ -23,9 +23,15 @@ from __future__ import annotations
 
 import asyncio
 import collections
+from typing import Any
+
+from opentelemetry.metrics import get_meter
 
 from nora.domain.summons import SummonsCard
-from nora.obs.metrics import Metrics
+
+_meter = get_meter(__name__)
+_SUMMONS_INTAKE = _meter.create_counter("nora.summons.intake")
+
 
 #: Cards held for the consumer. A summons is a person tagging her in a
 #: comment, minutes apart at most; 32 is far past any burst the account sees.
@@ -35,7 +41,7 @@ DEFAULT_MAXSIZE = 32
 class SummonsInbox:
     """Satisfies `nora.domain.summons.SummonsSink`."""
 
-    def __init__(self, *, enabled: bool, metrics: Metrics,
+    def __init__(self, *, enabled: bool, metrics: Any,
                  maxsize: int = DEFAULT_MAXSIZE) -> None:
         if maxsize < 1:
             raise ValueError("maxsize must be at least 1")
@@ -54,17 +60,17 @@ class SummonsInbox:
 
     def offer(self, card: SummonsCard) -> None:
         if not self._enabled:
-            self._metrics.inc("nora_summons_intake_total", outcome="disabled")
+            _SUMMONS_INTAKE.add(1, {"outcome": 'disabled'})
             return
         if len(self._cards) >= self._maxsize:
             self._cards.popleft()
-            self._metrics.inc("nora_summons_intake_total", outcome="overflow")
+            _SUMMONS_INTAKE.add(1, {"outcome": 'overflow'})
         self._cards.append(card)
-        self._metrics.inc("nora_summons_intake_total", outcome="queued")
+        _SUMMONS_INTAKE.add(1, {"outcome": 'queued'})
         self._ready.set()
 
     def malformed(self) -> None:
-        self._metrics.inc("nora_summons_intake_total", outcome="malformed")
+        _SUMMONS_INTAKE.add(1, {"outcome": 'malformed'})
 
     async def get(self, wait_seconds: float | None = None) -> SummonsCard | None:
         """The oldest queued card, waiting up to `wait_seconds` for one

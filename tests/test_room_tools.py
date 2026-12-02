@@ -23,9 +23,9 @@ from nora.agent.egress import scan_identifiers
 from nora.agent.room import Room
 from nora.agent.tools import build_tools
 from nora.infra.transit import TransitClient
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeMemoryStore, FakeRosterSource
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
@@ -74,8 +74,6 @@ class _NullStore:
     async def recent(self, *, conversation_id: str, limit: int):
         return []
 
-
-
 # `transit` is not what these tests are about — see `UNREACHABLE_TRANSIT` in
 # tests/test_tools.py for why this is a real client aimed at a closed port
 # rather than a stand-in object.
@@ -101,7 +99,7 @@ def _build(
         FakeRosterSource(fail=True) if roster_fails
         else FakeRosterSource(groups={group_id: tuple(members)})
     )
-    metrics = metrics or Metrics()
+    metrics = metrics or metric_readback()
     room = Room(
         platform=platform, conversation_id=group_id, roster_source=source,
         persons=persons, tagger=tagger, self_ids=NORA,
@@ -125,7 +123,6 @@ def persons(tmp_path):
 
 async def _call(tool, **kwargs):
     return await tool._tool_func(**kwargs)
-
 
 # ---- DEC-24: nothing in these schemas is Nora's to know ---------------------
 
@@ -180,7 +177,6 @@ def test_every_room_scoped_tool_has_a_selection_policy_in_its_docstring(persons)
         assert len(doc) > 200, f"{name}'s docstring is too thin to steer a model"
         assert "call this" in doc or "do not call" in doc, name
 
-
 # ---- group_members -----------------------------------------------------------
 
 
@@ -209,25 +205,27 @@ async def test_group_members_does_not_count_nora_as_a_faceless_stranger(persons)
     assert result["members_i_have_no_name_for"] == 0
 
 
-async def test_group_members_degrades_honestly_when_the_daemon_is_unreachable(persons):
+async def test_group_members_degrades_honestly_when_the_daemon_is_unreachable(
+    recorded_metrics, persons
+):
     """It must NEVER return an empty member list here: «nobody is in this
     group» is a confident lie, and the group would read it as one."""
-    metrics = Metrics()
+    metrics = metric_readback()
     tools = _build(persons=persons, roster_fails=True, metrics=metrics)
     result = await _call(tools["group_members"])
     assert result["status"] == "unavailable"
     assert "members" not in result
-    assert metrics.get(
-        "nora_room_lookups_total", tool="group_members", status="unavailable",
+    assert recorded_metrics.get(
+        'nora.room.lookups', tool="group_members", outcome="unavailable",
     ) == 1
 
 
-async def test_group_members_is_counted_when_it_succeeds_too(persons):
+async def test_group_members_is_counted_when_it_succeeds_too(recorded_metrics, persons):
     """R-17's lesson: a failure counter alone cannot tell "healthy" from "this
     code no longer runs"."""
-    metrics = Metrics()
+    metrics = metric_readback()
     await _call(_build(persons=persons, metrics=metrics)["group_members"])
-    assert metrics.get("nora_room_lookups_total", tool="group_members", status="ok") == 1
+    assert recorded_metrics.get('nora.room.lookups', tool="group_members", outcome="ok") == 1
 
 
 async def test_group_members_labels_a_conversation_roster_as_the_conversation(persons):
@@ -370,16 +368,18 @@ async def test_lookup_person_reports_an_ambiguous_nickname_rather_than_picking(p
     assert sorted(result["could_be"]) == ["Ah Ming", "Ming Chai"]
 
 
-async def test_lookup_person_says_unavailable_not_not_found_when_it_could_not_look(persons):
+async def test_lookup_person_says_unavailable_not_not_found_when_it_could_not_look(
+    recorded_metrics, persons
+):
     """A miss while the roster is unreadable is «I could not check», never
     «nobody here is called that» — the second is a claim about a room Nora
     cannot see."""
-    metrics = Metrics()
+    metrics = metric_readback()
     tools = _build(persons=persons, roster_fails=True, metrics=metrics)
     result = await _call(tools["lookup_person"], name="阿豹")
     assert result["status"] == "unavailable"
-    assert metrics.get(
-        "nora_room_lookups_total", tool="lookup_person", status="unavailable",
+    assert recorded_metrics.get(
+        'nora.room.lookups', tool="lookup_person", outcome="unavailable",
     ) == 1
 
 
@@ -511,18 +511,20 @@ async def test_search_memory_surfaces_only_roster_speakers_and_screens_identifie
     assert result["results"] == [{"who": "Miles Novak", "said": "book 咗七點枱"}]
 
 
-async def test_search_memory_nothing_found_when_no_roster_speaker_matches(persons):
+async def test_search_memory_nothing_found_when_no_roster_speaker_matches(
+    recorded_metrics, persons
+):
     honcho = FakeMemoryStore()
     honcho.messages = [("nora", "只有我講嘢")]           # only Nora → filtered → empty
-    metrics = Metrics()
+    metrics = metric_readback()
     tools = _build(persons=persons, honcho=honcho, metrics=metrics)
     result = await _call(tools["search_memory"], query="x")
     assert result["status"] == "nothing_found"
     # A miss is recorded as a MISS, not `ok`: otherwise hit-rate is unreadable —
     # searching constantly and finding nothing would look identical to searching
     # constantly and succeeding.
-    assert metrics.get("nora_room_lookups_total",
-                       tool="search_memory", status="nothing_found") == 1
+    assert recorded_metrics.get('nora.room.lookups',
+                       tool="search_memory", outcome="nothing_found") == 1
 
 
 async def test_search_memory_reports_an_outage_as_unavailable_not_as_nothing_found(persons):
@@ -550,6 +552,7 @@ async def test_search_memory_reports_an_outage_as_unavailable_not_as_nothing_fou
 
 
 async def test_search_memory_says_it_cannot_repeat_what_it_found_when_all_hits_are_screened(
+    recorded_metrics,
     persons,
 ):
     """The other half of the same distinction. A result set emptied by the
@@ -560,7 +563,7 @@ async def test_search_memory_says_it_cannot_repeat_what_it_found_when_all_hits_a
     LLM is quotable, and an identifier is what gets screened."""
     honcho = FakeMemoryStore()
     honcho.messages = [("miles_novak", "個 script 我 send 咗俾 +85290000101 呀")]
-    metrics = Metrics()
+    metrics = metric_readback()
     tools = _build(persons=persons, honcho=honcho, metrics=metrics)
 
     result = await _call(tools["search_memory"], query="script")
@@ -572,11 +575,8 @@ async def test_search_memory_says_it_cannot_repeat_what_it_found_when_all_hits_a
     assert result["found_but_unquotable"] == 1
     assert "can't quote" in result["note"]
 
-    # And the METRIC label moves with the payload. `nora_room_lookups_total` is
-    # the series DEC-30's climbing-withheld alert reads, so a refactor collapsing
-    # it into `ok` would take the alert flat with nothing noticing.
-    assert metrics.get("nora_room_lookups_total",
-                       tool="search_memory", status="withheld") == 1
+    assert recorded_metrics.get('nora.room.lookups',
+                       tool="search_memory", outcome="withheld") == 1
 
 
 async def test_search_memory_does_not_refuse_for_an_unmapped_account_in_the_room(persons):
@@ -614,16 +614,16 @@ async def test_search_memory_still_searches_the_taggers_own_words_when_degraded(
     assert result["partial_view"] is True
 
 
-async def test_nothing_known_is_distinguishable_from_could_not_ask(persons):
+async def test_nothing_known_is_distinguishable_from_could_not_ask(recorded_metrics, persons):
     """THE distinction. Honcho answers 200-with-an-empty-string for a peer it
     has never heard of, so at the HTTP layer these two are the same event —
     and `peer_card` collapsing them would hide a dead endpoint."""
-    empty = Metrics()
+    empty = metric_readback()
     quiet = await _call(
         _build(persons=persons, honcho=FakeMemoryStore(), metrics=empty)["about"],
         person="Miles",
     )
-    down = Metrics()
+    down = metric_readback()
     broken = await _call(
         _build(persons=persons, honcho=FakeMemoryStore(fail=True), metrics=down)["about"],
         person="Miles",
@@ -631,9 +631,9 @@ async def test_nothing_known_is_distinguishable_from_could_not_ask(persons):
     assert quiet["status"] == "nothing_known"
     assert broken["status"] == "unavailable"
     assert quiet != broken
-    assert empty.get("nora_recall_total", status="empty") == 1
-    assert down.get("nora_recall_total", status="unavailable") == 1
-    assert empty.get("nora_recall_total", status="unavailable") == 0
+    assert recorded_metrics.get('nora.agent.recall', outcome="empty") == 1
+    assert recorded_metrics.get('nora.agent.recall', outcome="unavailable") == 1
+    assert recorded_metrics.get('nora.agent.recall', outcome="unavailable") == 0
 
 
 async def test_a_raising_memory_store_lands_on_unavailable_not_on_empty(persons):

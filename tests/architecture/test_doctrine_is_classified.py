@@ -31,7 +31,6 @@ from nora.doctrine.loader import (
     classify,
     law_text,
 )
-from nora.obs.metrics import Metrics
 
 REPO = Path(__file__).resolve().parents[2]
 DOCTRINE_DIR = REPO / "nora" / "doctrine"
@@ -41,7 +40,7 @@ CLASSIFICATION = REPO / "nora" / "doctrine" / "classification.yaml"
 def _store(directory: Path) -> DoctrineStore:
     return DoctrineStore(
         directory, canary="canary-1", display_name="Nora", trigger="tag",
-        language_hint="yue-Hant-HK", metrics=Metrics(),
+        language_hint="yue-Hant-HK",
     )
 
 

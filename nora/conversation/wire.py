@@ -8,6 +8,7 @@ from nora.app.fire import relay_occasion
 from nora.app.raw_clients import _DebriefModelClient
 from nora.conversation.adapters.tools import build as _build
 from nora.domain.quote_window import QuoteWindow
+from nora.obs.logging import report_stage_unavailable
 
 """Compose this area's tool adapters from shared dependencies."""
 
@@ -28,9 +29,8 @@ def quote(audit, cfg, metrics) -> QuoteWiring:
     # ONE quote-aware window resolver for the whole process (DEC-195), handed to every
     # transcript read that can grow past `context_window` to resolve a reply's quote: the
     # tag assembler AND the fire path's `build_context` — the same `MediaJoin` precedent…
-    quote_window = QuoteWindow(
+    quote_window = QuoteWindow(observer=report_stage_unavailable,
         audit=audit,
-        metrics=metrics,
         quote_margin=cfg.store.quote_margin,
         quote_window_multiplier=cfg.store.quote_window_multiplier,
     )

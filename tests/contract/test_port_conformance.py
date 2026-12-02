@@ -17,7 +17,6 @@ from nora.domain.ports import BlobStore, MediaSource, MemoryStore, PlatformAdapt
 from nora.infra.blobs import FilesystemBlobStore
 from nora.infra.blobs.cipher import BlobCipher
 from nora.infra.honcho import HonchoClient
-from nora.obs.metrics import Metrics
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.signal.adapter import SignalAdapter
@@ -89,7 +88,7 @@ def test_signal_adapter_satisfies_platform_adapter():
     `resolve_identity()`/`send()`/`health()`/`listen()` AND the attribute all match.
     This is the headline assertion: `SignalAdapter` genuinely satisfies
     `PlatformAdapter`, not just method-by-method in isolation."""
-    assert isinstance(SignalAdapter("http://x", "+1", metrics=Metrics()), PlatformAdapter)
+    assert isinstance(SignalAdapter("http://x", "+1"), PlatformAdapter)
 
 
 def test_discord_adapter_satisfies_platform_adapter():

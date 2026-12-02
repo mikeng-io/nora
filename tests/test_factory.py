@@ -11,7 +11,7 @@ from nora.agent.guards import ReplyGuard
 from nora.agent.ports import ToolSpec, adapt
 from nora.agent.registry import ToolRegistry
 from nora.agent.tool_choice import AFTER_SPEAKING, FIRST_CALL
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 BASE_URL = "http://localhost:20128/v1"
 BUDGETS = ToolRegistry().budgets()
@@ -28,7 +28,9 @@ def _client() -> object:
 
 
 def _guard() -> ReplyGuard:
-    return ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL, metrics=Metrics())
+    return ReplyGuard(
+        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL, metrics=metric_readback()
+    )
 
 
 def test_create_client_is_a_plain_constructor_not_a_memoized_singleton():

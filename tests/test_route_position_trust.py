@@ -19,9 +19,9 @@ from nora.agent.tools import build_tools
 from nora.agent.whereis import Circle
 from nora.domain.models import PersonRef
 from nora.domain.presence import PresenceFix, SavedPlace, WireState
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing import FakeReverseGeocoder, FakeRosterSource
+from nora.testing.metrics import metric_readback
 
 GROUP = "g1"
 FUNG_PHONE = "+85298765432"
@@ -82,7 +82,7 @@ def _tools(*, location_trusted: bool):
     client = _RecordingClient()
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
         room=room, transit_source=None, route_source=client,
         presence_source=_CannedPresence(), presence_circles=(circle,),
         location_trusted=location_trusted, geocoder=FakeReverseGeocoder("Tsuen Wan Road"),
@@ -194,7 +194,7 @@ async def test_a_bound_place_label_that_is_a_disclosed_live_address_is_still_ref
     client = _RecordingClient()
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
         room=room, transit_source=None, route_source=client,
         presence_source=_CannedPresence(), presence_circles=(circle,),
         location_trusted=False, geocoder=FakeReverseGeocoder("Tsuen Wan Road"),

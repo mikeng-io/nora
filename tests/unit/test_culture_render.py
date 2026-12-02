@@ -20,8 +20,8 @@ from nora.domain.block_types import BLOCK_TYPES
 from nora.domain.culture import CultureRevision
 from nora.domain.events import Event
 from nora.language.culture_render import read_culture, render_culture
-from nora.obs.metrics import Metrics
 from nora.testing import InMemoryCultureStore
+from nora.testing.metrics import metric_readback
 
 NOW = datetime(2026, 9, 17, 12, 0, tzinfo=UTC)
 
@@ -103,7 +103,7 @@ def _fire_path(*, culture, policy) -> FirePath:
     path = object.__new__(FirePath)
     path._culture = culture
     path._policy = policy
-    path._metrics = Metrics()
+    path._metrics = metric_readback()
     path._standing_store_timeout_seconds = 5.0
     # Pre-switch (45 §5): no Profile reader wired, so the culture reads run.
     path._profile_reader = None
@@ -168,7 +168,7 @@ async def test_a_room_outside_the_policy_reads_no_culture_and_does_not_raise():
     assert culture.reads == []
 
 
-async def test_a_store_that_raises_costs_the_block_and_is_COUNTED():
+async def test_a_store_that_raises_costs_the_block_and_is_COUNTED(recorded_metrics):
     """Fail-soft, never silent. A head that exists and could not be fetched,
     reported as «there is none», is `unavailable` substituted for
     `nothing_found` — which is what R-27 exists to prevent, and this tier's
@@ -180,11 +180,11 @@ async def test_a_store_that_raises_costs_the_block_and_is_COUNTED():
 
     path = _fire_path(culture=_Broken(), policy=_Policy("g1"))
     assert await path._read_culture(_participation()) is None
-    assert path._metrics.get(
-        "nora_errors_total", stage="fire_culture", platform="discord") == 1
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="fire_culture", platform="discord") == 1
 
 
-async def test_a_store_that_never_answers_is_BOUNDED_by_the_tier_timeout():
+async def test_a_store_that_never_answers_is_BOUNDED_by_the_tier_timeout(recorded_metrics):
     """A background tier's store must never be able to hold the turn open.
 
     Reachable where the `except` above is not: that catches a RAISE, and this
@@ -212,8 +212,8 @@ async def test_a_store_that_never_answers_is_BOUNDED_by_the_tier_timeout():
             "background tier's store can hold the turn open"
         ) from None
     assert result is None
-    assert path._metrics.get(
-        "nora_errors_total", stage="fire_culture", platform="discord") == 1
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="fire_culture", platform="discord") == 1
 
 
 # --- every occasion (DEC-207) ----------------------------------------------
@@ -250,7 +250,7 @@ async def test_the_TAG_path_reads_the_rooms_account_by_PRIMARY_ID():
     assembler = object.__new__(TranscriptInjection)
     assembler._culture_reader = culture
     assembler._policy = _Policy("the-conversation")
-    assembler._metrics = Metrics()
+    assembler._metrics = metric_readback()
     assembler._profile_reader = None
     msg = type("_Msg", (), {
         "platform": "discord", "conversation_id": "the-arriving-thread"})()
@@ -266,13 +266,13 @@ async def test_the_TAG_path_reads_nothing_when_the_tier_is_off():
     assembler = object.__new__(TranscriptInjection)
     assembler._culture_reader = None
     assembler._policy = _Policy("g1")
-    assembler._metrics = Metrics()
+    assembler._metrics = metric_readback()
     assembler._profile_reader = None
     msg = type("_Msg", (), {"platform": "discord", "conversation_id": "g1"})()
     assert await assembler._culture(msg) is None  # type: ignore[arg-type]
 
 
-async def test_read_culture_counts_a_failure_under_the_callers_stage():
+async def test_read_culture_counts_a_failure_under_the_callers_stage(recorded_metrics):
     """Each occasion names its own stage, so an operator can tell WHICH prompt
     lost its account (`nora_errors_total` help text lists them)."""
 
@@ -280,25 +280,25 @@ async def test_read_culture_counts_a_failure_under_the_callers_stage():
         async def head(self, *, key: str):
             raise RuntimeError("postgres is away")
 
-    metrics = Metrics()
+    metrics = metric_readback()
     got = await read_culture(
         _Broken().head(key="g1"), stage="note_candidates_culture",
         platform="dreamer", metrics=metrics,
     )
     assert got is None
-    assert metrics.get(
-        "nora_errors_total", stage="note_candidates_culture",
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="note_candidates_culture",
         platform="dreamer") == 1
 
 
-async def test_read_culture_with_no_read_to_make_returns_none_and_counts_nothing():
+async def test_read_culture_with_no_read_to_make_returns_none_and_counts_nothing(recorded_metrics):
     """`None` is no reader or no key — the dormant default and a room outside
     the policy — and neither is an error."""
-    metrics = Metrics()
+    metrics = metric_readback()
     assert await read_culture(
         None, stage="tag_culture", platform="discord", metrics=metrics) is None
-    assert metrics.get(
-        "nora_errors_total", stage="tag_culture", platform="discord") == 0
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="tag_culture", platform="discord") == 0
 
 
 def test_a_room_label_rides_on_the_block_only_when_given():
@@ -328,7 +328,7 @@ async def test_both_paths_read_the_units_culture_by_the_rooms_UNIT():
     assembler = object.__new__(TranscriptInjection)
     assembler._culture_reader = culture
     assembler._policy = _UnitPolicy()
-    assembler._metrics = Metrics()
+    assembler._metrics = metric_readback()
     assembler._profile_reader = None
     msg = type("_Msg", (), {"platform": "discord", "conversation_id": "x"})()
     assert await assembler._unit_culture(msg) is None  # type: ignore[arg-type]

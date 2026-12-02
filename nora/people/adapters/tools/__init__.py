@@ -7,7 +7,7 @@ from typing import Literal
 
 from nora.agent.room import find_by_name
 from nora.agent.security import scan_identifiers
-from nora.agent.toolkit.results import _memory_result, _record, _record_room
+from nora.agent.toolkit.results import AGENT_RECALL, _memory_result, _record, _record_room
 from nora.agent.toolkit.rooms import _about_ok_note, _asked_about, _miss
 from nora.agent.toolkit.spec import _spec
 from nora.agent.whereis import (
@@ -316,7 +316,7 @@ async def _about__scope(c):
         log.exception("about failed for %s", c.ref.person_id)
         c.card, c.memory = ((), Recollection(reachable=False))
     if not c.memory.reachable:
-        c.metrics.inc("nora_recall_total", status="unavailable")
+        AGENT_RECALL.add(1, {"outcome": 'unavailable'})
         _record_room(c.metrics, "about", "unavailable")
         return (
             True,
@@ -345,7 +345,7 @@ async def _about__conclusions(c):
     )
     c.withheld = len(c.memory.conclusions) - len(c.kept) + (len(c.card) - len(c.kept_card))
     if not c.kept and (not c.kept_card):
-        c.metrics.inc("nora_recall_total", status="empty")
+        AGENT_RECALL.add(1, {"outcome": 'empty'})
         _record_room(c.metrics, "about", "ok", conclusions=0, withheld=c.withheld)
         return (
             True,
@@ -360,7 +360,7 @@ async def _about__conclusions(c):
                 "not knowing who they are.",
             },
         )
-    c.metrics.inc("nora_recall_total", status="ok")
+    AGENT_RECALL.add(1, {"outcome": 'ok'})
     _record_room(c.metrics, "about", "ok", conclusions=len(c.kept), withheld=c.withheld)
     c.result: dict = {
         "status": "ok",

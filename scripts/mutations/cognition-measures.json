@@ -14,13 +14,6 @@
     "target": "tests/unit/test_cognition_agent_runner.py -k tokens_the_loop_spent"
   },
   {
-    "name": "5: a metric the code records is not declared",
-    "file": "nora/obs/metric_specs.py",
-    "old": "        \"nora_self_wake_total\",\n        \"Self-wake calls",
-    "new": "        \"nora_self_wake_total_x\",\n        \"Self-wake calls",
-    "target": "tests/architecture/test_every_recorded_metric_is_declared.py"
-  },
-  {
     "name": "E2: a provider's zero usage is counted as a zero",
     "file": "nora/agent/dreamer.py",
     "old": "ok = isinstance(total, int) and not isinstance(total, bool) and total > 0",

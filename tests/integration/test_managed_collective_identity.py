@@ -6,7 +6,7 @@ import pytest
 
 from nora.app.composition_dream import _character_adaptors, _profile_adaptors
 from nora.domain.profile_inputs import PersonSourceRevision
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from tests.infra.test_profile_source_inputs import message
 from tests.integration.test_character_social import _record
 from tests.integration.test_character_social import social as _sql_social
@@ -26,8 +26,15 @@ def _collective(case, engine, config, kind, media_join=None, policy=None):
     for room in rooms:
         room.absorbed = True
     policy.rooms = lambda: rooms
-    args = {"allowlist": policy, "cfg": config, "content_checks": False,
-            "engine": engine, "metrics": Metrics(), "persons": persons, "access": case.access}
+    args = {
+        "allowlist": policy,
+        "cfg": config,
+        "content_checks": False,
+        "engine": engine,
+        "metrics": metric_readback(),
+        "persons": persons,
+        "access": case.access,
+    }
     character = _character_adaptors(**args, note_store=None)
     if kind == "character-nora":
         adaptor = next(a for a in character.adaptors if a.name == "character-nora")

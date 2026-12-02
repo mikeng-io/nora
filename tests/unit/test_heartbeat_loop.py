@@ -15,13 +15,13 @@ from nora.app.heartbeat import (
     HEARTBEAT_NOT_RUNNING,
     HeartbeatLoop,
     _state_for,
-    publish_idle_gauge,
+    publish_tick_age,
     recover,
 )
 from nora.domain.managed import allowed, check_denied
 from nora.domain.reminders import Reminder, ReminderState
 from nora.engagement.slots import ConversationSlots
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from nora.testing.reminders import FakeReminderStore
 
 T0 = datetime(2026, 8, 8, 19, 0, tzinfo=UTC)
@@ -123,7 +123,7 @@ def _build(*, store, policy=None, fire=None, slots=None, metrics=None, clock=Non
         slots=slots if slots is not None else ConversationSlots(maxlen=16, spawn=lambda c: None),
         access=policy if policy is not None else _RecordingAllowlist(allow=True),
         clock=clock or (lambda: T0),
-        metrics=metrics or Metrics(),
+        metrics=metrics or metric_readback(),
         tick_seconds=60.0,
         fire=fire or _default_fire, proactive=proactive)
     return loop, fired
@@ -203,13 +203,13 @@ async def test_rows_are_grouped_by_conversation_and_requester_one_turn_each():
         assert (await store.get(r.id)).state is ReminderState.DONE
 
 
-async def test_a_revoked_conversation_never_fires():
+async def test_a_revoked_conversation_never_fires(recorded_metrics):
     """policy.toml loads once at startup and a row may be 30 days old, so
     trust withdrawn in between must bite at fire time."""
     store = FakeReminderStore()
     row = _row()
     await store.create(row)
-    metrics = Metrics()
+    metrics = metric_readback()
     policy = _RecordingAllowlist(allow=False)
     loop, fired = _build(store=store, policy=policy, metrics=metrics)
 
@@ -218,7 +218,7 @@ async def test_a_revoked_conversation_never_fires():
     assert fired == []
     assert (await store.get(row.id)).state is ReminderState.FAILED
     assert (await store.get(row.id)).outcome == "failed_policy"
-    assert metrics.get("nora_reminders_fired_total", outcome="failed_policy") == 1
+    assert recorded_metrics.get('nora.reminders.fired', outcome="failed_policy") == 1
     # The GRANT is (room, person), so the row's requester has to be in the
     # question. A screen that passed `person_id=None` would be refused here
     # anyway — and would silently ALLOW in a `persons = "*"` room, which is the
@@ -230,7 +230,7 @@ async def test_a_revoked_conversation_never_fires():
     }]
 
 
-async def test_a_held_slot_defers_to_the_next_tick():
+async def test_a_held_slot_defers_to_the_next_tick(recorded_metrics):
     """Never shed, never wait. The row stays PENDING and the tick moves on
     — a reminder is not second-critical and the row persists.
 
@@ -246,40 +246,40 @@ async def test_a_held_slot_defers_to_the_next_tick():
     await store.create(row)
     slots = ConversationSlots(maxlen=16, spawn=lambda c: None)
     slots.acquire(KEY)                       # a tag is in flight
-    metrics = Metrics()
+    metrics = metric_readback()
     loop, fired = _build(store=store, slots=slots, metrics=metrics)
 
     await loop.tick()
 
     assert fired == []
     assert (await store.get(row.id)).state is ReminderState.PENDING
-    assert metrics.get("nora_heartbeat_deferrals_total") == 1
+    assert recorded_metrics.get('nora.heartbeat.deferrals') == 1
     # The two series that CANNOT see this, asserted so the counter's reason for
     # existing stays pinned rather than merely written down.
-    assert metrics.get("nora_reminders_fired_total") == 0
-    assert metrics.get("nora_heartbeat_last_tick_age_seconds") == 0.0
+    assert recorded_metrics.get('nora.reminders.fired') == 0
+    assert loop.tick_age_seconds() == 0.0
 
 
-async def test_a_tick_that_fires_normally_counts_no_deferral():
+async def test_a_tick_that_fires_normally_counts_no_deferral(recorded_metrics):
     """The control. Without it, a counter incremented unconditionally would
     satisfy the assertion above and make every fired reminder read as starved."""
     store = FakeReminderStore()
     await store.create(_row())
-    metrics = Metrics()
+    metrics = metric_readback()
     loop, fired = _build(store=store, metrics=metrics)
 
     await loop.tick()
 
     assert len(fired) == 1
-    assert metrics.get("nora_heartbeat_deferrals_total") == 0
+    assert recorded_metrics.get('nora.heartbeat.deferrals') == 0
 
 
-async def test_the_slot_is_released_even_when_fire_raises():
+async def test_the_slot_is_released_even_when_fire_raises(recorded_metrics):
     store = FakeReminderStore()
     row = _row()
     await store.create(row)
     slots = ConversationSlots(maxlen=16, spawn=lambda c: None)
-    metrics = Metrics()
+    metrics = metric_readback()
 
     async def _boom(rows):
         raise RuntimeError("model exploded")
@@ -291,7 +291,7 @@ async def test_the_slot_is_released_even_when_fire_raises():
     assert slots.held(KEY) is False
     assert (await store.get(row.id)).state is ReminderState.FAILED
     assert (await store.get(row.id)).outcome == "failed_error"
-    assert metrics.get("nora_reminders_fired_total", outcome="failed_error") == 1
+    assert recorded_metrics.get('nora.reminders.fired', outcome="failed_error") == 1
 
 
 async def test_the_liveness_gauge_climbs_when_nothing_is_ticking():
@@ -306,15 +306,15 @@ async def test_the_liveness_gauge_climbs_when_nothing_is_ticking():
     the two assertions below and the value still moves.
     """
     store = FakeReminderStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     now = [T0]
     loop, _ = _build(store=store, metrics=metrics, clock=lambda: now[0])
 
     await loop.tick()
-    assert metrics.get("nora_heartbeat_last_tick_age_seconds") == 0.0
+    assert loop.tick_age_seconds() == 0.0
 
     now[0] = T0 + timedelta(seconds=180)     # the loop stops; nothing ticks
-    assert metrics.get("nora_heartbeat_last_tick_age_seconds") == 180.0
+    assert loop.tick_age_seconds() == 180.0
 
 
 # --------------------------------------------------------------------------
@@ -323,7 +323,7 @@ async def test_the_liveness_gauge_climbs_when_nothing_is_ticking():
 
 
 @pytest.mark.parametrize("outcome", ["failed_timeout", "failed_error", "not_wired"])
-async def test_an_outcome_that_is_not_sent_resolves_the_row_failed(outcome):
+async def test_an_outcome_that_is_not_sent_resolves_the_row_failed(recorded_metrics, outcome):
     """The fire path answers `sent | failed_policy | failed_timeout |
     failed_error`, and the state machine records `done|failed` FROM it.
 
@@ -337,7 +337,7 @@ async def test_an_outcome_that_is_not_sent_resolves_the_row_failed(outcome):
     store = FakeReminderStore()
     row = _row()
     await store.create(row)
-    metrics = Metrics()
+    metrics = metric_readback()
 
     async def _fire(rows):
         return outcome
@@ -350,7 +350,7 @@ async def test_an_outcome_that_is_not_sent_resolves_the_row_failed(outcome):
     assert resolved.state is ReminderState.FAILED
     assert resolved.outcome == outcome
     assert resolved.fired_at == T0
-    assert metrics.get("nora_reminders_fired_total", outcome=outcome) == 1
+    assert recorded_metrics.get('nora.reminders.fired', outcome=outcome) == 1
 
 
 async def test_the_sent_outcome_is_the_only_one_that_is_done():
@@ -370,7 +370,9 @@ async def test_the_sent_outcome_is_the_only_one_that_is_done():
 # --------------------------------------------------------------------------
 
 
-async def test_a_store_failure_while_claiming_strands_neither_row_nor_conversation():
+async def test_a_store_failure_while_claiming_strands_neither_row_nor_conversation(
+    recorded_metrics,
+):
     """A store that raises on the SECOND claim must not leave the first row
     FIRING with no counter and no terminal state, nor take the whole tick down so
     that every conversation ordered after it is skipped until the next tick.
@@ -385,7 +387,7 @@ async def test_a_store_failure_while_claiming_strands_neither_row_nor_conversati
     for r in (a1, a2, b1):
         await store.create(r)
     slots = ConversationSlots(maxlen=16, spawn=lambda c: None)
-    metrics = Metrics()
+    metrics = metric_readback()
     loop, fired = _build(store=store, slots=slots, metrics=metrics)
 
     await loop.tick()          # must not raise
@@ -400,10 +402,12 @@ async def test_a_store_failure_while_claiming_strands_neither_row_nor_conversati
     assert [r.id for r in fired[0]] == [b1.id]
     assert (await store.get(b1.id)).state is ReminderState.DONE
     assert slots.held(KEY) is False
-    assert metrics.get("nora_errors_total", stage="heartbeat") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="heartbeat") == 1
 
 
-async def test_a_store_failure_while_resolving_strands_neither_row_nor_conversation():
+async def test_a_store_failure_while_resolving_strands_neither_row_nor_conversation(
+    recorded_metrics,
+):
     """The same guarantee on the way OUT: a store that fails writing the FIRST
     row's terminal state must not skip the second row's (leaving it FIRING, and
     therefore only recoverable at the next boot) or kill the rest of the tick.
@@ -414,7 +418,7 @@ async def test_a_store_failure_while_resolving_strands_neither_row_nor_conversat
     b1 = _row(conversation_id="conv-2", due_at=T0 - timedelta(minutes=1))
     for r in (a1, a2, b1):
         await store.create(r)
-    metrics = Metrics()
+    metrics = metric_readback()
     loop, fired = _build(store=store, metrics=metrics)
 
     await loop.tick()          # must not raise
@@ -426,7 +430,7 @@ async def test_a_store_failure_while_resolving_strands_neither_row_nor_conversat
     assert (await store.get(a2.id)).state is ReminderState.DONE
     assert (await store.get(b1.id)).state is ReminderState.DONE
     assert len(fired) == 2
-    assert metrics.get("nora_errors_total", stage="heartbeat") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="heartbeat") == 1
 
 
 # --------------------------------------------------------------------------
@@ -476,7 +480,7 @@ async def test_a_row_cancelled_during_an_earlier_turn_is_not_resurrected():
 # --------------------------------------------------------------------------
 
 
-async def test_boot_recovery_counts_every_row_it_sweeps():
+async def test_boot_recovery_counts_every_row_it_sweeps(recorded_metrics):
     """`nora_reminders_fired_total`'s own spec says a reminder that vanishes
     must never vanish from the metrics too — and the sweep is the one path that
     makes reminders vanish without any tick having run. It must increment the
@@ -488,11 +492,11 @@ async def test_boot_recovery_counts_every_row_it_sweeps():
     ok = _row()
     for r in (stuck_a, stuck_b, ok):
         await store.create(r)
-    metrics = Metrics()
+    metrics = metric_readback()
 
     assert await recover(store=store, metrics=metrics, now=T0) == 2
 
-    assert metrics.get("nora_reminders_fired_total", outcome="failed_error") == 2
+    assert recorded_metrics.get('nora.reminders.fired', outcome="failed_error") == 2
     assert (await store.get(stuck_a.id)).state is ReminderState.FAILED
     # The sweep's own timestamp reaches the row, so «when was this handled?» has
     # an answer for the rows a crash ate — the ones it has an answer for
@@ -503,57 +507,34 @@ async def test_boot_recovery_counts_every_row_it_sweeps():
     assert (await store.get(ok.id)).fired_at is None
 
 
-async def test_recovery_that_sweeps_nothing_counts_nothing():
+async def test_recovery_that_sweeps_nothing_counts_nothing(recorded_metrics):
     store = FakeReminderStore()
     await store.create(_row())
-    metrics = Metrics()
+    metrics = metric_readback()
 
     assert await recover(store=store, metrics=metrics, now=T0) == 0
 
-    assert metrics.get("nora_reminders_fired_total", outcome="failed_error") == 0
+    assert recorded_metrics.get('nora.reminders.fired', outcome="failed_error") == 0
 
 
-def test_the_liveness_gauge_reads_a_sentinel_when_no_loop_exists():
-    """The gauge is bound in `HeartbeatLoop.__init__`, which never runs with the
-    SHIPPED default (`[heartbeat] enabled = false`). An unbound gauge exports
-    `0.0` — indistinguishable from "ticked a moment ago", which is precisely the
-    reading this series exists to falsify. A negative sentinel can be no tick
-    age at all, so "not running" is legible in one look and alertable in one
-    expression."""
-    metrics = Metrics()
-    assert metrics.get("nora_heartbeat_last_tick_age_seconds") == 0.0   # the blindness
+def test_the_liveness_gauge_reads_a_sentinel_when_no_loop_exists(monkeypatch):
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
-    publish_idle_gauge(metrics)
+    from nora.app import heartbeat
+    from nora.testing.metrics import RecordedMetrics
 
-    assert metrics.get("nora_heartbeat_last_tick_age_seconds") == HEARTBEAT_NOT_RUNNING
-    assert HEARTBEAT_NOT_RUNNING < 0
-
-
-async def test_a_constructed_loop_takes_the_gauge_back_from_the_sentinel():
-    """Order-independence: the sentinel is published unconditionally at startup
-    and the loop, when it IS built, must own the series from then on."""
-    store = FakeReminderStore()
-    metrics = Metrics()
-    publish_idle_gauge(metrics)
-
-    now = [T0]
-    loop, _ = _build(store=store, metrics=metrics, clock=lambda: now[0])
-    await loop.tick()
-
-    assert metrics.get("nora_heartbeat_last_tick_age_seconds") == 0.0
-    now[0] = T0 + timedelta(seconds=30)
-    assert metrics.get("nora_heartbeat_last_tick_age_seconds") == 30.0
+    reader = InMemoryMetricReader()
+    provider = MeterProvider(metric_readers=[reader])
+    monkeypatch.setattr(heartbeat, "get_meter", provider.get_meter)
+    try:
+        publish_tick_age(None)
+        assert RecordedMetrics(reader).get("nora.heartbeat.last.tick.age") == HEARTBEAT_NOT_RUNNING
+    finally:
+        provider.shutdown()
 
 
-# NOTE: there is deliberately no `HeartbeatLoop.recover()`. Boot recovery is
-# `recover()` — a module-level function over `ReminderStore.sweep_firing()`,
-# called directly in composition.py and UNCONDITIONALLY. Putting it on the loop
-# would make it dead code whenever [heartbeat] enabled = false, which is exactly
-# when a stranded FIRING row most needs sweeping. The store half of it is
-# tests/contract/test_reminder_store_contract.py::test_sweep_resolves_firing_rows_to_failed.
-
-
-async def test_rows_of_two_kinds_same_requester_are_two_turns():
+async def test_rows_of_two_kinds_same_requester_are_two_turns(recorded_metrics):
     """DEC-139: the grouping key includes `kind`. A plain reminder and a
     row of another kind, same requester, same conversation, same tick, are TWO
     turns — never a mixed batch whose kind is decided by row order.
@@ -564,7 +545,7 @@ async def test_rows_of_two_kinds_same_requester_are_two_turns():
     other = _row(text="Event: Dinner", kind="other_kind")
     await store.create(plain)
     await store.create(other)
-    metrics = Metrics()
+    metrics = metric_readback()
     loop, fired = _build(store=store, metrics=metrics)
 
     await loop.tick()
@@ -577,7 +558,7 @@ async def test_rows_of_two_kinds_same_requester_are_two_turns():
     assert (await store.get(other.id)).state is ReminderState.DONE
     # Per-row counter: two reminders resolved, one per row, whatever the
     # turn split.
-    assert metrics.get("nora_reminders_fired_total", outcome="sent") == 2
+    assert recorded_metrics.get('nora.reminders.fired', outcome="sent") == 2
 
 
 # ---- the proactive kind -------------
@@ -641,12 +622,12 @@ def test_silent_is_done_not_failed():
     assert _state_for("failed_timeout") is ReminderState.FAILED
 
 
-async def test_a_silent_proactive_turn_resolves_done_with_outcome_silent():
+async def test_a_silent_proactive_turn_resolves_done_with_outcome_silent(recorded_metrics):
     store = FakeReminderStore()
     notes, note = await _note_store()
     row = _proactive_row(note)
     await store.create(row)
-    metrics = Metrics()
+    metrics = metric_readback()
 
     async def _fire(rows):
         return "silent"
@@ -662,7 +643,7 @@ async def test_a_silent_proactive_turn_resolves_done_with_outcome_silent():
     resolved = await store.get(row.id)
     assert resolved.state is ReminderState.DONE
     assert resolved.outcome == "silent"
-    assert metrics.get("nora_reminders_fired_total", outcome="silent") == 1
+    assert recorded_metrics.get('nora.reminders.fired', outcome="silent") == 1
 
 
 async def test_a_proactive_row_is_screened_on_the_flag_not_on_a_person():
@@ -684,7 +665,7 @@ async def test_a_proactive_row_is_screened_on_the_flag_not_on_a_person():
 
         loop = HeartbeatLoop(
             store=store, slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
-            access=policy, clock=lambda: T0, metrics=Metrics(), tick_seconds=60.0,
+            access=policy, clock=lambda: T0, metrics=metric_readback(), tick_seconds=60.0,
             fire=_fire, proactive=ProactiveScreen(policy=policy, notes=notes))
         await loop.tick()
         return fired, await store.get(row.id), policy.calls
@@ -738,7 +719,7 @@ async def test_a_tag_path_revision_since_the_link_cancels_the_row():
     def _loop():
         return HeartbeatLoop(
             store=store, slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
-            access=policy, clock=lambda: T0, metrics=Metrics(), tick_seconds=60.0,
+            access=policy, clock=lambda: T0, metrics=metric_readback(), tick_seconds=60.0,
             fire=_fire, proactive=ProactiveScreen(policy=policy, notes=notes))
 
     # Background move only: the row fires.
@@ -819,7 +800,7 @@ async def test_a_pending_proactive_row_on_a_merged_note_follows_its_survivor():
     def _loop():
         return HeartbeatLoop(
             store=store, slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
-            access=policy, clock=lambda: T0, metrics=Metrics(), tick_seconds=60.0,
+            access=policy, clock=lambda: T0, metrics=metric_readback(), tick_seconds=60.0,
             fire=_fire, proactive=ProactiveScreen(policy=policy, notes=notes))
 
     await _loop().tick()

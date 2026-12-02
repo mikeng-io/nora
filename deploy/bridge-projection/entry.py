@@ -42,7 +42,6 @@ from nora import config
 from nora.engagement.stages.indicate import ACK
 from nora.obs.bootstrap import bootstrap
 from nora.obs.logging import setup_logging
-from nora.obs.metrics import Metrics
 from nora.platform.bridge.projection import (
     DEFAULT_PROJECTION_DIR,
     ENV_ACCOUNT_KEY,
@@ -106,7 +105,7 @@ def _boot_config(path: Path) -> Any:
 
 
 def _fleet_publishers(
-    cfg: Any, *, config_path: Path, out_dir: Path, metrics: Metrics,
+    cfg: Any, *, config_path: Path, out_dir: Path, metrics: Any,
 ) -> list[ProjectionPublisher]:
     """One publisher per platform; a platform's missing leg denies itself only."""
     token = os.environ.get(ENV_API_TOKEN) or os.environ.get(ENV_TOKEN_FALLBACK)
@@ -222,7 +221,7 @@ def _single(args: argparse.Namespace) -> int:
 
 def _all(args: argparse.Namespace) -> int:
     """One process, every platform: each leg's failure denies only itself."""
-    metrics = Metrics()
+    metrics = None
     cfg = _boot_config(Path(args.config))
     publishers = _fleet_publishers(
         cfg, config_path=Path(args.config),

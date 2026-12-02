@@ -7,7 +7,7 @@ import asyncio
 import pytest
 
 from nora.app.runtime import computer_probe_loop
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 
 async def test_the_first_probe_runs_before_the_first_sleep() -> None:
@@ -21,14 +21,16 @@ async def test_the_first_probe_runs_before_the_first_sleep() -> None:
             seen.set()
             return True
 
-    task = asyncio.create_task(computer_probe_loop(Probe(), Metrics(), interval_seconds=3600))
+    task = asyncio.create_task(
+        computer_probe_loop(Probe(), metric_readback(), interval_seconds=3600)
+    )
     await asyncio.wait_for(seen.wait(), 5)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
 
 
-async def test_a_probe_that_raises_is_counted_and_the_loop_keeps_probing() -> None:
+async def test_a_probe_that_raises_is_counted_and_the_loop_keeps_probing(recorded_metrics) -> None:
     calls = 0
     thrice = asyncio.Event()
 
@@ -40,10 +42,10 @@ async def test_a_probe_that_raises_is_counted_and_the_loop_keeps_probing() -> No
                 thrice.set()
             raise RuntimeError("down")
 
-    metrics = Metrics()
+    metrics = metric_readback()
     task = asyncio.create_task(computer_probe_loop(Boom(), metrics, interval_seconds=0.001))
     await asyncio.wait_for(thrice.wait(), 5)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert metrics.get("nora_errors_total", stage="computer_probe") >= 2
+    assert recorded_metrics.get('nora.stage.unavailable', stage="computer_probe") >= 2

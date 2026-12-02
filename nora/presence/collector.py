@@ -20,6 +20,7 @@ from nora.domain.presence import PresenceFix
 from nora.domain.presence_circles import CircleObservation, checked_observations
 from nora.infra.life360 import CircleRead, Life360Client, Member, ReadStatus
 from nora.infra.sql.presence import PresenceStore
+from nora.obs.logging import STAGE_UNAVAILABLE
 from nora.people import ManagedPresenceAccounts
 
 _meter = get_meter(__name__)
@@ -267,8 +268,8 @@ class PresenceCollector:
         except Exception:
             log.exception("presence poll health row not written")
             ok = False
-        if not ok and self._metrics is not None:
-            self._metrics.inc("nora_errors_total", stage="source_health")
+        if not ok:
+            STAGE_UNAVAILABLE.add(1, {"stage": 'source_health'})
 
     async def _refresh_places(self, circle: CircleSpec, *, now_ms: int) -> None:
         """Fetch the circle's saved places if due. NEVER raises.

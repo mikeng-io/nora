@@ -39,6 +39,7 @@ from nora.infra.vision.preprocess import (
     preprocess_media,
     video_encode_signature,
 )
+from nora.obs.logging import EGRESS_BLOCKS
 
 log = logging.getLogger("nora.tools")
 
@@ -134,7 +135,7 @@ async def _media_fetch__scan_question(c):
         c.kind = scan_identifiers(c.question, content_checks=c.content_checks)
         if c.kind is not None:
             _record_media(c.metrics, "nothing_found", reason="identifier")
-            c.metrics.inc("nora_egress_blocks_total", kind=c.kind)
+            EGRESS_BLOCKS.add(1, {"kind": c.kind})
             return (
                 True,
                 None,

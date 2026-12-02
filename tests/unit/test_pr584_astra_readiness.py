@@ -37,7 +37,6 @@ from nora.domain.run_budget import RunBudget, RunBudgetError
 from nora.infra.computer.browser import BrowserError, BrowserPage
 from nora.infra.computer.manager import ScopeBrowserManager, TabUnavailable
 from nora.infra.computer.scoped import ScopeBinding
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy
 from nora.testing import (
@@ -49,6 +48,7 @@ from nora.testing import (
     FakeSandboxRuntime,
     FakeStreamRedis,
 )
+from nora.testing.metrics import metric_readback
 
 NOW = datetime(2026, 2, 1, tzinfo=UTC)
 SCOPE = "a1b2c3d4e5f6a7b8"
@@ -226,7 +226,7 @@ def _authority_harness(tmp_path, *, requester: str):
                             computer_admission=admission, clock=lambda: NOW)
     dispatch = ComputerToolDispatch(
         registry=registry, store=None, persons=persons, honcho=None,
-        metrics=Metrics(), policy=policy,
+        metrics=metric_readback(), policy=policy,
         scope_for=lambda p, c, t: computer_unit_scope(unit))
     return admission, dispatch, tasks, runtime, cid, unit
 
@@ -307,7 +307,7 @@ async def test_deferred_task_refused_when_scope_moved(tmp_path):
             computer_events=FakeComputerEventStore(),
             computer_admission=admission, clock=lambda: NOW),
         store=None, persons=_dispatch._persons, honcho=None,
-        metrics=Metrics(),
+        metrics=metric_readback(),
         policy=Policy(conversations=(convo,), _by_id={("signal", cid): convo}),
         scope_for=lambda p, c, t: "other-scope")
     admission.executors.register(row.id, asyncio.current_task())

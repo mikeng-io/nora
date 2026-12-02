@@ -46,11 +46,17 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.presence import SavedPlace
 
 from .http import HttpResult, request
 from .members import Member, parse_members
 from .places import parse_places
+
+_meter = get_meter(__name__)
+_PRESENCE_AUTH_ALARMS = _meter.create_counter("nora.presence.auth.alarms")
+
 
 log = logging.getLogger("nora.presence.life360")
 
@@ -471,8 +477,7 @@ class Life360Client:
         return CircleRead(ReadStatus.BANNED, detail=detail)
 
     def _alarm(self, reason: str) -> None:
-        if self._metrics is not None:
-            self._metrics.inc("nora_presence_auth_alarms_total", reason=reason)
+        _PRESENCE_AUTH_ALARMS.add(1, {"reason": reason})
 
 
 def _discovered_members(body: Any) -> tuple[DiscoveredMember, ...]:

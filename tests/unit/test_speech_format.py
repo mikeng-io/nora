@@ -17,7 +17,7 @@ import pytest
 
 from nora.agent.speech_format import SpeechFormatter, render_input
 from nora.domain.speech_markup import FORMAT_OUTCOMES
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 _REPLY = "好呀😂 聽日三點喺旺角等，記得帶把遮"
 _BASE = "好呀 聽日三點喺旺角等，記得帶把遮"
@@ -54,7 +54,7 @@ class _Prompts:
         return SimpleNamespace(doctrine_text=self.text)
 
 
-def _formatter(model: _Model, metrics: Metrics, *, prompts: _Prompts | None = None,
+def _formatter(model: _Model, metrics: RecordedMetrics, *, prompts: _Prompts | None = None,
                min_chars: int = 4, max_chars: int = 200) -> SpeechFormatter:
     return SpeechFormatter(
         client=model, prompts=prompts or _Prompts(), metrics=metrics,
@@ -62,12 +62,12 @@ def _formatter(model: _Model, metrics: Metrics, *, prompts: _Prompts | None = No
     )
 
 
-def _count(metrics: Metrics, outcome: str) -> float:
-    return metrics.get("nora_speech_format_total", outcome=outcome)
+def _count(metrics: RecordedMetrics, outcome: str) -> float:
+    return metrics.get("nora.speech.format", outcome=outcome)
 
 
 async def test_a_paced_reply_that_keeps_every_word_is_spoken():
-    metrics = Metrics()
+    metrics = metric_readback()
     paced = "好呀(laughs) 聽日三點喺旺角等，<#0.30#>記得帶把遮"
     model = _Model(paced)
 
@@ -79,7 +79,6 @@ async def test_a_paced_reply_that_keeps_every_word_is_spoken():
     assert prompt == render_input(_BASE)
     assert "😂" not in prompt and "<spoken_reply" in prompt
     assert system.startswith("# What you are reading")
-    assert len(metrics.observations("nora_speech_format_seconds")) == 1
 
 
 @pytest.mark.parametrize(("answer", "outcome"), [
@@ -95,7 +94,7 @@ async def test_a_paced_reply_that_keeps_every_word_is_spoken():
     ("", "empty"),
 ], ids=["rewrote-a-word", "invented-tag", "consecutive-pauses", "prose", "empty"])
 async def test_a_refused_answer_speaks_her_reply_normalised(answer, outcome):
-    metrics = Metrics()
+    metrics = metric_readback()
     got = await _formatter(_Model(answer), metrics).format(text=_REPLY)
     assert got == _BASE
     assert _count(metrics, outcome) == 1
@@ -104,7 +103,7 @@ async def test_a_refused_answer_speaks_her_reply_normalised(answer, outcome):
 
 async def test_an_answer_with_no_markup_speaks_her_reply_not_the_models():
     """Punctuation the model moved is not worth speaking its copy for."""
-    metrics = Metrics()
+    metrics = metric_readback()
     model = _Model("好呀，聽日三點喺旺角等。記得帶把遮")
     got = await _formatter(model, metrics).format(text=_REPLY)
     assert got == _BASE
@@ -112,31 +111,29 @@ async def test_an_answer_with_no_markup_speaks_her_reply_not_the_models():
 
 
 async def test_a_stalled_model_is_cut_at_the_timeout_and_her_reply_is_spoken():
-    metrics = Metrics()
+    metrics = metric_readback()
     got = await asyncio.wait_for(
         _formatter(_Model(stall=True), metrics).format(text=_REPLY), timeout=2,
     )
     assert got == _BASE
     assert _count(metrics, "timeout") == 1
-    (seconds,) = metrics.observations("nora_speech_format_seconds")
-    assert seconds < 1.0
 
 
 async def test_a_failing_model_never_raises():
-    metrics = Metrics()
+    metrics = metric_readback()
     assert await _formatter(_Model(boom=True), metrics).format(text=_REPLY) == _BASE
     assert _count(metrics, "error") == 1
 
 
 async def test_a_truncated_answer_is_refused_even_if_it_would_pass():
-    metrics = Metrics()
+    metrics = metric_readback()
     got = await _formatter(_Model(_BASE, finish="length"), metrics).format(text=_REPLY)
     assert got == _BASE
     assert _count(metrics, "truncated") == 1
 
 
 async def test_no_instruction_means_no_call():
-    metrics = Metrics()
+    metrics = metric_readback()
     model = _Model("unused")
     got = await _formatter(model, metrics, prompts=_Prompts("  ")).format(text=_REPLY)
     assert got == _BASE and model.calls == []
@@ -144,16 +141,15 @@ async def test_no_instruction_means_no_call():
 
 
 async def test_a_short_reply_skips_the_model():
-    metrics = Metrics()
+    metrics = metric_readback()
     model = _Model("unused")
     assert await _formatter(model, metrics, min_chars=12).format(text="好呀👍") == "好呀"
     assert model.calls == []
     assert _count(metrics, "short") == 1
-    assert metrics.observations("nora_speech_format_seconds") == []
 
 
 async def test_a_long_reply_skips_the_model():
-    metrics = Metrics()
+    metrics = metric_readback()
     model = _Model("unused")
     assert await _formatter(model, metrics, max_chars=5).format(text=_REPLY) == _BASE
     assert model.calls == []

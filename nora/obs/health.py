@@ -42,10 +42,6 @@ def _strands_version() -> str:
     return importlib.metadata.version("strands-agents")
 
 
-def _sum_series(metrics, name: str) -> float:
-    return sum(v for (n, _labels), v in metrics.snapshot().items() if n == name)
-
-
 async def _account(registry, adapter) -> str | None:
     """Her account: the registered identity, else the memoized resolve."""
     if registry is not None:
@@ -68,7 +64,7 @@ def _computer_block(computer_health) -> dict:
 
 
 def build_health_app(
-    *, adapter, store, honcho, doctrine_store, metrics, started_at: float,
+    *, adapter, store, honcho, doctrine_store, started_at: float,
     llm_state: LLMState,
     adapters=None,
     registry=None,
@@ -92,7 +88,6 @@ def build_health_app(
     app["store"] = store
     app["honcho"] = honcho
     app["doctrine_store"] = doctrine_store
-    app["metrics"] = metrics
     app["config_reload"] = config_reload
     app["started_at"] = started_at
     app["llm_state"] = llm_state
@@ -188,7 +183,6 @@ def build_health_app(
             "store": store,
             "honcho": honcho_health,
             "omniroute": {"last_success_at": a["llm_state"].last_success_at},
-            "errors_since_restart": _sum_series(a["metrics"], "nora_errors_total"),
             "uptime_seconds": time.time() - a["started_at"],
             "doctrine_sha256": doctrine_sha256,
             "strands_version": _strands_version(),

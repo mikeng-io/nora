@@ -50,6 +50,7 @@ from nora.domain.prompt import stamp
 from nora.domain.self_presence import KnownRoom, UnitRooms, platform_name
 from nora.domain.turn_record import DisclosureRequirement
 from nora.language.culture_render import DEFAULT_CULTURE_READ_TIMEOUT_SECONDS
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger("nora.tools")
 
@@ -423,7 +424,7 @@ async def _room_list__unit(c):
             )
         except Exception:
             log.exception("room_list: culture read failed for a %s room", r.platform)
-            c.metrics.inc("nora_errors_total", stage="room_list_culture", platform=r.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'room_list_culture', "platform": r.platform})
             return {"culture": _UNCHECKED}
         return (
             {"culture": head.body.strip().splitlines()[0]}

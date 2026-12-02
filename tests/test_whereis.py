@@ -24,9 +24,9 @@ from nora.domain.presence import PresenceFix, WireState
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.presence import PresenceStore
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeReverseGeocoder, FakeRosterSource
+from nora.testing.metrics import metric_readback
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
 NORA = frozenset({"+85290000100"})
@@ -72,7 +72,6 @@ async def store(clean_pg_url):
     s = PresenceStore(create_sql_engine(clean_pg_url))
     yield s
     await s.aclose()
-
 
 # The circle roster: Miles and Grant. The disclosure seam checks a conversation
 # is a SUBSET of these person_ids.
@@ -179,7 +178,6 @@ async def test_whereis_falls_back_to_the_stored_fix_when_the_refresh_fails(perso
     assert out["status"] == "ok"
     assert "address" not in out                          # no address at all (DEC-156)
 
-
 # ── on-demand reverse-geocode ────────────────────────────────────────────────
 #
 # Geocoding is billed per call, so it happens here, lazily, only when locate()
@@ -242,28 +240,30 @@ async def test_a_geocode_failure_falls_back_to_raw_coordinates_not_a_crash(perso
     assert out["lng"] == 114.02
 
 
-async def test_whereis_refuses_to_disclose_outside_the_circle(persons, store):
+async def test_whereis_refuses_to_disclose_outside_the_circle(recorded_metrics, persons, store):
     """R-31 — the fail-closed seam. The conversation contains
     an outsider (person outside the circle), so NO member's position may be
     disclosed here. A REFUSAL, not a silent omission, counted for observability.
     Revert `DisclosureGuard.permits` to «always true» and this goes red."""
     await _record(store, person="miles_novak", ts=NOW)
-    metrics = Metrics()
+    metrics = metric_readback()
     w = _whereis(persons, store, members=(MILES, GRANT, STRANGER, NORA), metrics=metrics)
     out = await w.locate("Miles", now_ms=NOW)
     assert out["status"] == "refused"
     assert "lat" not in out and "address" not in out       # nothing leaked
-    assert metrics.get("nora_presence_disclosure_refusals_total") == 1
+    assert recorded_metrics.get('nora.presence.disclosure.refusals') == 1
 
 
-async def test_whereis_refuses_when_the_room_holds_an_unmapped_account(persons, store):
+async def test_whereis_refuses_when_the_room_holds_an_unmapped_account(
+    recorded_metrics, persons, store
+):
     """Fail-closed on UNCERTAINTY, not just on a RESOLVED outsider. An account in
     the room that resolves to NO person_id — a stranger not in identity.toml — is unverifiable
     against the circle, so `view.unnamed > 0` must refuse. The resolvable subset
     alone (miles, grant) would PASS the subset check; revert the `view.unnamed`
     clause and presence leaks past the unmapped outsider — this goes red."""
     await _record(store, person="miles_novak", ts=NOW)
-    metrics = Metrics()
+    metrics = metric_readback()
     unmapped = frozenset({"+85299999999"})     # NOT in identity.toml → view.unnamed
     w = _whereis(
         persons, store, members=(MILES, GRANT, unmapped, NORA), metrics=metrics,
@@ -271,7 +271,7 @@ async def test_whereis_refuses_when_the_room_holds_an_unmapped_account(persons, 
     out = await w.locate("Miles", now_ms=NOW)
     assert out["status"] == "refused"
     assert "lat" not in out and "address" not in out
-    assert metrics.get("nora_presence_disclosure_refusals_total") == 1
+    assert recorded_metrics.get('nora.presence.disclosure.refusals') == 1
 
 
 async def test_a_location_trusted_room_discloses_outside_the_circle(persons, store):
@@ -288,7 +288,9 @@ async def test_a_location_trusted_room_discloses_outside_the_circle(persons, sto
     assert out["status"] == "ok"          # disclosed, not refused
 
 
-async def test_a_location_trusted_room_discloses_past_an_unmapped_account(persons, store):
+async def test_a_location_trusted_room_discloses_past_an_unmapped_account(
+    recorded_metrics, persons, store
+):
     """DEC-79: `location = true` relaxes the `view.unnamed > 0` refusal too, so
     the room is one switch rather than two.
 
@@ -301,7 +303,7 @@ async def test_a_location_trusted_room_discloses_past_an_unmapped_account(person
     The same room as `test_whereis_refuses_when_the_room_holds_an_unmapped_account`
     — that one keeps the strict default and must stay green beside this."""
     await _record(store, person="miles_novak", ts=NOW)
-    metrics = Metrics()
+    metrics = metric_readback()
     unmapped = frozenset({"+85299999999"})
     w = _whereis(
         persons, store, members=(MILES, GRANT, unmapped, NORA),
@@ -309,10 +311,12 @@ async def test_a_location_trusted_room_discloses_past_an_unmapped_account(person
     )
     out = await w.locate("Miles", now_ms=NOW)
     assert out["status"] == "ok"          # disclosed, not refused
-    assert metrics.get("nora_presence_disclosure_refusals_total", reason="unnamed") == 0
+    assert recorded_metrics.get('nora.presence.disclosure.refusals', reason="unnamed") == 0
 
 
-async def test_a_degraded_room_answers_unavailable_and_never_refused(persons, store):
+async def test_a_degraded_room_answers_unavailable_and_never_refused(
+    recorded_metrics, persons, store
+):
     """R-27: an ERROR must not be dressed as a policy decision. `refused` tells
     the model «someone here is outside the circle» — a claim about who is in the
     room — but a degraded view means signal-cli could not be read at all, and
@@ -322,7 +326,7 @@ async def test_a_degraded_room_answers_unavailable_and_never_refused(persons, st
 
     The metric keeps `reason="degraded"` so the event stays diagnosable."""
     await _record(store, person="miles_novak", ts=NOW)
-    metrics = Metrics()
+    metrics = metric_readback()
     tagger = persons.resolve("signal", "+85290000101")
     w = _whereis(
         persons, store, members=(MILES, GRANT, NORA), fail=True,
@@ -332,10 +336,10 @@ async def test_a_degraded_room_answers_unavailable_and_never_refused(persons, st
     assert out["status"] == "unavailable"          # not "refused"
     assert "circle" not in out["note"]             # no false claim about the room
     assert "lat" not in out and "address" not in out
-    assert metrics.get("nora_presence_disclosure_refusals_total", reason="degraded") == 1
+    assert recorded_metrics.get('nora.presence.disclosure.refusals', reason="degraded") == 1
 
 
-async def test_a_waived_unnamed_guard_is_counted_and_never_silent(persons, store):
+async def test_a_waived_unnamed_guard_is_counted_and_never_silent(recorded_metrics, persons, store):
     """Relaxing the `unnamed` condition records the waiver. Without it a zero
     refusal counter could not tell «the flag works» from «the room filled up
     with strangers». The startup pre-flight warns once at boot and never again,
@@ -344,33 +348,34 @@ async def test_a_waived_unnamed_guard_is_counted_and_never_silent(persons, store
     Delete the waiver counter and this reds while everything else stays green —
     which is exactly the failure mode it guards."""
     await _record(store, person="miles_novak", ts=NOW)
-    metrics = Metrics()
+    metrics = metric_readback()
     w = _whereis(
         persons, store, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA),
         location_trusted=True, metrics=metrics,
     )
     out = await w.locate("Miles", now_ms=NOW)
     assert out["status"] == "ok"                                    # disclosed
-    assert metrics.get("nora_presence_disclosure_waived_total", reason="unnamed") == 1
-    assert metrics.get("nora_presence_disclosure_refusals_total", reason="unnamed") == 0
+    assert recorded_metrics.get('nora.presence.disclosure.waived', reason="unnamed") == 1
+    assert recorded_metrics.get('nora.presence.disclosure.refusals', reason="unnamed") == 0
 
 
-async def test_a_fully_mapped_trusted_room_waives_nothing(persons, store):
+async def test_a_fully_mapped_trusted_room_waives_nothing(recorded_metrics, persons, store):
     """The counter must mean «a guard was overridden», not «the flag is on» —
     otherwise it cannot answer the question it exists for. A trusted room with
     nobody unmapped overrides nothing, so it records nothing."""
     await _record(store, person="miles_novak", ts=NOW)
-    metrics = Metrics()
+    metrics = metric_readback()
     w = _whereis(
         persons, store, members=(MILES, GRANT, NORA),
         location_trusted=True, metrics=metrics,
     )
     out = await w.locate("Miles", now_ms=NOW)
     assert out["status"] == "ok"
-    assert metrics.get("nora_presence_disclosure_waived_total", reason="unnamed") == 0
+    assert recorded_metrics.get('nora.presence.disclosure.waived', reason="unnamed") == 0
 
 
 async def test_a_location_trusted_room_still_discloses_nothing_on_a_degraded_view(
+    recorded_metrics,
     persons, store,
 ):
     """The line DEC-79 does NOT cross, and the reason the flag is not simply
@@ -385,7 +390,7 @@ async def test_a_location_trusted_room_still_discloses_nothing_on_a_degraded_vie
     `test_a_degraded_room_answers_unavailable_and_never_refused`. What this test
     pins is that trust does not reach it and nothing is disclosed.)"""
     await _record(store, person="miles_novak", ts=NOW)
-    metrics = Metrics()
+    metrics = metric_readback()
     tagger = persons.resolve("signal", "+85290000101")
     w = _whereis(
         persons, store, members=(MILES, GRANT, NORA), fail=True,   # roster unreadable
@@ -394,31 +399,31 @@ async def test_a_location_trusted_room_still_discloses_nothing_on_a_degraded_vie
     out = await w.locate("Miles", now_ms=NOW)
     assert out["status"] == "unavailable"   # trust cannot substitute for a reading
     assert "lat" not in out and "address" not in out
-    assert metrics.get("nora_presence_disclosure_refusals_total", reason="degraded") == 1
+    assert recorded_metrics.get('nora.presence.disclosure.refusals', reason="degraded") == 1
     # and it did NOT record a waiver — nothing was overridden, it could not read
-    assert metrics.get("nora_presence_disclosure_waived_total", reason="unnamed") == 0
+    assert recorded_metrics.get('nora.presence.disclosure.waived', reason="unnamed") == 0
 
 
-async def test_disclosure_refusal_metric_names_which_condition(persons, store):
+async def test_disclosure_refusal_metric_names_which_condition(recorded_metrics, persons, store):
     """`nora_presence_disclosure_refusals_total` carries
     WHICH of the three conditions fired, so a refusal is diagnosable from the
     metric alone instead of inferred. `not_subset` and `unnamed` are distinct."""
     await _record(store, person="miles_novak", ts=NOW)
     # not_subset — a mapped member (the stranger) is outside the circle, room untrusted
-    m1 = Metrics()
+    m1 = metric_readback()
     await _whereis(
         persons, store, members=(MILES, GRANT, STRANGER, NORA), metrics=m1,
     ).locate("Miles", now_ms=NOW)
-    assert m1.get("nora_presence_disclosure_refusals_total", reason="not_subset") == 1
-    assert m1.get("nora_presence_disclosure_refusals_total", reason="unnamed") == 0
+    assert recorded_metrics.get('nora.presence.disclosure.refusals', reason="not_subset") == 1
+    assert recorded_metrics.get('nora.presence.disclosure.refusals', reason="unnamed") == 0
     # unnamed — an account in the room resolves to no person_id
-    m2 = Metrics()
+    m2 = metric_readback()
     await _whereis(
         persons, store, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA),
         metrics=m2,
     ).locate("Miles", now_ms=NOW)
-    assert m2.get("nora_presence_disclosure_refusals_total", reason="unnamed") == 1
-    assert m2.get("nora_presence_disclosure_refusals_total", reason="not_subset") == 0
+    assert recorded_metrics.get('nora.presence.disclosure.refusals', reason="unnamed") == 1
+    assert recorded_metrics.get('nora.presence.disclosure.refusals', reason="not_subset") == 0
 
 
 async def test_whereis_is_unavailable_and_never_null_island_without_a_fix(persons, store):
@@ -459,29 +464,27 @@ async def test_whereis_not_found_for_a_name_not_in_the_room(persons, store):
     out = await w.locate("Nobody", now_ms=NOW)
     assert out["status"] == "not_found"
 
-
 # ── the startup invariant ────────────────────────────────────────────────────
 
-def test_the_startup_invariant_holds_when_group_is_a_subset_of_the_circle():
-    metrics = Metrics()
+def test_the_startup_invariant_holds_when_group_is_a_subset_of_the_circle(recorded_metrics):
+    metrics = metric_readback()
     ok = check_disclosure_invariant(
         circle=CIRCLE, group_person_ids=frozenset({"miles_novak", "grant_carver"}),
         metrics=metrics,
     )
     assert ok is True
-    assert metrics.get("nora_presence_circle_subset_ok", circle=CIRCLE_ID) == 1.0
+    assert recorded_metrics.get('nora.presence.circle.subset.ok', circle=CIRCLE_ID) == 1.0
 
 
-def test_the_startup_invariant_alarms_the_day_group_is_not_a_subset():
-    metrics = Metrics()
+def test_the_startup_invariant_alarms_the_day_group_is_not_a_subset(recorded_metrics):
+    metrics = metric_readback()
     ok = check_disclosure_invariant(
         circle=CIRCLE,
         group_person_ids=frozenset({"miles_novak", "grant_carver", "outsider"}),
         metrics=metrics,
     )
     assert ok is False
-    assert metrics.get("nora_presence_circle_subset_ok", circle=CIRCLE_ID) == 0.0
-
+    assert recorded_metrics.get('nora.presence.circle.subset.ok', circle=CIRCLE_ID) == 0.0
 
 # ── the DEC-59 wiring: `whereis` as a native tool over this seam ─────────────
 #
@@ -500,7 +503,7 @@ def _whereis_tool(persons, *, room, presence_source=None, presence_circles=(),
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=None, deliverer=None,
-        metrics=metrics if metrics is not None else Metrics(),
+        metrics=metrics if metrics is not None else metric_readback(),
         room=room, transit_source=None,
         presence_source=presence_source, presence_circles=presence_circles,
         location_trusted=location_trusted,
@@ -557,7 +560,6 @@ async def test_the_whereis_tool_refuses_when_no_wired_circle_contains_the_room(
     out = await spec.call("Miles")
     assert out["status"] == "refused"
     assert "Yoho" not in str(out)
-
 
 # ── ADR 0015 §3: how to report a status rides in the result ─────────────────
 
@@ -662,7 +664,7 @@ async def test_location_trust_threads_through_the_registry_build(persons, store)
     common = {
         "store": None, "conversation_id": GROUP, "conversation_type": "group",
         "persons": persons, "honcho": None, "deliverer": None, "room": room,
-        "metrics": Metrics(),
+        "metrics": metric_readback(),
     }
     def _where_is(tools):
         return next(t for t in tools if t.tool_name == "where_is")
@@ -703,7 +705,6 @@ member_id = "m-sam"
 
 def test_circles_from_persons_is_empty_for_an_identity_with_no_life360_blocks(persons):
     assert circles_from_persons(persons) == ()
-
 
 # ── the at-place answer + saved-place resolution scope ───────────────────────
 
@@ -836,7 +837,6 @@ async def test_a_failed_read_is_none_and_never_an_empty_list(persons):
         room=room, circles=(CIRCLE,), presence=_ThrowingPresence(),
     )
     assert out is None                      # not (), which would read as «none saved»
-
 
 # ── the movement read (DEC-61) ───────────────────────────────────────────────
 
@@ -988,7 +988,7 @@ def _route_tool(persons, store, *, members):
     rec = _RecordingRoute()
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
         room=_room(persons, members=members),
         transit_source=None, route_source=rec,
         presence_source=store, presence_circles=(CIRCLE,),
@@ -1027,7 +1027,7 @@ def _saved_places_tool(persons, store, *, members, location_trusted=False,
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=None, deliverer=None,
-        metrics=metrics if metrics is not None else Metrics(),
+        metrics=metrics if metrics is not None else metric_readback(),
         room=_room(persons, members=members),
         transit_source=None,
         presence_source=store, presence_circles=(CIRCLE,),
@@ -1086,14 +1086,14 @@ async def test_saved_places_says_unavailable_when_the_read_fails(persons):
     must be told she could not look, not that there is nothing.
 
     Revert `resolvable_places`' `except` branch to `return ()` and this reds."""
-    metrics = Metrics()
+    metrics = metric_readback()
     tool = _saved_places_tool(
         persons, _ThrowingPresence(), members=(MILES, GRANT, NORA), metrics=metrics,
     )
     out = await tool._tool_func()
     assert out["status"] == "unavailable"
     assert "names" not in out                    # never an empty list on a failure
-    m = "nora_tool_calls_total"
+    m = "nora.tool.calls"
     assert metrics.get(m, tool="saved_places", status="unavailable") == 1
     assert metrics.get(m, tool="saved_places", status="ok") == 0
 
@@ -1101,7 +1101,7 @@ async def test_saved_places_says_unavailable_when_the_read_fails(persons):
 async def test_saved_places_unavailable_when_presence_not_wired(persons):
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
         room=_room(persons, members=(MILES, NORA)),
         transit_source=None, question="", context_window=40,
     )
@@ -1115,7 +1115,7 @@ async def test_every_non_ok_saved_places_carries_a_dash_free_note(persons):
     is the result's `note`. Both unavailable paths (unwired, failed read)."""
     unwired = {t.tool_name: t for t in build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
         room=_room(persons, members=(MILES, NORA)),
         transit_source=None, question="", context_window=40,
     )}["saved_places"]

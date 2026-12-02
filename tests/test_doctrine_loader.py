@@ -2,7 +2,6 @@
 import pytest
 
 from nora.doctrine.loader import DoctrineError, DoctrineStore, parse_section
-from nora.obs.metrics import Metrics
 
 FM = """\
 ---
@@ -54,7 +53,7 @@ def doctrine_dir(tmp_path):
 
 def _store(d, **kw) -> DoctrineStore:
     return DoctrineStore(d, canary="CANARY-XYZ", display_name="Nora",
-                        trigger="nora.000", language_hint="hk", metrics=Metrics(), **kw)
+                        trigger="nora.000", language_hint="hk", **kw)
 
 
 def test_parse_section_reads_frontmatter_and_body(doctrine_dir):
@@ -150,7 +149,7 @@ def test_an_empty_doctrine_directory_is_a_startup_failure(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
     with pytest.raises(DoctrineError, match="no doctrine files"):
-        DoctrineStore(empty, canary="c", metrics=Metrics()).get(applies_to="tag")
+        DoctrineStore(empty, canary="c").get(applies_to="tag")
 
 
 def test_non_markdown_files_are_ignored(doctrine_dir):
@@ -379,7 +378,7 @@ def test_every_shipped_doctrine_file_names_only_real_audiences():
 
     store = DoctrineStore(
         _Path("nora/doctrine"), strict=True, reload="never",
-        canary="C", metrics=Metrics(),
+        canary="C",
     )
     for section in store.get(applies_to="tag").sections:
         for audience in section.applies_to:

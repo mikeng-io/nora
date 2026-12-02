@@ -30,7 +30,7 @@ from nora.infra.sql.memory_index import EMBED_MAX_ATTEMPTS, Embeddable
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS, MEMORY_EDGE, MEMORY_NODE
 from nora.infra.sql.social_stream import SqlSocialStreamStore
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 pytestmark = pytest.mark.asyncio
 
@@ -117,8 +117,8 @@ def _media_id(item: str, sha: str) -> str:
     return f"{item}:{sha}"
 
 
-async def test_a_carousel_is_one_item_node_and_a_media_node_per_medium(engine):
-    metrics = Metrics()
+async def test_a_carousel_is_one_item_node_and_a_media_node_per_medium(recorded_metrics, engine):
+    metrics = metric_readback()
     store = SqlSocialStreamStore(engine, metrics=metrics)
     await _insert(store, _item(), (A, B))
     sid = "instagram:9001"
@@ -141,7 +141,7 @@ async def test_a_carousel_is_one_item_node_and_a_media_node_per_medium(engine):
         ("social_media", _media_id(sid, A), "shared_by", "person", PERSON),
         ("social_media", _media_id(sid, B), "shared_by", "person", PERSON),
     }, "the author is the only person: tagged and mentioned handles get no edge"
-    assert metrics.get("nora_memory_projection_total", kind="social", outcome="ok") == 1
+    assert recorded_metrics.get('nora.memory.projection', kind="social", outcome="ok") == 1
 
 
 async def test_alt_text_tags_and_mentions_are_in_no_node_and_the_place_only_in_its_own(

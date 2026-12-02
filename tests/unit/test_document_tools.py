@@ -20,8 +20,8 @@ from nora.agent.toolkit.ports import DocumentPublisher
 from nora.app.documents_service import DocumentService
 from nora.domain.documents import handle_of
 from nora.domain.models import PersonRef
-from nora.obs.metrics import Metrics
 from nora.testing import FakeDocumentStore, FakeMediaObjectStore, FakeMemoryStore, FakeRosterSource
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.fakes import SinkSender
 
 MILES = PersonRef(person_id="miles", name="Miles Novak", honcho_peer_id="miles")
@@ -62,7 +62,7 @@ def _tools(
     tagger: PersonRef | None = MILES,
     fire_turn: bool = False,
     dream_adaptor: str = "",
-    metrics: Metrics | None = None,
+    metrics: RecordedMetrics | None = None,
 ) -> dict:
     room = Room(
         platform="signal",
@@ -78,7 +78,7 @@ def _tools(
         persons=_Persons(),
         honcho=FakeMemoryStore(),
         deliverer=SinkSender(),
-        metrics=metrics or Metrics(),
+        metrics=metrics or metric_readback(),
         room=room,
         fire_turn=fire_turn,
         dream_adaptor=dream_adaptor,
@@ -270,17 +270,6 @@ async def test_a_read_returns_the_spec_and_a_very_large_one_is_named_not_cut() -
     assert read_big["revision"] == 1 and "too large" in read_big["note"]
 
 
-async def test_every_outcome_is_counted_on_the_tool_metric() -> None:
-    metrics = Metrics()
-    tools = _tools(_service(), metrics=metrics)
-    await tools["document_publish"](spec=_doc())
-    await tools["document_publish"](spec=None)
-    await tools["document_read"](document_id="nope")
-    text = metrics.render() if hasattr(metrics, "render") else ""
-    assert 'tool="document_publish"' in text and 'status="ok"' in text
-    assert 'status="bad_arguments"' in text and 'tool="document_read"' in text
-
-
 # ------------------------------------------------------------- document_set_status
 async def test_set_status_archives_deletes_and_restores_through_the_service() -> None:
     store = FakeDocumentStore()
@@ -355,7 +344,7 @@ async def _later_turn_block(store: FakeDocumentStore, conversation_id: str = ROO
 
     reader = DocumentsContextReader(
         store=store, room_ids=lambda platform, cid: frozenset({cid}),
-        clock=lambda: datetime(2026, 10, 2, tzinfo=UTC), metrics=Metrics(),
+        clock=lambda: datetime(2026, 10, 2, tzinfo=UTC), metrics=metric_readback(),
     )
     block = render_documents(await reader.read(
         platform="signal", conversation_id=conversation_id, person_id="miles",

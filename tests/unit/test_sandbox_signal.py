@@ -38,6 +38,6 @@ def test_adapters_built_inside_the_block_land_and_the_patch_is_gone_after():
         with landed_signal_sends():
             pass
         assert adapter.SignalSender is not real, "an inner block must not restore it"
-        built = adapter.SignalAdapter("http://127.0.0.1:1", "+85200000000", metrics=None)
+        built = adapter.SignalAdapter("http://127.0.0.1:1", "+85200000000")
     assert isinstance(built._sender, LandedSignalSender)
     assert adapter.SignalSender is real

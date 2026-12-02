@@ -66,7 +66,7 @@ Row = TypeVar("Row", TranscriptRow, UnattributedRow)
 Screen = Callable[[str], str | None]
 
 #: WHO paid for a join. One named vocabulary, and the metric's help text is
-#: derived from it (`nora.obs.metric_specs`) rather than hand-copied. The two
+#: derived from it (`the instrument declaration`) rather than hand-copied. The two
 #: histograms are labelled by this, the only thing separating a tag window
 #: from a thousand-row backfill in a series whose buckets differ by two orders
 #: of magnitude.
@@ -106,19 +106,12 @@ DEFAULT_QUERY_BLOBS = 200
 DEFAULT_TIMEOUT_SECONDS = 3.0
 
 
-class JoinMetrics(Protocol):
-    """The two verbs this class uses, named so `nora/domain` stays inside the
-    strict mypy override.
+class JoinObserver(Protocol):
+    def outcome(self, path: str, status: str, reason: str) -> None: ...
 
-    `Any` would opt the class out of it, and the failure mode is specific:
-    `Metrics.inc` raises `KeyError` for an undeclared name, the raise lands
-    inside `enrich`'s own `except`, and every render on every path degrades to
-    bare handles with nothing said.
-    """
+    def cost(self, path: str, elapsed_seconds: float, blobs: int) -> None: ...
 
-    def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
-
-    def observe(self, name: str, value: float, **labels: object) -> None: ...
+    def blocked(self, kind: str) -> None: ...
 
 
 class MediaJoin:
@@ -139,14 +132,14 @@ class MediaJoin:
         *,
         store: MediaObjectStore,
         screen: Screen,
-        metrics: JoinMetrics,
+        observer: JoinObserver | None = None,
         render_chars: int = 240,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         query_blobs: int = DEFAULT_QUERY_BLOBS,
     ) -> None:
         self._store = store
         self._screen = screen
-        self._metrics = metrics
+        self._observer = observer
         self._render_chars = render_chars
         self._timeout = timeout_seconds
         self._query_blobs = max(1, query_blobs)
@@ -240,17 +233,13 @@ class MediaJoin:
                     "a media comprehension would have carried a %s identifier "
                     "— rendering the bare handle", kind,
                 )
-                self._metrics.inc("nora_egress_blocks_total", kind=kind)
+                if self._observer is not None:
+                    self._observer.blocked(kind)
                 continue
             details[handle] = detail
-        # The cost, measured where it is paid and labelled by who paid it.
-        # Observed only when the join actually ran, so a window with no media
-        # never dilutes it.
-        self._metrics.observe(
-            "nora_media_join_seconds", time.perf_counter() - started, path=path)
-        # `len(wanted)`, the true count, so the histogram can size
-        # `DEFAULT_QUERY_BLOBS`.
-        self._metrics.observe("nora_media_blobs_joined", len(wanted), path=path)
+        if self._observer is not None:
+            self._observer.cost(path, time.perf_counter() - started, len(wanted))
+
         self._count(path, "ok" if details else "nothing_found", "")
         if not details:
             return tuple(rows)
@@ -283,8 +272,8 @@ class MediaJoin:
         if path not in JOIN_PATHS:
             log.error("media join: unknown path label %r", path)
             path = "unknown"
-        self._metrics.inc(
-            "nora_media_join_total", path=path, status=status, reason=reason)
+        if self._observer is not None:
+            self._observer.outcome(path, status, reason)
 
 
 def shas_in(media_json: str | None) -> tuple[str, ...]:

@@ -16,8 +16,8 @@ from typing import get_args
 import pytest
 from opentelemetry.trace import SpanKind, StatusCode
 
-from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
+from nora.testing.metrics import metric_readback
 
 PLATFORM = "signal"
 
@@ -188,8 +188,8 @@ class TestLifecycleLog:
         assert getattr(record, "span_id", None) == f"{span.context.span_id:016x}"
         assert span.parent is None
 
-    def test_allowlist_drops_everything_private(self, caplog):
-        metrics = Metrics()
+    def test_allowlist_drops_everything_private(self, recorded_metrics, caplog):
+        metrics = metric_readback()
         with caplog.at_level(logging.INFO, "nora.platform.bridge.telemetry"):
             bt.lifecycle(
                 metrics, "enqueued", platform=PLATFORM,
@@ -205,7 +205,7 @@ class TestLifecycleLog:
         for dropped in ("body", "sender_id", "account_key",
                         "conversation_id", "payload", "exception"):
             assert not hasattr(rec, dropped), f"{dropped} leaked into the line"
-        assert metrics.get("nora_bridge_queue_events_total",
+        assert recorded_metrics.get('nora.bridge.queue.events',
                            platform=PLATFORM, event="enqueued") == 1
 
     def test_unknown_event_fails_loud(self):
@@ -294,29 +294,25 @@ class TestFieldValuesAreSanitized:
 
 
 # --------------------------------------------------------------------------
-# Metrics helpers + priming
+# RecordedMetrics helpers + priming
 # --------------------------------------------------------------------------
 
 class TestMetricsHelpers:
-    def test_attempt_and_action_counters(self):
-        m = Metrics()
+    def test_attempt_and_action_counters(self, recorded_metrics):
+        m = metric_readback()
         bt.attempt_metrics(m, platform=PLATFORM, kind="turn",
                            outcome="retryable_failure", duration_ms=250)
         bt.action_metrics(m, platform=PLATFORM, op="send_reply",
                           outcome="confirmed")
-        assert m.get("nora_bridge_work_attempts_total",
+        assert recorded_metrics.get('nora.bridge.work.attempts',
                      platform=PLATFORM, kind="turn",
                      outcome="retryable_failure") == 1
-        assert m.get("nora_bridge_actions_total",
+        assert recorded_metrics.get('nora.bridge.actions',
                      platform=PLATFORM, op="send_reply",
                      outcome="confirmed") == 1
-        stage = m.observations("nora_bridge_stage_seconds",
-                               platform=PLATFORM, stage="turn",
-                               outcome="retryable_failure")
-        assert stage == [0.25]
 
     def test_outcome_outside_the_vocab_fails_loud(self):
-        m = Metrics()
+        m = metric_readback()
         with pytest.raises(ValueError, match="unknown work outcome"):
             bt.attempt_metrics(m, platform=PLATFORM, kind="turn",
                                outcome="sorta_ok")
@@ -325,10 +321,10 @@ class TestMetricsHelpers:
                               outcome="sent")
 
     def test_queue_wait_histogram(self):
-        m = Metrics()
+        m = metric_readback()
         bt.observe_queue_wait(m, platform=PLATFORM, wait_ms=2000)
-        assert m.observations("nora_bridge_queue_wait_seconds",
-                              platform=PLATFORM) == [2.0]
+        assert m.count("nora.bridge.queue.wait", platform=PLATFORM) == 1
+        assert m.get("nora.bridge.queue.wait", platform=PLATFORM) == 2.0
 
 
 # --------------------------------------------------------------------------

@@ -18,7 +18,6 @@ from nora.app.computer_queue import (
 )
 from nora.app.runtime import ComputerLifecycle
 from nora.domain.computer import computer_unit_scope
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy
 from nora.testing import (
@@ -28,6 +27,7 @@ from nora.testing import (
     FakeSandboxRuntime,
     FakeStreamRedis,
 )
+from nora.testing.metrics import metric_readback
 
 NOW = datetime(2026, 2, 1, tzinfo=UTC)
 pytestmark = pytest.mark.asyncio
@@ -41,7 +41,7 @@ async def test_real_lifecycle_closes_real_runner(tmp_path):
         clock=lambda: NOW,
         executors=registry,
     )
-    lifecycle = ComputerLifecycle(runner=runner, metrics=Metrics(), sweep_seconds=30)
+    lifecycle = ComputerLifecycle(runner=runner, metrics=metric_readback(), sweep_seconds=30)
     try:
         await lifecycle.close()
         assert registry._lock_fd is None
@@ -55,7 +55,7 @@ async def test_lifecycle_timeout_retains_journal_and_close_can_retry(tmp_path):
     registry = SegmentRegistry(pending_dir=tmp_path / "journal")
     runner = ComputerQueueRunner(tasks=FakeComputerTaskStore(), redis=FakeStreamRedis(),
                                  clock=lambda: NOW, executors=registry)
-    lifecycle = ComputerLifecycle(runner=runner, metrics=Metrics(), sweep_seconds=30)
+    lifecycle = ComputerLifecycle(runner=runner, metrics=metric_readback(), sweep_seconds=30)
     started, release = asyncio.Event(), asyncio.Event()
 
     async def draining():
@@ -131,7 +131,7 @@ async def test_dispatch_anonymous_revocation_and_empty_grant(tmp_path, origin_ex
         store=None,
         persons=persons,
         honcho=None,
-        metrics=Metrics(),
+        metrics=metric_readback(),
         policy=policy,
         scope_for=lambda *a: row.scope,
     )
@@ -177,7 +177,7 @@ async def test_cancel_browse_closes_mapped_browser_task(tmp_path):
         persons=persons,
         honcho=None,
         deliverer=None,
-        metrics=Metrics(),
+        metrics=metric_readback(),
         room=room,
     )
     scope = computer_unit_scope("generated-unit")

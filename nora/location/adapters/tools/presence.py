@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo
 
 from nora.agent.room import find_by_name
 from nora.agent.whereis import (
+    PRESENCE_DISCLOSURE_REFUSALS,
+    PRESENCE_DISCLOSURE_WAIVED,
     Whereis,
     _dedupe,
     presence_audience,
@@ -159,7 +161,6 @@ def _make__resolve_bound_place(deps):
 def _make__presence_audience(deps):
     content_checks = deps.content_checks
     location_trusted = deps.location_trusted
-    metrics = deps.metrics
     room = deps.room
     _been_everyone = deps._been_everyone
 
@@ -187,11 +188,7 @@ def _make__presence_audience(deps):
         subset_ok = audience != "not_subset"
         unnamed_blocks = audience == "unnamed"
         if view.degraded:
-            if metrics is not None:
-                metrics.inc(
-                    "nora_presence_disclosure_refusals_total",
-                    reason="degraded",
-                )
+            PRESENCE_DISCLOSURE_REFUSALS.add(1, {"reason": 'degraded'})
             log.warning(
                 "%s could not verify the room (degraded): circle=%s location_trusted=%s",
                 tool,
@@ -206,11 +203,7 @@ def _make__presence_audience(deps):
             }
         if unnamed_blocks or not subset_ok:
             reason = "unnamed" if unnamed_blocks else "not_subset"
-            if metrics is not None:
-                metrics.inc(
-                    "nora_presence_disclosure_refusals_total",
-                    reason=reason,
-                )
+            PRESENCE_DISCLOSURE_REFUSALS.add(1, {"reason": reason})
             log.warning(
                 "%s refused (%s): circle=%s unnamed=%d subset_ok=%s location_trusted=%s",
                 tool,
@@ -230,11 +223,7 @@ def _make__presence_audience(deps):
         # A WAIVED guard is counted, not silent — the same DEC-79 rule
         # `Whereis.locate` runs one branch below its own guard.
         if content_checks and view.unnamed > 0 and location_trusted:
-            if metrics is not None:
-                metrics.inc(
-                    "nora_presence_disclosure_waived_total",
-                    reason="unnamed",
-                )
+            PRESENCE_DISCLOSURE_WAIVED.add(1, {"reason": 'unnamed'})
             log.warning(
                 "%s disclosed into a location-trusted room holding %d "
                 "unmapped account(s) (DEC-79 waiver): circle=%s",

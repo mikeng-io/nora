@@ -33,7 +33,6 @@ from nora.domain.ports import LaunchRequest
 from nora.domain.subagent import SUBAGENT_KIND, SubagentBrief
 from nora.engagement.slots import ConversationSlots
 from nora.obs.logging import bind_tag_id
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import load_policy
 from nora.testing import (
@@ -43,6 +42,7 @@ from nora.testing import (
     FakeRosterSource,
     ScriptedTurn,
 )
+from nora.testing.metrics import metric_readback
 from tests.unit.test_fire_path import _fire_path, _FireAdapter
 from tests.unit.test_subagent_worker import (
     MILES,
@@ -98,7 +98,7 @@ def _room(conversation_id: str = ROOM, *, tagger: Any = MILES) -> Room:
 def _specs(registry: ToolRegistry, *, conversation_id: str = ROOM, **kw: Any) -> dict[str, Any]:
     found = registry.specs(
         store=_Rows(), conversation_id=conversation_id, conversation_type="group",
-        persons=_Persons(), honcho=FakeMemoryStore(), deliverer=None, metrics=Metrics(),
+        persons=_Persons(), honcho=FakeMemoryStore(), deliverer=None, metrics=metric_readback(),
         room=_room(conversation_id, tagger=kw.pop("tagger", MILES)), **kw,
     )
     return {s.name: s.call for s in found}
@@ -107,7 +107,7 @@ def _specs(registry: ToolRegistry, *, conversation_id: str = ROOM, **kw: Any) ->
 def _surface_names(registry: ToolRegistry, **kw: Any) -> set[str]:
     surface = registry.surface(
         store=_Rows(), conversation_id=ROOM, conversation_type="group", persons=_Persons(),
-        honcho=FakeMemoryStore(), deliverer=None, metrics=Metrics(), room=_room(), **kw,
+        honcho=FakeMemoryStore(), deliverer=None, metrics=metric_readback(), room=_room(), **kw,
     )
     return {getattr(t, "tool_name", "") for t in surface.tools}
 
@@ -442,7 +442,7 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
     reply = f"All done: {link}"
     path = _fire_path(
         doctrine_store=doctrine_store, persons=Persons(by_person={"miles": MILES}, index={}),
-        metrics=Metrics(), adapter=adapter, registry=ToolRegistry(documents=service),
+        metrics=metric_readback(), adapter=adapter, registry=ToolRegistry(documents=service),
         runner=FakeAgentRunner([
             ScriptedTurn(tool_calls=[("send_reply", {"text": reply})], final_text=reply),
         ]),
@@ -456,7 +456,7 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
     poller = ComputeJobPoller(
         policy=load_policy(policy_file),
         store=desk._jobs, backends={SUBAGENT_KIND: backend}, speak=path.speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=Metrics(),
+        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=metric_readback(),
         tick_seconds=1.0, clock=lambda: NOW, documents=service,
     )
     await poller.tick()
