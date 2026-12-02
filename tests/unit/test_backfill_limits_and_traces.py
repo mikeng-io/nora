@@ -9,11 +9,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from openai import AsyncOpenAI
-from opentelemetry import trace
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from nora.agent import factory, telemetry
+from nora.agent import factory
 from nora.app import cli
 from nora.app import unified_backfill as ub
 from nora.app.cognition_agent_runner import DreamerAgentRunner
@@ -22,28 +19,6 @@ from nora.domain.stimuli import SessionLimitError
 from nora.obs.metrics import Metrics
 from tests.fakes import dreamer_runtime_for
 from tests.unit.test_unified_backfill import _FakeEngine, _patch_sql, _run_kwargs, _Runner, _s
-
-
-@pytest.fixture
-def exported(monkeypatch):
-    exporter = InMemorySpanExporter()
-    providers = []
-
-    def install(provider):
-        providers.append(provider)
-        monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
-
-    def memory_exporter(self, **kwargs):
-        self.tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
-
-    monkeypatch.setattr(telemetry.trace, "set_tracer_provider", install)
-    monkeypatch.setattr(telemetry.StrandsTelemetry, "setup_otlp_exporter", memory_exporter)
-    # Strands caches its tracer separately from the global OTel provider.
-    import strands.telemetry.tracer as sdk_trace
-    monkeypatch.setattr(sdk_trace, "_tracer_instance", None)
-    yield exporter
-    for provider in providers:
-        provider.shutdown()
 
 
 def model_runner(monkeypatch, actual_input=110, *, unknown=False, hang=False, started=None):
@@ -156,9 +131,13 @@ async def test_unknown_usage_stops_before_another_call(monkeypatch):
 
 
 async def test_cli_root_contains_session_and_generation_spans(
-        monkeypatch, exported, example_config):
+        monkeypatch, exported_spans, example_config):
+    import strands.telemetry.tracer as sdk_trace
+
     import nora.app.composition as composition
     from nora.app import composition_social
+
+    monkeypatch.setattr(sdk_trace, "_tracer_instance", None)
     cfg = example_config
     monkeypatch.setattr(cli, "_config", lambda args: cfg)
     policy = SimpleNamespace(home_rooms=lambda: {}, rooms=lambda: [])
@@ -200,7 +179,7 @@ async def test_cli_root_contains_session_and_generation_spans(
     args = argparse.Namespace(unit=["u1"], from_ms=10, until_ms=200, apply=True,
         max_batches=1, max_tokens=200, max_seconds=30, batch_stimuli=1)
     assert await cli.cmd_unified_backfill(args) == 0
-    spans = exported.get_finished_spans()
+    spans = exported_spans.get_finished_spans()
     roots = [s for s in spans if s.parent is None]
     assert len(roots) == 1
     root = roots[0]

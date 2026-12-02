@@ -135,7 +135,7 @@ def exported_spans(monkeypatch) -> Iterator[Any]:
     or three» is a question only the exported ids can answer; asserting that a
     helper was called cannot see the defect at all.
 
-    **It patches `get_tracer` rather than installing a global
+    **It patches the tracer and provider lookups rather than installing a global
     `TracerProvider`**, and that is not a style preference.
     `trace.set_tracer_provider` is ONE-SHOT per process — a second call is
     ignored with a warning — so a provider-based fixture silently hands every
@@ -154,6 +154,7 @@ def exported_spans(monkeypatch) -> Iterator[Any]:
     provider = _TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     monkeypatch.setattr(otel_trace, "get_tracer", provider.get_tracer)
+    monkeypatch.setattr(otel_trace, "get_tracer_provider", lambda: provider)
     try:
         yield exporter
     finally:
