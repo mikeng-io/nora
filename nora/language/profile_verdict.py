@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.blocks import (
     BlockKey,
     ContextBlock,
@@ -49,7 +51,10 @@ from nora.domain.profile import (
 from nora.domain.prompt import age, escape
 from nora.domain.rollup import iso
 from nora.domain.rollup_read import RollupRead, RollupReadQuery
-from nora.obs.metrics import Metrics
+
+_meter = get_meter(__name__)
+_PROFILE_VERDICT = _meter.create_counter("nora.profile.verdict")
+
 
 log = logging.getLogger(__name__)
 
@@ -184,7 +189,7 @@ class ProfileVerdictAdaptor:
     def __init__(
         self, *, store: _VerdictStore, reads: _Reads, rollup: _Rollup,
         keys: Mapping[str, DocketAccount], name_of: Callable[[str | None], str],
-        clock_ms: Callable[[], int], metrics: Metrics | None = None,
+        clock_ms: Callable[[], int],
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._store = store
@@ -193,7 +198,6 @@ class ProfileVerdictAdaptor:
         self._keys = keys
         self._name_of = name_of
         self._clock_ms = clock_ms
-        self._metrics = metrics
         self._clock = clock or (lambda: datetime.now().astimezone())
         self._runs: dict[str, _Run] = {}
         #: Read by the dream loop, never awaited here.
@@ -203,8 +207,7 @@ class ProfileVerdictAdaptor:
         if verdict not in VERDICTS or judge not in ("code", "model"):
             raise ValueError(
                 f"nora_profile_verdict_total{{{verdict},{judge}}} is outside its vocabulary")
-        if self._metrics is not None:
-            self._metrics.inc("nora_profile_verdict_total", verdict=verdict, judge=judge)
+        _PROFILE_VERDICT.add(1, {"verdict": verdict, "judge": judge})
 
     # -- inputs ------------------------------------------------------------
 

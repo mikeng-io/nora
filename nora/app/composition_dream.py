@@ -187,7 +187,6 @@ def _culture_adaptor(
                     if conv.primary_id and conv.description
                 }
             ).get,
-            metrics=metrics,
             # THE ROOM'S PLATFORM and A NAME RESOLVER, off the SAME allowlist read
             # `label_for`/`description_for` already are, plus `persons` — the one instanc…
             # other write path in this file already holds. This is what lets `inputs()` f…
@@ -283,7 +282,6 @@ def _character_collective_adaptors(
                 keys=nora_keys,
             ),
             keys=nora_keys,
-            metrics=metrics,
             name_of=lambda pid: (
                 ref.name
                 if pid and (ref := persons.by_person.get(pid)) is not None
@@ -300,7 +298,6 @@ def _character_collective_adaptors(
                 keys=unit_keys,
             ),
             keys=unit_keys,
-            metrics=metrics,
         ),
     )
     return schedules, adaptors, unit_keys, nora_keys
@@ -470,7 +467,6 @@ def _profile_person_adaptors(
                 else "someone"
             ),
             clock_ms=_now_ms,
-            metrics=metrics,
         ),
     )
     return schedules, adaptors, profile_store, profile_reads, profile_social
@@ -635,7 +631,6 @@ def _lessons_evidence(
         law=doctrine_store.law_rules,
         instruction=lambda: dreamer_instructions.objective_body(CHECK_OBJECTIVE),
         timeout_seconds=cfg.lessons.check_timeout_seconds,
-        metrics=metrics,
     )
     lesson_book = LessonBook(
         store=SqlLessonStore(engine),
@@ -644,7 +639,6 @@ def _lessons_evidence(
         clock_ms=_now_ms,
         check=lesson_check,
         tensions=SqlTensionStore(engine),
-        metrics=metrics,
     )
     cognition_lessons = CognitionLessons(
         evidence=LessonEvidence(
@@ -670,7 +664,6 @@ def _lessons_evidence(
             else "someone"
         ),
         clock_ms=_now_ms,
-        metrics=metrics,
     )
     return cognition_lessons
 

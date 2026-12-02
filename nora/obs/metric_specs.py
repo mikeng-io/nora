@@ -24,9 +24,6 @@ from nora.domain.comprehend import (
 )
 from nora.domain.config_reload import RELOAD_OUTCOMES
 from nora.domain.cues import CUES
-from nora.domain.culture import CHARACTER_KINDS, CHARACTER_OUTCOMES, CULTURE_OUTCOMES
-from nora.domain.doctrine_check import CHECK_OUTCOMES
-from nora.domain.lessons import LESSONS_OUTCOMES
 from nora.domain.media import MEDIA_FETCH_CALLERS
 from nora.domain.media_join import JOIN_PATHS
 from nora.domain.memory_admission import GRAPH_BATCH_OUTCOMES, GRAPH_PROJECTION_OUTCOMES
@@ -40,7 +37,6 @@ from nora.domain.memory_index import (
 from nora.domain.otp import CHECK_OUTCOMES as OTP_CHECK_OUTCOMES
 from nora.domain.otp import REQUEST_OUTCOMES as OTP_REQUEST_OUTCOMES
 from nora.domain.platform_state import PLATFORM_STATES
-from nora.domain.profile import PROFILE_OUTCOMES
 from nora.domain.reasoning_strip import (
     PATHS_HELP,
     STRIP_OUTCOMES,
@@ -1068,24 +1064,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "config gap, counted every pass; the log says it once.",
         ("adaptor", "unit"),
     ),
-    # `CultureAdaptor` calls an injected `resolve_names`
-    # (`Persons.name_transcript`) before rendering a sender's name, and a raising
-    # resolver must not take the whole occasion down with it: the occasion still
-    # renders, on the `speaker_name` floor (the profile name, or "unknown"), rather
-    # than being marked `unavailable` and skipped. This is how that degraded read is
-    # observed. It should be structurally zero, since `Persons.name_transcript` does
-    # dict lookups only; a non-zero reading means the injected resolver itself is
-    # failing.
-    _CounterSpec(
-        "nora_dream_name_resolution_failed_total",
-        "Batches or evidence rows a Dreamer adaptor rendered on the "
-        "pre-resolution speaker_name floor because the injected "
-        "resolve_names call raised, by adaptor. Structurally zero; a "
-        "non-zero reading is the resolver itself breaking, not a room with "
-        "no mapped senders (which costs nothing here — resolution is only "
-        "attempted, never required).",
-        ("adaptor",),
-    ),
     # Screening is the second path into the prompt, and it must never be silent:
     # a proposal dropped for carrying a phone number or a coordinate is a real event
     # about a model reading attacker-influenceable pages, and a drop nobody counts is
@@ -1471,86 +1449,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         # this series under-counts refusals by the outage rate. The two series stay
         # SEPARATE (R-23); giving both the same join key does not weaken that.
         ("kind", "platform", "conversation_id"),
-    ),
-    # The culture tier's only counter. The vocabulary is
-    # `nora.language.culture.CULTURE_OUTCOMES` and is deliberately not restated here.
-    #
-    # `unchanged` is the one worth reading and the one that looks like a failure: the
-    # adaptor declines to append an account byte-identical to the head, because each
-    # link in the chain must differ from the one before. A sustained run of it is a
-    # room that has stopped changing, a real reading and not an error.
-    #
-    # The outcomes are about what a session did with its room: `refused` counts one
-    # refused `character_revise` call, `unsettled` a session that ended with the room
-    # neither revised nor kept (its batch is held), `kept` a «no change» close.
-    _CounterSpec(
-        "nora_culture_fold_total",
-        "Culture folds by what the session did with the room's account, by "
-        "outcome (" + " / ".join(sorted(CULTURE_OUTCOMES))
-        + "). refused: one write was refused with a reason the model read. "
-        "unsettled: the session ended with the room neither revised nor kept, "
-        "and its batch is held. abandoned: the same batch was unsettled three "
-        "times in a row and the fold advanced past it.",
-        ("outcome",),
-    ),
-    # The Character sessions that are not a room: one per (unit, entity) key, by
-    # entity kind and by the same outcomes.
-    _CounterSpec(
-        "nora_character_session_total",
-        "Character sessions (person, unit, Nora) by kind ("
-        + " / ".join(sorted(CHARACTER_KINDS)) + ") and outcome ("
-        + " / ".join(sorted(CHARACTER_OUTCOMES)) + ").",
-        ("kind", "outcome"),
-    ),
-    # The Lessons session: one per unit, by what it did; `decayed` is code
-    # retiring a lesson at its horizon.
-    # The Profile sessions, in shadow (docs/design/cognition/graph.md).
-    _CounterSpec(
-        "nora_profile_session_total",
-        "Profile sessions by outcome (" + " / ".join(sorted(PROFILE_OUTCOMES)) + "). "
-        "written a session's one write landed rows; kept it settled with none; "
-        "refused one verb call was refused; unsettled a session that did neither "
-        "(its batch is held); abandoned the third unsettled run of one batch.",
-        ("outcome",),
-    ),
-    # The Profile verdict judge (45 §3): one per hypothesis judged, by verdict
-    # and by judge (code for a countable observable, the model otherwise).
-    # `unknown` is never confirmed's side: it is the observable unread (R-27).
-    _CounterSpec(
-        "nora_profile_verdict_total",
-        "Hypothesis verdicts by verdict (confirmed / refuted / expired / "
-        "unknown) and judge (code / model).",
-        ("verdict", "judge"),
-    ),
-    _CounterSpec(
-        "nora_lessons_session_total",
-        "Lesson writes by outcome ("
-        + " / ".join(sorted(LESSONS_OUTCOMES)) + "). written / retired count "
-        "lesson_write / lesson_retire calls that landed in a live Cognition "
-        "session; decayed a lesson retired by code at its horizon.",
-        ("outcome",),
-    ),
-    # The doctrine check and the tension rows it writes. An `error` refused the
-    # lesson and wrote nothing.
-    _CounterSpec(
-        "nora_doctrine_check_total",
-        "Doctrine checks of a lesson by outcome (" + " / ".join(sorted(CHECK_OUTCOMES))
-        + "). conflict wrote a tension row; error refused the lesson and wrote "
-        "nothing (an instrument error is never a pass).",
-        ("outcome",),
-    ),
-    _CounterSpec(
-        "nora_lessons_correction_wake_total",
-        "Cognition sessions handed a correction by the fast path (L4): a "
-        "message that spoke to her and read as an instruction about how she "
-        "acts.",
-        (),
-    ),
-    _CounterSpec(
-        "nora_self_tension_total",
-        "Tension rows: a lesson refused because it would loosen or contradict a "
-        "law rule, by the doctrine file of that rule. Operator-only.",
-        ("doctrine_file",),
     ),
     # The OmniRoute Chat Completions transport drops `reasoningContent` in a
     # multi-turn position; it does not raise, the loop runs on and the turn speaks

@@ -93,7 +93,7 @@ def _adaptor(env: Any, *, reads: Any = None, rollup: Any = None,
         store=env.store, reads=reads or InMemoryCharacterEvidence(),
         rollup=rollup if rollup is not None else env.rollup,
         keys=keys, name_of=lambda pid: NAMES.get(pid or "", "someone"),
-        clock_ms=lambda: T0 + 40 * DAY, metrics=metrics, clock=lambda: NOW)
+        clock_ms=lambda: T0 + 40 * DAY, clock=lambda: NOW)
 
 
 async def test_the_docket_ignores_the_watermark_and_empties_as_verdicts_land(env):
@@ -109,7 +109,7 @@ async def test_the_docket_ignores_the_watermark_and_empties_as_verdicts_land(env
     assert await evidence.count(key="other-unit", after=0) == 0
 
 
-async def test_a_countable_observable_is_judged_by_code_never_the_model(env):
+async def test_a_countable_observable_is_judged_by_code_never_the_model(recorded_metrics, env):
     """`rollup:tie:...` exactly: code reads the current build over the window.
     A row in it confirms; none expires it; no current build is `unknown`
     (R-27), never `expired`. The prompt renders nothing, so no model runs."""
@@ -125,7 +125,7 @@ async def test_a_countable_observable_is_judged_by_code_never_the_model(env):
     [head] = [h for h in await env.store.account_heads(key=KEY)
               if h.part == "guesses"]
     assert (head.verdict, head.verdict_by) == ("unknown", "code")
-    assert metrics.get("nora_profile_verdict_total", verdict="unknown", judge="code") == 1
+    assert recorded_metrics.get('nora.profile.verdict', verdict="unknown", judge="code") == 1
 
     async def _build(with_tie: bool) -> int:
         async with env.engine.begin() as conn:

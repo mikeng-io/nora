@@ -17,6 +17,8 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.blocks import BlockKey, ContextBlock, assemble, render_elements
 from nora.domain.composed import compose_body
 from nora.domain.doctrine_check import (
@@ -27,7 +29,10 @@ from nora.domain.doctrine_check import (
     parse_verdict,
 )
 from nora.domain.prompt import escape
-from nora.obs.metrics import Metrics
+
+_meter = get_meter(__name__)
+_DOCTRINE_CHECK = _meter.create_counter("nora.doctrine.check")
+
 
 log = logging.getLogger(__name__)
 
@@ -95,7 +100,6 @@ class DoctrineCheck:
     def __init__(
         self, *, client: _Client, law: Callable[[], Sequence[_Rule]],
         instruction: Callable[[], str], timeout_seconds: float,
-        metrics: Metrics | None = None,
     ) -> None:
         """`law` is `DoctrineStore.law_rules`; only `LAW_SURFACES` are read.
         `instruction` returns the objective body."""
@@ -103,7 +107,6 @@ class DoctrineCheck:
         self._law = law
         self._instruction = instruction
         self._timeout = timeout_seconds
-        self._metrics = metrics
 
     @property
     def model(self) -> str:
@@ -152,5 +155,4 @@ class DoctrineCheck:
     def _count(self, outcome: str) -> None:
         if outcome not in CHECK_OUTCOMES:
             raise ValueError(f"nora_doctrine_check_total{{{outcome}}} is outside its vocabulary")
-        if self._metrics is not None:
-            self._metrics.inc("nora_doctrine_check_total", outcome=outcome)
+        _DOCTRINE_CHECK.add(1, {"outcome": outcome})

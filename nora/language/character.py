@@ -25,6 +25,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.blocks import (
     BlockKey,
     ContextBlock,
@@ -55,6 +57,8 @@ from nora.domain.social_stream import PersonSocialItem, RecordedCounts, to_us
 from nora.language.background_identity import BackgroundIdentity
 from nora.language.character_session import AccountNotRecordableError, EntitySessions
 from nora.obs.metrics import Metrics
+
+_CHARACTER_SESSION = get_meter(__name__).create_counter("nora.character.session")
 
 if TYPE_CHECKING:
     from nora.access import IdentityAccess
@@ -721,7 +725,7 @@ class CharacterPersonAdaptor(EntitySessions):
         return None if pk is None else pk.home
 
     def _count(self, outcome: str) -> None:
-        _inc_session(self._metrics, "person", outcome)
+        _inc_session("person", outcome)
 
     async def inputs(self, *, key: str, batch: Sequence[Any]) -> str:
         """Who this is, the account written last time, the current culture of
@@ -898,14 +902,13 @@ class CharacterUnitAdaptor(EntitySessions):
 
     def __init__(
         self, *, culture: _CultureStore, evidence: UnitEvidence,
-        keys: Mapping[str, UnitKey], metrics: Metrics | None = None,
+        keys: Mapping[str, UnitKey],
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._culture = culture
         #: Read by the dream loop, never awaited here.
         self.evidence = evidence
         self._keys = keys
-        self._metrics = metrics
         self._clock = clock or (lambda: datetime.now().astimezone())
         self._sessions_init()
 
@@ -913,7 +916,7 @@ class CharacterUnitAdaptor(EntitySessions):
         return tuple(sorted(self._keys.keys()))
 
     def _count(self, outcome: str) -> None:
-        _inc_session(self._metrics, "unit", outcome)
+        _inc_session("unit", outcome)
 
     async def inputs(self, *, key: str, batch: Sequence[Any]) -> str:
         """The unit's name and rooms, its previous account, and each room's
@@ -1058,7 +1061,7 @@ class CharacterNoraAdaptor(EntitySessions):
         return tuple(sorted(self._keys.keys()))
 
     def _count(self, outcome: str) -> None:
-        _inc_session(self._metrics, "nora", outcome)
+        _inc_session("nora", outcome)
 
     def _episode(self, e: Episode, labels: Mapping[str, str],
                  name_of: Callable[[str | None], str] | None = None) -> str:
@@ -1150,11 +1153,7 @@ class CharacterNoraAdaptor(EntitySessions):
         return written
 
 
-def _inc_session(metrics: Metrics | None, kind: str, outcome: str) -> None:
-    """`nora_character_session_total{kind, outcome}`, refusing a label outside
-    its vocabulary (a typo is a new series, not an error)."""
+def _inc_session(kind: str, outcome: str) -> None:
     if kind not in CHARACTER_KINDS or outcome not in CHARACTER_OUTCOMES:
-        raise ValueError(f"nora_character_session_total{{{kind}, {outcome}}} is "
-                         f"outside its vocabulary")
-    if metrics is not None:
-        metrics.inc("nora_character_session_total", kind=kind, outcome=outcome)
+        raise ValueError(f"Unknown character session kind or outcome: {kind}, {outcome}")
+    _CHARACTER_SESSION.add(1, {"kind": kind, "outcome": outcome})

@@ -29,7 +29,6 @@ def _lesson_seam(quiet_s: int | None = None):
         LessonEvidence,
         LessonsKey,
     )
-    from nora.obs.metrics import Metrics
     from nora.testing import InMemoryCharacterEvidence
     from tests.unit.test_cognition_lessons import _Clock, _Cursor, _Store
 
@@ -47,7 +46,7 @@ def _lesson_seam(quiet_s: int | None = None):
     lessons = CognitionLessons(
         evidence=evidence, book=book, keys=keys, cursor=cursor,
         batch_limit=100, horizon_seconds=5_184_000,
-        name_of=lambda pid: "someone", clock_ms=clock, metrics=Metrics())
+        name_of=lambda pid: "someone", clock_ms=clock)
     return lessons, store, evidence_store, cursor
 
 

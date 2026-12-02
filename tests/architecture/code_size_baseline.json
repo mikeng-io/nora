@@ -1535,8 +1535,8 @@
  },
  "nora/language/character.py": {
   "comment_blocks": 6,
-  "file_lines": 1160,
-  "internal_docstrings": 7
+  "file_lines": 1159,
+  "internal_docstrings": 6
  },
  "nora/language/character_session.py": {
   "comment_blocks": 1,
@@ -1559,7 +1559,7 @@
  "nora/language/culture.py": {
   "comment_blocks": 19,
   "functions": {
-   "CultureAdaptor.inputs": 162
+   "CultureAdaptor.inputs": 158
   },
   "internal_docstrings": 3
  },
@@ -1624,8 +1624,8 @@
   "internal_docstrings": 3
  },
  "nora/obs/metric_specs.py": {
-  "comment_blocks": 86,
-  "file_lines": 2425
+  "comment_blocks": 84,
+  "file_lines": 2323
  },
  "nora/obs/metrics.py": {
   "internal_docstrings": 1

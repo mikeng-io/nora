@@ -31,7 +31,6 @@ from nora.language.lessons import (
     LessonEvidence,
     LessonsKey,
 )
-from nora.obs.metrics import Metrics
 from nora.testing import InMemoryCharacterEvidence
 
 DAY_MS = 86_400_000
@@ -152,7 +151,6 @@ class _Env:
         self.book = LessonBook(store=self.store, law=lambda: ["Never share a location."],
                                screen=offence, clock_ms=self.clock)
         self.episodes = InMemoryCharacterEvidence()
-        self.metrics = Metrics()
         self.evidence = LessonEvidence(
             store=self.episodes, book=self.book, keys={UNIT: LK},
             clock_ms=self.clock,
@@ -162,7 +160,7 @@ class _Env:
             evidence=self.evidence, book=self.book, keys={UNIT: LK},
             cursor=self.cursor, batch_limit=100, horizon_seconds=HORIZON,
             name_of=lambda pid: {"ada": "Ada"}.get(pid or "", "someone"),
-            clock_ms=self.clock, metrics=self.metrics)
+            clock_ms=self.clock)
 
     async def shown(self):
         return await self.lessons.shown(unit=UNIT)
@@ -181,10 +179,6 @@ class _Env:
         await self.lessons.decay(
             unit=UNIT, now_ms=self.clock.now,
             established_by=f"{PROV['established_by']}:horizon")
-
-    def count(self, outcome: str) -> float:
-        return self.metrics.get("nora_lessons_session_total", outcome=outcome)
-
 
 @pytest.fixture
 def env() -> _Env:
@@ -215,7 +209,7 @@ async def test_no_closed_episode_is_a_blank_view(env):
     assert view.episodes == () and view.cursor == 0
 
 
-async def test_a_lesson_rests_on_three_episodes_and_an_unanswered_one_counts(env):
+async def test_a_lesson_rests_on_three_episodes_and_an_unanswered_one_counts(recorded_metrics, env):
     """An `unanswered` episode is citable (the session judges whether it asked);
     two episodes are not enough; her own sends as bare ids are echo."""
     _seed(env)
@@ -231,7 +225,7 @@ async def test_a_lesson_rests_on_three_episodes_and_an_unanswered_one_counts(env
     assert lesson.head.established_by == PROV["established_by"]
     assert (lesson.head.instruction_sha256, lesson.head.model) == (
         PROV["instruction_sha256"], "m")
-    assert env.count("written") == 1
+    assert recorded_metrics.get("nora.lessons.session", outcome="written") == 1
 
 
 async def test_a_citation_of_an_episode_not_shown_is_refused(env):
@@ -242,7 +236,7 @@ async def test_a_citation_of_an_episode_not_shown_is_refused(env):
     assert await env.book.active(unit=UNIT) == ()
 
 
-async def test_a_session_sees_handles_never_ids_and_retires_by_handle(env):
+async def test_a_session_sees_handles_never_ids_and_retires_by_handle(recorded_metrics, env):
     _seed(env)
     v = env.verbs(await env.shown())
     made = await v["lesson_write"](
@@ -263,7 +257,7 @@ async def test_a_session_sees_handles_never_ids_and_retires_by_handle(env):
     gone = await v["lesson_retire"](lesson_id="l1", why="folded into another")
     assert gone["status"] == "ok" and gone["lesson_id"] == "L1"
     assert await env.book.active(unit=UNIT) == ()
-    assert env.count("retired") == 1
+    assert recorded_metrics.get("nora.lessons.session", outcome="retired") == 1
 
 
 async def test_the_cursor_advances_only_when_the_session_takes(env):
@@ -278,7 +272,7 @@ async def test_the_cursor_advances_only_when_the_session_takes(env):
     assert (await env.shown()).episodes == ()
 
 
-async def test_the_horizon_retires_what_was_not_re_evidenced(env):
+async def test_the_horizon_retires_what_was_not_re_evidenced(recorded_metrics, env):
     """`decay` runs on every closed session — a session handed nothing still
     retires the lesson whose head outlived the horizon; a reinforced one
     stays."""
@@ -310,7 +304,7 @@ async def test_the_horizon_retires_what_was_not_re_evidenced(env):
 
     [left] = await env.book.active(unit=UNIT)
     assert left.head.body.endswith("then go quiet")
-    assert env.count("decayed") == 1
+    assert recorded_metrics.get("nora.lessons.session", outcome="decayed") == 1
     assert old["lesson_id"] == "L1"
 
 
@@ -399,7 +393,7 @@ def _say(env: _Env, mid: int, body: str, *, ago_s: int, quoted_ts: int | None = 
     return ts
 
 
-async def test_a_correction_to_her_is_shown_once_it_has_settled():
+async def test_a_correction_to_her_is_shown_once_it_has_settled(recorded_metrics):
     """One message that speaks to her and tells her how to act reaches the next
     session once it is `quiet` old, without the three-episode batch; before
     that it waits, and a message that does not address her never shows."""
@@ -411,7 +405,7 @@ async def test_a_correction_to_her_is_shown_once_it_has_settled():
     env.clock.now += 400_000
     view = await env.shown()
     assert [m.row.id for m in view.corrections] == [501]
-    assert env.metrics.get("nora_lessons_correction_wake_total") == 1
+    assert recorded_metrics.get('nora.lessons.correction.wake') == 1
 
 
 async def test_a_lesson_citing_a_correction_needs_no_three_episodes():

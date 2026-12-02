@@ -20,6 +20,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.blocks import (
     BlockKey,
     ContextBlock,
@@ -71,6 +73,8 @@ from nora.language.character import (
     room_cultures_block,
 )
 from nora.obs.metrics import Metrics
+
+_PROFILE_SESSION = get_meter(__name__).create_counter("nora.profile.session")
 
 if TYPE_CHECKING:
     from nora.access import IdentityAccess
@@ -690,12 +694,8 @@ class ProfilePersonAdaptor:
 
     def _count(self, outcome: str, n: int = 1) -> None:
         if outcome not in PROFILE_OUTCOMES:
-            raise ValueError(f"nora_profile_session_total{{{outcome}}} is outside its "
-                             "vocabulary")
-        if self._metrics is not None:
-            self._metrics.inc("nora_profile_session_total", float(n), outcome=outcome)
-
-    # -- inputs ------------------------------------------------------------
+            raise ValueError(f"Unknown profile session outcome {outcome!r}")
+        _PROFILE_SESSION.add(float(n), {"outcome": outcome})
 
     async def inputs(self, *, key: str, batch: Sequence[Any]) -> str:
         """Current unit identity, source evidence and held lines; empty when nothing is new."""

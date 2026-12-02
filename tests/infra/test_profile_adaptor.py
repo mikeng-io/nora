@@ -152,7 +152,7 @@ async def test_a_staged_write_lands_only_at_commit_under_the_runs_provenance(env
     assert line.written_by_session == "dream:profile-person:k:1"
 
 
-async def test_a_refused_write_answers_the_rule_it_broke_and_stages_nothing(env):
+async def test_a_refused_write_answers_the_rule_it_broke_and_stages_nothing(recorded_metrics, env):
     metrics = Metrics()
     adaptor = _adaptor(env, metrics=metrics)
     await adaptor.inputs(key=KEY, batch=BATCH)
@@ -160,21 +160,21 @@ async def test_a_refused_write_answers_the_rule_it_broke_and_stages_nothing(env)
     answer = await write(ops=[{**TRAIT, "citations": ["41", "42"]}])
     assert answer["status"] == "refused"
     assert [r["reason"] for r in answer["refusals"]] == ["induced_instances"]
-    assert metrics.get("nora_profile_session_total", outcome="refused") == 1
+    assert recorded_metrics.get('nora.profile.session', outcome="refused") == 1
     with pytest.raises(AccountNotRecordableError):
         await _settle(adaptor)
     assert await SqlProfileStore(env, screen=lambda _t: None).account_heads(key=KEY) == ()
 
 
-async def test_an_unsettled_person_batch_is_never_abandoned(env):
+async def test_an_unsettled_person_batch_is_never_abandoned(recorded_metrics, env):
     metrics = Metrics()
     adaptor = _adaptor(env, metrics=metrics)
     for _ in range(5):
         await adaptor.inputs(key=KEY, batch=BATCH)
         with pytest.raises(AccountNotRecordableError):
             await _settle(adaptor)
-    assert metrics.get("nora_profile_session_total", outcome="unsettled") == 5
-    assert metrics.get("nora_profile_session_total", outcome="abandoned") == 0
+    assert recorded_metrics.get('nora.profile.session', outcome="unsettled") == 5
+    assert recorded_metrics.get('nora.profile.session', outcome="abandoned") == 0
 
 
 async def test_a_write_landing_between_read_and_commit_writes_nothing(env):
