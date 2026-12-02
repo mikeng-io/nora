@@ -302,22 +302,38 @@ const scheduleReconnect = createReconnectScheduler(() => startSocket(), {
   log,
 });
 
-
 async function startSocket() {
   const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
 
-  let version = null;
+  let version;
+  let deadline;
+  let source = 'sdk-default';
+  let reason;
   try {
     const fetched = await Promise.race([
       fetchLatestBaileysVersion(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('version fetch timed out')), 15000)),
+      new Promise((resolve) => { deadline = setTimeout(() => resolve(null), 15000); }),
     ]);
-    version = fetched.version;
-  } catch (err) {
-    log(`Baileys version fetch failed (${err?.message || err}); using library default`);
+    if (fetched === null) {
+      reason = 'timeout';
+    } else {
+      version = fetched.version;
+      source = fetched.isLatest ? 'latest' : 'sdk-fallback';
+      reason = fetched.isLatest ? 'none' : 'sdk-fallback';
+    }
+  } catch {
+    reason = 'fetch-error';
+  } finally {
+    clearTimeout(deadline);
   }
 
-  sock = makeWASocket({
+  if (loggedOut) return;
+  const versionLabel = Array.isArray(version) && version.length === 3
+    && version.every((part) => Number.isSafeInteger(part) && part >= 0)
+    ? version.join('.') : 'unknown';
+  log(`WhatsApp Web version=${versionLabel} source=${source} reason=${reason}`);
+
+  const socket = makeWASocket({
     ...(version ? { version } : {}),
     auth: state,
     logger: baileysLogger,
@@ -343,6 +359,8 @@ async function startSocket() {
       return entry?.raw?.message || { conversation: '' };
     },
   });
+  sock = socket;
+  let closed = false;
 
   sock.ev.on('creds.update', () => {
     saveCreds();
@@ -350,22 +368,22 @@ async function startSocket() {
     phoneToLid = invertLidMap(lidToPhone);
   });
 
-  sock.ev.on('connection.update', (update) => {
+  socket.ev.on('connection.update', (update) => {
+    if (socket !== sock || loggedOut) return;
     const { connection, lastDisconnect, qr } = update;
 
-    if (qr && PAIR_MODE) {
+    if (qr && PAIR_MODE && !closed) {
       // WhatsApp rotates the QR about every 20 s. It carries a session secret, so the
       // runbook runs pairing with the container log driver off.
       log('scan on the phone: Linked Devices -> Link a device (a fresh QR replaces this one every ~20 s)');
       console.log(renderQr(qr));
     }
 
-    if (connection === 'open') {
+    if (connection === 'open' && !closed) {
       connected = true;
       paired = true;
-      loggedOut = false;
       scheduleReconnect.reset();
-      const me = sock?.user;
+      const me = socket.user;
       log(`connected phone=${jidUserDigits(me?.id) || '?'} lid=${jidUserDigits(me?.lid) || '?'}`);
       if (PAIR_MODE) {
         log('pairing complete; credentials saved to session dir');
@@ -373,15 +391,18 @@ async function startSocket() {
         setTimeout(() => process.exit(0), 2500);
       }
     } else if (connection === 'close') {
-      connected = false;
       const statusCode = lastDisconnect?.error?.output?.statusCode
         ?? lastDisconnect?.error?.output?.payload?.statusCode;
+      if (closed && statusCode !== DisconnectReason.loggedOut) return;
+      closed = true;
+      connected = false;
       if (statusCode === DisconnectReason.loggedOut) {
         // Do NOT delete the session, do NOT reconnect-loop. Keep serving
         // HTTP so /health can report paired:false and the operator can
         // re-pair with the foreground command.
         loggedOut = true;
         paired = false;
+        scheduleReconnect.cancel();
         log('LOGGED OUT by WhatsApp — session kept on disk; re-pair with: node bridge.js --pair');
         if (PAIR_MODE) process.exit(1);
       } else {

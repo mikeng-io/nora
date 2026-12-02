@@ -470,7 +470,7 @@ export function createEventBuffer(capacity = 500, { onDrop } = {}) {
 
 /**
  * Every (re)connect goes through this scheduler. Backoff doubles per failed
- * cycle up to maxDelayMs with +/-50% jitter; reset() on a successful open.
+ * cycle up to maxDelayMs with 50–100% jitter; reset() on a successful open.
  * A pending timer suppresses duplicate schedules (connection 'close' can
  * fire more than once per cycle). Rejections from startFn are caught and
  * retried — a bare setTimeout(startFn) would wedge the bridge (Hermes
@@ -486,6 +486,7 @@ export function createReconnectScheduler(startFn, {
 } = {}) {
   let attempts = 0;
   let pending = null;
+  let stopped = false;
 
   function nextDelay() {
     const ceiling = Math.min(maxDelayMs, baseDelayMs * 2 ** attempts);
@@ -493,16 +494,19 @@ export function createReconnectScheduler(startFn, {
     return Math.round(ceiling * (0.5 + rand() / 2));
   }
 
-  function fire() {
+  async function fire() {
     pending = null;
-    Promise.resolve()
-      .then(startFn)
-      .catch((err) => {
-        attempts += 1;
-        const delay = nextDelay();
-        log(`[bridge] reconnect failed (${err?.message || err}); retry ${attempts} in ${delay}ms`);
-        schedule(delay);
-      });
+    if (stopped) return;
+    // A thrown start and a socket that closes later consume the same attempt.
+    attempts += 1;
+    try {
+      await startFn();
+    } catch (err) {
+      if (stopped || pending !== null) return;
+      const delay = nextDelay();
+      log(`[bridge] reconnect failed (${err?.message || err}); retry ${attempts} in ${delay}ms`);
+      schedule(delay);
+    }
   }
 
   function schedule(delayMs) {
@@ -511,7 +515,7 @@ export function createReconnectScheduler(startFn, {
   }
 
   function scheduleReconnect() {
-    if (pending !== null) return;
+    if (stopped || pending !== null) return;
     const delay = nextDelay();
     log(`[bridge] scheduling reconnect attempt ${attempts + 1} in ${delay}ms`);
     schedule(delay);
@@ -522,6 +526,7 @@ export function createReconnectScheduler(startFn, {
   }
 
   function cancel() {
+    stopped = true;
     if (pending !== null) {
       clearTimeoutFn(pending);
       pending = null;
