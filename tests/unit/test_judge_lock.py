@@ -109,8 +109,10 @@ def test_activation_refuses_a_mismatched_calibration_receipt(tmp_path, field, me
     else:
         (evidence / f"{original['receipt_id']}.receipt.json").write_text(json.dumps(receipt))
     with pytest.raises(LockError, match=message):
-        activate_lock(receipt["receipt_id"], judge_alias="judge-alias", subject_model="subject-model",
-                      evidence_root=evidence, lock_path=lock_path, calibration_path=calibration)
+        activate_lock(
+            receipt["receipt_id"], judge_alias="judge-alias", subject_model="subject-model",
+            evidence_root=evidence, lock_path=lock_path, calibration_path=calibration,
+        )
     assert lock_path.read_bytes() == before
 
 

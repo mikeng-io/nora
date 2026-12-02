@@ -124,10 +124,9 @@ plan and the run receipt. The judge lifecycle is contract version, calibration
 receipt, committed judge lock, then operator lock approval. A run plan binds
 case versions, each corpus's k and binding statistic, the judge lock hash,
 the subject SHA, the source cut and the budget. The operator approves run
-plans and judge locks with a
-command on the host. The approval lives outside every agent worktree and
-identifies the host account. Only the operator runs approval commands. The
-runner reads the approvals before spend.
+plans and judge locks with a command on the host. The approval lives outside
+every agent worktree and identifies the host account. Only the operator runs
+approval commands. The runner reads the approvals before spend.
 
 The **run budget** gates subject and judge dispatches alike. Before spend, the
 plan states a planning estimate from messages, advances and judged expectations.
