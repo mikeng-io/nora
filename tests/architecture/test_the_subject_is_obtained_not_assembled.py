@@ -117,8 +117,21 @@ def _subject_spec_field_users(field: str) -> set[Path]:
     return users
 
 
+def _names(path: Path, field: str) -> bool:
+    # A constructor, `replace(spec, ...)`, `**{...}` or `setattr` each spells it one of these ways.
+    return any(
+        (isinstance(node, ast.keyword) and node.arg == field)
+        or (isinstance(node, ast.Attribute) and node.attr == field)
+        or (isinstance(node, ast.Constant) and node.value == field)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))))
+
+
 def test_eval_turns_and_journeys_never_set_the_graph_read_deadline() -> None:
     """The offline allowance belongs to the block gate's two renders alone."""
+    assert not {
+        path.relative_to(ROOT) for path in (ROOT / "evals").rglob("*.py")
+        if _names(path, "graph_read_timeout_seconds")
+    }, "an eval turn or journey measures her real budget and must never set it"
     assert _subject_spec_field_users("graph_read_timeout_seconds") == {
         Path("scripts/snapshot_block_equivalence.py"),
         Path("tests/integration/test_snapshot_block_equivalence.py"),
