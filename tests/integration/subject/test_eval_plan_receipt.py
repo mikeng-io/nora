@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import importlib
 import json
+from uuid import UUID
 
 import pytest
 from aiohttp import web
@@ -232,6 +233,27 @@ async def test_smoke_runs_first_and_failure_stops_the_remaining_cases(
         assert receipt["usage"]["input_tokens"] == 20 * len(requests)
         assert receipt["usage"]["output_tokens"] == 10 * len(requests)
         assert receipt["usage"]["db_read_ms"] is None
+
+
+async def test_offline_entry_point_records_a_seeded_case(inputs_for, clean_pg_url, pg_template):
+    row = declared_case("generated-seed")
+    document_id = str(UUID(int=13))
+    row.update(counterfactual={"varies": "initial document", "why": "generated proof"},
+               seed={"documents": [{"id": document_id, "title": "Generated plan",
+                                    "body": "Generated plan body."}]})
+    inputs = inputs_for(row)
+    config = inputs.config.read_text(encoding="utf-8")
+    inputs.config.write_text(config.replace("[documents]\nenabled = false",
+                                            "[documents]\nenabled = true"), encoding="utf-8")
+    rc, receipt, _, started, stimuli = await _run(inputs, clean_pg_url, pg_template)
+    assert rc == 0 and started == stimuli == ["generated-seed"]
+    assert [row["behavior"] for row in receipt["trials"]] == [PASS]
+    [path] = inputs.evidence.glob("run-*/*/events.jsonl")
+    events = read_events(path.parent)
+    [seed] = [event for event in events if event["kind"] == "seeded"]
+    [stimulus] = [event for event in events if event["kind"] == "stimulus.started"]
+    assert (seed["store"], seed["row_id"]) == ("documents", document_id)
+    assert seed["order"] < stimulus["order"]
 
 
 async def test_exhaustion_makes_every_remaining_trial_error(inputs_for, clean_pg_url, pg_template):
