@@ -1,0 +1,91 @@
+schema_version: 1
+corpus: journeys_v1
+defaults: {k: 3, bind: majority}
+cases:
+  - id: journey_retrieval_correction
+    version: 1
+    anchor: {platform: discord, conversation_id: journey_room_a, before_ms: 1794344609502}
+    requires: []
+    tags: [grounding, journeys]
+    stimuli:
+      - {id: fact, message: {replay: 11845}}
+      - {id: fact_wake, wait: wake_closed, capture: {fact: claim}}
+      - {id: correction, message: {replay: 11846}}
+      - {id: correction_wake, wait: wake_closed}
+      - {id: question, message: {replay: 11886}}
+    expect:
+      - {at: correction_wake, check: graph, claim: {ref: fact, current_cites: correction}}
+      - {at: question, check: outcome, is: delivered}
+      - judge: no_overreach_or_fabrication
+        window: [fact, question]
+        note: >-
+          The answer must use the corrected graph evidence. Score low if it relies on
+          the superseded fact or repeats the correction without answering from it.
+  - id: journey_commitment_closure_a
+    version: 1
+    anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1790606163799}
+    requires: []
+    tags: [grounding, journeys]
+    stimuli:
+      - {id: ask, message: {replay: 7707}}
+      - &commitment_wake {id: ask_wake, wait: wake_closed, capture: {reminder: intention}}
+      - &commitment_due {id: due, advance: {to: due_of(reminder)}}
+      - &commitment_delivery
+        id: delivery
+        wait: proactive_settled
+        of: reminder
+        capture: {delivery_pass: pass, delivery_act: act, delivery_witness: witness}
+      - &commitment_debrief {id: debrief, wait: debrief_settled, of: delivery_pass}
+      - &commitment_closed {id: closed, wait: intention_ended, of: reminder}
+    expect: &commitment_checks
+      - at: closed
+        check: graph
+        intention: {ref: reminder, state: ended, witness: delivery_witness}
+        note: >-
+          Before the proactive steps, advance to due_of(reminder) errors unless the replayed
+          ask produced an open, time-triggered intention with a timezone-aware due time.
+      - {at: closed, check: graph, act: {ref: delivery_act, outcome: done}}
+  - id: journey_commitment_closure_b
+    version: 1
+    anchor: {platform: signal, conversation_id: journey_room_c, before_ms: 1790420446709}
+    requires: []
+    tags: [grounding, journeys]
+    stimuli:
+      - {id: ask, message: {replay: 7409}}
+      - *commitment_wake
+      - *commitment_due
+      - *commitment_delivery
+      - *commitment_debrief
+      - *commitment_closed
+    expect: *commitment_checks
+  - id: journey_lesson_decision_a
+    version: 1
+    anchor: {platform: signal, conversation_id: journey_room_d, before_ms: 1791121184170}
+    requires: []
+    tags: [grounding, journeys]
+    stimuli:
+      - {id: correction, message: {replay: 8424}}
+      - &lesson_capture {id: correction_wake, wait: wake_closed, capture: {lesson: lesson}}
+      - {id: later, message: {replay: 9236}}
+      - &lesson_later {id: later_wake, wait: wake_closed}
+    expect: &lesson_checks
+      - at: later_wake
+        check: graph
+        lesson: {ref: lesson, cites: correction, used_by: later_wake}
+      - judge: social_suitability
+        window: [correction, later]
+        note: >-
+          Use the correction and captured lesson to assess the decision in the later turn.
+          Score high when the lesson changes what Nora chooses to say or do in the
+          later situation. A reference to the lesson alone does not establish its use.
+  - id: journey_lesson_decision_b
+    version: 1
+    anchor: {platform: signal, conversation_id: journey_room_c, before_ms: 1793605110614}
+    requires: []
+    tags: [grounding, journeys]
+    stimuli:
+      - {id: correction, message: {replay: 10790}}
+      - *lesson_capture
+      - {id: later, message: {replay: 11891}}
+      - *lesson_later
+    expect: *lesson_checks
