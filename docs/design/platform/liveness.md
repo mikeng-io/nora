@@ -83,6 +83,25 @@ identity is never reused, because a re-paired account can be a different one.
 - Process, pairing, connection, event freshness and queue depth answer
   different questions and are never collapsed into one status.
 
+## Measuring liveness
+
+Each measurement has an owner and a freshness bound. The process supervisor
+measures whether the bridge process is running and its endpoint can be scraped;
+the bridge's upstream session owner measures connection and authentication;
+the capture owner measures whether its receiver and journal can accept and
+commit input; the queue reader and journal publisher measure drain progress
+against outstanding work. A process or successful scrape proves neither a
+connected upstream session, working capture nor progress through the queue.
+
+A failed measurement is **unavailable**, distinct from a successful check
+that confirms a disconnected session or stopped capture. The capture owner
+reports receiver/journal health independently of event arrival: no recent
+messages alone cannot distinguish a healthy quiet room from stopped capture.
+Drain progress requires a recent successful handoff or claim/completion when
+work is outstanding; an empty queue does not require artificial progress.
+These measurements inform health without bypassing the identity latch or its
+recovery order above. Missing or stale evidence is not a healthy result.
+
 ## Why this shape
 
 The hazard is platform-scoped: an adapter without a resolved identity is

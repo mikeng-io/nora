@@ -49,30 +49,53 @@ Current `nora/obs/tracing.py` only admits generation and plumbing; plumbing root
 
 Producer creates one short `queue.enqueue` span for capture/publication; its validated W3C context rides the envelope and durable receipt. If the producer retries later, new bounded span links to the original context. Consumer creates a fresh root per attempt with **SpanKind.CONSUMER**, explicit empty parent and links to producer plus previous attempt when known. The span covers one active phase only, never the queue wait or an entire deferred lifetime. Claim/reclaim/ACK and bridge send attempts are bounded queue operations linking the same event/action; no span stays open over a deployment. Use existing capture/attach helpers extended to expose safe link/parent support, and reset contextvars in finally. A linked remote parent is not installed as an unrelated active context.
 
-When model work starts, its existing engagement/fire generation root stays a **separate trace**, linked to the relevant consumer attempt and carrying safe event/attempt identity and queue timing. Do not make it a child of a queue trace: a queue attempt and a model turn have distinct lifetimes. Under the existing deployment, ParentBased would also blur the Langfuse routing boundary; the accepted SigNoz target below removes that backend split, not the lifetime distinction. Model stages remain children of their existing turn root with current doctrine/tag provenance; queue attempt and turn trace cross-reference IDs. The queue attempt need not span the whole model turn: close handoff and open a linked completion operation when the turn ends.
+When model work starts, its existing engagement/fire generation root stays a **separate trace**, linked to the relevant consumer attempt and carrying safe event/attempt identity and queue timing. Do not make it a child of a queue trace: a queue attempt and a model turn have distinct lifetimes. Model stages remain children of their existing turn root with current doctrine/tag provenance; queue attempt and turn trace cross-reference IDs. The queue attempt need not span the whole model turn: close handoff and open a linked completion operation when the turn ends.
 
 Python producer/consumer uses OTel SDK through the existing provider setup; Go/Node producers need minimal OTLP SDK initialization/export and the same resource/kind/field contract. Export queue OTLP/HTTP to the existing collector, with bridge service.name reflecting service names. No hand-written GenAI attributes and no Strands wrapper around bridge operations. The queue span helper records only allowlisted error type/reason/status, not the existing generic helper’s automatic exception message/stack capture; exceptions still propagate unchanged to the work seam. Test this with a synthetic secret-bearing SDK error. Export setup/timeout/failure remains best effort.
 
-**Collector contract amended 2026-10-30:** the accepted
-[SigNoz design](observability.md#accepted-direction-self-hosted-signoz)
-owns backend selection and whole-trace retention. Queue operations and complete
-model traces target SigNoz, with their separate roots and links retained. The
-queue root kind remains a semantic classification; it must not prescribe Jaeger
-as a permanent destination. If bridges ship before the SigNoz cutover, the
-transitional route sends queue traces to Jaeger and excludes queue-only traces
-from Langfuse. Apply that route before Langfuse's selector; do not carry Jaeger's
-chat filter into the SigNoz path. Record which pipeline the acceptance measured.
-Installed collector configuration/readback remains a separately owned prerequisite.
+## Evidence boundaries and readback
 
-Synthetic readback must inspect exported span documents in the selected backend
-and lifecycle JSON, not merely local exporter counts. Verify links, actual attempt
-IDs, queue timing, terminal failed-retained versus silence and absence of sensitive
-fields. For the transitional pipeline verify queue traces in Jaeger and no
-queue-only Langfuse exports; for the target verify queue traces and complete
-model traces in SigNoz. Collector outage must leave delivery behavior identical;
-inspection during outage is unavailable, never “zero traces proves none ran.”
-Use the observability design's durable log path once installed; container log
-capture alone does not prove retention after recreation.
+The [platform design](../design/platform/README.md) owns lifecycle behavior.
+Telemetry records evidence at the boundary where it occurs: a synced journal
+commit proves capture, not enqueue; the queue's atomic result distinguishes a
+new insertion from a deduplicated existing entry. Claim and reclaim identify
+the owner and attempt, while a successful ACK proves removal from pending,
+not delivery. Terminal delivery reports confirmed, rejected, unsupported or
+uncertain from the durable action result; request acceptance alone proves none
+of these. Failed or missing measurement is unavailable, not a zero or success.
+
+The common contract applies to traces, logs and metrics; it does not assert
+that all bridge languages currently correlate or export logs. Structured logs
+carry the active trace and span IDs when available and safe durable IDs. Metrics
+use bounded platform, stage and outcome labels, never IDs or content. Separate
+short roots use W3C context and SpanLinks across asynchronous handoffs, retries
+and model work, not a parent held open through waiting. Export and Collector
+failures are best effort and never fence journal, queue, delivery or ACK.
+The existing OTLP Collector routes telemetry to SigNoz as described in
+[observability](observability.md#accepted-direction-self-hosted-signoz).
+
+For each of Signal, Discord, WhatsApp and Instagram, later runtime readback
+must exercise a positive capture, inserted and duplicate enqueue, claim,
+reclaim, terminal outcome and ACK, and inspect the corresponding durable records,
+logs, metrics and exported linked spans. Negative controls disconnect upstream
+while process scrape remains healthy, stop capture while the process remains
+alive, and make the Collector unavailable while durable work and ACK continue.
+Observe each affected measurement and restore it; verify a quiet connected
+receiver remains healthy without fabricating events. Missing observations are
+unavailable, not evidence that an event or failure did not occur. Disposable
+fixtures do not prove installed routing or live account behavior.
+
+Compatibility for subsequent additive implementation preserves durable IDs and
+`nora.bridge.event_id` on durable attempt spans, `nora.tag_id`, `wake.pass_id`,
+`nora.wake.pass_id`, `nora.model.request`, `nora.model.request.body`,
+`nora.model.role`, `EVAL_EVIDENCE_KEY`, `TraceIdentityProcessor`,
+`evaluation_export(tracing_cfg)`, `obs.tracing.enabled`, `DurableActionService`,
+`action_http_status` and `action_response`. The wake names and model role
+are integration requirements at 6d6d2f2ca, not claims of callsites on the
+frozen master base. These compatibility names never authorize payloads or model
+bodies in shared bridge log fields or labels. Queue and engagement changes wait
+for CG6 cutover; future tracing fingerprint changes land before the final CG6
+rebase or after E6.
 
 ## Rename and lifecycle cutover
 

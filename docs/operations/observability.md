@@ -125,8 +125,8 @@ Do not share Langfuse's existing ClickHouse data directory or schemas with SigNo
 No additional Loki, Grafana or Quickwit stack is part of this decision. No prompt
 management/evaluation platform or replacement for the eval runner is introduced.
 
-Related bundles keep their own responsibilities: [platform bridge operations](../design/platform/README.md)
-carry queue lifetimes/links and the transitional route; [evaluation SDK compatibility](../engineering/evaluation-measurement.md)
+Related bundles keep their own responsibilities: [platform bridge operations](bridge-operations.md)
+carry queue lifetimes and links through the OTLP Collector to SigNoz; [evaluation SDK compatibility](../engineering/evaluation-measurement.md)
 requires populated Sessions after any span-format change. Neither duplicates the
 backend/cutover contract here.
 
