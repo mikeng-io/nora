@@ -356,9 +356,9 @@ def clean_pg_url(request, pg_admin: _PgAdmin, monkeypatch, _pg_engine_scope) -> 
     url = request.getfixturevalue("pg_module_url")
     baseline = request.getfixturevalue("_pg_baseline")
     monkeypatch.setenv("DATABASE_URL", url)
-    from nora.infra.sql import engine as engine_module
+    from sqlalchemy.ext import asyncio as sqlalchemy_asyncio
 
-    create = engine_module.create_async_engine
+    create = sqlalchemy_asyncio.create_async_engine
     owned = []
 
     def create_owned(*args, **kwargs):
@@ -377,7 +377,7 @@ def clean_pg_url(request, pg_admin: _PgAdmin, monkeypatch, _pg_engine_scope) -> 
         return engine
 
     # Keep real engines/commits, but own even partially constructed graphs.
-    monkeypatch.setattr(engine_module, "create_async_engine", create_owned)
+    monkeypatch.setattr(sqlalchemy_asyncio, "create_async_engine", create_owned)
     try:
         yield url
     finally:
