@@ -19,6 +19,7 @@ from opentelemetry import trace
 
 from evals.approvals import ApprovalError, require_approval, trusted_path
 from evals.backbone import _prefill_capture
+from evals.calibrate import calibration_evidence_root
 from evals.case import Anchor, Case
 from evals.judge_lock import (
     CALIBRATION_PATH,
@@ -142,7 +143,8 @@ class OfflineRun:
                     for gate in rubric_for(rubrics, row.judge).gates}
         calibrated = require_calibrated_lock(
             lock_path=self.lock_path, calibration_path=self.calibration_path,
-            evidence_root=args.evidence_root, approvals_path=self.approvals_path,
+            evidence_root=calibration_evidence_root().expanduser(),
+            approvals_path=self.approvals_path,
             required_families=tuple(sorted(families)))
         if calibrated != lock:
             raise LockError("judge lock changed during preflight")

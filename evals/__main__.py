@@ -392,9 +392,10 @@ def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "compare":
         from evals.compare import compare_main
         return compare_main(sys.argv[2:])
-    if len(sys.argv) > 1 and sys.argv[1] in {"approve", "calibrate"}:
-        from evals.cli import approve_main, calibrate_main
-        return {"approve": approve_main, "calibrate": calibrate_main}[sys.argv[1]](sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] in {"approve", "calibrate", "lock"}:
+        from evals.cli import approve_main, calibrate_main, lock_main
+        return {"approve": approve_main, "calibrate": calibrate_main, "lock": lock_main}[
+            sys.argv[1]](sys.argv[2:])
     try:
         with eval_host_lock() as lock_fd:
             return _main(lock_fd=lock_fd)

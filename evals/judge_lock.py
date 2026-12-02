@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +41,7 @@ def judge_version(
 ) -> str:
     """Version the judgement: prompt, schema, rubric and parser all change it."""
     if rubric_bytes is None:
-        rubric_bytes = (EVALS_ROOT / "rebuilt" / "rubric.py").read_bytes()
+        rubric_bytes = (EVALS_ROOT / "rubrics.yaml").read_bytes()
     if parser_source is None:
         parser_source = inspect.getsource(parse_judge_answer)
     payload = {
@@ -129,6 +129,40 @@ def _load_receipt(path: Path) -> dict[str, Any]:
         raise LockError("calibration receipt missing or unreadable") from exc
 
 
+def _valid_receipt_id(value: object) -> bool:
+    return (isinstance(value, str) and len(value) == 64
+            and all(c in "0123456789abcdef" for c in value))
+
+
+def _verified_receipt(evidence_root: Path, receipt_id: str) -> dict[str, Any]:
+    if not _valid_receipt_id(receipt_id):
+        raise LockError("calibration receipt id must be a lowercase SHA-256 digest")
+    receipt = _load_receipt(receipt_path(evidence_root, receipt_id))
+    if receipt.get("receipt_id") != receipt_id or receipt_content_id(receipt) != receipt_id:
+        raise LockError("calibration receipt content does not match its id")
+    return receipt
+
+
+def activate_lock(
+    receipt_id: str, *, judge_alias: str, subject_model: str, evidence_root: Path,
+    lock_path: Path, calibration_path: Path,
+) -> JudgeLock:
+    receipt = _verified_receipt(evidence_root, receipt_id)
+    version, set_digest = judge_version(), file_digest(calibration_path)
+    if (receipt.get("judge_version") != version
+            or receipt.get("calibration_set_digest") != set_digest):
+        raise LockError("calibration receipt does not match the current judge and set")
+    served_model = receipt.get("served_model")
+    if not isinstance(served_model, str) or not served_model.strip():
+        raise LockError("calibration receipt has no served judge model")
+    lock = JudgeLock(1, version, judge_alias, served_model, subject_model, set_digest,
+                     DEFAULT_INPUT_BYTES, receipt_id, None)
+    validate_lock(lock)
+    lock = replace(lock, operator_approval=f"lock:{lock_hash(lock)}")
+    write_lock(lock, lock_path)
+    return lock
+
+
 def require_calibrated_lock(
     *,
     lock_path: Path = LOCK_PATH,
@@ -147,18 +181,11 @@ def require_calibrated_lock(
         raise LockError("judge lock is not calibrated and approved")
     if lock.operator_approval != f"lock:{lock_hash(lock)}":
         raise LockError("judge lock approval reference is stale")
-    receipt = _load_receipt(receipt_path(evidence_root, lock.receipt_id))
-    embedded_id = receipt.get("receipt_id")
-    if (not isinstance(embedded_id, str) or len(embedded_id) != 64
-            or any(c not in "0123456789abcdef" for c in embedded_id)
-            or receipt_content_id(receipt) != embedded_id):
-        raise LockError("calibration receipt content does not match its id")
+    receipt = _verified_receipt(evidence_root, lock.receipt_id)
     if (receipt.get("judge_version") != lock.judge_version
             or receipt.get("calibration_set_digest") != lock.calibration_set_digest
             or receipt.get("served_model") != lock.served_model):
         raise LockError("calibration receipt does not match the lock")
-    if embedded_id != lock.receipt_id:
-        raise LockError("calibration receipt id does not match the approved lock")
     families = receipt.get("families")
     if not isinstance(families, dict):
         raise LockError("calibration receipt has no family results")

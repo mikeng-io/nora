@@ -253,7 +253,8 @@ def _selection(selector: str, corpora: list[Corpus]) -> tuple[list[PlannedCorpus
             k = corpus.defaults.k
             planned.append(PlannedCorpus(corpus=corpus.corpus, k=k, bind=corpus.defaults.bind,
                                          cases=sorted(map(case_version, cases))))
-            estimate += k * sum(sum(stimulus.message is not None for stimulus in case.stimuli)
+            estimate += k * sum(sum(stimulus.message is not None or stimulus.advance is not None
+                                    for stimulus in case.stimuli)
                                 + sum(row.judge is not None for row in case.expect)
                                 for case in cases)
     return planned, estimate
@@ -284,6 +285,8 @@ def plan_main(
     parser.add_argument("--restore-check", nargs=argparse.REMAINDER, metavar="ARG")
     args = parser.parse_args(argv)
     try:
+        if args.live and args.max_requests is None:
+            raise ValueError("--live requires an explicit --max-requests")
         sha = clean_head(root)
         planned, estimate = _selection(args.selector, discover_corpora(corpora))
         lock = load_lock(lock_path) if lock_path is not None else load_lock()
@@ -311,5 +314,5 @@ def plan_main(
         print(f"refusing to plan: {exc}", file=sys.stderr)
         return 2
     print(data.decode(), end="")
-    print(f"estimated requests: {estimate}; sha256: {hashlib.sha256(data).hexdigest()}")
+    print(f"planning estimate: {estimate} requests; sha256: {hashlib.sha256(data).hexdigest()}")
     return 0

@@ -156,7 +156,7 @@
   {
     "name": "missing calibration receipt or failed gate proceeds",
     "file": "evals/runner_cli.py",
-    "old": "        calibrated = require_calibrated_lock(\n            lock_path=self.lock_path, calibration_path=self.calibration_path,\n            evidence_root=args.evidence_root, approvals_path=self.approvals_path,\n            required_families=tuple(sorted(families)))",
+    "old": "        calibrated = require_calibrated_lock(\n            lock_path=self.lock_path, calibration_path=self.calibration_path,\n            evidence_root=calibration_evidence_root().expanduser(),\n            approvals_path=self.approvals_path,\n            required_families=tuple(sorted(families)))",
     "new": "        calibrated = lock",
     "target": "tests/unit/test_eval_runner_cli.py::test_run_refuses_missing_calibration_evidence"
   },
