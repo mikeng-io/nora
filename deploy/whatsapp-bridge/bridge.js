@@ -49,7 +49,10 @@
 import http from 'node:http';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
-import { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, proto, downloadMediaMessage, decryptPollVote } from '@whiskeysockets/baileys';
+import {
+  DEFAULT_CONNECTION_CONFIG, DisconnectReason, decryptPollVote, downloadMediaMessage,
+  fetchLatestBaileysVersion, makeWASocket, proto, useMultiFileAuthState,
+} from '@whiskeysockets/baileys';
 import { createClient } from 'redis';
 import pg from 'pg';
 
@@ -328,9 +331,10 @@ async function startSocket() {
   }
 
   if (loggedOut) return;
-  const versionLabel = Array.isArray(version) && version.length === 3
-    && version.every((part) => Number.isSafeInteger(part) && part >= 0)
-    ? version.join('.') : 'unknown';
+  const selectedVersion = version || DEFAULT_CONNECTION_CONFIG.version;
+  const versionLabel = Array.isArray(selectedVersion) && selectedVersion.length === 3
+    && selectedVersion.every((part) => Number.isSafeInteger(part) && part >= 0)
+    ? selectedVersion.join('.') : 'unknown';
   log(`WhatsApp Web version=${versionLabel} source=${source} reason=${reason}`);
 
   const socket = makeWASocket({

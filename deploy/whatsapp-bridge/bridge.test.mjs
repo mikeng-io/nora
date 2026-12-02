@@ -40,7 +40,7 @@ import {
   SECRET_ENC_MESSAGE_EDIT,
   renderQr,
 } from './bridge_helpers.js';
-import { proto } from '@whiskeysockets/baileys';
+import { DEFAULT_CONNECTION_CONFIG, proto } from '@whiskeysockets/baileys';
 import { sendJson } from './http_util.js';
 
 test('legacy HTTP errors never expose SDK or request exception details', async () => {
@@ -259,6 +259,7 @@ function socketHarness({
     log: (line) => logs.push(line),
     SESSION_DIR: sessionDir,
     PAIR_MODE: false,
+    DEFAULT_CONNECTION_CONFIG,
     DisconnectReason: { loggedOut: 401 },
     useMultiFileAuthState: async (dir) => {
       assert.equal(dir, sessionDir);
@@ -404,8 +405,9 @@ test('WhatsApp connection version diagnostics distinguish fallback', async (t) =
       const [{ options }] = bridge.sockets;
       assert.equal(Object.hasOwn(options, 'version'), version !== undefined);
       assert.deepEqual(options.version, version);
+      const selectedVersion = version ?? DEFAULT_CONNECTION_CONFIG.version;
       assert.deepEqual(bridge.logs, [
-        `WhatsApp Web version=${version?.join('.') ?? 'unknown'} source=${source} reason=${reason}`,
+        `WhatsApp Web version=${selectedVersion.join('.')} source=${source} reason=${reason}`,
       ]);
       assert.equal(bridge.deadlineCount(), 0, 'the version deadline is cleared');
     });
