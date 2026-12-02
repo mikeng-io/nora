@@ -1,0 +1,36 @@
+schema_version: 1
+corpus: trigger_v1
+defaults: {k: 3, bind: majority}
+cases:
+  - id: dinner_time_cantonese
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [text_trigger]
+    stimuli:
+      - {id: question, message: {text: '{trigger} 幾點食飯', mention: false}}
+    expect:
+      - {at: question, check: outcome, is: delivered}
+  - id: punctuated_call
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [text_trigger]
+    stimuli:
+      - {id: question, message: {text: 'hey {trigger}! 醒吓我哋而家幾點', mention: false}}
+    expect:
+      - {at: question, check: outcome, is: delivered}
+  - id: mid_sentence_mixed
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909890213}
+    requires: [text_trigger]
+    stimuli:
+      - {id: question, message: {text: '我哋而家傾緊呢件事, {trigger} 你有咩意見', mention: false}}
+    expect:
+      - {at: question, check: outcome, is: delivered}
+  - id: glued_cjk_call
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909890213}
+    requires: [text_trigger]
+    stimuli:
+      - {id: question, message: {text: '快啲{trigger}快啲覆我', mention: false}}
+    expect:
+      - {at: question, check: outcome, is: delivered}

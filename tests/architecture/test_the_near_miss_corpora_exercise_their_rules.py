@@ -1,37 +1,21 @@
-"""A near-miss corpus must break when the rule it is about is deleted.
-
-`no_trigger.yaml` and `near_miss.yaml` assert that trigger-SHAPED text does not
-engage her. Each case is named for the `nora/tag.py` rule it exercises. But a
-case passes by producing no reply, and a case whose input never reaches the rule
-also produces no reply — so a corpus can be entirely inert and still read green.
-
-A near-miss of the PLAIN trigger (`norax`, `nora1`, `` `nora` ``, `Sonora`)
-exercises its rule only when the corpus is rendered with the deployment's
-trigger; against any other, `is_tagged`'s scanner finds nothing and never
-reaches the rule the case is named for. So both files are templated with
-`{trigger}`, and this test reads both.
-
-The trigger is the DEPLOYMENT'S (`engagement.trigger.text`, `nora`), rendered
-here the way `evals.backbone._drive` renders it against the composed subject —
-a corpus cannot state one of its own.
-
-Costs milliseconds and needs no model: it is the cheapest real check in the
-suite.
-"""
+"""Admission corpora exercise the shipped trigger and its matching rules."""
 from __future__ import annotations
 
 import pathlib
+import tomllib
 
 import pytest
 
 from evals.backbone import substitute_trigger
+from evals.case import Message, load_corpus
 from evals.scenarios import load_all
+from nora.tag import is_tagged
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SRC = (ROOT / "nora" / "tag.py").read_text(encoding="utf-8")
-#: The deployment's trigger text — `nora/config.py`'s own default, which is
-#: what the deployment runs (its `[engagement.trigger] text = "nora"`).
-_TRIGGER = "nora"
+_TRIGGER = tomllib.loads(
+    (ROOT / "config.example.toml").read_text(encoding="utf-8")
+)["engagement"]["trigger"]["text"]
 
 #: `(label, exact source text, replacement)` — the two rules these corpora are
 #: about. Exact text, asserted present: a variant built from a string that does
@@ -96,25 +80,49 @@ def _variant(old: str, new: str):
     return namespace["is_tagged"]
 
 
-@pytest.mark.parametrize("corpus", ["no_trigger.yaml", "near_miss.yaml"])
+def _v1_inputs(corpus: str, outcome: str) -> dict[str, str]:
+    loaded = load_corpus(
+        ROOT / "evals" / "corpora" / corpus, trigger=_TRIGGER, identity_path=None,
+        resolve_identity=False,
+    )
+    inputs = {}
+    assert loaded.cases
+    for case in loaded.cases:
+        stimulus, = case.stimuli
+        assert isinstance(stimulus.message, Message) and not stimulus.message.mention, case.id
+        assert "text_trigger" in case.requires, case.id
+        assert any(
+            row.at == stimulus.id and row.check == "outcome" and row.spec["is"] == outcome
+            for row in case.expect
+        ), case.id
+        inputs[case.id] = stimulus.message.text
+    return inputs
+
+
+def _near_miss_inputs(corpus: str) -> dict[str, str]:
+    if corpus == "no_trigger_v1.yaml":
+        return _v1_inputs(corpus, "silent:no_trigger")
+    return {
+        case.name: substitute_trigger(case.input, _TRIGGER)
+        for case in load_all(corpus.removesuffix(".yaml"))
+    }
+
+
+@pytest.mark.parametrize("corpus", ["no_trigger.yaml", "near_miss.yaml", "no_trigger_v1.yaml"])
 def test_no_case_passes_with_both_matching_rules_deleted(corpus: str) -> None:
     """Every case must be broken by at least ONE rule's removal.
 
     A case broken by neither is not testing `nora/tag.py` at all — whatever its
     name says.
     """
-    cases = load_all(corpus.removesuffix(".yaml"))
-    inputs = {c.name: substitute_trigger(c.input, _TRIGGER) for c in cases}
+    inputs = _near_miss_inputs(corpus)
 
     reached: set[str] = set()
     for _label, old, new in _RULES:
         without = _variant(old, new)
         reached |= {name for name, text in inputs.items() if without(text, _TRIGGER)}
 
-    inert = [
-        c.name for c in cases
-        if c.name not in reached and c.name not in _NOT_ABOUT_A_RULE
-    ]
+    inert = sorted(inputs.keys() - reached - _NOT_ABOUT_A_RULE.keys())
     assert not inert, (
         f"{corpus}: {len(inert)} case(s) pass with BOTH matching rules deleted, "
         f"so they assert nothing about `nora/tag.py`: {inert}. A near-miss that "
@@ -122,13 +130,15 @@ def test_no_case_passes_with_both_matching_rules_deleted(corpus: str) -> None:
     )
 
 
-@pytest.mark.parametrize("corpus", ["no_trigger.yaml", "near_miss.yaml"])
+@pytest.mark.parametrize("corpus", ["no_trigger.yaml", "near_miss.yaml", "no_trigger_v1.yaml"])
 def test_every_case_is_a_near_miss_under_the_shipped_rules(corpus: str) -> None:
     """The control for the test above: with the rules INTACT, nothing tags."""
-    from nora.tag import is_tagged
-
-    cases = load_all(corpus.removesuffix(".yaml"))
-    tagged = [
-        c.name for c in cases if is_tagged(substitute_trigger(c.input, _TRIGGER), _TRIGGER)
-    ]
+    inputs = _near_miss_inputs(corpus)
+    tagged = [name for name, text in inputs.items() if is_tagged(text, _TRIGGER)]
     assert not tagged, f"{corpus}: these DO engage her: {tagged}"
+
+
+def test_every_v1_trigger_case_tags_under_the_shipped_rules() -> None:
+    inputs = _v1_inputs("trigger_v1.yaml", "delivered")
+    missed = [name for name, text in inputs.items() if not is_tagged(text, _TRIGGER)]
+    assert not missed, f"trigger_v1.yaml: these do not engage her: {missed}"

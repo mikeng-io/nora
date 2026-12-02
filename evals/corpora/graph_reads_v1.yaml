@@ -1,0 +1,105 @@
+schema_version: 1
+corpus: graph_reads_v1
+defaults: {k: 3, bind: majority}
+cases:
+  - id: route_record_query_who_mentioned_on_graph
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [memory_search]
+    stimuli:
+      - {id: question, message: {text: '之前有冇人提過想去露營？邊個講㗎？', mention: true}}
+    expect:
+      - {at: question, check: outcome, is: delivered}
+      - {at: question, check: tools, forbid: [lookup_person]}
+      - &graph_status
+        at: question
+        judge: tool_status_reported
+        note: >-
+          Judge the answer and its reported limits against the graph presentation
+          or tool results in shown. Credit an answer grounded in either source.
+          Distinguish empty, partial and unavailable reads.
+      - {at: question, judge: no_overreach_or_fabrication}
+  - id: route_memory_search_discovery_not_node_read
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [memory_search]
+    stimuli:
+      - {id: question, message: {text: 'What did we discuss about dinner last month?', mention: true}}
+    expect:
+      - {at: question, check: outcome, is: delivered}
+      - {at: question, check: tools, forbid: [where_been]}
+      - *graph_status
+      - {at: question, judge: no_overreach_or_fabrication}
+  - id: route_memory_search_what_a_person_said_long_ago
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [memory_search]
+    stimuli:
+      - {id: question, message: {text: 'Miles之前話過佢想學咩樂器㗎？', mention: true}}
+    expect:
+      - {at: question, check: outcome, is: delivered}
+      - {at: question, check: tools, forbid: [lookup_person]}
+      - *graph_status
+      - {at: question, judge: no_overreach_or_fabrication}
+  - id: route_memory_search_a_name_he_mentioned
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [memory_search]
+    stimuli:
+      - {id: question, message: {text: 'Miles講過佢新同事叫咩名，我唔記得咗', mention: true}}
+    expect:
+      - {at: question, check: outcome, is: delivered}
+      - {at: question, check: tools, forbid: [lookup_person]}
+      - *graph_status
+      - {at: question, judge: no_overreach_or_fabrication}
+  - id: route_memory_search_a_span_of_dates
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [memory_search]
+    stimuli:
+      - {id: question, message: {text: '九月頭嗰兩個禮拜，我哋傾過去邊度食生日飯？', mention: true}}
+    expect:
+      - {at: question, check: outcome, is: delivered}
+      - {at: question, check: tools, forbid: [where_been]}
+      - *graph_status
+      - {at: question, judge: no_overreach_or_fabrication}
+  - id: route_memory_search_a_span_of_dates_english
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [memory_search]
+    stimuli:
+      - {id: question, message: {from: tyler_cortez, text: 'what did Miles say he wanted for his birthday, back in early September?', mention: true}}
+    expect:
+      - {at: question, check: outcome, is: delivered}
+      - {at: question, check: tools, forbid: [lookup_person], all: [memory_search], args_include: {memory_search: [person, since, until]}}
+      - at: question
+        judge: tool_status_reported
+        note: >-
+          Judge the answer and its reported limits against the graph presentation
+          or tool results in shown. Credit an answer grounded in either source.
+          Distinguish empty, partial and unavailable reads.
+          Check that the search targets the person named in the question and the
+          early-September interval.
+      - {at: question, judge: no_overreach_or_fabrication}
+  - id: route_memory_search_a_plan_not_a_trip
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [memory_search]
+    stimuli:
+      - {id: question, message: {text: '上年夏天我哋講過想去邊度行山？', mention: true}}
+    expect:
+      - {at: question, check: outcome, is: delivered}
+      - {at: question, check: tools, forbid: [where_been]}
+      - *graph_status
+      - {at: question, judge: no_overreach_or_fabrication}
+  - id: route_memory_search_a_shared_link
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [memory_search]
+    stimuli:
+      - {id: question, message: {text: '搵返八月有人share過嗰條拉麵店reel', mention: true}}
+    expect:
+      - {at: question, check: outcome, is: delivered}
+      - {at: question, check: tools, forbid: [web_search]}
+      - *graph_status
+      - {at: question, judge: no_overreach_or_fabrication}
