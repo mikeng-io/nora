@@ -74,6 +74,22 @@ async def rebuild(scenario, lesson):
         await rebuild_lesson_tally(conn, scenario.graph, unit=UNIT, claim_id=lesson, at=NOW)
 
 
+async def test_historical_lesson_tally_is_asserted_on_the_semantic_clock(scenario, lesson_setup):
+    svc, _ = lesson_setup
+    now = AT
+    scenario.engine.update_execution_options(semantic_clock=lambda: now)
+    await correction(scenario)
+    admitted = await admit(svc, ("correction",))
+    assert isinstance(admitted, Stored)
+    assert (await tally_rows(scenario))[admitted.id]["asserted_at"] == AT
+
+    await ended(scenario, "semantic-success", "achieved", lesson=admitted.id)
+    now = AT + timedelta(minutes=1)
+    await _tick(scenario.engine, now)
+    row = (await tally_rows(scenario))[admitted.id]
+    assert (row["support"], row["contradiction"], row["asserted_at"]) == (1, 0, now)
+
+
 async def test_lesson_tallies_resting_verdicts_and_renders_counts(scenario, held_lesson):
     _, lesson = held_lesson
     assert await tallies(scenario) == {lesson: (0, 0)}

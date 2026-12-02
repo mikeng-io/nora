@@ -448,9 +448,9 @@ async def _compose_dependencies(
     persons = _stores_identity.persons
     reload_files: ReloadFiles = _stores_identity.reload_files
     _stores_backend = await identity_backend(
-        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner)
+        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner,
+        semantic_clock=None if clock is wall_clock else clock)
     engine = _stores_backend.database.engine
-    engine.update_execution_options(semantic_clock=None if clock is wall_clock else clock)
     _stores_managed = _stores_backend.managed
     access = _stores_backend.access
     persons_view = _stores_backend.persons_view

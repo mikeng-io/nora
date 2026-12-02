@@ -92,9 +92,7 @@ def act_envelope(
     engine: AsyncEngine, registration: SqlItemRegistration | None = None,
 ) -> ActEnvelope:
     item_registration = registration or engine.get_execution_options()["item_registration"]
-    return ActEnvelope(SqlActStore(
-        engine, item_registration, clock=engine.get_execution_options().get("semantic_clock"),
-    ))
+    return ActEnvelope(SqlActStore(engine, item_registration))
 
 
 def bridge_act_envelope(engine: AsyncEngine) -> ActEnvelope:
@@ -114,7 +112,7 @@ def admission(
     identity = AdmissionIdentity(persons, policy, access=access, nora_accounts=nora_accounts)
     store = SqlAdmissionStore(
         SqlAdmissionRows(engine, identity), SqlCognitiveGraph(engine), engine,
-        lesson_checker=lesson_checker, clock=engine.get_execution_options().get("semantic_clock"),
+        lesson_checker=lesson_checker,
     )
     from nora.infra.sql.tension import SqlTensionStore
 

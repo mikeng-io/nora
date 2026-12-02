@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -73,9 +74,10 @@ class DatabaseWiring:
     engine: Any
 
 
-def database(allowlist: Any, cfg: Any, metrics: Any, persons: Any)-> DatabaseWiring:
-
-
+def database(
+    allowlist: Any, cfg: Any, metrics: Any, persons: Any,
+    *, semantic_clock: Callable[[], datetime] | None = None,
+) -> DatabaseWiring:
     database_url = cfg.credentials.get(cfg.store.database_url_env, "")
     if not database_url:
         raise StartupError(
@@ -91,10 +93,14 @@ def database(allowlist: Any, cfg: Any, metrics: Any, persons: Any)-> DatabaseWir
     # `PresenceStore`'s own docstring asks for. `audit.aclose()` (in
     # `nora.__main__.App.shutdown`) disposes it for both; `PresenceStore.aclose` is…
     engine = create_sql_engine(database_url)
-    engine.update_execution_options(item_registration=SqlItemRegistration(
-        RegistrationScope(allowlist, persons),
-        RuntimeRevisions(cfg.model_dump(), allowlist, persons),
-    ))
+    engine.update_execution_options(
+        semantic_clock=semantic_clock,
+        item_registration=SqlItemRegistration(
+            RegistrationScope(allowlist, persons),
+            RuntimeRevisions(cfg.model_dump(), allowlist, persons),
+            clock=semantic_clock,
+        ),
+    )
     return DatabaseWiring(engine=engine)
 
 
@@ -311,6 +317,7 @@ class IdentityBackendWiring:
 
 async def identity_backend(
     allowlist: Any, cfg: Any, metrics: Any, persons: Any, owner: Any = None,
+    *, semantic_clock: Callable[[], datetime] | None = None,
 ) -> IdentityBackendWiring:
     """Select one authority, building its database before identity services.
 
@@ -321,6 +328,7 @@ async def identity_backend(
     stores_database = database(
         allowlist=allowlist, cfg=cfg, metrics=metrics,
         persons=persons if cfg.identity.backend == "file" else EmptyPersons(),
+        semantic_clock=semantic_clock,
     )
     managed = await managed_identity(
         cfg, persons, allowlist, stores_database.engine, owner=owner)
@@ -330,6 +338,7 @@ async def identity_backend(
         stores_database.engine.update_execution_options(item_registration=SqlItemRegistration(
             RegistrationScope(allowlist, None, access=access),
             RuntimeRevisions(cfg.model_dump(), allowlist, None),
+            clock=semantic_clock,
         ))
     return IdentityBackendWiring(
         database=stores_database,
