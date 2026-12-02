@@ -64,9 +64,9 @@ account. Agents sharing that account must leave approval to the operator.
      --config "$CONFIG" --run-budget "$CALIBRATION_BUDGET"
    ```
 
-   Calibration and lock activation read the same private root,
+   Calibration writes receipts to the private root
    `NORA_EVAL_EVIDENCE` or the `calibration` directory beside `approvals.jsonl`.
-   Run preflight reads calibration receipts there too.
+   Lock activation and run preflight read the receipts from that root.
 
 3. Write the lock from that receipt. Use the intended subject model setting.
    Review and commit the generated `evals/judge.lock` before planning. Retain the
