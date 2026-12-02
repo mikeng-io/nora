@@ -22,6 +22,9 @@ import (
 	"github.com/rs/zerolog"
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
+	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 func eventBridge(t *testing.T) *Bridge {
@@ -34,6 +37,57 @@ func eventBridge(t *testing.T) *Bridge {
 	})
 	b.threads = newThreadIndex((&fakeIG{}).FetchThreadID)
 	return b
+}
+
+func TestSocketDisconnectCountsOnceAndSetsSessionState(t *testing.T) {
+	ctx := context.Background()
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	previous := otel.GetMeterProvider()
+	otel.SetMeterProvider(mp)
+	t.Cleanup(func() {
+		otel.SetMeterProvider(previous)
+		_ = mp.Shutdown(ctx)
+	})
+
+	b := eventBridge(t)
+	if err := b.onEvent(ctx, &slidetypes.Connected{}); err != nil {
+		t.Fatal(err)
+	}
+	if b.measuredSessionState() != "connected" {
+		t.Fatal("socket connect did not establish the upstream session")
+	}
+	for range 2 {
+		if err := b.onEvent(ctx, &slidetypes.Disconnected{Error: errors.New("test socket failure")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b.measuredSessionState() != "disconnected" {
+		t.Fatal("socket disconnect did not change the upstream session state")
+	}
+
+	var data metricdata.ResourceMetrics
+	if err := reader.Collect(ctx, &data); err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range data.ScopeMetrics {
+		for _, instrument := range scope.Metrics {
+			if instrument.Name != "nora.bridge.session.disconnects" {
+				continue
+			}
+			points := instrument.Data.(metricdata.Sum[int64]).DataPoints
+			if len(points) != 1 || points[0].Value != 1 {
+				t.Fatalf("disconnect counter = %v, want one connection transition", points)
+			}
+			platform, _ := points[0].Attributes.Value("nora.platform")
+			reason, _ := points[0].Attributes.Value("reason")
+			if platform.AsString() != "instagram" || reason.AsString() != "unknown" {
+				t.Fatalf("disconnect attributes: %v", points[0].Attributes)
+			}
+			return
+		}
+	}
+	t.Fatal("disconnect counter was not recorded")
 }
 
 // --- the backoff -------------------------------------------------------------

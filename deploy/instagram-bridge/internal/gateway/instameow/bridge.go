@@ -26,6 +26,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/cookies"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // EventSink is where inbound events go: the SSE hub. It drops rather than
@@ -80,19 +81,20 @@ type Options struct {
 // NewBridge builds the session with no client; Supervise builds one.
 func NewBridge(o Options) *Bridge {
 	b := &Bridge{
-		store:      o.Store,
-		sink:       o.Sink,
-		issuer:     o.Issuer,
-		restIssuer: o.RESTIssuer,
-		docIssuer:  o.DocIssuer,
-		docs:       o.Docs,
-		state:      o.State,
-		detail:     o.Detail,
-		connected:  o.Connected,
-		seq:        o.Seq,
-		self:       o.Self,
-		out:        o.Client,
-		up:         o.Upload,
+		store:       o.Store,
+		sink:        o.Sink,
+		issuer:      o.Issuer,
+		restIssuer:  o.RESTIssuer,
+		docIssuer:   o.DocIssuer,
+		docs:        o.Docs,
+		state:       o.State,
+		unavailable: o.State == "",
+		detail:      o.Detail,
+		connected:   o.Connected,
+		seq:         o.Seq,
+		self:        o.Self,
+		out:         o.Client,
+		up:          o.Upload,
 
 		summonsSeen: newSeenSet(summonsSeenCap),
 		summonsRate: newWindowLimiter(summonsRefetchMax, summonsRefetchWindow, time.Now),
@@ -101,6 +103,10 @@ func NewBridge(o Options) *Bridge {
 	// reconnect that rebuilt the client should not also re-pay a route lookup
 	// per room.
 	b.threads = newThreadIndex(b.fetchThreadID)
+	if b.state == "" {
+		b.state = domain.StateLoggedOut
+	}
+	b.registerSessionMetrics()
 	return b
 }
 
@@ -200,13 +206,15 @@ type Bridge struct {
 	// "send one and look" is not an available verification and every path that
 	// does not strictly need the network is written to be reachable without it.
 	// setClient keeps them in step; nothing else writes them outside tests.
-	out       Client
-	up        Uploader
-	state     domain.SessionState
-	detail    string
-	connected bool
-	seq       int64
-	self      domain.Self
+	out         Client
+	up          Uploader
+	state       domain.SessionState
+	detail      string
+	connected   bool
+	unavailable bool
+	disconnects metric.Int64Counter
+	seq         int64
+	self        domain.Self
 	// reindex forces the next supervisor pass to do a full LoadIndex instead
 	// of trusting the cached sequence id. Set when Instagram tells us the
 	// snapshot is void.
@@ -281,7 +289,7 @@ func (b *Bridge) supervise(ctx context.Context, libLog zerolog.Logger) {
 			} else {
 				backoff = min(backoff*2, reconnectCeiling)
 			}
-			slog.WarnContext(ctx, "session setup failed", "state", b.currentState(), "retry_in", wait.String(), "error", err)
+			slog.WarnContext(ctx, "session setup failed", "state", b.currentState(), "retry_in", wait.String(), "error.type", errorType(err))
 			if !sleepOrDone(ctx, wait) {
 				return
 			}
@@ -305,7 +313,7 @@ func (b *Bridge) supervise(ctx context.Context, libLog zerolog.Logger) {
 		start := time.Now()
 		cli.Connect(ctx) // blocks until clean close, cancel, or resnapshot
 		lasted := time.Since(start)
-		b.setConnected(false)
+		b.setConnected(ctx, false)
 		if ctx.Err() != nil {
 			return
 		}
@@ -371,13 +379,13 @@ func (b *Bridge) ensureSession(ctx context.Context, libLog zerolog.Logger) error
 		// would mean a cleared checkpoint is only noticed at the next restart.
 		jar, err := session.LoadCookieJar(b.store)
 		if err != nil {
-			b.setState(domain.StateLoggedOut, fmt.Sprintf("no usable session: %v", err))
+			b.setState(domain.StateLoggedOut, fmt.Sprintf("no usable session: %v", err), true)
 			return fmt.Errorf("%w: %w", errNoSession, err)
 		}
 		if missing := jar.GetMissingCookieNames(); len(missing) > 0 {
 			// sessionid / csrftoken / ds_user_id. A partial jar fails later
 			// with an opaque auth error, so it is refused here with the names.
-			b.setState(domain.StateLoggedOut, fmt.Sprintf("missing cookies: %v", missing))
+			b.setState(domain.StateLoggedOut, fmt.Sprintf("missing cookies: %v", missing), false)
 			return fmt.Errorf("%w: missing cookies %v", errNoSession, missing)
 		}
 		b.setJar(jar)
@@ -411,7 +419,7 @@ func (b *Bridge) ensureSession(ctx context.Context, libLog zerolog.Logger) error
 	}
 
 	if !b.needsReindex() && cli.HasSeqID() && cli.IsAuthenticated() {
-		b.setState(domain.StateAuthenticated, "resumed from cached state")
+		b.setState(domain.StateAuthenticated, "resumed from cached state", false)
 		return nil
 	}
 
@@ -428,7 +436,7 @@ func (b *Bridge) ensureSession(ctx context.Context, libLog zerolog.Logger) error
 	viewer, mailbox := loaded.viewer, loaded.mailbox
 	if err != nil {
 		state := classifyAuthError(err)
-		b.setState(state, err.Error())
+		b.setState(state, err.Error(), !knownSessionRejection(err))
 		// A checkpoint needs a human. Tear the client down and throw it away so
 		// the next attempt rebuilds from whatever the operator may have dropped
 		// into the session dir in the meantime, rather than retrying forever
@@ -456,7 +464,7 @@ func (b *Bridge) ensureSession(ctx context.Context, libLog zerolog.Logger) error
 		}
 	}
 	b.clearReindex()
-	b.setState(domain.StateAuthenticated, "")
+	b.setState(domain.StateAuthenticated, "", false)
 	b.flushCookies()
 	self := b.selfSnapshot()
 	slog.InfoContext(ctx, "authenticated", "username", self.Username, "fbid", self.FBID, "igid", self.IGID)
@@ -476,17 +484,13 @@ func (b *Bridge) ensureSession(ctx context.Context, libLog zerolog.Logger) error
 func (b *Bridge) onEvent(ctx context.Context, evt slidetypes.ClientEvent) error {
 	switch e := evt.(type) {
 	case *slidetypes.Connected:
-		b.setConnected(true)
+		b.setConnected(ctx, true)
 		b.setSeq(e.LatestSeqID)
 		slog.InfoContext(ctx, "realtime socket connected", "subscribed_seq", e.SubscribedSeqID, "latest_seq", e.LatestSeqID)
 
 	case *slidetypes.Disconnected:
-		b.setConnected(false)
-		detail := "socket disconnected"
-		if e.Error != nil {
-			detail = e.Error.Error()
-		}
-		slog.WarnContext(ctx, "socket disconnected", "failures", e.FailureCount, "detail", detail)
+		b.setConnected(ctx, false)
+		slog.WarnContext(ctx, "socket disconnected", "failures", e.FailureCount, "error.type", errorType(e.Error))
 
 	case *slidetypes.AuthError:
 		// The single most important branch in the file. See sessionRejected's
@@ -563,9 +567,9 @@ func (b *Bridge) sessionRejected(ctx context.Context, err error) {
 	if err != nil {
 		detail = err.Error()
 	}
-	b.setState(state, detail)
+	b.setState(state, detail, !knownSessionRejection(err))
 	b.invalidateSeq()
-	slog.ErrorContext(ctx, "session rejected by instagram", "state", state, "detail", detail)
+	slog.ErrorContext(ctx, "session rejected by instagram", "state", state, "error.type", errorType(err))
 	if cli := b.currentClient(); cli != nil {
 		go cli.Disconnect()
 	}
@@ -777,11 +781,12 @@ func (b *Bridge) uploadFn() Uploader {
 	return b.up
 }
 
-func (b *Bridge) setState(state domain.SessionState, detail string) {
+func (b *Bridge) setState(state domain.SessionState, detail string, unavailable bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.state = state
 	b.detail = detail
+	b.unavailable = unavailable
 }
 
 func (b *Bridge) currentState() domain.SessionState {
@@ -790,10 +795,14 @@ func (b *Bridge) currentState() domain.SessionState {
 	return b.state
 }
 
-func (b *Bridge) setConnected(v bool) {
+func (b *Bridge) setConnected(ctx context.Context, v bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	wasConnected := b.connected
 	b.connected = v
+	if wasConnected && !v && ctx.Err() == nil {
+		b.recordDisconnect(ctx)
+	}
 }
 
 func (b *Bridge) setSeq(seq int64) {

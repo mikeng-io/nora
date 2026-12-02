@@ -27,6 +27,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // MaxAttachmentBytes bounds one custody object (32 MiB covers the media
@@ -50,8 +53,9 @@ type CustodyRecord struct {
 
 // Custody is the store itself.
 type Custody struct {
-	dir string
-	mu  sync.Mutex // serializes put-vs-put for one key
+	dir     string
+	mu      sync.Mutex // serializes put-vs-put for one key
+	spooled metric.Int64Counter
 }
 
 // NewCustody creates the directory (0700) and binds the store.
@@ -59,7 +63,8 @@ func NewCustody(dir string) (*Custody, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return &Custody{dir: dir}, nil
+	spooled, _ := otel.Meter("instagram-bridge").Int64Counter("nora.bridge.custody.spooled")
+	return &Custody{dir: dir, spooled: spooled}, nil
 }
 
 // AttachmentKey mints a deterministic custody key for an event's i-th
@@ -81,7 +86,7 @@ var ErrKeyConflict = errors.New("attachment key already held for different bytes
 
 // Put stores bytes under key, idempotent for identical content. `pin`
 // attaches a retention owner (a work/action id or an event id).
-func (c *Custody) Put(key string, r io.Reader, mediaType, fileName, pin string) (*CustodyRecord, error) {
+func (c *Custody) Put(ctx context.Context, key string, r io.Reader, mediaType, fileName, pin string) (*CustodyRecord, error) {
 	if !ValidKey(key) {
 		return nil, fmt.Errorf("invalid attachment key")
 	}
@@ -105,6 +110,7 @@ func (c *Custody) Put(key string, r io.Reader, mediaType, fileName, pin string) 
 				return nil, err
 			}
 		}
+		c.spooled.Add(ctx, 1)
 		return rec, nil
 	}
 	rec := &CustodyRecord{
@@ -121,6 +127,7 @@ func (c *Custody) Put(key string, r io.Reader, mediaType, fileName, pin string) 
 	if err := c.writeMeta(rec); err != nil {
 		return nil, err
 	}
+	c.spooled.Add(ctx, 1)
 	return rec, nil
 }
 
@@ -240,7 +247,7 @@ func (c *Custody) FetchURL(ctx context.Context, hc *http.Client, rawURL, key, pi
 	if mediaType == "" {
 		mediaType = "application/octet-stream"
 	}
-	return c.Put(key, resp.Body, mediaType, "", pin)
+	return c.Put(ctx, key, resp.Body, mediaType, "", pin)
 }
 
 // Get returns the record and opens the object. It is an error (nil, false)

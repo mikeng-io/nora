@@ -22,7 +22,8 @@ import (
 
 	"instagram-bridge/internal/app"
 	"instagram-bridge/internal/domain"
-	"instagram-bridge/internal/observability"
+
+	"go.opentelemetry.io/otel"
 )
 
 // Events is the SSE hub as /events and /health read it.
@@ -58,9 +59,16 @@ func New(svc *app.Service, events Events, startedAt time.Time) *Server {
 	return &Server{app: svc, events: events, startedAt: startedAt}
 }
 
-// WithV1 mounts the shared bridge facade (/v1/*, /metrics) when the durable
+// WithV1 mounts the shared bridge facade (/v1/*) when the durable
 // wiring is configured.
 func (s *Server) WithV1(v *V1) *Server {
+	meter := otel.Meter("instagram-bridge")
+	v.actionExecuted, _ = meter.Int64Counter("nora.bridge.action.executed")
+	v.actionReplayed, _ = meter.Int64Counter("nora.bridge.action.replayed")
+	v.actionConfirmed, _ = meter.Int64Counter("nora.bridge.action.confirmed")
+	v.actionRejected, _ = meter.Int64Counter("nora.bridge.action.rejected")
+	v.actionUncertain, _ = meter.Int64Counter("nora.bridge.action.uncertain")
+	v.actionUnsupported, _ = meter.Int64Counter("nora.bridge.action.unsupported")
 	s.v1 = v
 	return s
 }
@@ -88,45 +96,45 @@ func (s *Server) Routes() http.Handler {
 	// The thread routes use Route: their path carries a thread id and a
 	// message id, both allowed in a span (docs/design/platform/instagram.md «Observation»). A route whose path
 	// segment names somebody's content uses PatternOnlyRoute instead.
-	mux.HandleFunc("GET /threads/{thread_fbid}/members", observability.Route("GET /threads/{thread_fbid}/members", s.handleRoster))
-	mux.HandleFunc("POST /threads/{thread_fbid}/messages", observability.Route("POST /threads/{thread_fbid}/messages", s.handleSendMessage))
-	mux.HandleFunc("DELETE /threads/{thread_fbid}/messages/{message_id}", observability.Route("DELETE /threads/{thread_fbid}/messages/{message_id}", s.handleUnsend))
-	mux.HandleFunc("PUT /threads/{thread_fbid}/messages/{message_id}/reaction", observability.Route("PUT /threads/{thread_fbid}/messages/{message_id}/reaction", s.handleReaction))
-	mux.HandleFunc("PUT /threads/{thread_fbid}/typing", observability.Route("PUT /threads/{thread_fbid}/typing", s.handleTyping))
+	mux.HandleFunc("GET /threads/{thread_fbid}/members", route("GET /threads/{thread_fbid}/members", s.handleRoster))
+	mux.HandleFunc("POST /threads/{thread_fbid}/messages", route("POST /threads/{thread_fbid}/messages", s.handleSendMessage))
+	mux.HandleFunc("DELETE /threads/{thread_fbid}/messages/{message_id}", route("DELETE /threads/{thread_fbid}/messages/{message_id}", s.handleUnsend))
+	mux.HandleFunc("PUT /threads/{thread_fbid}/messages/{message_id}/reaction", route("PUT /threads/{thread_fbid}/messages/{message_id}/reaction", s.handleReaction))
+	mux.HandleFunc("PUT /threads/{thread_fbid}/typing", route("PUT /threads/{thread_fbid}/typing", s.handleTyping))
 	// Account search and lookup by username (accounts_search.go).
-	mux.HandleFunc("GET /accounts", observability.Route("GET /accounts", s.handleAccountsSearch))
+	mux.HandleFunc("GET /accounts", route("GET /accounts", s.handleAccountsSearch))
 	// ONE account resource. The social fields are not a second noun — they
 	// are more of this one — so they are merged into this read rather than
 	// given a path of their own. The response says which upstream halves
 	// answered.
-	mux.HandleFunc("GET /accounts/{igid}", observability.Route("GET /accounts/{igid}", s.handleProfile))
+	mux.HandleFunc("GET /accounts/{igid}", route("GET /accounts/{igid}", s.handleProfile))
 	// The only path to a story anywhere. The social stream's poller reads
 	// members' stories (docs/design/cognition/loop.md), and
 	// the read never marks one seen. A sub-resource of the account,
 	// because that is what it is.
-	mux.HandleFunc("GET /accounts/{igid}/story", observability.Route("GET /accounts/{igid}/story", s.handleStory))
+	mux.HandleFunc("GET /accounts/{igid}/story", route("GET /accounts/{igid}/story", s.handleStory))
 	// One page of the account's posts and reels, newest first, paged by
 	// `?after=`. PatternOnlyRoute: the page is somebody's content,
 	// and the cursor is Instagram's opaque state, neither of which may become
 	// a span attribute value.
-	mux.HandleFunc("GET /accounts/{igid}/items", observability.PatternOnlyRoute("GET /accounts/{igid}/items", s.handleItems))
+	mux.HandleFunc("GET /accounts/{igid}/items", patternOnlyRoute("GET /accounts/{igid}/items", s.handleItems))
 	// One post, every item in it (). Traced by PATTERN ONLY: the
 	// shortcode names somebody's post and never becomes a span attribute
 	// value.
-	mux.HandleFunc("GET /posts/{shortcode}", observability.PatternOnlyRoute("GET /posts/{shortcode}", s.handlePost))
+	mux.HandleFunc("GET /posts/{shortcode}", patternOnlyRoute("GET /posts/{shortcode}", s.handlePost))
 	// The comment-mentions probe (mentions.go). No path variable, but
 	// PatternOnlyRoute anyway: a comment's text and a commenter's identity
 	// must never enter a span, the same guarantee the other content-bearing
 	// routes already get from it.
-	mux.HandleFunc("GET /mentions", observability.PatternOnlyRoute("GET /mentions", s.handleMentions))
+	mux.HandleFunc("GET /mentions", patternOnlyRoute("GET /mentions", s.handleMentions))
 	// A post's comments, and the bridge's ONE public write: a reply under a
 	// summons (comments.go; docs/design/platform/instagram.md). PatternOnlyRoute: the shortcode names
 	// somebody's post, and the reply_to query and the body carry comment ids
 	// and people's words, none of which may become a span attribute.
-	mux.HandleFunc("GET /posts/{shortcode}/comments", observability.PatternOnlyRoute("GET /posts/{shortcode}/comments", s.handleComments))
-	mux.HandleFunc("POST /posts/{shortcode}/comments", observability.PatternOnlyRoute("POST /posts/{shortcode}/comments", s.handlePostComment))
+	mux.HandleFunc("GET /posts/{shortcode}/comments", patternOnlyRoute("GET /posts/{shortcode}/comments", s.handleComments))
+	mux.HandleFunc("POST /posts/{shortcode}/comments", patternOnlyRoute("POST /posts/{shortcode}/comments", s.handlePostComment))
 	// The shared durable-bridge facade (frozen nora-bridge-wire v1): actions,
-	// self, health, reads, attachment custody and metrics.
+	// self, health, reads, and attachment custody.
 	if s.v1 != nil {
 		mux.HandleFunc("POST /v1/actions", s.v1.handleActions)
 		mux.HandleFunc("GET /v1/actions/{action_id}", s.v1.handleActionGet)
@@ -135,9 +143,8 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("POST /v1/reads", s.v1.handleV1Reads)
 		mux.HandleFunc("PUT /v1/attachments/{key}", s.v1.handleV1AttachmentPut)
 		mux.HandleFunc("GET /v1/attachments/{key}", s.v1.handleV1AttachmentGet)
-		mux.HandleFunc("GET /metrics", s.v1.handleMetrics)
 	}
-	return observability.TraceHTTP(mux)
+	return traceHTTP(mux)
 }
 
 // --- /health ------------------------------------------------------------------

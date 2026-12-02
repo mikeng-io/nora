@@ -51,7 +51,6 @@ import (
 	"syscall"
 	"time"
 
-	"instagram-bridge/internal/domain"
 	gateway "instagram-bridge/internal/gateway/instameow"
 	"instagram-bridge/internal/observability"
 	"instagram-bridge/internal/session"
@@ -61,7 +60,9 @@ import (
 	"github.com/rs/zerolog"
 )
 
-func main() {
+func main() { os.Exit(run()) }
+
+func run() int {
 	var (
 		port       = flag.Int("port", envInt("NORA_BRIDGE_PORT", envInt("IG_BRIDGE_PORT", 18082)), "HTTP port (private nora network only)")
 		sessionDir = flag.String("session", envStr("IG_SESSION_DIR", "/session"), "directory holding cookies + reconnection state")
@@ -72,19 +73,33 @@ func main() {
 		token = envStr("NORA_BRIDGE_API_TOKEN", envStr("NORA_BRIDGE_TOKEN", ""))
 	)
 	flag.Parse()
-	observability.SetupLogging(*verbose)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	shutdownTelemetry, err := observability.Setup(ctx, *verbose)
+	if err != nil {
+		slog.Error("OpenTelemetry setup incomplete", "error", err)
+	}
+	if shutdownTelemetry != nil {
+		defer func() {
+			flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := shutdownTelemetry(flushCtx); err != nil {
+				slog.Error("OpenTelemetry shutdown failed", "error", err)
+			}
+		}()
+	}
 
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	log.SetPrefix("[bridge] ")
 
 	if err := os.MkdirAll(*sessionDir, 0o700); err != nil {
 		slog.Error("cannot create session dir", "dir", *sessionDir, "error", err)
-		os.Exit(2)
+		return 2
 	}
 
 	if token == "" {
 		slog.Error("NORA_BRIDGE_TOKEN is not set; refusing to start an unauthenticated bridge")
-		os.Exit(2)
+		return 2
 	}
 	store := session.Store{Dir: *sessionDir}
 	self, _ := store.LoadSelf()
@@ -120,38 +135,21 @@ func main() {
 	)
 	if err != nil {
 		slog.Error("durable bridge wiring failed", "error", err)
-		os.Exit(2)
+		return 2
 	}
 	if d == nil {
 		slog.Warn("no durable bridge config: running compatibility SSE mode only")
 	}
 	gw, handler, sink := wire(gateway.Options{
 		Store:  store,
-		State:  domain.StateLoggedOut,
 		Detail: "starting",
 		Self:   self,
 		Docs:   docs,
 	}, stream.NewHub(), time.Now(), commentPolicy, d)
 
-	// instameow's own log output, as JSON on the same stream and with slog's
-	// field names, so an operator reads one format.
-	zerolog.MessageFieldName = "msg"
-	zerolog.TimeFieldFormat = time.RFC3339Nano
-	libLog := zerolog.New(os.Stdout).
-		Level(zerolog.ErrorLevel).With().Timestamp().Str("logger", "instameow").Logger()
+	libLog := zerolog.New(instameowLogWriter{}).Level(zerolog.WarnLevel)
 	if *verbose {
 		libLog = libLog.Level(zerolog.DebugLevel)
-	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	shutdownTracing, err := observability.SetupTracing(ctx)
-	if err != nil {
-		// Tracing is observability, not function: a bridge that cannot export
-		// spans still serves messages. Logged loudly and carried on without it.
-		slog.Error("tracing setup failed; continuing untraced", "error", err)
-		shutdownTracing = func(context.Context) error { return nil }
 	}
 
 	srv := &http.Server{
@@ -223,15 +221,9 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
-	// Its OWN budget. srv.Shutdown waits for open connections and does not
-	// close them, and Nora keeps /events open, so it can spend its whole
-	// deadline; sharing it would leave the span flush nothing, dropping the
-	// traces from the moments before a restart.
-	flushCtx, cancelFlush := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancelFlush()
-	_ = shutdownTracing(flushCtx)
 	gw.Shutdown()
 	wg.Wait()
+	return 0
 }
 
 func envStr(name, fallback string) string {

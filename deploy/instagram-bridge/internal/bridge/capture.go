@@ -37,11 +37,11 @@ import (
 	"time"
 
 	"instagram-bridge/internal/domain"
-	"instagram-bridge/internal/observability"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -85,11 +85,27 @@ type Sink struct {
 	custody    *Custody
 	actions    ActionWriter
 	httpClient *http.Client
-	metrics    *Metrics
 	compat     interface {
 		Emit(event any)
 		HasClients() bool
 	}
+
+	captureError               metric.Int64Counter
+	captureHalted              metric.Int64Counter
+	admissionDenied            metric.Int64Counter
+	transitionReplaySuppressed metric.Int64Counter
+	duplicateSuppressed        metric.Int64Counter
+	ambiguousRetained          metric.Int64Counter
+	replaySuppressed           metric.Int64Counter
+	captured                   metric.Int64Counter
+	enqueueRetry               metric.Int64Counter
+	enqueued                   metric.Int64Counter
+	custodyReused              metric.Int64Counter
+	custodyFetchFailed         metric.Int64Counter
+	receiptSkipped             metric.Int64Counter
+	receiptFailed              metric.Int64Counter
+	receiptSent                metric.Int64Counter
+
 	receipt func(ctx context.Context, room, messageID, emoji string) error
 	onHalt  func(reason string)
 
@@ -170,7 +186,6 @@ type SinkConfig struct {
 	// journaled state, never silently fired.
 	Actions    ActionWriter
 	HTTPClient *http.Client
-	Metrics    *Metrics
 	// Compat is the SSE hub — served AFTER durable capture, never the
 	// correctness boundary.
 	Compat interface {
@@ -198,7 +213,6 @@ func NewSink(cfg SinkConfig) *Sink {
 		custody:     cfg.Custody,
 		actions:     cfg.Actions,
 		httpClient:  cfg.HTTPClient,
-		metrics:     cfg.Metrics,
 		compat:      cfg.Compat,
 		receipt:     cfg.Receipt,
 		onHalt:      cfg.OnHalt,
@@ -213,9 +227,22 @@ func NewSink(cfg SinkConfig) *Sink {
 		// private space, https only, bounded body.
 		s.httpClient = NewFetchClient()
 	}
-	if s.metrics == nil {
-		s.metrics = NewMetrics()
-	}
+	meter := otel.Meter("instagram-bridge")
+	s.captureError, _ = meter.Int64Counter("nora.bridge.capture.error")
+	s.captureHalted, _ = meter.Int64Counter("nora.bridge.capture.halted")
+	s.admissionDenied, _ = meter.Int64Counter("nora.bridge.admission.denied")
+	s.transitionReplaySuppressed, _ = meter.Int64Counter("nora.bridge.transition.replay.suppressed")
+	s.duplicateSuppressed, _ = meter.Int64Counter("nora.bridge.duplicate.suppressed")
+	s.ambiguousRetained, _ = meter.Int64Counter("nora.bridge.ambiguous.retained")
+	s.replaySuppressed, _ = meter.Int64Counter("nora.bridge.replay.suppressed")
+	s.captured, _ = meter.Int64Counter("nora.bridge.captured")
+	s.enqueueRetry, _ = meter.Int64Counter("nora.bridge.enqueue.retry")
+	s.enqueued, _ = meter.Int64Counter("nora.bridge.enqueued")
+	s.custodyReused, _ = meter.Int64Counter("nora.bridge.custody.reused")
+	s.custodyFetchFailed, _ = meter.Int64Counter("nora.bridge.custody.fetch.failed")
+	s.receiptSkipped, _ = meter.Int64Counter("nora.bridge.receipt.skipped")
+	s.receiptFailed, _ = meter.Int64Counter("nora.bridge.receipt.failed")
+	s.receiptSent, _ = meter.Int64Counter("nora.bridge.receipt.sent")
 	return s
 }
 
@@ -237,6 +264,7 @@ func (s *Sink) Emit(ev any) {
 	if !s.healthy.Load() {
 		return // halted; nothing drains a broken journal into Redis
 	}
+	ctx := context.Background()
 	receivedMS := time.Now().UnixMilli()
 
 	s.captureMu.Lock()
@@ -244,7 +272,7 @@ func (s *Sink) Emit(ev any) {
 
 	norm, err := Normalize(ev, s.accountKey, s.key, s.keyVersion, receivedMS)
 	if err != nil {
-		s.metrics.Count("capture_error")
+		s.captureError.Add(ctx, 1)
 		slog.Warn("capture normalize failed", "error", err)
 		return
 	}
@@ -261,7 +289,7 @@ func (s *Sink) Emit(ev any) {
 	}
 	admitted, granted := proj.Admit(env.ConversationID, env.ConversationType, env.SenderID)
 	if !admitted {
-		s.metrics.Count("admission_denied")
+		s.admissionDenied.Add(ctx, 1)
 		return
 	}
 	env.AdmissionRev = revPtr(proj)
@@ -288,10 +316,10 @@ func (s *Sink) Emit(ev any) {
 		emit, reason := s.resolveTransitions(norm)
 		if !emit {
 			if reason == "" {
-				s.metrics.Count("transition_replay_suppressed")
+				s.transitionReplaySuppressed.Add(ctx, 1)
 				return
 			}
-			s.metrics.Count("ambiguous_retained")
+			s.ambiguousRetained.Add(ctx, 1)
 			rec, _ := json.Marshal(map[string]any{
 				"type": recAmbiguous, "reason": reason,
 				"source_key": env.SourceKey, "envelope": env,
@@ -307,13 +335,23 @@ func (s *Sink) Emit(ev any) {
 	// when carried) reproduces the identical source_key — a redelivered
 	// upstream fact is suppressed once, live and across restarts.
 	if s.seenSources[env.SourceKey] {
-		s.metrics.Count("replay_suppressed")
+		s.replaySuppressed.Add(ctx, 1)
 		return
 	}
 	// The capture's producer span mints the envelope's trace identity
 	// BEFORE the journal append: the durable record and the published
 	// payload carry the same traceparent the consumer continues.
-	s.injectTrace(env)
+	stream := inboundStream(env.Platform, env.AccountKey)
+	ctx, span := otel.Tracer("instagram-bridge").Start(ctx, "send "+stream,
+		trace.WithSpanKind(trace.SpanKindProducer),
+		trace.WithAttributes(
+			attribute.String("messaging.system", "redis"),
+			attribute.String("messaging.operation.type", "send"),
+			attribute.String("messaging.destination.name", stream),
+			attribute.String("nora.platform", env.Platform),
+		))
+	defer span.End()
+	env.injectContext(ctx)
 	// Journal BEFORE anything else durable: an event not yet fsynced is an
 	// event not yet held. The committed transition states ride the SAME
 	// record — no crash window between transition and envelope exists.
@@ -321,12 +359,13 @@ func (s *Sink) Emit(ev any) {
 		"type": recEvent, "envelope": env, "transitions": norm.Transitions,
 	})
 	if err := s.journal.Append(rec); err != nil {
+		span.SetStatus(codes.Error, errClass(err))
 		s.halt(fmt.Sprintf("journal append failed: %v", err))
 		return
 	}
 	s.seenSources[env.SourceKey] = true
 	s.commitTransitions(norm.Transitions)
-	s.metrics.Count("captured")
+	s.captured.Add(ctx, 1)
 	s.push(&captureItem{env: env, raw: ev})
 }
 
@@ -463,7 +502,7 @@ func (s *Sink) commitTransition(t Transition) {
 
 func (s *Sink) halt(reason string) {
 	if s.healthy.CompareAndSwap(true, false) {
-		s.metrics.Count("capture_halted")
+		s.captureHalted.Add(context.Background(), 1)
 		slog.Error("durable capture halted; upstream receive stops", "reason", reason)
 		if s.onHalt != nil {
 			s.onHalt(reason)
@@ -538,7 +577,7 @@ func (s *Sink) Start(ctx context.Context) error {
 			// Legacy standalone transition records (pre-atomic form).
 			s.commitTransition(Transition{Key: rec.Key, State: rec.State, UpstreamSeq: rec.Seq})
 		case recAmbiguous:
-			s.metrics.Count("ambiguous_retained")
+			s.ambiguousRetained.Add(ctx, 1)
 		}
 	}
 	// Re-derive the drainer's work from the journal truth:
@@ -563,7 +602,7 @@ func (s *Sink) Start(ctx context.Context) error {
 			// the action's identity across rotation.
 			s.pushReceipt(&captureItem{env: env, receiptOnly: true, canonicalID: canon})
 		default:
-			s.metrics.Count("duplicate_suppressed")
+			s.duplicateSuppressed.Add(ctx, 1)
 		}
 	}
 	if s.queue != nil {
@@ -737,6 +776,8 @@ func (s *Sink) enqueue(ctx context.Context, item *captureItem) {
 	if s.queue == nil {
 		return // journal holds it; nothing confirms — reported, not lost
 	}
+	ctx = otel.GetTextMapPropagator().Extract(ctx, env.traceCarrier())
+	stream := inboundStream(env.Platform, env.AccountKey)
 	// Custody: copy EVERY fetchable media ref into the spool BEFORE the
 	// envelope is marshaled, so the stream never names bytes we do not
 	// hold. A fetch failure marks the ref `unavailable` — honest
@@ -749,19 +790,27 @@ func (s *Sink) enqueue(ctx context.Context, item *captureItem) {
 	var streamID, canonicalID string
 	backoff := 250 * time.Millisecond
 	for {
+		spanCtx, span := otel.Tracer("instagram-bridge").Start(ctx, "send "+stream,
+			trace.WithSpanKind(trace.SpanKindProducer),
+			trace.WithAttributes(
+				attribute.String("messaging.system", "redis"),
+				attribute.String("messaging.operation.type", "send"),
+				attribute.String("messaging.destination.name", stream),
+				attribute.String("nora.platform", env.Platform),
+			))
+		// Envelopes journaled without context acquire it on their first send.
+		if !trace.SpanContextFromContext(ctx).IsValid() {
+			env.injectContext(spanCtx)
+			ctx = otel.GetTextMapPropagator().Extract(ctx, env.traceCarrier())
+		}
 		env.QueuedMS = time.Now().UnixMilli()
 		payload, err := env.Marshal()
 		if err != nil {
-			slog.Error("envelope marshal failed", "error", errClass(err))
+			span.SetStatus(codes.Error, errClass(err))
+			span.End()
+			slog.ErrorContext(spanCtx, "envelope marshal failed", "error", errClass(err))
 			return
 		}
-		// Every attempt's span links back to the capture's producer span —
-		// retries stay bounded siblings of the same lineage, never
-		// children of a different trace. Queue-kind attribute rides at
-		// creation for the collector's span-head routing.
-		spanCtx, span := s.queueSpan(ctx, "bridge.enqueue", env,
-			attribute.String("bridge.platform", env.Platform),
-			attribute.String("bridge.kind", env.Kind))
 		streamID, canonicalID, err = s.queue.Enqueue(spanCtx, payload, env.SourceKey, env.EventID)
 		if err == nil {
 			span.End()
@@ -773,7 +822,7 @@ func (s *Sink) enqueue(ctx context.Context, item *captureItem) {
 		if ctx.Err() != nil {
 			return // shutdown; the journal still holds it for the next boot
 		}
-		s.metrics.Count("enqueue_retry")
+		s.enqueueRetry.Add(ctx, 1)
 		t := time.NewTimer(backoff)
 		select {
 		case <-ctx.Done():
@@ -801,14 +850,14 @@ func (s *Sink) enqueue(ctx context.Context, item *captureItem) {
 		s.halt(fmt.Sprintf("journal confirm failed: %v", err))
 		return
 	}
-	s.metrics.Count("enqueued")
+	s.enqueued.Add(ctx, 1)
 	// Replay suppression at the enqueue seam: the canonical alias differs
 	// from this envelope's submitted id only when the source already
 	// reached the stream under an earlier alias (a rotated-key replay).
 	// That fact already fanned out — do not emit it to compat again.
 	replayed := canonicalID != "" && canonicalID != env.EventID
 	if replayed {
-		s.metrics.Count("replay_suppressed")
+		s.replaySuppressed.Add(ctx, 1)
 	}
 	if env.Receipt != nil && s.receipt != nil {
 		s.pushReceipt(&captureItem{env: env, receiptOnly: true, canonicalID: canonicalID})
@@ -836,26 +885,25 @@ func (s *Sink) spoolMedia(ctx context.Context, env *Envelope, f mediaFetch) {
 	// than re-fetching or falsely degrading bytes we already hold.
 	if rec, ok := s.custody.Stat(key); ok {
 		wireRef(ref, rec, env)
-		s.metrics.Count("custody_reused")
+		s.custodyReused.Add(ctx, 1)
 		return
 	}
-	spanCtx, span := s.queueSpan(ctx, "bridge.custody_fetch", env,
-		attribute.String("bridge.platform", env.Platform))
+	spanCtx, span := otel.Tracer("instagram-bridge").Start(ctx, "bridge.custody_fetch")
 	rec, err := s.custody.FetchURL(spanCtx, s.httpClient, f.url, key, env.EventID)
 	if err != nil {
 		span.SetStatus(codes.Error, errClass(err))
 		span.End()
-		s.metrics.Count("custody_fetch_failed")
+		s.custodyFetchFailed.Add(ctx, 1)
 		// Explicit degradation the app can interpret: the ref stays, named
 		// unavailable, rather than the media pretending it never existed.
 		ref["unavailable"] = true
 		ref["unavailable_reason"] = errClass(err)
-		slog.Warn("media custody fetch failed; ref marked unavailable", "kind", errClass(err))
+		slog.WarnContext(spanCtx, "media custody fetch failed; ref marked unavailable", "kind", errClass(err))
 		return
 	}
 	span.End()
 	wireRef(ref, rec, env)
-	s.metrics.Count("custody_spooled")
+
 }
 
 // wireRef rewrites one media ref to its durable custody handle and records
@@ -930,12 +978,12 @@ func (s *Sink) doReceipt(ctx context.Context, env *Envelope, canonicalID string)
 		sender = env.SenderID
 	}
 	if !proj.ReceiptGranted(env.ConversationID, env.ConversationType, sender) {
-		s.metrics.Count("receipt_skipped")
+		s.receiptSkipped.Add(ctx, 1)
 		record("skipped_revoked")
 		return false
 	}
 	if s.actions == nil {
-		s.metrics.Count("receipt_skipped")
+		s.receiptSkipped.Add(ctx, 1)
 		slog.Warn("receipt skipped: action store not configured; journaled as skipped")
 		record("skipped_no_store")
 		return false
@@ -956,10 +1004,11 @@ func (s *Sink) doReceipt(ctx context.Context, env *Envelope, canonicalID string)
 		slog.Error("receipt request canonicalization failed", "error", errClass(err))
 		return true
 	}
+	ctx = otel.GetTextMapPropagator().Extract(ctx, env.traceCarrier())
 	outcome, row, err := s.actions.Reserve(ctx, actionID, OwnerEventReceipt, ownerID,
 		nil, "react", canon, hash)
 	if err != nil {
-		s.metrics.Count("receipt_failed")
+		s.receiptFailed.Add(ctx, 1)
 		slog.Warn("receipt reservation failed; lane retries", "kind", errClass(err))
 		return true
 	}
@@ -992,8 +1041,7 @@ func (s *Sink) doReceipt(ctx context.Context, env *Envelope, canonicalID string)
 		record(ActionUncertain)
 		return false
 	}
-	_, span := s.queueSpan(ctx, "bridge.receipt", env,
-		attribute.String("bridge.platform", env.Platform))
+	ctx, span := otel.Tracer("instagram-bridge").Start(ctx, "bridge.receipt")
 	err = s.receipt(ctx, env.ConversationID, messageIDOf(env), emoji)
 	// A lost answer is uncertain, not a retry candidate; a definite refusal
 	// (checkpoint) is rejected. Both are terminal for the queued receipt.
@@ -1022,85 +1070,11 @@ func (s *Sink) doReceipt(ctx context.Context, env *Envelope, canonicalID string)
 	span.End()
 	record(state)
 	if err == nil {
-		s.metrics.Count("receipt_sent")
+		s.receiptSent.Add(ctx, 1)
 	} else {
-		s.metrics.Count("receipt_failed")
+		s.receiptFailed.Add(ctx, 1)
 	}
 	return false
-}
-
-// injectTrace mints the capture's producer span and writes its W3C context
-// into the envelope BEFORE the journal append — the durable record and the
-// published payload carry the same trace identity downstream continues
-// from. An invalid extraction clears the field rather than publishing a
-// malformed context.
-func (s *Sink) injectTrace(env *Envelope) {
-	spanCtx, span := observability.Tracer().Start(context.Background(), "bridge.capture",
-		trace.WithSpanKind(trace.SpanKindProducer),
-		trace.WithAttributes(
-			attribute.String("bridge.platform", env.Platform),
-			attribute.String("bridge.kind", env.Kind),
-			attribute.String("nora.trace_kind", "queue"),
-		))
-	carrier := propagation.MapCarrier{}
-	propagation.TraceContext{}.Inject(spanCtx, carrier)
-	if env.Trace == nil {
-		env.Trace = map[string]any{}
-	}
-	for k, v := range carrier {
-		env.Trace[k] = v
-	}
-	// Validate what was written: a context that cannot round-trip is
-	// dropped, not published.
-	check := propagation.TraceContext{}.Extract(context.Background(), carrier)
-	if !trace.SpanContextFromContext(check).IsValid() {
-		delete(env.Trace, "traceparent")
-		delete(env.Trace, "tracestate")
-	}
-	span.End()
-}
-
-// queueSpan opens a NEW bounded producer root for one queue-side
-// operation (enqueue attempt, custody fetch, receipt), linked back to the
-// event's capture context. `nora.trace_kind=queue` is set AT CREATION —
-// the collector's queue-kind routing reads span-head attributes, so a
-// post-Start SetAttributes lands too late. A legacy envelope without a
-// trace context still gets a root; the link is simply absent — a nil
-// SpanStartOption must never reach Start (it panics on apply).
-func (s *Sink) queueSpan(ctx context.Context, name string, env *Envelope, attrs ...attribute.KeyValue) (context.Context, trace.Span) {
-	opts := []trace.SpanStartOption{
-		trace.WithNewRoot(),
-		trace.WithSpanKind(trace.SpanKindProducer),
-		trace.WithAttributes(append(
-			[]attribute.KeyValue{attribute.String("nora.trace_kind", "queue")},
-			attrs...)...),
-	}
-	if l := s.traceLink(env); l != nil {
-		opts = append(opts, l)
-	}
-	return observability.Tracer().Start(ctx, name, opts...)
-}
-
-// traceLink resolves the envelope's capture-time context into a span link
-// for bounded downstream spans (enqueue attempts, custody fetches,
-// receipts): every operation for one event names the same lineage without
-// pretending the capture span is still open.
-func (s *Sink) traceLink(env *Envelope) trace.SpanStartOption {
-	if env == nil || env.Trace == nil {
-		return nil
-	}
-	carrier := propagation.MapCarrier{}
-	for k, v := range env.Trace {
-		if sv, ok := v.(string); ok {
-			carrier[k] = sv
-		}
-	}
-	ext := propagation.TraceContext{}.Extract(context.Background(), carrier)
-	sc := trace.SpanContextFromContext(ext)
-	if !sc.IsValid() {
-		return nil
-	}
-	return trace.WithLinks(trace.Link{SpanContext: sc})
 }
 
 func messageIDOf(env *Envelope) string {

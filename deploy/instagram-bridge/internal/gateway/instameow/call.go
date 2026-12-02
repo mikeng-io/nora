@@ -40,10 +40,10 @@ import (
 	"strings"
 
 	"instagram-bridge/internal/domain"
-	"instagram-bridge/internal/observability"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -108,7 +108,7 @@ func graphqlAnswer(
 	// challenge or to login) keeps its own classification.
 	answered := resp != nil && resp.StatusCode >= 400
 	if err != nil && (!answered || needsHuman(err) || errors.Is(err, httpclient.ErrAccountSuspended)) {
-		failSpan(span, errorType(err), err)
+		failSpan(span, errorType(err))
 		return 0, nil, classify(err)
 	}
 	if resp != nil {
@@ -427,7 +427,7 @@ func restDo(ctx context.Context, issuer RESTIssuer, req restRequest) (int, []byt
 
 	sessionID, err := issuer.WebSessionID()
 	if err != nil || sessionID == "" {
-		failSpan(span, "web_session_id", errWebSessionID)
+		failSpan(span, "web_session_id")
 		return 0, nil, errWebSessionID
 	}
 	headers := issuer.BuildHeaders(true, false)
@@ -450,7 +450,7 @@ func restDo(ctx context.Context, issuer RESTIssuer, req restRequest) (int, []byt
 	if req.webForm {
 		jazoest, fbDTSG, rolloutHash, tokErr := issuer.WebFormTokens()
 		if tokErr != nil || jazoest == "" || fbDTSG == "" || rolloutHash == "" {
-			failSpan(span, "web_form_tokens", errWebFormTokens)
+			failSpan(span, "web_form_tokens")
 			return 0, nil, errWebFormTokens
 		}
 		// A copy: the caller's form is never mutated.
@@ -496,7 +496,7 @@ func restDo(ctx context.Context, issuer RESTIssuer, req restRequest) (int, []byt
 			// typed and GraphQL calls, never for a request this bridge
 			// issues itself. restStatusError reads that body.
 			outErr := restStatusError(label, status, raw)
-			failSpan(span, errorType(outErr), outErr)
+			failSpan(span, errorType(outErr))
 			if status < 500 {
 				outErr = &restAnswered{err: outErr, status: status, body: raw}
 			}
@@ -517,7 +517,7 @@ func restDo(ctx context.Context, issuer RESTIssuer, req restRequest) (int, []byt
 			}
 			err = &fixedTextError{msg: msg, cause: err}
 		}
-		failSpan(span, errorType(err), err)
+		failSpan(span, errorType(err))
 		return status, nil, classify(err)
 	}
 	if noRedirect && status >= 300 && status < 400 {
@@ -525,7 +525,7 @@ func restDo(ctx context.Context, issuer RESTIssuer, req restRequest) (int, []byt
 		// plus the one thing it misses: a redirect to /accounts/login/ is a
 		// dead session. Anything else is refused as an unexpected redirect.
 		outErr := redirectError(label, resp)
-		failSpan(span, errorType(outErr), outErr)
+		failSpan(span, errorType(outErr))
 		return status, nil, &restAnswered{err: outErr, status: status}
 	}
 	if status != http.StatusOK {
@@ -693,7 +693,7 @@ func isTooLarge(err error) bool {
 
 // startUpstream opens the CLIENT span for one call to Instagram.
 func startUpstream(ctx context.Context, name string, attrs ...attribute.KeyValue) (context.Context, trace.Span) {
-	return observability.Tracer().Start(ctx, name,
+	return otel.Tracer("instagram-bridge").Start(ctx, name,
 		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(attrs...),
 	)
@@ -702,19 +702,18 @@ func startUpstream(ctx context.Context, name string, attrs ...attribute.KeyValue
 // endUpstream closes it, marking it failed with a classified `error.type`.
 func endUpstream(span trace.Span, err error) {
 	if err != nil {
-		failSpan(span, errorType(err), err)
+		failSpan(span, errorType(err))
 	}
 	span.End()
 }
 
-func failSpan(span trace.Span, kind string, err error) {
+func failSpan(span trace.Span, kind string) {
 	span.SetAttributes(attribute.String("error.type", kind))
-	span.RecordError(err)
+	span.RecordError(errors.New(kind))
 	span.SetStatus(codes.Error, kind)
 }
 
-// errorType names a failure by what it MEANS, in the vocabulary a reader of
-// Jaeger acts on differently. It reads the RAW error, as docs/design/platform/instagram.md did.
+// errorType classifies upstream failures without emitting the upstream payload.
 func errorType(err error) string {
 	switch {
 	case needsHuman(err):

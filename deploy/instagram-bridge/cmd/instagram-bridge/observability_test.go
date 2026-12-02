@@ -93,7 +93,7 @@ const (
 
 // A request carrying Nora's traceparent is part of Nora's trace, and its span
 // is named by pattern. A raw-path name would put a person's igid into the span
-// NAME, where Jaeger indexes it, and split one route into a series per person.
+// NAME, where the trace backend indexes it, and split one route into a series per person.
 func TestServerSpanContinuesTheCallersTraceAndIsNamedByPattern(t *testing.T) {
 	rec := recordSpans(t)
 	b := newTestBridge(t, &fakeIG{})
@@ -223,7 +223,7 @@ func writeCases() []writeCase {
 // caller's trace (Nora sends `traceparent` on every write), carries
 // `http.route`, and has exactly one upstream span per instameow call as its
 // children. A raw-path span name would put a thread and message id into the
-// NAME, where Jaeger indexes it, and split one route into a series per room.
+// NAME, where the trace backend indexes it, and split one route into a series per room.
 func TestEveryWriteRouteIsOneTracedRequestWithOneSpanPerUpstreamCall(t *testing.T) {
 	for _, wc := range writeCases() {
 		t.Run(wc.name, func(t *testing.T) {
@@ -314,7 +314,7 @@ func assertNothingCarries(t *testing.T, rec *tracetest.SpanRecorder, logs *bytes
 // envelope. Checked across every place a span carries text, on the success
 // path of EVERY write route in one conversation (the text is sent, then the
 // message is reacted to, unsent, and the room shown typing), because a span
-// that "looks fine" in Jaeger cannot show what it should not contain.
+// that "looks fine" in the trace backend cannot show what it should not contain.
 func TestMessageTextNeverEntersASpan(t *testing.T) {
 	rec := recordSpans(t)
 	logs := captureLogs(t)

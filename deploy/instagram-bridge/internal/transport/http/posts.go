@@ -24,7 +24,7 @@ package httptransport
 //     `{shortcode}` placeholder of the route pattern: the span name and
 //     `http.route` are the pattern, and `url.path`, which otelhttp fills with
 //     the raw path, is overwritten with the pattern too
-//     (observability.PatternOnlyRoute). The gateway keeps the numeric media id
+//     (patternOnlyRoute). The gateway keeps the numeric media id
 //     (the same post, re-encoded) out of its span.
 
 import (

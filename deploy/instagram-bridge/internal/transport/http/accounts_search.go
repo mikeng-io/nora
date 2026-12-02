@@ -186,7 +186,7 @@ func (s *Server) handleAccountsSearch(w http.ResponseWriter, r *http.Request) {
 	// It rides the request's own server span rather than a log line, which
 	// keeps this route on "per-request success is not logged"
 	// (internal/observability) while still giving the search probe (docs/design/platform/instagram.md)'s probe something to
-	// read in Jaeger.
+	// read in the trace backend.
 	trace.SpanFromContext(r.Context()).SetAttributes(
 		attribute.Int("instagram.search.result_count", len(results)))
 	writeJSON(w, http.StatusOK, searchAccountsBody{Items: accountSummariesOf(results), NextCursor: nil})

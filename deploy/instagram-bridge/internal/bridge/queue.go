@@ -29,6 +29,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -72,16 +73,23 @@ type Queue struct {
 func NewQueue(url, platform, accountKey, group string) (*Queue, error) {
 	opts, err := redis.ParseURL(url)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("invalid Redis connection URL")
 	}
+	client := redis.NewClient(opts)
+	// XADD arguments include the entire envelope.
+	_ = redisotel.InstrumentTracing(client, redisotel.WithDBStatement(false))
 	return &Queue{
-		client: redis.NewClient(opts),
+		client: client,
 		script: redis.NewScript(enqueueLua),
-		stream: "nq:in:" + platform + ":" + accountKey,
+		stream: inboundStream(platform, accountKey),
 		dedupe: "nq:dedupe:",
 		src:    "nq:src:",
 		group:  group,
 	}, nil
+}
+
+func inboundStream(platform, accountKey string) string {
+	return "nq:in:" + platform + ":" + accountKey
 }
 
 // Close releases the client.

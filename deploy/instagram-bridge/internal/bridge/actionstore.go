@@ -23,6 +23,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -101,7 +102,16 @@ type ActionStore struct {
 
 // NewActionStore connects (lazily) via the DATABASE_URL-style dsn.
 func NewActionStore(ctx context.Context, dsn, platform, accountKey string) (*ActionStore, error) {
-	pool, err := pgxpool.New(ctx, canonicalDSN(dsn))
+	cfg, err := pgxpool.ParseConfig(canonicalDSN(dsn))
+	if err != nil {
+		return nil, err
+	}
+	cfg.ConnConfig.Tracer = otelpgx.NewTracer(
+		otelpgx.WithTrimSQLInSpanName(),
+		otelpgx.WithDisableSQLStatementInAttributes(),
+		otelpgx.WithDisableConnectionDetailsInAttributes(),
+	)
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
