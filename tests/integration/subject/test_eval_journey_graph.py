@@ -131,6 +131,25 @@ async def test_rescheduled_means_a_superseded_trigger_with_an_open_replacement(s
     assert await graph.matches("intention", spec)
 
 
+async def test_intention_ending_requires_the_expected_ending_and_witness(scenario):
+    await seed_due(scenario, "promised", **{"pass": "origin"})
+    await scenario.item("witness")
+    await scenario.item("other-witness")
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
+    await graph.record("request", Cause(passes=("origin",)), {"due": "intention"}, 1)
+    for message in ("witness", "other-witness"):
+        cause = Cause(await _admitted(scenario, message))
+        await graph.record(message, cause, {message: "message"}, 1)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == "promised").values(
+            state="ended", ending="achieved", ended_at=AT))
+    await write_edge(scenario, "promised", "witness", "closed_by")
+    spec = {"ref": "due", "state": "ended", "ending": "achieved", "witness": "witness"}
+    assert await graph.matches("intention", spec)
+    assert not await graph.matches("intention", {**spec, "ending": "dropped"})
+    assert not await graph.matches("intention", {**spec, "witness": "other-witness"})
+
+
 async def test_failed_act_check_rejects_an_intention_that_ended(scenario):
     await seed_due(scenario, "promised")
     context = replace(CONTEXT, occasion="called")

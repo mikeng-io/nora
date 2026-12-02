@@ -275,7 +275,8 @@ class JourneyGraph:
         if any(act["act_kind"] == "delivery" and act["verdict"] == "done" for act in acts):
             return Settled("delivered", receipt)
         if silence is not None:
-            return Settled("silent", receipt, reason=silence["silence_reason"])
+            reason = silence["silence_reason"] or "pass_silence"
+            return Settled("silent", receipt, reason=reason)
         if acts:
             return Settled("settled", receipt)
         raise EvidenceError("closed proactive pass has no owned outcome")
