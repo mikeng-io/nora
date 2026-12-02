@@ -48,6 +48,7 @@
 | design | [design/media/presentation.md](design/media/presentation.md) | how media and its readings are put to the model and to people |
 | design | [design/media/reading.md](design/media/reading.md) | the media read lane, windows, coverage, timeouts and cancellation |
 | design | [design/obs/README.md](design/obs/README.md) | observability, the evidence a claim about a turn is re-derived from |
+| design | [design/obs/contract.md](design/obs/contract.md) | the telemetry contract every Nora service meets, whatever its runtime |
 | design | [design/people/README.md](design/people/README.md) | people, units and rooms, who Nora recognises and where she speaks with them |
 | design | [design/people/authority.md](design/people/authority.md) | admission, scoped grants and the one management boundary that changes them |
 | design | [design/people/direct-messages.md](design/people/direct-messages.md) | a person's private conversation with Nora across their linked accounts |
@@ -118,6 +119,7 @@
 | adr | [adr/0038-bound-automatic-validation-and-run-full-tests-on-demand.md](adr/0038-bound-automatic-validation-and-run-full-tests-on-demand.md) | Bound automatic validation and run full tests on demand |
 | adr | [adr/0039-nora-assets-and-nora-site-leave-this-repo.md](adr/0039-nora-assets-and-nora-site-leave-this-repo.md) | Her art and the public site leave this repository |
 | adr | [adr/0040-every-release-is-a-patch-and-the-deploy-checks-the-host.md](adr/0040-every-release-is-a-patch-and-the-deploy-checks-the-host.md) | Every release is a patch; minor and major are owner milestones; the deploy checks the host |
+| adr | [adr/0041-opentelemetry-standard-is-the-observability-contract.md](adr/0041-opentelemetry-standard-is-the-observability-contract.md) | The OpenTelemetry standard, unchanged, is Nora's observability contract |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |

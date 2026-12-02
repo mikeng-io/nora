@@ -2,87 +2,114 @@
 class: design
 subject: observability, the evidence a claim about a turn is re-derived from
 owns:
-  - trace roots own their stages: "one root span per entry point, its stages and actions its children; spawned work attaches its intended context explicitly"
-  - trace content boundary: "a trace carries a model call's full input and output, to a sink the operator owns, and nowhere else"
-  - silent failure: "Nora is silent when a turn fails, so broken looks like quiet; failures are made legible by counters and traces, never by error text to the room"
+  - telemetry contract: "OpenTelemetry semantic conventions, W3C Trace Context and OTLP are the whole contract; every service speaks it through the stock SDK"
+  - one message, one trace: "a message's work in every service is one trace, rooted at its capture; a retry is a sibling linked to the attempt before it"
+  - one collector: "every signal from every service reaches one collector, and only the collector decides retention, redaction and enrichment"
+  - silent failure: "Nora is silent when a turn fails, so broken looks like quiet; failures are made legible by telemetry, never by error text to the room"
 area: obs
 links:
+  - {to: docs/design/obs/contract.md, rel: uses}
   - {to: docs/design/cognition/execution.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/platform/README.md, rel: uses}
   - {to: docs/operations/observability.md, rel: uses}
 ---
 
 # Observability
 
 Nora's claims about what she did are only as good as what can be read back. The
-trace of a turn is the evidence for every statement about it: what the model
-saw, which tools ran, what was delivered, and under which doctrine. Nothing
-here is cognition state: observability records what the loops did and decides
-nothing in them.
+trace of a message is the evidence for every statement about it: where it was
+captured, what was stored, what the model saw and said, which tools ran and what
+was delivered. Observability records what the loops did and decides nothing in
+them.
 
-How the pieces are deployed, queried and recovered is in
-[operations](../../operations/observability.md).
+Nora adopts OpenTelemetry as it is. Where a stock SDK, instrumentation library,
+semantic convention or collector component does the job, it is used unchanged;
+Nora writes only what no standard covers. How the pieces are deployed, queried
+and recovered is in [operations](../../operations/observability.md).
 
 ## Parts
 
-| part | answers |
-|---|---|
-| **traces** | what happened in one pass, in order, and what each model call saw and said |
-| **metrics** | how often, how long and how many, across passes |
-| **logs** | what the process said where no span applies |
+| part | what it is | owns |
+|---|---|---|
+| **instrumentation** | the stock OpenTelemetry SDK in every service, with the community instrumentation for its HTTP, database, Redis and logging libraries | describing what happened, in standard names |
+| **domain spans** | the few spans no library can open: a message's capture, ingest, a turn, a background pass | naming Nora's own units of work |
+| **collector** | one OpenTelemetry Collector on the host | sampling, redaction, enrichment, span-derived metrics, export |
+| **backend** | SigNoz, owner-operated on the host | storage, query, dashboards, alerts |
 
-## Roots and stages
+Every service, in every runtime (Python, Node, Go), exports traces, metrics and
+logs over OTLP to the one collector. There is no second collector, no second
+trace store, no scrape endpoint and no log file reader. The contract every
+service meets is [contract](contract.md).
 
-Every entry point has exactly one **root span**: a pass of either loop
-([execution](../cognition/execution.md)), an ingest job, a reading, a deferred
-delivery. Its stages and actions are its children, so a trace has one shape
-whatever started it.
+## One message, one trace
 
-Spawned work does not inherit its caller's context. A task that outlives its
-caller, or whose duration would hold the caller's trace open, **attaches the
-context it intends**: to the root it belongs under, or to its own root. A
-detached job that makes model calls opens its own root and declares it holds
-one; it is not dropped for being detached.
+A message is one trace across every service that handles it:
 
-A root declares what it holds. A root with a model call under it is kept as a
-trace; a root with none is counted, not kept. A job mislabelled as the second
-disappears from the evidence while its counters say it ran.
+1. the bridge that captures it opens the root and writes its context into the
+   queue envelope;
+2. each attempt to process it continues that context as a child; ingest,
+   comprehension, the turn, its model and tool calls, the stores they touch
+   and the follow-on work the message causes are children in turn;
+3. an outbound action carries the context to the bridge, whose delivery is a
+   child;
+4. a retry or reclaim is a new child of the same root and links to the attempt
+   before it, so a failed attempt and its recovery read as one story.
 
-Provenance on a span is ids and hashes only: the pass, the room, the doctrine
-revision. No content rides in an attribute that is meant only to identify.
+No span is held open across a wait. A span covers active work and ends with
+it; queue time is the gap between a parent's end and a child's start, measured
+on the consuming span. A trace can therefore outlive every span in it.
+
+Work no message caused, such as a Dreamer tick, a Cognition wake, a presence
+collection or a scheduled delivery, opens its own root. Work it spawns that
+outlives the spawner continues the root it belongs to, never whichever span
+happened to be current.
+
+## Retention is the collector's
+
+Services export every span they record. Whether a trace is kept is decided once,
+in the collector, after the trace is complete: every trace with an error, a
+model call or an unusual duration is kept, and the routine rest is sampled. No
+application code carries a retention hint, and a head sampler never drops a
+root, because a root that later fails would be lost before its failure existed.
 
 ## What a trace carries
 
-A trace carries each model call's full input and output, including the room
-text and the injected context, and the arguments and results of tools. Debugging
-and evaluation need to read them, and a reading that cannot be reproduced from
-its trace is not evidence.
-
-- The sink is one the operator owns and operates, on the host. The disclosure
-  boundary is whoever can read the sink: the same people who can read the record
-  those messages already sit in.
-- Nothing is exported off the host. A sink somewhere else is a new disclosure
-  that needs its own decision; nothing in the code would notice that change on
-  its own.
-- Scope is enforced when a pass is assembled, never when a span is exported
-  ([boundaries](../cognition/boundaries.md)). By the time a span exists, the
-  disclosure it records was already authorised, so the guards that bound what
-  reaches a room do not bound what reaches a trace.
-- Withholding content is a decision about fields: transcript, tool results and
-  the doctrine are different disclosures, and a switch that cannot tell them
-  apart removes the evidence along with the exposure.
+- A trace carries each model call's full input and output, and the arguments and
+  results of tools, in the GenAI semantic conventions. Debugging and evaluation
+  read them; a reading that cannot be reproduced from its trace is not evidence.
+- The sink is one the operator owns and operates, on the host. Nothing is
+  exported off the host; a sink elsewhere is a new disclosure that needs its
+  own decision.
+- Redaction is one policy in the collector, applied to every service at once:
+  identifiers and coordinates are hashed or removed there, not by each
+  service's own allowlist. Credentials never leave a process: a secret is
+  scrubbed at the source before any exporter sees it.
+- Scope is enforced when a pass is assembled ([boundaries](../cognition/boundaries.md)).
+  By the time a span exists, the disclosure it records was already authorised.
 
 ## Instruments
 
-- Every instrument keeps its three outcomes apart, as the anchor requires
+- Every domain instrument keeps its three outcomes apart, as the anchor requires
   ([execution](../cognition/execution.md)): a wiring gap or a failed read is
   unavailable, never an empty result.
-- A metric is declared once, has a call site, and takes its labels from the
-  code that emits it. A declared series nothing can increment is a lie.
+- Request rate, errors and duration come from spans in the collector, not from
+  hand-written counters. A hand-written metric exists only for what no span
+  describes: a state, a depth, an age.
+- A bridge publishes the state of its own upstream connection. A heartbeat
+  proves the bridge process, never the platform behind it.
 - Every zero is paired with a positive control, so a count of nothing can be
   told from an instrument that is off.
-- The cost of a stage is measured as well as its result, and a log line is not
-  a metric.
+
+## Limits
+
+- One backend cannot report its own death. An absence alert evaluated by the
+  backend says nothing when the backend is down; an external dead-man check is
+  outside this design.
+- Telemetry is never load-bearing. An unreachable collector costs telemetry,
+  bounded by the SDK's retry and queue, and never a message, a turn or a send.
+- What a process prints before its SDK starts survives only in the container
+  runtime's own log.
 
 ## Build identity
 

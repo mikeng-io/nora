@@ -48,6 +48,7 @@
 | computer scope | the unit or private-DM binding that owns one computer's workspace, sessions and browser |  | [design/computer/README.md](design/computer/README.md) |
 | computer session | one task continuing across passes, derived from observed events and never model-written |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
 | context header | the authored framing that opens a pass's context, stating why the pass is awake and what context is already present |  | [design/agent/assembly.md](design/agent/assembly.md) |
+| context propagation | W3C Trace Context crosses every boundary, the queue envelope included, through the stock propagator |  | [design/obs/contract.md](design/obs/contract.md) |
 | continuity | what carries a pass over a previous one is persisted context, never a retained agent |  | [design/agent/README.md](design/agent/README.md) |
 | conversation | one platform chat admitted as a room, holding one or more conversation ids of which one is the stable primary |  | [design/people/rooms.md](design/people/rooms.md) |
 | conversation id | one platform thread identifier, what arrived, which a platform may change; a room may hold several and a conversation id belongs to at most one room |  | [design/people/rooms.md](design/people/rooms.md) |
@@ -132,7 +133,9 @@
 | Nora's own accounts |  |  | [design/people/identity.md](design/people/identity.md) |
 | normalized message | the one typed value every platform's inbound message becomes, and the only form the app reads |  | [design/conversation/README.md](design/conversation/README.md) |
 | occasion | any place a prompt reaches a model; each one is declared and assembled, never hand-built |  | [design/agent/README.md](design/agent/README.md) |
+| one collector | every signal from every service reaches one collector, and only the collector decides retention, redaction and enrichment |  | [design/obs/README.md](design/obs/README.md) |
 | one identity |  |  | [design/people/identity.md](design/people/identity.md) |
+| one message, one trace | a message's work in every service is one trace, rooted at its capture; a retry is a sibling linked to the attempt before it |  | [design/obs/README.md](design/obs/README.md) |
 | OODAS | the stage model both loops run: observe, orient, decide, act, study |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | operation outcomes |  |  | [design/people/authority.md](design/people/authority.md) |
 | orchestrator |  |  | [engineering/orchestration.md](engineering/orchestration.md) |
@@ -188,9 +191,10 @@
 | scoped authority |  |  | [design/people/authority.md](design/people/authority.md) |
 | scroll is the timeline | each stage scene is scrubbed by scroll position, plays backwards on scroll up, and never traps the wheel, the keyboard or find-in-page |  | [design/appearance/motion.md](design/appearance/motion.md) |
 | security scan scope | the runtime code a security scan or finding triage judges, and the code behind each trust boundary |  | [engineering/security-triage.md](engineering/security-triage.md) |
+| service identity | every signal names its service, release and environment through the standard resource |  | [design/obs/contract.md](design/obs/contract.md) |
 | sessionless | Nora's continuity lives in persisted records and the graph, not in a retained agent or SDK session; each pass assembles context for a fresh agent, while bounded computer and browser sessions still exist |  | [design/agent/README.md](design/agent/README.md) |
 | signal bridge | the wrapper that supervises the unmodified signal-cli and owns capture, queueing and the platform contract for Signal |  | [design/platform/signal.md](design/platform/signal.md) |
-| silent failure | Nora is silent when a turn fails, so broken looks like quiet; failures are made legible by counters and traces, never by error text to the room |  | [design/obs/README.md](design/obs/README.md) |
+| silent failure | Nora is silent when a turn fails, so broken looks like quiet; failures are made legible by telemetry, never by error text to the room |  | [design/obs/README.md](design/obs/README.md) |
 | skill | a bundle of instructions for one domain, loaded on need and never from a message |  | [design/agent/doctrine.md](design/agent/doctrine.md) |
 | social agent | Nora as a participant in ongoing relationships and shared situations, with messaging, voice, cognition and her computer as connected parts whose availability is configuration |  | [design/cognition/README.md](design/cognition/README.md) |
 | social router | the single choke point that resolves a named person, handle or link to one network subject before any read |  | [design/social/README.md](design/social/README.md) |
@@ -207,6 +211,8 @@
 | surface | where Nora's words land: a room is a private surface she belongs to, a public post a public surface read by strangers, and a voice channel a surface of a room, not a room |  | [design/cognition/acts.md](design/cognition/acts.md) |
 | Tabular Rule | a number that updates reserves its width and uses tabular figures |  | [design/appearance/typography.md](design/appearance/typography.md) |
 | tag | a message that addresses Nora by mention, reply or trigger text and opens one called pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
+| telemetry contract | OpenTelemetry semantic conventions, W3C Trace Context and OTLP are the whole contract; every service speaks it through the stock SDK |  | [design/obs/README.md](design/obs/README.md) |
+| telemetry names | a fact has one name, the semantic convention's where one exists and `nora.*` only where none does |  | [design/obs/contract.md](design/obs/contract.md) |
 | tension | a lesson refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | terminal verb | a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome |  | [design/agent/tools.md](design/agent/tools.md) |
 | the parts and connections of identity |  |  | [design/people/README.md](design/people/README.md) |
@@ -219,9 +225,7 @@
 | tool pool | the tools an occasion may call, one admitted set drawn from the registry |  | [design/agent/tools.md](design/agent/tools.md) |
 | tool surface | the resident tools, the shelf and the catalogue, three views of one admitted set |  | [design/agent/tools.md](design/agent/tools.md) |
 | topology |  |  | [design/people/rooms.md](design/people/rooms.md) |
-| trace content boundary | a trace carries a model call's full input and output, to a sink the operator owns, and nowhere else |  | [design/obs/README.md](design/obs/README.md) |
 | trace redaction options | the levers that change what a trace carries, what each costs and what each cannot reach |  | [operations/trace-redaction.md](operations/trace-redaction.md) |
-| trace roots own their stages | one root span per entry point, its stages and actions its children; spawned work attaches its intended context explicitly |  | [design/obs/README.md](design/obs/README.md) |
 | track source |  |  | [design/voice/music.md](design/voice/music.md) |
 | turn | one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | unit | the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates |  | [design/people/rooms.md](design/people/rooms.md) |
