@@ -22,14 +22,14 @@ from aiohttp import web
 from opentelemetry import trace
 
 from evals import recall, situation
-from evals.case import Case, Stimulus
+from evals.case import Case, Seed, Stimulus
 from evals.checks import CheckResult
 from evals.dispatch import Measured, dispatch, whole_trial
 from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
 from evals.judge import CanonicalJudge, JudgeResult
 from evals.outcome import ERROR
 from evals.plan import SUBJECT_PINS
-from evals.projection import UNSETTLED_SPANS, TrialProjection, project
+from evals.projection import SEED_WRITTEN, UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
 from evals.receipt import wire_usage
 from evals.rollup import roll_up
@@ -55,6 +55,7 @@ from nora.subject.obtain import (
 from nora.subject.run_budget_transport import bounded_http_client
 from nora.subject.sandbox import sandbox_as_of
 from nora.subject.sandbox_roster import RecordedRoster
+from nora.subject.seed import seed_compute_job, seed_document
 from nora.subject.transport import held_states
 
 _LOG = logging.getLogger(__name__)
@@ -72,6 +73,35 @@ class Trial:
     judgments: tuple[JudgeResult, ...] = ()
     error: str | None = None
     usage: dict[str, int | None] = field(default_factory=dict)
+
+
+async def _write_seed(case: Case, subject: Subject, cut: datetime) -> tuple[int, int] | None:
+    """Record successful seed writes before the first stimulus's evidence window closes."""
+    if case.seed is None:
+        return None
+    evidence = current()
+    assert evidence is not None
+    cursor = evidence.cursor()
+    for document in case.seed.documents:
+        stored = await seed_document(subject, document_id=document.id, title=document.title,
+                                     body=document.body)
+        evidence.record(SEED_WRITTEN, store="documents", row_id=str(stored.summary.id),
+                        created_by=stored.summary.created_by, written_by=stored.written_by,
+                        at_ms=case.anchor.before_ms)
+    first = case.stimuli[0].message if case.stimuli else None
+    for job in case.seed.compute_jobs:
+        stored_job = await seed_compute_job(
+            subject, delivered=job.state == "delivered", report=job.report,
+            document_ids=job.document_ids, requester=first.sender.person_id if first else "eval",
+            cut=cut,
+        )
+        evidence.record(SEED_WRITTEN, store="compute_jobs", row_id=str(stored_job.id),
+                        created_by=stored_job.payload.get("created_by"),
+                        state=stored_job.state.value,
+                        completed_at=(stored_job.completed_at.isoformat()
+                                      if stored_job.completed_at else None),
+                        at_ms=case.anchor.before_ms)
+    return cursor
 
 
 async def _facts(
@@ -221,8 +251,10 @@ class Runner:
     async def _restore(self, case: Case) -> Trial:
         if "computer" in case.requires and not is_eval_computer_scope(self.computer_scope or ""):
             raise EvidenceError("case requires a reserved eval computer scope")
-        if case.seed:
-            raise EvidenceError("case seed execution is unavailable")
+        if case.seed is not None and case.counterfactual is None:
+            raise EvidenceError("seed requires counterfactual")
+        if case.seed is not None and not isinstance(case.seed, Seed):
+            raise EvidenceError("invalid case seed")
         rubrics = load_rubrics(self.rubrics)
         for row in case.expect:
             if row.judge is not None:
@@ -270,6 +302,7 @@ class Runner:
         async with environment:
             subject = await obtain(replace(spec, environment=environment))
             _require(case, subject)
+            seed_cursor = await _write_seed(case, subject, cut)
             driver = JourneyDriver(subject)
             bridge.wire_actions(driver.runtime, driver.semantic_now_ms)
             facts = await _facts(case, subject, cut, policy)
@@ -280,7 +313,7 @@ class Runner:
                                    served_model=self.served_judge_model,
                                    client=bounded_http_client() if gateway else None)
             try:
-                measured = await self._drive(case, driver, facts)
+                measured = await self._drive(case, driver, facts, seed_cursor)
                 checked, judged = await dispatch(
                     case.expect, measured, judge, rubrics, url_world=playback.url_world)
             finally:
@@ -291,6 +324,7 @@ class Runner:
 
     async def _drive(
         self, case: Case, driver: JourneyDriver, facts: tuple[EvidenceItem, ...],
+        seed_cursor: tuple[int, int] | None,
     ) -> dict[str, Measured]:
         """Each stimulus in order, projected from its own window as it settles."""
         evidence = current()
@@ -302,7 +336,8 @@ class Runner:
         async with driver:
             scope = effect_scope(driver.subject)
             for index, stimulus in enumerate(case.stimuli):
-                cursor = evidence.cursor()
+                cursor = (seed_cursor if index == 0 and seed_cursor is not None
+                          else evidence.cursor())
                 boundary = await effect_boundary(driver.engine)
                 with tracer.start_as_current_span("eval.stimulus") as span:
                     admitted, settled = await self._stimulus(driver, stimulus, index, admitted)

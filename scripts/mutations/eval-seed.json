@@ -1,0 +1,114 @@
+[
+  {
+    "name": "the document seed is skipped",
+    "file": "evals/runner.py",
+    "old": "for document in case.seed.documents:",
+    "new": "for document in ():",
+    "target": "tests/integration/subject/test_eval_seed.py::test_seeded_document_is_read_by_document_read"
+  },
+  {
+    "name": "running jobs lose the firing state",
+    "file": "nora/subject/seed.py",
+    "old": "state=ComputeJobState.FIRING,",
+    "new": "state=ComputeJobState.DONE,",
+    "target": "tests/integration/subject/test_eval_seed.py::test_seeded_running_job_reports_firing"
+  },
+  {
+    "name": "the job seed is skipped",
+    "file": "evals/runner.py",
+    "old": "for job in case.seed.compute_jobs:",
+    "new": "for job in ():",
+    "target": "tests/integration/subject/test_eval_seed.py::test_seeded_running_job_reports_firing"
+  },
+  {
+    "name": "delivered jobs lose their result and receipt",
+    "file": "nora/subject/seed.py",
+    "old": "if delivered and not await store.mark(",
+    "new": "if False and not await store.mark(",
+    "target": "tests/integration/subject/test_eval_seed.py::test_seeded_delivered_job_reports_its_report"
+  },
+  {
+    "name": "delivered jobs omit the completion receipt",
+    "file": "nora/subject/seed.py",
+    "old": "job_id, ComputeJobState.DONE, completed_at=cut,",
+    "new": "job_id, ComputeJobState.DONE,",
+    "target": "tests/integration/subject/test_eval_seed.py::test_seeded_delivered_job_reports_its_report"
+  },
+  {
+    "name": "the loader accepts a seed without counterfactual",
+    "file": "evals/case.py",
+    "old": "if \"seed\" in row and counterfactual is None:",
+    "new": "if False:",
+    "target": "tests/unit/test_eval_case.py::test_seed_requires_an_anchored_counterfactual"
+  },
+  {
+    "name": "the loader accepts an unknown seed kind",
+    "file": "evals/case.py",
+    "old": "seed = _mapping(value, \"seed\", allowed={\"documents\", \"compute_jobs\"})",
+    "new": "seed = _mapping(value, \"seed\")",
+    "target": "tests/unit/test_eval_case.py::test_seed_rejects_unknown_kinds_and_malformed_rows"
+  },
+  {
+    "name": "the runner accepts a seed without counterfactual",
+    "file": "evals/runner.py",
+    "old": "if case.seed is not None and case.counterfactual is None:",
+    "new": "if False:",
+    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_an_invalid_seed_is_an_error_before_the_first_stimulus[no-counterfactual]"
+  },
+  {
+    "name": "the runner accepts an invalid seed kind",
+    "file": "evals/runner.py",
+    "old": "if case.seed is not None and not isinstance(case.seed, Seed):",
+    "new": "if False:",
+    "target": "tests/integration/subject/test_eval_runner_refusals.py::test_an_invalid_seed_is_an_error_before_the_first_stimulus[unknown-kind]"
+  },
+  {
+    "name": "seed writer errors are swallowed",
+    "file": "evals/runner.py",
+    "old": "            seed_cursor = await _write_seed(case, subject, cut)",
+    "new": "            try:\n                seed_cursor = await _write_seed(case, subject, cut)\n            except Exception:\n                seed_cursor = None",
+    "target": "tests/integration/subject/test_eval_seed.py::test_a_seed_writer_failure_errors_before_ingress"
+  },
+  {
+    "name": "seed evidence is omitted from happened",
+    "file": "evals/projection.py",
+    "old": "happened = seeded + tuple(",
+    "new": "happened = tuple(",
+    "target": "tests/integration/subject/test_eval_seed.py::test_seeded_document_is_read_by_document_read"
+  },
+  {
+    "name": "the first evidence window omits seed events",
+    "file": "evals/runner.py",
+    "old": "cursor = (seed_cursor if index == 0 and seed_cursor is not None\n                          else evidence.cursor())",
+    "new": "cursor = evidence.cursor()",
+    "target": "tests/integration/subject/test_eval_seed.py::test_seeded_document_is_read_by_document_read"
+  },
+  {
+    "name": "document creator provenance is wrong",
+    "file": "nora/subject/seed.py",
+    "old": "created_by=\"eval\",",
+    "new": "created_by=\"generated-other\",",
+    "target": "tests/integration/subject/test_eval_seed.py::test_seeded_document_is_read_by_document_read"
+  },
+  {
+    "name": "document writer provenance is wrong",
+    "file": "nora/subject/seed.py",
+    "old": "written_by=\"eval\"),",
+    "new": "written_by=\"generated-other\"),",
+    "target": "tests/integration/subject/test_eval_seed.py::test_seeded_document_is_read_by_document_read"
+  },
+  {
+    "name": "job creator provenance is wrong",
+    "file": "nora/subject/seed.py",
+    "old": "payload = {\"created_by\": \"eval\"}",
+    "new": "payload = {\"created_by\": \"generated-other\"}",
+    "target": "tests/integration/subject/test_eval_seed.py::test_seeded_running_job_reports_firing"
+  },
+  {
+    "name": "the canonical runner imports the legacy circle",
+    "file": "evals/runner.py",
+    "old": "from nora.subject.computer_dependency import EvalComputer",
+    "new": "from nora.subject.computer_dependency import EvalComputer\nimport nora.subject.circle",
+    "target": "tests/architecture/test_canonical_runner_has_no_circle_fakes.py::test_canonical_runner_has_no_circle_fakes"
+  }
+]
