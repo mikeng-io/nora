@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, cast, get_args
+from uuid import UUID
 
 import yaml
 
@@ -91,6 +92,26 @@ class Expectation:
 
 
 @dataclass(frozen=True, slots=True)
+class DocumentSeed:
+    id: UUID
+    title: str
+    body: str
+
+
+@dataclass(frozen=True, slots=True)
+class ComputeJobSeed:
+    state: Literal["running", "delivered"]
+    report: str | None
+    document_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Seed:
+    documents: tuple[DocumentSeed, ...] = ()
+    compute_jobs: tuple[ComputeJobSeed, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Case:
     id: str
     version: int
@@ -98,7 +119,7 @@ class Case:
     requires: tuple[str, ...]
     counterfactual: Counterfactual | None
     world: World
-    seed: Mapping[str, Any] | None
+    seed: Seed | None = field(repr=False)
     facts: Mapping[str, Any]
     stimuli: tuple[Stimulus, ...]
     expect: tuple[Expectation, ...]
@@ -155,6 +176,40 @@ def _names(value: Any, label: str) -> tuple[str, ...]:
 
 def _string_map(value: Any, label: str) -> dict[str, str]:
     return {key: _name(item, label) for key, item in _mapping(value, label).items()}
+
+
+def _document_id(value: Any, label: str) -> UUID:
+    try:
+        return UUID(_name(value, label))
+    except ValueError:
+        raise ValueError(f"{label} must be a UUID") from None
+
+
+def _seed(value: Any) -> Seed:
+    seed = _mapping(value, "seed", allowed={"documents", "compute_jobs"})
+    documents = []
+    jobs = []
+    for raw in _rows(seed.get("documents", []), "seed.documents"):
+        label = "seed document"
+        keys = {"id", "title", "body"}
+        row = _mapping(raw, label, required=keys, allowed=keys)
+        documents.append(DocumentSeed(
+            _document_id(row["id"], f"{label} id"),
+            _name(row["title"], f"{label} title"), _name(row["body"], f"{label} body"),
+        ))
+    for raw in _rows(seed.get("compute_jobs", []), "seed.compute_jobs"):
+        label = "seed compute job"
+        row = _mapping(raw, label, required={"state"}, allowed={"state", "report", "document_ids"})
+        state = row["state"]
+        if state not in ("running", "delivered"):
+            raise ValueError(f"unknown {label} state")
+        if state == "running" and row.keys() & {"report", "document_ids"}:
+            raise ValueError(f"running {label} cannot carry results")
+        report = _name(row["report"], f"{label} report") if "report" in row else None
+        ids = tuple(str(_document_id(item, f"{label} document id"))
+                    for item in _rows(row.get("document_ids", []), f"{label} document_ids"))
+        jobs.append(ComputeJobSeed(state, report, ids))
+    return Seed(tuple(documents), tuple(jobs))
 
 
 def _delivery_spec(spec: dict[str, Any]) -> None:
@@ -286,7 +341,7 @@ def _case(
             _mapping(world["urls"], "world.urls") if "urls" in world else None,
             actions=world.get("actions", {}),
         ),
-        seed=_mapping(row["seed"], "seed") if "seed" in row else None,
+        seed=_seed(row["seed"]) if "seed" in row else None,
         facts=_mapping(row.get("facts", {}), "facts"),
         stimuli=stimuli,
         expect=tuple(_expectation(item, ids) for item in _rows(row["expect"], "expect")),

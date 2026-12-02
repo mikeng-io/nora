@@ -9,4 +9,9 @@ check_kinds:
     - tests/unit/test_eval_projection_checks.py::test_outcome_matches_observed_state_and_exact_silence_reason
   tools:
     - tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail
+# A seeded case keys its proof by case id. For example, a case with id `generated-seed`
+# can declare this entry if it is the generated running-job case the test drives:
+# cases:
+#   generated-seed:
+#     - tests/integration/subject/test_eval_seed.py::test_seeded_running_job_reports_firing
 cases: {}
