@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import json
 import time
@@ -27,6 +28,7 @@ from strands.hooks import (
 )
 from strands.tools.decorator import DecoratedFunctionTool, FunctionToolMetadata
 
+from nora.domain.run_budget import RunBudgetError
 from nora.obs.tracing import EVAL_EVIDENCE_KEY, eval_capture_enabled
 
 from .eval_span import add_eval_event
@@ -132,6 +134,11 @@ def _argument_validation_failure(error: BaseException | None) -> bool:
                            FunctionToolMetadata.validate_input.__code__]
 
 
+def _cancelling() -> bool:
+    task = asyncio.current_task()
+    return task is not None and task.cancelling() > 0
+
+
 class ReplayHooks(HookProvider):
     def __init__(self) -> None:
         self.invocation = uuid.uuid4().hex
@@ -140,6 +147,8 @@ class ReplayHooks(HookProvider):
         self.parent: str | None = None
         self.parent_attempt: str | None = None
         self.cancelled_attempts: set[str] = set()
+        self._open_call = False
+        self._open_tools: dict[str, tuple[str | None, Any]] = {}
 
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
         for event in (
@@ -160,11 +169,14 @@ class ReplayHooks(HookProvider):
             self.parent_attempt = _ATTEMPT.get()
             self.invocation = uuid.uuid4().hex
             self.call = self.attempt = 0
+            self._open_call = False
+            self._open_tools.clear()
         _INVOCATION.set(self.invocation)
         if isinstance(event, BeforeInvocationEvent):
             _ATTEMPT.set(None)
             record("invocation_started", parent_invocation_id=self.parent)
         elif isinstance(event, BeforeModelCallEvent):
+            self._open_call = True
             self.attempt += 1
             _ATTEMPT.set(f"{self.invocation}:{self.call}:{self.attempt}")
             if event.cancel:
@@ -178,24 +190,31 @@ class ReplayHooks(HookProvider):
             _REASONING_DROPPED.set(dropped)
             record("reasoning_carry", dropped_blocks=dropped)
         elif isinstance(event, AfterModelCallEvent):
+            self._open_call = False
+            # A spent budget refuses follow-up dispatches inside cancelled cleanup.
+            shutdown = isinstance(event.exception, RunBudgetError) and _cancelling()
+            error_type = type(event.exception).__name__ if event.exception else None
             record(
                 "call_finished",
                 call_id=f"{self.invocation}:{self.call}",
                 retry=event.retry,
-                error_type=type(event.exception).__name__ if event.exception else None,
+                error_type=None if shutdown else error_type,
                 cancelled=(
-                    (event.stop_response is not None
+                    shutdown or (event.stop_response is not None
                      and event.stop_response.stop_reason == "cancelled")
                     or (_ATTEMPT.get() in self.cancelled_attempts)
                 ),
+                **({"cancel_cause": error_type} if shutdown else {}),
             )
             self.cancelled_attempts.discard(_ATTEMPT.get() or "")
             if not event.retry:
                 self.call += 1
                 self.attempt = 0
         elif isinstance(event, BeforeToolCallEvent):
+            self._open_tools[event.tool_use["toolUseId"]] = (_ATTEMPT.get(), event.tool_use)
             record("tool_started", tool=event.tool_use, cancelled=event.cancel_tool)
         elif isinstance(event, AfterToolCallEvent):
+            self._open_tools.pop(event.tool_use["toolUseId"], None)
             record(
                 "tool_finished",
                 tool=event.tool_use,
@@ -206,12 +225,26 @@ class ReplayHooks(HookProvider):
                    if _argument_validation_failure(event.exception) else {}),
             )
         elif isinstance(event, AfterInvocationEvent):
+            if _cancelling():
+                self._close_cancelled_steps()
             record(
                 "invocation_finished",
                 outcome=str(getattr(event.result, "stop_reason", "unavailable")),
             )
             _INVOCATION.set(self.parent)
             _ATTEMPT.set(self.parent_attempt)
+
+    def _close_cancelled_steps(self) -> None:
+        # Task cancellation skips the SDK's per-step after-hooks.
+        if self._open_call:
+            record("call_finished", call_id=f"{self.invocation}:{self.call}", cancelled=True,
+                   retry=False, error_type=None, cancel_cause="CancelledError")
+            self.cancelled_attempts.discard(_ATTEMPT.get() or "")
+            self._open_call = False
+        for attempt, tool in self._open_tools.values():
+            record("tool_finished", attempt_id=attempt, tool=tool, cancelled=True,
+                   retry=False, error_type="CancelledError")
+        self._open_tools.clear()
 
 
 def hooks() -> list[HookProvider | HookCallback[Any]]:

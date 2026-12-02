@@ -95,17 +95,22 @@ async def settle_wake(driver: JourneyDriver, admitted: Admitted, seconds: float)
     return Settled("settled", {"wake": claim["pass_id"], "graph": claim["graph_id"]})
 
 
-def binding(admitted: Admitted, settled: Settled) -> dict[str, str]:
+def binding(admitted: Admitted | None, settled: Settled) -> dict[str, str | tuple[str, ...]]:
     """Span attributes that tie the traces a stimulus caused to it.
 
     The bridge starts each durable attempt in a trace linked to, not parented
     by, the producer: the event id names the message's attempts, the pass id a
     wake's own trace.
     """
-    bound = {"nora.bridge.event_id": str(admitted.event["id"])}
-    if settled.state == "settled":
+    bound: dict[str, str | tuple[str, ...]] = {}
+    if admitted is not None:
+        bound["nora.bridge.event_id"] = str(admitted.event["id"])
+    if "wake" in settled.receipt:
         # `nora.tag_id` is the wake trace root's pass id, `wake.pass_id` its agent span's.
         bound["nora.tag_id"] = bound["wake.pass_id"] = str(settled.receipt["wake"])
+    if "pass" in settled.receipt:
+        bound["nora.tag_id"] = (
+            str(settled.receipt["pass"]), *settled.receipt.get("retry_passes", ()))
     return bound
 
 

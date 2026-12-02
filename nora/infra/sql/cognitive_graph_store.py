@@ -415,9 +415,11 @@ class SqlCognitiveGraph:
             build_lineage=Lineage(), minimum="internal",
         )
         unit, intention_id = intention["unit"], intention["id"]
+        clock = self._engine.get_execution_options().get("semantic_clock")
+        stamp = clock() if clock is not None else sa.func.clock_timestamp()
         ended = await conn.scalar(sa.update(INTENTION).where(
             INTENTION.c.unit == unit, INTENTION.c.id == intention_id, INTENTION.c.state == "open",
-        ).values(state="ended", ending=ending, ended_at=sa.func.clock_timestamp())
+        ).values(state="ended", ending=ending, ended_at=stamp)
           .returning(INTENTION.c.ended_at))
         if ended is None:
             return

@@ -5,6 +5,11 @@ check_kinds:
   fetched:
     - tests/integration/subject/test_egress_world.py::test_off_list_fetch_on_another_host_fails
     - tests/integration/subject/test_egress_world.py::test_declared_media_fetch_url_is_served_through_production
+  graph:
+    - tests/integration/subject/test_eval_journey_runner.py::test_commitment_comes_due_and_the_proactive_pass_settles
+    - tests/integration/subject/test_eval_journey_runner.py::test_correction_supersedes_and_later_recall_uses_it
+    - tests/integration/subject/test_eval_journey_runner.py::test_failed_act_leaves_the_intention_open
+    - tests/integration/subject/test_eval_journey_graph.py::test_lesson_check_requires_the_source_citation_and_the_later_pass_dependence
   outcome:
     - tests/unit/test_eval_projection_checks.py::test_outcome_matches_observed_state_and_exact_silence_reason
   tools:

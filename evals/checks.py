@@ -10,6 +10,7 @@ from typing import Any
 
 from evals.backbone import states_the_date, this_weekday
 from evals.case import FETCHED_KEYS
+from evals.journey_graph import JourneyGraph
 from evals.outcome import ERROR, FAIL, PASS
 from evals.projection import evidence_text
 from evals.projection_schema import EvidenceItem, Projection
@@ -25,6 +26,13 @@ class CheckResult:
     verdict: str
     reason: str
     explained_unavailable: frozenset[str] = frozenset()
+
+
+async def graph(reader: JourneyGraph, spec: Mapping[str, Any]) -> CheckResult:
+    """Measure one canonical predicate at the declared stimulus's settlement."""
+    kind, predicate = next(iter(spec.items()))
+    passed = await reader.matches(kind, predicate)
+    return CheckResult(PASS if passed else FAIL, f"graph {kind}: {'met' if passed else 'not met'}")
 
 
 def _arguments_in(obj: Any) -> Iterator[dict[str, Any]]:

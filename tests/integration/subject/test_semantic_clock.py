@@ -226,10 +226,10 @@ async def test_proactive_lifecycle_uses_semantic_time(clean_pg_url, monkeypatch)
 
 
 def _moving_clock(monkeypatch):
-    wall = FakeClock(datetime(2026, 1, 1, tzinfo=UTC).timestamp())
+    elapsed = FakeClock(0.0)
     obtain_mod = importlib.import_module("nora.subject.obtain")
-    monkeypatch.setattr(obtain_mod, "wall_clock", lambda: datetime.fromtimestamp(wall(), UTC))
-    return wall, moving_semantic_clock(T0)
+    monkeypatch.setattr(obtain_mod, "monotonic", elapsed)
+    return elapsed, moving_semantic_clock(T0)
 
 
 async def test_participation_quiet_arm_closes_after_semantic_settle_time(

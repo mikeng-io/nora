@@ -53,7 +53,9 @@ class SqlRetrieval:
                 conn = await raw.execution_options(isolation_level="REPEATABLE READ")
                 opted_out = await self._authority.social_opt_outs(conn, scope)
                 scope = replace(scope, social_off=opted_out)
-                rows = await scoped_rows(conn, scope, target, dm_rooms, ceiling=bounds.ceiling)
+                rows = await scoped_rows(
+                    conn, scope, target, dm_rooms, ceiling=bounds.ceiling, now=now,
+                )
                 yield _ScopedQueries(
                     conn, rows, scope, bounds, self._model, self._authority.access, now, dm_rooms,
                 )

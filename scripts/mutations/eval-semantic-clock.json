@@ -2,8 +2,8 @@
   {
     "name": "moving semantic clock frozen",
     "file": "nora/subject/obtain.py",
-    "old": "        return start + (wall_clock() - wall_at_start)",
-    "new": "        return start",
+    "old": "return self._start + timedelta(seconds=monotonic() - self._started)",
+    "new": "return self._start",
     "target": "tests/unit/test_semantic_time_production_parity.py::test_the_moving_semantic_clock_starts_at_the_anchor_and_advances_at_wall_rate"
   },
   {

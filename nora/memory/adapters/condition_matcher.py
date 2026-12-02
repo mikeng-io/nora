@@ -173,8 +173,10 @@ class SqlIntentionBatch:
         stmt = stmt.order_by(m.asserted_at, m.id).limit(1).with_for_update(read=True)
         row = (await self._conn.execute(stmt)).mappings().one_or_none()
         if row is None:
+            clock = self._conn.sync_connection.get_execution_options().get("semantic_clock")
             expired = await self._conn.scalar(sa.select(expired_between(
-                unit, intention["asserted_at"], sa.func.clock_timestamp(),
+                unit, intention["asserted_at"],
+                clock() if clock is not None else sa.func.clock_timestamp(),
                 sources=("messages",), identities=(condition.identity_id,),
             )))
             return Evaluation("unknown" if expired else "false")

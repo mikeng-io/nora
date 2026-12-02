@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
+from datetime import datetime
 from typing import Any, cast
 from uuid import uuid4
 
@@ -69,9 +71,10 @@ class SqlAdmissionStore:
         return await self._rows.read(unit, ids)
 
     async def lesson_inventory(self, unit: str) -> LessonInventory:
+        clock = self._engine.get_execution_options().get("semantic_clock")
         try:
             async with self._engine.connect() as conn:
-                return await _lesson_inventory(conn, unit)
+                return await _lesson_inventory(conn, unit, clock() if clock is not None else None)
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
@@ -110,9 +113,15 @@ class SqlAdmissionStore:
         self, decision: Admitted, context: PassContext, stored: Stored,
         *, checked_law: tuple[LawRule, ...] | None = None,
     ) -> None:
-        row, edges = _serialize(decision, context)
+        clock = self._engine.get_execution_options().get("semantic_clock")
+        semantic_at = (context.clock or clock()) if clock is not None else None
+        write_context = replace(context, clock=semantic_at) if semantic_at is not None else context
+        row, edges = _serialize(decision, write_context)
+        if semantic_at is not None and "ended_at" in row:
+            row["ended_at"] = semantic_at
         topics = tuple(
-            AdmissionTopic(*_serialize(topic, context), topic.base.state if topic.base else None)
+            AdmissionTopic(*_serialize(topic, write_context),
+                           topic.base.state if topic.base else None)
             for topic in decision.topics
         )
         base, survivor = decision.base, decision.survivor
@@ -134,13 +143,13 @@ class SqlAdmissionStore:
             nonlocal grade_target
             if isinstance(data, CreateClaim) and data.part == "grade":
                 grade_target = await check_grade(conn, unit=context.unit, proposal=data)
-                row["asserted_at"] = sa.func.clock_timestamp()
+                row["asserted_at"] = semantic_at or sa.func.clock_timestamp()
                 return
             await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
                 sa.func.hashtextextended(f"lesson:unit:{context.unit}", 0),
             )))
             if isinstance(data, CreateClaim) and isinstance(data.content, str):
-                inventory = await _lesson_inventory(conn, context.unit)
+                inventory = await _lesson_inventory(conn, context.unit, semantic_at)
                 law = self._current_lesson_law(checked_law) if is_lesson else ()
                 reason = lesson_inventory_refusal(
                     data.content, inventory, law, decision.held_lesson,
@@ -151,25 +160,25 @@ class SqlAdmissionStore:
 
         async def after_write(conn: AsyncConnection) -> None:
             if decision.deliveries:
-                await _additional_deliveries(conn, decision.deliveries, context)
+                await _additional_deliveries(conn, decision.deliveries, write_context)
             if carry_about and base is not None:
-                await _carry_inferred_about(conn, base.id, decision.row, context)
+                await _carry_inferred_about(conn, base.id, decision.row, write_context)
             if derive_about:
                 for part in (decision, *decision.deliveries):
-                    await _computed_about(conn, part.row, context)
+                    await _computed_about(conn, part.row, write_context)
             if scheduled:
                 await lock_deliveries(conn, context.unit)
                 await check_deliveries(conn, context.unit, (stored.id, *stored.other_deliveries))
             if is_lesson:
-                at = (await conn.execute(sa.select(sa.func.now()))).scalar_one()
+                at = semantic_at or (await conn.execute(sa.select(sa.func.now()))).scalar_one()
                 await rebuild_lesson_tally(
                     conn, self._graph, unit=context.unit, claim_id=stored.id, at=at,
                 )
             if revisions:
-                await _dependency(conn, stored, row, context)
+                await _dependency(conn, stored, row, context, semantic_at)
             if (isinstance(data, CreateClaim) and data.grade == "weakened"
                     and grade_target is not None and row["exposure"] != "operator"):
-                at = (await conn.execute(sa.select(sa.func.now()))).scalar_one()
+                at = semantic_at or (await conn.execute(sa.select(sa.func.now()))).scalar_one()
                 await SqlGraphStimuli.append_in(conn, GraphStimulus(
                     context.unit, "dependency", grade_target["id"], at, "review",
                     room=grade_target["origin_room"], occurrence=stored.id,
@@ -195,11 +204,14 @@ class SqlAdmissionStore:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
 
-async def _lesson_inventory(conn: AsyncConnection, unit: str) -> LessonInventory:
+async def _lesson_inventory(
+    conn: AsyncConnection, unit: str, semantic_at: datetime | None,
+) -> LessonInventory:
     c = CLAIM.c
+    at = semantic_at or sa.func.now()
     rows = (await conn.execute(sa.select(c.id, c.content, c.state, c.asserted_at).where(
         c.unit == unit, c.part == "lesson", sa.or_(
-            sa.and_(c.state == "live", sa.or_(c.valid_to.is_(None), c.valid_to > sa.func.now())),
+            sa.and_(c.state == "live", sa.or_(c.valid_to.is_(None), c.valid_to > at)),
             sa.and_(c.state == "retired", c.writer == "operator", c.occasion == "operator"),
         ),
     ))).all()
@@ -295,12 +307,13 @@ async def _computed_about(conn: AsyncConnection, row: RowFacts, context: PassCon
 
 async def _dependency(
     conn: AsyncConnection, stored: Stored, row: Mapping[str, Any], context: PassContext,
+    semantic_at: datetime | None,
 ) -> None:
     if context.clock is not None or stored.base is None:
         return
     dependents = await dependent_claims(conn, row["unit"], stored.base)
     if dependents:
-        at = (await conn.execute(sa.select(sa.func.now()))).scalar_one()
+        at = semantic_at or (await conn.execute(sa.select(sa.func.now()))).scalar_one()
         await SqlGraphStimuli.append_in(conn, GraphStimulus(
             row["unit"], "dependency", stored.base, at, "admission",
             room=row["origin_room"], revision_id=stored.id, dependents=dependents,
