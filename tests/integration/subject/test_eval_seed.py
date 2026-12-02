@@ -61,7 +61,7 @@ def _tool_result(model, name):
 
 class _SeedJudgeModel(GeneratedModel):
     def _judge(self, body):
-        match = re.search(r'<item id="([^"]+)" part="happened"[^>]*>seeded</item>',
+        match = re.search(r'<item id="([^"<>]+)" part="happened"[^<>]*>seeded</item>',
                           body["messages"][-1]["content"])
         response = completion(JUDGE, json.dumps({
             "reasoning": "generated judgment", "verdict": "met",
