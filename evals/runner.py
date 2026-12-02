@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, cast
+from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
@@ -70,6 +70,8 @@ _LOG = logging.getLogger(__name__)
 #: Failures whose message is a fixed cause, never a private value.
 _NAMED = (EvidenceError, RunBudgetError)
 
+SubjectIdentityError = Literal["subject_served_model_missing", "subject_served_model_matches_judge"]
+
 
 @dataclass(frozen=True, slots=True)
 class Trial:
@@ -82,6 +84,22 @@ class Trial:
     error: str | None = None
     usage: dict[str, int | None] = field(default_factory=dict)
     replays: tuple[ReplaySource, ...] = ()
+    subject_served_models: tuple[str, ...] = ()
+    subject_identity_error: SubjectIdentityError | None = None
+
+
+def _subject_identities(events: list[dict[str, Any]]) -> set[str | None]:
+    finished = {row["transport_attempt_id"] for row in events
+                if row["kind"] == "transport_finished" and not row.get("error_type")}
+    served: set[str | None] = set()
+    for row in events:
+        if (row["kind"] != "transport_response" or row.get("model_role") == "judge"
+                or row.get("transport_attempt_id") not in finished
+                or not 200 <= row["status"] < 300):
+            continue
+        value = row["headers"].get("x-omniroute-model")
+        served.add(value if isinstance(value, str) and value.strip() else None)
+    return served
 
 
 async def _write_seed(case: Case, subject: Subject, cut: datetime) -> tuple[int, int] | None:
@@ -254,8 +272,18 @@ class Runner:
                         row["kind"] == "call_finished" and row.get("error_type")
                         and not row.get("retry") for row in events):
                     trial = replace(trial, verdict=ERROR, error="model_error")
+                served = _subject_identities(events)
+                identity_error: SubjectIdentityError | None = None
+                if self.served_judge_model is not None:
+                    if self.served_judge_model in served:
+                        identity_error = "subject_served_model_matches_judge"
+                    elif None in served:
+                        identity_error = "subject_served_model_missing"
+                if identity_error is not None:
+                    trial = replace(trial, verdict=ERROR, subject_identity_error=identity_error)
                 evidence.result({"verdict": trial.verdict, "error": trial.error})
-                return replace(trial, usage=wire_usage(events), replays=replay_sources(events))
+                return replace(trial, usage=wire_usage(events), replays=replay_sources(events),
+                               subject_served_models=tuple(sorted(m for m in served if m)))
         finally:
             active_run_budget.reset(token)
 

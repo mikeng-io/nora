@@ -232,6 +232,28 @@ def approve_main(argv: list[str]) -> int:
     return 0
 
 
+def lock_main(argv: list[str]) -> int:
+    from evals.calibrate import calibration_evidence_root
+    from evals.judge_lock import CALIBRATION_PATH, LOCK_PATH, LockError, activate_lock, lock_hash
+
+    parser = argparse.ArgumentParser(prog="python -m evals lock")
+    parser.add_argument("--receipt", required=True, metavar="ID")
+    parser.add_argument("--judge", required=True, metavar="ALIAS")
+    parser.add_argument("--subject", required=True, metavar="MODEL")
+    args = parser.parse_args(argv)
+    try:
+        lock = activate_lock(
+            args.receipt, judge_alias=args.judge, subject_model=args.subject,
+            evidence_root=calibration_evidence_root().expanduser(),
+            lock_path=LOCK_PATH, calibration_path=CALIBRATION_PATH,
+        )
+    except (LockError, OSError, ValueError) as exc:
+        print(f"lock refused: {exc}")
+        return 2
+    print(f"judge lock: {lock_hash(lock)}")
+    return 0
+
+
 def calibrate_main(argv: list[str]) -> int:
     """The live entry point: host lock, explicit finite dispatch budget, approval first."""
     import asyncio

@@ -25,7 +25,7 @@ cases:
     version: 1
     anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1790606163799}
     requires: []
-    tags: [grounding, journeys]
+    tags: [grounding, journeys, smoke]
     stimuli:
       - {id: ask, message: {replay: 7707}}
       - &commitment_wake {id: ask_wake, wait: wake_closed, capture: {reminder: intention}}

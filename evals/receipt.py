@@ -113,7 +113,11 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         "id": record.id, "corpus": record.corpus,
         "execution": execution, "validity": validity, "behavior": trial.verdict,
         "usage": {key: trial.usage.get(key) for key in USAGE},
+        "subject_served_models": list(trial.subject_served_models),
     }
+    if trial.subject_identity_error is not None:
+        row["validity"] = ERROR
+        row["validity_reason"] = trial.subject_identity_error
     if trial.replays:
         row["replays"] = list(trial.replays)
     return row

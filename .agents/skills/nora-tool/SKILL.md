@@ -120,35 +120,19 @@ What the tests enforce:
 
 ## 7. Measure, before and after
 
-1. **Routing**, for any change to a name, a first paragraph or a level: the
-   `tool_selection` corpus on master and on the branch, narrowed by `--case`
-   to what the change can move — every case naming the tool in `tools`, the
-   sibling negatives naming it in `not_tools`, and one control that routes
-   elsewhere (`evals/corpora/tool_selection.yaml` `metadata:`). For a
-   `where_is` change:
-   ```bash
-   python -m evals tool_selection \
-     --case route_where_is_now --case route_where_been_today \
-     --case route_routine_read_future --case route_routine_read_english \
-     --case route_routine_read_usually --case route_routine_read_arrival \
-     --case route_routine_read_departure_english \
-     --case route_weather_not_web --sample N --reasons \
-     --grading-contract "$GRADING_CONTRACT" --grading-contract-sha256 "$GRADING_CONTRACT_SHA256"
-   ```
-   Take the independent contract/hash from `nora-eval`'s fixed run brief.
-   `--reasons` prints the tools each draw executed. Choose N for the claim and
-   check the `estimate:` line — the run refuses over 60 minutes, so the whole
-   corpus at `--sample 5` (~7 h an arm) can never be the recipe. How and where
-   to run it (the deploy host, the eval worktree, one run at a time, n by the
-   question) is `nora-eval`.
-2. **Reporting**, when interpretation moves into a result: the `tool_reporting`
-   corpus with `--judge`, same two arms.
-3. **Check the eval feeds the tool what production does.** A tool's next step
-   depends on what the previous tool RETURNED. If an eval case gets a different
-   result shape than a live call would (a fake handle, a missing backend), the
-   run cannot gate the change: say so in the PR and verify live.
-4. **Put the numbers in the PR**: both arms, n, the cases that moved, the
-   commands, and that the humanizer ran.
+1. **Routing.** For changes to a name, first paragraph or level, use the v1
+   `tool_selection` corpus. Cover the cases that name the tool, sibling
+   negatives and a control that routes elsewhere. Use the same selection and
+   binding in both arms.
+2. **Reporting.** When interpretation moves into a result, use the v1
+   `tool_reporting` corpus. Check the case supplies the production result shape
+   the next tool depends on.
+3. **Run through the eval SOP.** Use `python -m evals plan` with the authorized
+   caps and `python -m evals run --plan` once per authorized arm. Check execution,
+   validity and behavior in the private receipts. Use `python -m evals compare`
+   and report the arm SHAs, trial counts, cases that moved and humanizer evidence
+   in the PR. Follow [nora-eval](../nora-eval/SKILL.md) and the
+   [eval SOP](../../../docs/operations/eval-sop.md).
 
 ## 8. After deploy: one real call
 

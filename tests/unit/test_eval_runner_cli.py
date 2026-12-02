@@ -1,5 +1,6 @@
 """The plan command and fail-closed offline run preflight."""
 
+import asyncio
 import hashlib
 import json
 import stat
@@ -7,10 +8,12 @@ import subprocess
 import tomllib
 from dataclasses import replace
 
+import httpx
 import pytest
 import tomli_w
 
-from evals import runner_cli
+from evals import judge_lock, runner_cli
+from evals.__main__ import main as eval_main
 from evals.approvals import append_approval
 from evals.case import Counterfactual
 from evals.outcome import AXES, ERROR, PASS, UNKNOWN
@@ -18,8 +21,11 @@ from evals.plan import Plan, SourceCut, canonical_bytes, plan_main
 from evals.projection_schema import EvidenceItem, Projection
 from evals.receipt import USAGE, ReceiptDirectory, RecordedTrial
 from evals.receipt_integrity import receipt_content_id
-from evals.runner import Trial
+from evals.runner import Runner, Trial
 from evals.runner_sdk import trial_name
+from nora.agent.replay_capture import WireAttempt, record_served_headers
+from nora.domain.run_budget import RunBudget
+from nora.subject.obtain import SubjectSpec
 from tests.integration.subject.eval_runner_support import (
     MODEL_UPSTREAM,
     ROUTED_JUDGE,
@@ -45,11 +51,11 @@ async def source_cut(source):
     return CUT
 
 
-def prepare(inputs, *options, selector="generated", out=None):
+def prepare(inputs, *options, selector="generated", out=None, read_cut=source_cut):
     path = out or inputs.plan
     return plan_main([selector, "--out", str(path), "--source-url", SOURCE, *options],
                      root=inputs.root, corpora=inputs.corpora, lock_path=inputs.lock_path,
-                     read_cut=source_cut)
+                     read_cut=read_cut)
 
 
 def approved(inputs, **changes):
@@ -117,7 +123,7 @@ def test_live_plan_names_the_route_models(inputs_for):
         '[media.describe.image]\nenabled = true\nmodel = "ollamacloud/glm-5.3-flash"',
         '[media.describe.image]\nenabled = true\nmodel = "generated-describer"')
     inputs.config.write_text(text)
-    assert prepare(inputs, "--live", "--config", str(inputs.config)) == 0
+    assert prepare(inputs, "--live", "--max-requests", "20", "--config", str(inputs.config)) == 0
     assert json.loads(inputs.plan.read_bytes())["model_gateway"] == {
         "upstream": MODEL_UPSTREAM,
         "models": [
@@ -135,14 +141,14 @@ def test_live_plan_refuses_two_upstreams(inputs_for, capsys):
     with inputs.config.open("a") as config:
         config.write('provider = "other"\n[providers.other]\n'
                      'base_url = "http://127.0.0.1:1/v1"\napi_key_env = "GENERATED_OTHER_KEY"\n')
-    assert prepare(inputs, "--live", "--config", str(inputs.config)) == 2
+    assert prepare(inputs, "--live", "--max-requests", "20", "--config", str(inputs.config)) == 2
     assert "requires one model gateway upstream" in capsys.readouterr().err
     assert not inputs.plan.exists()
 
 
 def test_live_plan_refuses_direct_provider_media(inputs_for, capsys):
     inputs = inputs_for(declared_case("a"))
-    assert prepare(inputs, "--live", "--config", str(inputs.config)) == 2
+    assert prepare(inputs, "--live", "--max-requests", "20", "--config", str(inputs.config)) == 2
     assert "direct-provider media lane" in capsys.readouterr().err
     assert not inputs.plan.exists()
 
@@ -152,7 +158,8 @@ def test_run_refuses_changed_live_gateway(tmp_path, inputs_for, capsys, change):
     inputs = inputs_for(declared_case("a", judge=True))
     configure_live_models(inputs.config)
     _, options = declare_restore(tmp_path)
-    assert prepare(inputs, "--live", "--config", str(inputs.config), *options) == 0
+    assert prepare(
+        inputs, "--live", "--max-requests", "20", "--config", str(inputs.config), *options) == 0
     approved(inputs)
     original = ROUTED_JUDGE if change == "route" else MODEL_UPSTREAM
     changed = "generated-new-route" if change == "route" else "http://127.0.0.1:1/v1"
@@ -168,6 +175,32 @@ def test_plan_refuses_legacy_only_corpora(inputs_for, capsys):
     assert prepare(inputs) == 2
     assert "no v1 corpus found" in capsys.readouterr().err
     assert not inputs.plan.exists()
+
+
+def test_live_plan_requires_request_cap_before_reading_source_cut(inputs_for, capsys):
+    inputs = inputs_for(declared_case("a"))
+    configure_live_models(inputs.config)
+    reads = []
+
+    async def read_cut(source):
+        reads.append(source)
+        return CUT
+
+    options = ("--live", "--config", str(inputs.config))
+    assert prepare(inputs, *options, read_cut=read_cut) == 2
+    assert "--max-requests" in capsys.readouterr().err
+    assert reads == [] and not inputs.plan.exists()
+    assert prepare(inputs, *options, "--max-requests", "20", read_cut=read_cut) == 0
+    assert reads == [SOURCE]
+
+
+def test_planning_estimate_counts_message_advance_and_judged_row_per_trial(inputs_for, capsys):
+    scenario = declared_case("a", judge=True)
+    scenario["stimuli"].append({"id": "advance", "advance": {"by": "1s"}})
+    inputs = inputs_for(scenario, k=2)
+    assert prepare(inputs) == 0
+    assert "planning estimate: 6 requests" in capsys.readouterr().out
+    assert Plan.read(inputs.plan.read_bytes()).budget.estimated_requests == 6
 
 
 def test_plan_refuses_a_name_that_is_both_a_corpus_and_suite(inputs_for, capsys):
@@ -299,6 +332,42 @@ def test_check_only_preflight_reaches_restore_and_stops_on_validity_fail(tmp_pat
     assert receipt["trials"] == [] and model.requests == []
 
 
+def test_cli_lock_preflight_reads_calibration_root_and_requires_approval(
+    tmp_path, inputs_for, capsys, monkeypatch,
+):
+    inputs = inputs_for(declared_case("a", smoke=True, judge=True))
+    assert inputs.calibration_receipt.parent != inputs.evidence
+    original = judge_lock.load_lock(inputs.lock_path)
+    inputs.lock_path.unlink()
+    inputs.approvals.unlink()
+    monkeypatch.setattr(judge_lock, "LOCK_PATH", inputs.lock_path)
+    monkeypatch.setattr(judge_lock, "CALIBRATION_PATH", inputs.calibration)
+    monkeypatch.setattr("sys.argv", ["evals", "lock", "--receipt", original.receipt_id,
+                                   "--judge", original.judge_alias,
+                                   "--subject", original.subject_model])
+    assert eval_main() == 0
+    lock = judge_lock.load_lock(inputs.lock_path)
+    digest = judge_lock.lock_hash(lock)
+    assert lock == original and digest in capsys.readouterr().out
+    _, options = declare_restore(tmp_path)
+    assert prepare(inputs, *options) == 0
+    approved(inputs)
+    diagnostics = []
+
+    def diagnose(*args):
+        diagnostics.append(args)
+        return False
+
+    assert run(inputs, diagnose=diagnose) == 2
+    assert "lock lacks its operator approval" in capsys.readouterr().err
+    assert not diagnostics
+    append_approval("lock", digest, path=inputs.approvals)
+    assert run(inputs, diagnose=diagnose) == 1
+    assert len(diagnostics) == 1
+    [path] = inputs.evidence.glob("run-*/receipt.json")
+    assert json.loads(path.read_bytes())["stopped"]["reason"] == "restore_check_failed"
+
+
 def test_restore_diagnostic_redacts_output_before_retaining_log(tmp_path, inputs_for, monkeypatch):
     inputs = inputs_for(declared_case("a", smoke=True))
     _, options = declare_restore(tmp_path)
@@ -374,7 +443,7 @@ def test_silence_binds_only_if_every_planned_trial_passes(inputs_for):
         (PASS, PASS, PASS), (ERROR, UNKNOWN, ERROR), (PASS, PASS, UNKNOWN)]
     assert receipt["trials"][0]["usage"] == dict.fromkeys(USAGE) | {"requests": 2}
     assert receipt["trials"][0]["id"] == "spoken@1/1"
-    assert set(receipt["trials"][0]) == {"id", "corpus", "usage", *AXES}
+    assert set(receipt["trials"][0]) == {"id", "corpus", "usage", "subject_served_models", *AXES}
     assert receipt["receipt_id"] == receipt_content_id(receipt)
     plan_path = directory.path / "plan.json"
     assert plan_path.read_bytes() == inputs.plan.read_bytes()
@@ -395,3 +464,61 @@ def test_receipt_path_inside_checkout_is_refused(inputs_for):
     with pytest.raises(ValueError, match="inside a checkout"):
         ReceiptDirectory(inputs.root / "receipts")
     assert not (inputs.root / "receipts").exists()
+
+
+@pytest.mark.parametrize(("models", "reason"), [
+    (("generated-subject-served", "generated-background"), None),
+    (("generated-subject-served", "generated-judge-served"), "subject_served_model_matches_judge"),
+    ((None,), "subject_served_model_missing"),
+    ((), None),
+], ids=["distinct", "matching", "missing", "no-subject-dispatch"])
+async def test_smoke_receipt_checks_subject_served_identity(tmp_path, inputs_for, models, reason):
+    inputs = inputs_for(declared_case("a", smoke=True), declared_case("b"))
+    assert await asyncio.to_thread(prepare, inputs) == 0
+    plan = Plan.read(inputs.plan.read_bytes())
+    projection = Projection((), None, (), (), (), (), None, EvidenceItem("sp:final", ""), ())
+    subject_case = case((say("input"),), (), name="a")
+    later_case = replace(subject_case, id="b")
+
+    def response(model, status=200, *, judge=False):
+        extensions = {"nora.model.role": "judge"} if judge else {}
+        request = httpx.Request("POST", "http://localhost", extensions=extensions)
+        headers = {"x-omniroute-model": model} if model is not None else {}
+        reply = httpx.Response(status, headers=headers)
+        attempt = WireAttempt(request, b"{}")
+        attempt.received(reply, record_served_headers(reply))
+        attempt.finish(b"{}")
+
+    class CapturedRunner(Runner):
+        async def _restore(self, scenario):
+            if scenario.id == "a":
+                response("generated-judge-served", judge=True)
+                if models:
+                    response("generated-judge-served", status=429)
+                for model in models:
+                    response(model)
+            return Trial(PASS, (projection,))
+
+    runner = CapturedRunner(
+        source_url=SOURCE, subject=SubjectSpec("", tmp_path), model=GeneratedModel(),
+        judge_model="generated-judge", served_judge_model="generated-judge-served",
+        budget=RunBudget(max_requests=20, max_output_tokens=1000),
+    )
+    with evidence_run(tmp_path):
+        records, stopped = await runner_cli._execute(
+            runner, [("generated", subject_case, 1)], [("generated", later_case, 1)])
+    directory = ReceiptDirectory(inputs.evidence)
+    directory.write(plan, records, restore_check="not_run", stopped=stopped)
+    receipt = json.loads((directory.path / "receipt.json").read_bytes())
+    trial = receipt["trials"][0]
+    status = ERROR if reason else PASS
+    assert (trial["execution"], trial["validity"], trial["behavior"]) == (PASS, status, status)
+    assert trial.get("validity_reason") == reason
+    assert trial["subject_served_models"] == sorted(model for model in models if model)
+    assert trial["usage"]["requests"] == len(models) + 1 + bool(models)
+    if reason:
+        assert receipt["stopped"] == {"reason": "smoke_error", "trial": "a@1/1"}
+        assert len(receipt["trials"]) == 1
+    else:
+        assert receipt["stopped"] is None
+        assert len(receipt["trials"]) == 2
