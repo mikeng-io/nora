@@ -72,7 +72,7 @@
   {
     "name": "bridge calls stop carrying trace context",
     "file": "nora/infra/social/instagram_client.py",
-    "old": "session.get(f\"{self._base_url}{path}\", headers=propagation_headers())",
+    "old": "session.get(f\"{self._base_url}{path}\", headers=service_auth_headers())",
     "new": "session.get(f\"{self._base_url}{path}\", headers={})",
     "target": "tests/unit/test_instagram_trace_propagation.py::test_a_social_read_carries_the_turns_trace"
   },

@@ -180,7 +180,7 @@ import aiohttp
 
 from ...domain.instagram_links import SHORTCODE_RE, is_handle
 from ...domain.ports import SocialProvider, UsernameLookup
-from ..trace_propagation import propagation_headers
+from ..service_auth import service_auth_headers
 from .readings import TurnLook, read_view
 from .render import render
 from .results import NOTHING_FOUND, UNAVAILABLE, clamp_chars
@@ -303,7 +303,7 @@ class InstagramSocialClient(SocialProvider):
 
     `base_url` reaches the bridge as a co-networked container
     (`http://instagram-bridge:PORT`); nothing is published to the host. Every
-    request carries W3C trace context (`propagation_headers`), so the bridge's
+    request carries W3C trace context (stock HTTP instrumentation), so the bridge's
     spans join the turn's trace.
     """
 
@@ -645,7 +645,7 @@ class InstagramSocialClient(SocialProvider):
         timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
         async with (
             aiohttp.ClientSession(timeout=timeout) as session,
-            session.get(f"{self._base_url}{path}", headers=propagation_headers()) as response,
+            session.get(f"{self._base_url}{path}", headers=service_auth_headers()) as response,
         ):
             status = response.status
             text = await response.text()

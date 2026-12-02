@@ -115,7 +115,6 @@ from nora.domain.tool_call_log import ToolCallLogStore
 from nora.obs.eval_context import attach_evidence
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.persons import Persons, sanitize_unmapped
-from nora.platform.bridge import telemetry as _bridge_telemetry
 from nora.policy import Policy
 from nora.tag import Debounce
 
@@ -402,7 +401,6 @@ class EngagementPipeline:
         self, request: EngagementRequest, *, bound_adapter: Any = None,
         persisted_admission: dict[str, Any] | None = None,
         admission_sink: Callable[[str], Awaitable[None]] | None = None,
-        queue_link: dict[str, Any] | None = None,
     ) -> str:
         """The bridge-work path (docs/design/platform/README.md).
 
@@ -416,28 +414,16 @@ class EngagementPipeline:
         AWAITED before any effect or spawn: a verdict that is not durable yet
         must not be acted on by a turn a crash could force to re-run.
 
-        `queue_link` is the queue attempt's persisted telemetry record —
-        `{attempt, event_id, attempt_id, queue_wait_ms}` — carried as plain
-        call metadata rather than on `EngagementRequest` (the domain type
-        stays queue-agnostic). The generation root opens as a SEPARATE
-        empty-parent trace linked to that attempt
-        (docs/design/platform/README.md: not a child of a queue trace).
-
         Returns the turn's disposition for the work claim ("rejected",
         "queue_full", or the turn outcome), never None.
         """
         message = request.message
         adapter = bound_adapter or self._adapter_for(message.platform)
         identity = await adapter.resolve_identity()
-        link_fields = (
-            _bridge_telemetry.generation_link_fields(**queue_link)
-            if queue_link else {"links": [], "attributes": {}})
         with otel_trace.get_tracer(__name__).start_as_current_span(
-            "engagement", context=otel_context.Context(),
-            links=link_fields["links"],
+            "engagement",
             attributes={"nora.tag_id": request.tag_id, "nora.platform": message.platform,
-               GEN_AI_CONVERSATION_ID: message.conversation_id,
-               **link_fields["attributes"]},
+                        GEN_AI_CONVERSATION_ID: message.conversation_id},
         ) as otel_span:
             try:
                 if persisted_admission is None:

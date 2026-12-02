@@ -65,8 +65,8 @@
  {
   "name": "the client issues POST instead of GET",
   "file": "nora/infra/social/instagram_client.py",
-  "old": "session.get(f\"{self._base_url}{path}\", headers=propagation_headers())",
-  "new": "session.post(f\"{self._base_url}{path}\", headers=propagation_headers())",
+  "old": "session.get(f\"{self._base_url}{path}\", headers=service_auth_headers())",
+  "new": "session.post(f\"{self._base_url}{path}\", headers=service_auth_headers())",
   "target": "tests/unit/test_instagram_search_tool.py::test_every_request_is_a_get_on_the_accounts_resource"
  },
  {

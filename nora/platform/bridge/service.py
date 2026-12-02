@@ -38,13 +38,19 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from typing import Any, Protocol
 
+from opentelemetry import context as otel_context
+from opentelemetry import propagate
+from opentelemetry import trace as otel_trace
+from opentelemetry.trace import SpanKind
+
 from nora.domain.actions import ActionOwner
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.actions import stored_request, validate_owner
 from nora.platform.bridge.envelope import Envelope, canonical_digest
+from nora.platform.bridge.inspection import ACTION_OUTCOMES, BRIDGE_ACTIONS
 from nora.platform.bridge.journal import Journal
-from nora.platform.bridge.queue import StreamProducer
+from nora.platform.bridge.queue import StreamProducer, stream_name
 
 log = logging.getLogger("nora.bridge.service")
 
@@ -304,22 +310,16 @@ class JournalPublisher:
                     continue
                 env = Envelope.from_fields(rec["envelope"])
                 try:
-                    # A journaled envelope's publication is a NEW bounded
-                    # root — never ambient — LINKED to the producer context
-                    # the envelope froze at capture (docs/design/platform/README.md).
-                    with bt.producer_span(
-                        env.platform,
-                        links=bt.carrier_links(env.trace),
-                        event_id=env.event_id, kind=env.kind,
-                        queued_ms=env.queued_ms,
-                    ) as carrier:
+                    token = otel_context.attach(propagate.extract(env.trace))
+                    try:
                         _sid, canonical_id = await self._producer.enqueue(env)
+                    finally:
+                        otel_context.detach(token)
                     bt.lifecycle(
-                        self._metrics,
                         "enqueued" if canonical_id == env.event_id
                         else "duplicate_suppressed",
                         platform=env.platform, event_id=env.event_id,
-                        stream_id=_sid, queued_ms=env.queued_ms, trace=carrier)
+                        stream_id=_sid, queued_ms=env.queued_ms, trace=env.trace)
                 except Exception:  # noqa: BLE001 — any enqueue failure stops the head
                     blocked = True
                     break
@@ -373,8 +373,26 @@ class JournalCaptureSink:
 
     async def capture(self, envelope: Envelope, *,
                       transition: dict[str, Any] | None = None) -> bool:
+        if not envelope.trace:
+            destination = stream_name(envelope.platform, envelope.account_key)
+            with otel_trace.get_tracer(__name__).start_as_current_span(
+                f"send {destination}", kind=SpanKind.PRODUCER,
+                attributes={"messaging.system": "redis", "messaging.operation.type": "send",
+                            "messaging.destination.name": destination,
+                            "nora.platform": envelope.platform, "nora.bridge.kind": envelope.kind},
+                record_exception=False, set_status_on_exception=False,
+            ):
+                carrier: dict[str, str] = {}
+                propagate.inject(carrier)
+                self._append(replace(envelope, trace={
+                    key: carrier[key] for key in ("traceparent", "tracestate") if key in carrier
+                }), transition)
+        else:
+            self._append(envelope, transition)
+        return True
+
+    def _append(self, envelope: Envelope, transition: dict[str, Any] | None) -> None:
         if self._intent_for is not None:
-            # Envelope is frozen — the frozen intent rides a replacement.
             envelope = replace(
                 envelope, receipt=self._intent_for(envelope))
         record = {"envelope": envelope.to_fields()}
@@ -383,11 +401,10 @@ class JournalCaptureSink:
         if transition is not None:
             record["transition"] = transition
         self._journal.append(record)
-        bt.lifecycle(self._metrics, "captured", platform=envelope.platform,
+        bt.lifecycle("captured", platform=envelope.platform,
                      event_id=envelope.event_id, kind=envelope.kind,
                      queued_ms=envelope.queued_ms, trace=envelope.trace)
         self._publisher.wake()
-        return True
 
     def note_ambiguous(self, record: dict[str, Any]) -> None:
         """A clockless event whose identity could NOT be established is
@@ -428,12 +445,7 @@ class DurableActionService:
 
     # ---- HTTP path ---------------------------------------------------------
 
-    async def run(self, action: Mapping[str, Any], *,
-                  links: list[Any] | None = None) -> ActionReply:
-        """`links` are the OTel `Link`s the deliver span holds to the
-        caller's lineage — the W3C `traceparent`/`tracestate` headers the
-        action POST carried, parsed through `bt.carrier_links`. Absent or
-        invalid context means no link, never a fabricated one."""
+    async def run(self, action: Mapping[str, Any]) -> ActionReply:
         aid = str(action.get("action_id") or "")
         op = str(action.get("op") or "")
         r = action.get("request")
@@ -485,10 +497,12 @@ class DurableActionService:
         # The outbound effect is its own bounded root — never a child of an
         # ambient span (docs/design/platform/README.md): it links to the producer
         # context only when the caller carries one (the receipt lane).
-        with bt.operation_span("deliver", platform=self._platform,
-                               links=list(links or []),
-                               action_id=aid) as sp:
-            bt.lifecycle(self._metrics, "delivery_started",
+        with otel_trace.get_tracer(__name__).start_as_current_span(
+            "bridge.deliver", attributes={"nora.platform": self._platform,
+                                          "nora.bridge.action_id": aid},
+            record_exception=False, set_status_on_exception=False,
+        ) as sp:
+            bt.lifecycle("delivery_started",
                          platform=self._platform, action_id=aid, trace=bt.span_ref(sp))
             reply = await self._execute(action)
             final = await self._terminal(
@@ -497,6 +511,7 @@ class DurableActionService:
                 platform_ms=reply.platform_ms,
                 error=({"kind": reply.kind, "message": reply.message}
                        if reply.kind else None))
+            sp.set_attribute("nora.outcome", final or "unavailable")
         self._delivery_outcome(aid, op, final, trace=bt.span_ref(sp))
         if final is None:
             # The effect ran but the outcome was NOT persisted — report the
@@ -524,19 +539,14 @@ class DurableActionService:
     async def run_owned(
         self, *, action_id: str, owner: ActionOwner, op: str,
         request: dict[str, Any],
-        links: list[Any] | None = None,
+        context: otel_context.Context | None = None,
     ) -> str:
         """Reserve → execute → terminal for a bridge-initiated action whose
         authority is the bridge's own durable evidence (a journaled receipt
         intent), not an HTTP body — the client-facing gate stays closed to
         internal owners minted here. Returns the persisted phase:
         `confirmed`/`uncertain`/`rejected`/`conflict`/`unavailable` — the
-        last means the ledger was unreachable and the caller must retry.
-
-        `links` are the OTel `Link`s this bounded root holds to the
-        producer lineage (the envelope's frozen trace via
-        `bt.carrier_links`) — the bridge passes the carrier's links, never
-        an ambient parent."""
+        last means the ledger was unreachable and the caller must retry."""
         try:
             async with self._store._engine.begin() as conn:
                 verdict, prior = await self._store.reserve_action(
@@ -549,10 +559,12 @@ class DurableActionService:
             log.error("action store unavailable: %s", type(exc).__name__)
             return "unavailable"
         if verdict == "execute":
-            with bt.operation_span(
-                    "deliver", platform=self._platform, links=links,
-                    action_id=action_id) as sp:
-                bt.lifecycle(self._metrics, "delivery_started",
+            with otel_trace.get_tracer(__name__).start_as_current_span(
+                "bridge.deliver", context=context,
+                attributes={"nora.platform": self._platform, "nora.bridge.action_id": action_id},
+                record_exception=False, set_status_on_exception=False,
+            ) as sp:
+                bt.lifecycle("delivery_started",
                              platform=self._platform, action_id=action_id,
                              trace=bt.span_ref(sp))
                 reply = await self._execute({
@@ -564,6 +576,7 @@ class DurableActionService:
                     platform_ms=reply.platform_ms,
                     error=({"kind": reply.kind, "message": reply.message}
                            if reply.kind else None))
+                sp.set_attribute("nora.outcome", final or "unavailable")
             self._delivery_outcome(action_id, op, final, trace=bt.span_ref(sp))
             return final or "unavailable"
         if verdict == "replay" and prior is not None:
@@ -584,21 +597,22 @@ class DurableActionService:
         """The closed vocabulary of persisted outcomes — logged and counted
         at the durable result boundary, never before it lands."""
         if final == "confirmed":
-            bt.lifecycle(self._metrics, "delivery_confirmed",
+            bt.lifecycle("delivery_confirmed",
                          platform=self._platform, action_id=action_id, trace=trace)
         elif final != "rejected":
             # `None` (terminal write failed) and `uncertain` BOTH mean the
             # outcome is not provably delivered — the same WARNING event.
             # A persisted `rejected` IS provable: the counter carries it.
-            bt.lifecycle(self._metrics, "delivery_uncertain",
+            bt.lifecycle("delivery_uncertain",
                          platform=self._platform, action_id=action_id,
                          reason=final or "terminal_write_failed", trace=trace)
         # `unavailable`/`conflict` persisted terminals and a failed write
         # all mean "not provably delivered" — the counter's vocabulary is
         # the narrower one, so they land on `uncertain`, never a raise.
-        bt.action_metrics(
-            self._metrics, platform=self._platform, op=op,
-            outcome=final if final in bt.ACTION_OUTCOMES else "uncertain")
+        BRIDGE_ACTIONS.add(1, {
+            "platform": self._platform, "op": op,
+            "outcome": final if final in ACTION_OUTCOMES else "uncertain",
+        })
 
     # ---- shared terminal CAS -------------------------------------------------
 

@@ -40,26 +40,23 @@ import datetime as _dt
 import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal, get_args
 
 import sqlalchemy as sa
 from opentelemetry.metrics import get_meter
 
-from nora.platform.bridge.telemetry import BRIDGE_ACTIONS, BRIDGE_QUEUE_EVENTS, BRIDGE_WORK_ATTEMPTS
-
-from .telemetry import (
-    ACTION_OPS,
-    ACTION_OUTCOMES,
-    INSPECTION_RESULTS,
-    LIFECYCLE_EVENTS,
-    WORK_OUTCOMES,
-    InspectionResult,
-)
+from .telemetry import BRIDGE_QUEUE_EVENTS, LIFECYCLE_EVENTS
 
 BRIDGE_INSPECTIONS = get_meter(__name__).create_counter("nora.bridge.inspections")
 
 
 _meter = get_meter(__name__)
+BRIDGE_ACTIONS = _meter.create_counter("nora.bridge.actions")
+BRIDGE_WORK_ATTEMPTS = _meter.create_counter("nora.bridge.work.attempts")
+BRIDGE_QUEUE_WAIT = _meter.create_histogram(
+    "nora.bridge.queue.wait", unit="s",
+    explicit_bucket_boundaries_advisory=(0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30),
+)
 _BRIDGE_DEFERRED_WORK_ENTRIES = _meter.create_gauge("nora.bridge.deferred.work.entries")
 _BRIDGE_QUEUE_PENDING_ENTRIES = _meter.create_gauge("nora.bridge.queue.pending.entries")
 _BRIDGE_QUEUE_PENDING_OLDEST = _meter.create_gauge(
@@ -79,6 +76,20 @@ log = logging.getLogger("nora.platform.bridge.inspection")
 
 CONSUMER_GROUP = "nora-v1"
 _STREAM_PREFIX = "nq:in:"
+
+WorkOutcome = Literal[
+    "done", "intentional_skip", "retryable_failure", "failed_retained",
+    "uncertain", "cancelled",
+]
+WORK_OUTCOMES: frozenset[str] = frozenset(get_args(WorkOutcome))
+
+ActionOutcome = Literal["confirmed", "rejected", "unsupported", "uncertain"]
+ACTION_OUTCOMES: frozenset[str] = frozenset(get_args(ActionOutcome))
+
+ACTION_OPS: frozenset[str] = frozenset({"send", "react", "edit", "typing"})
+
+InspectionResult = Literal["ok", "nothing_found", "unavailable"]
+INSPECTION_RESULTS: frozenset[str] = frozenset(get_args(InspectionResult))
 
 #: `bridge_work` states that mean unfinished obligations (deferred depth) vs
 #: terminal-but-retained evidence (failure retention). Terminal states

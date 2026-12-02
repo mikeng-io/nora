@@ -89,6 +89,27 @@ async def test_a_heartbeat_updates_last_event_at_without_reaching_on_event(aioht
     assert listener.last_event_at is not None
 
 
+async def test_a_disconnected_heartbeat_is_not_activity(aiohttp_server, recorded_metrics):
+    server = await aiohttp_server(await _sse_app([
+        'data: {"type":"heartbeat","ts_ms":1,"connected":true}\n\n',
+        'data: {"type":"heartbeat","ts_ms":2,"connected":false}\n\n',
+    ]))
+    ticks = iter((10.0, 20.0))
+    seen = []
+    listener = WhatsAppListener(
+        str(server.make_url("")).rstrip("/"), sleeper=_stop_after(1), clock=lambda: next(ticks),
+    )
+    with pytest.raises(_Stop):
+        await listener.listen(lambda event: _record(seen, event))
+    assert listener.last_event_at == 10.0 and not seen
+    assert recorded_metrics.get(
+        "nora.bridge.session.state", **{"nora.platform": "whatsapp", "state": "disconnected"},
+    ) == 1
+    assert recorded_metrics.get(
+        "nora.bridge.session.disconnects", **{"nora.platform": "whatsapp", "reason": "unknown"},
+    ) == 1
+
+
 async def test_a_dropped_event_logs_a_warning_and_is_not_delivered(aiohttp_server, caplog):
     """Audit rows were lost upstream and nothing here can recover them —
     drop-and-count — so it is LOUD, and it is not a

@@ -25,12 +25,12 @@ def _nora_app():
     )
 
 
-def _signal_app(tmp_path, redis):
+def _signal_bridge(tmp_path, redis, *, signal_http="http://signal.test"):
     wrapper = runpy.run_path(str(
         Path(__file__).resolve().parents[3] / "deploy/signal-bridge/wrapper.py"
     ))
     cfg = wrapper["BridgeConfig"](
-        account_key="signal-test", token=API_TOKEN, signal_http="http://signal.test",
+        account_key="signal-test", token=API_TOKEN, signal_http=signal_http,
         signal_account="generated-account", port=0, redis_url="", database_url="",
         journal_path=tmp_path / "journal.jsonl", attach_dir=tmp_path / "attachments",
         projection_dir=tmp_path, correlation_key=b"fixture", key_version=1,
@@ -43,7 +43,7 @@ def _signal_app(tmp_path, redis):
 
     return wrapper["Bridge"](
         cfg, rpc_client=rpc, redis_client=redis, store=SimpleNamespace(),
-    ).routes()
+    )
 
 
 @pytest.mark.parametrize("service", [
@@ -62,7 +62,7 @@ async def test_metrics_route_is_gone(service, tmp_path, aiohttp_client, unused_t
         app = _fleet_health_app([SimpleNamespace(platform="signal", status=lambda: {"ok": True})])
     elif service == "signal-bridge":
         async with Redis(host="127.0.0.1", port=unused_tcp_port) as redis:
-            app = _signal_app(tmp_path, redis)
+            app = _signal_bridge(tmp_path, redis).routes()
     else:
         app = DiscordBridge(
             api_token=API_TOKEN, account_key="discord-test",

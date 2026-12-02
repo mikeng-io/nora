@@ -9,16 +9,13 @@ it: `envelope.trace` for ingest, propagated `trace` for the kinds ingest
 enqueued downstream. `_queue_wait_ms` is the enqueue→claim latency in ms: the
 envelope's `queued_ms` for ingest, the `enqueued_ms` ingest stamps on
 downstream obligations for the rest — a missing stamp is absent data (`None`),
-never a fabricated zero. `_link` is the single-`Link` span helper; `_now_ms`
-the wall-clock stamp every obligation reads.
+never a fabricated zero.
 """
 
 from __future__ import annotations
 
 import time
 from typing import Any
-
-from opentelemetry.trace import Link
 
 
 def _now_ms() -> int:
@@ -65,7 +62,3 @@ def _queue_wait_ms(payload: dict[str, Any]) -> int | None:
     if ref is None:
         return None
     return max(0, _now_ms() - int(ref))
-
-
-def _link(ctx: Any) -> list[Link]:
-    return [Link(ctx)] if ctx is not None else []

@@ -33,13 +33,14 @@ from typing import Any
 
 import redis.asyncio as aioredis
 import sqlalchemy as sa
-from opentelemetry.trace import Link
+from opentelemetry import propagate
+from opentelemetry import trace as otel_trace
+from opentelemetry.trace import Link, SpanKind, StatusCode
 
 from nora.access import IdentityAccess
 from nora.app.bridge_obligations import enqueue_downstream
 from nora.app.bridge_payloads import (
     _decision_dict,
-    _link,
     _now_ms,
     _payload_trace,
     _person_dict,
@@ -55,8 +56,8 @@ from nora.infra.sql.bridge_store import (
 )
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import V1_KINDS, Envelope, canonical_digest
-from nora.platform.bridge.inspection import QueueInspector
-from nora.platform.bridge.queue import CONSUMER_GROUP, ensure_group
+from nora.platform.bridge.inspection import BRIDGE_QUEUE_WAIT, BRIDGE_WORK_ATTEMPTS, QueueInspector
+from nora.platform.bridge.queue import CONSUMER_GROUP, ensure_group, stream_name
 from nora.platform.bridge.rehydrate import (
     message_from_dict,
     message_to_dict,
@@ -185,10 +186,6 @@ class DbSpeakingLocks:
             pass  # a dead connection already released the lock server-side
         finally:
             await conn.close()
-
-
-def stream_name(platform: str, account_key: str) -> str:
-    return f"nq:in:{platform}:{account_key}"
 
 
 @dataclass
@@ -323,14 +320,11 @@ class StreamReader:
         sid = stream_id.decode() if isinstance(stream_id, bytes) else stream_id
         raw: Any = fields.get(b"e") or fields.get("e")
         envelope = Envelope.from_fields(json.loads(raw))
-        producer_ctx = bt.remote_context(
-            envelope.trace.get("traceparent"),
-            envelope.trace.get("tracestate"))
-        links = _link(producer_ctx)
-        with bt.operation_span(
-                "claim", platform=self._platform, links=links,
-                event_id=envelope.event_id, stream_id=sid,
-                stream=self.stream, consumer=self._consumer) as claim:
+        with otel_trace.get_tracer(__name__).start_as_current_span(
+            "bridge.register", context=propagate.extract(envelope.trace),
+            attributes={"nora.bridge.event_id": envelope.event_id},
+            record_exception=False, set_status_on_exception=False,
+        ) as claim:
             async with self._store._engine.begin() as conn:
                 event_id, is_new = await self._store.register_event(
                     conn, event_id=envelope.event_id,
@@ -363,18 +357,25 @@ class StreamReader:
                 # obligations all committed would otherwise pend forever.
                 open_work = await self._store.event_open_work(conn, event_id)
                 if not open_work:
-                    with bt.operation_span(
-                            "ack", platform=self._platform, links=links,
-                            event_id=event_id, stream_id=sid) as ack:
+                    with otel_trace.get_tracer(__name__).start_as_current_span(
+                        f"settle {self.stream}",
+                        kind=SpanKind.CLIENT,
+                        attributes={
+                            "messaging.system": "redis",
+                            "messaging.operation.type": "settle",
+                            "messaging.destination.name": self.stream,
+                        },
+                        record_exception=False,
+                        set_status_on_exception=False,
+                    ) as ack:
                         await self._redis.xack(
                             self.stream, CONSUMER_GROUP, sid)
-                    bt.lifecycle(self._metrics, "acked",
+                    bt.lifecycle("acked",
                                  platform=self._platform,
                                  event_id=event_id, stream_id=sid,
                                  stream=self.stream, trace=bt.span_ref(ack))
         duplicate = (not is_new) or not open_work
         bt.lifecycle(
-            self._metrics,
             "duplicate_suppressed" if duplicate
             else "reclaimed" if reclaimed else "claimed",
             platform=self._platform, event_id=event_id, stream_id=sid,
@@ -523,22 +524,26 @@ class WorkRunner:
         key = (work.platform, work.conversation_id)
         attempt_id = bt.attempt_identity(work.id, work.generation)
         carrier = _payload_trace(work.payload)
-        producer_ctx = bt.remote_context(
-            carrier.get("traceparent"), carrier.get("tracestate"))
-        prev_ctx = bt.attempt_link(bt.last_attempt(work.result))
+        previous = bt.last_attempt(work.result)
+        links: list[Link] = []
+        if previous:
+            prior = otel_trace.get_current_span(propagate.extract({
+                "traceparent": previous.get("traceparent") or "",
+            })).get_span_context()
+            if prior.is_valid:
+                links.append(Link(prior))
         wait_ms = _queue_wait_ms(work.payload)
         started_ms = _now_ms()
-        # The queue.attempt root is FRESH (empty parent, never activated) —
-        # it links to the producer and the previous attempt, and it ends
-        # with this attempt, not with the phase's downstream work.
-        with bt.attempt_span(
-                platform=work.platform, work_kind=work.kind,
-                event_id=work.event_id or "", attempt_id=attempt_id,
-                generation=work.generation,
-                producer=producer_ctx, previous_attempt=prev_ctx,
-                stream_id=work.payload.get("stream_id"),
-                queue_wait_ms=wait_ms,
-                tag_id=work.payload.get("tag_id")) as sp:
+        stream = stream_name(work.platform, work.account_key)
+        with otel_trace.get_tracer(__name__).start_as_current_span(
+            f"process {stream}", context=propagate.extract(carrier),
+            kind=SpanKind.CONSUMER, links=links,
+            attributes={"messaging.system": "redis", "messaging.operation.type": "process",
+                        "messaging.destination.name": stream, "nora.platform": work.platform,
+                        "nora.bridge.work_kind": work.kind, "nora.bridge.attempt_id": attempt_id,
+                        "nora.bridge.event_id": work.event_id or ""},
+            record_exception=False, set_status_on_exception=False,
+        ) as sp:
             rec = bt.attempt_record(
                 generation=work.generation, attempt_id=attempt_id,
                 ref=bt.span_ref(sp), started_ms=started_ms)
@@ -555,9 +560,8 @@ class WorkRunner:
             # never cancelled for it (the helper's contract).
             self._attempts[work.id] = (work, rec, started_ms)
             if wait_ms is not None:
-                bt.observe_queue_wait(self._metrics, platform=work.platform,
-                                      wait_ms=float(wait_ms))
-            bt.lifecycle(self._metrics, "attempt_started",
+                BRIDGE_QUEUE_WAIT.record(wait_ms / 1000, {"platform": work.platform})
+            bt.lifecycle("attempt_started",
                          platform=work.platform,
                          event_id=work.event_id or "", attempt_id=attempt_id,
                          attempts=work.attempts, queue_wait_ms=wait_ms,
@@ -591,6 +595,8 @@ class WorkRunner:
             except Exception as exc:  # noqa: BLE001 — the phase boundary must convert ANY fault into a typed terminal/retryable state, not a lost task
                 # type name only — an SDK/DB message can carry identifiers or
                 # secrets; the bounded record answers "what kind of failure".
+                sp.set_attribute("error.type", type(exc).__name__)
+                sp.set_status(StatusCode.ERROR)
                 log.warning("bridge work %s (%s) faulted (%s)",
                             work.id, work.kind, type(exc).__name__)
                 state = ("failed_retained" if work.attempts >= 5
@@ -696,7 +702,7 @@ class WorkRunner:
                 " AND state = 'running'"),
                 {"s": seconds, "id": work.id, "g": work.generation})
         attempt = self._attempts.get(work.id)
-        bt.lifecycle(self._metrics, "deferred", platform=work.platform,
+        bt.lifecycle("deferred", platform=work.platform,
                      event_id=work.event_id or "", reason=reason,
                      attempt_id=bt.attempt_identity(work.id, work.generation),
                      trace=attempt[1] if attempt else None)
@@ -725,10 +731,11 @@ class WorkRunner:
         attempt = self._attempts.get(work.id)
         started = attempt[1].get("started_ms") if attempt else None
         duration = (_now_ms() - int(started)) if started else None
-        bt.attempt_metrics(self._metrics, platform=work.platform,
-                           kind=work.kind, outcome=state,
-                           duration_ms=duration)
-        bt.lifecycle(self._metrics, _STATE_EVENT[state],
+        otel_trace.get_current_span().set_attribute("nora.outcome", state)
+        BRIDGE_WORK_ATTEMPTS.add(1, {
+            "platform": work.platform, "kind": work.kind, "outcome": state,
+        })
+        bt.lifecycle(_STATE_EVENT[state],
                      platform=work.platform,
                      event_id=work.event_id or "", outcome=state,
                      attempt_id=bt.attempt_identity(work.id, work.generation),
@@ -761,25 +768,23 @@ class WorkRunner:
         stream, sid = work.payload.get("stream"), work.payload.get("stream_id")
         if not (stream and sid):
             return
-        links: list[Link] = []
-        attempt = self._attempts.get(work.id)
-        if attempt is not None and attempt[0] is work:
-            links = _link(bt.attempt_link(attempt[1]))
-        try:
-            with bt.operation_span("ack", platform=work.platform,
-                                   links=links, event_id=work.event_id or "",
-                                   stream_id=sid) as sp:
+        with otel_trace.get_tracer(__name__).start_as_current_span(
+            f"settle {stream}", kind=SpanKind.CLIENT,
+            attributes={"messaging.system": "redis", "messaging.operation.type": "settle",
+                        "messaging.destination.name": stream},
+            record_exception=False, set_status_on_exception=False,
+        ) as sp:
+            try:
                 await self._redis.xack(stream, CONSUMER_GROUP, sid)
-        except Exception:  # noqa: BLE001 — durable state stands; pending entry is the recovery path
-            bt.lifecycle(self._metrics, "ack_failed",
-                         platform=work.platform,
-                         event_id=work.event_id or "", stream_id=sid,
-                         trace=bt.span_ref(sp))
-            log.warning("work %s: xack failed; entry stays pending for "
-                        "reclaim", work.id)
-            return
-        bt.lifecycle(self._metrics, "acked", platform=work.platform,
-                     event_id=work.event_id or "", stream_id=sid, trace=bt.span_ref(sp))
+            except Exception as exc:  # noqa: BLE001 — reclaim retries a failed ACK
+                sp.set_attribute("error.type", type(exc).__name__)
+                sp.set_status(StatusCode.ERROR)
+                bt.lifecycle("ack_failed", platform=work.platform,
+                             event_id=work.event_id or "", stream_id=sid, trace=bt.span_ref(sp))
+                log.warning("work %s: xack failed; entry stays pending for reclaim", work.id)
+                return
+            bt.lifecycle("acked", platform=work.platform,
+                         event_id=work.event_id or "", stream_id=sid, trace=bt.span_ref(sp))
 
     # ---- ingest ---------------------------------------------------------
 
@@ -944,7 +949,13 @@ class WorkRunner:
             # Obligations commit in ONE transaction, then XACK — durable
             # downstream ownership precedes the ACK, per the approved baseline.
             handed_on = _now_ms()
-            downstream = {"trace": envelope.trace, "enqueued_ms": handed_on}
+            carrier: dict[str, str] = {}
+            propagate.inject(carrier)
+            downstream = {
+                "trace": {key: carrier[key] for key in ("traceparent", "tracestate")
+                          if key in carrier},
+                "enqueued_ms": handed_on,
+            }
             async with self._store._engine.begin() as conn:
                 await self._store.set_event_state(
                     conn, envelope.event_id, "done",
@@ -958,11 +969,7 @@ class WorkRunner:
                                # utterance still delivered.
                                "observation": observation_status})
                 if retained_observation:
-                    # The sidecar's deterministic refusal gets its OWN
-                    # durable owner — a terminal `failed_retained`
-                    # obligation — rather than surviving only as a string
-                    # on the done event: the utterance delivered, the
-                    # observation did not, and both facts stay inspectable.
+                    # A refused observation retains a separate terminal obligation.
                     await self._store.retain_obligation(
                         conn, event_id=envelope.event_id, kind="ingest",
                         ordinal=91, platform=work.platform,
@@ -979,12 +986,7 @@ class WorkRunner:
                     participation=self._participation,
                     memory_feed=self._memory_feed, stimulus=self._stimulus,
                     downstream=downstream)
-                # The queued receipt is BRIDGE-owned: the producer emits it
-                # once per canonical event at enqueue, so the app never
-                # enqueues a second receipt workflow. A terminal-phase
-                # reaction (the turn's ✅) is a DIFFERENT action; the bridge's
-                # single action ID per canonical event is what makes the
-                # queued receipt one effect across retries and rotation.
+                # The bridge owns the enqueue receipt across retries and rotation.
                 ok = await self._store.finish_work(
                     conn, work.id, generation=work.generation,
                     state="done", result=self._attempt_patch(work, "done", {
@@ -998,7 +1000,7 @@ class WorkRunner:
                 # The refusal's durable commit happened above; the bounded
                 # lifecycle line follows it, never precedes it.
                 attempt = self._attempts.get(work.id)
-                bt.lifecycle(self._metrics, "failed_retained",
+                bt.lifecycle("failed_retained",
                              platform=work.platform,
                              event_id=envelope.event_id,
                              outcome="observation_refused",
@@ -1090,7 +1092,7 @@ class WorkRunner:
             self._emit_terminal(work, state)
             if retained_observation:
                 attempt = self._attempts.get(work.id)
-                bt.lifecycle(self._metrics, "failed_retained",
+                bt.lifecycle("failed_retained",
                              platform=work.platform,
                              event_id=envelope.event_id,
                              outcome="observation_refused",
@@ -1232,6 +1234,8 @@ class WorkRunner:
             actor_pid = ref.person_id if ref is not None else None
         at_ms = obs.occurred_ms if obs.occurred_ms is not None else obs.received_ms
         enqueued_ms = _now_ms()
+        carrier: dict[str, str] = {}
+        propagate.inject(carrier)
 
         async def hook(conn: Any, obs_id: int) -> None:
             # Committed WITH the observation row: the replay marker and the
@@ -1266,7 +1270,8 @@ class WorkRunner:
                         # Reaching the append at all means the admission was
                         # absorbed — every caller refuses otherwise.
                         "absorbed": True,
-                        "trace": envelope.trace,
+                        "trace": {key: carrier[key] for key in ("traceparent", "tracestate")
+                                  if key in carrier},
                         "enqueued_ms": enqueued_ms,
                     })
 
@@ -1327,18 +1332,8 @@ class WorkRunner:
                     conn, work.id, generation=work.generation,
                     admission={"verdict": verdict})
 
-        queue_link = None
-        attempt = self._attempts.get(work.id)
-        if attempt is not None and attempt[0] is work:
-            queue_link = {
-                "attempt": attempt[1],
-                "event_id": work.event_id or "",
-                "attempt_id": bt.attempt_identity(work.id, work.generation),
-                "queue_wait_ms": _queue_wait_ms(work.payload),
-            }
         disposition = await self._engagement.run_durable(
-            request, bound_adapter=bound, persisted_admission=persisted,
-            admission_sink=sink, queue_link=queue_link)
+            request, bound_adapter=bound, persisted_admission=persisted, admission_sink=sink)
         # A vetoed turn is terminal the same way a silent one is — the guards
         # refused, and a re-run would pay a model call to refuse again.
         if disposition in ("send_reply", "recovered", "silent", "vetoed"):

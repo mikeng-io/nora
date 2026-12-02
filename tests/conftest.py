@@ -173,6 +173,27 @@ def exported_spans(monkeypatch) -> Iterator[Any]:
         provider.shutdown()
 
 
+@pytest.fixture
+def instrumented_http():
+    """Install the production HTTP propagation policy for a local test."""
+    from contextlib import ExitStack
+
+    from opentelemetry.instrumentation.aiohttp_client import AioHttpClientInstrumentor
+    from opentelemetry.instrumentation.aiohttp_server import AioHttpServerInstrumentor
+    from opentelemetry.instrumentation.requests import RequestsInstrumentor
+
+    from nora.obs.bootstrap import _instrument_http
+
+    with ExitStack() as cleanup:
+        def install(*urls: str) -> None:
+            _instrument_http(urls, cleanup)
+            cleanup.callback(AioHttpClientInstrumentor().uninstrument)
+            cleanup.callback(AioHttpServerInstrumentor().uninstrument)
+            cleanup.callback(RequestsInstrumentor().uninstrument)
+
+        yield install
+
+
 @dataclass(frozen=True)
 class _PgAdmin:
     host: str

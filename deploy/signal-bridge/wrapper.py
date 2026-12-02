@@ -30,6 +30,9 @@ from typing import Any
 import aiohttp
 import redis.asyncio as aioredis
 from aiohttp import web
+from opentelemetry import propagate
+from opentelemetry import trace as otel_trace
+from opentelemetry.trace import SpanKind
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.domain.actions import ActionOwner
@@ -43,7 +46,6 @@ from nora.domain.ports import (
     TextStyle,
 )
 from nora.infra.sql.bridge_store import SqlBridgeStore
-from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import (
     Envelope,
     canonical_source_key,
@@ -68,6 +70,7 @@ from nora.platform.bridge.service import (
     receipt_intent_ids,
     receipt_via,
 )
+from nora.platform.bridge.session import BridgeSession
 from nora.platform.bridge.wire import attachment_key_ok
 from nora.platform.signal.media import SignalMediaSource
 from nora.platform.signal.parser import parse_event, parse_observations
@@ -285,6 +288,7 @@ class Bridge:
     ) -> None:
         _valid_account_key(cfg)
         self.cfg = cfg
+        self._session = BridgeSession(PLATFORM)
         self.redis = redis_client or aioredis.from_url(cfg.redis_url)
         self.producer = StreamProducer(self.redis, cfg.stream)
         self.store = store or SqlBridgeStore(
@@ -354,6 +358,7 @@ class Bridge:
     # ---- capture ----------------------------------------------------------
 
     async def capture(self) -> None:
+        self._session.observe("unavailable")
         self.journal.probe()  # preflight before every receive window
         url = f"{self.cfg.signal_http}/api/v1/events"
         timeout = aiohttp.ClientTimeout(total=None, sock_read=None)
@@ -364,10 +369,13 @@ class Bridge:
         # upstream (`supervise`'s JournalError branch), not reconnect.
         backoff = 1.0
         while True:
+            opened = False
             try:
                 async with (aiohttp.ClientSession(timeout=timeout) as session,
                             session.get(url) as resp):
                     resp.raise_for_status()
+                    opened = True
+                    self._session.observe("connected")
                     backoff = 1.0
                     async for raw in resp.content:
                         if not raw.startswith(b"data:"):
@@ -375,9 +383,12 @@ class Bridge:
                         event = json.loads(raw[5:])
                         await self._handle(event)
             except aiohttp.ClientError:
+                self._session.observe("disconnected" if opened else "unavailable")
                 log.warning(
                     "signal-cli event stream down; reconnecting in %.0fs",
                     backoff)
+            else:
+                self._session.observe("disconnected")
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 60.0)
 
@@ -408,11 +419,21 @@ class Bridge:
         # The ONE short producer root for this capture — its context is
         # frozen onto the envelope BEFORE the journal append inside
         # `_sink.capture` (docs/design/platform/README.md).
-        with bt.producer_span(PLATFORM, kind=kind) as carrier:
+        destination = self.producer.stream
+        with otel_trace.get_tracer(__name__).start_as_current_span(
+            f"send {destination}", kind=SpanKind.PRODUCER,
+            attributes={"messaging.system": "redis", "messaging.operation.type": "send",
+                        "messaging.destination.name": destination, "nora.platform": PLATFORM,
+                        "nora.bridge.kind": kind},
+            record_exception=False, set_status_on_exception=False,
+        ):
+            carrier: dict[str, str] = {}
+            propagate.inject(carrier)
+            carrier = {key: carrier[key] for key in ("traceparent", "tracestate") if key in carrier}
             if msg is not None and msg.media:
-                with bt.operation_span(
-                        "custody", platform=PLATFORM,
-                        links=bt.carrier_links(carrier)):
+                with otel_trace.get_tracer(__name__).start_as_current_span(
+                        "bridge.custody", record_exception=False, set_status_on_exception=False,
+                ):
                     msg, attachments = await self._custody(msg)
             else:
                 attachments = []
@@ -555,7 +576,7 @@ class Bridge:
             action_id=self._receipt_action_id(canonical_id),
             owner=ActionOwner(kind="event_receipt", id=canonical_id),
             op="react",
-            links=bt.carrier_links(env.trace),
+            context=propagate.extract(env.trace),
             request={
                 "target": {"platform": target.platform,
                            "id": target.conversation_id,
@@ -633,9 +654,7 @@ class Bridge:
             body = await req.json()
         except (json.JSONDecodeError, UnicodeDecodeError):
             return web.json_response({"error": "body must be JSON"}, status=400)
-        reply = await self._actions.run(body, links=bt.carrier_links({
-            "traceparent": req.headers.get("traceparent") or "",
-            "tracestate": req.headers.get("tracestate") or ""}))
+        reply = await self._actions.run(body)
         return web.json_response(
             action_response(str(body.get("action_id") or ""), reply),
             status=action_http_status(reply))

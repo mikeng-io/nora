@@ -134,7 +134,7 @@ from ...domain.ports import (
     TextStyle,
 )
 from ...domain.utf16 import utf16_index, utf16_len
-from ...infra.trace_propagation import propagation_headers
+from ...infra.service_auth import service_auth_headers
 
 log = logging.getLogger("nora.instagram.send")
 
@@ -276,13 +276,13 @@ class InstagramSender:
     async def _post(self, payload: dict, *, conversation_id: str) -> SendResult:
         """One message POSTed to the room's messages, with the bridge's status
         mapping. Every request carries the turn's trace context
-        (`propagation_headers`), so the bridge's spans join Nora's trace."""
+        (stock HTTP instrumentation), so the bridge's spans join Nora's trace."""
         try:
             async with (
                 aiohttp.ClientSession(timeout=self._timeout) as session,
                 session.post(
                     f"{self._base_url}{messages_path(conversation_id)}",
-                    json=payload, headers=propagation_headers(),
+                    json=payload, headers=service_auth_headers(),
                 ) as resp,
             ):
                 if resp.status == 200:

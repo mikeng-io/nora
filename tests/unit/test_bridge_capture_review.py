@@ -524,36 +524,33 @@ class TestProducerTelemetry:
         assert env.trace["traceparent"].split("-")[2] == (
             f"{ctx.span_id:016x}")
 
-    async def test_the_publisher_span_links_back_to_capture(
-            self, tmp_path, exported_spans):
-        """A journaled envelope's publication is a NEW root carrying a LINK
-        to the frozen producer context — never ambient parentage."""
+    async def test_the_publisher_reattaches_the_captured_context(
+            self, tmp_path, exported_spans, monkeypatch):
+        from opentelemetry import propagate, trace
+
         bridge, journal, _, producer = _bridge(tmp_path)
         await bridge._capture_message(_message())
         env = _envelopes(journal)[0]
-        captured = exported_spans.get_finished_spans()
-        capture_trace = int(env.trace["traceparent"].split("-")[1], 16)
-        pub = JournalPublisher(
-            journal=journal, producer=producer, metrics=metric_readback())
-        task = asyncio.ensure_future(pub.run())
+        expected = trace.get_current_span(propagate.extract(env.trace)).get_span_context()
+        enqueue = producer.enqueue
+        published = asyncio.Event()
+
+        async def observed(envelope):
+            assert envelope.event_id == env.event_id
+            ctx = trace.get_current_span().get_span_context()
+            assert (ctx.trace_id, ctx.span_id) == (expected.trace_id, expected.span_id)
+            result = await enqueue(envelope)
+            published.set()
+            return result
+
+        monkeypatch.setattr(producer, "enqueue", observed)
+        pub = JournalPublisher(journal=journal, producer=producer)
+        task = asyncio.create_task(pub.run())
         try:
-            for _ in range(200):
-                if producer.enqueued:
-                    break
-                await asyncio.sleep(0.02)
-            assert producer.enqueued
+            await asyncio.wait_for(published.wait(), timeout=2)
         finally:
             pub.stop()
-            task.cancel()
-            with pytest.raises((asyncio.CancelledError, Exception)):
-                await task
-        spans = [s for s in exported_spans.get_finished_spans()
-                 if s not in captured]
-        pubs = [s for s in spans
-                if s.kind.name == "PRODUCER"]
-        assert len(pubs) == 1
-        linked = {lnk.context.trace_id for lnk in pubs[0].links}
-        assert capture_trace in linked
+            await asyncio.wait_for(task, timeout=2)
 
     async def test_lifecycle_lines_and_counters_on_the_capture_path(
         self, recorded_metrics, tmp_path, caplog):
@@ -575,10 +572,9 @@ class TestProducerTelemetry:
         """A synthetic credential-class error rides as its KIND only — the
         allowlist passes `error` (a closed vocabulary), never a message
         or credential bytes, even with the redactor off."""
-        metrics = metric_readback()
         with caplog.at_level(logging.WARNING,
                              logger="nora.platform.bridge.telemetry"):
-            bt.lifecycle(metrics, "delivery_uncertain", platform="signal",
+            bt.lifecycle("delivery_uncertain", platform="signal",
                          action_id="a-1",
                          error="credential_error",
                          leaked="token=sekrit-abc",

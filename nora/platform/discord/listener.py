@@ -34,6 +34,8 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
+from nora.platform.bridge.session import BridgeSession
+
 log = logging.getLogger("nora.discord.listener")
 
 
@@ -58,6 +60,7 @@ class DiscordListener:
         clock: Callable[[], float] = time.monotonic,
         on_ready_extra: Callable[[], Awaitable[None]] | None = None,
         on_resumed_extra: Callable[[], Awaitable[None]] | None = None,
+        session: BridgeSession | None = None,
     ) -> None:
         self._client = client
         self._token = token
@@ -71,6 +74,7 @@ class DiscordListener:
         # `on_resumed` is the edge a missed event hides behind — the
         # onboarding reconciler marks its collections dirty here.
         self._on_resumed_extra = on_resumed_extra
+        self._session = session
         self.connected = False
         self.last_event_at: float | None = None
 
@@ -89,28 +93,18 @@ class DiscordListener:
         (`payload.message`, discord.py >= 2.4) either way."""
         async def on_ready() -> None:
             self.connected = True
-            # A CONNECTED EDGE IS LIVENESS. If `last_event_at` were written only by
-            # `on_message`, `nora_adapter_last_event_age_seconds{platform="discord"}`
-            # would not EXIST until the first Discord message the process saw,
-            # and every supervised restart rebuilds this listener. A Gateway
-            # that never connects would publish no series at all, which greps
-            # as «no problem» and is actually «no instrument», in the one
-            # signal DEC-102 made to make a wedged Gateway alertable.
-            #
-            # Signal's counterpart ticks on every SSE envelope — receipts and
-            # typing included — so its age means «wedged». Stamping the connect
-            # edges here is what stops Discord's meaning «nobody talked» in a
-            # quiet channel.
+            if self._session is not None:
+                self._session.observe("connected")
+            # Quiet rooms still have a measured connection edge.
             self.last_event_at = self._clock()
             log.info("discord gateway connected")
             if self._on_ready_extra is not None:
                 await self._on_ready_extra()
 
         async def on_resumed() -> None:
-            # A RESUME is a live session again, so this is a CONNECTED edge
-            # exactly as `on_ready` is — see the module docstring for why
-            # observing only `ready` latched this False forever.
             self.connected = True
+            if self._session is not None:
+                self._session.observe("connected")
             self.last_event_at = self._clock()   # a connected edge — see `on_ready`
             log.info("discord gateway resumed")
             if self._on_resumed_extra is not None:
@@ -225,6 +219,8 @@ class DiscordListener:
 
         async def on_disconnect() -> None:
             self.connected = False
+            if self._session is not None:
+                self._session.observe("disconnected")
             log.warning("discord gateway disconnected")
 
         # Registration binds on `coro.__name__` (discord.py's own convention),
@@ -242,4 +238,11 @@ class DiscordListener:
             on_scheduled_event_user_remove, on_disconnect,
         ):
             self._client.event(coro)
-        await self._client.start(self._token)
+        if self._session is not None:
+            self._session.observe("unavailable")
+        try:
+            await self._client.start(self._token)
+        except Exception:
+            if self._session is not None:
+                self._session.observe("unavailable")
+            raise

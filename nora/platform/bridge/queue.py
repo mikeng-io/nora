@@ -45,6 +45,10 @@ SRC_PREFIX = "nq:src:"
 CONSUMER_GROUP = "nora-v1"
 
 
+def stream_name(platform: str, account_key: str) -> str:
+    return f"nq:in:{platform}:{account_key}"
+
+
 def dedupe_key(event_id: str) -> str:
     return DEDUPE_PREFIX + event_id
 

@@ -57,6 +57,9 @@ if TYPE_CHECKING:
 
 import aiohttp
 from aiohttp import typedefs, web
+from opentelemetry import propagate
+from opentelemetry import trace as otel_trace
+from opentelemetry.trace import SpanKind
 
 from nora.domain.models import ConversationTarget
 from nora.domain.observations import Operation
@@ -68,13 +71,13 @@ from nora.domain.ports import (
 )
 from nora.infra.voice.http_controller import VoiceControllerError
 from nora.infra.voice.hub import VoiceControllerHub
-from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import (
     Envelope,
     canonical_source_key,
     event_id,
 )
 from nora.platform.bridge.journal import Journal
+from nora.platform.bridge.queue import stream_name
 from nora.platform.bridge.rehydrate import message_to_dict, observation_to_dict
 from nora.platform.bridge.service import (
     ActionReply,
@@ -85,6 +88,7 @@ from nora.platform.bridge.service import (
     commit_transition,
     resolve_clockless_transition,
 )
+from nora.platform.bridge.session import BridgeSession
 from nora.platform.bridge.wire import attachment_key_ok
 
 from . import music_messages as m
@@ -383,6 +387,7 @@ class DiscordBridge:
             raise ValueError("a client or a client_factory is required")
         self._api_token = api_token
         self._account_key = account_key
+        self._session = BridgeSession(PLATFORM)
         self._client = client
         self._client_factory = client_factory
         self._bot_token = bot_token
@@ -614,7 +619,7 @@ class DiscordBridge:
         client.event(on_socket_raw_receive)
         self._listener = DiscordListener(
             client, token or self._bot_token,
-            on_ready_extra=self.on_gateway_ready)
+            on_ready_extra=self.on_gateway_ready, session=self._session)
         await self._listener.listen(
             self._capture_message, self._capture_edit, self._capture_touch,
             self._capture_observation)
@@ -704,11 +709,7 @@ class DiscordBridge:
             if msg is not None:
                 await self._journal_and_enqueue(msg, raw, carried)
             if pin_obs is not None:
-                with bt.producer_span(
-                        PLATFORM, kind=pin_obs.object_kind) as carrier:
-                    await self._emit_observation(
-                        pin_obs, upstream=str(raw.id),
-                        trace=dict(carrier))
+                await self._emit_observation(pin_obs, upstream=str(raw.id))
 
     async def _capture_edit(self, raw_message: Any) -> None:
         msg = parse_discord_edit(raw_message, own_id=self.self_id)
@@ -725,25 +726,23 @@ class DiscordBridge:
         async with self._capture_lock:
             if msg is not None:
                 await self._journal_and_enqueue(msg, raw_message)
-            if closes:
-                with bt.producer_span(PLATFORM, kind="poll") as carrier:
-                    for i, obs in enumerate(closes):
-                        o = obs
-                        if frame is not None:
-                            session, s = frame
-                            upstream = (
-                                f"g:{session}:{s}"
-                                + (f":obs:{i}" if i else ""))
-                            o = dataclasses.replace(
-                                o, source_position=s,
-                                revision_scope=f"discord.gateway_s.{session}",
-                                source_revision=upstream)
-                        else:
-                            upstream = (
-                                "u:poll_close:"
-                                f"{getattr(raw_message, 'id', '')}:{i}")
-                        await self._emit_observation(
-                            o, upstream=upstream, trace=dict(carrier))
+            for i, obs in enumerate(closes):
+                o = obs
+                if frame is not None:
+                    session, s = frame
+                    upstream = (
+                        f"g:{session}:{s}"
+                        + (f":obs:{i}" if i else ""))
+                    o = dataclasses.replace(
+                        o, source_position=s,
+                        revision_scope=f"discord.gateway_s.{session}",
+                        source_revision=upstream)
+                else:
+                    upstream = (
+                        "u:poll_close:"
+                        f"{getattr(raw_message, 'id', '')}:{i}")
+                await self._emit_observation(
+                    o, upstream=upstream)
 
     async def _capture_touch(self, kind: str, payload: Any) -> None:
         channel_id = str(getattr(payload, "channel_id", "") or "")
@@ -932,16 +931,24 @@ class DiscordBridge:
             else ("edit" if msg.edit_of is not None else msg.touch.kind)
         )
         carried = list(carried)
-        # The ONE short producer root for this capture — created at the
-        # boundary, its context frozen onto the envelope BEFORE the
-        # journal append inside `capture` (docs/design/platform/README.md).
-        with bt.producer_span(PLATFORM, kind=kind) as carrier:
+        # Freeze the producer context before appending to the journal.
+        destination = stream_name(PLATFORM, self._account_key)
+        with otel_trace.get_tracer(__name__).start_as_current_span(
+            f"send {destination}", kind=SpanKind.PRODUCER,
+            attributes={"messaging.system": "redis", "messaging.operation.type": "send",
+                        "messaging.destination.name": destination, "nora.platform": PLATFORM,
+                        "nora.bridge.kind": kind},
+            record_exception=False, set_status_on_exception=False,
+        ):
+            carrier: dict[str, str] = {}
+            propagate.inject(carrier)
+            carrier = {
+                key: carrier[key] for key in ("traceparent", "tracestate") if key in carrier
+            }
             if self._custody_dir is not None:
-                # Custody is a bounded op LINKED to this capture — never a
-                # child of whatever ambient context happens to exist.
-                with bt.operation_span(
-                        "custody", platform=PLATFORM,
-                        links=bt.carrier_links(carrier)):
+                with otel_trace.get_tracer(__name__).start_as_current_span(
+                        "bridge.custody", record_exception=False, set_status_on_exception=False,
+                ):
                     await self._capture_attachments(msg, raw)
             upstream, transition = self._upstream_identity(kind, msg, raw)
             if upstream is None:
@@ -1333,24 +1340,22 @@ class DiscordBridge:
         if not proj.get("enabled") or self._capture_sink is None:
             return
         async with self._capture_lock:
-            with bt.producer_span(
-                    PLATFORM, kind=events[0][0].object_kind) as carrier:
-                for obs, spec in events:
-                    upstream, transition, obs = self._observation_identity(
-                        obs, spec)
-                    if upstream is None:
-                        note = getattr(
-                            self._capture_sink, "note_ambiguous", None)
-                        if note is not None:
-                            note(transition or {})
-                        else:
-                            log.warning(
-                                "capture sink cannot retain an ambiguous"
-                                " event (kind=%s)", obs.object_kind)
-                        continue
-                    await self._emit_observation(
-                        obs, upstream=upstream, transition=transition,
-                        trace=dict(carrier), proj=proj)
+            for obs, spec in events:
+                upstream, transition, obs = self._observation_identity(
+                    obs, spec)
+                if upstream is None:
+                    note = getattr(
+                        self._capture_sink, "note_ambiguous", None)
+                    if note is not None:
+                        note(transition or {})
+                    else:
+                        log.warning(
+                            "capture sink cannot retain an ambiguous"
+                            " event (kind=%s)", obs.object_kind)
+                    continue
+                await self._emit_observation(
+                    obs, upstream=upstream, transition=transition,
+                    proj=proj)
 
     async def _capture_attachments(self, msg: Any, raw: Any) -> None:
         """Custody the message's attachments under their `platform_id` keys —
@@ -1449,12 +1454,7 @@ class DiscordBridge:
     # ---- durable actions (core worker's contract — unchanged semantics) ------
 
     async def post_action(self, req: web.Request) -> web.Response:
-        """`/v1/actions` → the injected `ActionService`. With none wired
-        the route FAILS CLOSED — 503 `unavailable`, never a raw SDK effect
-        and never a stubbed confirmation (the shared client's non-200 →
-        `BridgeUnavailableError` maps the same way). The body renders the
-        SAME frozen vocabulary Signal's route does (`action_response` /
-        `action_http_status`) — one contract across platforms."""
+        """Execute the authenticated action through the durable owner fence."""
         try:
             body = await req.json()
         except (json.JSONDecodeError, UnicodeDecodeError):
@@ -1465,9 +1465,7 @@ class DiscordBridge:
                 "unavailable", kind="unavailable",
                 message="no action service")
         else:
-            reply = await self._actions.run(body, links=bt.carrier_links({
-                "traceparent": req.headers.get("traceparent") or "",
-                "tracestate": req.headers.get("tracestate") or ""}))
+            reply = await self._actions.run(body)
         return web.json_response(
             action_response(aid, reply), status=action_http_status(reply))
 

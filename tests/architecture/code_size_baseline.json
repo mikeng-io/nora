@@ -371,10 +371,10 @@
   "internal_docstrings": 1
  },
  "nora/app/bridge_queue.py": {
-  "comment_blocks": 26,
-  "file_lines": 1690,
+  "comment_blocks": 24,
+  "file_lines": 1685,
   "functions": {
-   "WorkRunner._run_ingest": 221
+   "WorkRunner._run_ingest": 218
   },
   "internal_docstrings": 18
  },
@@ -870,7 +870,7 @@
  },
  "nora/engagement/pipeline.py": {
   "comment_blocks": 46,
-  "file_lines": 1369,
+  "file_lines": 1355,
   "functions": {
    "EngagementPipeline._run_turn": 715
   },
@@ -1416,9 +1416,6 @@
  "nora/infra/steam.py": {
   "internal_docstrings": 1
  },
- "nora/infra/trace_propagation.py": {
-  "comment_blocks": 1
- },
  "nora/infra/transit/arrivals.py": {
   "comment_blocks": 5,
   "internal_docstrings": 7
@@ -1642,7 +1639,7 @@
   "internal_docstrings": 1
  },
  "nora/platform/bridge/client.py": {
-  "comment_blocks": 3,
+  "comment_blocks": 2,
   "internal_docstrings": 1
  },
  "nora/platform/bridge/envelope.py": {
@@ -1667,8 +1664,7 @@
   "internal_docstrings": 2
  },
  "nora/platform/bridge/telemetry.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 4
+  "comment_blocks": 3
  },
  "nora/platform/bridge/wire.py": {
   "comment_blocks": 1
@@ -1681,7 +1677,7 @@
  },
  "nora/platform/discord/bridge_app.py": {
   "comment_blocks": 10,
-  "file_lines": 1976,
+  "file_lines": 1974,
   "functions": {
    "DiscordBridge._observation_events": 217
   },
@@ -1700,9 +1696,9 @@
   "internal_docstrings": 1
  },
  "nora/platform/discord/listener.py": {
-  "comment_blocks": 4,
+  "comment_blocks": 3,
   "functions": {
-   "DiscordListener.listen": 169
+   "DiscordListener.listen": 168
   }
  },
  "nora/platform/discord/media.py": {
@@ -2494,19 +2490,13 @@
   "internal_docstrings": 4
  },
  "tests/integration/test_bridge_observability.py": {
-  "comment_blocks": 3,
-  "file_lines": 1243,
-  "functions": {
-   "TestLinkedLifecycle.test_enqueue_reclaim_ack_exports_linked_roots": 189
-  },
-  "internal_docstrings": 1
+  "comment_blocks": 2
  },
  "tests/integration/test_bridge_projection_publisher.py": {
   "internal_docstrings": 3
  },
  "tests/integration/test_bridge_queue_telemetry.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
+  "comment_blocks": 1
  },
  "tests/integration/test_character_social.py": {
   "internal_docstrings": 2
@@ -2603,7 +2593,7 @@
   "comment_blocks": 3
  },
  "tests/integration/test_signal_bridge_routes.py": {
-  "file_lines": 1485,
+  "file_lines": 1447,
   "internal_docstrings": 2
  },
  "tests/integration/test_sigterm_releases_the_claim.py": {
@@ -2969,7 +2959,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_bridge_capture_review.py": {
-  "file_lines": 860,
+  "file_lines": 856,
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_identity_startup_wait.py": {

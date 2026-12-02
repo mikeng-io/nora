@@ -1,66 +1,21 @@
-"""Bounded queue lifecycle telemetry for the platform-bridge handoff
-(docs/design/platform/README.md «Short linked OTel operations and routing
-amendment»).
-
-Three surfaces, all bounded and none of them load-bearing:
-
-- **Spans.** The queue instrumentation at
-  creation: one short `queue.enqueue` PRODUCER span at capture, one fresh
-  empty-parent `queue.attempt` CONSUMER root per work attempt, and bounded
-  `queue.claim`/`queue.deliver`/`queue.ack` operation roots. Parents are never
-  propagated — every span is its own trace, related only by validated W3C
-  links (the producer's `traceparent` from the envelope, the previous
-  attempt's record from the durable `bridge_work` receipt). A span covers one
-  active phase only: never the queue wait, never a deploy. The model turn
-  stays a SEPARATE generation trace that links back; nothing here makes it a
-  queue child.
-- **JSON lifecycle lines** through the existing stdlib/structlog pipeline, a
-  closed event vocabulary and a hard field allowlist — no bodies, raw
-  platform/conversation/sender/account ids, secrets or SDK exception text.
-- **The durable attempt record** on the `bridge_work` receipt: attempt
-  identity is `(work.id, generation)` — the existing claim fence, not a
-  parallel ledger and not a contextvar. It is persisted BEFORE the work runs
-  so a reclaim can link to an attempt that never finished, and it never
-  prevents the work: a failed write returns `unavailable` (see
-  `AttemptWriteResult` — never a reason to cancel the attempt).
-
-Helpers never raise on instrumentation failure (same rule as
-the OpenTelemetry API). They DO raise on vocabulary misuse — a bad event
-name or outcome is a code defect, loud at authoring time, matching
-`SqlBridgeStore`'s own closed-state `ValueError`s.
-"""
+"""The queue lifecycle log vocabulary and durable attempt record."""
 
 from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from typing import Any, Literal, get_args
 
 import sqlalchemy as sa
-from opentelemetry import trace
-from opentelemetry.context import Context
+from opentelemetry import propagate
+from opentelemetry import trace as otel_trace
 from opentelemetry.metrics import get_meter
-from opentelemetry.trace import Link, Span, SpanContext, SpanKind, Status, StatusCode
-from opentelemetry.trace.span import TraceState
+from opentelemetry.trace import Span
 
-BRIDGE_ACTIONS = get_meter(__name__).create_counter("nora.bridge.actions")
 BRIDGE_QUEUE_EVENTS = get_meter(__name__).create_counter("nora.bridge.queue.events")
-BRIDGE_WORK_ATTEMPTS = get_meter(__name__).create_counter("nora.bridge.work.attempts")
-
-
-_meter = get_meter(__name__)
-_BRIDGE_QUEUE_WAIT = _meter.create_histogram(
-    "nora.bridge.queue.wait",
-    unit="s",
-    explicit_bucket_boundaries_advisory=(0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30),
-)
-
 
 log = logging.getLogger("nora.platform.bridge.telemetry")
-
-_TRACER = "nora.bridge"
 
 # ---------------------------------------------------------------------------
 # Closed vocabularies — derived once by `get_args`, the same rule every label
@@ -78,47 +33,6 @@ LifecycleEvent = Literal[
     "intentional_silence", "failed_retained", "acked", "ack_failed",
 ]
 LIFECYCLE_EVENTS: frozenset[str] = frozenset(get_args(LifecycleEvent))
-
-#: Terminal/non-terminal outcomes a work attempt can land on — the
-#: `bridge_work.state` vocabulary minus `pending`/`running` (never a RESULT).
-WorkOutcome = Literal[
-    "done", "intentional_skip", "retryable_failure", "failed_retained",
-    "uncertain", "cancelled",
-]
-WORK_OUTCOMES: frozenset[str] = frozenset(get_args(WorkOutcome))
-
-#: `bridge_action` outcomes — the durable result boundary, never HTTP
-#: acceptance (docs/design/platform/README.md).
-ActionOutcome = Literal["confirmed", "rejected", "unsupported", "uncertain"]
-ACTION_OUTCOMES: frozenset[str] = frozenset(get_args(ActionOutcome))
-
-#: The `bridge_action.op` vocabulary (wire.py §actions:
-#: `"send" | "react" | "edit" | "typing"`) — the real `op` label tuples
-#: `prime` seeds `nora_bridge_actions_total` with. Kept beside the outcome
-#: vocabulary so the counter's full label space lives in one place.
-ACTION_OPS: frozenset[str] = frozenset({"send", "react", "edit", "typing"})
-
-#: The R-27 three states — the ONLY outcome authority. Degradation is
-#: metadata, not a fourth result: `QueueInspection` carries `partial` /
-#: `coherent` / `truncated` / `db_status` flags and per-section `error`s
-#: beside this status. An aggregate that cannot be measured fully is
-#: `unavailable`, whatever measured stays visible in the sections.
-InspectionResult = Literal["ok", "nothing_found", "unavailable"]
-INSPECTION_RESULTS: frozenset[str] = frozenset(get_args(InspectionResult))
-
-#: `stage` on `nora_bridge_stage_seconds`: the `bridge_work.kind` vocabulary
-#: plus the bounded queue operations that are not work attempts.
-QueueStage = Literal[
-    "ingest", "stimulus", "memory_feed", "turn", "participation", "participation_fire",
-    "receipt", "trace_debrief", "deliver", "claim", "ack", "custody",
-]
-QUEUE_STAGES: frozenset[str] = frozenset(get_args(QueueStage))
-
-#: The bounded operation-span names (`queue.claim`, `queue.deliver`,
-#: `queue.ack`, `queue.custody` — the custody-transfer boundary).
-#: `queue.enqueue` and `queue.attempt` have their own helpers.
-QueueOp = Literal["claim", "deliver", "ack", "custody"]
-QUEUE_OPS: frozenset[str] = frozenset(get_args(QueueOp))
 
 #: `record_attempt_started`'s answer — the two non-successes are DIFFERENT
 #: failures and the caller must not conflate them:
@@ -159,270 +73,23 @@ _EVENT_LEVELS: dict[str, int] = {
 
 
 # ---------------------------------------------------------------------------
-# W3C link contexts
+# Trace reference fields persisted beside a fenced attempt and attached to logs.
 # ---------------------------------------------------------------------------
 
-def remote_context(traceparent: str | None,
-                   tracestate: str | None = None) -> SpanContext | None:
-    """A W3C `traceparent` → a remote `SpanContext`, or `None`.
-
-    `None` covers every degraded input — missing, malformed, all-zero ids —
-    and the caller links nothing rather than guessing. Event identity and
-    trace identity are different things —
-    docs/design/platform/README.md: a missing context
-    changes diagnostics only, never the work.
-    """
-    if not traceparent or not isinstance(traceparent, str):
-        return None
-    parts = traceparent.split("-")
-    if len(parts) != 4:
-        return None
-    version, tid, sid, flags = parts
-    try:
-        if version == "ff" or len(tid) != 32 or len(sid) != 16:
-            return None
-        trace_id, span_id = int(tid, 16), int(sid, 16)
-        trace_flags = trace.TraceFlags(int(flags, 16))
-    except ValueError:
-        return None
-    if trace_id == 0 or span_id == 0:
-        return None
-    # from_header takes a LIST of header values, one per `tracestate`
-    # response header — a bare string iterates to single characters. A
-    # member that fails the W3C pattern returns an EMPTY state, not a raise.
-    state = (TraceState.from_header([tracestate])
-             if tracestate else TraceState.get_default())
-    return SpanContext(trace_id=trace_id, span_id=span_id, is_remote=True,
-                       trace_flags=trace_flags, trace_state=state)
-
-
-def traceparent_of(ctx: SpanContext) -> str:
-    """The W3C carrier string for a live span context."""
-    return (f"00-{ctx.trace_id:032x}-{ctx.span_id:016x}-"
-            f"{int(ctx.trace_flags):02x}")
-
-
-def span_ref(span: Span | None) -> dict[str, str]:
-    """`{"trace_id","span_id","traceparent","tracestate"}` for a live span,
-    `{}` for none.
-
-    The record a caller persists on the work receipt and stamps on the
-    envelope's `trace` dict — the durable half of every later link.
-    """
-    try:
-        if span is None:
-            return {}
-        ctx = span.get_span_context()
-        if not ctx.is_valid:
-            return {}
-        return {"trace_id": f"{ctx.trace_id:032x}",
-                "span_id": f"{ctx.span_id:016x}",
-                "traceparent": traceparent_of(ctx),
-                "tracestate": ctx.trace_state.to_header() or ""}
-    except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
-        # the TYPE name only — an exception's message/stack can carry SDK
-        # internals (urls, ids, secrets) and this module logs neither
-        log.debug("span ids not read (%s)", type(exc).__name__)
+def span_ref(span: Span) -> dict[str, str]:
+    context = span.get_span_context()
+    if not context.is_valid:
         return {}
+    carrier: dict[str, str] = {}
+    propagate.inject(carrier, context=otel_trace.set_span_in_context(span))
+    return {
+        **{key: value for key, value in carrier.items() if key in ("traceparent", "tracestate")},
+        "trace_id": otel_trace.format_trace_id(context.trace_id),
+        "span_id": otel_trace.format_span_id(context.span_id),
+    }
 
 
-def _links(*ctxs: SpanContext | None) -> list[Link]:
-    """Validated remote contexts → OTel links. `None` inputs are absent
-    links — never a fabricated context, never a parent."""
-    return [Link(c) for c in ctxs if c is not None]
-
-
-def carrier_links(carrier: Mapping[str, str] | None) -> list[Link]:
-    """An envelope `trace` dict (the `producer_span` carrier) → the OTel
-    links a bounded operation/replay span holds to that producer. `{}` or a
-    carrier that fails W3C validation means no link — never a fabricated
-    context and never an ambient parent."""
-    if not carrier:
-        return []
-    return _links(remote_context(
-        carrier.get("traceparent"), carrier.get("tracestate")))
-
-
-# ---------------------------------------------------------------------------
-# Spans
-# ---------------------------------------------------------------------------
-
-def _start(name: str, *, kind: SpanKind, links: list[Link],
-           attributes: dict[str, object]) -> Span | None:
-    """Acquire one span under an explicit EMPTY parent (a fresh trace root),
-    The span carries the operation attributes. `None`
-    when the tracer itself is broken — callers run untraced, never failed.
-    """
-    try:
-        return trace.get_tracer(_TRACER).start_span(
-            name, context=Context(), links=links, kind=kind,
-            attributes=_coerce_attrs(attributes))
-    except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
-        log.debug("queue span %s could not start; running untraced (%s)",
-                  name, type(exc).__name__)
-        return None
-
-
-def _coerce_attrs(attributes: dict[str, object]) -> dict[str, str | bool | int | float]:
-    """Safe scalars ONLY — a non-primitive is DROPPED, never `str()`-ed.
-
-    `str(value)` on an exception (or any object whose `__str__` renders a
-    message) would carry SDK internals — urls, ids, secrets — through an
-    allowlisted field NAME. The allowlist vets names; this vets values.
-    """
-    out: dict[str, str | bool | int | float] = {}
-    for key, value in attributes.items():
-        if value is None:
-            continue
-        if isinstance(value, (str, bool, int, float)):
-            out[key] = value
-        else:
-            log.debug("queue span attribute %s not recorded "
-                      "(non-primitive %s)", key, type(value).__name__)
-    return out
-
-
-def _bridge_attrs(fields: dict[str, object]) -> dict[str, object]:
-    """Call-site kwargs → `nora.bridge.*` span attributes through the SAME
-    allowlist the lifecycle line uses — one wall for both surfaces, so a
-    field that must not reach a log line cannot reach an exported span."""
-    return {f"nora.bridge.{k}": v for k, v in fields.items()
-            if k in _SAFE_LOG_FIELDS and v is not None}
-
-
-def record_safe_error(span: Span | None, exc: BaseException) -> None:
-    """The sanitized exception record: the exception TYPE ONLY.
-
-    Deliberately NOT `span.record_exception` — the SDK helper writes the
-    message and stacktrace, which carry ids, URLs, bodies and secrets. The
-    type name is code, not data; the bounded `reason`/`outcome` fields on the
-    lifecycle line carry the rest. The exception itself propagates unchanged
-    to the work seam — this only records.
-    """
-    try:
-        if span is None:
-            return
-        type_name = type(exc).__name__
-        span.set_status(Status(StatusCode.ERROR, type_name))
-        span.add_event("exception", {"exception.type": type_name})
-    except Exception as inner:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
-        log.debug("queue span error not recorded (%s)",
-                  type(inner).__name__)
-
-
-@contextmanager
-def producer_span(platform: str, *, name: str = "queue.enqueue",
-                  links: list[Link] | None = None,
-                  **fields: object) -> Iterator[dict[str, str]]:
-    """The one short capture/publication span a bridge emits per enqueue.
-
-    Yields the W3C carrier fields (`traceparent`, `tracestate`) the caller
-    stamps onto the envelope's `trace` dict — `{}` when untraced, which is a
-    valid input downstream (`remote_context` maps it to no link).
-
-    `links` are the validated remote contexts a replay-bound publication
-    span holds to the ORIGINAL capture producer — never a parent. `fields`
-    become `nora.bridge.*` attributes through the lifecycle allowlist — an
-    unsafe name is dropped, never exported.
-    """
-    span = _start(name, kind=SpanKind.PRODUCER, links=list(links or []),
-                  attributes={"nora.bridge.platform": platform,
-                              **_bridge_attrs(fields)})
-    try:
-        yield span_ref(span)
-    except BaseException as exc:
-        record_safe_error(span, exc)
-        raise
-    finally:
-        if span is not None:
-            try:
-                span.end()
-            except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
-                log.debug("queue span did not close cleanly (%s)",
-                          type(exc).__name__)
-
-
-@contextmanager
-def attempt_span(*, platform: str, work_kind: str, event_id: str,
-                 attempt_id: str, generation: int,
-                 producer: SpanContext | None,
-                 previous_attempt: SpanContext | None,
-                 stream_id: str | None = None,
-                 queue_wait_ms: int | None = None,
-                 tag_id: str | None = None) -> Iterator[Span | None]:
-    """The fresh empty-parent CONSUMER root for ONE work attempt.
-
-    Links: the original producer AND the previous attempt's persisted record —
-    both as `Link`s, never as a parent. A linked remote context is not a
-    parent — docs/design/platform/README.md: this attempt is
-    its own trace, and no span stays open
-    over a queue wait or a deploy.
-    """
-    links = _links(producer, previous_attempt)
-    span = _start("queue.attempt", kind=SpanKind.CONSUMER, links=links,
-                  attributes={
-                      "nora.bridge.platform": platform,
-                      "nora.bridge.work_kind": work_kind,
-                      "nora.bridge.event_id": event_id,
-                      "nora.bridge.attempt_id": attempt_id,
-                      "nora.bridge.generation": generation,
-                      "nora.bridge.stream_id": stream_id,
-                      "nora.bridge.queue_wait_ms": queue_wait_ms,
-                      "nora.bridge.tag_id": tag_id,
-                      "nora.bridge.linked_producer": producer is not None,
-                      "nora.bridge.linked_prev_attempt":
-                          previous_attempt is not None,
-                  })
-    try:
-        yield span
-    except BaseException as exc:
-        record_safe_error(span, exc)
-        raise
-    finally:
-        if span is not None:
-            try:
-                span.end()
-            except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
-                log.debug("queue span did not close cleanly (%s)",
-                          type(exc).__name__)
-
-
-@contextmanager
-def operation_span(op: QueueOp, *, platform: str,
-                   links: list[Link] | None = None,
-                   **fields: object) -> Iterator[Span | None]:
-    """One bounded `queue.<op>` root — claim/reclaim, a bridge delivery
-    attempt, an ACK — linked to the same event/action's contexts.
-
-    Not activated as current on purpose: queue spans are self-contained roots
-    and nothing should nest under one by accident. `fields` become
-    `nora.bridge.*` attributes through the lifecycle allowlist.
-    """
-    if op not in QUEUE_OPS:
-        raise ValueError(f"unknown queue op {op!r}")
-    span = _start(f"queue.{op}", kind=SpanKind.CONSUMER,
-                  links=list(links or []),
-                  attributes={"nora.bridge.platform": platform,
-                              **_bridge_attrs(fields)})
-    try:
-        yield span
-    except BaseException as exc:
-        record_safe_error(span, exc)
-        raise
-    finally:
-        if span is not None:
-            try:
-                span.end()
-            except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
-                log.debug("queue span did not close cleanly (%s)",
-                          type(exc).__name__)
-
-
-# ---------------------------------------------------------------------------
-# JSON lifecycle lines + the counters that count them
-# ---------------------------------------------------------------------------
-
-def lifecycle(metrics: Any, event: LifecycleEvent, *, platform: str,
+def lifecycle(event: LifecycleEvent, *, platform: str,
               level: int | None = None, trace: Mapping[str, Any] | None = None,
               **fields: object) -> None:
     """One allowlisted JSON line + one `nora_bridge_queue_events_total` tick.
@@ -440,10 +107,14 @@ def lifecycle(metrics: Any, event: LifecycleEvent, *, platform: str,
         # `queue_event` carries the vocabulary name through the pipeline.
         safe: dict[str, object] = {"queue_event": event,
                                    "platform": platform}
-        ctx = remote_context((trace or {}).get("traceparent"),
-                             (trace or {}).get("tracestate"))
-        if ctx is not None:
-            safe.update(trace_id=f"{ctx.trace_id:032x}", span_id=f"{ctx.span_id:016x}")
+        carrier = {key: value for key, value in (trace or {}).items()
+                   if key in ("traceparent", "tracestate") and isinstance(value, str)}
+        if carrier:
+            parent = propagate.extract(carrier)
+            ctx = otel_trace.get_current_span(parent).get_span_context()
+            if ctx.is_valid:
+                safe.update(trace_id=otel_trace.format_trace_id(ctx.trace_id),
+                            span_id=otel_trace.format_span_id(ctx.span_id))
         for key, value in fields.items():
             if key not in _SAFE_LOG_FIELDS or value is None:
                 continue
@@ -459,35 +130,6 @@ def lifecycle(metrics: Any, event: LifecycleEvent, *, platform: str,
                   event, type(exc).__name__)
     BRIDGE_QUEUE_EVENTS.add(1, {"platform": platform, "event": event})
 
-
-def attempt_metrics(metrics: Any, *, platform: str, kind: str,
-                    outcome: str, duration_ms: float | None = None) -> None:
-    """`nora_bridge_work_attempts_total{platform,kind,outcome}` + the attempt
-    duration on `nora_bridge_stage_seconds{platform,stage,outcome}` when the
-    caller measured it."""
-    if outcome not in WORK_OUTCOMES:
-        raise ValueError(f"unknown work outcome {outcome!r}")
-    BRIDGE_WORK_ATTEMPTS.add(1, {"platform": platform, "kind": kind, "outcome": outcome})
-
-
-def action_metrics(metrics: Any, *, platform: str, op: str,
-                   outcome: str, duration_ms: float | None = None) -> None:
-    """`nora_bridge_actions_total{platform,op,outcome}` — counted at the
-    durable `bridge_action` result boundary, never at HTTP acceptance."""
-    if outcome not in ACTION_OUTCOMES:
-        raise ValueError(f"unknown action outcome {outcome!r}")
-    BRIDGE_ACTIONS.add(1, {"platform": platform, "op": op, "outcome": outcome})
-
-
-def observe_queue_wait(metrics: Any, *, platform: str, wait_ms: float) -> None:
-    """`nora_bridge_queue_wait_seconds{platform}` — source-independent
-    enqueue→claim time (`queued_ms` → attempt start)."""
-    _BRIDGE_QUEUE_WAIT.record(wait_ms / 1000, {"platform": platform})
-
-
-# ---------------------------------------------------------------------------
-# The durable attempt record (bridge_work receipt truth)
-# ---------------------------------------------------------------------------
 
 def attempt_identity(work_id: int, generation: int) -> str:
     """The durable attempt id — `(work.id, generation)`, the existing claim
@@ -563,33 +205,3 @@ def last_attempt(work_result: Mapping[str, Any] | None) -> dict[str, Any] | None
         return None
     rec = work_result.get("telemetry_last_attempt")
     return dict(rec) if isinstance(rec, dict) else None
-
-
-def attempt_link(record: Mapping[str, Any] | None) -> SpanContext | None:
-    """A stored attempt record → the remote context a later attempt links."""
-    if not record:
-        return None
-    return remote_context(record.get("traceparent") or None)
-
-
-def generation_link_fields(*, attempt: Mapping[str, Any] | None,
-                           event_id: str, attempt_id: str,
-                           queue_wait_ms: int | None = None) -> dict[str, Any]:
-    """What the model turn's SEPARATE generation root carries back to the
-    queue attempt that spawned it: `links` = the attempt's context,
-    `attributes` = safe event/attempt identity and queue timing —
-    docs/design/platform/README.md:
-    "linked to the relevant consumer attempt … not a child of a queue
-    trace").
-    """
-    ctx = attempt_link(attempt)
-    attrs: dict[str, object] = {
-        "nora.bridge.event_id": event_id,
-        "nora.bridge.attempt_id": attempt_id,
-    }
-    if queue_wait_ms is not None:
-        attrs["nora.bridge.queue_wait_ms"] = queue_wait_ms
-    if attempt is not None:
-        attrs["nora.bridge.attempt_trace_id"] = attempt.get("trace_id", "")
-        attrs["nora.bridge.attempt_span_id"] = attempt.get("span_id", "")
-    return {"links": _links(ctx), "attributes": attrs}
