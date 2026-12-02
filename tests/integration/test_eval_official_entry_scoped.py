@@ -36,7 +36,7 @@ import evals.__main__ as cli
 from nora.agent import factory
 from nora.subject import sandbox
 from tests.integration.test_grading_contract import eval_contract_flags
-from tests.integration.test_spike_visibility import configured_sink, exported_spans
+from tests.integration.test_spike_visibility import configure_eval_endpoint, exported_spans
 from tests.integration.test_spike_visibility import otlp_wire as otlp_wire
 
 #: The corpus `room_a` snapshot names a PSEUDONYM; the eval translates it
@@ -168,7 +168,7 @@ def _configure_generated_deployment(tmp_path, monkeypatch, pg_admin, pg_template
         'database_url_env = "GEN_DB_URL"', 1).replace(
         'model_path = "/app/models/喂Nora.onnx"',
         f'model_path = "{tmp_path}/wake.onnx"'))
-    configured_sink(deploy_dir / "config.toml", deploy_dir / "config.toml")
+    configure_eval_endpoint(monkeypatch)
     # The subject's policy/identity are the deployment's OWN files — the
     # generated deployment carries a generated room and generated identity,
     # never the real host's.

@@ -2,18 +2,14 @@
 
 * unknown usage on a raw model span stays UNKNOWN (no fabricated zeros);
 * the served model / provider attributes land on the span;
-* the Cognition session identity stamps a conversation id;
 * the vision client's injected recorder produces a model span per call;
 * structured log lines carry the live span's trace_id/span_id.
 """
 
 from __future__ import annotations
 
-from typing import ClassVar
-
 from nora.agent.telemetry import (
     RawSpanRecorder,
-    TraceIdentityProcessor,
     end_raw_model_span,
     start_raw_model_span,
 )
@@ -78,27 +74,6 @@ def test_served_model_and_provider_are_distinguishable(monkeypatch):
     assert attrs["gen_ai.response.model"] == "served-model"
     assert attrs["gen_ai.provider.name"] == "omniroute"
     assert attrs["gen_ai.usage.input_tokens"] == 3
-
-
-def test_cognition_session_stamps_conversation_identity():
-    """Finding 3: cognition roots carried `nora.cognition.session_id` and got
-    no `gen_ai.conversation.id`. The processor now translates it — a session
-    is its own identity, never borrowed from a room."""
-    proc = TraceIdentityProcessor()
-
-    class _Fake:
-        attributes: ClassVar[dict] = {"nora.cognition.session_id": "cog-42"}
-
-        def __init__(self):
-            self.stamped: dict = {}
-
-        def set_attribute(self, k, v):
-            self.stamped[k] = v
-
-    span = _Fake()
-    proc.on_start(span, parent_context=None)
-    assert span.stamped["gen_ai.conversation.id"] == "cog-42"
-    assert span.stamped["session.id"] == "cog-42"
 
 
 def test_vision_recorder_produces_a_span_per_call():

@@ -159,9 +159,7 @@ async def test_cli_root_contains_session_and_generation_spans(
         monkeypatch, exported, example_config):
     import nora.app.composition as composition
     from nora.app import composition_social
-    cfg = example_config.model_copy(update={"obs": example_config.obs.model_copy(update={
-        "tracing": example_config.obs.tracing.model_copy(update={"enabled": True,
-            "exporter": "otlp_http", "endpoint": "http://generated.invalid/traces"})})})
+    cfg = example_config
     monkeypatch.setattr(cli, "_config", lambda args: cfg)
     policy = SimpleNamespace(home_rooms=lambda: {}, rooms=lambda: [])
     monkeypatch.setattr(cli, "_policy", lambda cfg: policy)

@@ -357,7 +357,7 @@ class JourneyServices:
 
     def overrides(self) -> dict[str, Any]:
         # The kernel assigns the port when the App binds its listener.
-        return {**self._overrides, "obs.metrics.port": 0}
+        return {**self._overrides, "http.port": 0}
 
     def subject_spec(self, database_url: str, environment: IsolatedServices,
                      *, workdir: Path) -> SubjectSpec:

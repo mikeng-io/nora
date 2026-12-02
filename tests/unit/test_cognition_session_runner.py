@@ -1236,7 +1236,7 @@ async def test_wall_clock_timeout_names_the_terminal_bound(monkeypatch):
     from opentelemetry import context
 
     from nora.app.cognition_session import SessionTimeoutError
-    from nora.obs.tracing import EVAL_EVIDENCE_KEY
+    from nora.obs.eval_context import EVAL_EVIDENCE_KEY
 
     runner, _, fake = _runner()
     runner._budget = replace(BUDGET, timeout_seconds=0.01)
@@ -1282,7 +1282,7 @@ async def test_inspection_social_read_scope_uses_expanded_rendered_sources():
     from nora.domain.cognition_ground import Grounding, SocialLine
     from nora.domain.comprehend import ComprehendItem
     from nora.domain.memory_graph import Source, WorkItem
-    from nora.obs.tracing import EVAL_EVIDENCE_KEY
+    from nora.obs.eval_context import EVAL_EVIDENCE_KEY
     from nora.testing.cognition_grounding import StaticGrounder
     from scripts.memory_graph_spike import recorded_fact_sessions
 
@@ -1328,7 +1328,7 @@ async def test_session_manifest_keeps_pending_stimulus_refs():
 
     from opentelemetry import context
 
-    from nora.obs.tracing import EVAL_EVIDENCE_KEY
+    from nora.obs.eval_context import EVAL_EVIDENCE_KEY
 
     runner, _, agent = _runner()
     pending = (_pending("unit-1")[0], replace(_pending("unit-1", 2)[1],

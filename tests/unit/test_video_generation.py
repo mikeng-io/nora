@@ -514,7 +514,7 @@ def test_the_signed_link_never_reaches_the_log(tmp_path, caplog):
     written (host and path), on the retry and the success, with no query string."""
     buffer = io.StringIO()
     with patch("sys.stdout", buffer):
-        setup_logging(level="INFO", format="json", secrets=[])
+        setup_logging(level="INFO", secrets=[])
 
     async def run() -> None:
         backend, _ = _done([httpx.Response(403), httpx.Response(200, content=MP4)])

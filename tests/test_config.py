@@ -127,37 +127,6 @@ def test_invalid_doctrine_reload_mode_is_a_startup_failure(toml_path):
         load(toml_path)
 
 
-def test_invalid_tracing_exporter_is_a_startup_failure(toml_path):
-    toml_path.write_text(toml_path.read_text().replace(
-        'exporter = "file"', 'exporter = "jaeger"'))
-    with pytest.raises(ConfigError, match="exporter"):
-        load(toml_path)
-
-
-def test_otlp_exporter_without_an_endpoint_is_a_startup_failure(toml_path):
-    toml_path.write_text(toml_path.read_text().replace(
-        'exporter = "file"', 'exporter = "otlp_http"'))
-    with pytest.raises(ConfigError, match="endpoint"):
-        load(toml_path)
-
-
-def test_headers_env_names_the_env_var_not_the_value(toml_path):
-    """DEC-8: `*_env` fields hold an environment variable NAME, never the
-    secret value, and there is no `${VAR}` interpolation."""
-    cfg = load(toml_path)
-    assert cfg.obs.tracing.headers_env == ""
-
-
-def test_headers_env_defaults_to_empty_when_absent_from_the_toml():
-    """`config.example.toml` already declares `headers_env`, but any
-    pre-existing `config.toml` predating this field must still load —
-    `TracingConfig`'s `extra=\"forbid\"` only forbids UNKNOWN keys, an absent
-    optional one is fine."""
-    from tests.builders import make_tracing_config
-
-    assert make_tracing_config().headers_env == ""
-
-
 def test_trigger_enabled_defaults_to_true_when_absent_from_the_toml(toml_path):
     """A `config.toml` written before `TriggerConfig.enabled` existed must keep
     matching its trigger phrase exactly as it always did — the trigger was
@@ -226,10 +195,8 @@ def test_config_uses_the_target_shape(toml_path):
     assert cfg.engagement.trigger.text and not cfg.engagement.trigger.text.isspace()
     assert cfg.engagement.trigger.min_interval_seconds == 5
     # obs groups the three signals
-    assert cfg.obs.metrics.port == 9100
-    assert cfg.obs.tracing.exporter == "file"
-    assert cfg.obs.tracing.enabled is True
-    assert cfg.obs.logging.level == "INFO"
+    assert cfg.http.port == 9100
+    assert cfg.logging.level == "INFO"
     # identity_file replaces persons_file
     assert cfg.identity_file.name == "identity.toml"
     # values dropped from the deleted test_loads_the_example_config, restored here
@@ -937,7 +904,7 @@ def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_pa
     defaulted for exactly that reason — the `[route]`/`[presence]`/`[language]`
     shape.
 
-    Deleting from `[dreamer]` to `[obs.logging]` also removes the
+    Deleting from `[dreamer]` to `[logging]` also removes the
     `[dreamer.budgets.*]` tables, which is the point: a config written before
     the runtime existed declares no budget for any adaptor, and every adaptor
     must still come back BOUNDED rather than raising. The values asserted are

@@ -804,11 +804,11 @@ class _SpanningRunner:
         self.calls: list[tuple[str, str]] = []
 
     async def run(self, *, adaptor, key, batch):
-        from nora.obs.tracing import TRACE_KIND, span
+        from nora.obs.tracing import span
 
         with span(
             f"dream:{adaptor.name}",
-            **{TRACE_KIND: "generation", "nora.dreamer.adaptor": adaptor.name,
+            **{"nora.dreamer.adaptor": adaptor.name,
                "nora.dreamer.key": key},
         ):
             self.calls.append((adaptor.name, key))
@@ -825,7 +825,7 @@ async def test_each_dream_unit_is_its_own_root_and_its_pass_is_the_session(
     trace list would show identical `dream.pass` rows holding many interleaved
     observations of two adaptors, so culture would be findable only by opening
     each. Each unit is its own `dream:<adaptor>` root carrying adaptor, key,
-    outcome and the pass id `TraceIdentityProcessor` turns into the session.
+    outcome and the pass id that groups the run.
 
     PROBE: dispatch `_run_adaptor` instead of `_run_unit` and the runner's
     spans have no `dream_loop` root above them and no pass id.
@@ -866,7 +866,7 @@ async def test_each_dream_unit_is_its_own_root_and_its_pass_is_the_session(
         "each unit must be a trace of its own"
     for root, name in ((lexemes, "lexemes"), (notes, "notes")):
         attrs = dict(root.attributes or {})
-        assert attrs["nora.trace_kind"] == "generation"
+
         assert attrs["nora.dreamer.adaptor"] == name
         assert attrs["nora.dreamer.key"] == "g1"
         assert attrs["nora.outcome"] == "ok"

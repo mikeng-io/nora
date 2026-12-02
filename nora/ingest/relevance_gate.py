@@ -88,7 +88,7 @@ from nora.domain.prompt import age as _age
 from nora.domain.prompt import one_line as _one_line
 from nora.domain.provenance import instruction_sha256
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, span
+from nora.obs.tracing import annotate, span
 from nora.persons import Persons
 
 log = logging.getLogger("nora.ingest.relevance_gate")
@@ -607,26 +607,7 @@ class RelevanceGate:
         """
         with span(
             "relevance_gate",
-            # A ROOT: the trigger is driven from the runtime loop, not from
-            # under a turn, so nothing above it opens a span. It must be set
-            # AT START or `build_sampler` decides without it and the trace is
-            # dropped, and the gate is the path where a dropped trace hurts
-            # most: nobody is waiting on it, so an unmeasured gate failure
-            # has no human to notice it.
-            #
-            # `"generation"`, not `"plumbing"`, even though a fail-closed
-            # verdict may never reach the model — a gate refused before the
-            # call is still a gate decision worth seeing, DEC-141's point
-            # about a tag refused at admission, one path over. This span is
-            # not itself shaped like a generation (no `model=`, no
-            # GenAI attributes) — the model call, when one happens, opens
-            # its OWN child span inside `_RelevanceGateModelClient.complete`
-            # (`nora.agent.telemetry.start_raw_model_span`), which is the
-            # thing R-76's `TRACE_KIND` label describes: whether
-            # a model call CAN happen under this root, not whether this
-            # exact span is one.
             **{
-                TRACE_KIND: "generation",
                 "nora.conversation_id": conversation_id,
                 "nora.platform": platform,
             },

@@ -1970,7 +1970,7 @@ async def test_a_reminder_turn_produces_one_named_root_span(
     # `generation`, because the sampler selects on it and this turn contains a
     # real model call. A root that declared otherwise would never reach
     # Langfuse at all.
-    assert root.attributes["nora.trace_kind"] == "generation"
+
 
 
 async def test_a_failed_fire_turn_still_says_so_on_its_root(

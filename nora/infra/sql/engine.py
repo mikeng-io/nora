@@ -7,13 +7,14 @@ by Postgres, not by a URI flag.
 
 from __future__ import annotations
 
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext import asyncio as sqlalchemy_asyncio
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 
 def create_sql_engine(url: str) -> AsyncEngine:
     """The application's read/write engine. `url` is a full
     `postgresql+asyncpg://…` URL (from `DATABASE_URL`, DEC-8)."""
-    return create_async_engine(url)
+    return sqlalchemy_asyncio.create_async_engine(url)
 
 
 def create_readonly_sql_engine(url: str) -> AsyncEngine:
@@ -31,7 +32,7 @@ def create_readonly_sql_engine(url: str) -> AsyncEngine:
     either a read-only role's URL or the write role's — the read-only guarantee
     here does not depend on which.
     """
-    return create_async_engine(
+    return sqlalchemy_asyncio.create_async_engine(
         url,
         connect_args={"server_settings": {"default_transaction_read_only": "on"}},
     )

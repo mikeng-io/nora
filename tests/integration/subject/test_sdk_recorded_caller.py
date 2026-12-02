@@ -207,7 +207,7 @@ async def test_frozen_sdk_judge_uses_case_recording(
 
             from opentelemetry import baggage, context
 
-            from nora.obs.tracing import attached
+            from nora.obs.eval_context import attached
 
             async def coverage():
                 if method != "detached-coverage":

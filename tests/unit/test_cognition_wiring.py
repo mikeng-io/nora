@@ -448,7 +448,7 @@ async def test_a_session_is_one_root_span_that_stays_in_langfuse_and_names_its_o
     assert result.stop_reason == "end_turn"
     root = spans[0]
     assert root["name"] == "dream:cognition"
-    assert root["nora.trace_kind"] == "generation"          # the sampler keeps generations
+
     assert root["nora.dreamer.adaptor"] == "cognition"
     assert (root["nora.cognition.unit"], root["nora.cognition.session_id"]) == ("u", "7")
     assert {"annotate": {"nora.outcome": "ok"}} in spans

@@ -46,8 +46,9 @@ from ..domain.media_join import MediaJoin
 from ..domain.models import TranscriptRow
 from ..domain.ports import DreamAdaptor
 from ..domain.ticks import seconds_to_boundary, slot_index
+from ..obs.eval_context import attached
 from ..obs.metrics import Metrics
-from ..obs.tracing import TRACE_KIND, annotate, attached, span, traced_read
+from ..obs.tracing import annotate, span, traced_read
 
 log = logging.getLogger("nora.app.runtime")
 
@@ -1319,7 +1320,7 @@ async def dream_loop(
 
         Each unit is its own root, so the trace list says which adaptor ran;
         the tick's grouping is `nora.dreamer.pass_id`, which
-        `TraceIdentityProcessor` stamps as the Langfuse session: one tick is one
+        identifies the pass: one tick is one
         session, one unit is one trace in it. (`dream:cognition`,
         `nora.app.cognition_agent_runner`, is likewise its own root.)
 
@@ -1332,8 +1333,7 @@ async def dream_loop(
         """
         with attached(None), span(
             f"dream:{adaptor.name}",
-            **{TRACE_KIND: "generation",
-               "nora.dreamer.adaptor": adaptor.name,
+            **{"nora.dreamer.adaptor": adaptor.name,
                "nora.dreamer.key": key,
                "nora.dreamer.pass_id": pass_id},
         ):

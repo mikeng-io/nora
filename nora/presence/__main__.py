@@ -26,6 +26,7 @@ from aiohttp import web
 
 from .. import config
 from ..config import ConfigError
+from ..obs.bootstrap import bootstrap
 from ..obs.health import config_staleness, serve
 from ..obs.logging import setup_logging
 from ..obs.metrics import Metrics
@@ -130,77 +131,18 @@ def _metrics_app(
     app.router.add_get("/health", health)
     app.router.add_post("/refresh", refresh)
     app.router.add_get("/memberships", memberships)
-    # Application-HTTP coverage (ADR 0034); /health + /metrics polls excluded.
-    try:
-        from nora.obs.tracing import instrument_aiohttp_app
-
-        instrument_aiohttp_app(app)
-    except Exception:
-        log.debug("aiohttp server tracing not installed", exc_info=True)
     return app
 
 
 async def _run(config_path: Path) -> None:
     cfg = config.load(config_path, require_secrets=False)
-    setup_logging(
-        level=cfg.obs.logging.level,
-        format=cfg.obs.logging.format,
-        # The collector's own credentials, redacted the way `nora.__main__`
-        # redacts the LLM key. The username is included on purpose: it is an
-        # email address — an identifier, exactly what this repo keeps out of
-        # log files.
-        secrets=[
-            value
-            for value in (
-                cfg.credentials.get(cfg.presence.client_credential_env, ""),
-                cfg.credentials.get(cfg.presence.username_env, ""),
-                cfg.credentials.get(cfg.presence.password_env, ""),
-                cfg.credentials.get(cfg.presence.auth_token_env, ""),
-                cfg.credentials.get(cfg.presence.directory_key_env, ""),
-                cfg.credentials.get(cfg.presence.geocode_api_key_env, ""),
-                # The HK-gov token rides the query string (the leakiest position),
-                # so the scrub safety net must cover it too.
-                cfg.credentials.get(cfg.presence.hkgov_token_env, ""),
-            )
-            if value
-        ],
-    )
-    # Same observability bootstrap as the main process (ADR 0034): errors and
-    # traces were never wired here, so this process's failures were invisible
-    # outside its own log. Never load-bearing — a bad endpoint degrades, it
-    # does not stop the collector.
-    from nora.obs.errors import setup_errors
-    from nora.obs.tracing import build_sampler
+    secrets = cfg.redaction_values()
+    setup_logging(level=cfg.logging.level, secrets=secrets)
+    with bootstrap("presence", internal_urls=cfg.internal_http_urls(), secrets=secrets):
+        await _run_configured(cfg)
 
-    _entry = None
-    try:
-        from nora.infra.version import VersionManifest
 
-        _entry = VersionManifest().current().entry
-    except Exception:
-        log.debug("version manifest unreadable; release stamped as empty",
-                  exc_info=True)
-    _release = _entry.version if _entry is not None else ""
-    setup_errors(
-        enabled=cfg.obs.errors.enabled, dsn_env=cfg.obs.errors.dsn_env,
-        credentials=cfg.credentials, environment=cfg.obs.errors.environment,
-        release=_release,
-    )
-    if cfg.obs.tracing.enabled:
-        try:
-            from nora.obs.tracing import setup_process_tracing
-
-            setup_process_tracing(
-                sampler=build_sampler(), service_name="presence",
-                exporter=cfg.obs.tracing.exporter,
-                endpoint=cfg.obs.tracing.endpoint,
-                headers_env=cfg.obs.tracing.headers_env,
-                credentials=cfg.credentials,
-                service_version=_release,
-                environment=cfg.obs.errors.environment,
-            )
-        except Exception:
-            log.warning("tracing setup failed; continuing without tracing", exc_info=True)
+async def _run_configured(cfg: config.Config) -> None:
     async with open_collector(cfg) as deps:
         runner = await serve(
             _metrics_app(

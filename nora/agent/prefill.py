@@ -1152,10 +1152,7 @@ def build_prefill(
     # Un-rooted deliberately: `build_prefill` is called from both the tag path
     # (under `engagement`'s root) and the fire path (under its own
     # `occasion.kind` root, `nora.app.fire`) and from a few offline callers
-    # with no root open at all (`announce`). `span` with no declared
-    # `nora.trace_kind` nests under whichever root is current and, for the
-    # callers with none, is exported as a root of its own (R-76's fail-open
-    # default), never silently dropped.
+    # with no root open at all (`announce`).
     with span("agent.prefill", **{"nora.tag_id": ctx.tag_id}):
         # ONE read of the clock for the whole prefill, so the time she is told
         # it is and the time the transcript's ages are measured against come

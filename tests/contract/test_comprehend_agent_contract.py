@@ -35,7 +35,7 @@ async def test_wrong_call_shape_can_be_corrected_in_the_one_session(implementati
     runner, store, _ = _runner(agent_runner=model, memory=memory)
     from opentelemetry import context
 
-    from nora.obs.tracing import EVAL_EVIDENCE_KEY
+    from nora.obs.eval_context import EVAL_EVIDENCE_KEY
 
     recorded = []
     token = context.attach(context.set_value(

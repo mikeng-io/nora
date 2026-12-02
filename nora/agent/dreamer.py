@@ -90,7 +90,7 @@ from ..domain.ports import (
 from ..domain.reasoning_strip import dreamer_path
 from ..domain.turn_deadline import turn_deadline
 from ..obs.metrics import Metrics
-from ..obs.tracing import TRACE_KIND, annotate, span
+from ..obs.tracing import annotate, span
 from . import factory
 from .dream_guard import DreamGuard
 from .dream_screen import offence, screen
@@ -1256,8 +1256,7 @@ class DreamerRuntime:
         """
         with span(
             f"dream:{adaptor.name}",
-            **{TRACE_KIND: "generation",
-               "nora.dreamer.adaptor": adaptor.name,
+            **{"nora.dreamer.adaptor": adaptor.name,
                "nora.dreamer.key": key,
                "nora.dreamer.objective": adaptor.objective},
         ):

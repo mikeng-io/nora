@@ -38,7 +38,7 @@ from nora.app.agent_runner import DEFAULT_MAX_TRACE_CHARS
 from nora.app.cognition_session import SESSION_TOKENS, AdaptorBudget, CognitionRunResult
 from nora.domain.stimuli import LIMIT_STOP_REASONS
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, span
+from nora.obs.tracing import annotate, span
 
 log = logging.getLogger("nora.app.cognition_agent_runner")
 
@@ -91,7 +91,7 @@ class DreamerAgentRunner:
         # adaptor, because the session's model call is the Dreamer's work.
         with span(
             "dream:cognition",
-            **{TRACE_KIND: "generation", "nora.dreamer.adaptor": "cognition",
+            **{"nora.dreamer.adaptor": "cognition",
                **{f"nora.{k}": v for k, v in trace_attributes.items()}},
         ):
             try:

@@ -40,6 +40,7 @@ from typing import Any
 
 from nora import config
 from nora.engagement.stages.indicate import ACK
+from nora.obs.bootstrap import bootstrap
 from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.projection import (
@@ -197,10 +198,6 @@ def _single(args: argparse.Namespace) -> int:
         print(f"{ENV_ACCOUNT_KEY} is required and must be non-empty", file=sys.stderr)
         return 2
     token = os.environ.get(ENV_API_TOKEN) or os.environ.get(ENV_TOKEN_FALLBACK)
-    setup_logging(
-        level="INFO", format="json",
-        secrets=[v for v in (token, account_key) if v],
-    )
     try:
         publisher = ProjectionPublisher(
             platform=args.platform, config_path=Path(args.config),
@@ -225,8 +222,6 @@ def _single(args: argparse.Namespace) -> int:
 
 def _all(args: argparse.Namespace) -> int:
     """One process, every platform: each leg's failure denies only itself."""
-    token = os.environ.get(ENV_API_TOKEN) or os.environ.get(ENV_TOKEN_FALLBACK)
-    setup_logging(level="INFO", format="json", secrets=[token] if token else [])
     metrics = Metrics()
     cfg = _boot_config(Path(args.config))
     publishers = _fleet_publishers(
@@ -245,9 +240,17 @@ def _all(args: argparse.Namespace) -> int:
 
 def main() -> int:
     args = build_parser().parse_args()
-    if args.all:
-        return _all(args)
-    return _single(args)
+    token = os.environ.get(ENV_API_TOKEN) or os.environ.get(ENV_TOKEN_FALLBACK)
+    secrets = [value for value in (token, os.environ.get(ENV_ACCOUNT_KEY)) if value]
+    setup_logging(level="INFO", secrets=secrets)
+    cfg = _boot_config(Path(args.config))
+    urls = list(cfg.internal_http_urls()) if cfg is not None else []
+    platforms = PLATFORMS if args.all else (args.platform,) if args.platform else ()
+    for platform in platforms:
+        urls.extend(url for url in (_self_url(platform), _reads_url(platform)) if url)
+    urls.extend(url for url in (args.self_url, args.reads_url) if url)
+    with bootstrap("bridge-projection", internal_urls=urls, secrets=secrets):
+        return _all(args) if args.all else _single(args)
 
 
 if __name__ == "__main__":

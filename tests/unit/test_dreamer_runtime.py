@@ -421,7 +421,7 @@ async def test_the_run_opens_an_app_root_span_and_annotates_its_outcome(
     (root,) = [s for s in exported_spans.get_finished_spans()
                if s.name == "dream:test-adaptor"]
     attrs = dict(root.attributes or {})
-    assert attrs["nora.trace_kind"] == "generation"
+
     assert attrs["nora.dreamer.adaptor"] == "test-adaptor"
     assert attrs["nora.dreamer.key"] == "g1"
     assert attrs["nora.outcome"] == "ok"

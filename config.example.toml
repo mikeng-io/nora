@@ -716,23 +716,11 @@ language_hint = "yue-Hant-HK"         # BCP 47 (RFC 5646): Cantonese, Traditiona
 canary = "CHANGE-ME-PER-DEPLOYMENT"   # fixed string; R-6 leak sentinel
 # The public name is authored in doctrine/core/identity.md; rename on restart.
 
-[obs.logging]
+[logging]
 level = "INFO"
-format = "json"
 
-[obs.metrics]
-port = 9100                           # also serves /health
-
-[obs.tracing]
-enabled = true
-exporter = "file"                     # console | otlp_http | file
-endpoint = ""
-headers_env = ""                      # env var NAME holding OTLP auth headers, never the value (DEC-8); read only when exporter is "otlp_http"
-
-[obs.errors]
-enabled = false
-dsn_env = "SENTRY_DSN"                # env var NAME holding the DSN (DEC-8), never the value; unset or empty = off, not an error
-environment = ""                      # deployment label such as "server" or "laptop"; "" records `unknown`
+[http]
+port = 9100
 
 [evals]
 judge_model = "ollamacloud/glm-5.3"
@@ -742,7 +730,7 @@ journey_samples = 3                   # `--suite journeys` runs each journey thi
 [evals.langfuse]
 enabled = false                       # opt-in: also requires `--export-langfuse` on the CLI
 host = "http://127.0.0.1:3100"
-headers_env = ""                      # env var NAME holding auth headers; reuses the obs.tracing.headers_env credential, never the value
+headers_env = ""                      # env var NAME holding auth headers; never the value
 
 # [identity] — which backend owns person binding and scoped grants.
 # "file" (default) is identity.toml + policy.toml exactly as today;

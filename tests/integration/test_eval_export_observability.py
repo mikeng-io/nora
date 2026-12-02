@@ -33,8 +33,12 @@ async def test_authorized_signoz_sdk_export(evidence_root, monkeypatch, tmp_path
     from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
     from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
 
-    from nora.agent.telemetry import EvaluationExportError, evaluation_export
-    from nora.subject.eval_evidence import read_events, validate_events
+    from nora.subject.eval_evidence import (
+        EvaluationExportError,
+        evaluation_export,
+        read_events,
+        validate_events,
+    )
 
     payloads = []
     def send(session, url, **kwargs):
@@ -58,8 +62,7 @@ async def test_authorized_signoz_sdk_export(evidence_root, monkeypatch, tmp_path
     provider = trace.get_tracer_provider()
     unauthorized = StringIO()
     provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter(out=unauthorized)))
-    export = evaluation_export({"enabled": True, "exporter": "otlp_http",
-                                "endpoint": "http://127.0.0.1:14318/v1/traces"})
+    export = evaluation_export("http://127.0.0.1:14318/v1/traces")
     requests_seen = []
     with eval_host_lock() as fd:
         evidence = capture(fd)
@@ -119,9 +122,30 @@ async def test_authorized_signoz_sdk_export(evidence_root, monkeypatch, tmp_path
 @pytest.mark.parametrize("endpoint", ["https://cloud.invalid/v1/traces",
     "http://127.0.0.1:3100/v1/traces", "http://127.0.0.1:14318/v1/traces?token=generated"])
 def test_eval_export_refuses_unauthorized_sink(endpoint):
-    from nora.agent.telemetry import EvaluationExportError, evaluation_export
+    from nora.subject.eval_evidence import EvaluationExportError, evaluation_export
     with pytest.raises(EvaluationExportError):
-        evaluation_export({"enabled": True, "exporter": "otlp_http", "endpoint": endpoint})
+        evaluation_export(endpoint)
+
+
+async def test_no_ambient_exporter_survives_capture(evidence_root, monkeypatch, otlp_wire):
+    from nora.subject.eval_evidence import evaluation_export_for
+    from tests.integration.test_spike_visibility import exported_spans
+
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://ambient.invalid")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:14318/v1/traces")
+    endpoint = "http://127.0.0.1:14318/v1/traces"
+    backbone._prefill_capture()
+    provider = trace.get_tracer_provider()
+    with eval_host_lock() as fd:
+        evidence = capture(fd)
+        with (
+            evidence.capture(provider, export=evaluation_export_for(endpoint)),
+            evidence.case("generated-ambient", input="5", metadata={}),
+        ):
+            await model_round_trip([])
+    assert any(span.name == "eval.run" for span in exported_spans(otlp_wire))
+    assert any(row["kind"] == "export_result" and row["status"] == "acknowledged"
+               for row in rows(evidence))
 
 
 def test_missing_model_request_is_capture_error():
@@ -131,29 +155,23 @@ def test_missing_model_request_is_capture_error():
     assert receipt["status"] == "ERROR" and "request_capture_missing" in receipt["causes"]
 
 
-@pytest.mark.parametrize("section", [
-    'obs = "generated-invalid-table"',
-    '[obs]\ntracing = "generated-invalid-table"',
-    '[obs.tracing]\nendpoint = ["generated-invalid-url"]',
-])
-def test_malformed_visibility_config_is_a_clean_refusal(tmp_path, section):
+@pytest.mark.parametrize("endpoint", ["", "http://[", "http://localhost:invalid/v1/traces"])
+def test_malformed_visibility_endpoint_is_a_clean_refusal(endpoint):
     from nora.subject.eval_evidence import evaluation_export_for
-    config = tmp_path / "generated.toml"
-    config.write_text(section)
+
     with pytest.raises(EvidenceError, match="configured evaluation visibility unavailable"):
-        evaluation_export_for(config)
+        evaluation_export_for(endpoint)
 
 
 async def test_dropped_eval_content_invalidates_visibility(evidence_root, monkeypatch):
     from opentelemetry.sdk.trace.export import SpanExportResult
 
-    from nora.agent.telemetry import evaluation_export
+    from nora.subject.eval_evidence import evaluation_export
     monkeypatch.setattr(
         "opentelemetry.exporter.otlp.proto.http.trace_exporter.OTLPSpanExporter.export",
         lambda *args: SpanExportResult.SUCCESS)
     backbone._prefill_capture()
-    export = evaluation_export({"enabled": True, "exporter": "otlp_http",
-                                "endpoint": "http://127.0.0.1:14318/v1/traces"})
+    export = evaluation_export("http://127.0.0.1:14318/v1/traces")
     with eval_host_lock() as fd:
         evidence = capture(fd)
         with (
@@ -168,12 +186,11 @@ async def test_dropped_eval_content_invalidates_visibility(evidence_root, monkey
 
 
 def test_truncating_sdk_limits_refuse_before_work(evidence_root, monkeypatch):
-    from nora.agent.telemetry import evaluation_export
+    from nora.subject.eval_evidence import evaluation_export
     backbone._prefill_capture()
     provider = trace.get_tracer_provider()
     monkeypatch.setattr(provider._span_limits, "max_span_attribute_length", 8)
-    export = evaluation_export({"enabled": True, "exporter": "otlp_http",
-                                "endpoint": "http://127.0.0.1:14318/v1/traces"})
+    export = evaluation_export("http://127.0.0.1:14318/v1/traces")
     reached = []
     with eval_host_lock() as fd:
         evidence = capture(fd)
@@ -185,6 +202,7 @@ def test_truncating_sdk_limits_refuse_before_work(evidence_root, monkeypatch):
 
 def test_template_sink_refusal_precedes_evidence_and_body(
         evidence_root, monkeypatch, example_config_path, capsys, generated_cli_contract):
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", raising=False)
     reached = []
     monkeypatch.setattr(cli, "_execute", lambda *a, **k: reached.append(True))
     monkeypatch.setattr("sys.argv", ["python -m evals", "tool_selection",
@@ -198,7 +216,7 @@ def test_full_corpus_and_long_sdk_stream_export_without_drops(
         evidence_root, monkeypatch, example_config_path, tmp_path, otlp_wire):
     from strands.telemetry.tracer import get_tracer
 
-    from nora.agent.telemetry import evaluation_export
+    from nora.subject.eval_evidence import evaluation_export
     from tests.integration.test_spike_visibility import attrs, exported_spans
 
     requests = []
@@ -223,8 +241,7 @@ def test_full_corpus_and_long_sdk_stream_export_without_drops(
     fields = ("use_latest_genai_conventions", "_span_attributes_only",
               "_include_tool_definitions", "_redaction_enabled")
     before_format = [getattr(tracer, k) for k in fields]
-    export = evaluation_export({"enabled": True, "exporter": "otlp_http",
-                                "endpoint": "http://127.0.0.1:14318/v1/traces"})
+    export = evaluation_export("http://127.0.0.1:14318/v1/traces")
     with eval_host_lock() as fd:
         evidence = capture(fd)
         with evidence.capture(provider, export=export):
@@ -269,7 +286,7 @@ def test_failed_run_terminal_is_exported_while_root_records(
         evidence_root, otlp_wire, failure):
     from strands.telemetry.tracer import get_tracer
 
-    from nora.agent.telemetry import evaluation_export
+    from nora.subject.eval_evidence import evaluation_export
     from tests.integration.test_spike_visibility import attrs, exported_spans
 
     backbone._prefill_capture()
@@ -279,8 +296,7 @@ def test_failed_run_terminal_is_exported_while_root_records(
               "_include_tool_definitions", "_redaction_enabled")
     before_format = [getattr(get_tracer(), key) for key in fields]
     before_processors = provider._active_span_processor._span_processors
-    export = evaluation_export({"enabled": True, "exporter": "otlp_http",
-                                "endpoint": "http://127.0.0.1:14318/v1/traces"})
+    export = evaluation_export("http://127.0.0.1:14318/v1/traces")
     with eval_host_lock() as fd:
         evidence = capture(fd)
         with (

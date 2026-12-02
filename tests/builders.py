@@ -17,7 +17,6 @@ from nora.config import (
     Config,
     LimitsConfig,
     LoggingConfig,
-    TracingConfig,
 )
 from nora.config import load as _load_config
 
@@ -53,14 +52,8 @@ def make_logging_config(**kw: Any) -> LoggingConfig:
     # No `path`: the log goes to stdout, so there is nothing to resolve against
     # a base directory. The context argument stays because `model_validate` is how the
     # rest of these builders construct config models.
-    data = {"level": "INFO", "format": "json", **kw}
+    data = {"level": "INFO", **kw}
     return LoggingConfig.model_validate(data, context={"base": REPO_ROOT})
-
-
-def make_tracing_config(**kw: Any) -> TracingConfig:
-    return TracingConfig(**{
-        "enabled": False, "exporter": "file", "endpoint": "", "headers_env": "", **kw,
-    })
 
 
 def copy_example_config(tmp_path: Path) -> Path:

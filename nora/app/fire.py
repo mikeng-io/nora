@@ -195,7 +195,7 @@ from nora.obs.determination import (
 )
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, span, trace_attributes
+from nora.obs.tracing import annotate, span, trace_attributes
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -1813,8 +1813,7 @@ class FirePath:
             # readable in the trace rather than only in the row.
             with span(
                 occasion.kind,
-                **{TRACE_KIND: "generation",
-                   "nora.platform": occasion.platform,
+                **{"nora.platform": occasion.platform,
                    "nora.conversation_id": occasion.conversation_id,
                    "nora.occasion": occasion.kind,
                    # Meaningful only for participation, and False elsewhere

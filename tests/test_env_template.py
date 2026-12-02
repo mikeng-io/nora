@@ -154,8 +154,7 @@ def _load_live_or_skip() -> dict[str, object]:
 _MAY_DIFFER = {
     # Hosts, ports, accounts and paths — the deployment's own topology.
     "llm.base_url", "honcho.base_url", "platforms.signal.base_url",
-    "platforms.signal.account", "store.data_dir", "obs.logging.path",
-    "obs.tracing.endpoint", "obs.tracing.exporter", "obs.tracing.headers_env",
+    "platforms.signal.account", "store.data_dir", "logging.level", "http.port",
     "evals.langfuse.host", "evals.langfuse.headers_env",
     "presence.refresh_url",
     # image_gen.enabled is the LIVE operator decision; the template stays the ships-OFF
@@ -166,8 +165,7 @@ _MAY_DIFFER = {
     # while the template ships every one OFF (DEC-43 posture: a copied config must never
     # start speaking, reporting or participating on its own). Same class as
     # image_gen.enabled above.
-    "cognition.enabled", "obs.errors.enabled",
-    "obs.errors.environment", "online.enabled", "participation.enabled",
+    "cognition.enabled", "online.enabled", "participation.enabled",
     "platforms.whatsapp.enabled", "relevance_gate.enabled",
     "relevance_gate.shadow", "speech.tts.enabled",
     # Voice tuning is the LIVE operator's ear; the template ships vendor defaults so a

@@ -744,42 +744,6 @@ def _bootstrap_secrets() -> list[str]:
     return [s for s in (cfg.token, cfg.correlation_key.hex()) if s]
 
 
-def _setup_tracing() -> None:
-    """Env-driven equivalent of `__main__`'s `[obs.tracing]` wiring — the
-    signal-bridge has no config.toml, so the same knobs ride the process
-    env (`NORA_TRACING_ENABLED`/`_EXPORTER`/`_ENDPOINT`/`_HEADERS_ENV`).
-    Tracing is never load-bearing: a bad endpoint or an unreachable
-    collector warns and the bridge still captures."""
-    if os.environ.get("NORA_TRACING_ENABLED", "").lower() not in (
-            "1", "true", "yes", "on"):
-        return
-    try:
-        from nora.agent.telemetry import setup_agent_tracing
-        from nora.infra.version import VersionManifest
-        from nora.obs.tracing import build_sampler
-
-        # service.version rides OTEL_RESOURCE_ATTRIBUTES — `Resource.create`
-        # merges it over the explicit service.name. Only what the baked
-        # manifest proves: a dev checkout exports no version claim.
-        ans = VersionManifest().current()
-        ver = ans.entry.version if ans.status == "ok" and ans.entry else ""
-        existing = os.environ.get("OTEL_RESOURCE_ATTRIBUTES", "")
-        if ver and "service.version" not in existing:
-            os.environ["OTEL_RESOURCE_ATTRIBUTES"] = (
-                f"{existing},service.version={ver}"
-                if existing else f"service.version={ver}")
-        setup_agent_tracing(
-            sampler=build_sampler(), service_name="signal-bridge",
-            exporter=os.environ.get("NORA_TRACING_EXPORTER", "otlp_http"),
-            endpoint=os.environ.get("NORA_TRACING_ENDPOINT", ""),
-            headers_env=os.environ.get("NORA_TRACING_HEADERS_ENV", ""),
-            service_version=os.environ.get("OTEL_SERVICE_VERSION", ""),
-            credentials=dict(os.environ))
-    except Exception as exc:  # noqa: BLE001 — tracing is never load-bearing
-        log.warning("tracing setup failed; continuing without tracing: %s",
-                    type(exc).__name__)
-
-
 async def supervise() -> None:
     cfg = BridgeConfig.from_env()
     journal = Journal(cfg.journal_path)
@@ -815,9 +779,11 @@ async def supervise() -> None:
 
 
 if __name__ == "__main__":
+    from nora.obs.bootstrap import bootstrap
     from nora.obs.logging import setup_logging
 
-    setup_logging(level=os.environ.get("NORA_LOG_LEVEL", "INFO"),
-                  format="json", secrets=_bootstrap_secrets())
-    _setup_tracing()
-    asyncio.run(supervise())
+    cfg = BridgeConfig.from_env()
+    secrets = _bootstrap_secrets()
+    setup_logging(level=os.environ.get("NORA_LOG_LEVEL", "INFO"), secrets=secrets)
+    with bootstrap("signal-bridge", internal_urls=(cfg.signal_http,), secrets=secrets):
+        asyncio.run(supervise())

@@ -4,7 +4,7 @@ amendment»).
 
 Three surfaces, all bounded and none of them load-bearing:
 
-- **Spans.** The `queue` root kind (`nora.obs.tracing.TraceKind`) admitted at
+- **Spans.** The queue instrumentation at
   creation: one short `queue.enqueue` PRODUCER span at capture, one fresh
   empty-parent `queue.attempt` CONSUMER root per work attempt, and bounded
   `queue.claim`/`queue.deliver`/`queue.ack` operation roots. Parents are never
@@ -43,8 +43,6 @@ from opentelemetry import trace
 from opentelemetry.context import Context
 from opentelemetry.trace import Link, Span, SpanContext, SpanKind, Status, StatusCode
 from opentelemetry.trace.span import TraceState
-
-from nora.obs.tracing import TRACE_KIND
 
 log = logging.getLogger("nora.platform.bridge.telemetry")
 
@@ -238,13 +236,13 @@ def carrier_links(carrier: Mapping[str, str] | None) -> list[Link]:
 def _start(name: str, *, kind: SpanKind, links: list[Link],
            attributes: dict[str, object]) -> Span | None:
     """Acquire one span under an explicit EMPTY parent (a fresh trace root),
-    `nora.trace_kind=queue` set at START where the sampler reads it. `None`
+    The span carries the operation attributes. `None`
     when the tracer itself is broken — callers run untraced, never failed.
     """
     try:
         return trace.get_tracer(_TRACER).start_span(
             name, context=Context(), links=links, kind=kind,
-            attributes=_coerce_attrs({TRACE_KIND: "queue", **attributes}))
+            attributes=_coerce_attrs(attributes))
     except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
         log.debug("queue span %s could not start; running untraced (%s)",
                   name, type(exc).__name__)

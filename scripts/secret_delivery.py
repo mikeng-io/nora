@@ -91,9 +91,9 @@ def service_references(config: dict) -> dict[str, set[str]]:
         | references({k: v for k, v in presence.items() if k not in login_fields})
         | ({scoped_redis} if config.get("computer", {}).get("scoped", {}).get(
             "enabled", False) else set()),
-        "presence": references({k: config[k] for k in ("store", "obs") if k in config})
+        "presence": references(config.get("store", {}))
         | references({k: v for k, v in presence.items() if k in login_fields}),
-        "analytics": references({k: config[k] for k in ("store", "obs") if k in config}),
+        "analytics": references(config.get("store", {})),
     }
 
 
@@ -156,9 +156,8 @@ def prepare(runtime: Path, environ: dict[str, str] | None = None,
     config = tomllib.loads(config_path.read_text()) if config_path.exists() else {}
     from urllib.parse import urlsplit
 
-    tracing = config.get("obs", {}).get("tracing", {})
-    signoz = tracing.get("enabled", False) and urlsplit(
-        tracing.get("endpoint", "")).hostname == "signoz-ingester"
+    otel_env = os.environ if environ is None else environ
+    signoz = urlsplit(otel_env.get("OTEL_EXPORTER_OTLP_ENDPOINT", "")).hostname == "signoz-ingester"
     signoz_overlay = runtime / "deploy/signoz/docker-compose.signoz.yaml"
     if signoz and not signoz_overlay.is_file():
         raise FileNotFoundError("install the SigNoz Compose overlay before enabling its endpoint")

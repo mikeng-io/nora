@@ -277,7 +277,7 @@ async def test_replacement_chain_links_and_bounded_lifetimes(
     queue_spans_in_sink = [
         s for s in sink_spans
         if {t["key"]: t["value"].get("stringValue") for t in
-            s.get("attributes", [])}.get("nora.trace_kind") == "queue"]
+            s.get("attributes", [])}.get("messaging.system") == "redis"]
     assert queue_spans_in_sink == []
 
     # ---- the safe JSON lifecycle record -----------------------------------
@@ -609,7 +609,6 @@ async def test_collector_outage_leaves_work_and_ack_identical(
     from nora.obs import tracing as _tracing
 
     provider = TracerProvider(
-        sampler=_tracing.build_sampler(),
         resource=Resource.create({"service.name": "outage"}))
     provider.add_span_processor(SimpleSpanProcessor(
         OTLPSpanExporter(endpoint="http://localhost:1/v1/traces")))

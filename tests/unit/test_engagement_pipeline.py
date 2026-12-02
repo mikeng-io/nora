@@ -2836,7 +2836,7 @@ async def test_a_tag_turn_still_reaches_the_collector(exported_spans):
             "engagement.invoke"} <= set(spans)
     root = spans["engagement"][0]
     assert root.parent is None
-    assert root.attributes["nora.trace_kind"] == "generation"
+
     assert len({s.context.trace_id for s in exported_spans.get_finished_spans()}) == 1
 
 

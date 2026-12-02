@@ -20,7 +20,7 @@ from nora.subject.run_budget_transport import gate_client
 from scripts import memory_graph_spike as spike
 from tests.integration.test_grading_contract import completion, write_contract
 from tests.integration.test_spike_visibility import (  # noqa: F401 - fixture
-    configured_sink,
+    configure_eval_endpoint,
     otlp_wire,
 )
 
@@ -32,9 +32,10 @@ def save(path, value):
 
 
 @pytest.fixture
-def job_files(tmp_path, example_config_path):
+def job_files(tmp_path, example_config_path, monkeypatch):
     cfg = tmp_path / "config.toml"
-    configured_sink(example_config_path, cfg)
+    cfg.write_bytes(example_config_path.read_bytes())
+    configure_eval_endpoint(monkeypatch)
     source = [{"id": 1, "author": "Generated Ada", "text": "I offer a spare controller."}]
     unit = {"id": "offer", "claim": "Ada reports offering a spare controller.", "sources": [1]}
     data = [

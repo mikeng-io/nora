@@ -60,7 +60,7 @@ from nora.instructions.frontmatter import parse_document
 from nora.language.subagent_render import render_brief
 from nora.obs.logging import bind_tag_id
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, span
+from nora.obs.tracing import annotate, current_trace_id, span
 
 log = logging.getLogger("nora.app.subagent_runner")
 
@@ -140,7 +140,7 @@ class SubagentRunner:
             "nora.tag_id": request.tag_id or "",
         }
         with span(
-            "subagent", **{TRACE_KIND: "generation", "nora.dreamer.adaptor": "subagent", **trace},
+            "subagent", **{"nora.dreamer.adaptor": "subagent", **trace},
         ):
             progress.trace_id = current_trace_id()
             outcome = await self._run(

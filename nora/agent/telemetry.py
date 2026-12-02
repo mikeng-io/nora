@@ -1,42 +1,4 @@
-"""strands.telemetry, wrapped — the only other module besides
-`nora.agent.structured` that may import `strands`
-(`tests/test_boundaries.py::test_strands_import_boundary` allows the whole
-`nora/agent/` package, nothing narrower).
-
-**What lives here versus in `nora.obs.tracing`.** The R-76 sampler
-(`_PlumbingIsNotATrace`/`build_sampler`), the plumbing-span helper (`span`),
-context propagation (`capture_context`/`attached`), and per-turn attribute
-building (`trace_attributes`) are pure OpenTelemetry with no Strands
-dependency, and stay in `nora.obs.tracing` — most of the codebase calls them
-and none of it may import `strands`. This module owns only the two things
-that genuinely need `strands.telemetry` itself: provider/exporter setup
-(`setup_agent_tracing`) and the span pair a RAW `chat.completions.create` call
-needs to open/close in the SDK's own vocabulary
-(`start_raw_model_span`/`end_raw_model_span`) — the relevance gate and eval
-judge use these thin wrappers rather than reaching
-`strands.telemetry.tracer.get_tracer()` itself, the same pattern
-`ask_text`/`ask_structured` already use for a full Agent invocation.
-
-**The vision describer does NOT use this pair, and cannot.**
-`nora.infra.vision.client`'s raw call has no model-invoke span of its own at
-all — `nora.infra` sits below both `nora.obs` and `nora.agent` in the
-layered contract, so it can reach neither this module nor `nora.obs.tracing`
-to open one. `nora.ingest.comprehension` (which CAN reach this module, being
-above `nora.agent`) still does not wrap the call in a `start_raw_model_span`
-either — the describer's model name only reaches the trace after the fact,
-via a plain `annotate()` on the outer `comprehend` span, using the model
-name `MediaDescription` already carries back on its return value. This is a
-known gap (a vision read exports zero token usage); widening `MediaDescription`
-to also carry usage so a caller could annotate it is the deferred port-shape
-question `tests/architecture/test_raw_model_calls_carry_their_own_machinery.py`
-records next to the vision client's exemption from its own `usage`
-requirement.
-
-Spans are built on Strands' own `Tracer.start_model_invoke_span` /
-`end_model_invoke_span`, which already implement the OTel GenAI semantic
-conventions, the content-redaction lever, and Langfuse-observation-type wiring:
-upstream-maintained rather than a bespoke dialect this repo keeps in sync.
-"""
+"""Raw model-call spans through the Strands GenAI tracer."""
 
 from __future__ import annotations
 
@@ -49,16 +11,11 @@ from contextlib import contextmanager
 from typing import Any
 
 from opentelemetry import baggage, trace
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.sampling import Sampler
 from opentelemetry.trace import Span
-from strands.telemetry import StrandsTelemetry
 from strands.telemetry.tracer import get_tracer, serialize
 from strands.types.content import Message, Messages
 from strands.types.event_loop import Metrics, StopReason, Usage
 
-from ..obs.tracing import TraceIdentityProcessor
 from .replay_capture import record
 
 log = logging.getLogger("nora.agent.telemetry")
@@ -66,11 +23,7 @@ log = logging.getLogger("nora.agent.telemetry")
 #: OpenAI's `finish_reason` vocabulary, translated to Strands' `StopReason`
 #: (a CLOSED `Literal`, unlike OpenAI's plain `str`) so `end_raw_model_span`
 #: can hand the SDK's own tracer a value it actually declares. Unmapped values
-#: fall through to `"end_turn"` — the same "getting it wrong towards keeping
-#: the trace legible costs less than getting it wrong towards dropping it"
-#: judgement `nora.obs.tracing`'s sampler makes, one field over: a stop reason
-#: is metadata on an already-open span, never a value a caller's control flow
-#: depends on.
+#: fall through to `"end_turn"` — a metadata value outside the caller's control flow.
 _STOP_REASON_FROM_FINISH_REASON: dict[str, StopReason] = {
     "stop": "end_turn",
     "length": "max_tokens",
@@ -78,96 +31,6 @@ _STOP_REASON_FROM_FINISH_REASON: dict[str, StopReason] = {
     "tool_calls": "end_turn",
     "function_call": "end_turn",
 }
-
-
-def setup_agent_tracing(
-    *, sampler: Sampler, service_name: str, exporter: str, endpoint: str,
-    headers_env: str, credentials: dict[str, str] | None = None,
-    service_version: str = "", environment: str = "",
-) -> None:
-    """Register the global `TracerProvider` through `StrandsTelemetry`,
-    keeping Nora's own sampler.
-
-    `StrandsTelemetry.__init__` takes an optional pre-built
-    `tracer_provider` — the seam that lets Nora's R-76 sampler keep deciding
-    what reaches the collector while Strands' own exporter-setup methods do
-    the rest. Passing NO provider would build one with no sampler override
-    (OTel's default, `ParentBased(root=ALWAYS_ON)`), which would export every
-    ingest-plumbing span R-76 exists to drop.
-
-    ## `set_tracer_provider` IS OURS TO CALL
-
-    Strands does NOT register a supplied provider. From the installed source:
-
-        if tracer_provider:
-            self.tracer_provider = tracer_provider   # kept, never registered
-        else:
-            self._initialize_tracer()                # THIS sets the global
-
-    Its own docstring states the same thing from the other side — "If None, a
-    new one will be created *and set as global*" — so the registration is the
-    thing you give up by supplying a provider, which is exactly what Nora does
-    to keep its sampler.
-
-    Without the explicit `set_tracer_provider` below, the process global stays
-    `ProxyTracerProvider`, whose tracers are NO-OPS. Every `nora.obs.tracing.
-    span(...)` in the codebase then records nothing and exports nothing —
-    **and raises nothing, logs nothing and fails no test**, because a no-op
-    tracer is a perfectly well-behaved tracer. The collector can be
-    healthy and the try/except around this call silent while nothing is
-    exported.
-    """
-    if exporter not in ("console", "file", "otlp_http"):
-        raise ValueError(f"unknown tracing exporter: {exporter!r}")
-    resource_attrs: dict[str, str] = {"service.name": service_name}
-    # The installed artifact and the deployment, on every span in the process —
-    # what "is this new since the last deploy" and "which deployment produced
-    # this trace" are answered from. Empty means unknown, never a guessed SHA.
-    if service_version:
-        resource_attrs["service.version"] = service_version
-    if environment:
-        resource_attrs["deployment.environment"] = environment
-    provider = TracerProvider(
-        resource=Resource.create(resource_attrs),
-        sampler=sampler,
-    )
-    # First, so the stamp is on the span before any processor can read it; and
-    # on the provider itself, so it reaches the Strands spans and Nora's own
-    # alike (tests/unit/test_trace_identity.py reads it through the registered one).
-    provider.add_span_processor(TraceIdentityProcessor())
-    # The Sentry bridge rides the SAME provider, so an error event carries the
-    # trace/span ids this process exports — never a second provider or sampler.
-    from ..obs.errors import otel_span_processor
-
-    _sentry_bridge = otel_span_processor()
-    if _sentry_bridge is not None:
-        provider.add_span_processor(_sentry_bridge)
-    telemetry = StrandsTelemetry(tracer_provider=provider)
-    if exporter == "console":
-        telemetry.setup_console_exporter()
-    elif exporter == "file":
-        # The handle must outlive this function — the exporter writes to it
-        # for the process's life — so `with open(...)` (which would close it
-        # here) is the wrong shape, not the one SIM115 is asking for.
-        telemetry.setup_console_exporter(
-            out=open(endpoint, "a", encoding="utf-8"),  # noqa: SIM115
-        )
-    else:
-        # `nora.obs.tracing.resolve_otlp_headers` is pure OTel/stdlib (DEC-8's
-        # env-var-name-not-value parsing) — importing it here is `nora.agent`
-        # reaching DOWN into `nora.obs`, the direction the layered contract
-        # allows (see `nora/obs/tracing.py`'s module docstring).
-        from ..obs.tracing import resolve_otlp_headers
-
-        telemetry.setup_otlp_exporter(
-            endpoint=endpoint, headers=resolve_otlp_headers(headers_env, credentials),
-        )
-
-    # LAST, and unconditional: after whichever exporter was attached above, so
-    # the provider that becomes global is one that can actually ship a span.
-    # See the docstring — supplying a provider is precisely what stops Strands
-    # doing this, and nothing anywhere complains when it is missing.
-    trace.set_tracer_provider(provider)
 
 
 def start_raw_model_span(
@@ -392,82 +255,6 @@ def record_eval_model_request(request: Mapping[str, Any]) -> None:
         span = trace.get_current_span()
         if span.is_recording() and getattr(span, "attributes", {}).get("nora.eval.run_id"):
             span.set_attribute("gen_ai.tool.definitions", json.dumps(request.get("tools", [])))
-
-
-class EvaluationExportError(RuntimeError):
-    """Operator visibility is unavailable; semantic scoring cannot validate it."""
-
-
-def evaluation_export(tracing: Mapping[str, Any]):
-    """One authorized owner-local sink, never ambient SDK/cloud exporters.
-
-    The deployment config selects the existing SigNoz collector. Host evals use
-    its loopback publication; container evals use its fixed Compose alias.
-    """
-    from urllib.parse import urlsplit
-
-    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExporter, SpanExportResult
-
-    from ..obs.tracing import resolve_otlp_headers
-
-    endpoint = str(tracing.get("endpoint", ""))
-    url = urlsplit(endpoint)
-    if (not tracing.get("enabled") or tracing.get("exporter") != "otlp_http"
-            or url.scheme != "http" or url.username or url.password or url.query or url.fragment
-            or url.path != "/v1/traces"
-            or (url.hostname, url.port) not in {
-                ("127.0.0.1", 14318), ("localhost", 14318), ("::1", 14318),
-                ("signoz-ingester", 4318)}):
-        raise EvaluationExportError(
-            "evaluation requires the configured owner-local SigNoz collector")
-    delegate = OTLPSpanExporter(endpoint=endpoint, headers=resolve_otlp_headers(
-        str(tracing.get("headers_env", ""))), timeout=10)
-
-    class CheckedExport(SpanExporter):
-        failed = False
-        count = 0
-
-        def export(self, spans):
-            try:
-                # OTel otherwise silently drops events/attributes at its limits.
-                self.failed |= any(s.dropped_attributes or s.dropped_events
-                                   or s.dropped_links or any(e.dropped_attributes for e in s.events)
-                                   for s in spans)
-                # The eval SDK mapper reads native message EVENTS; SigNoz AI
-                # Thread reads ATTRIBUTES. Promote the SDK's own payload only on
-                # the exported copy so both consumers retain their native input.
-                import copy
-                exported = []
-                for span in spans:
-                    selected = copy.copy(span)
-                    attrs = dict(span.attributes or {})
-                    for event in span.events:
-                        if event.name == "gen_ai.client.inference.operation.details":
-                            attrs.update(event.attributes or {})
-                    if attrs.get("nora.model.served"):
-                        attrs["gen_ai.response.model"] = attrs["nora.model.served"]
-                    if attrs.get("nora.model.provider"):
-                        attrs["gen_ai.provider.name"] = attrs["nora.model.provider"]
-                    selected._attributes = attrs
-                    exported.append(selected)
-                result = delegate.export(exported)
-                self.failed |= result is not SpanExportResult.SUCCESS
-                self.count += len(spans)
-                return result
-            except Exception:  # noqa: BLE001 - exporter failure becomes invalid evidence
-                self.failed = True
-                return SpanExportResult.FAILURE
-
-        def shutdown(self):
-            delegate.shutdown()
-
-        def check(self):
-            if self.failed or not self.count:
-                raise EvaluationExportError(
-                    "evaluation capture/export unavailable or dropped; run invalid")
-
-    return SimpleSpanProcessor(CheckedExport())
 
 
 @contextmanager

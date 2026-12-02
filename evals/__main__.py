@@ -678,7 +678,7 @@ def _main(*, lock_fd: int = -1) -> int:
     except ValueError as exc:
         print(f"refusing to run: {exc}", file=sys.stderr)
         return 2
-    export = evaluation_export_for(Path(args.deployment_config))
+    export = evaluation_export_for(os.environ.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", ""))
     try:
         evidence = RunEvidence(run_id=RUN_ID, lock_fd=lock_fd, metadata={
             "grading_contract": args.bound_contract.receipt(),

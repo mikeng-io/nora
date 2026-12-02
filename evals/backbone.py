@@ -129,14 +129,7 @@ NORA_BLOCKS_EMPTY = "nora.blocks_empty"
 #: What the SUBJECT's turn spent, read off the model-call spans this process
 #: already captures for `agent.prefill` — NOT from an external collector.
 #:
-#: Eval runs force `[obs.tracing]` off, deliberately: a run's spans would land
-#: in the deployment's own collector beside real ones. The cost of that is that
-#: a truncated call is invisible, so the only way to ask "cut off at what?"
-#: would be to change a ceiling and re-run. Reading the numbers HERE
-#: needs no second Langfuse project, no credential, and cannot pollute
-#: anything: `_prefill_capture()` already attaches an in-memory exporter to
-#: this process's own provider, and Strands puts `gen_ai.usage.*` and
-#: `finish_reason` on every model-call span.
+#: Eval readings come from the process-local exporter.
 #:
 #: These describe the FIRST drive and exclude the judge, which is eval-layer
 #: cost rather than the subject's.

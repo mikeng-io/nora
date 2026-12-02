@@ -61,7 +61,7 @@ async def model_round_trip(requests, *, sentinel="", rounds=2, reasoning_prefill
         Args:
             value: Integer to increment.
         """
-        from nora.obs.tracing import record_eval_event
+        from nora.obs.eval_context import record_eval_event
         record_eval_event("nora.proposal.sources", {"body": json.dumps({
             "1": {"text": "generated source"}})})
         return str(value + 1)

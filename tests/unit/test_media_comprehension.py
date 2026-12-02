@@ -20,7 +20,7 @@ from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.models import PersonRef
 from nora.ingest.comprehension import MediaComprehension, Subject
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, span
+from nora.obs.tracing import span
 from nora.testing import (
     FakeBlobStore,
     FakeMediaInterpreter,
@@ -526,17 +526,6 @@ async def test_the_read_is_its_own_trace_and_reaches_the_collector(
     would hold the ingest trace open for as long as a chunked video read takes.
     `attached(None)` detaches first.
 
-    The span declares `TRACE_KIND: "generation"`, not `plumbing`, so the
-    sampler keeps it. Every branch under this span is a model call, so
-    R-76 keeps it. The fixture is built with production's own sampler, and:
-
-      * it is EXPORTED — a root declaring `generation` is kept; and
-      * its TRACE ID DIFFERS from `ingest.media`'s — which is what detachment
-        means and is a question only the exported ids can answer.
-
-    Both assertions are needed and neither implies the other: re-attaching to
-    the ingest span would still export it (as a child, one trace), and going
-    back to `plumbing` would still detach it (as a dropped root).
     """
     job, spawn = _job()
 
@@ -562,11 +551,6 @@ async def test_the_read_is_its_own_trace_and_reaches_the_collector(
         "held open for as long as a video read takes"
     )
     assert spans["comprehend"].parent is None, "the comprehension span is not a root"
-    # The R-76 root declaration: the span's `TRACE_KIND` is `generation`. This
-    # span is not itself a model-invoke span (there is no child one for the
-    # vision call either; see `nora.agent.telemetry`'s module docstring), only
-    # the root a model call CAN happen under.
-    assert spans["comprehend"].attributes[TRACE_KIND] == "generation"
 
 
 async def test_the_caveat_reaches_memory_with_the_reading():

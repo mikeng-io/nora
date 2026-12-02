@@ -72,7 +72,7 @@ class TestProducerSpan:
             assert carrier["traceparent"].startswith("00-")
         s = _finished(exported_spans, "queue.enqueue")
         assert s.kind == SpanKind.PRODUCER
-        assert s.attributes["nora.trace_kind"] == "queue"
+
         assert s.parent is None  # its own trace — never nested
         assert s.attributes["nora.bridge.event_id"] == "ev-1"
 
@@ -124,7 +124,7 @@ class TestOperationSpan:
         with bt.operation_span("ack", platform=PLATFORM):
             pass
         s = _finished(exported_spans, "queue.ack")
-        assert s.attributes["nora.trace_kind"] == "queue"
+
         assert s.parent is None
 
     def test_unknown_op_fails_loud(self):
@@ -266,7 +266,7 @@ class TestFieldValuesAreSanitized:
         from nora.obs.logging import setup_logging
         root = logging.getLogger()
         saved = root.handlers[:]
-        setup_logging(level="INFO", format="json", secrets=[])
+        setup_logging(level="INFO", secrets=[])
         try:
             bt.lifecycle(None, "enqueued", platform=PLATFORM,
                          event_id="ev-json", stream_id="1-7",

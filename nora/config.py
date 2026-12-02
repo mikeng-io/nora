@@ -1281,7 +1281,7 @@ class AnalyticsConfig(BaseModel):
     health_max_poll_gap_seconds: float = Field(default=900.0, gt=0)
     tz_name: str = "Asia/Hong_Kong"
     # The substrate's own metrics/health endpoint. 9100 is Nora's own
-    # (`[obs.metrics]`), 9101 is the presence collector's
+    # (`[http]`), 9101 is the presence collector's
     # (`PresenceConfig.metrics_port`), 9102 is the drop service's public listener;
     # this is the next free port in the same numbering.
     metrics_port: int = 9103
@@ -3762,88 +3762,22 @@ class ExternalFilesConfig(BaseModel):
 
 
 class LoggingConfig(BaseModel):
-    """Where the log goes is no longer a setting: it goes to stdout.
-
-    There is no `path` key: under `extra="forbid"` a leftover `path =` line is a
-    loud startup failure, which is the honest outcome, since an operator who set a
-    path and silently kept getting stdout is the bug shape `format` below already
-    refuses.
-    """
-
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     level: str
-    format: str
 
 
-class MetricsConfig(BaseModel):
+class HttpConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     port: int
-
-
-class TracingConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool
-    exporter: Literal["console", "otlp_http", "file"]
-    endpoint: str
-    # Names an environment variable holding the OTLP auth header value, in the
-    # same `key1=value1,key2=value2` shape OTel's own `OTEL_EXPORTER_OTLP_HEADERS`
-    # uses (`nora.obs.tracing._resolve_headers` parses it). `*_env` naming, never
-    # the value inlined, and no `${VAR}` interpolation (DEC-8). Empty = no auth
-    # header sent — valid for `console`/`file`, and for an `otlp_http` endpoint
-    # that doesn't require one.
-    headers_env: str = ""
-
-    @model_validator(mode="after")
-    def _check_otlp_endpoint(self) -> TracingConfig:
-        if self.exporter == "otlp_http" and not self.endpoint:
-            raise ValueError("obs.tracing.endpoint is required when exporter is 'otlp_http'")
-        return self
-
-
-class ErrorsConfig(BaseModel):
-    """Sentry — error capture only, never tracing (`nora/obs/errors.py`).
-
-    OFF by default and off without a DSN, because the shipped default must run
-    on a laptop with no Sentry account. `dsn_env` NAMES the variable (DEC-8);
-    the DSN itself never appears in `config.toml`.
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-    dsn_env: str = "SENTRY_DSN"
-    # Which deployment this is, so a laptop's errors and the box's do not group
-    # into one issue. Free-form; `""` records `unknown` rather than nothing,
-    # since an unlabelled issue is worse than a wrongly labelled one.
-    environment: str = ""
-
-
-class ObsConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    logging: LoggingConfig
-    metrics: MetricsConfig
-    tracing: TracingConfig
-    # Defaulted rather than required: a section nobody wrote must mean "off", not
-    # "refuse to start".
-    errors: ErrorsConfig = ErrorsConfig()
 
 
 class LangfuseEvalConfig(BaseModel):
     """DEC-6: Langfuse as the store for eval results (datasets, dataset
     runs, scores) — `strands-agents-evals` (`evals/run.py`) stays the runner.
 
-    `headers_env` deliberately names the SAME variable `obs.tracing.headers_env`
-    already points at (`LANGFUSE_OTLP_HEADERS`), not a second credential: its
-    value is already a Basic-auth header for this exact Langfuse project, in
-    OTel's `key=value`, URL-encoded shape — the same shape `evals.sink.
-    resolve_headers_from_env` decodes for the eval sink's plain HTTP calls.
-    Introducing a second `*_env` for the identical secret would be duplication
-    with no security benefit, not a stronger boundary (DEC-8: name the var,
-    don't inline it — not "one var per consumer").
+    The auth header is configured by environment variable name.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -4225,7 +4159,8 @@ class Config(BaseModel):
     # `[identity]` — backend selection: `file` (default, unchanged
     # identity.toml/policy.toml) or `managed` (Kratos+Keto+PostgreSQL).
     identity: IdentityBackendConfig = IdentityBackendConfig()
-    obs: ObsConfig
+    http: HttpConfig
+    logging: LoggingConfig
     evals: EvalsConfig
 
     @model_validator(mode="after")
@@ -4238,6 +4173,15 @@ class Config(BaseModel):
         # Resolved here instead, where the context is.
         _resolve_context_field(self.dreamer, "dir", info)
         return self
+
+    def internal_http_urls(self) -> tuple[str, ...]:
+        """Configured destinations for Nora-owned HTTP services."""
+        platforms = self.platforms
+        urls = [platforms.signal.base_url, platforms.whatsapp.base_url,
+                platforms.instagram.base_url, self.social.instagram.base_url]
+        if platforms.discord.mode == "bridge":
+            urls.append(platforms.discord.base_url)
+        return tuple(urls)
 
     def dreamer_model(self) -> str:
         """`[dreamer].model`, falling back to `[llm].model` when empty.

@@ -48,17 +48,19 @@ dependencies = [
     "redis>=5.0",
     "opentelemetry-instrumentation-aiohttp-server>=0.66b2",
     "pyjwt==2.15.1",
+    "opentelemetry-instrumentation-aiohttp-client>=0.66b2",
+    "opentelemetry-instrumentation-asyncpg>=0.66b2",
+    "opentelemetry-instrumentation-botocore>=0.66b2",
+    "opentelemetry-instrumentation-logging>=0.66b2",
+    "opentelemetry-instrumentation-redis>=0.66b2",
+    "opentelemetry-instrumentation-requests>=0.66b2",
+    "opentelemetry-instrumentation-sqlalchemy>=0.66b2",
+    "opentelemetry-instrumentation-system-metrics>=0.66b2",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.45.2",
 ]
 
 [project.optional-dependencies]
 evals = ["strands-agents-evals==1.9.0"]
-# Error reporting is OPTIONAL and off by default: `nora/obs/errors.py` degrades
-# to "off" when the SDK is absent, so a laptop, the test suite and a deployment
-# that does not want Sentry all run without it. Pinned like every other
-# dependency here; the deployment image installs it via this extra.
-sentry = [
-    "sentry-sdk==2.44.0",
-]
 
 # Makes `nora groups` and `nora persons pending` — the commands docs/design/people/identity.md,
 # policy.example.toml and `nora.policy`'s own error messages all name — real
@@ -201,7 +203,7 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "BLE", "ASYNC", "S", "C4", "SIM", 
 "nora/testing/**" = ["S101", "RUF001"]
 
 [tool.importlinter]
-root_packages = ["nora", "evals"]
+root_packages = ["nora", "evals", "opentelemetry.sdk", "opentelemetry.instrumentation"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -493,6 +495,30 @@ protected_modules = [
 ]
 allowed_importers = ["nora.voice"]
 
+[[tool.importlinter.contracts]]
+name = "OpenTelemetry SDK is installed only at telemetry and eval roots"
+type = "forbidden"
+source_modules = ["nora", "evals"]
+forbidden_modules = ["opentelemetry.sdk"]
+allow_indirect_imports = true
+ignore_imports = [
+    "nora.obs.bootstrap -> opentelemetry.sdk.**",
+    "nora.obs.eval_context -> opentelemetry.sdk.**",
+    "nora.subject.eval_evidence -> opentelemetry.sdk.**",
+    "evals.backbone -> opentelemetry.sdk.**",
+    "nora.testing -> opentelemetry.sdk.**",
+    "nora.testing.** -> opentelemetry.sdk.**",
+]
+unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+name = "only the process bootstrap installs OpenTelemetry instrumentation"
+type = "forbidden"
+source_modules = ["nora", "evals"]
+forbidden_modules = ["opentelemetry.instrumentation"]
+allow_indirect_imports = true
+ignore_imports = ["nora.obs.bootstrap -> opentelemetry.instrumentation.**"]
+
 [dependency-groups]
 dev = [
     "aioresponses>=0.7.9",
@@ -507,7 +533,6 @@ dev = [
     "pytest-testmon==2.3.0",
     "pytest-xdist>=3.8.0",
     "ruff>=0.6",
-    "sentry-sdk==2.44.0",
     "testcontainers[postgres]>=4.15.0",
     "tiktoken>=0.14.0",
     "tomli-w>=1.0",

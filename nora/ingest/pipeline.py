@@ -43,7 +43,7 @@ from nora.domain.ports import (
 )
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stickers import StickerReader
-from nora.obs.tracing import TRACE_KIND, annotate, span
+from nora.obs.tracing import annotate, span
 from nora.platform.registry import MediaSourceRegistry
 from nora.policy import Policy
 
@@ -295,8 +295,7 @@ class IngestPipeline:
         # at span start, because a sampler cannot see an attribute set later.
         with span(
             "ingest",
-            **{TRACE_KIND: "plumbing",
-               "nora.platform": message.platform,
+            **{"nora.platform": message.platform,
                "nora.conversation_id": message.conversation_id,
                "nora.conversation_type": message.conversation_type,
                "nora.attachments": len(message.media)},

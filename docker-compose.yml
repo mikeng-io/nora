@@ -112,18 +112,6 @@ services:
       - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
       - NORA_BRIDGE_ATTACH_DIR=/data/bridge/attachments
       - NORA_BRIDGE_PORT=18090
-      # Tracing — the wrapper's env contract (deploy/signal-bridge/wrapper.py
-      # `_setup_tracing`): the bridge has no config.toml, so the same knobs
-      # the app's [obs.tracing] exposes ride the process env. Every value
-      # optional: unset exports nothing rather than refusing to boot.
-      # ENDPOINT is the same collector the app's [obs.tracing] writes to;
-      # HEADERS_ENV NAMES the env var carrying OTLP auth headers — the
-      # secret itself stays in .env, never in compose (DEC-8).
-      - NORA_TRACING_ENABLED=${NORA_TRACING_ENABLED:-}
-      - NORA_TRACING_ENDPOINT=${NORA_TRACING_ENDPOINT:-}
-      - NORA_TRACING_EXPORTER=${NORA_TRACING_EXPORTER:-otlp_http}
-      - NORA_TRACING_HEADERS_ENV=${NORA_TRACING_HEADERS_ENV:-}
-      - LANGFUSE_OTLP_HEADERS=${LANGFUSE_OTLP_HEADERS:-}
     healthcheck:
       # /v1/health reports gateway-side readiness; the app's depends_on waits on it.
       test: ["CMD-SHELL", "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_API_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:18090/v1/health || exit 1"]
@@ -493,17 +481,6 @@ services:
       # the sync/Alembic driver is derived from it; Nora runs migrations at
       # startup. Password from .env (DEC-8), never inlined.
       - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora
-      # Langfuse OTLP auth. Optional by design: tracing is never load-bearing, so an
-      # unset value must degrade to no-auth rather than refuse to boot — hence `:-`
-      # and not `:?`. config.toml's obs.tracing.headers_env names this variable; the
-      # value never appears in config (DEC-8).
-      - LANGFUSE_OTLP_HEADERS=${LANGFUSE_OTLP_HEADERS:-}
-      # Sentry DSN. Optional for the same reason and with the same `:-`: error
-      # reporting is never load-bearing, and `nora/obs/errors.py` degrades to
-      # "off" (saying so at startup) rather than refusing to boot.
-      # config.toml's obs.errors.dsn_env NAMES this variable; the value never
-      # appears in config (DEC-8).
-      - SENTRY_DSN=${SENTRY_DSN:-}
       # Grounding + presence keys, all OPTIONAL (`:-` not `:?`): each names a
       # capability that stays `unavailable` (never a crash, never a leak) when
       # its key is absent — config.toml's `enabled` flag plus a present key is

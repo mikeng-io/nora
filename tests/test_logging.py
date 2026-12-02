@@ -40,7 +40,7 @@ def _configure(tmp_path):
     cfg = make_logging_config()
     stack = ExitStack()
     stack.enter_context(patch("sys.stdout", out.buffer))
-    setup_logging(level=cfg.level, format=cfg.format, secrets=["sk-live-x"])
+    setup_logging(level=cfg.level, secrets=["sk-live-x"])
     stack.close()
     return out
 
@@ -155,7 +155,7 @@ def test_an_empty_secret_list_is_a_no_op(tmp_path):
     out = _Stdout()
     cfg = make_logging_config()
     with patch("sys.stdout", out.buffer):
-        setup_logging(level=cfg.level, format=cfg.format, secrets=[])
+        setup_logging(level=cfg.level, secrets=[])
     logging.getLogger("nora.test").info("nothing secret")
     assert "nothing secret" in out.read_text()
 
@@ -402,7 +402,7 @@ def test_the_split_runs_after_the_traceback_is_formatted(tmp_path):
     # `ExceptionRenderer` instance, so a name-based lookup finds neither the
     # stage nor its absence and the test reports "chain changed" for a chain
     # that is fine.
-    chain = mod._shared_processors([])
+    chain = mod._shared_processors()
     formatter = next(
         (i for i, p in enumerate(chain) if p is structlog.processors.format_exc_info),
         None,

@@ -13,7 +13,6 @@ import stat
 import subprocess
 import threading
 import time
-import tomllib
 import uuid
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -24,8 +23,8 @@ from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, SynchronousMult
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import Status, StatusCode
 
+from nora.obs.eval_context import EVAL_CAPTURE_BAGGAGE, EVAL_EVIDENCE_KEY
 from nora.obs.logging import SEVERITY_NUMBERS
-from nora.obs.tracing import EVAL_EVIDENCE_KEY, TraceIdentityProcessor
 
 _CURRENT: contextvars.ContextVar[RunEvidence | None] = contextvars.ContextVar(
     "eval_evidence", default=None)
@@ -59,14 +58,89 @@ class _DeferredExport(SpanProcessor):
         self.delegate.shutdown()
 
 
-def evaluation_export_for(config: Path) -> Any:
-    """Resolve the eval-facing export policy before opening private evidence."""
-    from nora.agent.telemetry import evaluation_export
+class EvaluationExportError(RuntimeError):
+    """Operator visibility is unavailable; semantic scoring cannot validate it."""
+
+
+def evaluation_export(endpoint: str):
+    """One authorized owner-local sink, never ambient SDK/cloud exporters.
+
+    The operator selects the SigNoz collector through the trace endpoint. Host evals use
+    its loopback publication; container evals use its fixed Compose alias.
+    """
+    from urllib.parse import urlsplit
+
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExporter, SpanExportResult
+    from requests import Session
+
     try:
-        with config.open("rb") as config_file:
-            tracing = tomllib.load(config_file).get("obs", {}).get("tracing", {})
-        return evaluation_export(tracing)
-    except (OSError, ValueError, RuntimeError, AttributeError, TypeError, KeyError) as exc:
+        url = urlsplit(endpoint)
+        host = (url.hostname, url.port)
+    except ValueError as exc:
+        raise EvaluationExportError("invalid evaluation endpoint") from exc
+    if (url.scheme != "http" or url.username or url.password or url.query or url.fragment
+            or url.path != "/v1/traces"
+            or host not in {
+                ("127.0.0.1", 14318), ("localhost", 14318), ("::1", 14318),
+                ("signoz-ingester", 4318)}):
+        raise EvaluationExportError(
+            "evaluation requires the configured owner-local SigNoz collector")
+    session = Session()
+    session.trust_env = False
+    delegate = OTLPSpanExporter(endpoint=endpoint, session=session, timeout=10)
+
+    class CheckedExport(SpanExporter):
+        failed = False
+        count = 0
+
+        def export(self, spans):
+            try:
+                # OTel otherwise silently drops events/attributes at its limits.
+                self.failed |= any(s.dropped_attributes or s.dropped_events
+                                   or s.dropped_links or any(e.dropped_attributes for e in s.events)
+                                   for s in spans)
+                # The eval SDK mapper reads native message EVENTS; SigNoz AI
+                # Thread reads ATTRIBUTES. Promote the SDK's own payload only on
+                # the exported copy so both consumers retain their native input.
+                import copy
+                exported = []
+                for span in spans:
+                    selected = copy.copy(span)
+                    attrs = dict(span.attributes or {})
+                    for event in span.events:
+                        if event.name == "gen_ai.client.inference.operation.details":
+                            attrs.update(event.attributes or {})
+                    if attrs.get("nora.model.served"):
+                        attrs["gen_ai.response.model"] = attrs["nora.model.served"]
+                    if attrs.get("nora.model.provider"):
+                        attrs["gen_ai.provider.name"] = attrs["nora.model.provider"]
+                    selected._attributes = attrs
+                    exported.append(selected)
+                result = delegate.export(exported)
+                self.failed |= result is not SpanExportResult.SUCCESS
+                self.count += len(spans)
+                return result
+            except Exception:  # noqa: BLE001 - exporter failure becomes invalid evidence
+                self.failed = True
+                return SpanExportResult.FAILURE
+
+        def shutdown(self):
+            delegate.shutdown()
+
+        def check(self):
+            if self.failed or not self.count:
+                raise EvaluationExportError(
+                    "evaluation capture/export unavailable or dropped; run invalid")
+
+    return SimpleSpanProcessor(CheckedExport())
+
+
+def evaluation_export_for(endpoint: str) -> Any:
+    """Resolve the eval-facing export policy before opening private evidence."""
+    try:
+        return evaluation_export(endpoint)
+    except EvaluationExportError as exc:
         raise EvidenceError("configured evaluation visibility unavailable") from exc
 
 
@@ -257,7 +331,7 @@ class RunEvidence(SpanProcessor, logging.Handler):
         self._export = export
         token = _CURRENT.set(self)
         capture_token = context.attach(context.set_value(
-            EVAL_EVIDENCE_KEY, self.record, baggage.set_baggage("nora.eval.capture", "true")))
+            EVAL_EVIDENCE_KEY, self.record, baggage.set_baggage(EVAL_CAPTURE_BAGGAGE, "true")))
         root_logger = logging.getLogger()
         original_processors = provider._active_span_processor
         original_entries = original_processors._span_processors
@@ -271,7 +345,6 @@ class RunEvidence(SpanProcessor, logging.Handler):
                 private_processors.add_span_processor(processor)
         original_processors._span_processors = private_processors._span_processors
         if export is not None:
-            private_processors.add_span_processor(TraceIdentityProcessor())
             private_processors.add_span_processor(export)
             original_processors._span_processors = private_processors._span_processors
         provider.add_span_processor(self)
@@ -303,7 +376,7 @@ class RunEvidence(SpanProcessor, logging.Handler):
             with (
                 evaluation_content_format() if export is not None else contextlib.nullcontext(),
                 trace.get_tracer(__name__).start_as_current_span(
-                    "eval.run", attributes={"nora.trace_kind": "generation"}) as root,
+                    "eval.run") as root,
             ):
                 try:
                     if export is not None:
@@ -355,7 +428,6 @@ class RunEvidence(SpanProcessor, logging.Handler):
                 # cannot acknowledge that fact: retain the truthful private failure.
                 self.record("run_failed", error_type=type(exc).__name__,
                             exit_code=getattr(exc, "code", None), active_cases=sorted(self._active))
-            from nora.agent.telemetry import EvaluationExportError
             if isinstance(exc, EvaluationExportError):
                 raise EvidenceError("evaluation export unavailable; run invalid") from exc
             raise

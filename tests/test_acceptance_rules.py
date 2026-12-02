@@ -260,15 +260,6 @@ RULE_TESTS = {
     # R-73 points at `who_said`'s enforcement of the principle; the decision
     # index's R-73 row cites that test, owner-local eval export excepted.
     "R-73": "test_neither_the_words_nor_a_line_reaches_the_collector",
-    # R-76 names the CHILD test rather than either drop test, and that is the
-    # deliberate choice: «ingest is not exported» is the symptom everyone
-    # remembers, but the rule a future change breaks is that the decision is
-    # about ROOTS. Applying it per-span looks like a simplification, passes the
-    # ingest tests, and silently punches holes in every real turn's trace where
-    # its stages are. That test declares a CHILD `plumbing` under a
-    # `generation` root and requires it exported anyway; the two drop tests and
-    # the two engagement ones are named in the index row.
-    "R-76": "test_a_generation_root_keeps_the_plumbing_underneath_it",
     # R-81 is retired; the number is not reused.
     # R-82 names the fail-closed branch rather than the happy path, because it
     # is the clause a future change is most likely to "simplify": an empty

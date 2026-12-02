@@ -536,7 +536,19 @@ def add_subcommands(
 
 def run(args: argparse.Namespace) -> int:
     """Execute the selected subcommand. Returns a process exit code."""
-    return asyncio.run(execute(args))
+    from nora.obs.bootstrap import bootstrap
+    from nora.obs.logging import setup_logging
+
+    try:
+        cfg = _config(args)
+    except CliError:
+        cfg = None
+    secrets = cfg.redaction_values() if cfg is not None else []
+    urls = cfg.internal_http_urls() if cfg is not None else ()
+    setup_logging(level=cfg.logging.level if cfg is not None else "INFO",
+                  secrets=secrets, stream=sys.stderr)
+    with bootstrap("nora", internal_urls=urls, secrets=secrets):
+        return asyncio.run(execute(args))
 
 
 async def execute(args: argparse.Namespace) -> int:
@@ -1029,20 +1041,6 @@ async def cmd_profile_history(args: argparse.Namespace) -> int:
     return 0
 
 
-def _profile_tracing(cfg: Config) -> None:
-    """Use the daemon's existing trace destination for explicitly requested model work."""
-    if cfg.obs.tracing.enabled:
-        from nora.agent.telemetry import setup_agent_tracing
-        from nora.infra.version import VersionManifest
-        from nora.obs.tracing import build_sampler
-        entry = VersionManifest().current().entry
-        setup_agent_tracing(sampler=build_sampler(), service_name="nora",
-            exporter=cfg.obs.tracing.exporter, endpoint=cfg.obs.tracing.endpoint,
-            headers_env=cfg.obs.tracing.headers_env, credentials=cfg.credentials,
-            service_version=entry.version if entry is not None else "",
-            environment=cfg.obs.errors.environment)
-
-
 async def cmd_profile_window(args: argparse.Namespace) -> int:
     from datetime import datetime
 
@@ -1070,7 +1068,6 @@ async def cmd_profile_window(args: argparse.Namespace) -> int:
     try:
         if args.apply:
             from nora.app.composition import build_dependencies
-            _profile_tracing(cfg)
             deps = await build_dependencies(cfg)
             runtime = deps.dreamer_runtime
             if runtime is None:
@@ -1145,7 +1142,6 @@ async def cmd_profile_report(args: argparse.Namespace) -> int:
         person = persons.by_person.get(pid)
         return person.name if person else "unknown participant"
     if args.judge:
-        _profile_tracing(cfg)
         from nora.agent.structured import build_structured_model
         if cfg.evals.judge_model == cfg.dreamer_model():
             raise CliError("events-as-traits judge must differ from the writer model")
@@ -1298,7 +1294,6 @@ async def cmd_unified_backfill(args: argparse.Namespace) -> int:
         if invalid:
             raise CliError(
                 f"--apply requires positive finite values: {', '.join(invalid)}")
-        _profile_tracing(cfg)
         deps = await build_dependencies(cfg)
         engine = create_sql_engine(_database_url(cfg))
         try:

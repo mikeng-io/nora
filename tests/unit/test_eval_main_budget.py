@@ -14,7 +14,7 @@ import pytest
 import evals.__main__ as m
 from evals.scenarios import selected_cases
 from tests.integration.test_grading_contract import generated_cli_contract as generated_cli_contract
-from tests.integration.test_spike_visibility import configured_sink
+from tests.integration.test_spike_visibility import configure_eval_endpoint
 from tests.integration.test_spike_visibility import otlp_wire as otlp_wire
 
 
@@ -59,7 +59,8 @@ def configured_main(monkeypatch, tmp_path, example_config_path, otlp_wire, gener
     from nora.subject import sandbox
     monkeypatch.setattr(sandbox, "EVAL_HOST_LOCK", tmp_path / "eval.lock")
     config = tmp_path / "generated-deployment.toml"
-    configured_sink(example_config_path, config)
+    config.write_bytes(example_config_path.read_bytes())
+    configure_eval_endpoint(monkeypatch)
     monkeypatch.setenv("NORA_CONFIG", str(config))
     monkeypatch.setenv("NORA_EVAL_EXCHANGES", str(tmp_path / "evidence"))
     return otlp_wire

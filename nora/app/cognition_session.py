@@ -147,7 +147,7 @@ from nora.language.cognition_render import (
     room_label,
     speaker_of,
 )
-from nora.obs.tracing import eval_capture_enabled, record_eval_event
+from nora.obs.eval_context import eval_capture_enabled, record_eval_event
 
 log = logging.getLogger("nora.app.cognition_session")
 

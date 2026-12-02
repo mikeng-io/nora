@@ -47,7 +47,7 @@ async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url, example_confi
     cfg["dreamer"]["dir"] = str(ROOT / "nora" / "dreamer")
     cfg["identity_file"] = str(tmp_path / "identity.toml")
     cfg["policy_file"] = str(tmp_path / "policy.toml")
-    cfg["obs"]["metrics"]["port"] = 0
+    cfg["http"]["port"] = 0
     (tmp_path / "identity.toml").write_text(
         "[persons.miles]\nname = \"Miles\"\n[[persons.miles.signal]]\nphone = \"+852111\"\n"
     )

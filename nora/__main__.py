@@ -22,16 +22,14 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from . import config
-from .agent.telemetry import setup_agent_tracing
 from .app import adoption, cli, lifecycle, runtime, wake
 from .app.composition import Dependencies, StartupError, build_dependencies
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
 from .config import ConfigError
-from .obs.errors import setup_errors
+from .obs.bootstrap import bootstrap
 from .obs.health import build_health_app, serve
 from .obs.logging import heartbeat, setup_logging
-from .obs.tracing import build_sampler
 from .web.api import register_web_routes
 from .web.bridge import register_bridge_routes
 from .web.otp import register_otp_routes
@@ -61,50 +59,16 @@ __all__ = ["App", "StartupError", "build_app", "build_parser", "main", "run_unti
 STOP_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGTERM, signal.SIGINT)
 
 
-async def build_app(config_path: Path) -> App:
+def _startup_config(config_path: Path) -> config.Config:
     try:
-        cfg = config.load(config_path)
+        return config.load(config_path)
     except ConfigError as exc:
         raise StartupError(str(exc)) from exc
 
-    setup_logging(
-        level=cfg.obs.logging.level,
-        format=cfg.obs.logging.format,
-        secrets=cfg.redaction_values(),
-    )
-    # BEFORE `setup_tracing` and before anything that can fail: the whole point
-    # is to capture a startup crash, and a reporter wired after the code that
-    # crashes reports nothing. It is wired AFTER `setup_logging` because it
-    # rides that logger's records.
-    # The installed artifact's own version — `nora.infra.version` reads the
-    # baked `nora/version.json`; a dev checkout has none and reports nothing
-    # rather than a guessed SHA (R-27).
-    from .infra.version import VersionManifest
 
-    _manifest_entry = VersionManifest().current().entry
-    _release = _manifest_entry.version if _manifest_entry is not None else ""
-    setup_errors(
-        enabled=cfg.obs.errors.enabled,
-        dsn_env=cfg.obs.errors.dsn_env, credentials=cfg.credentials,
-        environment=cfg.obs.errors.environment,
-        release=_release,
-    )
-    if cfg.obs.tracing.enabled:
-        try:
-            setup_agent_tracing(
-                sampler=build_sampler(), service_name="nora",
-                exporter=cfg.obs.tracing.exporter,
-                endpoint=cfg.obs.tracing.endpoint,
-                headers_env=cfg.obs.tracing.headers_env, credentials=cfg.credentials,
-                service_version=_release,
-                environment=cfg.obs.errors.environment,
-            )
-        except Exception:
-            # Tracing is never load-bearing (nora.obs.tracing.span's own rule): a bad
-            # endpoint or an unreachable collector must never take the app down. The
-            # guard lives here because nora.obs may not import nora.agent.
-            log.warning("tracing setup failed; continuing without tracing", exc_info=True)
-
+async def build_app(config_path: Path, *, cfg: config.Config | None = None) -> App:
+    if cfg is None:
+        cfg = _startup_config(config_path)
     deps = await build_dependencies(cfg)
     return App(cfg=cfg, deps=deps, config_path=config_path)
 
@@ -226,7 +190,7 @@ class App:
         # aiohttp freezes the router once the runner is set up.
         if deps.bridge_runtime is not None:
             register_bridge_routes(health_app, runtime=deps.bridge_runtime)
-        self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
+        self._health_runner = await serve(health_app, self.cfg.http.port)
 
         deps.background.spawn(heartbeat(deps.metrics))
         # What this process loaded: its deploy, its three config files, and
@@ -605,12 +569,17 @@ def main() -> int:
     if getattr(args, "func", None) is not None:
         return cli.run(args)
 
-    async def _run() -> None:
-        app = await build_app(Path(args.config))
-        await run_until_stopped(app)
-
+    path = Path(args.config)
     try:
-        asyncio.run(_run())
+        cfg = _startup_config(path)
+        secrets = cfg.redaction_values()
+        setup_logging(level=cfg.logging.level, secrets=secrets)
+
+        async def _run() -> None:
+            await run_until_stopped(await build_app(path, cfg=cfg))
+
+        with bootstrap("nora", internal_urls=cfg.internal_http_urls(), secrets=secrets):
+            asyncio.run(_run())
     except StartupError as exc:
         print(f"startup failed: {exc}", file=sys.stderr)
         return 1

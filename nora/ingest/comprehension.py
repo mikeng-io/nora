@@ -74,7 +74,8 @@ from nora.domain.ports import (
     MediaObjectStore,
     MemoryStore,
 )
-from nora.obs.tracing import TRACE_KIND, annotate, attached, span
+from nora.obs.eval_context import attached
+from nora.obs.tracing import annotate, span
 
 log = logging.getLogger("nora.ingest.comprehension")
 
@@ -271,7 +272,6 @@ class MediaComprehension:
             with attached(None), span(
                 "comprehend",
                 **{
-                    TRACE_KIND: "generation",
                     "nora.platform": platform,
                     "nora.conversation_id": conversation_id,
                     "nora.media_label": subject.label,

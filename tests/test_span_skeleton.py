@@ -15,14 +15,8 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from nora.obs.tracing import (
-    TRACE_KIND,
-    annotate,
-    attached,
-    build_sampler,
-    capture_context,
-    span,
-)
+from nora.obs.eval_context import attached
+from nora.obs.tracing import annotate, capture_context, span
 
 _EXPORTER = InMemorySpanExporter()
 
@@ -40,11 +34,10 @@ def _provider():
     the wrong sampler and the wrong exporter. Patching the lookup keeps the capture local
     and order-free.
 
-    Built with `build_sampler()`, production's own rule — this file is where the rule's
     own tests live, and a provider that sampled everything could not see it at all."""
     from nora.obs import tracing as _tracing
 
-    provider = TracerProvider(sampler=build_sampler())
+    provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(_EXPORTER))
     patch = pytest.MonkeyPatch()
     patch.setattr(_tracing.trace, "get_tracer", provider.get_tracer)
@@ -307,114 +300,9 @@ def test_capture_context_degrades_to_an_empty_context(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_a_plumbing_root_exports_with_its_whole_subtree(spans):
-    """AMENDED RULE (ADR 0034): the plumbing drop moved to the collector's tail
-    policy, which decides AFTER the outcome exists. The SDK now exports every
-    root — a plumbing root that dies at a named stage is exactly the
-    user-visible failure SigNoz must hold, and a head sampler deciding at
-    span START cannot keep "this routine root later failed".
-
-    The `nora.trace_kind` hint travels WITH the spans so the collector can
-    still drop the routine ones; what the SDK preserves is the COMPLETE trace
-    — root and descendants, so a failing stage arrives attached.
-
-    PROBE: put the `plumbing` drop back in `should_sample` and this reddens.
-    """
-    with (
-        span("plumbing.root", **{TRACE_KIND: "plumbing"}),
-        span("plumbing.child"),
-        span("plumbing.grandchild"),
-    ):
-        pass
-    names = {s.name for s in spans.get_finished_spans()}
-    assert names == {"plumbing.root", "plumbing.child", "plumbing.grandchild"}
-    assert len({s.context.trace_id for s in spans.get_finished_spans()}) == 1
-
-
-def test_a_generation_root_keeps_the_plumbing_underneath_it(spans):
-    """THE HALF THAT IS EASY TO GET WRONG, and the reason this is a rule about
-    roots. A stage span with no model call in it is not the same thing as a
-    plumbing TRACE: under a root that has a generation, that stage is exactly
-    what makes an early exit legible.
-
-    A child here declares itself `plumbing` and is exported anyway, because
-    `ParentBased` never consults the delegate for a child. A sampler applied
-    per-span instead would swallow the stage spans out of the middle of a real
-    turn — every trace would have holes in it where the guards ran.
-
-    PROBE: build the provider with the bare `_PlumbingIsNotATrace()` instead of
-    `build_sampler()`'s `ParentBased(root=...)` and the child vanishes.
-    """
-    with (
-        span("turn.root", **{TRACE_KIND: "generation"}),
-        span("turn.stage", **{TRACE_KIND: "plumbing"}),
-    ):
-        pass
-
-    assert {s.name for s in spans.get_finished_spans()} == {"turn.root", "turn.stage"}
-    assert len({s.context.trace_id for s in spans.get_finished_spans()}) == 1
-
-
-def test_a_root_that_declares_nothing_is_exported(spans):
-    """FAIL-OPEN, and deliberately so. Getting this wrong towards export costs
-    noise, which is visible and complains about itself; getting it wrong towards
-    silence costs a missing trace for a model call — an invisible gap in exactly
-    the traces the rule exists to protect. A new entry point that forgets to
-    declare must show up, not disappear.
-
-    PROBE: invert the sampler's default so only `generation` is kept.
-    """
-    with span("a.new.entry.point"):
-        pass
-    assert [s.name for s in spans.get_finished_spans()] == ["a.new.entry.point"]
-
-
-def test_an_unknown_trace_kind_is_exported_and_reported(spans, caplog):
-    """The vocabulary is a `Literal` and the check is at RUNTIME, because the
-    sampler reads a value that arrives as a plain attribute. An unrecognised
-    kind is LOGGED and the trace is kept — withholding it would make a typo
-    indistinguishable from a deliberate drop, which is the one failure mode this
-    rule cannot afford.
-
-    PROBE: delete the membership check and `"plumbin"` starts silently
-    exporting — no, silently NOT dropping — with nothing said either way.
-    """
-    import logging
-
-    with (
-        caplog.at_level(logging.WARNING, logger="nora.tracing"),
-        span("typo.root", **{TRACE_KIND: "plumbin"}),
-    ):
-        pass
-
-    assert [s.name for s in spans.get_finished_spans()] == ["typo.root"]
-    assert "is not in the vocabulary" in caplog.text
-
-
-def test_the_kind_travels_as_a_start_attribute_the_collector_can_read(spans):
-    """`span` passes its attributes to `start_as_current_span` rather than
-    setting them afterwards — and now that the collector's tail policy reads
-    `nora.trace_kind` off the ROOT, the attribute must be on the span from the
-    start: an `annotate` later would land on the same span in this test but is
-    the wrong pattern at a call site where the sampler/boundary reads start
-    attributes.
-
-    PROBE: drop `TRACE_KIND` from the `span(...)` start attributes and the
-    exported root no longer carries it — the collector then keeps the trace
-    it should have dropped (the hint is missing), and this reddens.
-    """
-    with span("declared.at.start", **{TRACE_KIND: "plumbing"}):
-        annotate(**{TRACE_KIND: "generation"})     # a late write is not the declaration
-    (recorded,) = spans.get_finished_spans()
-    # The start attribute is what the collector sees; the annotate overwrote it.
-    # The assertion is on the START-declared value being present at all —
-    # removal of the start argument removes the hint entirely.
-    assert "nora.trace_kind" in recorded.attributes
-
-
 def test_an_attribute_that_cannot_be_rendered_costs_only_itself(spans):
     """Coercion is PER KEY. Setting attributes in a loop inside one guard would let the first
-    unstringable value silently abandon every attribute after it, including a `trace_kind`
+    unstringable value silently abandon every attribute after it, including a later field
     that decides whether the trace exists.
 
     PROBE: wrap `_safe_attributes`' body in a single `try` and `keeper` is lost with the

@@ -24,32 +24,65 @@ import asyncio
 import logging
 import re
 import sys
-from typing import Any
+from collections.abc import Iterable
+from typing import Any, TextIO
 
 import structlog
 
 _Processor = Any  # structlog.typing.Processor isn't exported in every version
 
 
-def _make_redactor(secrets: list[str]) -> _Processor:
-    """Redacts every configured secret from every value in the event dict —
-    the message, the formatted exception text, and any extra field a call
-    site attaches (`extra={...}`), for however many secrets `setup_logging`
-    is given."""
-    active = [s for s in secrets if s]
+class _ScrubSecrets(logging.Filter):
+    def __init__(self, secrets: Iterable[str]) -> None:
+        super().__init__()
+        self._secrets = tuple(secret for secret in secrets if secret)
+        self._standard = vars(logging.makeLogRecord({})).keys()
 
-    def redact(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
-        if not active:
-            return event_dict
-        for key, value in list(event_dict.items()):
-            text = value if isinstance(value, str) else str(value)
-            if any(secret in text for secret in active):
-                for secret in active:
-                    text = text.replace(secret, "***REDACTED***")
-                event_dict[key] = text
-        return event_dict
+    def _scrub(self, value: Any) -> Any:
+        if isinstance(value, str):
+            for secret in self._secrets:
+                value = value.replace(secret, "***REDACTED***")
+            return value
+        if isinstance(value, dict):
+            return {self._scrub(key): self._scrub(val) for key, val in value.items()}
+        if isinstance(value, list | tuple):
+            return [self._scrub(item) for item in value]
+        if value is not None and not isinstance(value, bool | int | float | bytes):
+            rendered = str(value)
+            safe = self._scrub(rendered)
+            return safe if safe != rendered else value
+        if isinstance(value, bytes):
+            for secret in self._secrets:
+                value = value.replace(secret.encode(), b"***REDACTED***")
+        return value
 
-    return redact
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not self._secrets:
+            return True
+        record.msg = self._scrub(record.getMessage())
+        record.args = ()
+        if record.exc_info:
+            record.exc_text = self._scrub(logging.Formatter().formatException(record.exc_info))
+            record.exc_info = None
+        if record.exc_text:
+            record.exc_text = self._scrub(record.exc_text)
+            record.exception = record.exc_text
+        if record.stack_info:
+            record.stack_info = self._scrub(record.stack_info)
+        for key in tuple(vars(record)):
+            if key not in self._standard:
+                value = self._scrub(vars(record).pop(key))
+                vars(record)[self._scrub(key)] = value
+        return True
+
+
+def scrub_root_handlers(secrets: Iterable[str]) -> None:
+    scrubber = _ScrubSecrets(secrets)
+    for handler in logging.getLogger().handlers:
+        for existing in list(handler.filters):
+            if isinstance(existing, _ScrubSecrets):
+                handler.removeFilter(existing)
+        handler.addFilter(scrubber)
 
 
 #: OpenTelemetry's SeverityNumber, by stdlib level name.
@@ -166,7 +199,7 @@ def _trace_ids(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> d
     return event_dict
 
 
-def _shared_processors(secrets: list[str]) -> list[_Processor]:
+def _shared_processors() -> list[_Processor]:
     return [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_logger_name,
@@ -191,7 +224,6 @@ def _shared_processors(secrets: list[str]) -> list[_Processor]:
         # and fields copied from an already-redacted blob are clean.
         _exception_fields,
         _severity_number,
-        _make_redactor(secrets),
     ]
 
 
@@ -224,14 +256,8 @@ def drop_http_client_url_queries() -> None:
         target.addFilter(_DropUrlQueries())
 
 
-def setup_logging(*, level: str, format: str, secrets: list[str]) -> None:
-    # `format` mirrors LoggingConfig.format. Only JSON exists, so it is a
-    # validated precondition rather than an accepted-and-ignored parameter:
-    # anything but "json" raises instead of silently doing nothing.
-    if format != "json":
-        raise ValueError(f"unsupported obs.logging.format: {format!r} (only 'json' exists)")
-
-    shared = _shared_processors(secrets)
+def setup_logging(*, level: str, secrets: list[str], stream: TextIO | None = None) -> None:
+    shared = _shared_processors()
     structlog.configure(
         processors=[*shared, structlog.stdlib.ProcessorFormatter.wrap_for_formatter],
         logger_factory=structlog.stdlib.LoggerFactory(),
@@ -260,9 +286,10 @@ def setup_logging(*, level: str, format: str, secrets: list[str]) -> None:
     # `sys.stdout` explicitly, not the `StreamHandler` default of stderr: these
     # are events, not diagnostics, and the compose `json-file` driver captures
     # both the same way only if you never want to tell them apart.
-    handler = logging.StreamHandler(sys.stdout)
+    handler = logging.StreamHandler(sys.stdout if stream is None else stream)
     handler.setFormatter(formatter)
     root.addHandler(handler)
+    scrub_root_handlers(secrets)
     drop_http_client_url_queries()
 
 

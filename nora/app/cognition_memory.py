@@ -318,7 +318,7 @@ class WakeMemory:
     async def propose(self, state: Any, *, statements: list[Any]) -> dict[str, Any]:
         if not state.memory_items:
             return {"status": "unavailable", "statements": [], "note": "No shown input."}
-        from nora.obs.tracing import eval_capture_enabled, record_eval_event
+        from nora.obs.eval_context import eval_capture_enabled, record_eval_event
         if eval_capture_enabled():
             catalogue = proposal_scope(
                 list(state.memory_items.values()), state.graph_fetched).catalogue

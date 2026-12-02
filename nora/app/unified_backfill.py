@@ -73,7 +73,7 @@ from nora.domain.cognition_session import Room, build_agenda
 from nora.domain.live import LiveMapping
 from nora.domain.stimuli import LastSession, Stimulus, UnitView
 from nora.infra.sql import unified_backfill as sql
-from nora.obs.tracing import TRACE_KIND, annotate, span
+from nora.obs.tracing import annotate, span
 
 log = logging.getLogger(__name__)
 
@@ -521,7 +521,7 @@ def historical_grounder(engine: AsyncEngine, *, cfg: Any, deps: Any,
 
 async def run_units(engine: AsyncEngine, *, bounds: Bounds, **kwargs: Any) -> dict[str, Any]:
     with span("memory:unified-backfill", **{
-        TRACE_KIND: "generation", "nora.backfill.max_batches": bounds.max_batches,
+        "nora.backfill.max_batches": bounds.max_batches,
         "nora.backfill.max_tokens": bounds.max_tokens,
         "nora.backfill.max_seconds": bounds.max_seconds,
         "nora.backfill.from_ms": kwargs.get("from_ms"),

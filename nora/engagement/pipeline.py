@@ -106,16 +106,9 @@ from nora.domain.ports import (
 from nora.domain.profile import ProfileView
 from nora.domain.tag_trace import VALID_OUTCOMES, TagTrace
 from nora.domain.tool_call_log import ToolCallLogStore
+from nora.obs.eval_context import attached
 from nora.obs.logging import bind_tag_id, clear_tag_id
-from nora.obs.tracing import (
-    TRACE_KIND,
-    TraceCarrier,
-    annotate,
-    attached,
-    capture_context,
-    root_span,
-    span,
-)
+from nora.obs.tracing import TraceCarrier, annotate, capture_context, root_span, span
 from nora.persons import Persons, sanitize_unmapped
 from nora.platform.bridge import telemetry as _bridge_telemetry
 from nora.policy import Policy
@@ -356,8 +349,7 @@ class EngagementPipeline:
         # inherit this and nothing else has to know the rule.
         with span(
             "engagement",
-            **{TRACE_KIND: "generation",
-               "nora.tag_id": request.tag_id, "nora.platform": message.platform,
+            **{"nora.tag_id": request.tag_id, "nora.platform": message.platform,
                "nora.conversation_id": message.conversation_id},
         ):
             with span("engagement.admission"):
@@ -437,8 +429,7 @@ class EngagementPipeline:
         with root_span(
             "engagement",
             links=link_fields["links"],
-            **{TRACE_KIND: "generation",
-               "nora.tag_id": request.tag_id, "nora.platform": message.platform,
+            **{"nora.tag_id": request.tag_id, "nora.platform": message.platform,
                "nora.conversation_id": message.conversation_id,
                **link_fields["attributes"]},
         ):

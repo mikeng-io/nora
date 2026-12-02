@@ -108,7 +108,7 @@ def otel_stack():
 
 @pytest.fixture
 def otlp(otel_stack, monkeypatch):
-    """A provider exporting to the fixture under `build_sampler()` — the
+    """A provider exporting to the fixture with the
     production rule, never AlwaysOn (tests/conftest.py's exported_spans
     docstring is why)."""
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
@@ -121,7 +121,6 @@ def otlp(otel_stack, monkeypatch):
     from nora.obs import tracing as _tracing
 
     provider = TracerProvider(
-        sampler=_tracing.build_sampler(),
         resource=Resource.create({"service.name": SERVICE}))
     provider.add_span_processor(SimpleSpanProcessor(
         OTLPSpanExporter(endpoint="http://localhost:4318/v1/traces")))
@@ -543,7 +542,7 @@ class TestLinkedLifecycle:
         from opentelemetry.context import Context
         sp_gen = _trace.get_tracer("nora").start_span(
             "bridge.turn", context=Context(), links=gen_fields["links"],
-            attributes={"nora.trace_kind": "generation",
+            attributes={
                         **gen_fields["attributes"]})
         gen_trace = _trace_id_of(sp_gen)
         sp_gen.end()
@@ -619,7 +618,7 @@ class TestLinkedLifecycle:
         t = _trace.get_tracer("nora")
         # a generation root with a chat child — the sink's positive control
         root = t.start_span("engagement.turn",
-                            attributes={"nora.trace_kind": "generation",
+                            attributes={
                                         "nora.bridge.event_id": "ev-ctl"})
         token = attach(_trace.set_span_in_context(root, Context()))
         try:
@@ -666,7 +665,7 @@ class TestLinkedLifecycle:
         t = _trace.get_tracer("nora")
         # positive control — a real generation trace lands
         root = t.start_span("engagement.turn",
-                            attributes={"nora.trace_kind": "generation"})
+                            attributes={})
         token = attach(_trace.set_span_in_context(root, Context()))
         try:
             chat = t.start_span(
@@ -709,10 +708,9 @@ class TestLinkedLifecycle:
         from opentelemetry import trace as _trace
         from opentelemetry.context import Context
 
-        from nora.obs.tracing import TRACE_KIND
         t = _trace.get_tracer("nora")
         sp = t.start_span("plumbing.probe", context=Context(),
-                          attributes={TRACE_KIND: "plumbing"})
+                          attributes={})
         sp.end()
         tid = f"{sp.get_span_context().trace_id:032x}"
         with bt.operation_span("ack", platform=PLATFORM) as qsp:
@@ -1224,7 +1222,6 @@ class TestRealCaptureBoundary:
         assert cap["references"] == []
         assert cap["spanID"] == cap_span_id
         cap_tags = {t["key"]: t["value"] for t in cap["tags"]}
-        assert cap_tags["nora.trace_kind"] == "queue"
         assert cap_tags["nora.bridge.kind"] == "message"
         assert "obs hello" not in cap_tags.values()
 

@@ -25,7 +25,6 @@ import importlib.util
 import logging
 import os
 import sys
-import textwrap
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -517,8 +516,7 @@ class TestProducerTelemetry:
         assert env.trace.get("traceparent")
         spans = exported_spans.get_finished_spans()
         producers = [s for s in spans
-                     if s.attributes.get("nora.trace_kind") == "queue"
-                     and s.kind.name == "PRODUCER"]
+                     if s.kind.name == "PRODUCER"]
         assert len(producers) == 1
         ctx = producers[0].get_span_context()
         assert env.trace["traceparent"].split("-")[1] == (
@@ -552,8 +550,7 @@ class TestProducerTelemetry:
         spans = [s for s in exported_spans.get_finished_spans()
                  if s not in captured]
         pubs = [s for s in spans
-                if s.attributes.get("nora.trace_kind") == "queue"
-                and s.kind.name == "PRODUCER"]
+                if s.kind.name == "PRODUCER"]
         assert len(pubs) == 1
         linked = {lnk.context.trace_id for lnk in pubs[0].links}
         assert capture_trace in linked
@@ -762,18 +759,6 @@ class TestComposeTracingContract:
         return {str(e).split("=")[0]
                 for e in compose["services"][service].get("environment", [])}
 
-    def test_signal_bridge_forwards_the_wrapper_env_contract(self):
-        """`_setup_tracing` reads exactly `NORA_TRACING_{ENABLED,EXPORTER,
-        ENDPOINT,HEADERS_ENV}` — every name must arrive through the rendered
-        service env or the deployment can never turn tracing on."""
-        env = self._env("signal-bridge")
-        for name in ("NORA_TRACING_ENABLED", "NORA_TRACING_EXPORTER",
-                     "NORA_TRACING_ENDPOINT", "NORA_TRACING_HEADERS_ENV"):
-            assert name in env, name
-        # The headers indirection target: HEADERS_ENV names the variable —
-        # the deployment's documented one must be forwardable.
-        assert "LANGFUSE_OTLP_HEADERS" in env
-
     def test_whatsapp_bridge_forwards_the_standard_otel_endpoint(self):
         """`tracing.js otlpEndpoint` reads `OTEL_EXPORTER_OTLP_TRACES_
         ENDPOINT` (then the base variant) — the standard name, same shape
@@ -787,104 +772,11 @@ class TestComposeTracingContract:
         `:?` (refuse-to-boot when unset) — `:-` or a static default only."""
         import yaml
         compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
-        for svc, names in (("signal-bridge", ("NORA_TRACING", "LANGFUSE")),
-                           ("whatsapp-bridge", ("OTEL_",))):
+        for svc, names in (("whatsapp-bridge", ("OTEL_",)),):
             for e in compose["services"][svc]["environment"]:
                 e = str(e)
                 if any(n in e for n in names):
                     assert ":?" not in e, f"{svc}: {e}"
-
-
-class TestBootstrap:
-    def _run(self, code: str, *args: str,
-             env_over: dict[str, str] | None = None):
-        import subprocess
-        env = dict(os.environ)
-        env.update(env_over or {})
-        return subprocess.run(  # noqa: S603 — fixed argv, test-local
-            [sys.executable, "-c", code, *args],
-            capture_output=True, text=True, cwd=str(ROOT), env=env)
-
-    def test_signal_bootstrap_registers_a_real_provider(self):
-        """`wrapper._setup_tracing()` — the exact call `__main__` makes —
-        registers a REAL `TracerProvider` through the `NORA_TRACING_*` env
-        contract, proven in a subprocess where no monkeypatch can pretend."""
-        code = textwrap.dedent("""
-            import importlib.util, sys
-            spec = importlib.util.spec_from_file_location(
-                "wrapper", sys.argv[1])
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules["wrapper"] = mod
-            spec.loader.exec_module(mod)
-            mod._setup_tracing()
-            from opentelemetry import trace
-            print("PROVIDER:" + type(trace.get_tracer_provider()).__name__)
-        """)
-        proc = self._run(
-            code, str(ROOT / "deploy/signal-bridge/wrapper.py"),
-            env_over={"NORA_TRACING_ENABLED": "1",
-                      "NORA_TRACING_EXPORTER": "console"})
-        assert proc.returncode == 0, proc.stderr
-        assert "PROVIDER:TracerProvider" in proc.stdout
-
-    def test_signal_bootstrap_off_by_default(self):
-        """Absent env → no provider: the bridge stays a no-op exporter,
-        never minted context."""
-        code = textwrap.dedent("""
-            import importlib.util, os, sys
-            os.environ.pop("NORA_TRACING_ENABLED", None)
-            spec = importlib.util.spec_from_file_location(
-                "wrapper", sys.argv[1])
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules["wrapper"] = mod
-            spec.loader.exec_module(mod)
-            mod._setup_tracing()
-            from opentelemetry import trace
-            print("PROVIDER:" + type(trace.get_tracer_provider()).__name__)
-        """)
-        proc = self._run(code, str(ROOT / "deploy/signal-bridge/wrapper.py"))
-        assert proc.returncode == 0, proc.stderr
-        assert "PROVIDER:TracerProvider" not in proc.stdout
-
-    def test_discord_entry_bootstrap_reads_the_same_config(
-            self, tmp_path, example_config_path):
-        """`entry._bootstrap_obs` — the exact call `__main__` makes — reads
-        the SAME `config.toml` (`obs.logging` + `obs.tracing`): JSON logging
-        comes up with the deployment's own settings and a real provider is
-        registered when `[obs.tracing].enabled`."""
-        cfg_text = example_config_path.read_text().replace(
-            'exporter = "file"', 'exporter = "console"')
-        cfg = tmp_path / "config.toml"
-        cfg.write_text(cfg_text)
-        code = textwrap.dedent("""
-            import importlib.util, logging, sys
-            spec = importlib.util.spec_from_file_location(
-                "entry", sys.argv[1])
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules["entry"] = mod
-            spec.loader.exec_module(mod)
-            mod._bootstrap_obs(sys.argv[2])
-            from opentelemetry import trace
-            print("PROVIDER:" + type(trace.get_tracer_provider()).__name__)
-            fmt = logging.getLogger().handlers[0].formatter
-            print("FORMATTER:" + type(fmt).__name__)
-        """)
-        proc = self._run(
-            code, str(ROOT / "deploy/discord-bridge/entry.py"), str(cfg),
-            env_over={
-                "NORA_BRIDGE_CORRELATION_KEY": "aa" * 32,
-                "NORA_BRIDGE_ACCOUNT_KEY": "it-acct",
-                "NORA_BRIDGE_API_TOKEN": "it-bearer",
-                "DISCORD_BOT_TOKEN": "it-bot",
-                "DATABASE_URL": "postgresql+asyncpg://unused:5432/x",
-                "NORA_REDIS_URL": "redis://unused:6379/0",
-                "NORA_BRIDGE_JOURNAL": str(tmp_path / "journal.jsonl"),
-                "NORA_BRIDGE_ATTACH_DIR": str(tmp_path / "att"),
-            })
-        assert proc.returncode == 0, proc.stderr
-        assert "PROVIDER:TracerProvider" in proc.stdout
-        # The structured-JSON pipeline, not basicConfig's text line.
-        assert "FORMATTER:ProcessorFormatter" in proc.stdout
 
 
 class TestCollectorOutage:
@@ -901,7 +793,7 @@ class TestCollectorOutage:
 
         from nora.obs import tracing as _tracing
 
-        provider = TracerProvider(sampler=_tracing.build_sampler())
+        provider = TracerProvider()
         provider.add_span_processor(SimpleSpanProcessor(
             # 127.0.0.1:1 refuses instantly — a real network failure, not a
             # faked exporter answer.

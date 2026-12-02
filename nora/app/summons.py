@@ -94,7 +94,7 @@ from nora.infra.social.readings import read_view
 from nora.infra.social.summons_client import BridgeResult, InstagramSummonsClient
 from nora.infra.social.views import ItemKind, ItemView, PostView, Reading
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, span
+from nora.obs.tracing import annotate, current_trace_id, span
 from nora.persons import Persons
 
 log = logging.getLogger("nora.app.summons")
@@ -385,7 +385,7 @@ class SummonsOccasion:
         # trace saying so.
         with span(
             "summons",
-            **{TRACE_KIND: "generation", "nora.occasion": "summons",
+            **{"nora.occasion": "summons",
                "nora.platform": "instagram", "nora.mode": self._mode,
                "nora.summons_id": str(summons_id)},
         ):

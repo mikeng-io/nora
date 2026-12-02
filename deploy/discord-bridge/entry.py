@@ -190,8 +190,7 @@ def _voice_graph(
     return hub, manager, consumer
 
 
-async def main() -> None:
-    cfg = config.load(Path(_parse_args().config), require_secrets=False)
+async def main(cfg: config.Config) -> None:
     engine = create_sql_engine(DATABASE_URL)
     hub, manager, consumer = _voice_graph(cfg, engine)
     voice_guild_ids = hub.guild_ids if hub is not None else frozenset()
@@ -265,46 +264,12 @@ async def main() -> None:
         backoff = min(backoff * 2, 60.0)
 
 
-def _bootstrap_obs(config_path: str) -> None:
-    """The same observability bootstrap `nora/__main__.py` runs — structured
-    JSON logging with the deployment's own redaction values, then tracing
-    when `[obs.tracing].enabled`. The bridge reads the SAME config.toml the
-    app does, so its lifecycle lines and spans land in the same pipeline.
-
-    Tracing is never load-bearing (`nora.obs.tracing.span`'s own rule): a
-    bad endpoint or an unreachable collector warns and the bridge still
-    captures."""
-    try:
-        cfg = config.load(Path(config_path), require_secrets=False)
-    except Exception:  # noqa: BLE001 — logging must still come up on a bad config
-        cfg = None
+if __name__ == "__main__":
+    from nora.obs.bootstrap import bootstrap
     from nora.obs.logging import setup_logging
 
-    if cfg is not None:
-        setup_logging(level=cfg.obs.logging.level,
-                      format=cfg.obs.logging.format,
-                      secrets=cfg.redaction_values())
-    else:
-        setup_logging(level="INFO", format="json", secrets=[])
-    if cfg is None or not cfg.obs.tracing.enabled:
-        return
-    try:
-        from nora.agent.telemetry import setup_agent_tracing
-        from nora.obs.tracing import build_sampler
-
-        setup_agent_tracing(
-            sampler=build_sampler(), service_name="discord-bridge",
-            exporter=cfg.obs.tracing.exporter,
-            endpoint=cfg.obs.tracing.endpoint,
-            headers_env=cfg.obs.tracing.headers_env,
-            service_version=os.environ.get("OTEL_SERVICE_VERSION", ""),
-            environment=cfg.obs.errors.environment,
-            credentials=cfg.credentials)
-    except Exception as exc:  # noqa: BLE001 — tracing is never load-bearing
-        log.warning("tracing setup failed; continuing without tracing: %s",
-                    type(exc).__name__)
-
-
-if __name__ == "__main__":
-    _bootstrap_obs(_parse_args().config)
-    asyncio.run(main())
+    cfg = config.load(Path(_parse_args().config), require_secrets=False)
+    secrets = [*cfg.redaction_values(), TOKEN, BOT_TOKEN, CORRELATION_KEY.hex()]
+    setup_logging(level=cfg.logging.level, secrets=secrets)
+    with bootstrap("discord-bridge", secrets=secrets):
+        asyncio.run(main(cfg))
