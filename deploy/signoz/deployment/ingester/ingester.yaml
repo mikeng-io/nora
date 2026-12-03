@@ -70,6 +70,7 @@ processors:
       - set(attributes["discord.channel.id"], SHA256(String(attributes["discord.channel.id"]))) where attributes["discord.channel.id"] != nil
       - set(attributes["discord.channel.fallback.id"], SHA256(String(attributes["discord.channel.fallback.id"]))) where attributes["discord.channel.fallback.id"] != nil
       - set(attributes["instagram.fbid"], SHA256(String(attributes["instagram.fbid"]))) where attributes["instagram.fbid"] != nil
+      - set(attributes["nora.dreamer.key"], SHA256(String(attributes["nora.dreamer.key"]))) where attributes["nora.dreamer.key"] != nil
     - context: span
       statements: *privacy
     - context: spanevent

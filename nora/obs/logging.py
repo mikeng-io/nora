@@ -268,6 +268,7 @@ def _omit_platform_identifiers(
     for key in (
         GEN_AI_CONVERSATION_ID, "messaging.message.id", "user.id", "user.name", "account.id",
         "discord.guild.id", "discord.channel.id", "discord.channel.fallback.id",
+        "nora.dreamer.key",
     ):
         event.pop(key, None)
     return event
