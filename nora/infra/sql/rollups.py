@@ -122,8 +122,6 @@ class UnitRooms:
 
 class SqlRollupStore:
     def __init__(self, engine: AsyncEngine) -> None:
-        """`metrics` is injected, never imported (`SqlMobilityStore`'s
-        reason); it counts the memory index's projections."""
         self._engine = engine
 
     # -- builds --------------------------------------------------------------

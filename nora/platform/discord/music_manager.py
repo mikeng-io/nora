@@ -136,8 +136,6 @@ class MusicPlayerManager:
         self._autoplay_prewarm_seconds = autoplay_prewarm_seconds
         self._playback_probe = playback_probe
         self._read_playback = read_playback
-        # Optional on purpose: every other collaborator here is injected the
-        # same way, and a manager built without metrics must still run.
         self._generation_probe = generation_probe
         self._drop_voice_session = drop_voice_session
         self._exit_voice_session = exit_voice_session

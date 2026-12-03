@@ -4,9 +4,6 @@ table.
 `record` never raises: it runs beside a presence poll or an adapter health
 sample, and a health row that cannot be written must never stop the work it
 describes. A failure is logged and answered False; the caller counts it.
-
-`metrics` is injected, never imported (`nora.infra` sits below `nora.obs`,
-`SqlRecordStore.__init__` has the argument).
 """
 
 from __future__ import annotations

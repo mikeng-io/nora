@@ -4,7 +4,7 @@
     "file": "nora/app/cognition_session.py",
     "old": "                        SELF_WAKE.add(1, {\"event\": 'fired'})\n",
     "new": "                        pass\n",
-    "target": "tests/unit/test_cognition_session_lifecycle.py -k moved_self_wake_fires_once"
+    "target": "tests/unit/test_cognition_session_lifecycle.py::test_a_moved_self_wake_fires_once_at_the_new_time_and_never_at_the_old"
   },
   {
     "name": "5: the live runner reads no usage",

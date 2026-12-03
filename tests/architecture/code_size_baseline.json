@@ -1712,7 +1712,7 @@
  },
  "nora/platform/discord/music_manager.py": {
   "comment_blocks": 19,
-  "file_lines": 1056,
+  "file_lines": 1054,
   "internal_docstrings": 12
  },
  "nora/platform/discord/music_notify.py": {

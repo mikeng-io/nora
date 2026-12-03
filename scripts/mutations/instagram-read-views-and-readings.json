@@ -221,7 +221,7 @@
     "file": "nora/agent/toolkit/results.py",
     "old": "_MEDIA_FETCH.add(1, {\"cached\": str(cached).lower(), \"caller\": caller, \"status\": status})",
     "new": "_MEDIA_FETCH.add(1, {\"cached\": str(cached).lower(), \"caller\": \"model\", \"status\": status})",
-    "target": "tests/unit/test_instagram_read_readings.py -k counted_apart"
+    "target": "tests/unit/test_instagram_read_readings.py::test_an_automatic_reading_is_counted_apart_from_the_models_own"
   },
   {
     "name": "the turn gets a fresh set of slots per call instead of one shared",

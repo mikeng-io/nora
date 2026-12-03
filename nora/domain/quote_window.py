@@ -19,8 +19,7 @@ drifting between them the way `context_window` itself never has.
 `nora.engagement` sit in different layers of the import contract
 (`nora.app` above `nora.engagement`), so a copy living in either one could
 not be reached by the other. The bottom of the graph is where both can
-import it. `metrics` is injected rather than imported for the same
-"framework-free domain" contract `SqlRecordStore`'s own docstring names.
+import it. The caller may supply a truncation observer.
 """
 
 from __future__ import annotations
