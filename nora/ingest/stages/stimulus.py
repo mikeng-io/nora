@@ -41,16 +41,12 @@ from collections.abc import Callable, Set
 from dataclasses import dataclass
 from typing import Any
 
-from opentelemetry.metrics import get_meter
-
 from nora.domain.cues import cues_of
 from nora.domain.models import EditedMessage, NormalizedMessage
 from nora.domain.ports import StimulusStore
 from nora.domain.stimuli import MessageItem, NewStimulus
+from nora.ingest.telemetry import INGEST_STIMULUS
 from nora.obs.logging import STAGE_UNAVAILABLE
-
-INGEST_STIMULUS = get_meter(__name__).create_counter("nora.ingest.stimulus")
-
 
 log = logging.getLogger("nora.ingest.stimulus")
 

@@ -44,7 +44,7 @@ from nora.infra.sql.schema import (
 )
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.testing import FakeBlobStore
-from nora.testing.metrics import RecordedMetrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.integration.test_snapshot_holds_what_was_held import APPEND, ROWS
 
 ADA = "10000001"
@@ -90,7 +90,7 @@ class World:
     store: SqlSocialStreamStore
     engine: Any
     clock: Clock = field(default_factory=Clock)
-    metrics: RecordedMetrics = field(default_factory=RecordedMetrics)
+    metrics: RecordedMetrics = field(default_factory=metric_readback)
     #: Run inside each `delete`, before its check: a writer racing the pass.
     racing: Callable[[str], Awaitable[None]] | None = None
     #: The memory index's answer, when the pass is given one.

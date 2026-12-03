@@ -60,9 +60,6 @@ _IDENTITY_ENRICHMENT_DEGRADED = _meter.create_counter("nora.identity.enrichment.
 
 log = logging.getLogger("nora.signal.self_id")
 
-DEGRADED_METRIC = "nora_identity_enrichment_degraded_total"
-ALIASES_METRIC = "nora_identity_aliases"
-
 _CONTACTS_ID = "nora-self-contacts"
 _STATUS_ID = "nora-self-status"
 

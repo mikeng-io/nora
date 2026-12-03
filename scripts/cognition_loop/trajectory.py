@@ -218,6 +218,18 @@ def _body(event: dict[str, Any]) -> dict[str, Any]:
     return out if isinstance(out, dict) else {}
 
 
+def session_tokens(events: list[dict[str, Any]], session_id: str | None) -> int:
+    """Read spend recorded for this evaluation session."""
+    if session_id is None:
+        return 0
+    return sum(
+        int(event["attributes"]["tokens"])
+        for event in events
+        if event.get("name") == "nora.cognition.unit.tokens"
+        and event.get("attributes", {}).get("session_id") == str(session_id)
+    )
+
+
 def session_events(
     events: list[dict[str, Any]], *, session_id: str | None,
     wake_id: int | None = None,

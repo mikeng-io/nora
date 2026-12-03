@@ -76,7 +76,7 @@ from nora.domain.social_stream import (
 from nora.domain.stimuli import NewStimulus
 from nora.infra.sql.social_stream import SettledRead, SqlSocialStreamStore, Unperceived
 from nora.ingest.comprehension import MediaComprehension, Perceived, Subject
-from nora.ingest.stages.stimulus import INGEST_STIMULUS
+from nora.ingest.telemetry import INGEST_STIMULUS
 from nora.obs.logging import STAGE_UNAVAILABLE
 
 _meter = get_meter(__name__)

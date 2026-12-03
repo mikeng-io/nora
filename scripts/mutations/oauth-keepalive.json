@@ -93,8 +93,8 @@
   {
     "name": "the boot publishes the state file's last refresh, so a restart does not blank the alert",
     "file": "nora/app/oauth_keepalive.py",
-    "old": "            link.refreshed_at if link is not None else 0.0, lane=name,\n",
-    "new": "            0.0, lane=name,\n",
+    "old": "            link.refreshed_at if link is not None else 0.0,\n            {\"lane\": name},\n",
+    "new": "            0.0,\n            {\"lane\": name},\n",
     "target": "tests/contract/test_oauth_lane_contract.py::test_the_gauges_follow_the_lane_from_boot_through_a_refusal"
   },
   {

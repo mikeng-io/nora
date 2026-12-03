@@ -174,7 +174,7 @@ async def test_bridge_mode_builds_the_runtime_and_only_proxies(recorded_metrics,
         assert any(
             name == "nora.bridge.queue.events"
             and ("event", "claimed") in labels
-            for (name, labels) in deps.metrics.snapshot())
+            for (name, labels) in recorded_metrics.snapshot())
         # Queue-only adapters — no SDK listener, no second voice/music owner.
         assert isinstance(deps.registry.adapters["signal"], BridgeAdapter)
         assert not isinstance(deps.registry.adapters["signal"], SignalAdapter)

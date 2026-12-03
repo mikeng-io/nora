@@ -27,7 +27,6 @@ from opentelemetry.instrumentation.botocore import BotocoreInstrumentor
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.instrumentation.redis import RedisInstrumentor
 from opentelemetry.instrumentation.requests import RequestsInstrumentor
-from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.instrumentation.system_metrics import SystemMetricsInstrumentor
 from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
@@ -179,7 +178,6 @@ def bootstrap(
             LoggingInstrumentor().instrument()
             scrub_root_handlers(secrets)
             _instrument_http(internal_urls, shutdown)
-            SQLAlchemyInstrumentor().instrument()
             AsyncPGInstrumentor().instrument()
             RedisInstrumentor().instrument()
             BotocoreInstrumentor().instrument()

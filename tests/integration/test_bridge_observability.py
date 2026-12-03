@@ -312,7 +312,7 @@ class TestInspection:
         inspector = QueueInspector(redis_client, metrics=metrics)
         measured = await inspector.inspect([stream], platform=PLATFORM)
         assert measured.status == "ok"
-        metric = f"nora_bridge_queue_{kind}_oldest_seconds"
+        metric = f"nora.bridge.queue.{kind}.oldest"
         assert metrics.get(metric, platform=PLATFORM) > 0
         if kind == "waiting":
             await redis_client.xgroup_create(stream, CONSUMER_GROUP)

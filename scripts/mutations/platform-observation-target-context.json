@@ -2,8 +2,8 @@
   {
     "name": "off-window affected message is resolved rather than just counted",
     "file": "nora/engagement/context.py",
-    "old": "            found, gone = await traced_read(\n                \"record\", \"targets\",\n                self._audit.by_ids(\n                    platform=msg.platform, conversation_id=msg.conversation_id,\n                    ids=tuple(sorted(wanted))[:_OBSERVATION_TARGET_MAX]))",
-    "new": "            found, gone = {}, frozenset()",
+    "old": "            found, gone = await self._audit.by_ids(\n                platform=msg.platform, conversation_id=msg.conversation_id,\n                ids=tuple(sorted(wanted))[:_OBSERVATION_TARGET_MAX])\n",
+    "new": "            found, gone = {}, frozenset()\n",
     "target": "tests/unit/test_platform_observation_wired.py::test_old_target_reaction_union_reaches_standing_and_real_tools -k True"
   },
   {

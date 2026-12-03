@@ -100,8 +100,8 @@
   {
     "name": "stimulus stage guards only OSError: a raising cue stops the turn",
     "file": "nora/ingest/stages/stimulus.py",
-    "old": "    except Exception:\n        log.exception(\"stimulus stage failed; the item is recorded, its stimulus is not\")\n        metrics.inc(\"nora_errors_total\", stage=\"stimulus\", platform=message.platform)\n        return None",
-    "new": "    except OSError:\n        log.exception(\"stimulus stage failed; the item is recorded, its stimulus is not\")\n        metrics.inc(\"nora_errors_total\", stage=\"stimulus\", platform=message.platform)\n        return None",
+    "old": "    except Exception:\n        log.exception(\"stimulus stage failed; the item is recorded, its stimulus is not\")\n        STAGE_UNAVAILABLE.add(1, {\"stage\": 'stimulus', \"platform\": message.platform})\n        return None\n",
+    "new": "    except OSError:\n        log.exception(\"stimulus stage failed; the item is recorded, its stimulus is not\")\n        STAGE_UNAVAILABLE.add(1, {\"stage\": 'stimulus', \"platform\": message.platform})\n        return None\n",
     "target": "tests/unit/test_ingest_stimuli.py::test_a_stimulus_stage_that_raises_never_stops_the_turn"
   },
   {
@@ -142,8 +142,8 @@
   {
     "name": "nora_messages_total counts reactions",
     "file": "nora/ingest/pipeline.py",
-    "old": "        if message.touch is None:\n            m.inc(\"nora_messages_total\"",
-    "new": "        if True:\n            m.inc(\"nora_messages_total\"",
+    "old": "        if message.touch is None:\n            _INGEST_MESSAGES.add(1, {\"nora.platform\": message.platform})\n",
+    "new": "        if True:\n            _INGEST_MESSAGES.add(1, {\"nora.platform\": message.platform})\n",
     "target": "tests/unit/test_ingest_stimuli.py::test_a_reaction_is_recorded_beside_its_target_and_raises_a_stimulus"
   }
 ]

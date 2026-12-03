@@ -23,8 +23,8 @@
   {
     "name": "K4b the true blob count is measured",
     "file": "nora/domain/media_join.py",
-    "old": "        self._metrics.observe(\"nora_media_blobs_joined\", len(wanted), path=path)",
-    "new": "        self._metrics.observe(\n            \"nora_media_blobs_joined\", min(len(wanted), self._query_blobs),\n            path=path)",
+    "old": "            self._observer.cost(path, time.perf_counter() - started, len(wanted))\n",
+    "new": "            self._observer.cost(path, time.perf_counter() - started, min(len(wanted), self._query_blobs))\n",
     "target": "tests/unit/test_media_join.py -k blob_count_is_the_true_count"
   },
   {

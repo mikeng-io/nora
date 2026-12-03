@@ -77,14 +77,11 @@ def boundary_apps(cfg, received, payloads):
 
     s3.router.add_head(f"/{cfg.media.rustfs.bucket}", bucket)
     apps["media.rustfs.endpoint"] = s3
-    telemetry = web.Application()
-
     async def collect(request):
         payloads.append(ExportTraceServiceRequest.FromString(await request.read()))
         return web.Response()
 
-    telemetry.router.add_post("/v1/traces", collect)
-    apps["test.telemetry"] = telemetry
+    model.router.add_post("/v1/traces", collect)
     return apps
 
 
@@ -213,7 +210,7 @@ async def assert_live_composition(subject, cfg, apps, env, spec, playback, recei
         assert (await connection.execute(text("select 1"))).scalar() == 1
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(OTLPSpanExporter(
-        endpoint=env.urls["test.telemetry"] + "/v1/traces")))
+        endpoint=env.urls["llm.base_url"] + "/v1/traces")))
 
     def emit():
         tracer = provider.get_tracer("generated-preflight")

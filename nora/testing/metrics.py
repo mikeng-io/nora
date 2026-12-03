@@ -118,6 +118,11 @@ def capture_metric_readback(reader: InMemoryMetricReader) -> Iterator[RecordedMe
         _active_recording.reset(token)
 
 
+def current_metrics() -> RecordedMetrics:
+    """Read all the current test's SDK measurements."""
+    return _active_recording.get()
+
+
 def metric_readback() -> RecordedMetrics:
     """Read the current test's SDK measurements from a shared reader."""
-    return _MetricReadback(_active_recording.get())
+    return _MetricReadback(current_metrics())

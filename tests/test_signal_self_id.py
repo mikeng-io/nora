@@ -16,8 +16,6 @@ from nora.engagement.stages import admission
 from nora.engagement.stages.admission import Admission
 from nora.platform.signal.adapter import SignalAdapter
 from nora.platform.signal.self_id import (
-    ALIASES_METRIC,
-    DEGRADED_METRIC,
     derive_identifiers,
 )
 from nora.tag import Debounce
@@ -29,6 +27,8 @@ PRIMARY = "+85290000100"
 ACI = "a1000000-0000-4000-8000-000000000000"
 PNI = "a10000ff-0000-4000-8000-0000000000ff"
 USERNAME = "nora.000"
+DEGRADED_METRIC = "nora.identity.enrichment.degraded"
+ALIASES_METRIC = "nora.identity.aliases"
 
 
 def _contacts_result(rows=None):

@@ -22,7 +22,6 @@ from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.discord.bridge_control import BridgeControlClient, BridgeDiscordAdapter
 from nora.platform.registry import PLATFORMS, BuildContext
 from nora.testing import FakeAdapter, FakePlatformAdapter
-from nora.testing.metrics import metric_readback
 
 
 def _section(mode: str) -> SimpleNamespace:
@@ -35,7 +34,7 @@ def _cases():
 
 
 async def _adapter_for(name: str, mode: str):
-    ctx = BuildContext(metrics=metric_readback(), discord_token="tok",  # noqa: S106 — test value
+    ctx = BuildContext(discord_token="tok",  # noqa: S106 — test value
                        bridge_token="t")  # noqa: S106 — test value
     entry = next(e for e in PLATFORMS if e.name == name)
     return (await entry.build(_section(mode), ctx)).adapter

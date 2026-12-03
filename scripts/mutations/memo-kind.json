@@ -149,7 +149,7 @@
   {
     "name": "review: an unscoped memo read is silent",
     "file": "nora/engagement/context.py",
-    "old": "            self._metrics.inc(\"nora_errors_total\", stage=\"memos\", platform=msg.platform)\n            return ()\n        try:",
+    "old": "            STAGE_UNAVAILABLE.add(1, {\"stage\": 'memos', \"platform\": msg.platform})\n            return ()\n        try:",
     "new": "            return ()\n        try:",
     "target": "tests/unit/test_engagement_context.py::test_a_room_the_policy_does_not_know_reads_no_memos_and_is_counted"
   },

@@ -20,7 +20,6 @@ from nora.app.composition import (
     build_dependencies,
 )
 from nora.app.fire import FirePath
-from nora.app.heartbeat import HEARTBEAT_NOT_RUNNING
 from nora.app.startup import StartupError
 from nora.config import load
 from nora.domain.models import DeliveryStatus, NormalizedMessage, TranscriptRow
@@ -124,7 +123,6 @@ async def test_build_dependencies_returns_the_wired_graph(cfg, tmp_path):
     assert deps.audit is not None
     assert deps.memory is not None
     assert deps.persons is not None
-    assert deps.metrics is not None
     assert deps.policy is not None
     assert deps.assembler is not None
     assert deps.ingest is not None
@@ -717,19 +715,6 @@ async def test_boot_recovery_counts_the_rows_it_swept(recorded_metrics, cfg, cle
     assert recorded_metrics.get(
         'nora.reminders.fired', outcome="failed_error",
     ) == 1
-
-
-async def test_the_liveness_gauge_is_seeded_even_with_the_heartbeat_off(cfg, recorded_metrics):
-    """`[heartbeat] enabled = false` SHIPS, so the gauge must also be seeded outside
-    `HeartbeatLoop.__init__`; bound only inside it, on every default deployment the
-    series exports `0.0` forever, which reads exactly like "ticked a moment ago". The one
-    reading an operator must be able to trust is the one it could not give.
-    """
-    await build_dependencies(cfg)
-    assert cfg.heartbeat.enabled is False
-    assert recorded_metrics.get(
-        "nora.heartbeat.last.tick.age",
-    ) == HEARTBEAT_NOT_RUNNING
 
 
 async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(

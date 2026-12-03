@@ -404,7 +404,7 @@ async def test_a_location_trusted_room_still_discloses_nothing_on_a_degraded_vie
     assert recorded_metrics.get('nora.presence.disclosure.waived', reason="unnamed") == 0
 
 
-async def test_disclosure_refusal_metric_names_which_condition(recorded_metrics, persons, store):
+async def test_disclosure_refusal_metric_names_which_condition(persons, store):
     """`nora_presence_disclosure_refusals_total` carries
     WHICH of the three conditions fired, so a refusal is diagnosable from the
     metric alone instead of inferred. `not_subset` and `unnamed` are distinct."""
@@ -414,16 +414,16 @@ async def test_disclosure_refusal_metric_names_which_condition(recorded_metrics,
     await _whereis(
         persons, store, members=(MILES, GRANT, STRANGER, NORA), metrics=m1,
     ).locate("Miles", now_ms=NOW)
-    assert recorded_metrics.get('nora.presence.disclosure.refusals', reason="not_subset") == 1
-    assert recorded_metrics.get('nora.presence.disclosure.refusals', reason="unnamed") == 0
+    assert m1.get('nora.presence.disclosure.refusals', reason="not_subset") == 1
+    assert m1.get('nora.presence.disclosure.refusals', reason="unnamed") == 0
     # unnamed — an account in the room resolves to no person_id
     m2 = metric_readback()
     await _whereis(
         persons, store, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA),
         metrics=m2,
     ).locate("Miles", now_ms=NOW)
-    assert recorded_metrics.get('nora.presence.disclosure.refusals', reason="unnamed") == 1
-    assert recorded_metrics.get('nora.presence.disclosure.refusals', reason="not_subset") == 0
+    assert m2.get('nora.presence.disclosure.refusals', reason="unnamed") == 1
+    assert m2.get('nora.presence.disclosure.refusals', reason="not_subset") == 0
 
 
 async def test_whereis_is_unavailable_and_never_null_island_without_a_fix(persons, store):
@@ -1094,8 +1094,8 @@ async def test_saved_places_says_unavailable_when_the_read_fails(persons):
     assert out["status"] == "unavailable"
     assert "names" not in out                    # never an empty list on a failure
     m = "nora.tool.calls"
-    assert metrics.get(m, tool="saved_places", status="unavailable") == 1
-    assert metrics.get(m, tool="saved_places", status="ok") == 0
+    assert metrics.get(m, tool="saved_places", outcome="unavailable") == 1
+    assert metrics.get(m, tool="saved_places", outcome="ok") == 0
 
 
 async def test_saved_places_unavailable_when_presence_not_wired(persons):

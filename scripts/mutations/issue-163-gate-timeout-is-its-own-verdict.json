@@ -14,10 +14,10 @@
     "target": "tests/unit/test_relevance_gate.py -k a_timeout_raised_beneath_the_gate_keeps_its_own_label"
   },
   {
-    "name": "#163 the call is timed on EVERY exit, not only the one that answered",
+    "name": "the gate span times the operation on every exit",
     "file": "nora/ingest/relevance_gate.py",
-    "old": "        finally:\n            # EVERY exit",
-    "new": "        else:\n            # EVERY exit",
+    "old": "        with otel_trace.get_tracer(__name__).start_as_current_span(\n            \"relevance_gate\",\n",
+    "new": "        with otel_trace.get_tracer(__name__).start_as_current_span(\n            \"generated.missing_operation\",\n",
     "target": "tests/unit/test_relevance_gate.py -k the_call_is_timed_on_every_exit_including_the_ones_that_fail"
   },
   {

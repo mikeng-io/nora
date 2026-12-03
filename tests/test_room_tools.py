@@ -614,7 +614,7 @@ async def test_search_memory_still_searches_the_taggers_own_words_when_degraded(
     assert result["partial_view"] is True
 
 
-async def test_nothing_known_is_distinguishable_from_could_not_ask(recorded_metrics, persons):
+async def test_nothing_known_is_distinguishable_from_could_not_ask(persons):
     """THE distinction. Honcho answers 200-with-an-empty-string for a peer it
     has never heard of, so at the HTTP layer these two are the same event —
     and `peer_card` collapsing them would hide a dead endpoint."""
@@ -623,6 +623,8 @@ async def test_nothing_known_is_distinguishable_from_could_not_ask(recorded_metr
         _build(persons=persons, honcho=FakeMemoryStore(), metrics=empty)["about"],
         person="Miles",
     )
+    assert empty.get('nora.agent.recall', outcome="nothing_found") == 1
+    assert empty.get('nora.agent.recall', outcome="unavailable") == 0
     down = metric_readback()
     broken = await _call(
         _build(persons=persons, honcho=FakeMemoryStore(fail=True), metrics=down)["about"],
@@ -631,9 +633,7 @@ async def test_nothing_known_is_distinguishable_from_could_not_ask(recorded_metr
     assert quiet["status"] == "nothing_known"
     assert broken["status"] == "unavailable"
     assert quiet != broken
-    assert recorded_metrics.get('nora.agent.recall', outcome="nothing_found") == 1
-    assert recorded_metrics.get('nora.agent.recall', outcome="unavailable") == 1
-    assert recorded_metrics.get('nora.agent.recall', outcome="unavailable") == 0
+    assert down.get('nora.agent.recall', outcome="unavailable") == 1
 
 
 async def test_a_raising_memory_store_lands_on_unavailable_not_on_empty(persons):

@@ -2,8 +2,8 @@
   {
     "name": "5: a fired self-wake is not counted",
     "file": "nora/app/cognition_session.py",
-    "old": "                        self._inc(\"nora_self_wake_total\", outcome=\"fired\")",
-    "new": "                        pass",
+    "old": "                        SELF_WAKE.add(1, {\"outcome\": 'fired'})\n",
+    "new": "                        pass\n",
     "target": "tests/unit/test_cognition_session_lifecycle.py -k moved_self_wake_fires_once"
   },
   {
@@ -47,13 +47,6 @@
     "old": "        except Exception:\n            log.exception(\n                \"could not retract superseded self-wake %s; it may fire beside %s\",",
     "new": "        except ZeroDivisionError:\n            log.exception(\n                \"could not retract superseded self-wake %s; it may fire beside %s\",",
     "target": "tests/unit/test_cognition_session_failures.py -k superseding_wake_at_whose_retract_fails"
-  },
-  {
-    "name": "R3-1: a counter that fails turns a write into an error",
-    "file": "nora/app/cognition_session.py",
-    "old": "        except Exception:\n            log.exception(\"could not count %s\", name)",
-    "new": "        except ZeroDivisionError:\n            log.exception(\"could not count %s\", name)",
-    "target": "tests/unit/test_cognition_session_failures.py -k counter_that_raises_after_a_write"
   },
   {
     "name": "R3-2: standing_revise reads the overlay outside the lock",

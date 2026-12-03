@@ -110,8 +110,10 @@ follows Strands' GenAI opt-in.
 | logs | the standard logger, bridged to the SDK's log exporter; each record carries the active trace and span | redaction, severity normalisation |
 | metrics | SDK instruments for states, depths and ages | span-derived request, error and duration metrics |
 
-Postgres and Redis are seen through the client spans of the services that
-call them. The collector holds no datastore credentials.
+Postgres application queries are traced by the stock asyncpg instrumentation,
+and Redis by its client instrumentation. The synchronous psycopg engine used
+for migrations and sandbox administration has no query instrumentation. The
+collector holds no datastore credentials.
 
 A library's own logger is routed, not silenced: its warnings and errors reach
 the same pipeline as Nora's, because the cause of a platform failure is often

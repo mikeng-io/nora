@@ -30,7 +30,7 @@ from scripts.cognition_loop.accounting import _canonical_outcome
 from scripts.cognition_loop.availability import availability
 from scripts.cognition_loop.cases import Expectation
 from scripts.cognition_loop.judges import evidence_gap, judge_expectation
-from scripts.cognition_loop.trajectory import session_events, wake_trajectory
+from scripts.cognition_loop.trajectory import session_events, session_tokens, wake_trajectory
 from scripts.cognition_loop.verdicts import ERROR, ExpectationVerdict
 
 
@@ -149,12 +149,7 @@ async def _finalize(index: int, ctx: dict[str, Any], *, subject: Any,
     events = read_events(evidence_path)
     subset = (session_events(events, session_id=session_id)
               if session_id is not None else [])
-    tokens = sum(
-        int(event["attributes"]["tokens"])
-        for event in events
-        if event.get("name") == "nora.cognition.unit.tokens"
-        and event.get("attributes", {}).get("session_id") == str(session_id)
-    )
+    tokens = session_tokens(events, session_id)
     trajectory = wake_trajectory(
         subset, wake_id=int(wake["id"]), session_id=session_id,
         tokens=tokens or None)

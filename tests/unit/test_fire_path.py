@@ -1316,7 +1316,7 @@ async def test_a_participation_turn_carries_the_gate_verdict_on_its_root(
 
     assert outcome == fire_module.SILENT
     (root,) = [s for s in exported_spans.get_finished_spans()
-               if s.name == "participation"]
+               if s.name == "fire" and s.attributes.get("nora.occasion") == "participation"]
     attrs = dict(root.attributes or {})
     assert attrs["nora.relevance_gate.verdict"] == "go"
     assert attrs["nora.relevance_gate.score"] == 0.6

@@ -7,11 +7,11 @@
   "target": "tests/integration/test_sigterm_releases_the_claim.py"
  },
  {
-  "name": "main() awaits app.run() bare",
-  "file": "nora/__main__.py",
-  "old": "        await run_until_stopped(app)\n",
-  "new": "        try:\n            await app.run()\n        finally:\n            await app.shutdown()\n",
-  "target": "tests/architecture/test_the_stop_grace_covers_the_shutdown.py"
+   "name": "main() awaits app.run() bare",
+   "file": "nora/__main__.py",
+   "old": "            await run_until_stopped(await build_app(path, cfg=cfg))\n",
+   "new": "            app = await build_app(path, cfg=cfg)\n            try:\n                await app.run()\n            finally:\n                await app.shutdown()\n",
+   "target": "tests/architecture/test_the_stop_grace_covers_the_shutdown.py"
  },
  {
   "name": "grace ignored (wait_in_flight no-op)",

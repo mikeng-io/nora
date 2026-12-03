@@ -193,9 +193,8 @@ class OAuthKeepalive:
     def _observe(self, event: LaneOutcome) -> None:
         name = event.lane
         if event.ok:
-            gauge = self._metrics.gauge
-            gauge("nora_oauth_last_refresh_timestamp_seconds", event.refreshed_at, lane=name)
-            gauge("nora_oauth_access_expiry_timestamp_seconds", event.expires_at, lane=name)
+            _OAUTH_LAST_REFRESH_TIMESTAMP.set(event.refreshed_at, {"lane": name})
+            _OAUTH_ACCESS_EXPIRY_TIMESTAMP.set(event.expires_at, {"lane": name})
             _OAUTH_REFRESH_REFUSED.set(0, {"lane": name})
             return
         _OAUTH_REFRESH_FAILURES.add(1, {"lane": name, "reason": event.reason})

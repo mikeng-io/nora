@@ -55,7 +55,7 @@ from nora.domain.stimuli import (
     unit_in_flight,
 )
 from nora.domain.ticks import seconds_to_boundary
-from nora.ingest.stages.stimulus import INGEST_STIMULUS
+from nora.ingest.telemetry import INGEST_STIMULUS
 from nora.obs.logging import STAGE_UNAVAILABLE
 
 _meter = get_meter(__name__)

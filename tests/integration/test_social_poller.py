@@ -68,7 +68,7 @@ from nora.testing import (
     FakeSocialSource,
     FakeSocialSubjectIndex,
 )
-from nora.testing.metrics import RecordedMetrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from nora.testing.stimuli import InMemorySourceHealthLog
 
 ADA, BEA = "10000001", "10000002"
@@ -122,7 +122,7 @@ class World:
     clock: Clock = field(default_factory=Clock)
     source: FakeSocialSource = field(default_factory=FakeSocialSource)
     health: InMemorySourceHealthLog = field(default_factory=InMemorySourceHealthLog)
-    metrics: RecordedMetrics = field(default_factory=RecordedMetrics)
+    metrics: RecordedMetrics = field(default_factory=metric_readback)
     media: FakeMediaSource = field(default_factory=FakeMediaSource)
     blobs: FakeBlobStore = field(default_factory=FakeBlobStore)
     media_objects: FakeMediaObjectStore = field(default_factory=FakeMediaObjectStore)

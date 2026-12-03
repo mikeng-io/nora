@@ -10,7 +10,7 @@ from nora.app.composition_helpers import _reasoning_effort
 from nora.app.compute_poller import ComputeJobPoller
 from nora.app.compute_poller import recover as compute_poller_recover
 from nora.app.fire import FirePath, proactive_occasion, reminder_occasion
-from nora.app.heartbeat import HeartbeatLoop, recover
+from nora.app.heartbeat import HeartbeatLoop, publish_tick_age, recover
 from nora.app.participation import ParticipationTrigger
 from nora.app.proactive_screen import ProactiveScreen
 from nora.app.raw_clients import _RelevanceGateModelClient
@@ -443,6 +443,7 @@ def heartbeat(
             proactive=proactive_screen,
         )
         background.spawn(loop.run())
+    publish_tick_age(loop)
     return HeartbeatWiring(proactive_screen=proactive_screen, loop=loop)
 
 

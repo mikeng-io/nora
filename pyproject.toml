@@ -53,7 +53,6 @@ dependencies = [
     "opentelemetry-instrumentation-logging>=0.66b2",
     "opentelemetry-instrumentation-redis>=0.66b2",
     "opentelemetry-instrumentation-requests>=0.66b2",
-    "opentelemetry-instrumentation-sqlalchemy>=0.66b2",
     "opentelemetry-instrumentation-system-metrics>=0.66b2",
     "opentelemetry-exporter-otlp-proto-grpc>=1.45.2",
 ]

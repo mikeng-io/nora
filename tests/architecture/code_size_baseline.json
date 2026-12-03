@@ -359,7 +359,7 @@
   "internal_docstrings": 1
  },
  "nora/app/agent_runner.py": {
-  "comment_blocks": 9,
+  "comment_blocks": 8,
   "functions": {
    "LiveAgentRunner.invoke": 153
   }
@@ -2685,7 +2685,7 @@
  },
  "tests/test_composition.py": {
   "comment_blocks": 9,
-  "file_lines": 2147,
+  "file_lines": 2132,
   "internal_docstrings": 2
  },
  "tests/test_config.py": {

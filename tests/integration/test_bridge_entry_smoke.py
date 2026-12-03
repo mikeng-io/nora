@@ -125,9 +125,9 @@ def _compose_run(
     service: str, entry: Path, needs_config_mount: bool,
 ) -> tuple[dict, list[str]]:
     """`(env, argv)` for a host-side run of a deployed entry — the RENDERED
-    compose environment verbatim except the two things a smoke is allowed
-    to substitute (fixture endpoints, container paths → tmp_path). A var or
-    mount the deployment forgot FAILS here, never silently defaults."""
+    compose environment with fixture endpoints and local paths. The smoke
+    disables the SDK because it has no collector. Required settings and mounts
+    must come from the rendered service."""
     svc = _rendered_service(service, _write_dotenv(tmp_path))
     rendered = svc.get("environment") or {}
     for required in (
@@ -140,6 +140,7 @@ def _compose_run(
     env = {
         k: v for k, v in os.environ.items()
         if not k.startswith(_STRIP_PREFIXES)}
+    env["OTEL_SDK_DISABLED"] = "true"
     for key, raw in rendered.items():
         if raw is None:
             continue
@@ -256,13 +257,13 @@ def test_discord_entry_serves_v1_before_connecting(
         for bearer, expected in ((env["NORA_BRIDGE_API_TOKEN"], 200),
                                  (_DOTENV["NORA_BRIDGE_TOKEN"], 401)):
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
-            conn.request("GET", "/metrics", headers={
+            conn.request("GET", "/v1/health", headers={
                 "Authorization": f"Bearer {bearer}"})
             response = conn.getresponse()
             body = response.read()
             assert response.status == expected
             if expected == 200:
-                assert b"# HELP" in body
+                assert isinstance(json.loads(body), dict)
             conn.close()
     finally:
         if proc.poll() is None:

@@ -37,7 +37,6 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.stimuli import SqlStimulusStore
 from nora.testing.cognition_grounding import EmptyGrounder
 from nora.testing.cognition_store import InMemoryCognitionStore
-from nora.testing.metrics import RecordedMetrics, metric_readback
 
 UNIT = "probe"
 POLICY = WakePolicy(
@@ -76,7 +75,7 @@ class _App:
     stops the sessions first and then closes the store, in `App.shutdown`'s order."""
 
     def __init__(self, evaluator: WakeEvaluator, shutdown: CognitionShutdown,
-                 model: _Model, engine: Any, metrics: RecordedMetrics) -> None:
+                 model: _Model, engine: Any, metrics: None) -> None:
         self._evaluator, self._cognition_shutdown = evaluator, shutdown
         self._model, self._engine, self._metrics = model, engine, metrics
 
@@ -102,7 +101,7 @@ async def main() -> None:
     grace = float(os.environ.get("PROBE_GRACE", "1.5"))
     engine = create_sql_engine(os.environ["DATABASE_URL"])
     stimuli, ledger, metrics, model = (
-        SqlStimulusStore(engine), InMemoryCognitionStore(), metric_readback(), _Model(mode),
+        SqlStimulusStore(engine), InMemoryCognitionStore(), None, _Model(mode),
     )
     runner = CognitionSessionRunner(
         store=ledger, stimulus_store=stimuli, agent_runner=model,

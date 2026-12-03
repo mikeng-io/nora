@@ -32,7 +32,8 @@ def _assert_read():
         assert rows == []
         spans = exporter.get_finished_spans()
         assert any(
-            span.attributes.get("db.system.name") == "postgresql"
+            span.instrumentation_scope.name == "opentelemetry.instrumentation.asyncpg"
+            and span.attributes.get("db.system.name") == "postgresql"
             and span.parent is not None
             and span.parent.trace_id == caller.trace_id
             and span.context.trace_id == caller.trace_id

@@ -28,7 +28,6 @@ from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.signal.adapter import SignalAdapter
 from nora.platform.whatsapp.adapter import WhatsAppAdapter
 from nora.testing import FakeAdapter
-from nora.testing.metrics import metric_readback
 
 DISCORD_GROUP = ConversationTarget("discord", "111/222", "group")
 DISCORD_MESSAGE = "100000000000000208"
@@ -175,7 +174,7 @@ def test_react_matches_the_port_signature(impl):
 )
 def test_every_implementation_is_a_platform_adapter(impl):
     if impl is SignalAdapter:
-        instance = impl("http://x", "+1", metrics=metric_readback())
+        instance = impl("http://x", "+1")
     elif impl is DiscordAdapter:
         instance = impl("tok")
     elif impl in (WhatsAppAdapter, InstagramAdapter):

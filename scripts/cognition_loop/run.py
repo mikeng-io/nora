@@ -50,6 +50,7 @@ from scripts.cognition_loop.judges import (
 from scripts.cognition_loop.trajectory import (
     loop_counts,
     session_events,
+    session_tokens,
     wake_trajectory,
 )
 from scripts.cognition_loop.verdicts import (
@@ -382,8 +383,6 @@ async def _run_wake(
                     profile_keys=scope.profile_keys, now_ms=at_ms,
                     metrics=subject.deps.metrics,
                 )
-                tokens_before = subject.deps.metrics.get(
-                    "nora_cognition_unit_tokens_total")
                 boundary = await effect_boundary(engine)
                 session_id, inspection, no_session, step_error = await _settle(
                     runner, judges, engine, wake.wake_id,
@@ -398,7 +397,7 @@ async def _run_wake(
                 try:
                     await _observe(
                         got, args, case, index, judges, engine, subject, scope,
-                        before, tokens_before, evidence, session_id, wake,
+                        before, evidence, session_id, wake,
                         inspection, at_ms, earlier_wakes, step_error, boundary)
                 except Exception as exc:  # noqa: BLE001 — the session settled; only its report failed
                     step_error = got.get("step_error") or step_error or (
@@ -434,17 +433,16 @@ async def _run_wake(
 
 async def _observe(
     got: dict[str, Any], args: Any, case: Any, index: int, judges: Any,
-    engine: Any, subject: Any, scope: Any, before: Any, tokens_before: float,
+    engine: Any, subject: Any, scope: Any, before: Any,
     evidence: Any, session_id: Any, wake: Any, inspection: Any, at_ms: int,
     earlier_wakes: tuple[tuple[Any, dict[str, Any]], ...] = (),
     step_error: tuple[str, str] | None = None,
     boundary: Any = None,
 ) -> None:
     """Fill `got` step by step, so a later failure keeps what was built."""
-    tokens = (subject.deps.metrics.get(
-        "nora_cognition_unit_tokens_total") - tokens_before)
-    events = session_events(
-        read_events(evidence.path), session_id=session_id, wake_id=wake.wake_id)
+    captured = read_events(evidence.path)
+    tokens = session_tokens(captured, session_id)
+    events = session_events(captured, session_id=session_id, wake_id=wake.wake_id)
     trajectory = wake_trajectory(
         events, wake_id=wake.wake_id, session_id=session_id,
         tokens=tokens or None)

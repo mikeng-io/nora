@@ -48,7 +48,7 @@ from nora.testing import (
     FakeSocialSubjectIndex,
 )
 from nora.testing.fakes import FakeMediaInterpreter, FakeMemoryStore
-from nora.testing.metrics import RecordedMetrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from nora.testing.stimuli import InMemorySourceHealthLog
 
 HK = ZoneInfo("Asia/Hong_Kong")
@@ -101,7 +101,7 @@ class World:
     store: SqlSocialStreamStore
     engine: Any
     clock: Clock = field(default_factory=Clock)
-    metrics: RecordedMetrics = field(default_factory=RecordedMetrics)
+    metrics: RecordedMetrics = field(default_factory=metric_readback)
     blobs: FakeBlobStore = field(default_factory=FakeBlobStore)
     media_objects: FakeMediaObjectStore = field(default_factory=FakeMediaObjectStore)
     interpreter: FakeMediaInterpreter = field(
