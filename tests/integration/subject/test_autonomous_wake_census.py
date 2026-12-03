@@ -145,19 +145,23 @@ class _Judges:
 
 
 async def _claim_rows(engine: Any, *, wake_id: int,
-                      unit: str = UNIT, state: str = "closed") -> None:
+                      unit: str = UNIT, state: str = "closed",
+                      message: bool = True) -> None:
     """One generated graph message and the durable pass it belongs to."""
     graph_id, pass_id = f"item-{wake_id}", f"wake-{wake_id}"
     claimed = AT + timedelta(seconds=wake_id)
     async with engine.begin() as conn:
         await conn.execute(sa.insert(REGISTRY).values(id=graph_id, unit=unit, kind="item"))
-        await conn.execute(sa.insert(MESSAGES).values(
-            unit=unit, graph_id=graph_id, platform="signal", conversation_id="g1",
-            conversation_type="group", sender_id="generated", sender_name="Generated",
-            ts=1200 + wake_id, platform_message_id=str(1200 + wake_id), body="generated"))
+        if message:
+            await conn.execute(sa.insert(MESSAGES).values(
+                unit=unit, graph_id=graph_id, platform="signal", conversation_id="g1",
+                conversation_type="group", sender_id="generated", sender_name="Generated",
+                ts=1200 + wake_id, platform_message_id=str(1200 + wake_id),
+                body=f"generated-body-{wake_id}"))
         key = {"unit": unit, "kind": "new_item", "graph_id": graph_id, "occurrence": ""}
         await conn.execute(sa.insert(GRAPH_STIMULUS).values(
-            **key, eligible_at=claimed, source="generated", room="signal:g1"))
+            **key, eligible_at=claimed, recorded_at=claimed,
+            source="generated", room="signal:g1"))
         await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
             **key, claimant="wake", state=state, pass_id=pass_id, claimed=claimed,
             settled=claimed + timedelta(seconds=1) if state == "closed" else None))
@@ -304,6 +308,64 @@ async def test_extra_wake_at_the_wait_fails_the_census(
                for row in wakes)
     record = _census_record(sdk_evidence)
     assert record["observed"] == ["wake-1", "wake-2"] and record["reported"] == []
+    sdk_evidence.record("run_finished")
+
+
+async def test_wake_count_error_projects_origin_without_message_bodies(
+        clean_pg_url, tmp_path, monkeypatch, evaluation_config, sdk_evidence):
+    """The count failure carries the census it read: pass ids, claim states,
+    stimulus keys and times, a verifiable origin where the messages join proves
+    one, `unavailable` where it does not — and no message body or text field."""
+    async def produce(engine):
+        await _claim_rows(engine, wake_id=1)
+        await _claim_rows(engine, wake_id=2, message=False)
+
+    calls: list[str] = []
+    _patch(monkeypatch, calls=calls, produce=produce)
+    async with _world(clean_pg_url, tmp_path, monkeypatch) as subject:
+        outcome = await autonomous_journey(subject, _case(PLAN_ONE),
+                                           now_ms=0)
+    assert outcome.error is not None
+    retained = _report(sdk_evidence, _case(PLAN_ONE))
+    assert any("wake diagnostic " in error for error in retained["errors"])
+    failure = next(error for error in retained["errors"]
+                   if "wake diagnostic " in error)
+    diagnostic = json.loads(failure.split("wake diagnostic ", 1)[1])
+    assert diagnostic["expected_pass_id"] == "wake-1"  # noqa: S105 — a pass id, not a credential
+    assert [row["pass_id"] for row in diagnostic["unseen_passes"]] == ["wake-1", "wake-2"]
+    first, second = diagnostic["unseen_passes"]
+    for row, wake_id in ((first, 1), (second, 2)):
+        assert row["unit"] == UNIT
+        assert row["claimed"] == f"2020-01-01T00:00:0{wake_id}+00:00"
+        assert row["settled"] == f"2020-01-01T00:00:0{wake_id + 1}+00:00"
+        assert row["claim_states"] == ["closed"]
+        assert row["attempts"] == 0
+        (stimulus,) = row["stimuli"]
+        assert stimulus["kind"] == "new_item"
+        assert stimulus["key"] == {"graph_id": f"item-{wake_id}", "occurrence": ""}
+        assert stimulus["source"] == "generated"
+        assert stimulus["eligible_at"] == f"2020-01-01T00:00:0{wake_id}+00:00"
+        assert stimulus["recorded_at"] == f"2020-01-01T00:00:0{wake_id}+00:00"
+        assert stimulus["claim"] == {
+            "state": "closed", "attempts": 0,
+            "claimed": f"2020-01-01T00:00:0{wake_id}+00:00",
+            "settled": f"2020-01-01T00:00:0{wake_id + 1}+00:00",
+        }
+    first_origin = first["stimuli"][0]["origin"]
+    assert type(first_origin["row_id"]) is int
+    assert first_origin["platform_message_id"] == "1201"
+    assert second["stimuli"][0]["origin"] == "unavailable"
+
+    def keys(node: Any) -> set[str]:
+        if isinstance(node, dict):
+            return {key for key, value in node.items()} | {
+                nested for value in node.values() for nested in keys(value)}
+        if isinstance(node, list):
+            return {nested for value in node for nested in keys(value)}
+        return set()
+
+    assert not ({"body", "text"} & keys(diagnostic))
+    assert "generated-body-1" not in json.dumps(diagnostic)
     sdk_evidence.record("run_finished")
 
 
