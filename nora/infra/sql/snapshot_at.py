@@ -522,11 +522,13 @@ BACKFILLED: dict[tuple[str, str], str] = {
 def _insert_sql(table: str, columns: list[tuple[str, str | None, bool]]) -> str:
     """`INSERT ... SELECT` from a JSON array of row images.
 
-    A NOT NULL column with a default reads its default where the image has no
-    value: an image recorded before a later migration added the column holds
-    no key for it, and the migration's own default is what such a row got.
-    A NOT NULL column whose migration dropped its backfill default reads the
-    backfill instead (`BACKFILLED`), for the same reason.
+    A column with a default reads its default where the image has no key for
+    it: an image recorded before a later migration added the column holds no
+    key, and the migration's own default is what such a row got. That holds
+    for a column a later migration made nullable too; a NULL the image does
+    record stays NULL. A NOT NULL column also reads its default for a NULL.
+    A column whose migration dropped its backfill default reads the backfill
+    instead (`BACKFILLED`), for the same reason.
     A foreign key to ANOTHER table keeps only the rows whose parent is
     already there (parents are copied first); `seed` counts what it drops.
     """
@@ -535,10 +537,14 @@ def _insert_sql(table: str, columns: list[tuple[str, str | None, bool]]) -> str:
     for name, default, not_null in columns:
         if (table, name) in BACKFILLED:
             exprs.append(f'coalesce(r."{name}", {BACKFILLED[(table, name)]})')
-        elif not_null and default is not None and not default.startswith("nextval("):
+        elif default is None or default.startswith("nextval("):
+            exprs.append(f'r."{name}"')
+        elif not_null:
             exprs.append(f'coalesce(r."{name}", {default})')
         else:
-            exprs.append(f'r."{name}"')
+            exprs.append(
+                f"CASE WHEN jsonb_exists(j.image, '{name}') THEN r.\"{name}\" ELSE {default} END"
+            )
     guards = []
     for constraint in METADATA.tables[table].foreign_key_constraints:
         parent = constraint.referred_table.name
@@ -555,7 +561,8 @@ def _insert_sql(table: str, columns: list[tuple[str, str | None, bool]]) -> str:
     where = f" WHERE {' AND '.join(guards)}" if guards else ""
     return (
         f'INSERT INTO "{table}" ({names}) SELECT {", ".join(exprs)} '  # noqa: S608 — table and column names are module constants, never input
-        f'FROM jsonb_populate_recordset(NULL::"{table}", CAST(:rows AS jsonb)) AS r{where}'
+        f'FROM jsonb_array_elements(CAST(:rows AS jsonb)) AS j(image), '
+        f'jsonb_populate_record(NULL::"{table}", j.image) AS r{where}'
     )
 
 
