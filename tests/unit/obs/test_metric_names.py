@@ -166,6 +166,7 @@ _OUTCOME_COUNTERS = {
     "nora.media.comprehension",
     "nora.media.join.outcomes",
     "nora.memory.feed.outcomes",
+    "nora.memory.graph.batches",
     "nora.presence.place.reads",
     "nora.presence.reads",
     "nora.reminders.created",

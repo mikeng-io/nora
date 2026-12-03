@@ -9,7 +9,8 @@ from datetime import UTC, datetime
 from opentelemetry.metrics import get_meter
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.domain.memory_admission import GRAPH_BATCH_OUTCOMES, GraphBatchOutcome
+from nora.domain.memory_admission import GRAPH_BATCH_OUTCOMES
+from nora.domain.outcomes import Outcome
 from nora.infra.sql.graph_projection import form_batch
 
 _meter = get_meter(__name__)
@@ -23,10 +24,10 @@ class GraphBatchProducer:
     def __init__(self, engine: AsyncEngine) -> None:
         self.engine = engine
 
-    def _record(self, outcome: GraphBatchOutcome) -> None:
+    def _record(self, outcome: Outcome) -> None:
         if outcome not in GRAPH_BATCH_OUTCOMES:
             raise ValueError("unknown graph batch outcome")
-        _MEMORY_GRAPH_BATCHES.add(1, {"state": outcome})
+        _MEMORY_GRAPH_BATCHES.add(1, {"outcome": outcome})
 
     async def run(self) -> None:
         while True:

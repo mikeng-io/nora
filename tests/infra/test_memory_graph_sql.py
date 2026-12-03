@@ -671,12 +671,12 @@ async def test_graph_batch_tick_records_nothing_found(recorded_metrics, sql):
     try:
         async with asyncio.timeout(5):
             while recorded_metrics.get(  # noqa: ASYNC110 — observe the published counter
-                "nora.memory.graph.batches", state="nothing_found",
+                "nora.memory.graph.batches", outcome="nothing_found",
             ) == 0:
                 await asyncio.sleep(0.01)
-        assert recorded_metrics.get('nora.memory.graph.batches', state="nothing_found") == 1
-        assert recorded_metrics.get('nora.memory.graph.batches', state="ok") == 0
-        assert recorded_metrics.get('nora.memory.graph.batches', state="unavailable") == 0
+        assert recorded_metrics.get('nora.memory.graph.batches', outcome="nothing_found") == 1
+        assert recorded_metrics.get('nora.memory.graph.batches', outcome="ok") == 0
+        assert recorded_metrics.get('nora.memory.graph.batches', outcome="unavailable") == 0
     finally:
         task.cancel()
         with suppress(asyncio.CancelledError):

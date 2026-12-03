@@ -23,10 +23,10 @@ from nora.domain.memory_graph import (
     validate_relation,
 )
 from nora.domain.memory_index import IndexedNode, in_scope, narrowed
+from nora.domain.outcomes import Outcome
 from nora.domain.prompt import contains_source_span
 
-GraphBatchOutcome = Literal["ok", "nothing_found", "unavailable"]
-GRAPH_BATCH_OUTCOMES: tuple[str, ...] = get_args(GraphBatchOutcome)
+GRAPH_BATCH_OUTCOMES: tuple[str, ...] = get_args(Outcome)
 GraphProjectionOutcome = Literal["excluded", "ungrounded"]
 GRAPH_PROJECTION_OUTCOMES: tuple[str, ...] = get_args(GraphProjectionOutcome)
 

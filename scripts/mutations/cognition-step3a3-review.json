@@ -211,9 +211,9 @@
   },
   {
     "name": "minor 1: a unit without a home room is gauged but not woken",
-    "file": "nora/app/composition_dreamer.py",
-    "old": "            units=lambda: sorted(cognition_session_units or ()),",
-    "new": "            units=lambda: sorted(unit_scopes()),",
+    "file": "nora/app/composition.py",
+    "old": "    _dreamer_wake = wake(\n        cfg=cfg,\n        cognition_runner=cognition_runner,\n        cognition_session_units=cognition_session_units,\n",
+    "new": "    _dreamer_wake = wake(\n        cfg=cfg,\n        cognition_runner=cognition_runner,\n        cognition_session_units=tuple(unit_scopes()),\n",
     "target": "tests/test_composition.py::test_units_without_a_home_room_are_gauged_and_never_woken"
   },
   {
