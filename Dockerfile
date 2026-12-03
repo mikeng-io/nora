@@ -45,6 +45,7 @@ COPY config.example.toml identity.example.toml alembic.ini ./
 # and the plain `docker build` in README. Build with
 # `scripts/build-image.sh V3`, which stamps and passes the same value.
 ARG NORA_VERSION=""
+ENV OTEL_RESOURCE_ATTRIBUTES=service.namespace=nora${NORA_VERSION:+,service.version=${NORA_VERSION}}
 RUN python scripts/check_version_stamp.py "$NORA_VERSION"
 
 RUN uv sync --frozen --no-dev

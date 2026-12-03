@@ -2492,9 +2492,6 @@
  "tests/integration/test_bridge_projection_publisher.py": {
   "internal_docstrings": 3
  },
- "tests/integration/test_bridge_queue_telemetry.py": {
-  "comment_blocks": 1
- },
  "tests/integration/test_character_social.py": {
   "internal_docstrings": 2
  },

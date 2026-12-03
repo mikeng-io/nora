@@ -91,13 +91,17 @@ services:
     image: signal-bridge:1
     container_name: signal-bridge
     restart: unless-stopped
-    networks: [nora]
+    networks: [nora, signoz]
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - ./state/signal-cli:/data/signal-cli
       - ./state/bridge/signal:/data/bridge
       - bridge-projection:/bridge-projection:ro
     environment:
+      - OTEL_SERVICE_NAME=signal-bridge
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://signoz-ingester:4318
+      - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+      - OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental,gen_ai_span_attributes_only,database
       - XDG_DATA_HOME=/data
       - SIGNAL_ACCOUNT=${SIGNAL_ACCOUNT:?set SIGNAL_ACCOUNT in .env}
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
@@ -134,7 +138,7 @@ services:
     image: discord-bridge:1
     container_name: discord-bridge
     restart: unless-stopped
-    networks: [nora]
+    networks: [nora, signoz]
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - ./state/bridge/discord:/data/bridge
@@ -145,6 +149,10 @@ services:
       # bridge-only config truth.
       - ./config.toml:/app/config.toml:ro
     environment:
+      - OTEL_SERVICE_NAME=discord-bridge
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://signoz-ingester:4318
+      - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+      - OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental,gen_ai_span_attributes_only,database
       - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:?set in .env}
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
       - NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_API_TOKEN in .env}}
@@ -200,7 +208,7 @@ services:
     image: whatsapp-bridge:0.1.0
     container_name: whatsapp-bridge
     restart: unless-stopped
-    networks: [nora]
+    networks: [nora, signoz]
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       # Baileys multi-file auth state (encryption keys, device creds,
@@ -212,6 +220,9 @@ services:
       - ./state/bridge/whatsapp:/data/bridge
       - bridge-projection:/bridge-projection:ro
     environment:
+      - OTEL_SERVICE_NAME=whatsapp-bridge
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://signoz-ingester:4318
+      - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
       # Shared bearer for Nora's calls to this bridge. Network membership is
       # not authentication: any co-networked container can reach the account
       # routes, so the bridge refuses to start without this.
@@ -227,11 +238,7 @@ services:
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/whatsapp.jsonl
       - NORA_BRIDGE_PROJECTION_DIR=/bridge-projection
       - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
-      # The bridge reads its trace export endpoint from the SDK environment.
-      - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
-      - OTEL_SERVICE_NAME=whatsapp-bridge
     depends_on: [redis]
-    command: ["node", "bridge.js", "--port", "18081", "--session", "/app/session"]
     healthcheck:
       # Proves the bridge's HTTP layer serves. It CANNOT prove the WhatsApp
       # websocket is alive — same lesson the signal-cli healthcheck comment
@@ -266,7 +273,7 @@ services:
     # trust posture signal-cli cut over to on 2026-08-07. This container holds
     # a full Instagram account session; the narrower its netns, the smaller the
     # blast radius. Co-networked containers reach it as instagram-bridge:18082.
-    networks: [nora]
+    networks: [nora, signoz]
     volumes:
       # Cookies + reconnection state. Losing cookies.json means redoing the
       # browser login; losing state.json and seq.json only costs a full
@@ -280,6 +287,9 @@ services:
     # only: the service still publishes nothing.
     extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
+      - OTEL_SERVICE_NAME=instagram-bridge
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://signoz-ingester:4318
+      - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
       - IG_SESSION_DIR=/session
       - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
       # Durable-handoff wiring (docs/design/platform/README.md) — same contract as
@@ -293,9 +303,6 @@ services:
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/instagram.jsonl
       - NORA_BRIDGE_PROJECTION_DIR=/bridge-projection
       - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
-      # OTLP reaches the shared collector.
-      - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://host.docker.internal:4318/v1/traces
-      - OTEL_SERVICE_NAME=instagram-bridge
       # The summons comment write, the bridge's only public write (design
       # instagram-adoption/summons.md). Off unless the host's
       # .env says exactly `on`: the switch is operator config, not code.
@@ -344,7 +351,7 @@ services:
     image: bridge-projection:1
     container_name: bridge-projection
     restart: unless-stopped
-    networks: [nora]
+    networks: [nora, signoz]
     command:
       - "--config"
       - "/app/config.toml"
@@ -354,6 +361,10 @@ services:
       - "--health-port"
       - "8091"
     environment:
+      - OTEL_SERVICE_NAME=bridge-projection
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://signoz-ingester:4318
+      - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+      - OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental,gen_ai_span_attributes_only,database
       - NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_API_TOKEN in .env}}
       # Per-platform opaque legs — each must equal [platforms.<p>]
       # account_key in config.toml or that platform alone denies itself
@@ -444,7 +455,7 @@ services:
     #
     # `embedder` (docs/design/cognition/graph.md V1): the
     # internal network that holds the embedding server and this one service.
-    networks: [nora, honcho, embedder]
+    networks: [nora, honcho, embedder, signoz]
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
@@ -461,6 +472,10 @@ services:
       db:
         condition: service_healthy
     environment:
+      - OTEL_SERVICE_NAME=nora
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://signoz-ingester:4318
+      - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+      - OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental,gen_ai_span_attributes_only,database
       # Legacy endpoint key; config.load validates the selected credential.
       - OMNIROUTE_API_KEY=${OMNIROUTE_API_KEY:-}
       # Shared bearer for the WhatsApp and Instagram bridges. Required, and the
@@ -709,7 +724,7 @@ services:
     # collector must override the entrypoint itself, not the command.
     entrypoint: ["uv", "run", "--no-sync", "python", "-m", "nora.presence"]
     command: ["--config", "config.toml"]
-    networks: [nora]
+    networks: [nora, signoz]
     # :9101 exposes the presence process's health endpoint on loopback.
     ports: ["127.0.0.1:9101:9101"]
     depends_on:
@@ -718,6 +733,10 @@ services:
         # SERVING Postgres, not merely a spawned container.
         condition: service_healthy
     environment:
+      - OTEL_SERVICE_NAME=presence
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://signoz-ingester:4318
+      - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+      - OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental,gen_ai_span_attributes_only,database
       # Same DATABASE_URL shape as nora's: the two processes share one store.
       - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora
       # Life360 creds are `:-` not `:?` on purpose: a compose-level `:?` failure
@@ -758,7 +777,7 @@ services:
     # it rather than append a command.
     entrypoint: ["uv", "run", "--no-sync", "python", "-m", "nora.analytics"]
     command: ["--config", "config.toml"]
-    networks: [nora]
+    networks: [nora, signoz]
     # :9103, next free port after nora's own :9100, and presence's :9101 (:9102 was the retired `drop`).
     ports: ["127.0.0.1:9103:9103"]
     depends_on:
@@ -767,6 +786,10 @@ services:
         # startup, so it needs a SERVING Postgres, not merely a spawned one.
         condition: service_healthy
     environment:
+      - OTEL_SERVICE_NAME=analytics
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://signoz-ingester:4318
+      - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+      - OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental,gen_ai_span_attributes_only,database
       - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora
       - TZ=Asia/Hong_Kong
     volumes:
@@ -1188,10 +1211,10 @@ networks:
   embedder_host:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
-  # The SigNoz wiring (journald logging, the external signoz-network, the
-  # bridge's OTLP endpoint) lives in deploy/signoz/docker-compose.signoz.yaml
-  # and is applied AT CUTOVER, after the backend exists — this file stays
-  # deployable alone so a release never depends on an optional stack.
+  # The SigNoz stack creates this network and publishes the ingester alias.
+  signoz:
+    external: true
+    name: signoz-network
   # SearXNG + Firecrawl network joins REMOVED (DEC-73, 2026-08-08): web_search is
   # Tavily (a public API reached over the default network), web_fetch is gone, so
   # Nora no longer calls the co-located SearXNG/Firecrawl containers.

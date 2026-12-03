@@ -13,11 +13,10 @@ A service appearing in that manifest does not make Komodo its lifecycle owner.
 |---|---|---|
 | Application | Generated `deployments` branch `compose.json` + `release.json`; installed Komodo Stack `nora-releases` | Ordinary release/image/poller flow; explicit maintenance uses the [Komodo procedure](komodo/README.md) |
 | Infrastructure: `redis`, `db`, `rustfs`, `embedder` | Root Compose file in the persistent runtime checkout | Explicit service maintenance under the shared deploy lock; outside application reconciliation |
-| Application telemetry wiring | [`signoz/docker-compose.signoz.yaml`](signoz/docker-compose.signoz.yaml), an overlay on the selected application manifest | Installed Stack configuration, after the backend exists; never a standalone stack |
+| Application telemetry wiring | [Base Compose](../docker-compose.yml), baked into the release manifest | Joins the SigNoz stack's external network |
 | SigNoz backend | [`signoz/deployment/compose.yaml`](signoz/deployment/compose.yaml), separate project `signoz` | [Observability procedure](../docs/operations/observability.md); retain installed host overrides |
 | Computer VM image and lifecycle | [`computer/`](computer/README.md), outside root Compose | `nora-computer` and its documented systemd lifecycle |
 | Memory graph experiment | [`memory-graph-spike/compose.yaml`](memory-graph-spike/compose.yaml), isolated experiment project | Its [experiment procedure](memory-graph-spike/README.md); never production memory storage |
-| OTel queue fixture | [`otel-queue-fixture/docker-compose.yml`](otel-queue-fixture/docker-compose.yml) | Disposable test fixture; not a production deployment entry point |
 
 The application cohort is `nora`, `presence`, `analytics`, `app`, optional
 `site`, `stt`, `voice-sidecar`, `voice-wake`, all four platform bridges and
@@ -57,8 +56,7 @@ project teardown or orphan cleanup to remove old services.
   model. Their replacement and retained telemetry follow the
   [SigNoz cutover](../docs/operations/observability.md), not application release cleanup.
 - A separately installed OTel collector may still serve other producers. Trace
-  its receivers, exporters and clients before stopping it; the SigNoz overlay
-  alone does not establish that it is unused.
+  its receivers, exporters and clients before stopping it.
 - Graph-spike databases and volumes are experiment state. Confirm the experiment
   owner's remaining purpose and retention before stopping or deleting them.
 - Completed SigNoz bootstrap/migration jobs and probes belong to that project's

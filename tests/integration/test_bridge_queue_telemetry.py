@@ -74,7 +74,7 @@ async def bridge(clean_pg_url, redis_client):
     await store._engine.dispose()
 
 
-def _reader(redis_client, store, metrics=None) -> StreamReader:
+def _reader(redis_client, store) -> StreamReader:
     return StreamReader(platform=PLATFORM, account_key=ACCOUNT,
                         redis=redis_client, store=store)
 
@@ -128,11 +128,6 @@ async def _work_row(store, work_id: int):
         return (await conn.execute(sa.select(BRIDGE_WORK).where(
             BRIDGE_WORK.c.id == work_id))).mappings().one()
 
-
-# ---------------------------------------------------------------------------
-# The required replacement scenario: consumer down → replace → phase A killed
-# → reclaim → attempt B links producer + previous attempt → complete + ACK.
-# ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
 # Lease/liveness controls
@@ -395,7 +390,7 @@ async def test_lost_ack_keeps_pending_and_dedupes_reclaim(
     store, _, stream = bridge
     env = _envelope("nora ack me twice", 2004)
     sid = await _produce(redis_client, stream, env)
-    reader = _reader(redis_client, store, metrics=h.metrics)
+    reader = _reader(redis_client, store)
     await _read_once(reader, store, env.event_id)
 
     runner = _runner(store, redis_client, h)
@@ -448,8 +443,7 @@ async def test_runtime_exposes_bounded_inspection(
     store, _, stream = bridge
     env = _envelope("inspect me", 2006)
     await _produce(redis_client, stream, env)
-    metrics = metric_readback()
-    reader = _reader(redis_client, store, metrics=metrics)
+    reader = _reader(redis_client, store)
     runner = _runner(store, redis_client, harness)
     inspector = QueueInspector(redis_client, engine=store._engine)
     runtime = BridgeRuntime(redis=redis_client, store=store,

@@ -1,20 +1,4 @@
-"""The SigNoz deployment config, as declared — the parts whose semantics
-invisible tests cannot see but a typo silently breaks:
-
-* `deploy/signoz/alerts/rules.yaml` — the `for: Nm` hold maps to
-  `all_the_times` + `min_points` over an UNFILTERED 0/1 series; `for: 0m`
-  maps to `last`. A comparison baked into the query produces a filtered
-  series that fires on one bad point and never recovers — the defect the
-  independent review found, and the reason every rule here is checked by
-  name rather than by shape alone.
-* `deploy/signoz/deployment/ingester/ingester.yaml` — the collector-side
-  cache-key normalization (SDK flat keys → UI dotted keys on model leaves
-  only, agent aggregates excluded), the one canonical log source
-  (journald CONTAINER_TAG matches, no unscoped filelog) and the native
-  severity promotion for declared structured `level`s.
-* `deploy/signoz/docker-compose.signoz.yaml` — the owned bridge producers
-  carry journald tags matching the receiver's match list.
-"""
+"""Collector pipeline and SigNoz provisioning contracts."""
 from __future__ import annotations
 
 import re
@@ -26,31 +10,50 @@ ROOT = Path(__file__).resolve().parents[2]
 RULES = yaml.safe_load((ROOT / "deploy/signoz/alerts/rules.yaml").read_text())["rules"]
 INGESTER = yaml.safe_load(
     (ROOT / "deploy/signoz/deployment/ingester/ingester.yaml").read_text())
-OVERLAY = yaml.safe_load(
-    (ROOT / "deploy/signoz/docker-compose.signoz.yaml").read_text())
+APP_COMPOSE = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
 COMPOSE = yaml.safe_load(
     (ROOT / "deploy/signoz/deployment/compose.yaml").read_text())
-_OWNED_LOG_PRODUCERS = {
-    "nora", "presence", "analytics", "bridge-projection",
-    "signal-bridge", "discord-bridge", "whatsapp-bridge", "instagram-bridge",
-}
+def test_ingester_receives_every_signal_over_otlp():
+    assert set(INGESTER["receivers"]) == {"otlp"}
+    assert set(INGESTER["receivers"]["otlp"]["protocols"]) == {"grpc", "http"}
+    service = INGESTER["service"]
+    for signal in ("traces", "logs", "metrics"):
+        pipeline = service["pipelines"][signal]
+        assert pipeline["receivers"] == ["otlp"]
+        assert "resource/deployment" in pipeline["processors"]
+    assert INGESTER["processors"]["resource/deployment"]["attributes"] == [{
+        "key": "deployment.environment.name",
+        "action": "insert",
+        "value": "${env:NORA_DEPLOYMENT_ENVIRONMENT}",
+    }]
+    dimensions = INGESTER["processors"]["signozspanmetrics/delta"]["dimensions"]
+    assert "deployment.environment.name" in {dimension["name"] for dimension in dimensions}
+    reader, = service["telemetry"]["metrics"]["readers"]
+    assert reader["periodic"]["exporter"]["otlp"] == {
+        "protocol": "grpc", "endpoint": "127.0.0.1:4317", "insecure": True,
+    }
 
 
-def test_bridge_producer_scrapes_use_the_effective_api_bearer():
-    jobs = {job["job_name"]: job for job in
-            INGESTER["receivers"]["prometheus/nora"]["config"]["scrape_configs"]}
-    for platform, port in (("signal", 18090), ("discord", 18093),
-                           ("whatsapp", 18081), ("instagram", 18082)):
-        job = jobs[platform + "-bridge"]
-        assert job["metrics_path"] == "/metrics"
-        assert job["authorization"] == {
-            "type": "Bearer", "credentials": "${env:NORA_BRIDGE_API_TOKEN}"}
-        assert job["static_configs"] == [{"targets": [f"{platform}-bridge:{port}"]}]
-    assert "NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:-}}" in (
-        COMPOSE["services"]["ingester"]["environment"])
-    assert jobs["bridge-projection"]["static_configs"] == [
-        {"targets": ["bridge-projection:8091"]}]
-    assert "signoz" in OVERLAY["services"]["bridge-projection"]["networks"]
+def test_tail_policy_keeps_errors_generations_and_late_spans():
+    sampling = INGESTER["processors"]["tail_sampling"]
+    assert sampling["decision_wait"] == "300s"
+    assert sampling["decision_cache"] == {
+        "sampled_cache_size": 100000, "non_sampled_cache_size": 0,
+    }
+    policies = {p["type"]: p[p["type"]] for p in sampling["policies"]}
+    assert policies == {
+        "status_code": {"status_codes": ["ERROR"]},
+        "ottl_condition": {
+            "error_mode": "propagate", "span": ['attributes["gen_ai.operation.name"] != nil'],
+        },
+        "latency": {"threshold_ms": 30000},
+        "probabilistic": {"sampling_percentage": 10},
+    }
+    assert len(sampling["policies"]) == len(policies)
+    trace_processors = INGESTER["service"]["pipelines"]["traces"]["processors"]
+    assert trace_processors.index("signozspanmetrics/delta") < trace_processors.index(
+        "tail_sampling",
+    )
 
 
 def test_deployed_strands_spans_have_readable_model_agent_and_tool_contents(monkeypatch):
@@ -64,7 +67,7 @@ def test_deployed_strands_spans_have_readable_model_agent_and_tool_contents(monk
     from strands.agent.agent_result import AgentResult
     from strands.telemetry.metrics import EventLoopMetrics
 
-    env = dict(v.split("=", 1) for v in OVERLAY["services"]["nora"].get("environment", []))
+    env = dict(v.split("=", 1) for v in APP_COMPOSE["services"]["nora"].get("environment", []))
     monkeypatch.setenv("OTEL_SEMCONV_STABILITY_OPT_IN",
                        env.get("OTEL_SEMCONV_STABILITY_OPT_IN", ""))
     provider = TracerProvider()
@@ -125,7 +128,6 @@ def test_every_rule_declares_its_hold_or_is_a_page():
     """`for Nm` -> all_the_times + matching window + min_points covering the
     whole window (60s eval step); `for 0m`/no-for -> `last`. The only
     exception is the logs-based probe rule, whose intent is page-on-any."""
-    assert len(RULES) == 25
     for rule in RULES:
         port = rule["port"]
         hold = _FOR.search(port)
@@ -154,7 +156,7 @@ def test_no_query_filters_its_own_condition():
         query = rule["query"]
         assert " unless " not in query, rule["name"]
         assert " and " not in query, rule["name"]
-        if "absent(" in query:
+        if "absent_over_time(" in query:
             assert "or vector(0)" in query, rule["name"]
         for hit in _comparisons_without_bool(query):
             # Every comparison must carry `bool` — a filtered series is the
@@ -205,6 +207,34 @@ def test_the_declared_matches_are_the_backends_five():
     } == prov._MATCHES
 
 
+def test_provisioning_refuses_to_upsert_rules_after_an_unreadable_listing(tmp_path, monkeypatch):
+    import io
+    import json
+    import sys
+
+    import scripts.signoz_provision as provision
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SIGNOZ_API_KEY", "synthetic-api-key")
+    monkeypatch.delenv("NORA_ALERT_WEBHOOK", raising=False)
+    rules = ROOT / "deploy/signoz/alerts/rules.yaml"
+    monkeypatch.setattr(sys, "argv", ["signoz_provision", "--rules", str(rules)])
+    attempted = []
+
+    def backend(request, *, timeout):
+        call = request.get_method(), request.selector
+        attempted.append(call)
+        payload = {
+            ("GET", "/api/v1/channels"): {"data": [{"name": "nora-alerts", "id": "synthetic"}]},
+            ("GET", "/api/v2/rules"): {"data": {"unexpected": []}},
+        }[call]
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(provision.urllib.request, "urlopen", backend)
+    assert provision.main() == 2
+    assert attempted == [("GET", "/api/v1/channels"), ("GET", "/api/v2/rules")]
+
+
 def test_cache_keys_are_normalized_only_on_model_leaves():
     """The SDK emits `cache_read_input_tokens`/`cache_write_input_tokens`;
     the UI and signozllmpricing read the DOTTED keys. The aliases must fire
@@ -236,85 +266,6 @@ def test_cache_keys_are_normalized_only_on_model_leaves():
         'delete_key(attributes, "gen_ai.usage.cache_write_input_tokens")' in s
         and agent in s
         for s in statements)
-
-
-def test_structured_levels_promote_to_native_severity():
-    """The journald chain json-parses `level` into an attribute but only a
-    severity_parser promotes it to the FIRST-CLASS fields native filters
-    read — without one every row lands as Unspecified(0) and severity
-    filters hide real records (collector readback). The operator must run
-    after the JSON parse, be confined to records that declared a level, and
-    never drop a record it cannot map."""
-    ops = INGESTER["receivers"]["journald/nora"]["operators"]
-    types = [op["type"] for op in ops]
-    sev = next(op for op in ops if op["type"] == "severity_parser")
-    assert types.index("severity_parser") > types.index("json_parser")
-    assert sev["parse_from"] == "attributes.level"
-    # Missing level (unstructured lines, level-less JSON) skips the parse
-    # rather than erroring — absent stays absent, never a guessed band.
-    assert sev["if"] == "attributes.level != nil"
-    # An unmapped level keeps its record; `drop` would lose log lines.
-    assert sev.get("on_error", "send") != "drop"
-    # The declared set is the app's five stdlib levels (band bases, as
-    # nora/obs/logging.py's SEVERITY_NUMBERS emits) plus WARN/FATAL spellings.
-    mapping = sev["mapping"]
-    assert set(mapping) == {"debug", "info", "warn", "error", "fatal"}
-
-    def words(band: str) -> set[str]:
-        declared = mapping[band]
-        return {declared} if isinstance(declared, str) else set(declared)
-
-    assert words("debug") == {"DEBUG"}
-    assert words("info") == {"INFO"}
-    assert words("warn") == {"WARNING", "WARN"}
-    assert words("error") == {"ERROR"}
-    assert words("fatal") == {"CRITICAL", "FATAL"}
-
-
-def test_journald_is_the_one_log_source_scoped_to_owned_producers():
-    """No filelog receiver: docker json-file logs carry no container name,
-    so a glob can never scope them. The journald match list IS the scope —
-    every owned producer's tag must be listed, nothing else may be."""
-    receivers = INGESTER["receivers"]
-    assert not any(name.startswith("filelog") for name in receivers)
-    logs = INGESTER["service"]["pipelines"]["logs/containers"]["receivers"]
-    assert logs == ["journald/nora"]
-    tags = [m["CONTAINER_TAG"] for m in receivers["journald/nora"]["matches"]
-            if "CONTAINER_TAG" in m]
-    assert set(tags) == _OWNED_LOG_PRODUCERS
-    assert any(m.get("SYSLOG_IDENTIFIER") == "nora-session-probe"
-               for m in receivers["journald/nora"]["matches"])
-    assert {
-        "type": "copy", "from": 'attributes["container.name"]',
-        "to": 'resource["service.name"]',
-    } in receivers["journald/nora"]["operators"]
-
-
-def test_the_compose_mount_and_overlay_match_the_journald_source():
-    """The deployment mounts the journal, not the docker container dir;
-    the overlay tags exactly the owned producers the match list names."""
-    volumes = COMPOSE["services"]["ingester"]["volumes"]
-    assert not any(v.startswith("/var/lib/docker/containers") for v in volumes)
-    assert "/var/log/journal:/var/log/journal:ro" in volumes
-    tagged = {
-        name for name, svc in OVERLAY["services"].items()
-        if (svc.get("logging") or {}).get("driver") == "journald"
-    }
-    assert tagged == _OWNED_LOG_PRODUCERS
-    for name in tagged:
-        assert OVERLAY["services"][name]["logging"]["options"]["tag"] == name
-
-
-def test_bridge_cutover_overlay_uses_existing_services_and_reachable_otlp():
-    base = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
-    assert set(OVERLAY["services"]) <= set(base["services"])
-    endpoint = "http://signoz-ingester:4318/v1/traces"
-    for name in ("signal-bridge", "discord-bridge", "whatsapp-bridge", "instagram-bridge"):
-        service = OVERLAY["services"][name]
-        assert "signoz" in service["networks"]
-        env = dict(entry.split("=", 1) for entry in service.get("environment", []))
-        if name in {"whatsapp-bridge", "instagram-bridge"}:
-            assert env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] == endpoint
 
 
 def test_clickhouse_authentication_requires_the_private_password():

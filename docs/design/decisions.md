@@ -18,6 +18,7 @@ owns:
 | A2 | One person holds many accounts per platform in `identity.toml`, and one person is one identity across every platform. | [people/identity](people/identity.md) | `tests/test_persons.py` | — |
 | A5 | Each process installs one OpenTelemetry provider per signal at startup and honors the SDK environment switch. | [obs](obs/README.md) | `tests/unit/obs/test_bootstrap.py::test_one_provider_per_signal_from_env_only` | — |
 | A6 | OTLP log records carry the active OpenTelemetry trace ID and span ID. | [obs](obs/README.md) | `tests/unit/obs/test_bootstrap.py::test_log_record_carries_active_span` | — |
+| DEC-0 | The collector hashes or removes identifiers and coordinates before storage. | [obs](obs/README.md) | `tests/infra/collector/test_collector_redaction.py::test_identifiers_hashed_and_coordinates_removed` | — |
 | A8 | The silent-failure counter is `nora.silent.failures` with the audience, reason and platform of each failure. | [obs](obs/README.md) | `tests/integration/test_silent_failures.py::test_silent_failure_matrix` | — |
 | A9 | A reply is recorded as pending before `send_reply` runs, so a failed send never loses it from context. | [platform](platform/README.md) | `tests/integration/test_silent_failures.py::test_silent_failure_matrix` | — |
 | A10 | `strands-agents` is pinned in `pyproject.toml`, and an upgrade is manual and gated on the smoke test. | [agent](agent/README.md) | NOT ENFORCED | — |

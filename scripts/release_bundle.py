@@ -42,11 +42,11 @@ REUSE_RECIPES = {
     'stt': '0f909a02fd4c8d484501ecf6f5ce85dd2b5ffed5481065fcec75dbb638c53ad0',
     'voice-sidecar': '69f0ecc9a3efc00732f6c4c364c6441014dba5355667f8b57fe60f39a71f8ba5',
     'voice-wake': 'fd5ee73065eab7b09c4bf08805c21573bce5296cc1bbdf7b7bf5b1218fe9449b',
-    'signal-bridge': 'b5431893d60b9a2a732b7027358bb93724e7312b62904941b13c71587020a4e2',
-    'discord-bridge': '3cc65dcaa72c4aed758f0feb217cac20dff60c7f23e09a7cf62ae2486bd9f787',
-    'whatsapp-bridge': 'b523fd1efa61173589178c581c4f556c0c6868dab232dc93a2cc9fa8e3f412a2',
-    'instagram-bridge': '05604eae52ed58fae938b6044f0915f94369ae46e23697af53ed6dcc4c5039cf',
-    'bridge-projection': 'a462cc260c45ee373a39d1af772daa24da76b030463a79217dba5bada41a2c85',
+    'signal-bridge': '8959c63fb0a2b86751ea184d88971bb2b380091d0028fa6f636959a8f1713abd',
+    'discord-bridge': '92b157d439c1826179a49596a82297e02ae970f71bd8da72bb55da5028f43b4e',
+    'whatsapp-bridge': 'c7301717260d8d1c59c73675e36fae9dee9ede098378bd712ed42cc88db876df',
+    'instagram-bridge': '7248077d5ab2d56b6071c65687b3f31a8322579ebcb116863774dbbef0401e12',
+    'bridge-projection': '48ee3ba2518cfc4cfb22152f4e4dde2b73acb7b804efc2bcedf4e3fb56c30805',
 }
 
 # Python entrypoints whose images COPY the whole nora tree but execute only a
@@ -520,6 +520,12 @@ def bundle(directory: Path, version: str, commit: str, channel: str,
     return compose, manifest
 
 
+def version_build_args(name: str, version: str) -> list[str]:
+    if name in PYTHON_ENTRIES or name in {"nora", "instagram-bridge", "whatsapp-bridge"}:
+        return ["--build-arg", f"NORA_VERSION={version}"]
+    return []
+
+
 def publish_image(args, commit: str, previous: dict) -> None:
     name = args.image
     validate_builds(yaml.safe_load(run('git', 'show', f'{commit}:docker-compose.yml')))
@@ -547,18 +553,15 @@ def publish_image(args, commit: str, previous: dict) -> None:
             destination.mkdir(parents=True, exist_ok=True)
             with tarfile.open(fileobj=io.BytesIO(archive)) as exported:
                 exported.extractall(destination, filter='data')
-            extra = []
+            extra = version_build_args(name, args.version)
             if name == 'nora':
                 run('python3', 'scripts/gen_version_manifest.py')
                 stamp = json.loads(Path('nora/version.json').read_text())
                 if (stamp['version'], stamp['commit']) != (args.version, commit):
                     raise ValueError('build stamp does not describe the exact release')
                 (root / 'nora/version.json').write_text(json.dumps(stamp))
-                extra = ['--build-arg', f'NORA_VERSION={args.version}',
-                         '--build-arg', f'NORA_GIT_SHA={commit}',
-                         '--build-arg', f'NORA_BUILT_AT={stamp["built_at"]}']
-            elif name in {'signal-bridge', 'discord-bridge', 'instagram-bridge', 'whatsapp-bridge'}:
-                extra = ['--build-arg', f'NORA_VERSION={args.version}']
+                extra.extend(['--build-arg', f'NORA_GIT_SHA={commit}',
+                              '--build-arg', f'NORA_BUILT_AT={stamp["built_at"]}'])
             for filename in external:
                 (root / context / filename).write_bytes((Path(context) / filename).read_bytes())
             metadata = args.directory.resolve() / f'{name}.metadata.json'

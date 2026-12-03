@@ -154,16 +154,9 @@ def prepare(runtime: Path, environ: dict[str, str] | None = None,
             *, output_directory: Path | None = None) -> list[str]:
     config_path = runtime / "config.toml"
     config = tomllib.loads(config_path.read_text()) if config_path.exists() else {}
-    from urllib.parse import urlsplit
-
-    otel_env = os.environ if environ is None else environ
-    signoz = urlsplit(otel_env.get("OTEL_EXPORTER_OTLP_ENDPOINT", "")).hostname == "signoz-ingester"
-    signoz_overlay = runtime / "deploy/signoz/docker-compose.signoz.yaml"
-    if signoz and not signoz_overlay.is_file():
-        raise FileNotFoundError("install the SigNoz Compose overlay before enabling its endpoint")
     resolved = set().union(*service_references(config).values())
     managed = config.get("identity", {}).get("backend") == "managed"
-    if not (runtime / "secret.toml").exists() and not resolved and not signoz and not managed:
+    if not (runtime / "secret.toml").exists() and not resolved and not managed:
         return []
     values = source(runtime, environ)
     file_keys = set(dotenv(runtime / ".env"))
@@ -186,10 +179,7 @@ def prepare(runtime: Path, environ: dict[str, str] | None = None,
     projected = projection(config, values)
     # Compose performs interpolation in YAML/JSON values as well.
     private_write(overlay, json.dumps(projected).replace("$", "$$"))
-    arguments = ["--env-file", str(envfile), "-f", str(overlay)]
-    if signoz:
-        arguments.extend(["-f", str(signoz_overlay)])
-    return arguments
+    return ["--env-file", str(envfile), "-f", str(overlay)]
 
 
 def migrate(runtime: Path, *, apply: bool) -> None:

@@ -44,9 +44,8 @@ def test_prepare_delivers_scoped_redis_reference(tmp_path, alias, credential_sou
 
 @pytest.mark.parametrize("managed", [False, True])
 @pytest.mark.parametrize("external_output", [False, True])
-@pytest.mark.parametrize("signoz", [False, True])
 def test_native_compose_consumes_projection_without_shared_secret_mount(
-    tmp_path, external_output, signoz, managed,
+    tmp_path, external_output, managed,
 ):
     import os
     import shutil
@@ -65,10 +64,6 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
         with (tmp_path / "config.toml").open("a") as config:
             config.write('[identity]\nbackend="managed"\n'
                          '[identity.authentication.portal]\nkey_env="CUSTOM_PORTAL"\n')
-    if signoz:
-        overlay = tmp_path / "deploy/signoz/docker-compose.signoz.yaml"
-        overlay.parent.mkdir(parents=True)
-        shutil.copyfile(root / "deploy/signoz/docker-compose.signoz.yaml", overlay)
     synthetic = dict.fromkeys([
         "SIGNAL_ACCOUNT", "NORA_BRIDGE_TOKEN", "POSTGRES_PASSWORD", "DISCORD_CLIENT_ID",
         "DISCORD_CLIENT_SECRET", "AUTH_SECRET", "RUSTFS_ROOT_USER", "RUSTFS_ROOT_PASSWORD",
@@ -93,21 +88,18 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
     control = tmp_path / "control"
     control.mkdir()
     options = {"output_directory": control / ".secret-delivery"} if external_output else {}
-    otel = {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://signoz-ingester:4318"} if signoz else {}
-    arguments = prepare(tmp_path, otel, **options)
+    arguments = prepare(tmp_path, {}, **options)
     result = subprocess.run(  # noqa: S603 -- fixed synthetic local Compose validation
         ["docker", "compose", "-f", str(root / "docker-compose.yml"), *arguments,
          "config", "--format", "json"], capture_output=True, check=True,
         env={"PATH": os.environ["PATH"]})
     services = json.loads(result.stdout)["services"]
     for service in ("nora", "presence", "analytics"):
-        if signoz:
-            assert "signoz" in services[service]["networks"]
-            assert "nora" in services[service]["networks"]
-            assert services[service]["logging"]["driver"] == "journald"
-            assert services[service]["logging"]["options"] == {"tag": service}
-        else:
-            assert "signoz" not in services[service]["networks"]
+        assert {"nora", "signoz"} <= services[service]["networks"].keys()
+        assert services[service].get("logging", {}).get("driver") != "journald"
+        assert services[service]["environment"]["OTEL_EXPORTER_OTLP_ENDPOINT"] == (
+            "http://signoz-ingester:4318"
+        )
     delivered = services["nora"]["environment"]["CUSTOM_ENDPOINT_KEY"].replace("$$", "$")
     assert delivered == synthetic["CUSTOM_ENDPOINT_KEY"]
     assert services["app"]["environment"]["NORA_OTP_API_TOKEN"] == synthetic["CUSTOM_OTP"]

@@ -22,7 +22,7 @@ COPY pyproject.toml uv.lock ./
 COPY nora/ ./nora/
 COPY deploy/discord-bridge/entry.py /app/entry.py
 ARG NORA_VERSION=""
-ENV OTEL_SERVICE_VERSION=${NORA_VERSION}
+ENV OTEL_RESOURCE_ATTRIBUTES=service.namespace=nora${NORA_VERSION:+,service.version=${NORA_VERSION}}
 RUN uv sync --frozen --no-dev \
  && mkdir -p /data/bridge && chown -R nora:nora /data /app
 

@@ -28,6 +28,8 @@ COPY deploy/bridge-projection/entry.py /app/entry.py
 RUN uv sync --frozen --no-dev \
     && mkdir -p /bridge-projection && chown nora:nora /bridge-projection
 
+ARG NORA_VERSION=""
+ENV OTEL_RESOURCE_ATTRIBUTES=service.namespace=nora${NORA_VERSION:+,service.version=${NORA_VERSION}}
 USER nora
 
 # The publisher carries no secrets and no credential mounts: config.toml is
