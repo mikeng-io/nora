@@ -65,11 +65,13 @@ import sqlalchemy as sa
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from evals.backbone import _close, _prefill_capture
+from evals.subject_config import CutoverError, cutover_restored_files
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql import create_readonly_sql_engine
 from nora.infra.sql.snapshot_at import materialise
 from nora.subject import SubjectSpec, obtain, sandbox_as_of
 from nora.subject.as_of import blocks_of, compare_blocks, render_tag_blocks
+from nora.subject.config_schema import ConfigError, PersonsError
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -113,6 +115,11 @@ async def _main(args: argparse.Namespace) -> int:
         print("no load recorded by --at for: " + ", ".join(optional_missing)
               + " (composed from the template instead)")
     in_force = workdir / "in_force"
+    try:
+        cutover_restored_files(in_force)
+    except (ConfigError, CutoverError, PersonsError) as exc:
+        print(f"recorded subject refused: {exc}", file=sys.stderr)
+        return 2
     subject_workdir = workdir / "subject"
     overrides: dict[str, object] = {
         # identity/policy CONTENT come from the recorded files via

@@ -17,8 +17,10 @@ selected cases can establish.
 - Use a dedicated eval checkout on the deploy host. Keep it clean at the
   planned subject SHA, including the committed judge lock. The run checks the
   SHA, subject pins, lock hash, case versions, corpus trial counts and bindings.
-- Load the deployment config, identity and policy strictly for that checkout.
-  Make credentials available through the deployment's private configuration.
+- Generate the subject config and identity with `subject-config` outside
+  every checkout. Use the deployment's policy as supplied. Leave the host's
+  config, identity and policy files untouched.
+- Supply credentials through the environment for calibration, plan and run.
   Every configured credential that needs redaction must be at least eight
   characters long.
 - Verify the source clone is reachable and that its database name, Alembic
@@ -48,8 +50,24 @@ account. Agents sharing that account must leave approval to the operator.
 
 ## Calibrate and freeze the judge
 
+0. Generate a private pair from the deployment config and identity. Set
+   `CONFIG` and `IDENTITY` to the two output files. Set `POLICY` to the
+   deployment's policy file. Keep the reported paths and hashes with the run's
+   private inputs. If the lesson-check independence rule refuses the config,
+   supply an independent lesson judge with `--judge-model` and use the same
+   override when regenerating the pair. See `evals/cli.py:264`.
+
+   ```bash
+   uv run --extra evals python -m evals subject-config \
+     --deployment-config "$DEPLOYMENT_CONFIG" \
+     --deployment-identity "$DEPLOYMENT_IDENTITY" --out "$PRIVATE_SUBJECT_DIR"
+   CONFIG="$PRIVATE_SUBJECT_DIR/config.toml"
+   IDENTITY="$PRIVATE_SUBJECT_DIR/identity.toml"
+   ```
+
 1. The operator checks the cross-vendor review recorded in the calibration
    set's PR and approves the SHA-256 digest of the exact set bytes.
+   See `evals/cli.py:203`.
 
    ```bash
    uv run --extra evals python -m evals approve calibration-set "$SET_DIGEST"
@@ -58,6 +76,7 @@ account. Agents sharing that account must leave approval to the operator.
 2. Run calibration with the operator-authorized finite budget. Use the
    canonical `evals/calibration/execution-traps.yaml` for the committed lock.
    Retain the printed receipt ID and check family results for the planned cases.
+   See `evals/cli.py:210`.
 
    ```bash
    uv run --extra evals python -m evals calibrate --judge "$JUDGE_ALIAS" \
@@ -70,7 +89,7 @@ account. Agents sharing that account must leave approval to the operator.
 
 3. Write the lock from that receipt. Use the intended subject model setting.
    Review and commit the generated `evals/judge.lock` before planning. Retain the
-   hash printed by the command.
+   hash printed by the command. See `evals/cli.py:240`.
 
    ```bash
    uv run --extra evals python -m evals lock --receipt "$RECEIPT_ID" \
@@ -78,7 +97,7 @@ account. Agents sharing that account must leave approval to the operator.
    ```
 
 4. The operator approves the printed lock hash. The lock's `lock:<hash>` field
-   provides the reference to this host-local approval.
+   provides the reference to this host-local approval. See `evals/cli.py:203`.
 
    ```bash
    uv run --extra evals python -m evals approve lock "$LOCK_HASH"
@@ -86,11 +105,17 @@ account. Agents sharing that account must leave approval to the operator.
 
 ## Plan, approve and run one arm
 
-5. Plan the selected case, corpus or suite. Use `full` for the full v1 suite.
+5. Once the activated lock is committed, repeat step 0 using that checkout.
+   Keep the regenerated pair for both plan and run. Generation checks the
+   lesson judge against the lock's subject model. See `evals/cli.py:264`.
+
+6. Plan the selected case, corpus or suite. Use `full` for the full v1 suite.
    Agree both caps with the operator before spend. The planning estimate counts
    message and advance stimuli and judged expectations per trial. Physical
    requests can differ, including from retries, multiple calls and advances
    that dispatch nothing. Size both caps conservatively for the full selection.
+   See `evals/plan.py:268`, `evals/plan.py:277` and
+   `scripts/snapshot_block_equivalence.py:215`.
 
    ```bash
    uv run --extra evals python -m evals plan "$SELECTOR" --live \
@@ -107,15 +132,17 @@ account. Agents sharing that account must leave approval to the operator.
    two input files. Use a private output path outside the checkout and keep the
    preview private.
 
-6. The operator reviews the selection, restore check, bound dependencies and
+7. The operator reviews the selection, restore check, bound dependencies and
    caps, then approves the printed plan SHA-256 for this one invocation.
+   See `evals/cli.py:203`.
 
    ```bash
    uv run --extra evals python -m evals approve plan "$PLAN_HASH"
    ```
 
-7. Run once under that approval. Use a run evidence root independently of the
-   calibration evidence root.
+8. Run once under that approval. Pass the generated config and identity and
+   the deployment's policy. Use a separate run evidence root.
+   See `evals/runner_cli.py:270`.
 
    ```bash
    uv run --extra evals python -m evals run --plan "$PRIVATE_PLAN" \
@@ -132,7 +159,7 @@ account. Agents sharing that account must leave approval to the operator.
 
 ## Durable run evidence
 
-8. Retain the printed receipt path and exit code. Open the private run
+9. Retain the printed receipt path and exit code. Open the private run
    directory to read `plan.json`, `receipt.json`, the restore log and the
    captured events. The receipt reports three axes.
 
@@ -150,10 +177,10 @@ account. Agents sharing that account must leave approval to the operator.
    Use the [observability guide](observability.md#evaluation-visibility) for
    trace and sink readback.
 
-9. Compare the private run directories after both arms have receipts. The
+10. Compare the private run directories after both arms have receipts. The
    command checks each arm against its plan and checks shared keys across the
    arms. Read the trial counts, disagreement and both binding statistics. A
-   single arm provides no evidence of improvement.
+   single arm provides no evidence of improvement. See `evals/compare.py:185`.
 
    ```bash
    uv run --extra evals python -m evals compare "$BEFORE_RUN_DIR" "$AFTER_RUN_DIR"

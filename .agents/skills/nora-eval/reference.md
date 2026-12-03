@@ -1,5 +1,18 @@
 # nora-eval reference
 
+## Subject inputs
+
+Generate the private config and identity with `subject-config` before
+calibration. Keep the pair outside all checkouts and leave the deployment's
+files untouched. Supply credentials through the environment for calibration,
+plan and run.
+
+After committing the activated lock, generate the pair again in that
+checkout so the lesson-check rule sees the locked subject model. Pass the
+resulting config to plan and run. Pass the resulting identity and the
+deployment's policy to run. Follow the [eval SOP](../../../docs/operations/eval-sop.md#calibrate-and-freeze-the-judge)
+for the commands and approval order.
+
 ## Budget and reruns
 
 Get fresh, explicit operator authorization for every paid run or rerun,
