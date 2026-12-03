@@ -24,7 +24,7 @@ from nora.subject.effects import (
 )
 from nora.subject.eval_evidence import read_events, validate_events
 from nora.subject.journey import message_from_dict
-from nora.testing.wake_census import wake_census_read
+from nora.subject.wake_census import wake_census_read
 from scripts.cognition_loop import state as state_mod
 from scripts.cognition_loop.accounting import _canonical_outcome
 from scripts.cognition_loop.availability import availability
