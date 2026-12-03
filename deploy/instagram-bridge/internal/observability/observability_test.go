@@ -38,6 +38,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func TestIdentifierLogFieldEscapesLineBreaks(t *testing.T) {
+	field := observability.ConversationID("123\r\n456").LogAttr()
+	if field.Key != observability.ConversationIDKey || field.Value.String() != "123\\r\\n456" {
+		t.Fatalf("unexpected identifier field: %v", field)
+	}
+}
+
 func TestSetupExportsAllSignalsAndCorrelatesLogs(t *testing.T) {
 	var mu sync.Mutex
 	bodies := map[string][]byte{}

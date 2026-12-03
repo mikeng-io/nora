@@ -1,6 +1,9 @@
 package observability
 
-import "log/slog"
+import (
+	"log/slog"
+	"strings"
+)
 
 const (
 	ConversationIDKey = "gen_ai.conversation.id"
@@ -27,5 +30,7 @@ func (id Identifier) LogAttr() slog.Attr {
 	if id.key == "" {
 		return slog.Attr{}
 	}
-	return slog.String(id.key, id.value)
+	value := strings.ReplaceAll(id.value, "\r", "\\r")
+	value = strings.ReplaceAll(value, "\n", "\\n")
+	return slog.String(id.key, value)
 }

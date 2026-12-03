@@ -545,7 +545,7 @@ func (v *V1) handleV1Reads(w http.ResponseWriter, r *http.Request) {
 		}
 		thread, err := v.App.Members(r.Context(), room)
 		if err != nil {
-			failEnvelope(r.Context(), w, "reads_roster", err, observability.ConversationID(conv))
+			failEnvelope(r.Context(), w, "reads_roster", err, observability.ConversationID(room.String()))
 			return
 		}
 		members := make([]map[string]any, 0, len(thread.Members))
