@@ -19,6 +19,7 @@ import pytest
 
 from nora.app.composition_media import _image_gen_wiring
 from nora.app.oauth_keepalive import KeepaliveTiming, OAuthKeepalive
+from nora.obs.logging import scrub_root_handlers
 from nora.testing.metrics import RecordedMetrics, metric_readback
 
 HOUR = 3600.0
@@ -124,10 +125,16 @@ async def test_a_terminal_failure_stops_hammering_and_stays_loud(caplog) -> None
     assert all("scripted" in e and "auth" in e for e in errors)
 
 
-async def test_a_crash_is_logged_counted_and_the_loop_restarted(recorded_metrics, caplog) -> None:
+async def test_a_crash_is_logged_counted_and_the_loop_restarted(
+    recorded_metrics, caplog, monkeypatch,
+) -> None:
+    marker = "generated-redaction-marker"
+    for handler in logging.getLogger().handlers:
+        monkeypatch.setattr(handler, "filters", handler.filters.copy())
+    scrub_root_handlers([marker])
     clock = Clock()
     metrics = metric_readback()
-    lane = ScriptedLane(clock, [RuntimeError("boom"), "ok"])
+    lane = ScriptedLane(clock, [RuntimeError(f"boom {marker}"), "ok"])
     with caplog.at_level(logging.ERROR, logger="nora.app.oauth_keepalive"):
         slept = await _run(lane, clock, sleeps=3, metrics=metrics)
     # plan 0 -> crash -> restart backoff 60 -> plan 0 -> ok -> a day
@@ -135,7 +142,9 @@ async def test_a_crash_is_logged_counted_and_the_loop_restarted(recorded_metrics
     assert lane.calls == 2
     assert recorded_metrics.get('nora.oauth.keepalive.restarts', lane="scripted") == 1
     crashed = [r for r in caplog.records if "crashed" in r.getMessage()]
-    assert crashed and crashed[0].exc_info is not None
+    assert crashed
+    assert "RuntimeError: boom ***REDACTED***" in caplog.text
+    assert marker not in caplog.text
 
 
 async def test_jitter_only_pulls_a_refresh_earlier() -> None:
