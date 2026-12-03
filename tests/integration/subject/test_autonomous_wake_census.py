@@ -447,7 +447,8 @@ async def test_wait_diagnostic_reads_one_snapshot(clean_pg_url, tmp_path, monkey
             async with writer.begin() as conn:
                 await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
                     unit=UNIT, kind="new_item", graph_id="item-3", occurrence="",
-                    claimant="wake", state="claimed", pass_id="wake-3",
+                    claimant="wake", state="claimed",
+                    pass_id="wake-3",  # noqa: S106 — a pass id, not a credential
                     claimed=AT + timedelta(seconds=4)))
             return read
 
