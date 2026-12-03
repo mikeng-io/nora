@@ -59,7 +59,7 @@ import logging
 import time
 import uuid
 from collections.abc import Callable
-from typing import Any, Protocol
+from typing import Any
 
 import httpx
 from opentelemetry.metrics import get_meter
@@ -76,13 +76,6 @@ _VIDEO_JOBS = _meter.create_counter("nora.video.jobs")
 
 
 log = logging.getLogger("nora.video_gen")
-
-class Counter(Protocol):
-    """`the former recording interface` as this module uses it; injected, since `nora.infra` sits
-    below `nora.obs` in the layers contract."""
-
-    def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
-
 
 __all__ = [
     "FIRST_FRAME_RATIO", "KEEP_DEADLINE_SECONDS", "LINK_SUMMARY", "MAX_BODY_BYTES",

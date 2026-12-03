@@ -41,7 +41,7 @@ import logging
 import time
 import zlib
 from collections.abc import Callable
-from typing import NoReturn, Protocol
+from typing import NoReturn
 
 import httpx
 from opentelemetry.metrics import get_meter
@@ -61,13 +61,6 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 - an endpoint, n
 _EXPIRY_MARGIN = 60.0
 #: The most of a token answer read; a real one is under 2 KB.
 _MAX_TOKEN_BODY = 64 * 1024
-
-
-class Counter(Protocol):
-    """`the former recording interface` as this module uses it; injected, since
-    `nora.infra` sits below `nora.obs` in the layers contract."""
-
-    def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
 
 
 async def _capped_body(resp: httpx.Response, max_bytes: int) -> bytes:
