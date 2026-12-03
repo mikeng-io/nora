@@ -611,7 +611,7 @@ class DurableActionService:
         # the narrower one, so they land on `uncertain`, never a raise.
         BRIDGE_ACTIONS.add(1, {
             "platform": self._platform, "op": op,
-            "outcome": final if final in ACTION_OUTCOMES else "uncertain",
+            "delivery": final if final in ACTION_OUTCOMES else "uncertain",
         })
 
     # ---- shared terminal CAS -------------------------------------------------

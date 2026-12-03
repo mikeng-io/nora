@@ -414,7 +414,7 @@ def _make_wake_at(d: SessionDeps) -> Any:
                 max_self_wakes_per_day=self._max_self_wakes_per_day,
             )
         if not answer.refused:
-            SELF_WAKE.add(1, {"outcome": 'created'})
+            SELF_WAKE.add(1, {"event": 'created'})
         return _answer(answer, wake_id=wake_ref)
     return wake_at
 
@@ -446,7 +446,7 @@ def _make_wake_move(d: SessionDeps) -> Any:
                 pending=pending, created_by_session_id=None,
             )
         if not answer.refused:
-            SELF_WAKE.add(1, {"outcome": 'moved'})
+            SELF_WAKE.add(1, {"event": 'moved'})
         return _answer(answer)
     return wake_move
 
@@ -473,7 +473,7 @@ def _make_wake_cancel(d: SessionDeps) -> Any:
                 now_ms=call_ms, pending=pending, created_by_session_id=None,
             )
         if not answer.refused:
-            SELF_WAKE.add(1, {"outcome": 'cancelled'})
+            SELF_WAKE.add(1, {"event": 'cancelled'})
         return _answer(answer)
     return wake_cancel
 

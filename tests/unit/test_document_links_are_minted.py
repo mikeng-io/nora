@@ -152,7 +152,7 @@ async def test_a_reply_with_a_made_up_link_is_sent_without_it_and_counted(record
     assert await handle.deliverer.deliver(f"份 document 整咗：{MADE_UP}\n四張相入咗") is True
     (_, sent) = adapter.sent[0]
     assert "documents/" not in sent and "四張相入咗" in sent
-    assert recorded_metrics.get('nora.reply.links.carried', outcome="stripped") == 1
+    assert recorded_metrics.get('nora.reply.links.carried', action="stripped") == 1
 
 
 async def test_a_published_documents_link_reaches_the_room_in_the_reply_she_wrote(
@@ -164,8 +164,8 @@ async def test_a_published_documents_link_reaches_the_room_in_the_reply_she_wrot
     handle.links.mint_document(REAL, published=True)
     assert await handle.deliverer.deliver("搞掂，要登入先睇到。") is True
     assert adapter.sent[0][1].endswith(REAL)
-    assert recorded_metrics.get('nora.reply.links.carried', outcome="document_added") == 1
-    assert recorded_metrics.get('nora.reply.links.carried', outcome="appended") == 0, (
+    assert recorded_metrics.get('nora.reply.links.carried', action="document_added") == 1
+    assert recorded_metrics.get('nora.reply.links.carried', action="appended") == 0, (
         "the place-link counter is not moved by a document"
     )
 

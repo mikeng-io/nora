@@ -132,7 +132,7 @@ class Relay:
         self._metrics = metrics
 
     def _count(self, outcome: str) -> None:
-        _AGENT_RELAY.add(1, {"outcome": outcome})
+        _AGENT_RELAY.add(1, {"state": outcome})
 
     def _refuse(self, outcome: str, note: str) -> dict:
         self._count(outcome)

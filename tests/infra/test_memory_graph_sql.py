@@ -216,7 +216,7 @@ async def test_projection_failure_keeps_source_and_requeues(recorded_metrics, sq
                 await conn.execute(sa.select(MEMORY_PROJECTION_QUEUE.c.source_id))
             ).scalar_one() == str(mid)
         assert (
-            recorded_metrics.get('nora.memory.projection', kind="message", outcome="queued") == 1
+            recorded_metrics.get('nora.memory.projection', kind="message", state="queued") == 1
         )
     finally:
         async with sql.engine.begin() as conn:
@@ -528,7 +528,7 @@ async def test_excluded_node_retires_projection_and_counts_skip(recorded_metrics
         await project_source(conn, "note", note_id)
         assert (await conn.execute(current)).scalar_one() == 0
         assert (await conn.execute(sa.select(RELATION.c.status))).scalar_one() == "retired"
-    assert recorded_metrics.get('nora.memory.graph.projection', outcome="excluded") == 1
+    assert recorded_metrics.get('nora.memory.graph.projection', state="excluded") == 1
 
 
 async def test_sql_record_hub_stays_out_of_recursive_paths(sql):
@@ -673,12 +673,12 @@ async def test_graph_batch_tick_records_nothing_found(recorded_metrics, sql):
     try:
         async with asyncio.timeout(5):
             while recorded_metrics.get(  # noqa: ASYNC110 — observe the published counter
-                "nora.memory.graph.batches", outcome="nothing_found",
+                "nora.memory.graph.batches", state="nothing_found",
             ) == 0:
                 await asyncio.sleep(0.01)
-        assert recorded_metrics.get('nora.memory.graph.batches', outcome="nothing_found") == 1
-        assert recorded_metrics.get('nora.memory.graph.batches', outcome="ok") == 0
-        assert recorded_metrics.get('nora.memory.graph.batches', outcome="unavailable") == 0
+        assert recorded_metrics.get('nora.memory.graph.batches', state="nothing_found") == 1
+        assert recorded_metrics.get('nora.memory.graph.batches', state="ok") == 0
+        assert recorded_metrics.get('nora.memory.graph.batches', state="unavailable") == 0
     finally:
         task.cancel()
         with suppress(asyncio.CancelledError):

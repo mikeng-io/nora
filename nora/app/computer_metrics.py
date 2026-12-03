@@ -5,6 +5,7 @@ from opentelemetry.metrics import get_meter
 
 from nora.agent.computer_ctx import COMPUTER_AUDIT_FAILURES
 from nora.domain.computer import COMPUTER_AUDIT_STAGES, COMPUTER_OPS, SandboxStatus
+from nora.domain.outcomes import Outcome
 
 __all__ = ["COMPUTER_TARGET", "ComputerMetrics"]
 
@@ -23,9 +24,12 @@ _up = _meter.create_gauge(
 
 
 def _call_attributes(op: str, status: str) -> dict[str, str]:
-    if status == SandboxStatus.DENIED:
-        return {"op": op, "outcome": "unavailable", "reason": status}
-    return {"op": op, "outcome": status}
+    match status:
+        case "ok" | "nothing_found" | "unavailable":
+            outcome: Outcome = status
+            return {"op": op, "outcome": outcome}
+        case _:
+            return {"op": op, "outcome": "unavailable", "reason": status}
 
 
 class ComputerMetrics:

@@ -81,7 +81,7 @@ def _picker(model, gifs=None, prompts=None, timeout=1.0):
 
 
 def _count(metrics: RecordedMetrics, outcome: str) -> float:
-    return metrics.get("nora.agent.reaction", outcome=outcome)
+    return metrics.get("nora.agent.reaction", state=outcome)
 
 
 async def test_a_gif_it_judged_and_picked_comes_back_with_its_mode() -> None:

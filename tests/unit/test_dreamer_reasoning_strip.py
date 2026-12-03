@@ -157,7 +157,7 @@ async def test_a_tool_using_dreamer_run_that_reasons_is_recorded_by_adaptor(reco
     )
     assert (row.model, row.reasoning_effort) == ("nora-dream", "low")
     assert recorded_metrics.get(
-        'nora.reasoning.strip', path="dreamer:proactive", outcome="stripped"
+        'nora.reasoning.strip', path="dreamer:proactive", carry="stripped"
     ) == 1
 
 
@@ -172,5 +172,5 @@ async def test_the_same_dreamer_run_with_no_reasoning_is_recorded_as_clean(recor
     assert row.strip_calls == 0
     assert row.reasoning_effort == "none"
     assert recorded_metrics.get(
-        'nora.reasoning.strip', path="dreamer:proactive", outcome="clean"
+        'nora.reasoning.strip', path="dreamer:proactive", carry="clean"
     ) == 1

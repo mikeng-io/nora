@@ -72,7 +72,7 @@ async def test_asked_which_version_she_answers_from_the_baked_stamp(
     assert h.sink.texts == ["而家 V3，可以問返我自己版本"]
     # The list read the stamped history; without this the assertion above
     # would pass on a scripted reply the guard had vetoed the tool for (R-7).
-    assert recorded_metrics.get('nora.tool.calls', tool="version_list", outcome="ok") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="version_list", status="ok") == 1
     assert recorded_metrics.get('nora.guard.vetoes', rule="R-7") == 0
     nora_rows = [r for r in await h.store.recent(conversation_id="g1", limit=10)
                  if r.is_nora]
@@ -93,7 +93,7 @@ async def test_asked_what_was_in_an_earlier_version_she_reads_that_one(
     await h.drain()
 
     assert h.sink.texts == ["V2 嗰陣加咗提醒"]
-    assert recorded_metrics.get('nora.tool.calls', tool="version_read", outcome="ok") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="version_read", status="ok") == 1
 
 
 async def test_an_unstamped_build_reaches_her_as_unavailable_not_as_nothing(
@@ -113,9 +113,9 @@ async def test_an_unstamped_build_reaches_her_as_unavailable_not_as_nothing(
 
     assert h.sink.texts == ["唔肯定自己而家咩version"]
     assert recorded_metrics.get(
-        'nora.tool.calls', tool="version_list", outcome="unavailable") == 1
+        'nora.tool.calls', tool="version_list", status="unavailable") == 1
     assert recorded_metrics.get(
-        'nora.tool.calls', tool="version_list", outcome="nothing_found") == 0
+        'nora.tool.calls', tool="version_list", status="nothing_found") == 0
 
 
 async def test_an_unrecorded_version_is_nothing_found_end_to_end(
@@ -133,6 +133,6 @@ async def test_an_unrecorded_version_is_nothing_found_end_to_end(
     await h.drain()
 
     assert recorded_metrics.get(
-        'nora.tool.calls', tool="version_read", outcome="nothing_found") == 1
+        'nora.tool.calls', tool="version_read", status="nothing_found") == 1
     assert recorded_metrics.get(
-        'nora.tool.calls', tool="version_read", outcome="unavailable") == 0
+        'nora.tool.calls', tool="version_read", status="unavailable") == 0

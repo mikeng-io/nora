@@ -733,7 +733,7 @@ class WorkRunner:
         duration = (_now_ms() - int(started)) if started else None
         otel_trace.get_current_span().set_attribute("nora.outcome", state)
         BRIDGE_WORK_ATTEMPTS.add(1, {
-            "platform": work.platform, "kind": work.kind, "outcome": state,
+            "platform": work.platform, "kind": work.kind, "state": state,
         })
         bt.lifecycle(_STATE_EVENT[state],
                      platform=work.platform,

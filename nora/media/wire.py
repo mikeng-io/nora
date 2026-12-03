@@ -19,6 +19,7 @@ from nora.app.composition_media import (
 )
 from nora.app.composition_readers import fetch_provider, search_provider
 from nora.domain.media_join import MediaJoin
+from nora.domain.outcomes import Outcome
 from nora.domain.video import VIDEO_KIND
 from nora.infra.sql.media_descriptions import SqlMediaDescriptionStore
 from nora.infra.sql.media_objects import SqlMediaObjectStore
@@ -319,7 +320,7 @@ _JOIN_BLOBS = _meter.create_histogram(
 
 
 class MediaJoinMeasurements:
-    def outcome(self, path: str, status: str, reason: str) -> None:
+    def outcome(self, path: str, status: Outcome, reason: str) -> None:
         _JOIN_OUTCOMES.add(1, {"path": path, "outcome": status, "reason": reason})
 
     def cost(self, path: str, elapsed_seconds: float, blobs: int) -> None:

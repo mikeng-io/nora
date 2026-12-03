@@ -468,7 +468,7 @@ async def test_location_tool_rechecks_authority_after_the_sql_read(
     assert out["status"] == "unavailable"
     assert "lat" not in out and "Generated Global Presence" not in str(out)
     assert recorded_metrics.get("nora.tool.calls", tool="where_is") == 1
-    assert recorded_metrics.get("nora.tool.calls", tool="where_is", outcome="unavailable") == 1
+    assert recorded_metrics.get("nora.tool.calls", tool="where_is", status="unavailable") == 1
     logged = [record.getMessage() for record in caplog.records
               if record.getMessage().startswith("tool where_is status=")]
     assert len(logged) == 1 and "status=unavailable" in logged[0]

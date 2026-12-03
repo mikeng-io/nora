@@ -90,7 +90,7 @@ async def test_a_code_goes_to_the_persons_own_account_and_verifies_once(recorded
     code = _code(adapter)
     # The audit row says a code went out, never which code.
     assert code not in records.rows[-1]["body"]
-    assert recorded_metrics.get('nora.otp.requests', platform="signal", outcome="sent") == 1
+    assert recorded_metrics.get('nora.otp.requests', platform="signal", state="sent") == 1
     assert await service.verify(challenge_id=challenge, code=code, purpose="sign_in") == "miles"
     assert await service.verify(challenge_id=challenge, code=code, purpose="sign_in") is None
 
@@ -108,7 +108,7 @@ async def test_somebody_not_in_identity_toml_is_sent_nothing_and_answered_the_sa
                                        purpose="sign_in")
     uuid.UUID(no_account)
     assert adapter.sent == []
-    assert recorded_metrics.get('nora.otp.requests', platform="signal", outcome="unknown") == 3
+    assert recorded_metrics.get('nora.otp.requests', platform="signal", state="unknown") == 3
     assert await service.verify(challenge_id=challenge, code="000000", purpose="sign_in") is None
 
 
@@ -141,7 +141,7 @@ async def test_a_person_is_sent_at_most_max_per_hour_and_max_per_day_codes(recor
         await service.request(identifier="+85212345678", platform="signal", purpose="sign_in")
     assert len(adapter.sent) == 2
     assert recorded_metrics.get(
-        'nora.otp.requests', platform="signal", outcome="rate_limited",
+        'nora.otp.requests', platform="signal", state="rate_limited",
     ) == 1
     clock.now = T0 + timedelta(hours=1, seconds=1)
     await service.request(identifier="+85212345678", platform="signal", purpose="sign_in")

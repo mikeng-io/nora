@@ -346,7 +346,7 @@ class SummonsOccasion:
         final — its flush is retried — so it is counted when that ends."""
         if outcome.state == "staged" and self._mode == "live":
             return
-        APP_SUMMONS.add(1, {"outcome": outcome.state, "mode": self._mode})
+        APP_SUMMONS.add(1, {"state": outcome.state, "mode": self._mode})
 
     async def run(self, card: SummonsCard) -> SummonsOutcome:
         outcome = await self._run(card)
@@ -471,7 +471,7 @@ class SummonsOccasion:
             after = "replied" if held else (broke or "silent")
             log.info("summons %s: follow_up %s", summons_id, after)
             otel_trace.get_current_span().set_attributes({"nora.follow_up": after})
-            _SUMMONS_FOLLOW_UPS.add(1, {"outcome": after, "mode": self._mode})
+            _SUMMONS_FOLLOW_UPS.add(1, {"state": after, "mode": self._mode})
         if not held:
             # The row's state stays `silent` (its CHECK constraint names no
             # other end for a turn that held nothing); a follow-up that died

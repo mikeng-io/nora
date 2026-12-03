@@ -87,7 +87,7 @@ async def test_accepting_a_tag_reacts_with_eyes_to_the_tagging_message(recorded_
     _metrics, _ = await _run(adapter, delivered=True)
     assert adapter.calls[0] == (indicate.ACK, "+852111", 1754300000000, "", False)
     assert indicate.ACK == "\N{EYES}"
-    assert recorded_metrics.get('nora.agent.reactions', phase="ack", outcome="sent") == 1.0
+    assert recorded_metrics.get('nora.agent.reactions', phase="ack", delivery="sent") == 1.0
 
 
 async def test_a_delivered_reply_resolves_to_a_check_mark(recorded_metrics):
@@ -95,7 +95,7 @@ async def test_a_delivered_reply_resolves_to_a_check_mark(recorded_metrics):
     _metrics, _ = await _run(adapter, delivered=True)
     assert adapter.emojis == [indicate.ACK, indicate.DONE]
     assert indicate.DONE == "\N{WHITE HEAVY CHECK MARK}"
-    assert recorded_metrics.get('nora.agent.reactions', phase="done", outcome="sent") == 1.0
+    assert recorded_metrics.get('nora.agent.reactions', phase="done", delivery="sent") == 1.0
 
 
 async def test_a_turn_that_produced_no_reply_resolves_to_a_caution_never_a_check_mark(
@@ -111,7 +111,7 @@ async def test_a_turn_that_produced_no_reply_resolves_to_a_caution_never_a_check
     _metrics, _ = await _run(adapter, delivered=False)
     assert adapter.emojis == [indicate.ACK, indicate.GAVE_UP]
     assert indicate.DONE not in adapter.emojis
-    assert recorded_metrics.get('nora.agent.reactions', phase="gave_up", outcome="sent") == 1.0
+    assert recorded_metrics.get('nora.agent.reactions', phase="gave_up", delivery="sent") == 1.0
 
 
 async def test_the_three_states_are_mutually_distinguishable():
@@ -142,15 +142,15 @@ async def test_a_platform_without_reactions_is_counted_unsupported_and_never_cra
     `adapter.react(...)` and this raises AttributeError instead."""
     _metrics, indicator = await _run(_NoReactions(), delivered=True)
     assert indicator is not None
-    assert recorded_metrics.get('nora.agent.reactions', outcome="unsupported") == 3.0
-    assert recorded_metrics.get('nora.agent.reactions', outcome="failed") == 0.0
+    assert recorded_metrics.get('nora.agent.reactions', delivery="unsupported") == 3.0
+    assert recorded_metrics.get('nora.agent.reactions', delivery="failed") == 0.0
 
 
 async def test_a_rejected_reaction_is_counted_failed_and_swallowed(recorded_metrics):
     adapter = _Recorder(fails=True)
     _metrics, _ = await _run(adapter, delivered=True)
-    assert recorded_metrics.get('nora.agent.reactions', outcome="failed") == 3.0
-    assert recorded_metrics.get('nora.agent.reactions', outcome="sent") == 0.0
+    assert recorded_metrics.get('nora.agent.reactions', delivery="failed") == 3.0
+    assert recorded_metrics.get('nora.agent.reactions', delivery="sent") == 0.0
 
 
 async def test_a_reaction_that_raises_is_absorbed_and_counted(recorded_metrics):
@@ -159,7 +159,7 @@ async def test_a_reaction_that_raises_is_absorbed_and_counted(recorded_metrics):
     would be a lost background task and nothing else."""
     adapter = _Recorder(raises=True)
     _metrics, _ = await _run(adapter, delivered=False)
-    assert recorded_metrics.get('nora.agent.reactions', outcome="failed") == 3.0
+    assert recorded_metrics.get('nora.agent.reactions', delivery="failed") == 3.0
 
 
 async def test_the_resolution_still_runs_when_the_eyes_never_landed(recorded_metrics):

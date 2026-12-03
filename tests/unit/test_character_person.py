@@ -115,7 +115,7 @@ async def test_a_citation_the_session_was_not_handed_is_refused(recorded_metrics
     revise, _keep = adaptor.verbs(key=KEY)
     answer = await revise(entity="Ada", body="x", citations=["41", "40"])
     assert (answer["status"], answer["reason"]) == ("refused", "unresolved_citation")
-    assert recorded_metrics.get('nora.character.session', kind="person", outcome="refused") == 1
+    assert recorded_metrics.get('nora.character.session', kind="person", state="refused") == 1
 
 
 async def test_another_persons_name_is_not_an_entity_of_this_session():
@@ -139,7 +139,7 @@ async def test_an_unsettled_session_holds_and_a_kept_one_spends_the_batch(record
     _revise, keep = adaptor.verbs(key=KEY)
     assert await keep(entity="ada", why="nothing new") == {"status": "ok"}
     assert await adaptor.accept(key=KEY, items=()) == ()
-    assert recorded_metrics.get('nora.character.session', kind="person", outcome="kept") == 1
+    assert recorded_metrics.get('nora.character.session', kind="person", state="kept") == 1
 
 
 def test_memory_is_a_tool_the_session_may_call_never_a_prefetch():

@@ -157,7 +157,7 @@ async def test_a_successful_write_increments_the_writes_counter(recorded_metrics
     )
     await log._after_tool_async(event)
     assert recorded_metrics.get(
-        'nora.tool.call.log.writes', tool="place_info", outcome="ok",
+        'nora.tool.call.log.writes', tool="place_info", state="ok",
     ) == 1
 
 
@@ -178,7 +178,7 @@ async def test_a_failed_write_increments_the_writes_counter_as_failed(recorded_m
     )
     await log._after_tool_async(event)
     assert recorded_metrics.get(
-        'nora.tool.call.log.writes', tool="place_info", outcome="failed",
+        'nora.tool.call.log.writes', tool="place_info", state="failed",
     ) == 1
 
 
@@ -288,7 +288,7 @@ async def test_the_whole_chain_writes_and_reads_together(recorded_metrics):
     assert len(rows) == 1
     assert rows[0].tool_name == "place_info"
     assert recorded_metrics.get(
-        'nora.tool.call.log.writes', tool="place_info", outcome="ok",
+        'nora.tool.call.log.writes', tool="place_info", state="ok",
     ) == 1
 
     # Independently re-exercise `recall_lookups` against the SAME store the
@@ -310,7 +310,7 @@ async def test_the_whole_chain_goes_red_if_fix_1s_bug_returns(recorded_metrics):
     )
     assert rows == []
     assert recorded_metrics.get(
-        'nora.tool.call.log.writes', tool="place_info", outcome="ok",
+        'nora.tool.call.log.writes', tool="place_info", state="ok",
     ) == 0
 
 

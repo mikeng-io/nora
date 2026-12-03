@@ -184,4 +184,4 @@ _RELOADS = get_meter(__name__).create_counter("nora.config.reloads")
 def _record_reload(file: str, outcome: ReloadOutcome) -> None:
     if outcome not in RELOAD_OUTCOMES:
         raise ValueError("unknown config reload outcome")
-    _RELOADS.add(1, {"file": file, "outcome": outcome})
+    _RELOADS.add(1, {"file": file, "state": outcome})

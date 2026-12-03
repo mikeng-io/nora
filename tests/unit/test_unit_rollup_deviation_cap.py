@@ -68,7 +68,7 @@ async def test_a_second_deviation_for_one_person_on_one_day_is_capped(recorded_m
     out = await _raise(rollups, sink, as_of=_t(28, 13), anomalous=day)
     assert [o for _, o in out] == ["raised", "capped"]
     assert [s.person_id for s in sink.stimuli] == ["a"]
-    assert recorded_metrics.get("nora.rollup.stimuli", kind="deviation", outcome="capped") == 1
+    assert recorded_metrics.get("nora.rollup.stimuli", kind="deviation", state="capped") == 1
 
 
 async def test_the_cap_holds_across_runs_a_deviation_raised_earlier_still_counts(recorded_metrics):

@@ -216,7 +216,7 @@ async def test_group_members_degrades_honestly_when_the_daemon_is_unreachable(
     assert result["status"] == "unavailable"
     assert "members" not in result
     assert recorded_metrics.get(
-        'nora.room.lookups', tool="group_members", outcome="unavailable",
+        'nora.room.lookups', tool="group_members", status="unavailable",
     ) == 1
 
 
@@ -225,7 +225,7 @@ async def test_group_members_is_counted_when_it_succeeds_too(recorded_metrics, p
     code no longer runs"."""
     metrics = metric_readback()
     await _call(_build(persons=persons, metrics=metrics)["group_members"])
-    assert recorded_metrics.get('nora.room.lookups', tool="group_members", outcome="ok") == 1
+    assert recorded_metrics.get('nora.room.lookups', tool="group_members", status="ok") == 1
 
 
 async def test_group_members_labels_a_conversation_roster_as_the_conversation(persons):
@@ -379,7 +379,7 @@ async def test_lookup_person_says_unavailable_not_not_found_when_it_could_not_lo
     result = await _call(tools["lookup_person"], name="阿豹")
     assert result["status"] == "unavailable"
     assert recorded_metrics.get(
-        'nora.room.lookups', tool="lookup_person", outcome="unavailable",
+        'nora.room.lookups', tool="lookup_person", status="unavailable",
     ) == 1
 
 
@@ -524,7 +524,7 @@ async def test_search_memory_nothing_found_when_no_roster_speaker_matches(
     # searching constantly and finding nothing would look identical to searching
     # constantly and succeeding.
     assert recorded_metrics.get('nora.room.lookups',
-                       tool="search_memory", outcome="nothing_found") == 1
+                       tool="search_memory", status="nothing_found") == 1
 
 
 async def test_search_memory_reports_an_outage_as_unavailable_not_as_nothing_found(persons):
@@ -576,7 +576,7 @@ async def test_search_memory_says_it_cannot_repeat_what_it_found_when_all_hits_a
     assert "can't quote" in result["note"]
 
     assert recorded_metrics.get('nora.room.lookups',
-                       tool="search_memory", outcome="withheld") == 1
+                       tool="search_memory", status="withheld") == 1
 
 
 async def test_search_memory_does_not_refuse_for_an_unmapped_account_in_the_room(persons):

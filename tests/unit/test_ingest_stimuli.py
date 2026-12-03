@@ -159,7 +159,7 @@ async def test_a_reaction_is_recorded_beside_its_target_and_raises_a_stimulus(re
     assert store.stimuli[-1].ref == f"message_reaction:{audit.reactions[0]['id']}"
     assert store.stimuli[-1].cues == ()
     assert recorded_metrics.get('nora.ingest.outcomes', platform="signal",
-                       conversation_type="group", outcome="reaction_recorded") == 1
+                       conversation_type="group", admission="reaction_recorded") == 1
     assert recorded_metrics.get('nora.ingest.messages', **{"nora.platform": "signal"}) == 1, \
         "a reaction is not a message"
 
@@ -233,7 +233,7 @@ async def test_a_signal_delete_of_someone_else_s_message_is_refused(recorded_met
         kind="delete", target=EditTarget(sent_ts=5_000))))
     assert audit.deletes == []
     assert recorded_metrics.get('nora.ingest.outcomes', platform="signal",
-                       conversation_type="group", outcome="delete_refused") == 1
+                       conversation_type="group", admission="delete_refused") == 1
     await pipeline.run(message=_msg("", sender=PERSON, touch=Touch(
         kind="delete", target=EditTarget(sent_ts=5_000))))
     assert len(audit.deletes) == 1
@@ -246,7 +246,7 @@ async def test_a_touch_of_nothing_on_record_is_dropped_and_counted(recorded_metr
         kind="reaction", target=EditTarget(sent_ts=424242), emoji="👍")))
     assert audit.reactions == [] and store.stimuli == []
     assert recorded_metrics.get('nora.ingest.outcomes', platform="signal",
-                       conversation_type="group", outcome="reaction_orphaned") == 1
+                       conversation_type="group", admission="reaction_orphaned") == 1
 
 
 async def test_an_edit_that_changes_the_text_raises_a_stimulus_with_the_new_text_s_cues():

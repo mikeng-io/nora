@@ -225,7 +225,7 @@ async def test_the_group_gets_the_link_the_model_dropped(recorded_metrics, store
         "去 Soi.29 啦，唔使諗",
     ) is True
     assert sink.texts == ["去 Soi.29 啦，唔使諗\n" + SHORT]
-    assert recorded_metrics.get('nora.reply.links.carried', outcome="appended") == 1
+    assert recorded_metrics.get('nora.reply.links.carried', action="appended") == 1
 
 
 async def test_the_audit_row_carries_the_link_the_group_saw(store, doctrine):
@@ -263,7 +263,7 @@ async def test_a_reply_naming_nothing_is_sent_exactly_as_written(recorded_metric
     metrics = metric_readback()
     await _deliverer(store, doctrine, sink, links, metrics).deliver("今晚煮飯")
     assert sink.texts == ["今晚煮飯"]
-    assert recorded_metrics.get('nora.reply.links.carried', outcome="appended") == 0
+    assert recorded_metrics.get('nora.reply.links.carried', action="appended") == 0
 
 
 async def test_the_leak_guard_sees_the_appended_bytes(recorded_metrics, store, doctrine):

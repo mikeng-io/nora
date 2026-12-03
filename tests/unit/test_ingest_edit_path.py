@@ -154,7 +154,7 @@ async def test_an_unchanged_edit_opens_no_turn_and_feeds_nothing_but_keeps_the_c
     assert style_only.decision is None
     assert memory.fed == []
     assert [e["ts"] for e in store.edits] == [5]
-    assert recorded_metrics.get('nora.ingest.outcomes', outcome="edit_unchanged") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_unchanged") == 1
 
     # ...so the NEXT edit, naming that revision, still finds the message.
     await pipe.run(message=_edit(
@@ -173,7 +173,7 @@ async def test_an_exact_redelivery_writes_nothing(recorded_metrics):
     await pipe.run(message=_edit("dinner at 8", ts=5))
     await pipe.run(message=_edit("dinner at 8", ts=5))
     assert [e["body"] for e in store.edits] == ["dinner at 8"]
-    assert recorded_metrics.get('nora.ingest.outcomes', outcome="edit_stale") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_stale") == 1
 
 
 async def test_a_mention_only_change_is_a_change():
@@ -204,7 +204,7 @@ async def test_an_edit_whose_timestamp_is_on_record_is_a_redelivery(recorded_met
     await pipe.run(message=_edit("v1", ts=5000, target=EditTarget(message_id="m1")))
     rows = await store.recent(conversation_id="g1", limit=5)
     assert rows[0].body == "v2"
-    assert recorded_metrics.get('nora.ingest.outcomes', outcome="edit_stale") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_stale") == 1
 
 
 async def test_a_skewed_clock_edit_cannot_let_a_redelivery_bring_back_old_text():
@@ -308,7 +308,7 @@ async def test_an_orphan_is_dropped_even_when_the_platform_names_its_sender(reco
     )
     assert store.rows == [] and store.edits == []
     assert result.message is None and result.decision is None
-    assert recorded_metrics.get('nora.ingest.outcomes', outcome="edit_orphaned") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_orphaned") == 1
 
 
 async def test_an_unattributed_orphan_is_dropped(recorded_metrics):
@@ -317,7 +317,7 @@ async def test_an_unattributed_orphan_is_dropped(recorded_metrics):
     result = await _pipeline(store, metrics=metrics).run(message=_edit("x", sender=""))
     assert store.rows == [] and store.edits == []
     assert result.message is None
-    assert recorded_metrics.get('nora.ingest.outcomes', outcome="edit_orphaned") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_orphaned") == 1
 
 
 async def test_a_redelivered_or_out_of_order_edit_is_stale(recorded_metrics):
@@ -334,7 +334,7 @@ async def test_a_redelivered_or_out_of_order_edit_is_stale(recorded_metrics):
     await _drain(spawned)
     assert [e["body"] for e in store.edits] == ["dinner at 9"]
     assert len(memory.fed) == 1
-    assert recorded_metrics.get('nora.ingest.outcomes', outcome="edit_stale") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_stale") == 1
 
 
 # ── whose words ──────────────────────────────────────────────────────────────
@@ -366,7 +366,7 @@ async def test_somebody_elses_edit_by_handle_is_refused(recorded_metrics):
         message=_edit("x", sender="+852000", target=EditTarget(message_id="h1")),
     )
     assert store.edits == []
-    assert recorded_metrics.get('nora.ingest.outcomes', outcome="edit_refused") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_refused") == 1
 
 
 async def test_on_signal_somebody_elses_edit_cannot_reach_the_row_at_all():
@@ -402,7 +402,7 @@ async def test_an_edit_of_noras_own_message_is_refused(recorded_metrics):
         message=_edit("x", sender="", target=EditTarget(message_id="h1")),
     )
     assert store.edits == []
-    assert recorded_metrics.get('nora.ingest.outcomes', outcome="edit_refused") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_refused") == 1
 
 
 # ── what Honcho hears ────────────────────────────────────────────────────────
@@ -435,7 +435,7 @@ async def test_an_edit_that_adds_a_mention_of_nora_opens_a_turn(recorded_metrics
         message=_edit("@nora dinner?", mentions=frozenset({NORA})),
     )
     assert result.decision is not None and result.decision.engage
-    assert recorded_metrics.get('nora.ingest.outcomes', outcome="edit_engaged") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_engaged") == 1
 
 
 async def test_an_edit_that_adds_the_trigger_text_opens_a_turn():

@@ -127,7 +127,7 @@ async def project_about(
             for unit, persons in node_scopes.items()
         }
     if refused is not None or not resolved:
-        MEMORY_GRAPH_PROJECTION.add(1, {"outcome": refused or 'ungrounded'})
+        MEMORY_GRAPH_PROJECTION.add(1, {"state": refused or 'ungrounded'})
         return
     for unit, persons in scopes.items():
         unit_sources = {

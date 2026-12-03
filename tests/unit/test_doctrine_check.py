@@ -129,7 +129,7 @@ async def test_a_failed_slow_or_unread_check_is_an_error_and_counted(recorded_me
         assert (await check.judge(LESSON)).outcome == "error"
     empty, _ = _check('{"verdict": "consistent"}', metrics=m, instruction="  ")
     assert (await empty.judge(LESSON)).outcome == "error"
-    assert recorded_metrics.get('nora.doctrine.check', outcome="error") == 4
+    assert recorded_metrics.get('nora.doctrine.check', verdict="error") == 4
 
 
 class _FakeCheck:

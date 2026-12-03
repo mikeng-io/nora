@@ -28,7 +28,7 @@ class GraphBatchProducer:
     def _record(self, outcome: GraphBatchOutcome) -> None:
         if outcome not in GRAPH_BATCH_OUTCOMES:
             raise ValueError("unknown graph batch outcome")
-        _MEMORY_GRAPH_BATCHES.add(1, {"outcome": outcome})
+        _MEMORY_GRAPH_BATCHES.add(1, {"state": outcome})
 
     async def run(self) -> None:
         while True:

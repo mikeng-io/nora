@@ -162,7 +162,7 @@ class MemoryEmbedWorker:
         return tried
 
     def _count(self, outcome: EmbedOutcome) -> None:
-        _MEMORY_EMBED.add(1, {"outcome": outcome})
+        _MEMORY_EMBED.add(1, {"state": outcome})
 
     async def _one(self, item: Embeddable, media_type: str) -> EmbedOutcome | None:
         """Embed one node and store or record the result. None: an image

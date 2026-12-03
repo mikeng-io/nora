@@ -310,7 +310,7 @@ class LiveAgentRunner:
                 drafted = bool(text.strip())
                 _BUDGET_DRAFTS.add(
                     1,
-                    {"outcome": 'drafted' if drafted else 'empty', "reason": stop_reason},
+                    {"state": 'drafted' if drafted else 'empty', "reason": stop_reason},
                 )
         finally:
             trace = extract_tag_trace(

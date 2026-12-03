@@ -199,7 +199,7 @@ async def test_an_unresolved_card_is_recorded_and_never_read_or_answered(recorde
     assert (row.state, row.message_id, row.comment_id, row.shortcode) == (
         "unresolved", MESSAGE_ID, None, "",
     )
-    assert recorded_metrics.get('nora.app.summons', outcome="unresolved", mode="live") == 1
+    assert recorded_metrics.get('nora.app.summons', state="unresolved", mode="live") == 1
 
 
 async def test_one_card_delivered_twice_at_once_is_worked_once(world):
@@ -324,7 +324,7 @@ async def test_a_silent_turn_posts_nothing_and_is_not_followed_up(recorded_metri
     assert world.runner.follow_ups == []
     assert world.fake.posts() == []
     assert recorded_metrics.get(
-        'nora.summons.follow.ups', outcome="silent", mode="live",
+        'nora.summons.follow.ups', state="silent", mode="live",
     ) == 0
 
 
@@ -346,7 +346,7 @@ async def test_prose_she_did_not_send_gets_one_follow_up_and_what_she_sends_is_p
     assert world.runner.follow_ups == [UNSENT_REPLY_FOLLOW_UP]
     assert world.fake.posts() == [{"text": SENT, "reply_to_comment_id": SUMMONS_COMMENT}]
     assert recorded_metrics.get(
-        'nora.summons.follow.ups', outcome="replied", mode="live",
+        'nora.summons.follow.ups', state="replied", mode="live",
     ) == 1
 
 
@@ -376,7 +376,7 @@ async def test_prose_she_still_does_not_send_after_the_follow_up_is_silent(recor
     row = await world.row()
     assert (row.state, row.reply_text) == ("silent", None)
     assert recorded_metrics.get(
-        'nora.summons.follow.ups', outcome="silent", mode="live",
+        'nora.summons.follow.ups', state="silent", mode="live",
     ) == 1
 
 
@@ -426,7 +426,7 @@ async def test_a_vetoed_send_then_the_follow_up_holds_one_reply_posted_once(
     assert world.fake.posts() == [{"text": SENT, "reply_to_comment_id": SUMMONS_COMMENT}]
     assert (await world.row()).reply_text == SENT
     assert recorded_metrics.get(
-        'nora.summons.follow.ups', outcome="replied", mode="live",
+        'nora.summons.follow.ups', state="replied", mode="live",
     ) == 1
 
 
@@ -443,10 +443,10 @@ async def test_a_follow_up_cut_off_by_the_timeout_is_recorded_as_timed_out(recor
     assert world.fake.posts() == []
     assert (await world.row()).bridge_code == "follow_up_timed_out"
     assert recorded_metrics.get(
-        'nora.summons.follow.ups', outcome="timed_out", mode="live",
+        'nora.summons.follow.ups', state="timed_out", mode="live",
     ) == 1
     assert recorded_metrics.get(
-        'nora.summons.follow.ups', outcome="silent", mode="live",
+        'nora.summons.follow.ups', state="silent", mode="live",
     ) == 0
 
 
@@ -575,7 +575,7 @@ async def test_a_retried_summons_is_counted_once_on_its_final_outcome(recorded_m
     world.fake.write = (201, {"id": "17900000000000777"})
     await occasion.flush_staged(await world.ledger.awaiting_flush())
     assert recorded_metrics.get('nora.app.summons') == 1
-    assert recorded_metrics.get('nora.app.summons', outcome="published", mode="live") == 1
+    assert recorded_metrics.get('nora.app.summons', state="published", mode="live") == 1
 
 
 async def test_an_ignored_summoner_is_recorded_without_their_igid(world):

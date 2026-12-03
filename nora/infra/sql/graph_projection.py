@@ -189,7 +189,7 @@ async def _scopes(
         # this node may widen its audience to someone the source excludes.
         if cfg.report is not None:
             cfg.report.excluded += 1
-        MEMORY_GRAPH_PROJECTION.add(1, {"outcome": "excluded"})
+        MEMORY_GRAPH_PROJECTION.add(1, {"state": "excluded"})
         return {}
     persons = tuple(row["persons"])
     if row["unit"]:

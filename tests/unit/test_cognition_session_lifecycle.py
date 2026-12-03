@@ -386,7 +386,7 @@ async def test_a_hook_failure_is_recorded_on_the_session_and_counted_not_only_lo
     assert len(rig.ledger.sessions) == 1
     assert rig.ends() == ["failed"]
     assert "the model loop blew up" in rig.detail()
-    assert recorded_metrics.get('nora.cognition.session.ended', outcome="failed") == 1
+    assert recorded_metrics.get('nora.cognition.session.ended', settlement="failed") == 1
     # The hook goes through the Dreamer lane, so a session failure surfaces
     # as the lane's counted `unavailable`, not as the evaluator's
     # hook-raised `nora_errors_total` (the session's own `failed` row above
@@ -473,7 +473,7 @@ async def test_a_timed_out_session_is_cancelled_recorded_timeout_and_strands_not
 
     assert agent.cancelled, "the model loop must be cancelled at the wall clock"
     assert rig.ends() == ["timeout"]
-    assert recorded_metrics.get('nora.cognition.session.ended', outcome="timeout") == 1
+    assert recorded_metrics.get('nora.cognition.session.ended', settlement="timeout") == 1
     view = await rig.stimuli.view(unit="u1", mode="live", now_ms=rig.clock.ms, limit=100)
     assert [s.id for s in view.pending] == [1]
 
@@ -839,7 +839,7 @@ async def test_shutdown_cancels_an_in_flight_session_and_records_it_cancelled(re
 
     assert agent.cancelled
     assert rig.ends() == ["cancelled"]
-    assert recorded_metrics.get('nora.cognition.session.ended', outcome="cancelled") == 1
+    assert recorded_metrics.get('nora.cognition.session.ended', settlement="cancelled") == 1
     view = await rig.stimuli.view(unit="u1", mode="live", now_ms=rig.clock.ms, limit=100)
     assert [s.id for s in view.pending] == [1]
 
@@ -1142,9 +1142,9 @@ async def test_a_moved_self_wake_fires_once_at_the_new_time_and_never_at_the_old
     assert rig.stimuli.wakes[-1].reason == "self"
     fired = [p for _, p, _ in rig.ledger.paces if p.transition == "fired"]
     assert [p.wake_ref for p in fired] == ["ref1"]
-    assert recorded_metrics.get('nora.self.wake', outcome="fired") == 1
-    assert recorded_metrics.get('nora.self.wake', outcome="created") == 1
-    assert recorded_metrics.get('nora.self.wake', outcome="moved") == 1
+    assert recorded_metrics.get('nora.self.wake', event="fired") == 1
+    assert recorded_metrics.get('nora.self.wake', event="created") == 1
+    assert recorded_metrics.get('nora.self.wake', event="moved") == 1
 
     after_self = len(rig.stimuli.wakes)
     rig.clock.advance(3600)

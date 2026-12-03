@@ -327,8 +327,8 @@ async def test_a_wedged_store_is_counted_as_a_failed_write(recorded_metrics):
 
     await asyncio.wait_for(watch.flush(), timeout=2.0)
 
-    assert recorded_metrics.get('nora.reasoning.strip.writes', outcome="failed") == 1
-    assert recorded_metrics.get('nora.reasoning.strip.writes', outcome="ok") == 0
+    assert recorded_metrics.get('nora.reasoning.strip.writes', state="failed") == 1
+    assert recorded_metrics.get('nora.reasoning.strip.writes', state="ok") == 0
 
 
 # ---- R-27: unavailable must not overwrite available ------------------------
@@ -398,8 +398,8 @@ async def test_an_impossible_row_is_refused_and_named_as_such(recorded_metrics):
     await watch.flush()
 
     assert store.rows == [], "an arithmetically impossible row reached the store"
-    assert recorded_metrics.get('nora.reasoning.strip.writes', outcome="impossible") == 1
-    assert recorded_metrics.get('nora.reasoning.strip.writes', outcome="failed") == 0, (
+    assert recorded_metrics.get('nora.reasoning.strip.writes', state="impossible") == 1
+    assert recorded_metrics.get('nora.reasoning.strip.writes', state="failed") == 0, (
         "an impossible row reported as `failed` is indistinguishable from a "
         "database blip, which is the one confusion this outcome exists to end"
     )
@@ -420,7 +420,7 @@ async def test_a_turn_with_no_opportunity_moves_no_write_counter(recorded_metric
 
     for outcome in ("ok", "failed", "impossible"):
         assert recorded_metrics.get(
-            'nora.reasoning.strip.writes', outcome=outcome) == 0
+            'nora.reasoning.strip.writes', state=outcome) == 0
 
 
 @pytest.mark.parametrize("path", list(SPEAKING_AUDIENCES))

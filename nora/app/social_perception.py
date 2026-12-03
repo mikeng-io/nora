@@ -279,7 +279,7 @@ class SocialPerception:
             network=item.network, item_id=item.item_id, person=item.person, units=units,
             origin=item.origin, outcome=outcome, calls=calls, at=now, reason=reason or None,
         )
-        _APP_PERCEPTION.add(1, {"source": 'social', "outcome": outcome})
+        _APP_PERCEPTION.add(1, {"source": 'social', "state": outcome})
 
     # -- the stimulus ----------------------------------------------------------
 

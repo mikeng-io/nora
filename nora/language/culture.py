@@ -382,7 +382,7 @@ class CultureAdaptor(EntitySessions):
                 f"creates a new series rather than an error, and the old one "
                 f"silently goes flat"
             )
-        _CULTURE_FOLD.add(1, {"outcome": outcome})
+        _CULTURE_FOLD.add(1, {"state": outcome})
 
     # -- inputs ---------------------------------------------------------
 

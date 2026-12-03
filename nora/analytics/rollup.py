@@ -1021,7 +1021,7 @@ class MobilityRollup:
                 )
                 _ANALYTICS_CORRIDORS.add(1, {
                     "subject": subject_id,
-                    "outcome": 'created' if prior is None else 'reconfirmed',
+                    "state": 'created' if prior is None else 'reconfirmed',
                 })
             kept.add(cid)
             for t in members:

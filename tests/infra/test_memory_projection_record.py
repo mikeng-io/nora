@@ -122,7 +122,7 @@ async def test_an_ingested_message_has_its_node_and_edges(recorded_metrics, engi
         ("message", sid, "authored_by", "person", "member-a"),
     }
     assert recorded_metrics.get(
-        'nora.memory.projection', kind="message", outcome="ok",
+        'nora.memory.projection', kind="message", state="ok",
     ) == 1
 
 
@@ -143,7 +143,7 @@ async def test_attribution_and_the_platform_timestamp_reproject(recorded_metrics
     await store.set_delivery_outcome(row_id=mid, status=DeliveryStatus.SENT, ts=1008)
     assert (await _nodes(engine))[("message", sid)].at_ms == 1008
     assert recorded_metrics.get(
-        'nora.memory.projection', kind="message", outcome="ok",
+        'nora.memory.projection', kind="message", state="ok",
     ) == 3, "append, attribution and the timestamp; not the status-only close"
 
 
@@ -269,10 +269,10 @@ async def test_a_failed_projection_queues_and_keeps_the_message(
     assert ("message", str(mid)) not in await _nodes(engine)
     assert [tuple(r) for r in queued] == [("message", str(mid), 1, "RuntimeError")]
     assert recorded_metrics.get(
-        'nora.memory.projection', kind="message", outcome="queued",
+        'nora.memory.projection', kind="message", state="queued",
     ) == 1
     assert recorded_metrics.get(
-        'nora.memory.projection', kind="message", outcome="ok",
+        'nora.memory.projection', kind="message", state="ok",
     ) == 0
 
 
@@ -309,7 +309,7 @@ async def test_a_failure_inside_postgres_queues_and_the_transaction_survives(
             sa.select(sa.func.count()).select_from(MESSAGES).where(MESSAGES.c.id == mid)
         )).scalar_one() == 1, "the message committed"
     assert await _queue_rows(engine) == [("message", str(mid), 1, "IntegrityError")]
-    assert recorded_metrics.get('nora.memory.projection', outcome="queued") == 1
+    assert recorded_metrics.get('nora.memory.projection', state="queued") == 1
     assert ("message", str(mid)) not in await _nodes(engine)
 
     monkeypatch.undo()
@@ -350,8 +350,8 @@ async def test_a_failed_drop_of_any_size_queues_every_id(recorded_metrics, engin
     async with engine.begin() as conn:
         await memory_index.drop(conn, "message", ids, metrics=metrics)
 
-    assert recorded_metrics.get('nora.memory.projection', outcome="queued") == 1
-    assert recorded_metrics.get('nora.memory.projection', outcome="lost") == 0
+    assert recorded_metrics.get('nora.memory.projection', state="queued") == 1
+    assert recorded_metrics.get('nora.memory.projection', state="lost") == 0
     async with engine.connect() as conn:
         held = (await conn.execute(
             sa.select(sa.func.count()).select_from(MEMORY_PROJECTION_QUEUE)
@@ -385,7 +385,7 @@ async def test_a_drain_reprojects_what_was_queued_and_is_idempotent(
     assert await _drain(engine, metrics) == 1
     assert await _queue_rows(engine) == []
     assert ("message", str(mid)) in await _nodes(engine)
-    assert recorded_metrics.get('nora.memory.projection', kind="message", outcome="ok") == 1
+    assert recorded_metrics.get('nora.memory.projection', kind="message", state="ok") == 1
     assert await _drain(engine) == 0
 
 

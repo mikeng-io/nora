@@ -110,7 +110,7 @@ async def test_an_edit_clears_the_vector_and_an_unchanged_reprojection_keeps_it(
     node = (await _nodes(engine))[key]
     assert node.embedding is not None and len(list(node.embedding)) == 2048
     assert (node.embedding_model, node.embed_attempts, node.embed_error) == (MODEL, 0, None)
-    assert recorded_metrics.get('nora.memory.embed', outcome="ok") == 1
+    assert recorded_metrics.get('nora.memory.embed', state="ok") == 1
     first = list(node.embedding)
 
     # A re-projection that does not change the text keeps the vector.
@@ -230,7 +230,7 @@ async def test_an_embedder_error_leaves_the_node_null_counted_and_backed_off(
     with caplog.at_level(logging.DEBUG):
         assert await w.run_once() == 1, "an unavailable embedder ends the tick"
     assert fake.calls == 1
-    assert recorded_metrics.get('nora.memory.embed', outcome="unavailable") == 1
+    assert recorded_metrics.get('nora.memory.embed', state="unavailable") == 1
     nodes = await _nodes(engine)
     failed = [r for (k, _), r in nodes.items() if k == "message" and r.embed_attempts]
     assert len(failed) == 1 and failed[0].embedding is None
@@ -247,7 +247,7 @@ async def test_an_embedder_error_leaves_the_node_null_counted_and_backed_off(
     fake.status, fake.healthy = 400, True
     clock.now += 3600
     assert await w.run_once() == 2
-    assert recorded_metrics.get('nora.memory.embed', outcome="rejected") == 2
+    assert recorded_metrics.get('nora.memory.embed', state="rejected") == 2
 
     fake.status = 200
     assert await w.run_once() == 0, "refused twice: the backoff has grown"
@@ -437,12 +437,12 @@ async def test_an_unexpected_failure_is_recorded_and_a_node_is_given_up_after_th
     assert nodes[("message", str(good))].embedding is not None
     row = nodes[("message", str(bad))]
     assert (row.embed_attempts, row.embed_error) == (1, "error:KeyError")
-    assert recorded_metrics.get('nora.memory.embed', outcome="error") == 1
+    assert recorded_metrics.get('nora.memory.embed', state="error") == 1
 
     for _ in range(memory_index.EMBED_MAX_ATTEMPTS - 1):
         clock.now += 7 * 3600
         assert await w.run_once() == 1
-    assert recorded_metrics.get('nora.memory.embed', outcome="given_up") == 1
+    assert recorded_metrics.get('nora.memory.embed', state="given_up") == 1
     clock.now += 7 * 3600
     assert await w.run_once() == 0, "given up: never picked again"
     async with engine.connect() as conn:
@@ -468,7 +468,7 @@ async def test_a_poisoned_image_is_one_nodes_rejection_not_a_wedge(recorded_metr
     assert await worker(engine, url, blobs=blobs, metrics=metrics).run_once() == 2
     row = (await _nodes(engine))[("media", f"{mid}:{poison}")]
     assert row.embed_attempts == 1 and row.embed_error.startswith("rejected:undecodable")
-    assert recorded_metrics.get('nora.memory.embed', outcome="rejected") == 1
+    assert recorded_metrics.get('nora.memory.embed', state="rejected") == 1
     assert all("multimodal_data" not in c for c in fake.accepted)
 
 
@@ -494,7 +494,7 @@ async def test_a_text_cut_to_fit_is_stored_and_counted_by_kind(recorded_metrics,
     metrics = metric_readback()
     assert await worker(engine, url, metrics=metrics).run_once() == 2
     assert (await _nodes(engine))[("message", str(long_id))].embedding is not None
-    assert recorded_metrics.get('nora.memory.embed', outcome="ok") == 2
+    assert recorded_metrics.get('nora.memory.embed', state="ok") == 2
     assert recorded_metrics.get('nora.memory.embed.truncated', kind="message") == 1
 
 
@@ -515,7 +515,7 @@ async def test_an_unavailable_embedder_never_gives_a_node_up(recorded_metrics, e
         assert await w.run_once() == 1, "still picked: never given up"
     row = (await _nodes(engine))[("message", str(mid))]
     assert row.embed_attempts < memory_index.EMBED_MAX_ATTEMPTS
-    assert recorded_metrics.get('nora.memory.embed', outcome="given_up") == 0
+    assert recorded_metrics.get('nora.memory.embed', state="given_up") == 0
     fake.status, fake.healthy = 200, True
     clock.now += 7 * 3600
     assert await w.run_once() == 1

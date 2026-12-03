@@ -251,14 +251,14 @@ async def test_both_halves_of_the_ratio_reach_prometheus():
     makes an absent series mean NO DATA.
     """
     _, _, _, metrics = await _drive(reasons=True)
-    assert metrics.get('nora.reasoning.strip', path="tag", outcome="stripped") == 2
-    assert metrics.get('nora.reasoning.strip', path="tag", outcome="clean") == 0
+    assert metrics.get('nora.reasoning.strip', path="tag", carry="stripped") == 2
+    assert metrics.get('nora.reasoning.strip', path="tag", carry="clean") == 0
 
     _, _, _, clean_metrics = await _drive(reasons=False)
     assert clean_metrics.get(
-        'nora.reasoning.strip', path="tag", outcome="clean") == 2
+        'nora.reasoning.strip', path="tag", carry="clean") == 2
     assert clean_metrics.get(
-        'nora.reasoning.strip', path="tag", outcome="stripped") == 0
+        'nora.reasoning.strip', path="tag", carry="stripped") == 0
 
 
 async def test_the_provenance_on_the_row_is_read_off_the_model_not_from_config():
@@ -295,7 +295,7 @@ async def test_a_cancelled_model_call_is_not_an_opportunity(recorded_metrics):
         "and must write no row"
     )
     assert recorded_metrics.get(
-        'nora.reasoning.strip', path="tag", outcome="stripped") == 0
+        'nora.reasoning.strip', path="tag", carry="stripped") == 0
 
 
 async def test_a_single_call_turn_writes_no_row():
@@ -332,11 +332,11 @@ async def test_a_store_that_raises_costs_the_turn_nothing(recorded_metrics):
 
     metrics = metric_readback()
     _, _watch, _, _ = await _drive(reasons=True, metrics=metrics, store=_Broken())
-    assert recorded_metrics.get('nora.reasoning.strip.writes', outcome="failed") == 1
-    assert recorded_metrics.get('nora.reasoning.strip.writes', outcome="ok") == 0
+    assert recorded_metrics.get('nora.reasoning.strip.writes', state="failed") == 1
+    assert recorded_metrics.get('nora.reasoning.strip.writes', state="ok") == 0
     # The counters the loop itself moved are untouched by the write failing:
     # the observation happened, only its durable copy did not.
-    assert recorded_metrics.get('nora.reasoning.strip', path="tag", outcome="stripped") == 2
+    assert recorded_metrics.get('nora.reasoning.strip', path="tag", carry="stripped") == 2
 
 
 # ---- the unit of a row is the TURN, not one `invoke_async` ----------------

@@ -163,7 +163,7 @@ async def _call(tool, **kwargs):
 
 def _statuses(metrics: RecordedMetrics) -> dict[str, float]:
     return {
-        status: metrics.get("nora.tool.calls", tool="who_said", outcome=status)
+        status: metrics.get("nora.tool.calls", tool="who_said", status=status)
         for status in ("ok", "nothing_found", "unavailable")
     }
 

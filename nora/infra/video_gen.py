@@ -210,7 +210,7 @@ class MiniMaxVideoBackend:
         return {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
 
     def _count(self, outcome: str) -> None:
-        _VIDEO_JOBS.add(1, {"outcome": outcome})
+        _VIDEO_JOBS.add(1, {"state": outcome})
 
     # ---- create ----------------------------------------------------------------------------
 
@@ -496,7 +496,7 @@ class MiniMaxVideoBackend:
         return "downloaded", data
 
     def _keep(self, outcome: str) -> None:
-        VIDEO_CLIP_KEEP.add(1, {"outcome": outcome})
+        VIDEO_CLIP_KEEP.add(1, {"state": outcome})
 
     def _still_running(self, task_id: str, overdue: bool) -> JobResult:
         if not overdue:

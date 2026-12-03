@@ -50,7 +50,7 @@ async def _tell_about_lost_jobs(
                 job.requester_person_id,
                 job.conversation_id,
             )
-            _COMPUTE_LOST_TOLD.add(1, {"outcome": FAILED_POLICY})
+            _COMPUTE_LOST_TOLD.add(1, {"delivery": FAILED_POLICY})
             continue
         key = (job.platform, job.conversation_id)
         # `try_acquire`, the heartbeat's rule: a room already mid-turn is not
@@ -60,14 +60,14 @@ async def _tell_about_lost_jobs(
                 "could not tell %s about a lost job: the room is mid-turn",
                 job.conversation_id,
             )
-            _COMPUTE_LOST_TOLD.add(1, {"outcome": 'busy'})
+            _COMPUTE_LOST_TOLD.add(1, {"delivery": 'busy'})
             continue
         try:
             outcome = await speak(lost_job_occasion(job))
-            _COMPUTE_LOST_TOLD.add(1, {"outcome": outcome})
+            _COMPUTE_LOST_TOLD.add(1, {"delivery": outcome})
         except Exception:
             log.exception("failed to tell %s about a lost job", job.conversation_id)
-            _COMPUTE_LOST_TOLD.add(1, {"outcome": 'failed_error'})
+            _COMPUTE_LOST_TOLD.add(1, {"delivery": 'failed_error'})
         finally:
             slots.release_and_dispatch(key)
 

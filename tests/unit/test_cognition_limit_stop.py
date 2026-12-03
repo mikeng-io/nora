@@ -70,8 +70,8 @@ async def test_a_bounded_session_leaves_stimuli_pending(recorded_metrics, reason
     assert dict(view.carry) == {}
     assert view.mark is not None and view.mark.through_stimulus_id == 0
     assert recorded_metrics.get('nora.cognition.session.limit', limit=reason) == 1
-    assert recorded_metrics.get('nora.cognition.session.ended', outcome="failed") == 1
-    assert recorded_metrics.get('nora.cognition.session.ended', outcome="closed") == 0
+    assert recorded_metrics.get('nora.cognition.session.ended', settlement="failed") == 1
+    assert recorded_metrics.get('nora.cognition.session.ended', settlement="closed") == 0
 
 
 @pytest.mark.parametrize("reason", LIMIT_STOP_REASONS)

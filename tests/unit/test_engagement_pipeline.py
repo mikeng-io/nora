@@ -1446,7 +1446,7 @@ async def test_accepting_a_tag_reacts_to_the_tagging_message_then_resolves(recor
     assert adapter.emojis == [indicate.ACK, indicate.DONE]
     assert adapter.reactions[0][1:3] == ("+852111", 1)   # tagger, tagging timestamp
     assert adapter.texts == ["今晚七點半得"]
-    assert recorded_metrics.get('nora.agent.reactions', phase="ack", outcome="sent") == 1.0
+    assert recorded_metrics.get('nora.agent.reactions', phase="ack", delivery="sent") == 1.0
 
 
 async def test_a_queued_tag_gets_its_eyes_promptly_while_it_waits():
@@ -1508,7 +1508,7 @@ async def test_a_reaction_failure_never_prevents_the_reply(recorded_metrics):
 
     assert adapter.texts == ["今晚七點半得"]
     assert memory.fed == [("nora", "今晚七點半得", "g1")]
-    assert recorded_metrics.get('nora.agent.reactions', outcome="failed") == 3.0
+    assert recorded_metrics.get('nora.agent.reactions', delivery="failed") == 3.0
     assert recorded_metrics.get('nora.silent.failures') == 0.0
     assert _held(pipeline) is False
 
@@ -1526,7 +1526,7 @@ async def test_a_platform_that_cannot_react_still_replies_normally(recorded_metr
     await _drain(background)
 
     assert adapter.texts == ["今晚七點半得"]
-    assert recorded_metrics.get('nora.agent.reactions', outcome="unsupported") == 3.0
+    assert recorded_metrics.get('nora.agent.reactions', delivery="unsupported") == 3.0
     assert recorded_metrics.get('nora.silent.failures') == 0.0
 
 
@@ -1730,7 +1730,7 @@ async def test_reactions_disabled_puts_nothing_on_the_message(recorded_metrics):
 
     assert adapter.reactions == []
     assert adapter.texts == ["今晚七點半得"]          # the reply is untouched
-    assert recorded_metrics.get('nora.agent.reactions', phase="ack", outcome="sent") == 0.0
+    assert recorded_metrics.get('nora.agent.reactions', phase="ack", delivery="sent") == 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -2576,7 +2576,7 @@ async def test_every_retained_trace_is_counted_by_outcome(recorded_metrics, monk
     await pipeline.run(_request())
     await _drain(background)
 
-    assert recorded_metrics.get('nora.tagtrace.writes', outcome="send_reply") == 1
+    assert recorded_metrics.get('nora.tagtrace.writes', turn_state="send_reply") == 1
     assert recorded_metrics.get('nora.tagtrace.writes') == metrics.count("nora.tag.latency")
 
 
@@ -2591,7 +2591,7 @@ async def test_nora_engagement_outcomes_total_counts_a_send_reply_turn(recorded_
     await pipeline.run(_request())
     await _drain(background)
 
-    assert recorded_metrics.get('nora.engagement.outcomes', outcome="send_reply") == 1
+    assert recorded_metrics.get('nora.engagement.outcomes', turn_state="send_reply") == 1
     assert recorded_metrics.get('nora.engagement.outcomes') == 1
 
 
@@ -2612,8 +2612,8 @@ async def test_nora_engagement_outcomes_total_counts_a_recovered_reply_as_recove
     await pipeline.run(_request())
     await _drain(background)
 
-    assert recorded_metrics.get('nora.engagement.outcomes', outcome="recovered") == 1
-    assert recorded_metrics.get('nora.engagement.outcomes', outcome="send_reply") == 0
+    assert recorded_metrics.get('nora.engagement.outcomes', turn_state="recovered") == 1
+    assert recorded_metrics.get('nora.engagement.outcomes', turn_state="send_reply") == 0
 
 
 async def test_nora_engagement_outcomes_total_counts_a_silent_turn(recorded_metrics):
@@ -2629,7 +2629,7 @@ async def test_nora_engagement_outcomes_total_counts_a_silent_turn(recorded_metr
     await pipeline.run(_request())
     await _drain(background)
 
-    assert recorded_metrics.get('nora.engagement.outcomes', outcome="silent") == 1
+    assert recorded_metrics.get('nora.engagement.outcomes', turn_state="silent") == 1
 
 
 async def test_nora_engagement_outcomes_total_does_not_depend_on_the_trace_store(recorded_metrics):
@@ -2653,7 +2653,7 @@ async def test_nora_engagement_outcomes_total_does_not_depend_on_the_trace_store
     await _drain(background)
 
     assert recorded_metrics.get('nora.tagtrace.writes') == 0
-    assert recorded_metrics.get('nora.engagement.outcomes', outcome="send_reply") == 1
+    assert recorded_metrics.get('nora.engagement.outcomes', turn_state="send_reply") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -3159,4 +3159,4 @@ async def test_a_reaction_only_turn_has_no_text_fallback_or_progress_overwrite(r
     assert len(audit.reactions) == 1
     assert not any(r['is_nora'] for r in audit.rows)
     assert not any(peer == 'nora' for peer, _, _ in memory.fed)
-    assert recorded_metrics.get('nora.engagement.outcomes', outcome='send_reply') == 1
+    assert recorded_metrics.get('nora.engagement.outcomes', turn_state='send_reply') == 1

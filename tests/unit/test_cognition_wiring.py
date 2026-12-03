@@ -378,7 +378,7 @@ async def test_a_closed_session_is_counted_by_outcome(recorded_metrics):
     metrics = metric_readback()
     runner, _s, _l = _runner(agent=_Agent(), metrics=metrics)
     await _wake(runner, (_stim(1, HOME),))
-    assert recorded_metrics.get('nora.cognition.session.ended', outcome="closed") == 1
+    assert recorded_metrics.get('nora.cognition.session.ended', settlement="closed") == 1
     assert recorded_metrics.get('nora.cognition.session', mode="live") == 1
 
 

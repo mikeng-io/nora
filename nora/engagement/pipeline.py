@@ -1279,7 +1279,7 @@ class EngagementPipeline:
                             bound_rooms=(source,),
                             sent_message_ids=handle.deliverer.sent_message_ids if handle else (),
                         )
-                        _TAGTRACE_WRITES.add(1, {"outcome": trace.outcome})
+                        _TAGTRACE_WRITES.add(1, {"turn_state": trace.outcome})
                         try:
                             await asyncio.wait_for(
                                 self._tag_trace_store.save(trace), timeout=10,
@@ -1327,7 +1327,7 @@ class EngagementPipeline:
             # `audience` is in the label set because a participation
             # outcome landing here unlabelled would be indistinguishable from
             # a tag's. This pipeline passes the literal — it IS the tag path.
-            _ENGAGEMENT_OUTCOMES.add(1, {"outcome": outcome_label, "audience": 'tag'})
+            _ENGAGEMENT_OUTCOMES.add(1, {"turn_state": outcome_label, "audience": 'tag'})
             otel_trace.get_current_span().set_attributes({
                 "nora.outcome": outcome_label,
                 "nora.delivered": delivered,

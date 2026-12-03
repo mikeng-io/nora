@@ -813,7 +813,7 @@ class CognitionSessionRunner:
                     "rule": reason if status == 'refused' else f'{status}_{reason}',
                 })
                 if status == "refused" and verb in _PACE_VERBS:
-                    SELF_WAKE.add(1, {"outcome": 'refused'})
+                    SELF_WAKE.add(1, {"event": 'refused'})
             return result
         return counted
 
@@ -1200,7 +1200,7 @@ class CognitionSessionRunner:
             STAGE_UNAVAILABLE.add(1, {"stage": 'cognition_session'})
             return None
         if recorded.written:
-            _COGNITION_SESSION_ENDED.add(1, {"outcome": recorded.outcome})
+            _COGNITION_SESSION_ENDED.add(1, {"settlement": recorded.outcome})
         if eval_capture_enabled():
             record_eval_event("nora.session.settled", {"body": json.dumps({
                 "session_id": session_id, "wake_id": wake_id, "unit": unit,
@@ -1524,7 +1524,7 @@ class CognitionSessionRunner:
                             ledger=self._store, session_id=state.session_id,
                             unit=state.unit, wake_ref=row.item, now_ms=self._now_ms(),
                         )
-                        SELF_WAKE.add(1, {"outcome": 'fired'})
+                        SELF_WAKE.add(1, {"event": 'fired'})
                     except Exception:
                         log.exception("could not record self-wake %s fired", row.item)
                         STAGE_UNAVAILABLE.add(1, {"stage": 'cognition_session'})

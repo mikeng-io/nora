@@ -298,7 +298,7 @@ async def test_the_nora_row_uses_the_configured_sender_id(store, doctrine):
 async def test_metrics_count_a_delivered_reply(recorded_metrics, store, doctrine):
     m = metric_readback()
     await _deliverer(store, doctrine, SinkSender(), m).deliver("hi")
-    assert recorded_metrics.get('nora.agent.replies', outcome="sent") == 1
+    assert recorded_metrics.get('nora.agent.replies', delivery="sent") == 1
 
 # ── Nora's row must be joinable by a reply's quote ───────────────────────────
 

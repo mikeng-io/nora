@@ -736,10 +736,10 @@ async def test_the_fire_path_hands_its_tools_the_turn_provenance(
     # The refusal is the assertion; the empty store is what makes it mean
     # something (a refusal that still wrote the row would satisfy a
     # status-only check and lose nothing but the truth).
-    assert recorded_metrics.get('nora.reminders.created', outcome="fire_turn") == 1
-    assert recorded_metrics.get('nora.reminders.created', outcome="created") == 0
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="fire_turn") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="ok", reason="created") == 0
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.tool.calls', tool="remind", outcome="refused") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="remind", status="refused") == 1
 
 
 def test_the_audience_label_is_the_one_constant_every_fire_counter_carries() -> None:

@@ -118,7 +118,7 @@ async def test_a_turn_that_raises_ends_every_claimed_row_and_is_never_retried(re
     first, second, _metrics = await _run(store=store, backend=_Backend(), speak=speak)
 
     assert [(await store.get(j.id)).state for j in (first, second)] == [ComputeJobState.FAILED] * 2
-    assert recorded_metrics.get('nora.compute.jobs.delivered', outcome="failed_error") == 2
+    assert recorded_metrics.get('nora.compute.jobs.delivered', delivery="failed_error") == 2
     assert await store.pending(limit=10) == []
     assert len(calls) == 1
 

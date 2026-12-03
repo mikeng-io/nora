@@ -86,6 +86,7 @@ from opentelemetry.metrics import get_meter
 from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.agent.dream_screen import DREAM_SCREENED
+from nora.domain.outcomes import Outcome
 from nora.obs.eval_context import record_eval_event
 
 from ..domain.errors import AccountNotRecordableError
@@ -122,7 +123,7 @@ _DREAM_STORE_TIMEOUT = _meter.create_counter("nora.dream.store.timeout")
 _DREAM_WRITTEN = _meter.create_counter("nora.dream.written")
 
 
-def _dream_sample(adaptor: str, outcome: str) -> None:
+def _dream_sample(adaptor: str, outcome: Outcome) -> None:
     attributes = {"adaptor": adaptor, "outcome": outcome}
     _DREAM_SAMPLE.add(1, attributes)
     record_eval_event("nora.dream.sample", attributes)
@@ -212,7 +213,7 @@ MEMORY_TOOLS: frozenset[str] = frozenset({
     "memory_search", "memory_read",
 })
 
-DreamStatus = Literal["ok", "nothing_found", "unavailable"]
+DreamStatus = Outcome
 
 
 @dataclass(frozen=True)
@@ -1797,7 +1798,7 @@ class DreamerRuntime:
         return screened
 
     def _finish(
-        self, adaptor: DreamAdaptor | SessionAdaptor, status: DreamStatus,
+        self, adaptor: DreamAdaptor | SessionAdaptor, status: Outcome,
         written: int, sha: str, stop_reason: str | None,
     ) -> DreamOutcome:
         _DREAM_RUN.add(1, {"adaptor": adaptor.name, "outcome": status})

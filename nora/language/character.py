@@ -1155,4 +1155,4 @@ class CharacterNoraAdaptor(EntitySessions):
 def _inc_session(kind: str, outcome: str) -> None:
     if kind not in CHARACTER_KINDS or outcome not in CHARACTER_OUTCOMES:
         raise ValueError(f"Unknown character session kind or outcome: {kind}, {outcome}")
-    _CHARACTER_SESSION.add(1, {"kind": kind, "outcome": outcome})
+    _CHARACTER_SESSION.add(1, {"kind": kind, "state": outcome})

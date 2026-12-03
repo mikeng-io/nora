@@ -249,9 +249,9 @@ class ComputeJobPoller:
                 "(blob store or media index %s)", job.id,
                 "not wired" if self._blobs is None or self._media is None else "refused",
             )
-            VIDEO_CLIP_KEEP.add(1, {"outcome": 'unstored'})
+            VIDEO_CLIP_KEEP.add(1, {"state": 'unstored'})
             return None
-        VIDEO_CLIP_KEEP.add(1, {"outcome": 'stored'})
+        VIDEO_CLIP_KEEP.add(1, {"state": 'stored'})
         return MediaBlob(sha256=sha256, media_type=media_type, size=len(data))
 
     def _occasion(
@@ -307,7 +307,7 @@ class ComputeJobPoller:
         except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
             self._row_error(job, "marking")
             return
-        _COMPUTE_JOBS_DELIVERED.add(1, {"outcome": outcome})
+        _COMPUTE_JOBS_DELIVERED.add(1, {"delivery": outcome})
 
     async def _deliver(self, jobs: list[ComputeJob]) -> None:
         """Deliver one room's finished jobs, for one requester, as one occasion."""
@@ -319,7 +319,7 @@ class ComputeJobPoller:
         if not self._slots.try_acquire(slot):
             log.info("compute jobs deferred: slot held (%d)", len(finished))
             for _ in finished:
-                _COMPUTE_JOBS_DELIVERED.add(1, {"outcome": DEFERRED})
+                _COMPUTE_JOBS_DELIVERED.add(1, {"delivery": DEFERRED})
             return
         try:
             verdict = await self._access_or_files().permitted(
@@ -347,7 +347,7 @@ class ComputeJobPoller:
                             failure_reason=FAILED_POLICY,
                         )
                     else:
-                        _COMPUTE_JOBS_DELIVERED.add(1, {"outcome": FAILED_POLICY})
+                        _COMPUTE_JOBS_DELIVERED.add(1, {"delivery": FAILED_POLICY})
                 return
             claimed = await self._claimed(finished)
             if not claimed:
@@ -470,5 +470,5 @@ async def recover(
         )
     swept = [*firing, *pending]
     if swept:
-        _COMPUTE_JOBS_DELIVERED.add(len(swept), {"outcome": 'failed_error'})
+        _COMPUTE_JOBS_DELIVERED.add(len(swept), {"delivery": 'failed_error'})
     return swept

@@ -435,7 +435,7 @@ async def test_a_citation_of_a_row_the_session_was_NOT_shown_is_refused(recorded
     assert answer["status"] == "refused"
     assert answer["reason"] == "unresolved_citation"
     assert "999" in str(answer["detail"])
-    assert recorded_metrics.get('nora.culture.fold', outcome="refused") == 1
+    assert recorded_metrics.get('nora.culture.fold', state="refused") == 1
     with pytest.raises(AccountNotRecordableError):
         await adaptor.accept(key=KEY, items=())
 
@@ -484,7 +484,7 @@ async def test_no_change_is_a_valid_close_and_writes_nothing(recorded_metrics):
     _revise, keep = await _session(adaptor)
     assert await keep(entity="room", why="dinner talk, nothing new") == {"status": "ok"}
     assert await adaptor.accept(key=KEY, items=()) == ()
-    assert recorded_metrics.get('nora.culture.fold', outcome="kept") == 1
+    assert recorded_metrics.get('nora.culture.fold', state="kept") == 1
 
 
 async def test_a_later_revision_of_one_entity_replaces_the_earlier():
@@ -506,7 +506,7 @@ async def test_a_session_that_never_settles_the_room_RAISES_and_HOLDS(recorded_m
     await _session(adaptor)
     with pytest.raises(AccountNotRecordableError):
         await adaptor.accept(key=KEY, items=())
-    assert recorded_metrics.get('nora.culture.fold', outcome="unsettled") == 1
+    assert recorded_metrics.get('nora.culture.fold', state="unsettled") == 1
 
 
 async def test_the_third_unsettled_session_of_one_batch_in_a_row_advances_past_it(recorded_metrics):
@@ -522,7 +522,7 @@ async def test_the_third_unsettled_session_of_one_batch_in_a_row_advances_past_i
             await adaptor.accept(key=KEY, items=())
     await _session(adaptor)
     assert await adaptor.accept(key=KEY, items=()) == ()
-    assert recorded_metrics.get('nora.culture.fold', outcome="abandoned") == 1
+    assert recorded_metrics.get('nora.culture.fold', state="abandoned") == 1
     for rid in (7, 7, 8):
         await _session(adaptor, (_row("dinner?", rid=rid),))
         with pytest.raises(AccountNotRecordableError):
@@ -534,7 +534,7 @@ async def test_the_third_unsettled_session_of_one_batch_in_a_row_advances_past_i
         await _session(adaptor, (_row("dinner?", rid=8),))
         with pytest.raises(AccountNotRecordableError):
             await adaptor.accept(key=KEY, items=())
-    assert recorded_metrics.get('nora.culture.fold', outcome="abandoned") == 1
+    assert recorded_metrics.get('nora.culture.fold', state="abandoned") == 1
 
 
 async def test_a_verb_called_after_its_session_ended_writes_nothing():
@@ -576,7 +576,7 @@ async def test_a_BYTE_IDENTICAL_account_is_not_appended(recorded_metrics):
         key=KEY, proposals=[_proposal("the same account")], now_ms=T0,
     )
     assert written == 0 and store.appended == []
-    assert recorded_metrics.get('nora.culture.fold', outcome="unchanged") == 1
+    assert recorded_metrics.get('nora.culture.fold', state="unchanged") == 1
 
 
 async def test_a_CHANGED_account_is_appended_over_an_existing_head():

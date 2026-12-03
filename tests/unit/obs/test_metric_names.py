@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 import re
 from pathlib import Path
+from typing import get_args
+
+from nora.domain.outcomes import Outcome
 
 ROOT = Path(__file__).resolve().parents[3]
 _EXCLUDED = {"whatsapp-bridge", "instagram-bridge", "signoz"}
@@ -13,6 +17,8 @@ INSTRUMENTS = {
     "create_gauge": "set",
     "create_histogram": "record",
     "create_up_down_counter": "add",
+    "create_observable_counter": None,
+    "create_observable_up_down_counter": None,
     "create_observable_gauge": None,
 }
 
@@ -37,28 +43,86 @@ def production_modules():
             relative = path.relative_to(ROOT)
             if _EXCLUDED.intersection(relative.parts) or relative.parts[:2] == ("nora", "testing"):
                 continue
-            module = ".".join(relative.with_suffix("").parts)
+            module = ".".join(relative.with_suffix("").parts).removesuffix(".__init__")
             yield module, ast.parse(path.read_text(), filename=str(path))
+
+
+def _parents(tree):
+    return {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+
+
+def _callback_registration(module, call, parents):
+    statement = parents[call]
+    if not isinstance(statement, ast.Expr):
+        return False
+    function = parents[statement]
+    return (
+        module == "nora.app.heartbeat"
+        and isinstance(function, ast.FunctionDef)
+        and function.name == "publish_tick_age"
+        and isinstance(parents[function], ast.Module)
+        and call.func.attr == "create_observable_gauge"
+        and any(k.arg == "callbacks" and isinstance(k.value, ast.List) for k in call.keywords)
+    )
 
 
 def declared_instruments():
     for module, tree in production_modules():
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Assign | ast.Expr) or not isinstance(node.value, ast.Call):
+        parents = _parents(tree)
+        for call in ast.walk(tree):
+            if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                    and call.func.attr in INSTRUMENTS):
                 continue
-            fn = node.value.func
-            if not isinstance(fn, ast.Attribute) or fn.attr not in INSTRUMENTS:
-                continue
-            method = INSTRUMENTS[fn.attr]
+            statement = parents[call]
             variable = ""
-            if isinstance(node, ast.Assign):
-                (target,) = node.targets
-                assert isinstance(target, ast.Name), (module, node.lineno)
-                variable = target.id
+            where = (module, call.lineno, ast.unparse(call))
+            if isinstance(statement, ast.Assign | ast.AnnAssign):
+                assert parents[statement] is tree and statement.value is call, where
+                targets = (statement.targets if isinstance(statement, ast.Assign)
+                           else [statement.target])
+                assert len(targets) == 1 and isinstance(targets[0], ast.Name), where
+                variable = targets[0].id
             else:
-                assert method is None, (module, node.lineno)
-            assert node.value.args and isinstance(node.value.args[0], ast.Constant)
-            yield module, variable, node.value.args[0].value, method
+                assert _callback_registration(module, call, parents), where
+            name = call.args[0] if call.args else next(
+                (arg.value for arg in call.keywords if arg.arg == "name"), None,
+            )
+            assert isinstance(name, ast.Constant) and isinstance(name.value, str), where
+            yield module, variable, name.value, INSTRUMENTS[call.func.attr]
+
+
+def instrument_bindings(module, tree, by_module):
+    local = {variable: (module, variable) for variable in by_module.get(module, ())}
+    namespaces = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for name in node.names:
+                if name.asname is not None:
+                    namespaces[name.asname] = name.name
+        elif isinstance(node, ast.ImportFrom):
+            source = node.module or ""
+            if node.level:
+                package = module.rpartition(".")[0]
+                if ROOT.joinpath(*module.split("."), "__init__.py").is_file():
+                    package = module
+                source = importlib.util.resolve_name("." * node.level + source, package)
+            for name in node.names:
+                alias = name.asname or name.name
+                if name.name in by_module.get(source, ()):
+                    local[alias] = source, name.name
+                else:
+                    namespaces[alias] = f"{source}.{name.name}"
+    return local, namespaces
+
+
+def instrument_key(receiver, local, namespaces):
+    if isinstance(receiver, ast.Name):
+        return local.get(receiver.id)
+    if isinstance(receiver, ast.Attribute) and isinstance(receiver.value, ast.Name):
+        origin = namespaces.get(receiver.value.id)
+        if origin is not None:
+            return origin, receiver.attr
+    return None
 
 
 def test_every_instrument_name_follows_the_contract():
@@ -90,64 +154,105 @@ def test_no_instrument_duplicates_span_red():
     assert not duplicates, sorted(duplicates)
 
 
-_RENAMED_OUTCOME_COUNTERS = {
-    "nora.agent.reactions",
+_OUTCOME_COUNTERS = {
     "nora.agent.recall",
-    "nora.agent.replies",
     "nora.bridge.inspections",
     "nora.computer.calls",
     "nora.dream.run.outcomes",
     "nora.dream.sample",
     "nora.media.comprehension",
-    "nora.media.custody",
-    "nora.media.fetch",
     "nora.media.join.outcomes",
-    "nora.memory.search",
+    "nora.memory.feed.outcomes",
     "nora.presence.place.reads",
     "nora.presence.reads",
     "nora.reminders.created",
-    "nora.room.lookups",
     "nora.speech.transcriptions",
     "nora.sticker.descriptions",
-    "nora.tool.calls",
 }
 
 
+def _scope(node, parents):
+    while not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Module):
+        node = parents[node]
+    return node
+
+
+def _attribute_dicts(value, parents, module, tree):
+    if isinstance(value, ast.Dict):
+        yield value
+    elif isinstance(value, ast.Name):
+        scope = _scope(value, parents)
+        for assignment in ast.walk(scope):
+            if (_scope(assignment, parents) is scope and isinstance(assignment, ast.Assign)
+                    and isinstance(assignment.value, ast.Dict)
+                    and any(isinstance(t, ast.Name) and t.id == value.id
+                            for t in assignment.targets)):
+                yield assignment.value
+    elif (module == "nora.app.computer_metrics" and isinstance(value, ast.Call)
+          and isinstance(value.func, ast.Name) and value.func.id == "_call_attributes"):
+        (helper,) = [n for n in tree.body
+                     if isinstance(n, ast.FunctionDef) and n.name == "_call_attributes"]
+        for node in ast.walk(helper):
+            if isinstance(node, ast.Return):
+                assert isinstance(node.value, ast.Dict), (module, node.lineno)
+                yield node.value
+
+
+def _valid_outcome(value, parents, bindings):
+    if isinstance(value, ast.Constant):
+        return value.value in get_args(Outcome)
+    if isinstance(value, ast.IfExp):
+        return all(_valid_outcome(v, parents, bindings) for v in (value.body, value.orelse))
+    if isinstance(value, ast.Name):
+        scope = _scope(value, parents)
+        for node in ast.walk(scope):
+            if _scope(node, parents) is not scope:
+                continue
+            if (isinstance(node, ast.arg) and node.arg == value.id) or (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+                  and node.target.id == value.id):
+                annotation = node.annotation
+            else:
+                continue
+            if (isinstance(annotation, ast.Name) and
+                    bindings.get(annotation.id) == "nora.domain.outcomes.Outcome"):
+                return True
+    return False
+
+
 def test_three_state_counters_use_outcome(recorded_metrics):
-    declared = {
-        (module, variable): name for module, variable, name, method in declared_instruments()
-        if method == "add" and name in _RENAMED_OUTCOME_COUNTERS
-    }
-    recorded = {"nora.computer.calls"}
+    declared = {}
+    by_module = {}
+    for module, variable, name, method in declared_instruments():
+        if method is not None:
+            declared[module, variable] = name
+            by_module.setdefault(module, set()).add(variable)
+
+    recorded = set()
     for module, tree in production_modules():
-        imports = {
-            alias.asname or alias.name: instrument
-            for statement in ast.walk(tree) if isinstance(statement, ast.ImportFrom)
-            for alias in statement.names
-            if (instrument := declared.get((statement.module, alias.name))) is not None
-        }
-        assigned_dicts = {
-            target.id: statement.value
-            for statement in ast.walk(tree)
-            if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Dict)
-            for target in statement.targets if isinstance(target, ast.Name)
-        }
+        parents = _parents(tree)
+        local, bindings = instrument_bindings(module, tree, by_module)
         for node in ast.walk(tree):
-            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == "add" and isinstance(node.func.value, ast.Name)):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
                 continue
-            variable = node.func.value.id
-            name = declared.get((module, variable), imports.get(variable))
-            if name is None or name == "nora.computer.calls":
+            name = declared.get(instrument_key(node.func.value, local, bindings))
+            if name is None:
                 continue
-            attrs = node.args[1]
-            if isinstance(attrs, ast.Name):
-                attrs = assigned_dicts.get(attrs.id)
-            assert isinstance(attrs, ast.Dict), (name, node.lineno)
-            keys = {key.value for key in attrs.keys if isinstance(key, ast.Constant)}
-            assert "outcome" in keys and not keys & {"status", "result"}, (name, node.lineno)
-            recorded.add(name)
-    assert recorded == _RENAMED_OUTCOME_COUNTERS
+            attributes = next((k.value for k in node.keywords if k.arg == "attributes"),
+                              node.args[1] if len(node.args) > 1 else None)
+            dictionaries = list(_attribute_dicts(attributes, parents, module, tree))
+            where = (name, module, node.lineno)
+            if name in _OUTCOME_COUNTERS:
+                assert dictionaries, where
+            for attrs in dictionaries:
+                labels = {k.value: v for k, v in zip(attrs.keys, attrs.values, strict=True)
+                          if isinstance(k, ast.Constant)}
+                if name in _OUTCOME_COUNTERS:
+                    assert "outcome" in labels and not labels.keys() & {"status", "result"}, where
+                if "outcome" in labels:
+                    value = labels["outcome"]
+                    assert _valid_outcome(value, parents, bindings), (*where, ast.unparse(value))
+                    recorded.add(name)
+    assert recorded == _OUTCOME_COUNTERS
 
     from nora.app.computer_metrics import ComputerMetrics
 

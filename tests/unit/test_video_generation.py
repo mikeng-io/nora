@@ -182,7 +182,7 @@ async def test_a_refused_create_starts_nothing(recorded_metrics, answer):
     metrics = metric_readback()
     out = await _backend(_Provider(create=answer), metrics=metrics).start(VideoRequest("x"))
     assert out.status == "refused" and out.job_id == ""
-    assert recorded_metrics.get('nora.video.jobs', outcome="refused") == 1
+    assert recorded_metrics.get('nora.video.jobs', state="refused") == 1
 
 
 async def test_an_unreachable_provider_at_create_is_unavailable():
@@ -370,8 +370,8 @@ async def test_a_succeeded_clip_is_fetched_and_its_bytes_ride_on_the_result(reco
     assert out.summary == READY_SUMMARY and out.report == READY_SUMMARY
     assert [str(r.url) for r in provider.requests if r.url.host.endswith("aliyuncs.com")] == [
         CLIP]
-    assert recorded_metrics.get('nora.video.clip.keep', outcome="downloaded") == 1
-    assert recorded_metrics.get('nora.video.jobs', outcome="succeeded") == 1
+    assert recorded_metrics.get('nora.video.clip.keep', state="downloaded") == 1
+    assert recorded_metrics.get('nora.video.jobs', state="succeeded") == 1
 
 
 def _unsized(data: bytes) -> httpx.Response:
@@ -398,7 +398,7 @@ async def test_bytes_that_can_never_be_the_clip_deliver_its_link_at_once(
     out = await _ready(backend)
     assert (out.status, out.url, out.media) == (JobStatus.SUCCEEDED, CLIP, None)
     assert out.summary == LINK_SUMMARY and "24 hours" in out.summary
-    assert recorded_metrics.get('nora.video.clip.keep', outcome=outcome) == 1
+    assert recorded_metrics.get('nora.video.clip.keep', state=outcome) == 1
 
 
 @pytest.mark.parametrize("failure", [httpx.ConnectError("blip"), httpx.Response(403),
@@ -413,13 +413,13 @@ async def test_a_failed_fetch_waits_for_the_next_tick_then_delivers_the_link(
     backend, _ = _done([failure], clock=clock, metrics=metrics)
     first = await _ready(backend)
     assert first.status is JobStatus.RUNNING
-    assert recorded_metrics.get('nora.video.clip.keep', outcome="retry") == 1
-    assert recorded_metrics.get('nora.video.jobs', outcome="succeeded") == 0
+    assert recorded_metrics.get('nora.video.clip.keep', state="retry") == 1
+    assert recorded_metrics.get('nora.video.jobs', state="succeeded") == 0
     clock.t += KEEP_DEADLINE_SECONDS + 1
     last = await _ready(backend)
     assert (last.status, last.url, last.media) == (JobStatus.SUCCEEDED, CLIP, None)
     assert last.summary == LINK_SUMMARY
-    assert recorded_metrics.get('nora.video.clip.keep', outcome="gave_up") == 1
+    assert recorded_metrics.get('nora.video.clip.keep', state="gave_up") == 1
 
 
 async def test_a_fetch_that_fails_once_then_succeeds_delivers_the_clip():
@@ -471,14 +471,14 @@ async def test_a_held_room_costs_no_download_and_the_clip_is_fetched_once_it_is_
     await poller.tick()
     assert fetches() == 0 and spoken == []
     assert (await store.get(job.id)).state is ComputeJobState.PENDING
-    assert recorded_metrics.get('nora.video.clip.keep', outcome="downloaded") == 0
+    assert recorded_metrics.get('nora.video.clip.keep', state="downloaded") == 0
     slots.release_and_dispatch((job.platform, job.conversation_id))
     await poller.tick()
     assert fetches() == 1
     (event,) = spoken
     assert event.attachments[0].content == MP4 and event.attached_urls == ()
     assert (await store.get(job.id)).state is ComputeJobState.DONE
-    assert recorded_metrics.get('nora.video.clip.keep', outcome="downloaded") == 1
+    assert recorded_metrics.get('nora.video.clip.keep', state="downloaded") == 1
 
 
 async def test_a_fetch_that_must_wait_leaves_the_row_unclaimed_for_the_next_tick():
@@ -1400,8 +1400,8 @@ async def test_a_finished_clip_is_kept_and_reaches_the_room_as_an_attachment(
     # The job row keeps the provider link (provenance; the cap counts the clip regardless).
     assert out["row"].state is ComputeJobState.DONE and out["row"].result_url == CLIP
     out["metrics"]
-    assert recorded_metrics.get('nora.video.clip.keep', outcome="stored") == 1
-    assert recorded_metrics.get('nora.reply.links.carried', outcome="media_attached") == 1
+    assert recorded_metrics.get('nora.video.clip.keep', state="stored") == 1
+    assert recorded_metrics.get('nora.reply.links.carried', action="media_attached") == 1
 
 
 async def test_a_clip_the_store_refused_is_still_attached_and_counted(
@@ -1415,8 +1415,8 @@ async def test_a_clip_the_store_refused_is_still_attached_and_counted(
     assert media.saved == []
     ((attachment,),) = out["adapter"].attached
     assert attachment.content == MP4
-    assert recorded_metrics.get('nora.video.clip.keep', outcome="unstored") == 1
-    assert recorded_metrics.get('nora.video.clip.keep', outcome="stored") == 0
+    assert recorded_metrics.get('nora.video.clip.keep', state="unstored") == 1
+    assert recorded_metrics.get('nora.video.clip.keep', state="stored") == 0
 
 
 async def test_a_finished_clip_reaches_the_room_with_its_link(doctrine_store):

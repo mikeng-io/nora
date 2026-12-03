@@ -488,7 +488,7 @@ class HeartbeatLoop:
         operator asking "when did she stop being allowed in that group?" needs.
         """
         await self._store.mark(row.id, state, fired_at=now, outcome=outcome)
-        _REMINDERS_FIRED.add(1, {"outcome": outcome})
+        _REMINDERS_FIRED.add(1, {"delivery": outcome})
 
 
 def _state_for(outcome: str) -> ReminderState:
@@ -586,5 +586,5 @@ async def recover(*, store: ReminderStore, metrics: Any, now: datetime) -> int:
     # One increment per REMINDER, matching every other site on this series: the
     # metric counts reminders resolved, so a sweep of three must move it by
     # three or the totals stop reconciling.
-    _REMINDERS_FIRED.add(swept, {"outcome": 'failed_error'})
+    _REMINDERS_FIRED.add(swept, {"delivery": 'failed_error'})
     return swept

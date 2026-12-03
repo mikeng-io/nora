@@ -158,7 +158,7 @@ def _outcome(metrics: Any, message: NormalizedMessage, value: IngestOutcome) -> 
         _INGEST_OUTCOMES.add(1, {
             "platform": message.platform,
             "conversation_type": message.conversation_type,
-            "outcome": value,
+            "admission": value,
         })
     except Exception:  # an observation must never stop an ingest
         log.debug("ingest outcome %r not counted", value, exc_info=True)

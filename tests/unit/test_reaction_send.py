@@ -181,7 +181,7 @@ async def test_an_unsupported_reaction_is_counted_apart_from_a_failed_send(
     assert (await tool.call(emoji='👍', reply_to=1))['status'] == 'unavailable'
     react.assert_awaited_once_with(target=TARGET, emoji='👍', to_author='sender',
                                   to_timestamp=1000, to_message_id='')
-    assert recorded_metrics.get('nora.agent.reactions', phase='reply', outcome='unsupported',
+    assert recorded_metrics.get('nora.agent.reactions', phase='reply', delivery='unsupported',
                        platform='signal') == 1
-    assert recorded_metrics.get('nora.agent.replies', outcome='failed', platform='signal') == 0
+    assert recorded_metrics.get('nora.agent.replies', delivery='failed', platform='signal') == 0
     assert not delivery.delivered and not store.reactions

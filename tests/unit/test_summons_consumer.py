@@ -69,13 +69,13 @@ def test_a_card_is_queued_only_when_the_summons_is_on_and_counted_either_way(rec
     off = SummonsInbox(enabled=False, metrics=metrics)
     off.offer(_card())
     assert len(off) == 0
-    assert recorded_metrics.get('nora.summons.intake', outcome="disabled") == 1
+    assert recorded_metrics.get('nora.summons.intake', state="disabled") == 1
     on = SummonsInbox(enabled=True, metrics=metrics)
     on.offer(_card())
     assert len(on) == 1
-    assert recorded_metrics.get('nora.summons.intake', outcome="queued") == 1
+    assert recorded_metrics.get('nora.summons.intake', state="queued") == 1
     on.malformed()
-    assert recorded_metrics.get('nora.summons.intake', outcome="malformed") == 1
+    assert recorded_metrics.get('nora.summons.intake', state="malformed") == 1
 
 
 async def test_a_full_inbox_drops_the_oldest_card_and_counts_it(recorded_metrics):
@@ -83,7 +83,7 @@ async def test_a_full_inbox_drops_the_oldest_card_and_counts_it(recorded_metrics
     inbox = SummonsInbox(enabled=True, metrics=metrics, maxsize=2)
     for i in range(3):
         inbox.offer(_card(message_id=f"mid.${i}"))
-    assert recorded_metrics.get('nora.summons.intake', outcome="overflow") == 1
+    assert recorded_metrics.get('nora.summons.intake', state="overflow") == 1
     assert [(await inbox.get(wait_seconds=0)).message_id for _ in range(2)] == [
         "mid.$1", "mid.$2",
     ]
@@ -134,7 +134,7 @@ async def test_the_same_card_delivered_twice_is_worked_once(recorded_metrics, wo
     await consumer.step(wait_seconds=0)
     assert len(world.ledger._rows) == 1
     assert len(_reads(world.fake)) == 2
-    assert recorded_metrics.get('nora.app.summons', outcome="already_claimed",
+    assert recorded_metrics.get('nora.app.summons', state="already_claimed",
                              mode="dry_run") == 1
 
 

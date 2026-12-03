@@ -128,7 +128,7 @@ class SummonsConsumer:
                     "now %s (never retried: whether a comment went out is "
                     "unknown)", n, state,
                 )
-                APP_SUMMONS.add(n, {"outcome": state, "mode": self._occasion.mode})
+                APP_SUMMONS.add(n, {"state": state, "mode": self._occasion.mode})
         return sum(swept.values())
 
     async def step(self, *, wait_seconds: float | None = RETRY_SECONDS) -> None:

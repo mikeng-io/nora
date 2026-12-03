@@ -647,7 +647,7 @@ async def test_custody_runs_once_per_new_item_and_never_for_a_dedupe(
     assert items["f1"] in world.blobs.blobs and items["f2"] in world.blobs.blobs
     assert {o.source for o in world.media_objects.saved} == {"social"}
     assert recorded_metrics.get(
-        'nora.social.custody', network="instagram", outcome="stored",
+        'nora.social.custody', network="instagram", state="stored",
     ) == 2
 
 
@@ -660,7 +660,7 @@ async def test_an_item_whose_bytes_did_not_arrive_is_recorded_without_them(
     await world.poller().tick()
     assert await world.items() == {"f1": None}
     assert recorded_metrics.get(
-        'nora.social.custody', network="instagram", outcome="not_found",
+        'nora.social.custody', network="instagram", state="not_found",
     ) == 1
 
 
@@ -958,7 +958,7 @@ async def test_the_backfill_pages_back_until_fifty_items(recorded_metrics, world
     assert await backfilled(world, "ada") == 50, "the first page's 12 count toward the 50"
     assert ended(world, "max_items") == 1
     assert recorded_metrics.get(
-        'nora.social.backfill.items', network="instagram", outcome="past_limit",
+        'nora.social.backfill.items', network="instagram", state="past_limit",
     ) == 10, "the rest of the fifth page is not recorded"
     assert [r[:2] for r in await world.polls("ada")][-1] == ("backfill", "read_ok")
 
@@ -977,7 +977,7 @@ async def test_the_backfill_stops_at_ninety_days(recorded_metrics, world) -> Non
     assert await backfilled(world, "ada") == 30, "every post inside 90 days, none past it"
     assert ended(world, "max_days") == 1
     assert recorded_metrics.get(
-        'nora.social.backfill.items', network="instagram", outcome="past_limit",
+        'nora.social.backfill.items', network="instagram", state="past_limit",
     ) == 6
 
 

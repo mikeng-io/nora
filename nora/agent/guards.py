@@ -393,10 +393,10 @@ class Deliverer:
         self._last_outcome = "sent" if ok else "send_failed" if supported else "unsupported"
         AGENT_REACTIONS.add(
             1,
-            {"phase": 'reply', "platform": self._target.platform, "outcome": status},
+            {"phase": 'reply', "platform": self._target.platform, "delivery": status},
         )
         if supported:
-            _AGENT_REPLIES.add(1, {"platform": self._target.platform, "outcome": status})
+            _AGENT_REPLIES.add(1, {"platform": self._target.platform, "delivery": status})
         if not ok and supported:
             self._silent_failure('send_failed')
         if not ok:
@@ -476,13 +476,13 @@ class Deliverer:
         text, carried = self._links.apply(text, final=source != "tool")
         documents = self._links.documents_added - documents_before
         if carried - documents > 0:
-            _REPLY_LINKS_CARRIED.add(1, {"outcome": 'appended'})
+            _REPLY_LINKS_CARRIED.add(1, {"action": 'appended'})
         if documents:
-            _REPLY_LINKS_CARRIED.add(1, {"outcome": 'document_added'})
+            _REPLY_LINKS_CARRIED.add(1, {"action": 'document_added'})
         if self._links.stripped > stripped_before:
             # R-100: a link to one of our documents that no tool handed her this
             # turn.
-            _REPLY_LINKS_CARRIED.add(1, {"outcome": 'stripped'})
+            _REPLY_LINKS_CARRIED.add(1, {"action": 'stripped'})
             if not text.strip() and not attachments:
                 # R-4 again, on what is left: a reply that was only a made-up link
                 # is now empty, and a blank message must not go out.
@@ -662,7 +662,7 @@ class Deliverer:
             # `sent_texts` and never feeds her Honcho self-model card.
             if source != "fallback" and (not attachments or outbound.text.strip()):
                 self._sent_texts.append(outbound.text)
-            _AGENT_REPLIES.add(1, {"platform": self._target.platform, "outcome": 'sent'})
+            _AGENT_REPLIES.add(1, {"platform": self._target.platform, "delivery": 'sent'})
             # DEC-83: the group can see the reply now, so mark the turn done now
             # rather than when the agent loop drains, a whole extra model round
             # trip later. Told to a collaborator, not a callback (the
@@ -676,10 +676,10 @@ class Deliverer:
             # Not a proven non-send: its own status and reason, never folded
             # into `failed` — and still a possible silent failure, so the
             # counter keeps it visible under the honest reason.
-            _AGENT_REPLIES.add(1, {"platform": self._target.platform, "outcome": 'uncertain'})
+            _AGENT_REPLIES.add(1, {"platform": self._target.platform, "delivery": 'uncertain'})
             self._silent_failure('send_uncertain')
         else:
-            _AGENT_REPLIES.add(1, {"platform": self._target.platform, "outcome": 'failed'})
+            _AGENT_REPLIES.add(1, {"platform": self._target.platform, "delivery": 'failed'})
             self._silent_failure('send_failed')
         if result.ok:
             # R-100: a document link that went out in this message is not added
@@ -687,7 +687,7 @@ class Deliverer:
             self._links.mark_sent(text)
             if carried_media:
                 self._links.media_sent()
-                _REPLY_LINKS_CARRIED.add(1, {"outcome": 'media_attached'})
+                _REPLY_LINKS_CARRIED.add(1, {"action": 'media_attached'})
         # The row still RESOLVES on an uncertain send — as `uncertain`, not
         # `failed` (a pending row would keep the live_invocation owner valid
         # and invite a blind second send; calling it failed misreports an
@@ -860,14 +860,14 @@ class ToolCallLog(HookProvider):
                 created_at=self._clock(),
             )
             await self._store.append(entry)
-            _TOOL_CALL_LOG_WRITES.add(1, {"tool": name, "outcome": 'ok'})
+            _TOOL_CALL_LOG_WRITES.add(1, {"tool": name, "state": 'ok'})
         except Exception:
             # Decoration on a turn that has already completed correctly without
             # it: a log write must never cost the reply that already went out.
             log.exception("ToolCallLog write failed; ignoring")
             _TOOL_CALL_LOG_WRITES.add(
                 1,
-                {"tool": name if 'name' in locals() else 'unknown', "outcome": 'failed'},
+                {"tool": name if 'name' in locals() else 'unknown', "state": 'failed'},
             )
 
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:

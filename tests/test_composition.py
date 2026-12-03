@@ -713,7 +713,7 @@ async def test_boot_recovery_counts_the_rows_it_swept(recorded_metrics, cfg, cle
     await build_dependencies(cfg)
 
     assert recorded_metrics.get(
-        'nora.reminders.fired', outcome="failed_error",
+        'nora.reminders.fired', delivery="failed_error",
     ) == 1
 
 
@@ -750,7 +750,7 @@ async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(
     await build_dependencies(cfg)
 
     assert recorded_metrics.get(
-        'nora.compute.jobs.delivered', outcome="failed_error",
+        'nora.compute.jobs.delivered', delivery="failed_error",
     ) == 1
 
 

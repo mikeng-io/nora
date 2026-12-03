@@ -434,4 +434,4 @@ class UnitRollups:
         return outcome
 
     def _count(self, kind: str, outcome: StimulusOutcome) -> None:
-        _ROLLUP_STIMULI.add(1, {"kind": kind, "outcome": outcome})
+        _ROLLUP_STIMULI.add(1, {"kind": kind, "state": outcome})

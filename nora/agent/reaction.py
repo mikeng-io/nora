@@ -182,7 +182,7 @@ class ReactionPicker:
         self._timeout_seconds = timeout_seconds
 
     def _count(self, outcome: str) -> None:
-        _AGENT_REACTION.add(1, {"outcome": outcome})
+        _AGENT_REACTION.add(1, {"state": outcome})
 
     async def pick(self, *, recent: str, reply: str) -> Reaction | None:
         try:

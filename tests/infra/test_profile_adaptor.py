@@ -160,7 +160,7 @@ async def test_a_refused_write_answers_the_rule_it_broke_and_stages_nothing(reco
     answer = await write(ops=[{**TRAIT, "citations": ["41", "42"]}])
     assert answer["status"] == "refused"
     assert [r["reason"] for r in answer["refusals"]] == ["induced_instances"]
-    assert recorded_metrics.get('nora.profile.session', outcome="refused") == 1
+    assert recorded_metrics.get('nora.profile.session', state="refused") == 1
     with pytest.raises(AccountNotRecordableError):
         await _settle(adaptor)
     assert await SqlProfileStore(env, screen=lambda _t: None).account_heads(key=KEY) == ()
@@ -173,8 +173,8 @@ async def test_an_unsettled_person_batch_is_never_abandoned(recorded_metrics, en
         await adaptor.inputs(key=KEY, batch=BATCH)
         with pytest.raises(AccountNotRecordableError):
             await _settle(adaptor)
-    assert recorded_metrics.get('nora.profile.session', outcome="unsettled") == 5
-    assert recorded_metrics.get('nora.profile.session', outcome="abandoned") == 0
+    assert recorded_metrics.get('nora.profile.session', state="unsettled") == 5
+    assert recorded_metrics.get('nora.profile.session', state="abandoned") == 0
 
 
 async def test_a_write_landing_between_read_and_commit_writes_nothing(env):

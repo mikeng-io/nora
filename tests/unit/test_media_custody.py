@@ -370,7 +370,7 @@ async def test_a_discord_ref_is_never_fetched_by_the_signal_source(recorded_metr
     assert signal_source.fetched == [], "the Signal source must not see a Discord ref"
     assert out.body == message.body
     assert recorded_metrics.get('nora.media.custody', platform="discord",
-                        outcome="not_supported") == 1
+                        state="not_supported") == 1
 
 
 async def test_custody_puts_the_handle_in_the_body_and_the_hash_in_the_row(recorded_metrics):
@@ -389,7 +389,7 @@ async def test_custody_puts_the_handle_in_the_body_and_the_hash_in_the_row(recor
         MediaBlob(sha256=JPEG_SHA, media_type="image/jpeg", size=len(JPEG), filename="a.jpg"),
     )
     assert blobs.blobs[JPEG_SHA] == JPEG
-    assert recorded_metrics.get('nora.media.custody', outcome="stored") == 1
+    assert recorded_metrics.get('nora.media.custody', state="stored") == 1
     assert recorded_metrics.get('nora.media.attachments', label="image") == 1
 
 
@@ -538,8 +538,8 @@ async def test_an_unfetchable_attachment_records_the_message_without_a_claim(rec
     )
     assert out.body == "[image]"
     assert out.media_blobs == ()
-    assert recorded_metrics.get('nora.media.custody', outcome="not_found") == 1
-    assert recorded_metrics.get('nora.media.custody', outcome="stored") == 0
+    assert recorded_metrics.get('nora.media.custody', state="not_found") == 1
+    assert recorded_metrics.get('nora.media.custody', state="stored") == 0
 
 
 async def test_a_daemon_that_is_down_costs_the_bytes_and_never_the_message(recorded_metrics):
@@ -552,7 +552,7 @@ async def test_a_daemon_that_is_down_costs_the_bytes_and_never_the_message(recor
         blobs=FakeBlobStore(), metrics=metrics,
     )
     assert out.body == "[voice note]"
-    assert recorded_metrics.get('nora.media.custody', outcome="unreachable") == 1
+    assert recorded_metrics.get('nora.media.custody', state="unreachable") == 1
 
 
 async def test_a_disk_that_refuses_the_write_is_counted_not_swallowed(recorded_metrics):
@@ -566,7 +566,7 @@ async def test_a_disk_that_refuses_the_write_is_counted_not_swallowed(recorded_m
     )
     assert out.body == "[image]"
     assert out.media_blobs == ()
-    assert recorded_metrics.get('nora.media.custody', outcome="store_failed") == 1
+    assert recorded_metrics.get('nora.media.custody', state="store_failed") == 1
 
 
 async def test_custody_not_being_wired_is_counted_rather_than_passed_over(recorded_metrics):
@@ -582,7 +582,7 @@ async def test_custody_not_being_wired_is_counted_rather_than_passed_over(record
         sources=None, blobs=None, metrics=metrics,
     )
     assert out.body == "[image] [video]"
-    assert recorded_metrics.get('nora.media.custody', outcome="not_configured") == 2
+    assert recorded_metrics.get('nora.media.custody', state="not_configured") == 2
     assert recorded_metrics.get('nora.media.attachments') == 2
 
 
@@ -603,8 +603,8 @@ async def test_one_failure_among_several_does_not_cost_the_others_their_handles(
         f"[image {hashlib.sha256(png).hexdigest()[:6]}] [video] [document {JPEG_SHA[:6]}]"
     )
     assert len(out.media_blobs) == 2
-    assert recorded_metrics.get('nora.media.custody', outcome="stored") == 2
-    assert recorded_metrics.get('nora.media.custody', outcome="not_found") == 1
+    assert recorded_metrics.get('nora.media.custody', state="stored") == 2
+    assert recorded_metrics.get('nora.media.custody', state="not_found") == 1
 
 
 async def test_the_same_bytes_twice_are_stored_once_and_share_a_handle():

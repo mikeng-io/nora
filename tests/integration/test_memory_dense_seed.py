@@ -326,7 +326,7 @@ async def test_embedder_down_answers_partial_with_lexical_results(
     empty = await _search(engine, "nothing like this",
                           embedder=FakeQueryEmbedder(fail=OSError()), metrics=metrics)
     assert (empty.status, empty.hits) == ("partial", ())
-    assert recorded_metrics.get('nora.memory.search', outcome="partial") == 2
+    assert recorded_metrics.get('nora.memory.search', coverage="partial") == 2
 
 
 async def test_no_vectors_yet_falls_back_without_asking_the_embedder(engine: Any) -> None:

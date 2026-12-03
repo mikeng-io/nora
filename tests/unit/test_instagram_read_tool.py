@@ -570,7 +570,7 @@ async def test_the_call_is_counted_under_its_status(recorded_metrics, persons):
     read = _tools(persons, router, metrics=metrics)["instagram_read"]
     await read(what="story", person="River")
     assert recorded_metrics.get(
-        'nora.tool.calls', tool="instagram_read", outcome="refused",
+        'nora.tool.calls', tool="instagram_read", status="refused",
     ) == 1
 
 

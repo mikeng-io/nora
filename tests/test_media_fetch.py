@@ -698,8 +698,8 @@ async def test_a_second_fetch_of_the_same_hash_makes_no_mimo_call(recorded_metri
     second = await _call(tool, code=PNG_SHA[:6])
     assert first["description"] == second["description"] == "A red one-pixel square."
     assert wiring["vision"].calls == 1, "the second fetch called MiMo again"
-    assert recorded_metrics.get('nora.media.fetch', outcome="ok", cached="true") == 1
-    assert recorded_metrics.get('nora.media.fetch', outcome="ok", cached="false") == 1
+    assert recorded_metrics.get('nora.media.fetch', status="ok", cached="true") == 1
+    assert recorded_metrics.get('nora.media.fetch', status="ok", cached="false") == 1
 
 
 async def test_the_cache_survives_across_tags_not_just_within_one(wiring):

@@ -414,7 +414,7 @@ async def test_the_call_is_counted_and_the_query_is_never_logged(recorded_metric
     with caplog.at_level(logging.DEBUG):
         await search(query="secret_example_query")
     assert recorded_metrics.get(
-        'nora.tool.calls', tool="instagram_search", outcome="unavailable",
+        'nora.tool.calls', tool="instagram_search", status="unavailable",
     ) == 1
     assert fake.calls == [("GET", "/accounts", ["secret_example_query"])]
     # Nora's own log lines only: the FAKE bridge's aiohttp access log prints

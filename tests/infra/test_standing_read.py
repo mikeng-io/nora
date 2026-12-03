@@ -276,6 +276,6 @@ async def test_every_call_is_counted_by_its_status(recorded_metrics, engine, tmp
     await SqlStandingStore(engine).write(standing=_standing())
     await _call(tool)
     assert (
-        recorded_metrics.get("nora.tool.calls", tool="standing_read", outcome="nothing_found") == 1
+        recorded_metrics.get("nora.tool.calls", tool="standing_read", status="nothing_found") == 1
     )
-    assert recorded_metrics.get('nora.tool.calls', tool="standing_read", outcome="ok") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="standing_read", status="ok") == 1

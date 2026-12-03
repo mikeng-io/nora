@@ -45,6 +45,8 @@ from typing import Any, Literal, get_args
 import sqlalchemy as sa
 from opentelemetry.metrics import get_meter
 
+from nora.domain.outcomes import Outcome
+
 from .telemetry import BRIDGE_QUEUE_EVENTS, LIFECYCLE_EVENTS
 
 BRIDGE_INSPECTIONS = get_meter(__name__).create_counter("nora.bridge.inspections")
@@ -88,8 +90,8 @@ ACTION_OUTCOMES: frozenset[str] = frozenset(get_args(ActionOutcome))
 
 ACTION_OPS: frozenset[str] = frozenset({"send", "react", "edit", "typing"})
 
-InspectionResult = Literal["ok", "nothing_found", "unavailable"]
-INSPECTION_RESULTS: frozenset[str] = frozenset(get_args(InspectionResult))
+InspectionResult = Outcome
+INSPECTION_RESULTS: frozenset[Outcome] = frozenset(get_args(InspectionResult))
 
 #: `bridge_work` states that mean unfinished obligations (deferred depth) vs
 #: terminal-but-retained evidence (failure retention). Terminal states
@@ -444,7 +446,8 @@ class QueueInspector:
                     inspection.uncertain_actions,
                     {"platform": platform, "state": 'uncertain'},
                 )
-        BRIDGE_INSPECTIONS.add(1, {"platform": platform, "outcome": inspection.status})
+        outcome: Outcome = inspection.status
+        BRIDGE_INSPECTIONS.add(1, {"platform": platform, "outcome": outcome})
 
 
 def prime(metrics: Any, platforms: Sequence[str], *,
@@ -461,6 +464,7 @@ def prime(metrics: Any, platforms: Sequence[str], *,
     not-primed hole this function exists to close.
     """
     for platform in platforms:
+        result: Outcome
         for result in INSPECTION_RESULTS:
             BRIDGE_INSPECTIONS.add(0, {"platform": platform, "outcome": result})
         for event in LIFECYCLE_EVENTS:
@@ -469,8 +473,8 @@ def prime(metrics: Any, platforms: Sequence[str], *,
             for outcome in WORK_OUTCOMES:
                 BRIDGE_WORK_ATTEMPTS.add(
                     0,
-                    {"platform": platform, "kind": kind, "outcome": outcome},
+                    {"platform": platform, "kind": kind, "state": outcome},
                 )
         for op in action_ops:
             for outcome in ACTION_OUTCOMES:
-                BRIDGE_ACTIONS.add(0, {"platform": platform, "op": op, "outcome": outcome})
+                BRIDGE_ACTIONS.add(0, {"platform": platform, "op": op, "delivery": outcome})

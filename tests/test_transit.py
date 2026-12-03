@@ -695,7 +695,7 @@ async def test_the_tool_returns_the_three_states_and_counts_each_apart(recorded_
     # make "the API is down" and "no such bus" one number.
     for status in ("ok", "nothing_found", "unavailable"):
         assert recorded_metrics.get(
-            'nora.tool.calls', tool="transit", outcome=status,
+            'nora.tool.calls', tool="transit", status=status,
         ) == 1, status
 
 
@@ -709,7 +709,7 @@ async def test_the_tool_never_raises_into_the_agent_loop(recorded_metrics, opera
     out = await _call(wiring["transit"], route="K73")
     assert out["status"] == "unavailable"
     assert recorded_metrics.get(
-        'nora.tool.calls', tool="transit", outcome="unavailable",
+        'nora.tool.calls', tool="transit", status="unavailable",
     ) == 1
 
 

@@ -60,17 +60,17 @@ class SummonsInbox:
 
     def offer(self, card: SummonsCard) -> None:
         if not self._enabled:
-            _SUMMONS_INTAKE.add(1, {"outcome": 'disabled'})
+            _SUMMONS_INTAKE.add(1, {"state": 'disabled'})
             return
         if len(self._cards) >= self._maxsize:
             self._cards.popleft()
-            _SUMMONS_INTAKE.add(1, {"outcome": 'overflow'})
+            _SUMMONS_INTAKE.add(1, {"state": 'overflow'})
         self._cards.append(card)
-        _SUMMONS_INTAKE.add(1, {"outcome": 'queued'})
+        _SUMMONS_INTAKE.add(1, {"state": 'queued'})
         self._ready.set()
 
     def malformed(self) -> None:
-        _SUMMONS_INTAKE.add(1, {"outcome": 'malformed'})
+        _SUMMONS_INTAKE.add(1, {"state": 'malformed'})
 
     async def get(self, wait_seconds: float | None = None) -> SummonsCard | None:
         """The oldest queued card, waiting up to `wait_seconds` for one

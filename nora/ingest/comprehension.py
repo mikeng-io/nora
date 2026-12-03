@@ -69,6 +69,7 @@ from nora.domain.media import (
     sanitize_description,
 )
 from nora.domain.models import PersonRef
+from nora.domain.outcomes import Outcome
 from nora.domain.ports import (
     BlobStore,
     MediaDescription,
@@ -532,7 +533,7 @@ class MediaComprehension:
             return bool(existing.title or existing.description)
         return existing.comprehended
 
-    def _count(self, platform: str, label: str, status: str, reason: str) -> Perceived:
+    def _count(self, platform: str, label: str, status: Outcome, reason: str) -> Perceived:
         """Count one outcome, onto the metric and the span, and answer it."""
         _MEDIA_COMPREHENSION.add(
             1,

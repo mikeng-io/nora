@@ -37,7 +37,7 @@ async def running(cfg, monkeypatch):
 async def reloaded(file, outcome, count=1):
     async with asyncio.timeout(2):
         while current_metrics().get(  # noqa: ASYNC110 — observe the real asynchronous poller
-            "nora.config.reloads", file=file, outcome=outcome,
+            "nora.config.reloads", file=file, state=outcome,
         ) < count:
             await asyncio.sleep(0.005)
 
@@ -104,7 +104,7 @@ async def test_invalid_policy_keeps_the_last_applied_policy_and_counts_refused(r
     assert await admitted(running, "g2")
     assert not await admitted(running, "g1")
     await asyncio.sleep(0.04)
-    assert current_metrics().get("nora.config.reloads", outcome="refused") == 1
+    assert current_metrics().get("nora.config.reloads", state="refused") == 1
     assert running.config_reload.status()["policy"]["stale"]
 
 
@@ -117,7 +117,7 @@ async def test_restart_only_policy_change_refuses_the_entire_candidate(running, 
     assert await admitted(running, "g1")
     assert not await admitted(running, "g2")
     assert not running.ingest._allowlist.units_declared
-    assert current_metrics().get("nora.config.reloads", outcome="applied") == 0
+    assert current_metrics().get("nora.config.reloads", state="applied") == 0
 
 
 async def test_identity_reload_resolves_a_new_person_and_keeps_last_good(running, cfg):

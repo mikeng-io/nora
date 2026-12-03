@@ -212,7 +212,7 @@ async def test_a_person_who_is_not_in_this_room_is_not_tagged(recorded_metrics):
     out = await composer.compose(_draft("@Grant 你幾高?"))
 
     assert out.mentions == ()
-    assert recorded_metrics.get('nora.outbound.mentions', outcome="not_in_room") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', resolution="not_in_room") == 1
 
 
 async def test_an_unreadable_roster_tags_nobody_rather_than_guessing(recorded_metrics):
@@ -227,7 +227,7 @@ async def test_an_unreadable_roster_tags_nobody_rather_than_guessing(recorded_me
 
     assert out.text == "@Grant 你幾高?"
     assert out.mentions == ()
-    assert recorded_metrics.get('nora.outbound.mentions', outcome="roster_unavailable") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', resolution="roster_unavailable") == 1
 
 
 async def test_no_roster_source_at_all_tags_nobody():
@@ -271,7 +271,7 @@ async def test_an_ambiguous_handle_tags_neither_person(recorded_metrics):
     out = await composer.compose(_draft("@阿豹 你幾高?"))
 
     assert out.mentions == ()
-    assert recorded_metrics.get('nora.outbound.mentions', outcome="ambiguous") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', resolution="ambiguous") == 1
 
 
 async def test_a_person_with_no_id_form_on_this_platform_is_unresolved(recorded_metrics):
@@ -287,7 +287,7 @@ async def test_a_person_with_no_id_form_on_this_platform_is_unresolved(recorded_
     out = await composer.compose(_draft("@Ghost 你幾高?"))
 
     assert out.mentions == ()
-    assert recorded_metrics.get('nora.outbound.mentions', outcome="unresolved") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', resolution="unresolved") == 1
 
 
 # --------------------------------------------------------- discord platform
@@ -395,7 +395,7 @@ async def test_the_REAL_instagram_roster_is_what_lets_a_mention_resolve(
 
     (mention,) = out.mentions
     assert mention.recipient == IG_FBID
-    assert recorded_metrics.get('nora.outbound.mentions', outcome="sent") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', resolution="sent") == 1
 
 
 async def test_an_instagram_mention_carries_the_operator_recorded_handle():
@@ -489,7 +489,7 @@ async def test_a_discord_snowflake_is_accepted_as_the_preferred_recipient_form(r
     assert mention.start == 0
     assert mention.length == utf16_len("@Tyler Cortez")
     assert out.text == text                       # unchanged — see module docstring
-    assert recorded_metrics.get('nora.outbound.mentions', outcome="sent") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', resolution="sent") == 1
 
 
 async def test_a_discord_person_not_in_this_room_is_not_tagged(recorded_metrics):
@@ -502,7 +502,7 @@ async def test_a_discord_person_not_in_this_room_is_not_tagged(recorded_metrics)
     out = await composer.compose(_draft("@Tyler Cortez hi"))
 
     assert out.mentions == ()
-    assert recorded_metrics.get('nora.outbound.mentions', outcome="not_in_room") == 1
+    assert recorded_metrics.get('nora.outbound.mentions', resolution="not_in_room") == 1
 
 
 async def test_an_unknown_handle_on_discord_stays_plain_text():
@@ -644,7 +644,7 @@ async def test_a_url_in_the_reply_gets_its_card(recorded_metrics):
     out = await composer.compose(_draft(f"睇下 {CARD.url}"))
 
     assert out.preview == CARD
-    assert recorded_metrics.get('nora.link.previews', outcome="attached") == 1
+    assert recorded_metrics.get('nora.link.previews', state="attached") == 1
 
 
 async def test_a_reply_with_no_url_never_asks_for_a_card():
@@ -668,7 +668,7 @@ async def test_a_preview_that_cannot_be_built_never_costs_the_message(recorded_m
 
     assert out.text == f"睇下 {CARD.url}"
     assert out.preview is None
-    assert recorded_metrics.get('nora.link.previews', outcome="unavailable") == 1
+    assert recorded_metrics.get('nora.link.previews', state="unavailable") == 1
 
 
 async def test_a_preview_source_that_raises_never_costs_the_message():
@@ -699,7 +699,7 @@ async def test_a_fetched_card_carrying_an_identifier_is_dropped(recorded_metrics
     out = await composer.compose(_draft(f"睇下 {CARD.url}"))
 
     assert out.preview is None
-    assert recorded_metrics.get('nora.link.previews', outcome="blocked") == 1
+    assert recorded_metrics.get('nora.link.previews', state="blocked") == 1
     assert recorded_metrics.get('nora.egress.blocks', kind="phone") == 1
 
 

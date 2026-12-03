@@ -67,7 +67,7 @@ async def _react(indicator: Indicator, emoji: str, *, phase: str, remove: bool =
     react = getattr(indicator.adapter, "react", None)
     platform = indicator.target.platform
     if react is None:
-        AGENT_REACTIONS.add(1, {"platform": platform, "phase": phase, "outcome": 'unsupported'})
+        AGENT_REACTIONS.add(1, {"platform": platform, "phase": phase, "delivery": 'unsupported'})
         return
     try:
         result = await react(
@@ -81,7 +81,7 @@ async def _react(indicator: Indicator, emoji: str, *, phase: str, remove: bool =
         # or the tag's. Logged for the operator, counted, and dropped.
         log.warning("reaction %s failed (tag=%s)", phase, indicator.tag_id, exc_info=True)
         status = "failed"
-    AGENT_REACTIONS.add(1, {"platform": platform, "phase": phase, "outcome": status})
+    AGENT_REACTIONS.add(1, {"platform": platform, "phase": phase, "delivery": status})
 
 
 async def _place(indicator: Indicator) -> None:

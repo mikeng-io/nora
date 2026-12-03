@@ -317,7 +317,7 @@ class CognitionLessons:
 
         def _count(verb: str) -> None:
             _LESSONS_SESSION.add(1, {
-                "outcome": 'written' if verb == 'lesson_write' else 'retired',
+                "event": 'written' if verb == 'lesson_write' else 'retired',
             })
 
         return self._book.verbs(
@@ -353,5 +353,5 @@ class CognitionLessons:
         if retired:
             if "decayed" not in LESSONS_OUTCOMES:
                 raise ValueError("decayed is outside the outcome vocabulary")
-            _LESSONS_SESSION.add(float(retired), {"outcome": 'decayed'})
+            _LESSONS_SESSION.add(float(retired), {"event": 'decayed'})
         return retired

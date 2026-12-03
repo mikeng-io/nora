@@ -267,7 +267,7 @@ async def test_with_custody_unwired_the_row_is_recorded_and_the_loss_is_counted(
 
     assert store.rows[0]["body"] == "[voice note]"
     assert store.rows[0]["media_json"] is None
-    assert recorded_metrics.get('nora.media.custody', outcome="not_configured") == 1
+    assert recorded_metrics.get('nora.media.custody', state="not_configured") == 1
 
 
 AUDIO = b"\x00\xff pretend opus"
@@ -340,7 +340,7 @@ async def test_a_failed_transcription_still_records_the_voice_note_with_a_bare_h
 
     digest = hashlib.sha256(AUDIO).hexdigest()
     assert store.rows[0]["body"] == f"[voice note {digest[:6]}]"
-    assert recorded_metrics.get('nora.speech.transcriptions', outcome="error") == 1
+    assert recorded_metrics.get('nora.speech.transcriptions', outcome="unavailable", reason='error') == 1
 
 
 async def test_a_song_is_never_transcribed_even_when_a_transcriber_is_wired():
@@ -646,7 +646,7 @@ async def test_every_ingest_exit_exports_a_root(recorded_metrics, exported_spans
         assert exported, f"{outcome}: no tree exported"
         root = next((s for s in exported if s.name == "ingest"), None)
         assert root is not None, f"{outcome}: missing ingest span"
-        assert recorded_metrics.get('nora.ingest.outcomes', outcome=outcome) == 1, \
+        assert recorded_metrics.get('nora.ingest.outcomes', admission=outcome) == 1, \
             f"positive control: {outcome} did not actually run"
 
     assert set(_all_drivers(monkeypatch, metrics)) == _OUTCOMES
@@ -688,7 +688,7 @@ async def test_every_exit_is_counted_with_its_outcome(recorded_metrics, monkeypa
     metrics = metric_readback()
     for outcome, drive in _all_drivers(monkeypatch, metrics).items():
         await drive()
-        assert recorded_metrics.get('nora.ingest.outcomes', outcome=outcome) == 1, \
+        assert recorded_metrics.get('nora.ingest.outcomes', admission=outcome) == 1, \
             f"{outcome} was not counted"
 
     assert recorded_metrics.get('nora.ingest.outcomes') == len(_OUTCOMES), \
@@ -736,7 +736,7 @@ async def test_the_outcome_counter_says_which_platform_and_which_kind_of_room(re
 
     assert recorded_metrics.get(
         'nora.ingest.outcomes',
-        platform="signal", conversation_type="group", outcome="recorded",
+        platform="signal", conversation_type="group", admission="recorded",
     ) == 1
     assert recorded_metrics.get('nora.ingest.outcomes', platform="discord") == 0
 
@@ -795,7 +795,7 @@ async def test_an_undeclared_outcome_is_still_recorded_and_reported(recorded_met
         _outcome(metrics, _msg(), "something_nobody_declared")  # type: ignore[arg-type]
 
     assert recorded_metrics.get(
-        'nora.ingest.outcomes', outcome="something_nobody_declared",
+        'nora.ingest.outcomes', admission="something_nobody_declared",
     ) == 1
     assert "not in the declared vocabulary" in caplog.text
 

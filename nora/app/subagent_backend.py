@@ -134,7 +134,7 @@ class SubagentBackend:
                 document_ids=job.progress.document_ids, failure_reason="error",
             )
         job.finished_at = self._clock()
-        _SUBAGENT_JOBS.add(1, {"outcome": job.outcome.failure_reason or 'done'})
+        _SUBAGENT_JOBS.add(1, {"state": job.outcome.failure_reason or 'done'})
 
     async def _run_admitted(self, job: _Job) -> SubagentOutcome:
         """Run the job — inside the scope's `worker` segment when the queue
@@ -232,7 +232,7 @@ class SubagentBackend:
             return
         job.cancelled = True
         job.finished_at = self._clock()
-        _SUBAGENT_JOBS.add(1, {"outcome": 'cancelled'})
+        _SUBAGENT_JOBS.add(1, {"state": 'cancelled'})
 
     async def poll(self, *, job_id: str) -> JobResult:
         self._prune()

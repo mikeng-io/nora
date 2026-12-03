@@ -179,7 +179,8 @@ async def run(
             _STICKER_DESCRIPTIONS.add(1, {
                 "platform": message.platform,
                 "level": outcome.level,
-                "outcome": 'ok' if blob else outcome.reason or 'unavailable',
+                "outcome": "ok" if blob else "unavailable",
+                "reason": outcome.reason or "",
             })
         else:
             taken = await _take(ref=ref, source=source, blobs=blobs, metrics=metrics,
@@ -222,7 +223,8 @@ async def run(
                 else:
                     _SPEECH_TRANSCRIPTIONS.add(1, {
                         "platform": message.platform,
-                        "outcome": stt_outcome.reason or 'unavailable',
+                        "outcome": "unavailable",
+                        "reason": stt_outcome.reason or "",
                     })
         # A shared item's still picture is RECORDED as one, not only rendered
         # as one (`[cover image …]`): `media_json` is all `media_fetch` has
@@ -398,4 +400,4 @@ async def _take(
 
 
 def _count(metrics: Any, *, platform: str, status: str, n: int = 1) -> None:
-    _MEDIA_CUSTODY.add(n, {"platform": platform, "outcome": status})
+    _MEDIA_CUSTODY.add(n, {"platform": platform, "state": status})

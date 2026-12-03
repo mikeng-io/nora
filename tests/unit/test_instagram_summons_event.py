@@ -185,7 +185,7 @@ async def test_a_summons_reaches_the_sink_and_never_room_ingest(recorded_metrics
     first = await inbox.get(wait_seconds=0)
     second = await inbox.get(wait_seconds=0)
     assert (first.resolved, second.resolved) == (True, False)
-    assert recorded_metrics.get('nora.summons.intake', outcome="queued") == 2
+    assert recorded_metrics.get('nora.summons.intake', state="queued") == 2
 
 
 async def test_a_malformed_summons_is_counted_and_never_ingested(recorded_metrics):
@@ -198,7 +198,7 @@ async def test_a_malformed_summons_is_counted_and_never_ingested(recorded_metric
     )
     assert [m.body for m in got] == ["a room message"]
     assert len(inbox) == 0
-    assert recorded_metrics.get('nora.summons.intake', outcome="malformed") == 1
+    assert recorded_metrics.get('nora.summons.intake', state="malformed") == 1
 
 
 async def test_with_the_summons_off_a_card_is_counted_dropped_and_never_ingested(recorded_metrics):
@@ -208,7 +208,7 @@ async def test_with_the_summons_off_a_card_is_counted_dropped_and_never_ingested
     got = await _listen(adapter, [_event(), _message()], until=lambda got: len(got) >= 1)
     assert [m.body for m in got] == ["a room message"]
     assert len(inbox) == 0
-    assert recorded_metrics.get('nora.summons.intake', outcome="disabled") == 1
+    assert recorded_metrics.get('nora.summons.intake', state="disabled") == 1
 
 
 async def test_an_adapter_with_no_sink_drops_a_summons_and_ingests_nothing_of_it():

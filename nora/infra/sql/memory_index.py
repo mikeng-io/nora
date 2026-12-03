@@ -345,7 +345,7 @@ async def _guarded(
             kind, type(exc).__name__,
         )
         outcome = await _queue(conn, kind, source_ids, type(exc).__name__)
-    _MEMORY_PROJECTION.add(1, {"kind": kind, "outcome": outcome})
+    _MEMORY_PROJECTION.add(1, {"kind": kind, "state": outcome})
 
 
 async def _queue(
@@ -1365,7 +1365,7 @@ async def reproject_episodes(conn: AsyncConnection, *, metrics: Any = None) -> N
                 "memory projection of a build switch could not read (%s, %s)",
                 kind, type(exc).__name__,
             )
-            _MEMORY_PROJECTION.add(1, {"kind": kind, "outcome": 'lost'})
+            _MEMORY_PROJECTION.add(1, {"kind": kind, "state": 'lost'})
             continue
         stale = sorted(held - {e.key for e in found})
 

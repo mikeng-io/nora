@@ -155,4 +155,4 @@ class DoctrineCheck:
     def _count(self, outcome: str) -> None:
         if outcome not in CHECK_OUTCOMES:
             raise ValueError(f"nora_doctrine_check_total{{{outcome}}} is outside its vocabulary")
-        _DOCTRINE_CHECK.add(1, {"outcome": outcome})
+        _DOCTRINE_CHECK.add(1, {"verdict": outcome})

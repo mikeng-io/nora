@@ -225,7 +225,7 @@ async def test_a_lesson_rests_on_three_episodes_and_an_unanswered_one_counts(rec
     assert lesson.head.established_by == PROV["established_by"]
     assert (lesson.head.instruction_sha256, lesson.head.model) == (
         PROV["instruction_sha256"], "m")
-    assert recorded_metrics.get("nora.lessons.session", outcome="written") == 1
+    assert recorded_metrics.get("nora.lessons.session", event="written") == 1
 
 
 async def test_a_citation_of_an_episode_not_shown_is_refused(env):
@@ -257,7 +257,7 @@ async def test_a_session_sees_handles_never_ids_and_retires_by_handle(recorded_m
     gone = await v["lesson_retire"](lesson_id="l1", why="folded into another")
     assert gone["status"] == "ok" and gone["lesson_id"] == "L1"
     assert await env.book.active(unit=UNIT) == ()
-    assert recorded_metrics.get("nora.lessons.session", outcome="retired") == 1
+    assert recorded_metrics.get("nora.lessons.session", event="retired") == 1
 
 
 async def test_the_cursor_advances_only_when_the_session_takes(env):
@@ -304,7 +304,7 @@ async def test_the_horizon_retires_what_was_not_re_evidenced(recorded_metrics, e
 
     [left] = await env.book.active(unit=UNIT)
     assert left.head.body.endswith("then go quiet")
-    assert recorded_metrics.get("nora.lessons.session", outcome="decayed") == 1
+    assert recorded_metrics.get("nora.lessons.session", event="decayed") == 1
     assert old["lesson_id"] == "L1"
 
 

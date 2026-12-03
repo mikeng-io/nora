@@ -524,4 +524,4 @@ async def test_k_unavailable_on_a_database_error(
         await eng.dispose()
     assert found.status == "unavailable"
     assert found.hits == ()
-    assert recorded_metrics.get('nora.memory.search', outcome="unavailable") == 1
+    assert recorded_metrics.get('nora.memory.search', coverage="unavailable") == 1

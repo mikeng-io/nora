@@ -53,6 +53,8 @@ from nora.domain.media import (
 from nora.domain.models import TranscriptRow, UnattributedRow
 from nora.domain.ports import MediaLookup, MediaObjectStore
 
+from .outcomes import Outcome
+
 log = logging.getLogger("nora.domain.media_join")
 
 # The two row shapes a transcript is built from. A VALUE-constrained
@@ -107,7 +109,7 @@ DEFAULT_TIMEOUT_SECONDS = 3.0
 
 
 class JoinObserver(Protocol):
-    def outcome(self, path: str, status: str, reason: str) -> None: ...
+    def outcome(self, path: str, status: Outcome, reason: str) -> None: ...
 
     def cost(self, path: str, elapsed_seconds: float, blobs: int) -> None: ...
 
@@ -265,7 +267,7 @@ class MediaJoin:
             self._store.lookup(sha256s=shas), timeout=self._timeout,
         )
 
-    def _count(self, path: str, status: str, reason: str) -> None:
+    def _count(self, path: str, status: Outcome, reason: str) -> None:
         # The runtime half of the vocabulary check. `Metrics.inc` would take
         # any string, and some call sites are in packages `make gate`'s mypy
         # does not cover, so a typo'd label would render as its own series.

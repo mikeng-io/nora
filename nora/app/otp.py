@@ -117,7 +117,7 @@ class OtpService:
         except Exception as error:  # noqa: BLE001 — public requests never disclose the roster
             log.error("OTP request unavailable: %s", type(error).__name__)
             outcome = "unavailable"
-        _OTP_REQUESTS.add(1, {"platform": platform, "outcome": outcome})
+        _OTP_REQUESTS.add(1, {"platform": platform, "state": outcome})
         return str(challenge_id)
 
     async def _request(
@@ -206,14 +206,14 @@ class OtpService:
                 challenge_id=parsed, purpose=purpose, code_hash=self._hash(parsed, code),
                 now=self._clock(), max_attempts=self._max_attempts,
             )
-        _OTP_CHECKS.add(1, {"outcome": 'ok' if person_id else 'refused'})
+        _OTP_CHECKS.add(1, {"state": 'ok' if person_id else 'refused'})
         return person_id
 
     async def verify_account(
         self, *, challenge_id: str, code: str, purpose: str,
     ) -> VerifiedAccountCode | None:
         if purpose != "sign_in":
-            _OTP_CHECKS.add(1, {"outcome": 'refused'})
+            _OTP_CHECKS.add(1, {"state": 'refused'})
             return None
         receipt = None
         try:
@@ -229,11 +229,11 @@ class OtpService:
             binding = proof.binding if proof is not None else None
             if (receipt is not None and proof is not None and binding is not None
                     and await self._identities.current(receipt)):
-                _OTP_CHECKS.add(1, {"outcome": 'ok'})
+                _OTP_CHECKS.add(1, {"state": 'ok'})
                 return VerifiedAccountCode(challenge_id, receipt.person_id, proof.account,
                                            binding, self._clock())
         except Exception as error:
-            _OTP_CHECKS.add(1, {"outcome": 'unavailable'})
+            _OTP_CHECKS.add(1, {"state": 'unavailable'})
             raise OtpUnavailableError("OTP identity verification unavailable") from error
-        _OTP_CHECKS.add(1, {"outcome": 'refused'})
+        _OTP_CHECKS.add(1, {"state": 'refused'})
         return None

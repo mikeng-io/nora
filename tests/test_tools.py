@@ -746,7 +746,7 @@ async def test_the_tools_without_a_counter_of_their_own_now_have_one(recorded_me
     await _call(tools["load_transcript"], limit=40)
     await _call(tools["send_reply"], text="hello")
     for tool in ("now", "load_transcript", "send_reply"):
-        assert recorded_metrics.get('nora.tool.calls', tool=tool, outcome="ok") == 1, tool
+        assert recorded_metrics.get('nora.tool.calls', tool=tool, status="ok") == 1, tool
 
 
 async def test_the_new_counter_never_double_counts_a_room_scoped_tool(recorded_metrics, wiring):
@@ -778,9 +778,9 @@ async def test_a_tool_that_could_not_answer_is_counted_apart_from_one_that_did(
     monkeypatch.setattr(wiring["store"], "recent", boom)
     monkeypatch.setattr(wiring["store"], "recent_before", boom)
     await _call(wiring["tools"]["load_transcript"], limit=40)
-    assert recorded_metrics.get('nora.tool.calls', tool="load_transcript", outcome="ok") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="load_transcript", status="ok") == 1
     assert (
-        recorded_metrics.get("nora.tool.calls", tool="load_transcript", outcome="unavailable") == 1
+        recorded_metrics.get("nora.tool.calls", tool="load_transcript", status="unavailable") == 1
     )
 
 
@@ -799,8 +799,8 @@ async def test_a_refused_send_is_not_counted_as_a_sent_one(recorded_metrics, wir
     for text in sent:
         assert await _call(tools["send_reply"], text=text) == "sent"
     assert await _call(tools["send_reply"], text="one too many") == "refused"
-    assert recorded_metrics.get('nora.tool.calls', tool="send_reply", outcome="ok") == cap
-    assert recorded_metrics.get('nora.tool.calls', tool="send_reply", outcome="refused") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="send_reply", status="ok") == cap
+    assert recorded_metrics.get('nora.tool.calls', tool="send_reply", status="refused") == 1
     assert wiring["sink"].texts == sent
 
 
@@ -829,8 +829,8 @@ async def test_calculate_is_counted_by_how_it_answered(recorded_metrics, wiring)
     tools = wiring["tools"]
     await _call(tools["calculate"], expression="(1200 + 285) / 5")
     await _call(tools["calculate"], expression="__import__('os').system('x')")
-    assert recorded_metrics.get('nora.tool.calls', tool="calculate", outcome="ok") == 1
-    assert recorded_metrics.get('nora.tool.calls', tool="calculate", outcome="refused") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="calculate", status="ok") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="calculate", status="refused") == 1
 
 
 async def test_calculate_never_raises_into_the_agent_loop(wiring):
@@ -1718,7 +1718,7 @@ async def test_search_memory_workspace_withholds_what_she_may_not_repeat(
     # Counted on the TOOL series, not `nora_room_lookups_total` — this verb
     # has no room, and the room series' alert would mislabel it.
     assert recorded_metrics.get('nora.tool.calls',
-                       tool="search_memory_workspace", outcome="withheld") == 1
+                       tool="search_memory_workspace", status="withheld") == 1
 
 
 async def test_search_memory_workspace_an_outage_is_unavailable(wiring):

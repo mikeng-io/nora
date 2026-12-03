@@ -558,7 +558,7 @@ async def test_the_tool_counts_the_states_apart(recorded_metrics, google):
     assert await _status(origin="天水圍站", destination="Yoho Mall") == "unavailable"
     for status in ("ok", "no_route", "unavailable"):
         assert recorded_metrics.get(
-            'nora.tool.calls', tool="route", outcome=status,
+            'nora.tool.calls', tool="route", status=status,
         ) == 1, status
 
 

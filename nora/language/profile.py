@@ -694,7 +694,7 @@ class ProfilePersonAdaptor:
     def _count(self, outcome: str, n: int = 1) -> None:
         if outcome not in PROFILE_OUTCOMES:
             raise ValueError(f"Unknown profile session outcome {outcome!r}")
-        _PROFILE_SESSION.add(float(n), {"outcome": outcome})
+        _PROFILE_SESSION.add(float(n), {"state": outcome})
 
     async def inputs(self, *, key: str, batch: Sequence[Any]) -> str:
         """Current unit identity, source evidence and held lines; empty when nothing is new."""

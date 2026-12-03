@@ -946,7 +946,7 @@ class MemorySearch:
             return {"status": "unavailable", "note": "The graph could not be read."}
 
     def _count(self, status: SearchStatus) -> MemorySearchResult:
-        _MEMORY_SEARCH.add(1, {"outcome": status})
+        _MEMORY_SEARCH.add(1, {"coverage": status})
         return MemorySearchResult(status)
 
     async def search(
@@ -1039,7 +1039,7 @@ class MemorySearch:
         status: SearchStatus = (
             "partial" if incomplete else "ok" if ranked else "nothing_found"
         )
-        _MEMORY_SEARCH.add(1, {"outcome": status})
+        _MEMORY_SEARCH.add(1, {"coverage": status})
         return MemorySearchResult(status, tuple(ranked))
 
 

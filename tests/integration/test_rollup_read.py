@@ -418,7 +418,7 @@ async def test_every_call_is_counted_by_its_status(recorded_metrics, engine, bui
     await _call(tool, kind="daybook", subject="Ada", interval="2026-01-01")
     await _call(tool, kind="daybook", subject="Ada", interval="nope")
     for status in ("ok", "nothing_found", "unavailable"):
-        assert recorded_metrics.get('nora.tool.calls', tool="rollup_read", outcome=status) == 1
+        assert recorded_metrics.get('nora.tool.calls', tool="rollup_read", status=status) == 1
 
 
 # ---- an empty subject is never «everyone» --------------------------------------------------------

@@ -218,7 +218,7 @@ async def test_a_revoked_conversation_never_fires(recorded_metrics):
     assert fired == []
     assert (await store.get(row.id)).state is ReminderState.FAILED
     assert (await store.get(row.id)).outcome == "failed_policy"
-    assert recorded_metrics.get('nora.reminders.fired', outcome="failed_policy") == 1
+    assert recorded_metrics.get('nora.reminders.fired', delivery="failed_policy") == 1
     # The GRANT is (room, person), so the row's requester has to be in the
     # question. A screen that passed `person_id=None` would be refused here
     # anyway — and would silently ALLOW in a `persons = "*"` room, which is the
@@ -291,7 +291,7 @@ async def test_the_slot_is_released_even_when_fire_raises(recorded_metrics):
     assert slots.held(KEY) is False
     assert (await store.get(row.id)).state is ReminderState.FAILED
     assert (await store.get(row.id)).outcome == "failed_error"
-    assert recorded_metrics.get('nora.reminders.fired', outcome="failed_error") == 1
+    assert recorded_metrics.get('nora.reminders.fired', delivery="failed_error") == 1
 
 
 async def test_the_liveness_gauge_climbs_when_nothing_is_ticking():
@@ -350,7 +350,7 @@ async def test_an_outcome_that_is_not_sent_resolves_the_row_failed(recorded_metr
     assert resolved.state is ReminderState.FAILED
     assert resolved.outcome == outcome
     assert resolved.fired_at == T0
-    assert recorded_metrics.get('nora.reminders.fired', outcome=outcome) == 1
+    assert recorded_metrics.get('nora.reminders.fired', delivery=outcome) == 1
 
 
 async def test_the_sent_outcome_is_the_only_one_that_is_done():
@@ -496,7 +496,7 @@ async def test_boot_recovery_counts_every_row_it_sweeps(recorded_metrics):
 
     assert await recover(store=store, metrics=metrics, now=T0) == 2
 
-    assert recorded_metrics.get('nora.reminders.fired', outcome="failed_error") == 2
+    assert recorded_metrics.get('nora.reminders.fired', delivery="failed_error") == 2
     assert (await store.get(stuck_a.id)).state is ReminderState.FAILED
     # The sweep's own timestamp reaches the row, so «when was this handled?» has
     # an answer for the rows a crash ate — the ones it has an answer for
@@ -514,7 +514,7 @@ async def test_recovery_that_sweeps_nothing_counts_nothing(recorded_metrics):
 
     assert await recover(store=store, metrics=metrics, now=T0) == 0
 
-    assert recorded_metrics.get('nora.reminders.fired', outcome="failed_error") == 0
+    assert recorded_metrics.get('nora.reminders.fired', delivery="failed_error") == 0
 
 
 def test_the_liveness_gauge_reads_a_sentinel_when_no_loop_exists(monkeypatch):
@@ -558,7 +558,7 @@ async def test_rows_of_two_kinds_same_requester_are_two_turns(recorded_metrics):
     assert (await store.get(other.id)).state is ReminderState.DONE
     # Per-row counter: two reminders resolved, one per row, whatever the
     # turn split.
-    assert recorded_metrics.get('nora.reminders.fired', outcome="sent") == 2
+    assert recorded_metrics.get('nora.reminders.fired', delivery="sent") == 2
 
 
 # ---- the proactive kind -------------
@@ -643,7 +643,7 @@ async def test_a_silent_proactive_turn_resolves_done_with_outcome_silent(recorde
     resolved = await store.get(row.id)
     assert resolved.state is ReminderState.DONE
     assert resolved.outcome == "silent"
-    assert recorded_metrics.get('nora.reminders.fired', outcome="silent") == 1
+    assert recorded_metrics.get('nora.reminders.fired', delivery="silent") == 1
 
 
 async def test_a_proactive_row_is_screened_on_the_flag_not_on_a_person():

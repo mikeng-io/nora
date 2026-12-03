@@ -435,7 +435,7 @@ async def test_status(
     metrics = metric_readback()
     found = await _search(FakeMemoryIndex(nodes, state=state, embed_model=M), metrics=metrics)
     assert found.status == status
-    assert recorded_metrics.get('nora.memory.search', outcome=status) == 1
+    assert recorded_metrics.get('nora.memory.search', coverage=status) == 1
 
 
 async def test_the_lexical_fallback_is_always_partial_never_nothing_found() -> None:
@@ -582,7 +582,7 @@ async def test_any_error_is_unavailable_and_counted(recorded_metrics) -> None:
     metrics = metric_readback()
     found = await _search(FakeMemoryIndex([_msg("1", "ramen")], fail=OSError()), metrics=metrics)
     assert (found.status, found.hits) == ("unavailable", ())
-    assert recorded_metrics.get('nora.memory.search', outcome="unavailable") == 1
+    assert recorded_metrics.get('nora.memory.search', coverage="unavailable") == 1
 
 
 async def test_a_room_outside_the_policy_is_unavailable() -> None:
@@ -668,7 +668,7 @@ async def test_a_scope_that_raises_is_unavailable_and_counted(
     metrics = metric_readback()
     found = await _search(FakeMemoryIndex([_msg("1", "ramen")]), metrics=metrics)
     assert found.status == "unavailable"
-    assert recorded_metrics.get('nora.memory.search', outcome="unavailable") == 1
+    assert recorded_metrics.get('nora.memory.search', coverage="unavailable") == 1
 
 
 def test_a_social_medium_carries_no_handle_and_says_what_it_is() -> None:

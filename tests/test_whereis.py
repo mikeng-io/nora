@@ -1094,8 +1094,8 @@ async def test_saved_places_says_unavailable_when_the_read_fails(persons):
     assert out["status"] == "unavailable"
     assert "names" not in out                    # never an empty list on a failure
     m = "nora.tool.calls"
-    assert metrics.get(m, tool="saved_places", outcome="unavailable") == 1
-    assert metrics.get(m, tool="saved_places", outcome="ok") == 0
+    assert metrics.get(m, tool="saved_places", status="unavailable") == 1
+    assert metrics.get(m, tool="saved_places", status="ok") == 0
 
 
 async def test_saved_places_unavailable_when_presence_not_wired(persons):

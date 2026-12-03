@@ -224,7 +224,7 @@ async def test_an_item_is_perceived_once_and_told_what_it_is(recorded_metrics, w
     assert context.startswith("This is one frame of a story on Instagram, posted ")
     posted = (world.clock.now - timedelta(days=1, hours=1)).astimezone(HK)
     assert f"posted {posted:%Y-%m-%d %H:%M}" in context
-    assert recorded_metrics.get('nora.app.perception', source="social", outcome="ok") == 1
+    assert recorded_metrics.get('nora.app.perception', source="social", state="ok") == 1
 
 
 async def test_a_frame_whose_bytes_expired_unread_is_failed_as_expired_with_no_call(world) -> None:

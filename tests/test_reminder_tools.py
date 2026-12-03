@@ -202,7 +202,7 @@ async def test_remind_refuses_on_a_fire_turn(recorded_metrics):
     assert result["status"] == "refused"
     assert result["note"]
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="fire_turn") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="fire_turn") == 1
 
 
 async def test_a_tag_turn_is_not_a_fire_turn():
@@ -234,7 +234,7 @@ async def test_remind_refuses_an_unmapped_requester(recorded_metrics):
     assert result["status"] == "refused"
     assert result["note"]
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="unmapped") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="unmapped") == 1
 
 
 # ---- the three caps and the two clock refusals -------------------------------
@@ -251,7 +251,7 @@ async def test_remind_refuses_past_the_pending_cap(recorded_metrics):
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 2
-    assert recorded_metrics.get('nora.reminders.created', outcome="too_many") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="too_many") == 1
 
 
 async def test_remind_refuses_a_time_in_the_past(recorded_metrics):
@@ -265,7 +265,7 @@ async def test_remind_refuses_a_time_in_the_past(recorded_metrics):
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="past") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="past") == 1
 
 
 async def test_remind_refuses_inside_min_lead_seconds(recorded_metrics):
@@ -283,7 +283,7 @@ async def test_remind_refuses_inside_min_lead_seconds(recorded_metrics):
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="too_soon") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="too_soon") == 1
 
 
 async def test_remind_refuses_beyond_max_horizon_days(recorded_metrics):
@@ -298,7 +298,7 @@ async def test_remind_refuses_beyond_max_horizon_days(recorded_metrics):
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="too_far") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="too_far") == 1
 
 
 async def test_remind_refuses_a_when_it_cannot_read(recorded_metrics):
@@ -313,7 +313,7 @@ async def test_remind_refuses_a_when_it_cannot_read(recorded_metrics):
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="unparseable") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="unparseable") == 1
 
 
 async def test_remind_is_unavailable_rather_than_broken_without_a_store():
@@ -410,7 +410,7 @@ async def test_a_created_row_carries_the_requesters_own_sentence_and_this_room(r
     assert row.created_at == T0
     assert row.state is ReminderState.PENDING
     assert result["id"] == str(row.id)
-    assert recorded_metrics.get('nora.reminders.created', outcome="created") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="ok", reason="created") == 1
 
 
 async def test_a_when_without_an_offset_is_read_in_noras_own_zone():
@@ -861,7 +861,7 @@ async def test_remind_refuses_a_repeat_it_does_not_have(recorded_metrics):
     assert result["status"] == "refused"
     assert result["note"]
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="bad_repeat") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="bad_repeat") == 1
 
 
 async def test_remind_refuses_a_bound_with_nothing_to_repeat(recorded_metrics):
@@ -876,7 +876,7 @@ async def test_remind_refuses_a_bound_with_nothing_to_repeat(recorded_metrics):
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="bad_bound") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="bad_bound") == 1
 
 
 async def test_remind_refuses_an_until_that_precedes_the_first_occurrence(recorded_metrics):
@@ -893,7 +893,7 @@ async def test_remind_refuses_an_until_that_precedes_the_first_occurrence(record
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="bad_bound") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="bad_bound") == 1
 
 
 async def test_min_lead_seconds_still_holds_for_the_first_occurrence(recorded_metrics):
@@ -912,7 +912,7 @@ async def test_min_lead_seconds_still_holds_for_the_first_occurrence(recorded_me
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="too_soon") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="too_soon") == 1
 
 
 async def test_a_yearly_recurrence_gets_one_period_of_horizon_headroom():
@@ -1254,7 +1254,7 @@ async def test_a_nonsense_every_n_is_refused_rather_than_silently_becoming_one(r
     assert zero["status"] == "refused"
 
     assert store._rows == {}
-    assert recorded_metrics.get('nora.reminders.created', outcome="bad_repeat") == 2
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="bad_repeat") == 2
 
 
 async def test_the_repeat_floor_refusal_is_counted(recorded_metrics):
@@ -1266,7 +1266,7 @@ async def test_the_repeat_floor_refusal_is_counted(recorded_metrics):
 
     await tools["remind"](when=SOON, text="起身", repeat="minutely", times=30)
 
-    assert recorded_metrics.get('nora.reminders.created', outcome="too_often") == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="too_often") == 1
 
 
 # ---- `remind` under Dreamer provenance ---------------------------------------

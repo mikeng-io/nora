@@ -47,7 +47,7 @@ async def test_list_returns_running_build_and_metadata_in_manifest_order(
     ]
     assert "shipped history" in listed["note"]
     assert "after this build" in " ".join(listed["note"].split())
-    assert recorded_metrics.get('nora.tool.calls', tool="version_list", outcome="ok") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="version_list", status="ok") == 1
 
 
 async def test_running_identity_and_history_do_not_change_under_a_live_process(
@@ -64,7 +64,7 @@ async def test_running_identity_and_history_do_not_change_under_a_live_process(
     assert read["notes"] == "Synthetic new feature."
     assert read["changes"] == ["feat: synthetic feature"]
     assert (await tools["version_read"](version="v0.0.9"))["status"] == "nothing_found"
-    assert recorded_metrics.get('nora.tool.calls', tool="version_list", outcome="ok") == 2
+    assert recorded_metrics.get('nora.tool.calls', tool="version_list", status="ok") == 2
 
 
 @pytest.mark.parametrize("version", ["v0.0.3", "V0.0.3", " 0.0.3 "])
@@ -77,7 +77,7 @@ async def test_read_returns_selected_recorded_notes_and_changes(
     assert "shipped release summaries" in answer["note"]
     assert "2,000" in answer["note"] and "20 subjects" in answer["note"]
     assert "not a complete live GitHub body" in answer["note"]
-    assert recorded_metrics.get('nora.tool.calls', tool="version_read", outcome="ok") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="version_read", status="ok") == 1
 
 
 async def test_recorded_version_with_empty_content_does_not_invent_notes(
@@ -87,7 +87,7 @@ async def test_recorded_version_with_empty_content_does_not_invent_notes(
     answer = await tools["version_read"](version="v0.0.2")
     assert answer["status"] == "ok" and answer["notes"] == "" and answer["changes"] == []
     assert answer["note"]
-    assert recorded_metrics.get('nora.tool.calls', tool="version_read", outcome="ok") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="version_read", status="ok") == 1
 
 
 @pytest.mark.parametrize("payload,raw", [
@@ -104,8 +104,8 @@ async def test_absent_or_unreadable_manifest_is_unavailable_for_both_tools(
     assert "notes" not in read and "changes" not in read
     assert listed["note"] and read["note"]
     for tool in ("version_list", "version_read"):
-        assert recorded_metrics.get('nora.tool.calls', tool=tool, outcome="unavailable") == 1
-        assert recorded_metrics.get('nora.tool.calls', tool=tool, outcome="nothing_found") == 0
+        assert recorded_metrics.get('nora.tool.calls', tool=tool, status="unavailable") == 1
+        assert recorded_metrics.get('nora.tool.calls', tool=tool, status="nothing_found") == 0
 
 
 async def test_empty_history_keeps_the_running_build_known_without_inventing_an_entry(
@@ -115,11 +115,11 @@ async def test_empty_history_keeps_the_running_build_known_without_inventing_an_
     listed = await tools["version_list"]()
     assert listed["status"] == "ok" and listed["releases"] == []
     assert listed["running"] == {"status": "ok", "version": "v0.0.9"}
-    assert recorded_metrics.get('nora.tool.calls', tool="version_list", outcome="ok") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="version_list", status="ok") == 1
     answer = await tools["version_read"](version="v0.0.9")
     assert answer["status"] == "nothing_found" and answer["known"] == [] and answer["note"]
     assert (
-        recorded_metrics.get("nora.tool.calls", tool="version_read", outcome="nothing_found")
+        recorded_metrics.get("nora.tool.calls", tool="version_read", status="nothing_found")
         == 1
     )
 
@@ -135,10 +135,10 @@ async def test_unrecorded_version_and_invalid_input_have_distinct_outcomes(
     assert "not recorded" in absent["note"] and "may exist" in absent["note"]
     assert invalid["status"] == "unavailable" and invalid["note"]
     assert (
-        recorded_metrics.get("nora.tool.calls", tool="version_read", outcome="nothing_found")
+        recorded_metrics.get("nora.tool.calls", tool="version_read", status="nothing_found")
         == 1
     )
-    assert recorded_metrics.get('nora.tool.calls', tool="version_read", outcome="unavailable") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="version_read", status="unavailable") == 1
 
 
 async def test_an_unstamped_registry_stays_unavailable_without_network(no_build_stamp):

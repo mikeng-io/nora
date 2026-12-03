@@ -423,7 +423,7 @@ async def test_a_destination_that_is_not_up_is_never_tried(recorded_metrics, scr
     assert ("comes back by itself" in out["note"]) is heals, out["note"]
     assert fire.spoken == [], "a network that is not up must never be spoken into"
     assert slots.acquired == [], "nor its room's slot taken"
-    assert recorded_metrics.get('nora.agent.relay', outcome="transport_down") == 1.0
+    assert recorded_metrics.get('nora.agent.relay', state="transport_down") == 1.0
 
 
 async def test_the_refusal_leaks_no_id_and_no_adapter_detail():
@@ -500,7 +500,7 @@ async def test_every_outcome_is_counted_by_name(recorded_metrics, kwargs, outcom
 
     await _send(relay, **kwargs)
 
-    assert recorded_metrics.get('nora.agent.relay', outcome=outcome) == 1.0
+    assert recorded_metrics.get('nora.agent.relay', state=outcome) == 1.0
 
 
 # ---------------------------------------------------------------------------

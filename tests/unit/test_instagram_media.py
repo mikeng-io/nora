@@ -86,7 +86,7 @@ async def test_an_instagram_image_ends_up_with_a_label_AND_a_handle(
     assert out.body == f"睇下 [image {PHOTO_SHA[:6]}]"
     assert blobs.blobs[PHOTO_SHA] == PHOTO
     assert recorded_metrics.get('nora.media.custody', platform="instagram",
-                       outcome="stored") == 1
+                       state="stored") == 1
 
 
 async def test_the_stored_type_is_ground_from_the_bytes_not_left_a_wildcard(
@@ -136,7 +136,7 @@ async def test_one_time_media_is_recorded_and_never_fetched(recorded_metrics, ai
     assert out.body == "[file]"
     assert out.media_blobs == ()
     assert recorded_metrics.get('nora.media.custody', platform="instagram",
-                       outcome="not_supported") == 1
+                       state="not_supported") == 1
 
 
 async def test_an_image_from_a_host_the_allowlist_refuses_never_gains_a_handle(
@@ -163,4 +163,4 @@ async def test_an_image_from_a_host_the_allowlist_refuses_never_gains_a_handle(
     assert out.body == "睇下 [image]"
     assert out.media_blobs == ()
     assert recorded_metrics.get('nora.media.custody', platform="instagram",
-                       outcome="bad_token") == 1
+                       state="bad_token") == 1

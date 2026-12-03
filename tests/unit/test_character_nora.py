@@ -77,7 +77,7 @@ async def test_a_revision_citing_only_her_own_sends_is_refused_by_the_echo_rule(
     revise, _keep = await _verbs(adaptor)
     answer = await revise(entity="nora", body="I make plans", citations=["100", "110"])
     assert (answer["status"], answer["reason"]) == ("refused", "echo")
-    assert recorded_metrics.get('nora.character.session', kind="nora", outcome="refused") == 1
+    assert recorded_metrics.get('nora.character.session', kind="nora", state="refused") == 1
 
 
 async def test_an_episode_or_someone_elses_reply_grounds_a_revision():

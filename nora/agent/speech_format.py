@@ -112,7 +112,7 @@ class SpeechFormatter:
         self._max_chars = max_chars
 
     def _count(self, outcome: FormatOutcome) -> None:
-        SPEECH_FORMAT.add(1, {"outcome": outcome})
+        SPEECH_FORMAT.add(1, {"format": outcome})
 
     async def format(self, *, text: str) -> str:
         base = normalise(text)

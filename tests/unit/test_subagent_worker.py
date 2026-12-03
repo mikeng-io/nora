@@ -318,7 +318,7 @@ async def test_the_worker_stops_at_its_turn_cap_and_the_job_ends_failed_limit_tu
     assert result.status is JobStatus.FAILED
     assert result.failure_reason == "limit_turns"
     assert "rounds" in (result.error or "")
-    assert recorded_metrics.get('nora.subagent.jobs', outcome="limit_turns") == 1
+    assert recorded_metrics.get('nora.subagent.jobs', state="limit_turns") == 1
     # no per-tool ceiling: the loop ran many calls of ONE tool and nothing vetoed any of them
     assert len([r for r in rig.sandbox.runs if r[1] == "true"]) >= 4
     for rule in ("tool-budget", "memory-budget", "pass-budget"):
@@ -404,9 +404,9 @@ async def test_cancel_ends_the_job_cancelled_and_stops_the_task(recorded_metrics
     assert (result.status, result.failure_reason) == (JobStatus.FAILED, "cancelled")
     status = backend.status(job)
     assert status is not None and not status.running
-    assert recorded_metrics.get('nora.subagent.jobs', outcome="cancelled") == 1
+    assert recorded_metrics.get('nora.subagent.jobs', state="cancelled") == 1
     await backend.cancel(job_id=job)            # a second cancel is a no-op
-    assert recorded_metrics.get('nora.subagent.jobs', outcome="cancelled") == 1
+    assert recorded_metrics.get('nora.subagent.jobs', state="cancelled") == 1
 
 
 async def test_progress_counts_rounds_and_remembers_the_last_tool(tmp_path):
@@ -604,7 +604,7 @@ async def test_a_reply_cut_at_max_tokens_is_limit_max_tokens_not_error(recorded_
     result = await _until_done(backend, await backend.launch(request=_request()))
     assert (result.status, result.failure_reason) == (JobStatus.FAILED, "limit_max_tokens")
     assert "length limit" in (result.error or "")
-    assert recorded_metrics.get('nora.subagent.jobs', outcome="limit_max_tokens") == 1
+    assert recorded_metrics.get('nora.subagent.jobs', state="limit_max_tokens") == 1
 
 
 async def test_an_inner_timeout_is_an_error_and_only_the_wall_clock_is_timeout(tmp_path):

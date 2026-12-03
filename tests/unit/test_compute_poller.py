@@ -185,7 +185,7 @@ async def test_a_turn_that_did_not_speak_still_ends_the_job(
     assert fetched.state is ComputeJobState.FAILED
     assert fetched.completed_at is not None
     assert recorded_metrics.get(
-        'nora.compute.jobs.delivered', outcome=FAILED_POLICY,
+        'nora.compute.jobs.delivered', delivery=FAILED_POLICY,
     ) == 1
     # And it is gone from the poller's own batch — never a second attempt.
     assert await store.pending(limit=10) == []
@@ -232,7 +232,7 @@ async def test_a_held_slot_defers_the_delivery_and_says_so_in_the_series(
 
     assert spoken == []
     assert recorded_metrics.get(
-        'nora.compute.jobs.delivered', outcome="deferred",
+        'nora.compute.jobs.delivered', delivery="deferred",
     ) == 1
     # Deferred is the one non-terminal outcome: the row is untouched.
     fetched = await store.get(job.id)
@@ -277,7 +277,7 @@ async def test_boot_recovery_fails_pending_rows_a_restart_orphaned(recorded_metr
     assert "unknown job_id" not in still_pending.error
     assert (await store.get(crashed.id)).state is ComputeJobState.FAILED
     assert recorded_metrics.get(
-        'nora.compute.jobs.delivered', outcome="failed_error",
+        'nora.compute.jobs.delivered', delivery="failed_error",
     ) == 2
 
 
@@ -728,4 +728,4 @@ async def test_jobs_finished_together_in_one_conversation_are_one_message(
     assert [(await store.get(j.id)).state for j in mine] == [ComputeJobState.DONE] * 3
     assert (await store.get(other.id)).state is ComputeJobState.DONE
     assert (await store.get(running.id)).state is ComputeJobState.PENDING
-    assert recorded_metrics.get('nora.compute.jobs.delivered', outcome="sent") == 4
+    assert recorded_metrics.get('nora.compute.jobs.delivered', delivery="sent") == 4

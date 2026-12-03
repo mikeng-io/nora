@@ -15,6 +15,7 @@ from nora.domain.external_files import (
     render_file_links,
 )
 from nora.domain.memo import MemoRevision
+from nora.domain.outcomes import Outcome
 
 AGENT_RECALL = get_meter(__name__).create_counter("nora.agent.recall")
 
@@ -68,20 +69,20 @@ def _send_status(
 
 def _record(metrics, tool: str, status: str, **detail: object) -> None:
     """Count and log a call to a tool that has no counter of its own."""
-    _TOOL_CALLS.add(1, {"tool": tool, "outcome": status})
+    _TOOL_CALLS.add(1, {"tool": tool, "status": status})
     _log_call(tool, status, **detail)
 
 
 def _record_room(metrics, tool: str, status: str, **detail: object) -> None:
     """The same, for the three room-scoped tools."""
-    _ROOM_LOOKUPS.add(1, {"tool": tool, "outcome": status})
+    _ROOM_LOOKUPS.add(1, {"tool": tool, "status": status})
     _log_call(tool, status, **detail)
 
 
 def _record_media(metrics, status: str, *, cached: bool = False, **detail: object) -> None:
     """`nora_media_fetch_total{status,cached,caller}`, plus the uniform log line."""
     caller, _persist = _MEDIA_READ.get()
-    _MEDIA_FETCH.add(1, {"cached": str(cached).lower(), "caller": caller, "outcome": status})
+    _MEDIA_FETCH.add(1, {"cached": str(cached).lower(), "caller": caller, "status": status})
     _log_call("media_fetch", status, cached=cached, caller=caller, **detail)
 
 
@@ -96,7 +97,8 @@ _QUERY_FRAME = (
 
 def _record_created(metrics, status: str, **detail: object) -> None:
     """`remind`'s two counters, incremented together."""
-    _REMINDERS_CREATED.add(1, {"outcome": status})
+    outcome: Outcome = "ok" if status == "created" else "unavailable"
+    _REMINDERS_CREATED.add(1, {"outcome": outcome, "reason": status})
     if status == "created":
         _record(metrics, "remind", "ok", **detail)
     elif status == "unavailable":

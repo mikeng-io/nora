@@ -141,7 +141,7 @@ async def test_a_carousel_is_one_item_node_and_a_media_node_per_medium(recorded_
         ("social_media", _media_id(sid, A), "shared_by", "person", PERSON),
         ("social_media", _media_id(sid, B), "shared_by", "person", PERSON),
     }, "the author is the only person: tagged and mentioned handles get no edge"
-    assert recorded_metrics.get('nora.memory.projection', kind="social", outcome="ok") == 1
+    assert recorded_metrics.get('nora.memory.projection', kind="social", state="ok") == 1
 
 
 async def test_alt_text_tags_and_mentions_are_in_no_node_and_the_place_only_in_its_own(

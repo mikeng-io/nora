@@ -1130,7 +1130,7 @@ class SocialPoller:
             advanced_counts=advanced_counts, latency_ms=ms, id=read_id, cursor=cursor,
             end_reason=end_reason,
         )
-        _SOCIAL_POLLS.add(1, {"network": self._network, "stage": stage, "outcome": outcome})
+        _SOCIAL_POLLS.add(1, {"network": self._network, "stage": stage, "state": outcome})
 
     async def _record_failure(
         self, member: Member, stage: PollStage, outcome: PollOutcome, ms: int, *,
@@ -1159,10 +1159,10 @@ class SocialPoller:
 
     def _backfill_item(self, origin: str, outcome: BackfillItemOutcome) -> None:
         if origin == "backfill":
-            _SOCIAL_BACKFILL_ITEMS.add(1, {"network": self._network, "outcome": outcome})
+            _SOCIAL_BACKFILL_ITEMS.add(1, {"network": self._network, "state": outcome})
 
     def _custody(self, outcome: CustodyOutcome) -> None:
-        _SOCIAL_CUSTODY.add(1, {"network": self._network, "outcome": outcome})
+        _SOCIAL_CUSTODY.add(1, {"network": self._network, "state": outcome})
 
 
 def _step_of(detail: str) -> timedelta | None:

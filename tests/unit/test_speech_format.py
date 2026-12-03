@@ -63,7 +63,7 @@ def _formatter(model: _Model, metrics: RecordedMetrics, *, prompts: _Prompts | N
 
 
 def _count(metrics: RecordedMetrics, outcome: str) -> float:
-    return metrics.get("nora.speech.format", outcome=outcome)
+    return metrics.get("nora.speech.format", format=outcome)
 
 
 async def test_a_paced_reply_that_keeps_every_word_is_spoken():

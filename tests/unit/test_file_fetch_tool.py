@@ -110,7 +110,7 @@ async def test_a_code_from_this_room_opens_the_file_wrapped_and_without_its_id(r
     assert out["text"].startswith("<shared_file ") and "# Day one" in out["text"]
     assert out["text"].count("<shared_file ") == 1 and out["note"]
     _no_secret_in(out, ID)
-    assert recorded_metrics.get('nora.tool.calls', tool="file_fetch", outcome="ok") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="file_fetch", status="ok") == 1
 
 
 async def test_a_link_opens_and_is_never_echoed():
@@ -159,7 +159,7 @@ async def test_unwired_is_unavailable_never_nothing_found(recorded_metrics):
     metrics = metric_readback()
     out = await _tool(None, metrics=metrics)(link=DOC_URL)
     assert out["status"] == "unavailable" and out["note"]
-    assert recorded_metrics.get('nora.tool.calls', tool="file_fetch", outcome="unavailable") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="file_fetch", status="unavailable") == 1
 
 
 @pytest.mark.parametrize("args", [{}, {"code": "abcdef", "link": DOC_URL}, {"code": "  "}])

@@ -357,7 +357,7 @@ class ReasoningStripWatch(HookProvider):
             if is_continuation:
                 _REASONING_STRIP.add(
                     1,
-                    {"path": self._path, "outcome": 'stripped' if blocks else 'clean'},
+                    {"path": self._path, "carry": 'stripped' if blocks else 'clean'},
                 )
         except Exception:
             log.exception("ReasoningStripWatch._after_model raised; ignoring")
@@ -449,7 +449,7 @@ class ReasoningStripWatch(HookProvider):
         finally:
             try:
                 if outcome is not None:
-                    _REASONING_STRIP_WRITES.add(1, {"outcome": outcome})
+                    _REASONING_STRIP_WRITES.add(1, {"state": outcome})
             except Exception:
                 # The counter is the last thing that may take a turn down:
                 # `Metrics.inc` raises `KeyError` on an undeclared name, and this

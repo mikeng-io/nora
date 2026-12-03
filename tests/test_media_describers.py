@@ -60,7 +60,7 @@ async def test_a_voice_note_is_unavailable_when_audio_is_switched_off(recorded_m
     assert out["status"] == "unavailable"
     assert wiring["vision"].calls == 0
     assert recorded_metrics.get(
-        'nora.media.fetch', outcome="unavailable", cached="false") == 1
+        'nora.media.fetch', status="unavailable", cached="false") == 1
     # The note has to name the modality, or she cannot say the true thing.
     assert "audio" in out["note"]
 

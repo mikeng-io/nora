@@ -214,7 +214,7 @@ async def test_a_failed_search_renders_unavailable_and_is_counted(recorded_metri
     body = build_prefill(ctx, display_name="Nora", context_window=10)[1]["content"][0]["text"]
     assert "unavailable" in body and "nothing_found" not in body
     assert recorded_metrics.get('nora.stage.unavailable', stage="tag_prefetch") == 1
-    assert recorded_metrics.get('nora.memory.search', outcome="unavailable") == 1
+    assert recorded_metrics.get('nora.memory.search', coverage="unavailable") == 1
 
 
 async def test_an_unfinished_index_says_so_on_the_block() -> None:
