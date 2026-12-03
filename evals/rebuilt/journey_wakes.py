@@ -8,6 +8,7 @@ shares.
 
 from __future__ import annotations
 
+import json
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,12 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.subject.effects import (
     frozen_reads,
     graph_wake_effect,
-    graph_wake_passes,
     observed_effects,
     read_effects,
 )
 from nora.subject.eval_evidence import read_events, validate_events
 from nora.subject.journey import message_from_dict
+from nora.subject.wake_census import wake_census_read
 from scripts.cognition_loop import state as state_mod
 from scripts.cognition_loop.accounting import _canonical_outcome
 from scripts.cognition_loop.availability import availability
@@ -187,6 +188,18 @@ def _pass_events(events: list[dict[str, Any]], pass_id: str) -> list[dict[str, A
             if len(traces) == 1 else [])
 
 
+def _wake_count_error(*, expected_pass_id: str, new: list[dict[str, Any]], wanted: int,
+                      projections: dict[tuple[str, str], dict[str, Any]]) -> ValueError:
+    diagnostic = {
+        "expected_pass_id": expected_pass_id,
+        "unseen_passes": [projections[(row["unit"], row["id"])] for row in new],
+    }
+    return ValueError(
+        f"the step expected exactly one new wake and {len(new)} appeared "
+        f"at declared slot {wanted}; wake diagnostic "
+        f"{json.dumps(diagnostic, sort_keys=True, separators=(',', ':'))}")
+
+
 async def _await_wake(driver: Any, *, engine: Any, scope: Any,
                       pending: list[dict[str, Any]], seen_wakes: set[tuple[str, str]],
                       wanted: int, seconds: float) -> tuple[str, str]:
@@ -202,11 +215,11 @@ async def _await_wake(driver: Any, *, engine: Any, scope: Any,
         conversation_id=event["conversation_id"],
         platform_message_id=message_id, sent_ms=int(ctx["at_ms"]), seconds=seconds)
     pass_id = claim["pass_id"]
-    new = [row for row in await graph_wake_passes(engine)
-           if (row["unit"], row["id"]) not in seen_wakes]
+    census, projections = await wake_census_read(engine)
+    new = [row for row in census if (row["unit"], row["id"]) not in seen_wakes]
     if len(new) != 1 or len(seen_wakes - driver.opening_wakes) + 1 != wanted:
-        raise ValueError(f"the step expected exactly one new wake and {len(new)} appeared "
-                         f"at declared slot {wanted}")
+        raise _wake_count_error(
+            expected_pass_id=pass_id, new=new, wanted=wanted, projections=projections)
     (wake,) = new
     if wake["unit"] != scope.unit or wake["id"] != pass_id or not wake["closed"]:
         raise ValueError("the new wake is not the expected closed graph pass")
