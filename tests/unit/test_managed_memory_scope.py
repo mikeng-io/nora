@@ -28,7 +28,6 @@ from nora.testing.managed import (
     FakeTopologySource,
 )
 from nora.testing.memory_index import FakeMemoryIndex
-from nora.testing.metrics import metric_readback
 
 PERSON = "generated-person-a"
 FOREIGN = "generated-person-b"
@@ -254,7 +253,7 @@ def _graph_composition(persons, access, cfg):
     })
     return wire_graph(
         allowlist=allowlist, cfg=cfg, content_checks=False, engine=object(),
-        media_join=SimpleNamespace(), metrics=metric_readback(), persons=persons,
+        media_join=SimpleNamespace(), persons=persons,
         presence_circles=(), profile_index=False,
         registry=SimpleNamespace(self_aliases=lambda: frozenset()),
         rosters={}, route_model=lambda occasion, model: "generated-model",

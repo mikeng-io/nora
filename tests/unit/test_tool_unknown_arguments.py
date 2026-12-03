@@ -28,7 +28,7 @@ from nora.agent.guards import ReplyGuard
 from nora.agent.ports import ToolSpec, adapt
 from nora.agent.registry import ToolRegistry
 from nora.testing import FakeAgentRunner, ScriptedTurn
-from nora.testing.metrics import RecordedMetrics, metric_readback
+from nora.testing.metrics import RecordedMetrics
 
 REGISTRY = ToolRegistry()
 BUDGETS = REGISTRY.budgets()
@@ -175,7 +175,7 @@ async def test_the_veto_fires_before_the_tool_body_ever_runs():
 
     guard = _Recording(
         conversation_id="g1", budgets={"echo": 1}, terminal=frozenset(),
-        metrics=metric_readback(), param_names={"echo": frozenset({"text"})},
+        param_names={"echo": frozenset({"text"})},
     )
     await FakeAgentRunner([ScriptedTurn(tool_calls=[("echo", {"bogus": "x"})])]).invoke(
         tools=[tool], guard=guard, limits=None,

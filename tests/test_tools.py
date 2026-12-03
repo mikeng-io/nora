@@ -1648,7 +1648,7 @@ class _RecordingHoncho:
 def _unit_memory_tools(wiring, **over):
     """`build_tools` over the `wiring` fixture's collaborators, with any of
     them swapped out — `wiring_with` cannot do this (it passes `honcho`,
-    `persons` and `metrics` itself), and the roster/source ARE the thing
+    `persons` itself), and the roster/source ARE the thing
     under test for this verb."""
     tools = build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
@@ -1704,8 +1704,7 @@ async def test_search_memory_workspace_withholds_what_she_may_not_repeat(
     never `nothing_found` — the words exist and she may not repeat them."""
     honcho = _RecordingHoncho(
         hits=(("miles", "個 script 我 send 咗俾 +85290000101 呀"),))
-    metrics = metric_readback()
-    tools = _unit_memory_tools(wiring, honcho=honcho, metrics=metrics)
+    tools = _unit_memory_tools(wiring, honcho=honcho)
 
     out = await tools["search_memory_workspace"]("script")
 

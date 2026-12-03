@@ -60,7 +60,6 @@ from nora.domain.tag_trace import TagTrace
 from nora.engagement.debrief_render import render_debrief_input
 from nora.engagement.stages import debrief
 from nora.testing import FakeRecordStore, InMemoryStandingStore
-from nora.testing.metrics import metric_readback
 from tests.unit.test_reaction import _Gifs
 
 GOLDEN: dict[str, Any] = json.loads(
@@ -305,7 +304,6 @@ def _input(**kw: Any) -> str:
     kw.setdefault("trace", _trace(rows=_ordinary_rows()))
     kw.setdefault("prior", None)
     kw.setdefault("display_name", "Nora")
-    kw.setdefault("metrics", metric_readback())
     kw.setdefault("tz", UTC)
     return render_debrief_input(**kw)
 

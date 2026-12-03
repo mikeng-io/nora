@@ -38,7 +38,6 @@ from nora.ingest.relevance_gate import (
     render_context,
 )
 from nora.testing.fakes import FakeRecordStore
-from nora.testing.metrics import metric_readback
 from nora.testing.standing_store import InMemoryStandingStore
 from tests.conftest import build_test_doctrine_store
 
@@ -536,8 +535,7 @@ async def test_the_gate_cannot_count_without_naming_the_room():
 async def test_a_failed_call_is_a_counted_no_go_never_an_exception(
     recorded_metrics, exported_spans
 ):
-    metrics = metric_readback()
-    gate = _gate(_Client(RuntimeError("provider down")), metrics=metrics)
+    gate = _gate(_Client(RuntimeError("provider down")))
     got = await gate.decide(platform="discord", conversation_id="g/1")
     assert got.admits is False and got.error_kind == "call_failed"
     (span,) = exported_spans.get_finished_spans()
@@ -569,8 +567,7 @@ async def test_a_call_that_never_returns_is_cut_at_the_gates_own_ceiling(
     cut after ~10ms, which is the measurement: the wall clock below is checked
     against the ceiling, not against the sleep.
     """
-    metrics = metric_readback()
-    gate = _gate(_Hangs(), metrics=metrics, call_timeout_seconds=0.01)
+    gate = _gate(_Hangs(), call_timeout_seconds=0.01)
     started = time.perf_counter()
     got = await asyncio.wait_for(
         gate.decide(platform="discord", conversation_id="g/1"), timeout=2.0,
@@ -599,8 +596,7 @@ async def test_a_timeout_raised_beneath_the_gate_keeps_its_own_label(exported_sp
     requires it), so in production the `TimeoutError` is raised BELOW the
     gate's bound rather than by it. Both arms have to land on `timeout` or the
     label describes a code path the deployment does not take."""
-    metrics = metric_readback()
-    gate = _gate(_Client(TimeoutError()), metrics=metrics)
+    gate = _gate(_Client(TimeoutError()))
     got = await gate.decide(platform="discord", conversation_id="g/1")
     assert got.error_kind == "timeout"
     (span,) = exported_spans.get_finished_spans()
@@ -621,9 +617,8 @@ async def test_a_truncated_answer_is_not_parsed_even_when_it_would_parse(exporte
     """`finish_reason="length"` with a body that happens to be valid JSON —
     the R-27 substitution: a cut-off document can
     parse into something shorter and wrong."""
-    metrics = metric_readback()
     client = _Client('{"verdict": "go", "relevance_score": 0.9}', finish_reason="length")
-    got = await _gate(client, metrics=metrics).decide(
+    got = await _gate(client).decide(
         platform="discord", conversation_id="g/1",
     )
     assert got.admits is False and got.error_kind == "truncated"
@@ -634,9 +629,8 @@ async def test_a_truncated_answer_is_not_parsed_even_when_it_would_parse(exporte
 async def test_a_real_verdict_moves_the_verdict_series_and_not_the_error_one(
     recorded_metrics, exported_spans,
 ):
-    metrics = metric_readback()
     client = _Client('{"verdict": "go", "relevance_score": 0.8}')
-    got = await _gate(client, metrics=metrics).decide(
+    got = await _gate(client).decide(
         platform="discord", conversation_id="g/1",
     )
     assert (got.admits, got.score, got.source) == (True, 0.8, "model")
@@ -658,9 +652,8 @@ async def test_a_transcript_read_failure_fails_closed_without_asking_the_model(
     gate declining a quiet estate. And nothing forces `no_go`, so the same path could return GO and
     run a turn on a room the gate never read.
     """
-    metrics = metric_readback()
     client = _Client('{"verdict": "go", "relevance_score": 1.0}')
-    gate = _gate(client, records=_Records(fail=True), metrics=metrics)
+    gate = _gate(client, records=_Records(fail=True))
     got = await gate.decide(platform="discord", conversation_id="g/1")
 
     assert client.prompts == [], "the model must not be asked about a room we could not read"
@@ -681,9 +674,8 @@ async def test_a_transcript_read_failure_fails_closed_without_asking_the_model(
 async def test_a_standing_read_failure_is_counted_and_never_reads_as_no_standing(recorded_metrics):
     """R-27 at the tier below: an unreadable position reported as «there is
     none» is `unavailable` wearing `nothing_found`'s face."""
-    metrics = metric_readback()
     client = _Client('{"verdict": "go", "relevance_score": 0.5}')
-    gate = _gate(client, standing=_standing(fail=True), metrics=metrics)
+    gate = _gate(client, standing=_standing(fail=True))
     await gate.decide(platform="discord", conversation_id="g/1")
     assert recorded_metrics.get(
         'nora.stage.unavailable', stage="relevance_gate_standing", platform="discord",
@@ -691,9 +683,8 @@ async def test_a_standing_read_failure_is_counted_and_never_reads_as_no_standing
 
 
 async def test_no_standing_store_is_the_dormant_default_and_not_an_error(recorded_metrics):
-    metrics = metric_readback()
     client = _Client('{"verdict": "go", "relevance_score": 0.5}')
-    await _gate(client, metrics=metrics).decide(
+    await _gate(client).decide(
         platform="discord", conversation_id="g/1",
     )
     assert recorded_metrics.get(
@@ -722,9 +713,8 @@ async def test_a_missing_instruction_fails_closed_without_asking_the_model(
     verdict, which would land on the healthy counter wearing `source="model"`.
     A gate with no instruction, reporting as a working one.
     """
-    metrics = metric_readback()
     client = _Client('{"verdict": "go", "relevance_score": 1.0}')
-    gate = _gate(client, prompts=_Doctrine(body="", sections=0), metrics=metrics)
+    gate = _gate(client, prompts=_Doctrine(body="", sections=0))
     got = await gate.decide(platform="discord", conversation_id="g/1")
 
     assert client.prompts == [], "asked the model with no criteria in hand"

@@ -2898,7 +2898,7 @@
  },
  "tests/test_tools.py": {
   "comment_blocks": 11,
-  "file_lines": 1975,
+  "file_lines": 1974,
   "internal_docstrings": 2
  },
  "tests/test_transit.py": {
@@ -3369,7 +3369,7 @@
  },
  "tests/unit/test_relevance_gate.py": {
   "comment_blocks": 10,
-  "file_lines": 1278,
+  "file_lines": 1268,
   "internal_docstrings": 2
  },
  "tests/unit/test_rollup_determinism.py": {

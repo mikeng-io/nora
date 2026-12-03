@@ -336,7 +336,7 @@ def test_the_guard_has_no_terminal_verb_and_nothing_that_could_end_a_turn():
     """
     params = inspect.signature(DreamGuard.__init__).parameters
     assert set(params) == {
-        "self", "adaptor", "budgets", "metrics", "result_caps",
+        "self", "adaptor", "budgets", "result_caps",
         "memory_tools", "memory_budget", "param_names", "pass_budget", "per_tool_ceilings",
     }
     assert all(

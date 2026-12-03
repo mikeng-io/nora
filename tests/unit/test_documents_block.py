@@ -32,7 +32,6 @@ from nora.domain.models import NormalizedMessage, TagContext
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.language.documents_render import render_documents
 from nora.testing import FakeDocumentStore
-from nora.testing.metrics import metric_readback
 
 NOW = datetime(2026, 10, 1, 12, tzinfo=UTC)
 ROOM = ("signal", "g-docs")
@@ -209,8 +208,7 @@ async def test_a_store_that_is_down_is_no_block_a_counted_error_never_a_raise(re
         async def list_room(self, **kw):
             raise RuntimeError("db down")
 
-    metrics = metric_readback()
-    view = await _reader(Down(), metrics=metrics).read(
+    view = await _reader(Down()).read(
         person_id="ken", platform=ROOM[0], conversation_id=ROOM[1])
     assert view.unavailable and view.lines == ()
     assert (
