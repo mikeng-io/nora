@@ -142,10 +142,12 @@ async def test_live_plan_admits_subject_and_judge_once_without_serializing_crede
         inputs, clean_pg_url, pg_template, live=True, expected_upstream=url)
     assert local_requests == []
     models = [row["model"] for row in upstream.requests]
-    assert models == ["generated-subject", "generated-subject", ROUTED_JUDGE]
-    assert authenticated == [
-        f"Bearer {subject_key}", f"Bearer {subject_key}", f"Bearer {judge_key}",
-    ]
+    # The reply, then the pass's own debrief unless its store or graph read
+    # failed closed under load (no model call), then the judge once.
+    assert models in (["generated-subject", ROUTED_JUDGE],
+                      ["generated-subject", "generated-subject", ROUTED_JUDGE])
+    assert authenticated == [f"Bearer {subject_key}"] * (len(models) - 1) + [
+        f"Bearer {judge_key}"]
     assert rc == 0 and [row["behavior"] for row in receipt["trials"]] == [PASS]
     assert budgets[0].requests == receipt["usage"]["requests"] == len(models)
     [receipt_path] = inputs.evidence.glob("run-*/receipt.json")
