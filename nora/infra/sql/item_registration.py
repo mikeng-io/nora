@@ -36,6 +36,8 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _OWN_ITEMS = frozenset({
     "nora_act", "nora_act_outcome", "nora_pass_output", "computer_events", "tool_call_log",
 })
+# Source health is context for a wake started for any reason, never a reason for one.
+_CONTEXT_ITEMS = frozenset({"source_health"})
 _PER_UNIT_SOURCES = frozenset({
     "social_item", "social_item_count", "social_item_state", "social_poll", "source_health",
 })
@@ -333,7 +335,7 @@ class SqlItemRegistration:
         graph_id = item_graph_id(table.name, key, unit)
         await _register_item(conn, graph_id, unit)
         values["graph_id"] = graph_id
-        if failed or (not own and table.name not in _OWN_ITEMS):
+        if failed or (not own and table.name not in _OWN_ITEMS | _CONTEXT_ITEMS):
             at = occurred_at or asserted_at
             if at is None:
                 at = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()
