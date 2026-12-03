@@ -462,6 +462,6 @@ def test_lock_rejects_self_consistent_substitute_for_cli_receipt(
     assert substitute["families"] == receipt["families"]
     assert substitute["receipt_id"] == receipt_content_id(substitute) != lock.receipt_id
     receipt_file.write_bytes(other_receipt.read_bytes())
-    with pytest.raises(LockError, match="receipt id does not match the approved lock"):
+    with pytest.raises(LockError, match="calibration receipt content does not match its id"):
         require_calibrated_lock(**options)
     assert len(requests) == 72
