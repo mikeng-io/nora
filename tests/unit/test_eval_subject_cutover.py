@@ -70,7 +70,8 @@ def deployment(tmp_path, example_config_path, monkeypatch):
     tree.update(identity_file="../roster.toml", policy_file="../rules.toml")
     tree["llm"]["reasoning_effort"] = "medium"
     lock = tmp_path / "judge.lock"
-    lock.write_bytes(judge_lock.LOCK_PATH.read_bytes())
+    # Unassigned whatever is committed: a test that needs an assigned lock assigns it.
+    judge_lock.write_lock(replace(judge_lock.load_lock(), receipt_id=None), lock)
     monkeypatch.setattr(judge_lock, "LOCK_PATH", lock)
     return config, identity, tree, lock
 
