@@ -6,6 +6,7 @@ import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.schema import MESSAGES
+from nora.subject.effects import frozen_reads
 
 _STIMULUS_KEY = ("unit", "kind", "graph_id", "occurrence")
 
@@ -97,7 +98,16 @@ async def wake_census_read(
 
 
 async def wake_wait_diagnostic(engine: Any, unit: str) -> dict[str, Any]:
-    """One unit's wake passes and its stimuli no wake has claimed, body-free."""
+    """One unit's wake passes and its stimuli no wake has claimed, body-free.
+
+    Both reads share one REPEATABLE READ cut: a claim committed between
+    them must not drop its stimulus from both lists.
+    """
+    async with frozen_reads(engine) as cut:
+        return await _wait_diagnostic(cut, unit)
+
+
+async def _wait_diagnostic(engine: Any, unit: str) -> dict[str, Any]:
     _, projections = await wake_census_read(engine)
     stimulus = GRAPH_STIMULUS.alias("stimulus")
     claim = GRAPH_STIMULUS_CLAIM.alias("claim")

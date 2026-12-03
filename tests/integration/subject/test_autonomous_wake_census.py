@@ -411,6 +411,64 @@ async def test_claim_wait_timeout_names_the_units_passes_and_unclaimed_stimuli(
     assert "generated-body" not in message
 
 
+async def test_a_reads_own_timeout_is_not_the_claim_waits_deadline(
+        clean_pg_url, tmp_path, monkeypatch):
+    """Only the wait's own expired deadline is reported as a claim that did
+    not close; an inner timeout before it propagates unchanged."""
+    async with _world(clean_pg_url, tmp_path, monkeypatch) as subject:
+        driver = _Driver(subject)
+
+        def inner_timeout() -> None:
+            raise TimeoutError("generated inner timeout")
+
+        monkeypatch.setattr(driver, "_require_running", inner_timeout)
+        try:
+            with pytest.raises(TimeoutError) as raised:
+                await driver.wait_graph_claim_closed(
+                    unit=UNIT, platform="signal", conversation_id="g1",
+                    platform_message_id="1201", sent_ms=1201, seconds=10)
+        finally:
+            await driver.engine.dispose()
+    assert str(raised.value) == "generated inner timeout"
+
+
+async def test_wait_diagnostic_reads_one_snapshot(clean_pg_url, tmp_path, monkeypatch):
+    """A wake claim committed between the diagnostic's two reads lands in
+    neither: the stimulus stays listed as unclaimed, never vanishes."""
+    import nora.subject.wake_census as census_mod
+
+    async with _world(clean_pg_url, tmp_path, monkeypatch) as subject:
+        driver = _Driver(subject)
+        writer = create_sql_engine(clean_pg_url)
+        original = census_mod.wake_census_read
+
+        async def census_then_claim(engine: Any) -> Any:
+            read = await original(engine)
+            async with writer.begin() as conn:
+                await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
+                    unit=UNIT, kind="new_item", graph_id="item-3", occurrence="",
+                    claimant="wake", state="claimed", pass_id="wake-3",
+                    claimed=AT + timedelta(seconds=4)))
+            return read
+
+        try:
+            eligible = AT + timedelta(seconds=3)
+            async with driver.engine.begin() as conn:
+                await conn.execute(sa.insert(REGISTRY).values(
+                    id="item-3", unit=UNIT, kind="item"))
+                await conn.execute(sa.insert(GRAPH_STIMULUS).values(
+                    unit=UNIT, kind="new_item", graph_id="item-3", occurrence="",
+                    eligible_at=eligible, recorded_at=eligible, source="generated",
+                    room="signal:g1"))
+            monkeypatch.setattr(census_mod, "wake_census_read", census_then_claim)
+            diagnostic = await census_mod.wake_wait_diagnostic(driver.engine, UNIT)
+        finally:
+            await writer.dispose()
+            await driver.engine.dispose()
+    assert diagnostic["passes"] == []
+    assert [row["key"]["graph_id"] for row in diagnostic["unclaimed_stimuli"]] == ["item-3"]
+
+
 async def test_extra_wake_during_finalization_fails_the_census(
         clean_pg_url, tmp_path, monkeypatch, evaluation_config, sdk_evidence):
     """A wake SQL writes while the first wake's judges run — after the

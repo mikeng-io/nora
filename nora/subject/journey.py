@@ -477,8 +477,9 @@ class JourneyDriver:
                 MESSAGES.c.platform == platform,
                 MESSAGES.c.conversation_id == conversation_id,
                 message_identity)
+        deadline = asyncio.timeout(seconds)
         try:
-            async with asyncio.timeout(seconds):
+            async with deadline:
                 while True:
                     self._require_running()
                     async with self.engine.connect() as conn:
@@ -492,6 +493,8 @@ class JourneyDriver:
                         return closed[0]
                     await asyncio.sleep(0.05)
         except TimeoutError as exc:
+            if not deadline.expired():
+                raise  # a read's own timeout, not this wait's deadline
             raise TimeoutError(await self._claim_wait_timeout(
                 unit=unit, platform_message_id=platform_message_id, sent_ms=sent_ms,
                 seconds=seconds)) from exc
