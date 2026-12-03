@@ -3,6 +3,7 @@
 import argparse
 import math
 import os
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -252,6 +253,39 @@ def lock_main(argv: list[str]) -> int:
         return 2
     print(f"judge lock: {lock_hash(lock)}")
     return 0
+
+
+def subject_config_main(argv: list[str]) -> int:
+    from evals.approvals import ApprovalError
+    from evals.judge_lock import LOCK_PATH, LockError, load_lock
+    from evals.subject_config import CutoverError, materialise_cutover
+    from nora.subject.config_schema import ConfigError, PersonsError, StartupError
+
+    parser = argparse.ArgumentParser(prog="python -m evals subject-config")
+    parser.add_argument("--deployment-config", required=True, type=Path)
+    parser.add_argument("--deployment-identity", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--judge-model", metavar="ALIAS")
+    args = parser.parse_args(argv)
+    try:
+        lock = load_lock(LOCK_PATH)
+        changed, digests = materialise_cutover(
+            example=Path(__file__).resolve().parents[1] / "config.example.toml",
+            deployment=args.deployment_config, identity=args.deployment_identity,
+            out=args.out, judge_model=args.judge_model,
+            subject_model=lock.subject_model if lock.receipt_id is not None else None,
+        )
+    except (ApprovalError, OSError, UnicodeError):
+        message = "subject input or output unavailable"
+    except (ConfigError, CutoverError, LockError, PersonsError, StartupError) as exc:
+        message = str(exc)
+    else:
+        print("changed paths: " + (", ".join(changed) or "(none)"))
+        for name, digest in digests.items():
+            print(f"{name} sha256: {digest}")
+        return 0
+    print(f"subject config refused: {message}", file=sys.stderr)
+    return 2
 
 
 def calibrate_main(argv: list[str]) -> int:

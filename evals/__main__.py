@@ -392,6 +392,9 @@ def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "compare":
         from evals.compare import compare_main
         return compare_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "subject-config":
+        from evals.cli import subject_config_main
+        return subject_config_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] in {"approve", "calibrate", "lock"}:
         from evals.cli import approve_main, calibrate_main, lock_main
         return {"approve": approve_main, "calibrate": calibrate_main, "lock": lock_main}[

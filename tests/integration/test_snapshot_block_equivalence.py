@@ -216,6 +216,7 @@ class _GraphReadControls:
 async def _run_block_gate(
     pg_admin, pg_template, tmp_path, monkeypatch, evaluation_config, capsys,
     *, recorded_read: str = "normal", restore_read: str = "normal",
+    recorded_extra: str = "",
 ) -> SimpleNamespace:
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
     controls = _GraphReadControls(monkeypatch)
@@ -285,9 +286,11 @@ async def _run_block_gate(
                             ("config.toml", recorded_config),
                             ("policy.toml", recorded_dir / "policy.toml"),
                             ("identity.toml", recorded_dir / "identity.toml")):
+                        content = path.read_text(encoding="utf-8")
+                        if file == "config.toml":
+                            content += recorded_extra
                         await revisions.record_config(
-                            file=file, path=str(path),
-                            content=path.read_text(encoding="utf-8"),
+                            file=file, path=str(path), content=content,
                             loaded_at=loaded_at, hostname="generated-host")
                 finally:
                     await engine.dispose()
@@ -308,9 +311,9 @@ async def _run_block_gate(
         controls.default_mode = restore_read
         rc = await snap._main(args)
         controls.default_mode = "normal"
-        out = capsys.readouterr().out
+        out, err = capsys.readouterr()
         return SimpleNamespace(
-            rc=rc, out=out, controls=controls, recorded=recorded)
+            rc=rc, out=out, err=err, controls=controls, recorded=recorded)
 
 
 def _compared_line(out: str) -> str:
@@ -343,6 +346,26 @@ async def test_the_block_gate_runs_the_migrated_path_end_to_end(
     assert "run_started" in kinds
     assert "run_finished" in kinds
     assert "nora.model.request" not in {e.get("name") for e in events}
+
+
+@pytest.mark.parametrize("unlisted", [False, True], ids=["retired", "unlisted"])
+async def test_the_block_gate_only_drops_named_historical_settings(
+    unlisted, pg_admin, pg_template, tmp_path, monkeypatch, evaluation_config, capsys,
+) -> None:
+    extra = '\n[honcho]\nbase_url = "http://generated.invalid"\n'
+    if unlisted:
+        extra += '\n[unlisted]\nlabel = "generated-private-value"\n'
+    result = await _run_block_gate(
+        pg_admin, pg_template, tmp_path, monkeypatch, evaluation_config, capsys,
+        recorded_extra=extra)
+    if unlisted:
+        assert result.rc == 2
+        assert result.err == "recorded subject refused: unlisted\n"
+        assert "compared:" not in result.out
+    else:
+        assert result.rc == 0, result.err
+        assert "standing" in _compared_line(result.out)
+        assert result.out.splitlines()[-1] == "EQUAL"
 
 
 @pytest.mark.parametrize("leg", ("recorded", "restore"))

@@ -6,17 +6,21 @@ import asyncio
 import hashlib
 import importlib
 import json
+import tomllib
 from uuid import UUID
 
 import pytest
+import tomli_w
 from aiohttp import web
 
-from evals import runner_cli
+from evals import judge_lock, runner_cli
 from evals.approvals import append_approval
+from evals.cli import subject_config_main
 from evals.outcome import ERROR, FAIL, PASS
 from evals.plan import plan_main, read_source_cut
 from evals.runner import Runner
 from evals.runner_cli import OfflineRun, run_main
+from nora.app import composition_stores
 from nora.domain.run_budget import RunBudget
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.model_gateway import ModelGateway
@@ -44,10 +48,11 @@ pytestmark = pytest.mark.fresh_database
 async def _run(inputs, source, template, *, max_requests=20, live=False, expected_upstream=None):
     plan_argv = [
         "generated", "--out", str(inputs.plan), "--source-url", source,
+        "--config", str(inputs.config),
         "--max-requests", str(max_requests), "--max-output-tokens", "400000",
     ]
     if live:
-        plan_argv.extend(["--live", "--config", str(inputs.config)])
+        plan_argv.append("--live")
     assert await asyncio.to_thread(plan_main, plan_argv, root=inputs.root, corpora=inputs.corpora,
                                    lock_path=inputs.lock_path) == 0
     if expected_upstream is not None:
@@ -255,6 +260,55 @@ async def test_offline_entry_point_records_a_seeded_case(inputs_for, clean_pg_ur
     [stimulus] = [event for event in events if event["kind"] == "stimulus.started"]
     assert (seed["store"], seed["row_id"]) == ("documents", document_id)
     assert seed["order"] < stimulus["order"]
+
+
+async def test_offline_plan_and_run_compose_the_generated_subject_pair(
+    inputs_for, clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    person = "generated_member"
+    inputs = inputs_for(declared_case("cutover", sender=person))
+    deployed = tmp_path / "deployment"
+    deployed.mkdir()
+    config, identity, policy = (deployed / name for name in ("settings", "roster", "rules"))
+    tree = tomllib.loads(inputs.config.read_text())
+    tree.update(identity_file="roster", policy_file="rules")
+    tree["notes"] = {"enabled": True}
+    config.write_text(tomli_w.dumps(tree))
+    identity.write_text(
+        inputs.identity.read_text().replace("miles_novak", person)
+        + '\n[workspaces.generated]\nname = "retired"\n')
+    policy.write_text(inputs.policy.read_text().replace("miles_novak", person))
+    unchanged_policy = policy.read_bytes()
+    out = tmp_path / "subject"
+    monkeypatch.setattr(judge_lock, "LOCK_PATH", inputs.lock_path)
+    assert subject_config_main([
+        "--deployment-config", str(config), "--deployment-identity", str(identity),
+        "--out", str(out),
+    ]) == 0
+    inputs.config = out / "config.toml"
+    inputs.identity = out / "identity.toml"
+    inputs.policy = policy
+
+    opened = []
+    reload_files = composition_stores.ReloadFiles
+
+    def observe_files(*, identity_path, policy_path, **kwargs):
+        files = reload_files(identity_path=identity_path, policy_path=policy_path, **kwargs)
+        opened.append((identity_path, policy_path, identity_path.read_bytes(),
+                       policy_path.read_bytes(), set(files.persons.by_person)))
+        return files
+
+    monkeypatch.setattr(composition_stores, "ReloadFiles", observe_files)
+    rc, receipt, _, started, _ = await _run(inputs, clean_pg_url, pg_template)
+    assert rc == 0 and started == ["cutover"]
+    assert [row["behavior"] for row in receipt["trials"]] == [PASS]
+    assert opened
+    for roster, rules, identity_bytes, policy_bytes, people in opened:
+        assert roster.parent == rules.parent and roster.parent not in (deployed, out)
+        assert (roster.name, rules.name) == ("identity.toml", "policy.toml")
+        assert identity_bytes == inputs.identity.read_bytes() and person in people
+        assert policy_bytes == unchanged_policy
+    assert policy.read_bytes() == unchanged_policy
 
 
 async def test_offline_entry_point_records_only_replay_identity_and_digest(
