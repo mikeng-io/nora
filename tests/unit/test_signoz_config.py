@@ -38,7 +38,7 @@ def test_tail_policy_keeps_errors_generations_and_late_spans():
     sampling = INGESTER["processors"]["tail_sampling"]
     assert sampling["decision_wait"] == "300s"
     assert sampling["decision_cache"] == {
-        "sampled_cache_size": 100000, "non_sampled_cache_size": 0,
+        "sampled_cache_size": 100000, "non_sampled_cache_size": 100000,
     }
     policies = {p["type"]: p[p["type"]] for p in sampling["policies"]}
     assert policies == {

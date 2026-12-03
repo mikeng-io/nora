@@ -219,7 +219,7 @@ processors:
     expected_new_traces_per_sec: 50
     decision_cache:
       sampled_cache_size: 100000
-      non_sampled_cache_size: 0
+      non_sampled_cache_size: 100000
     policies:
     - name: keep-generations
       type: ottl_condition
