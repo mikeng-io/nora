@@ -452,7 +452,7 @@ func sendReaction(
 		// A false failure on an acknowledgement reaction is worse than an
 		// unconfirmed success — it turns every tag into an error report.
 		slog.WarnContext(ctx, "reaction post-state did not confirm",
-			"remove", remove, "instagram.fbid", strconv.FormatInt(ownFBID, 10),
+			"reaction_status", status, "instagram.fbid", strconv.FormatInt(ownFBID, 10),
 			"reaction_count", len(resp.Message.Reactions))
 		return errReactionUnconfirmed
 	}

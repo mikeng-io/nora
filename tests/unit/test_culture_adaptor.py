@@ -351,10 +351,9 @@ async def test_a_scope_that_names_no_policy_conversation_is_LOGGED(caplog):
         ).inputs(key=KEY, batch=[_row("hi")])
 
     assert "<notes" not in out
-    assert any(
-        "resolves to no policy conversation" in r.getMessage()
-        for r in caplog.records
-    )
+    warning, = [r for r in caplog.records if "no policy conversation" in r.getMessage()]
+    assert getattr(warning, "gen_ai.conversation.id") == KEY
+    assert KEY not in warning.getMessage()
 
 
 async def test_the_previous_account_precedes_the_notes_AND_the_batch():
