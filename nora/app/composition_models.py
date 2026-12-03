@@ -96,7 +96,7 @@ def build_runner(cfg: Any, metrics: Any, models: Any, tier: Any)-> RunnerWiring:
         skills_dir=cfg.doctrine.dir.parent / "skills",
         agent_name=cfg.agent.name,
         # The process-wide registry, not a private one — `nora_tagtrace_
-        # truncations_total` has to land where `/metrics` reads it.
+        # truncations_total` tracks truncation during tag trace capture.
         metrics=metrics,
     )
     return RunnerWiring(runner=runner)

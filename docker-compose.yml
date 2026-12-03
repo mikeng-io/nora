@@ -710,8 +710,7 @@ services:
     entrypoint: ["uv", "run", "--no-sync", "python", "-m", "nora.presence"]
     command: ["--config", "config.toml"]
     networks: [nora]
-    # :9101 on loopback so deploy/watchdog.sh (host) can read the collector's
-    # own /metrics + /health (§4: liveness lives in the daemon).
+    # :9101 exposes the presence process's health endpoint on loopback.
     ports: ["127.0.0.1:9101:9101"]
     depends_on:
       db:

@@ -45,8 +45,7 @@ scheduled delivery can all produce replies; each has its own health signals.
 To tell "quiet" from "broken":
 
 1. Check the silent failure rate:
-   `nora.silent.failures{audience="tag"} / nora.engagement.tags`, scraped
-   from `GET /metrics`. **Target < 1%** (spec E.6) — this is the escape hatch for
+   `nora.silent.failures{audience="tag"} / nora.engagement.tags` in SigNoz. **Target < 1%** (spec E.6) — this is the escape hatch for
    "invisible when broken": failures stay invisible to the group but must stay *visible*
    to the operator. A sustained rise above 1% means tags are failing, not that nobody
    tagged her.
@@ -706,7 +705,7 @@ any platform is stale (unloaded config/policy, refused reload, unreachable
 `/v1/self`, unavailable guild directory, failed write, env/config leg
 mismatch). A stale `/health` with a live `/live` is information, not a
 restart candidate — the last-good or deny file is what bridges act on.
-`/metrics` on the same port exposes the shared registry.
+Projection measurements go to SigNoz over OTLP.
 
 ```bash
 docker compose exec nora curl -fsS http://bridge-projection:8091/health | jq .

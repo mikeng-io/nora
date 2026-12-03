@@ -263,8 +263,7 @@ def render_reminders(
         lines.append(
             "An overdue row means the tick is not firing it. Check "
             "`[heartbeat] enabled` in config.toml, then "
-            "nora_heartbeat_last_tick_age_seconds on /metrics — a climbing age "
-            "is a loop that has stopped."
+            "nora.heartbeat.last.tick.age in SigNoz. A rising age indicates a stalled loop."
         )
     if truncated:
         lines.append("Listing was truncated — re-run with a larger --limit.")

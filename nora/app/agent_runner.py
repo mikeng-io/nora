@@ -180,7 +180,7 @@ class LiveAgentRunner:
         self._max_trace_chars = max_trace_chars
         # Falls back to a private registry when the caller has none to share.
         # Every production caller (the composition root) passes the process
-        # metrics so `nora_tagtrace_truncations_total` lands where `/metrics`
+        # recording so tag-trace truncations reach the shared
         # actually reads it; a fallback instance is only ever read by tests
         # and evals that do not assert on that counter.
         self._metrics = metrics if metrics is not None else None
