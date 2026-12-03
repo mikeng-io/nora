@@ -62,7 +62,6 @@ async def run_nightly(
     engine: AsyncEngine, *, mode: str, record: bool = True,
     rollup_builds: tuple[int, int] | None = None,
     rollup_window_ms: tuple[int, int] = (0, 0),
-    metrics: object | None = None,
 ) -> NightlyReport:
     if mode != "on":
         raise AssessDisabledError('[assess] mode is "off"; set it to "on" first')

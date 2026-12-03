@@ -88,8 +88,7 @@ def _wake_memory() -> Any:
     from nora.testing.comprehend import InMemoryComprehendRecords
     from nora.testing.memory_graph import FakeMemoryGraph
     return WakeMemory(
-        graph=FakeMemoryGraph(), records=InMemoryComprehendRecords(),
-        metrics=None)
+        graph=FakeMemoryGraph(), records=InMemoryComprehendRecords())
 
 
 async def _tools() -> list[Any]:
@@ -134,7 +133,6 @@ async def _tools() -> list[Any]:
         room_proactive=lambda platform, conversation_id: True,
         max_pending_per_requester=20, remind_min_lead_seconds=120,
         remind_max_horizon_days=30,
-        metrics=None,
         documents=object(), documents_context=object(),
         lessons=_Lessons(),
     )

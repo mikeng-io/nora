@@ -59,7 +59,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from typing import Any
 
 from opentelemetry.metrics import get_meter
 
@@ -96,7 +95,6 @@ async def run(
     sources: MediaSourceRegistry | None,
     blobs: BlobStore | None,
     media_store: MediaObjectStore | None = None,
-    metrics: Any,
     stickers: StickerReader | None = None,
     transcriber: Transcriber | None = None,
     comprehension: MediaComprehension | None = None,
@@ -150,7 +148,7 @@ async def run(
         # custody is on but THIS platform brought no fetcher. Two different
         # things to go fix, so two labels.
         status = "not_configured" if sources is None or blobs is None else "not_supported"
-        _count(metrics, platform=message.platform, status=status, n=len(message.media))
+        _count(platform=message.platform, status=status, n=len(message.media))
         return message
 
     held: list[MediaBlob] = []
@@ -167,7 +165,7 @@ async def run(
                 platform=message.platform, ref=ref, source=source
             )
             blob, raw = outcome.blob, ""
-            _count(metrics, platform=message.platform,
+            _count(platform=message.platform,
                    status="stored" if blob else (outcome.reason or "unavailable"))
             # `nora_sticker_descriptions_total` — the dedup ladder's hit rate
             # as an OBSERVATION, not a belief. `status` is about CUSTODY
@@ -183,8 +181,7 @@ async def run(
                 "reason": outcome.reason or "",
             })
         else:
-            taken = await _take(ref=ref, source=source, blobs=blobs, metrics=metrics,
-                                platform=message.platform)
+            taken = await _take(ref=ref, source=source, blobs=blobs, platform=message.platform)
             blob = taken[0] if taken is not None else None
             raw = ""
             # VOICE NOTES ONLY. A voice note is conversation CONTENT — the
@@ -347,7 +344,6 @@ async def _take(
     ref: MediaRef,
     source: MediaSource,
     blobs: BlobStore,
-    metrics: Any,
     platform: str,
 ) -> tuple[MediaBlob, bytes] | None:
     """One attachment, from the platform's store into Nora's. `None` on any
@@ -357,7 +353,7 @@ async def _take(
     function already holds."""
     fetched = await source.fetch(ref=ref)
     if not fetched.available:
-        _count(metrics, platform=platform, status=fetched.reason or "unavailable")
+        _count(platform=platform, status=fetched.reason or "unavailable")
         return None
     # The type as RESOLVED (declared, else inferred from the filename), decided
     # BEFORE the hash because it decides whether to strip: the stored row and
@@ -385,9 +381,9 @@ async def _take(
         # attachment and not the message — the row still records that something
         # arrived, and this counter is what says custody is broken.
         log.exception("blob store refused %d bytes; recording without custody", len(plaintext))
-        _count(metrics, platform=platform, status="store_failed")
+        _count(platform=platform, status="store_failed")
         return None
-    _count(metrics, platform=platform, status="stored")
+    _count(platform=platform, status="stored")
     blob = MediaBlob(
         sha256=key,
         media_type=media_type,
@@ -399,5 +395,5 @@ async def _take(
     return blob, plaintext
 
 
-def _count(metrics: Any, *, platform: str, status: str, n: int = 1) -> None:
+def _count(*, platform: str, status: str, n: int = 1) -> None:
     _MEDIA_CUSTODY.add(n, {"platform": platform, "state": status})

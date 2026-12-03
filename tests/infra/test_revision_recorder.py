@@ -58,13 +58,13 @@ async def test_each_load_is_recorded_and_in_force_answers_by_time(
     config.write_text("# a config\n", encoding="utf-8")
     policy = tmp_path / "policy.toml"
     policy.write_text("# a policy\n", encoding="utf-8")
-    metrics = metric_readback()
+    metric_readback()
     doctrine = DoctrineStore(doctrine_dir)
     dreamer = DreamerInstructions(dreamer_dir)
     recorder = RevisionRecorder(
         store=SqlRevisionStore(engine), doctrine=doctrine, dreamer=dreamer,
         config_files=(("config.toml", config), ("policy.toml", policy)),
-        metrics=metrics, manifest_path=tmp_path / "absent-version.json",
+        manifest_path=tmp_path / "absent-version.json",
         hostname="test-host", environ={"NORA_GIT_SHA": "0" * 40},
     )
 

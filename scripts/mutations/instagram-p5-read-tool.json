@@ -30,8 +30,8 @@
   {
     "name": "a name two people answer to gets the first person picked",
     "file": "nora/social/adapters/tools/instagram.py",
-    "old": "if len(c.matches) > 1:\n            _record(c.metrics, \"instagram_read\", \"ambiguous\", reason=\"person\")",
-    "new": "            if len(c.matches) > 99:\n                _record(c.metrics, \"instagram_read\", \"ambiguous\", reason=\"person\")",
+    "old": "if len(c.matches) > 1:\n            _record(\"instagram_read\", \"ambiguous\", reason=\"person\")",
+    "new": "if len(c.matches) > 99:\n            _record(\"instagram_read\", \"ambiguous\", reason=\"person\")",
     "target": "tests/unit/test_instagram_read_tool.py::test_a_name_two_people_answer_to_is_ambiguous_and_reads_nothing"
   },
   {

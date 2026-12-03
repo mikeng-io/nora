@@ -122,7 +122,6 @@ class MusicPlayerManager:
         autoplay_prewarm_seconds: float = 0.0,
         playback_probe: PlaybackProbe | None = None,
         read_playback: ReadPlayback | None = None,
-        metrics: Any | None = None,
         generation_probe: GenerationProbe | None = None,
         drop_voice_session: DropVoiceSession | None = None,
         exit_voice_session: ExitVoiceSession | None = None,
@@ -139,7 +138,6 @@ class MusicPlayerManager:
         self._read_playback = read_playback
         # Optional on purpose: every other collaborator here is injected the
         # same way, and a manager built without metrics must still run.
-        self._metrics = metrics
         self._generation_probe = generation_probe
         self._drop_voice_session = drop_voice_session
         self._exit_voice_session = exit_voice_session

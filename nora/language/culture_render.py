@@ -34,7 +34,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Sequence
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Protocol
 
 from nora.domain.composed import compose_body
 from nora.obs.logging import STAGE_UNAVAILABLE
@@ -58,7 +58,6 @@ async def read_culture(
     *,
     stage: str,
     platform: str,
-    metrics: Any | None,
     timeout_seconds: float = DEFAULT_CULTURE_READ_TIMEOUT_SECONDS,
 ) -> CultureRevision | None:
     """One room's account for a prompt, or `None` — every occasion's ONE read.
@@ -192,7 +191,6 @@ async def read_character(
     members: Sequence[PersonRef],
     stage: str,
     platform: str,
-    metrics: Any | None,
     timeout_seconds: float = DEFAULT_CULTURE_READ_TIMEOUT_SECONDS,
 ) -> tuple[tuple[str, CultureRevision], ...]:
     """`(name, account)` for each listed person who has one, in roster order.
@@ -209,7 +207,7 @@ async def read_character(
     found = await asyncio.gather(*(
         read_culture(
             reader.head(key=character_key(unit, ref.person_id)),
-            stage=stage, platform=platform, metrics=metrics,
+            stage=stage, platform=platform,
             timeout_seconds=timeout_seconds,
         )
         for ref in members

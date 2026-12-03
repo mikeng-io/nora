@@ -38,7 +38,7 @@ SPAN_RED = {
 
 
 def production_modules():
-    for root in ("nora", "deploy"):
+    for root in ("nora", "deploy", "evals"):
         for path in sorted((ROOT / root).rglob("*.py")):
             relative = path.relative_to(ROOT)
             if _EXCLUDED.intersection(relative.parts) or relative.parts[:2] == ("nora", "testing"):
@@ -62,7 +62,10 @@ def _callback_registration(module, call, parents):
         and function.name == "publish_tick_age"
         and isinstance(parents[function], ast.Module)
         and call.func.attr == "create_observable_gauge"
-        and any(k.arg == "callbacks" and isinstance(k.value, ast.List) for k in call.keywords)
+        and isinstance(call.func.value, ast.Call)
+        and ast.unparse(call.func.value) == "get_meter(__name__)"
+        and call.args and ast.unparse(call.args[0]) == "'nora.heartbeat.last.tick.age'"
+        and any(k.arg == "callbacks" and ast.unparse(k.value) == "[observe]" for k in call.keywords)
     )
 
 
@@ -208,13 +211,15 @@ def _valid_outcome(value, parents, bindings):
         for node in ast.walk(scope):
             if _scope(node, parents) is not scope:
                 continue
-            if (isinstance(node, ast.arg) and node.arg == value.id) or (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
-                  and node.target.id == value.id):
-                annotation = node.annotation
+            if isinstance(node, ast.arg):
+                target = node.arg
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                target = node.target.id
             else:
                 continue
-            if (isinstance(annotation, ast.Name) and
-                    bindings.get(annotation.id) == "nora.domain.outcomes.Outcome"):
+            annotation = node.annotation
+            if (target == value.id and isinstance(annotation, ast.Name)
+                    and bindings.get(annotation.id) == "nora.domain.outcomes.Outcome"):
                 return True
     return False
 
@@ -241,11 +246,12 @@ def test_three_state_counters_use_outcome(recorded_metrics):
                               node.args[1] if len(node.args) > 1 else None)
             dictionaries = list(_attribute_dicts(attributes, parents, module, tree))
             where = (name, module, node.lineno)
-            if name in _OUTCOME_COUNTERS:
+            if attributes is not None or name in _OUTCOME_COUNTERS:
                 assert dictionaries, where
             for attrs in dictionaries:
-                labels = {k.value: v for k, v in zip(attrs.keys, attrs.values, strict=True)
-                          if isinstance(k, ast.Constant)}
+                assert all(isinstance(k, ast.Constant) and isinstance(k.value, str)
+                           for k in attrs.keys), where
+                labels = {k.value: v for k, v in zip(attrs.keys, attrs.values, strict=True)}
                 if name in _OUTCOME_COUNTERS:
                     assert "outcome" in labels and not labels.keys() & {"status", "result"}, where
                 if "outcome" in labels:

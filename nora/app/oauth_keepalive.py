@@ -141,13 +141,10 @@ class OAuthKeepalive:
 
     def __init__(
         self,
-        metrics: Any,
-        *,
-        clock: Callable[[], float] = time.time,
+        *, clock: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         rand: Callable[[], float] = random.random,
     ) -> None:
-        self._metrics = metrics
         self._clock = clock
         self._sleep = sleep
         self._rand = rand

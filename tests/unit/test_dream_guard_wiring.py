@@ -49,7 +49,6 @@ def _runtime(model, tools) -> tuple[DreamerRuntime, RecordedMetrics]:
         budgets={"proactive": BUDGET},
         default_budget=BUDGET,
         retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
-        metrics=metrics,
         model_name="scripted",
         grants={"proactive": _REMIND_GRANT()},
         store_timeout_seconds=10.0,

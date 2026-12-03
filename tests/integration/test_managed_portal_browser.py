@@ -56,7 +56,6 @@ from nora.platform.signal.consent import SignalLinkDelivery
 from nora.policy import load_policy
 from nora.testing import FakeMemoryStore, FakeRecordStore
 from nora.testing.fakes import FakeAdapter
-from nora.testing.metrics import metric_readback
 from nora.testing.reminders import FakeReminderStore
 from nora.web.api import register_web_routes
 from nora.web.holder_links import register_holder_routes
@@ -409,7 +408,7 @@ async def portal_world(pg_module_url, ory, aiohttp_client, tmp_path):
                 bindings=services.bindings, registry=services.registry,
                 adapters={"signal": sig_adapter, "whatsapp": wa_adapter},
                 records=FakeRecordStore(), doctrine_store=doctrine,
-                canary="generated-canary", metrics=metric_readback(),
+                canary="generated-canary",
                 secret=b"generated-otp-key", ttl=timedelta(minutes=5),
                 max_attempts=5, max_per_hour=20, max_per_day=40,
                 clock=lambda: datetime.now(UTC))

@@ -39,7 +39,6 @@ def _fire(lessons, policy, metrics=None) -> FirePath:
     path = object.__new__(FirePath)
     path._lessons = lessons
     path._policy = policy
-    path._metrics = metrics or metric_readback()
     path._standing_store_timeout_seconds = 5.0
     return path
 
@@ -82,7 +81,7 @@ async def test_render_off_reads_nothing_and_a_failed_read_is_counted(recorded_me
         recorded_metrics.get("nora.stage.unavailable", stage="fire_lessons", platform="signal")
         == 1
     )
-    assert await read_lessons(None, stage="x", platform="signal", metrics=m) == ()
+    assert await read_lessons(None, stage="x", platform="signal") == ()
 
 
 def test_the_tag_context_carries_lessons_into_the_prompt():
@@ -106,7 +105,6 @@ async def test_the_tag_path_reads_the_units_lessons_where_self_may_show(tmp_path
     tag = object.__new__(TranscriptInjection)
     tag._lessons_reader = lessons
     tag._policy = policy
-    tag._metrics = metric_readback()
 
     def msg(platform: str, cid: str) -> NormalizedMessage:
         return NormalizedMessage(platform, cid, "group", "+852111", "Miles", 1, "hi", {})

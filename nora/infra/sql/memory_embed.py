@@ -51,7 +51,6 @@ import collections
 import logging
 import time
 from collections.abc import Callable
-from typing import Any
 
 from opentelemetry.metrics import get_meter
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -92,7 +91,7 @@ class MemoryEmbedWorker:
     def __init__(
         self, engine: AsyncEngine, embedder: LlamaEmbedder, blobs: BlobStore | None, *,
         model: str, model_file: str, batch: int, images_per_hour: int,
-        metrics: Any = None, clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self._engine = engine
         self._embedder = embedder
@@ -101,7 +100,6 @@ class MemoryEmbedWorker:
         self._model_file = model_file
         self._batch = batch
         self._images_per_hour = images_per_hour
-        self._metrics = metrics
         self._clock = clock
         self._images: collections.deque[float] = collections.deque()
         self._ready = False

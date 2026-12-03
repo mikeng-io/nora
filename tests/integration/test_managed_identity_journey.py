@@ -49,7 +49,6 @@ from nora.platform.signal.consent import SignalLinkConsent, SignalLinkDelivery
 from nora.policy import load_policy
 from nora.testing import FakeMemoryStore, FakeRecordStore
 from nora.testing.fakes import FakeAdapter
-from nora.testing.metrics import metric_readback
 from nora.testing.reminders import FakeReminderStore
 from nora.web.api import register_web_routes
 from nora.web.holder_links import register_holder_routes
@@ -350,7 +349,7 @@ async def world(pg_module_url, ory, aiohttp_client, tmp_path):
                 bindings=services.bindings, registry=services.registry,
                 adapters={"signal": adapter}, records=FakeRecordStore(),
                 doctrine_store=doctrine, canary="generated-canary",
-                metrics=metric_readback(), secret=b"generated-otp-key",
+                secret=b"generated-otp-key",
                 ttl=timedelta(minutes=5), max_attempts=5, max_per_hour=20,
                 max_per_day=40, clock=lambda: datetime.now(UTC))
             documents = SqlDocumentStore(engine)

@@ -1031,7 +1031,6 @@ async def test_otp_send_end_to_end_same_pending_row_redacted(bridge_app):
     from nora.engagement.stages import deliver
     from nora.infra.sql.audit import SqlRecordStore
     from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
-    from nora.testing.metrics import metric_readback
 
     bridge, client, daemon = bridge_app
     _o, cid = await _otp_owner(bridge, with_pending=False)
@@ -1049,7 +1048,7 @@ async def test_otp_send_end_to_end_same_pending_row_redacted(bridge_app):
             loaded_at=0.0),
         canary="CANARY", tag_id=f"otp-{cid}", nora_sender_id=OWN,
         conversation_id=ROOM, budgets={"send_reply": 1},
-        terminal=frozenset(), metrics=metric_readback(), audience=ONE_TIME_CODE,
+        terminal=frozenset(), audience=ONE_TIME_CODE,
         composer=None)
     ok = await handle.deliverer.deliver(
         "314159 is your Nora sign-in code. It expires in 5 minutes. "
@@ -1084,7 +1083,6 @@ async def test_live_invocation_bound_by_deliverer_record_first(bridge_app):
     from nora.engagement.stages import deliver
     from nora.infra.sql.audit import SqlRecordStore
     from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
-    from nora.testing.metrics import metric_readback
 
     bridge, client, daemon = bridge_app
     base = str(client.make_url("")).rstrip("/")
@@ -1099,7 +1097,7 @@ async def test_live_invocation_bound_by_deliverer_record_first(bridge_app):
             loaded_at=0.0),
         canary="CANARY", tag_id="live-tag-1", nora_sender_id=OWN,
         conversation_id=ROOM, budgets={"send_reply": 1},
-        terminal=frozenset(), metrics=metric_readback(), audience="tag",
+        terminal=frozenset(), audience="tag",
         composer=None)
     assert await handle.deliverer.deliver("spoken reply") is True
     assert len(daemon.sent) == 1
@@ -1147,7 +1145,6 @@ async def test_uncertain_send_reaches_deliverer_as_uncertain(bridge_app):
     from nora.engagement.stages import deliver
     from nora.infra.sql.audit import SqlRecordStore
     from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
-    from nora.testing.metrics import metric_readback
 
     bridge, client, daemon = bridge_app
     base = str(client.make_url("")).rstrip("/")
@@ -1163,7 +1160,7 @@ async def test_uncertain_send_reaches_deliverer_as_uncertain(bridge_app):
             loaded_at=0.0),
         canary="CANARY", tag_id="live-tag-unc", nora_sender_id=OWN,
         conversation_id=ROOM, budgets={"send_reply": 1},
-        terminal=frozenset(), metrics=metric_readback(), audience="tag",
+        terminal=frozenset(), audience="tag",
         composer=None)
     daemon.drop_next_rpc = 1  # send lands, answer lost
     assert await handle.deliverer.deliver("maybe landed") is False

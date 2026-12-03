@@ -78,7 +78,6 @@ class LookupState:
     unit: str
     session_id: int
     records: Any
-    metrics: Any
     private_names: tuple[str, ...]
     persons: tuple[str, ...] = ()
     #: Agenda room scopes whose source-person nicknames the session can disclose;

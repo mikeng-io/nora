@@ -105,8 +105,8 @@ async def _edges(engine: Any) -> set[tuple[str, str, str, str, str]]:
 
 
 async def test_an_ingested_message_has_its_node_and_edges(recorded_metrics, engine):
-    metrics = metric_readback()
-    store = SqlRecordStore(engine, metrics=metrics)
+    metric_readback()
+    store = SqlRecordStore(engine)
     mid = await store.append(message=_message(), person_id="member-a")
     sid = str(mid)
 
@@ -130,8 +130,8 @@ async def test_attribution_and_the_platform_timestamp_reproject(recorded_metrics
     """An unattributed row has no author edge until lazy adoption names its
     person; a corrected platform timestamp moves the node's time, and a
     status-only close projects nothing."""
-    metrics = metric_readback()
-    store = SqlRecordStore(engine, metrics=metrics)
+    metric_readback()
+    store = SqlRecordStore(engine)
     mid = await store.append(message=_message())
     sid = str(mid)
     assert ("message", sid, "authored_by", "person", "member-a") not in await _edges(engine)
@@ -252,8 +252,8 @@ async def test_a_failed_projection_queues_and_keeps_the_message(
         raise RuntimeError("projector down")
 
     monkeypatch.setitem(memory_index._PROJECTORS, "message", _broken)
-    metrics = metric_readback()
-    store = SqlRecordStore(engine, metrics=metrics)
+    metric_readback()
+    store = SqlRecordStore(engine)
 
     mid = await store.append(message=_message(), person_id="member-a")
 
@@ -299,8 +299,8 @@ async def test_a_failure_inside_postgres_queues_and_the_transaction_survives(
         ))
 
     monkeypatch.setitem(memory_index._PROJECTORS, "message", _refused)
-    metrics = metric_readback()
-    store = SqlRecordStore(engine, metrics=metrics)
+    metric_readback()
+    store = SqlRecordStore(engine)
 
     mid = await store.append(message=_message(), person_id="member-a")
 
@@ -345,10 +345,10 @@ async def test_a_failed_drop_of_any_size_queues_every_id(recorded_metrics, engin
         raise RuntimeError("projector down")
 
     monkeypatch.setattr(memory_index, "_drop", _broken)
-    metrics = metric_readback()
+    metric_readback()
     ids = [str(i) for i in range(1, 20_001)]
     async with engine.begin() as conn:
-        await memory_index.drop(conn, "message", ids, metrics=metrics)
+        await memory_index.drop(conn, "message", ids)
 
     assert recorded_metrics.get('nora.memory.projection', state="queued") == 1
     assert recorded_metrics.get('nora.memory.projection', state="lost") == 0
@@ -362,7 +362,7 @@ async def test_a_failed_drop_of_any_size_queues_every_id(recorded_metrics, engin
 
 async def _drain(engine: Any, metrics: Any = None) -> int:
     async with engine.begin() as conn:
-        return await memory_index.drain_queue(conn, metrics=metrics)
+        return await memory_index.drain_queue(conn)
 
 
 async def test_a_drain_reprojects_what_was_queued_and_is_idempotent(

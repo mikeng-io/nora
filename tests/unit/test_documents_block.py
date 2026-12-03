@@ -66,7 +66,7 @@ def _reader(store, *, now=NOW, **kw):
         room_ids=lambda platform, cid: (
             frozenset({"g-docs", ALIAS}) if cid in {"g-docs", ALIAS} else frozenset({cid})
         ),
-        clock=lambda: now, metrics=kw.pop("metrics", metric_readback()),
+        clock=lambda: now,
         rooms_of=kw.pop("rooms_of", lambda person: frozenset({ROOM})), **kw,
     )
 

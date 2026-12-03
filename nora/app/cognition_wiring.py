@@ -602,7 +602,7 @@ def build_cognition_runner(
     cfg: Any,
     tag_trace_store: Any = None, memory: Any = None,
     models: Any,
-    retry: Any, metrics: Any,
+    retry: Any,
     tools: DreamToolSource,
     instructions: Any,
     store: CognitionStore,
@@ -656,15 +656,7 @@ def build_cognition_runner(
             "a session executes through runtime.run, not a sibling runner",
         )
     agent_runner = DreamerAgentRunner(
-        runtime=runtime, metrics=metrics,
-        # The READ tools' argument names only. The registry's table also holds
-        # the tag path's `note_create`, `note_revise` and `remind`, whose
-        # arguments differ from the session's own verbs of the same names
-        # (`room`, `at`, ...), and R-99 would veto every call to them.
-        # Plus `agenda_room` and `room`: the routed tools of an agenda spanning
-        # several rooms take `agenda_room` (`nora.agent.room_routing`), and a
-        # routed `room_read` still takes its own `room` destination — R-99
-        # would veto an argument the table does not list.
+        runtime=runtime,
         param_names={
             n: frozenset(names) | {"agenda_room", "room"}
             for n, names in tools.tool_param_names().items() if n in surface.wired
@@ -719,7 +711,7 @@ def build_cognition_runner(
         max_pending_per_requester=reminder_caps.max_pending_per_requester,
         remind_min_lead_seconds=reminder_caps.min_lead_seconds,
         remind_max_horizon_days=reminder_caps.max_horizon_days,
-        model_id=model_id, model_route=model_route, metrics=metrics, clock=clock,
+        model_id=model_id, model_route=model_route, clock=clock,
         tz=ZoneInfo(cfg.cognition.timezone),
         model_window_tokens=cfg.cognition.model_window_tokens,
         overflow_window_fraction=cfg.cognition.overflow_window_fraction,

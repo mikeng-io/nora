@@ -37,7 +37,7 @@ def _credentials(
 ) -> GoogleCredentials:
     return GoogleCredentials(
         client_id="cid", client_secret=SECRET, refresh_token=server.refresh_token,
-        metrics=metrics or metric_readback(), transport=server.transport,
+        transport=server.transport,
     )
 
 
@@ -175,7 +175,7 @@ async def test_the_token_request_asks_for_an_uncompressed_answer():
 
     creds = GoogleCredentials(
         client_id="cid", client_secret=SECRET, refresh_token=server.refresh_token,
-        metrics=metric_readback(), transport=httpx.MockTransport(handler),
+        transport=httpx.MockTransport(handler),
     )
     assert await creds.access_token(scope=DRIVE_SCOPE)
     assert seen and all(h == "identity" for h in seen)

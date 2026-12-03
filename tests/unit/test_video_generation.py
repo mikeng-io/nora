@@ -121,7 +121,7 @@ def _backend(provider: _Provider, clock: _Clock | None = None,
              metrics: RecordedMetrics | None = None) -> MiniMaxVideoBackend:
     return MiniMaxVideoBackend(
         api_key="k", model="MiniMax-H3", resolution="480P", duration_seconds=15, ratio="3:4",
-        metrics=metrics or metric_readback(), transport=httpx.MockTransport(provider.handler),
+        transport=httpx.MockTransport(provider.handler),
         clock=clock or _Clock(),
     )
 
@@ -461,7 +461,7 @@ async def test_a_held_room_costs_no_download_and_the_clip_is_fetched_once_it_is_
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={VIDEO_KIND: _backend(provider, metrics=metrics)}, speak=speak,
-        slots=slots, metrics=metrics, tick_seconds=1.0, clock=lambda: NOW,
+        slots=slots, tick_seconds=1.0, clock=lambda: NOW,
     )
 
     def fetches() -> int:
@@ -498,7 +498,7 @@ async def test_a_fetch_that_must_wait_leaves_the_row_unclaimed_for_the_next_tick
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={VIDEO_KIND: _backend(provider)}, speak=speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=metric_readback(),
+        slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
         tick_seconds=1.0, clock=lambda: NOW,
     )
     await poller.tick()
@@ -651,7 +651,7 @@ async def _deliver_through_the_poller(
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={VIDEO_KIND: backend}, speak=speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=metric_readback(),
+        slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
         tick_seconds=1.0, clock=lambda: NOW,
     )
     await poller.tick()
@@ -1009,7 +1009,7 @@ async def _tool_rig(
                             blobs=blobs)
     specs = registry.specs(
         store=_Media(*held), conversation_id=ROOM, conversation_type="group",
-        persons=_Persons(), honcho=None, deliverer=None, metrics=metric_readback(), room=_room(),
+        persons=_Persons(), honcho=None, deliverer=None, room=_room(),
     )
     tools = {s.name: s.call for s in specs}
     return (tools["video_create"], sha), starter, store
@@ -1034,7 +1034,7 @@ async def test_after_a_refused_reference_the_words_only_call_still_runs():
     budget must not veto that call because the refused one spent it."""
     (call, sha), starter, _ = await _tool_rig(refs=False)
     guard = ReplyGuard(conversation_id=ROOM, budgets=ToolRegistry().budgets(),
-                       terminal=ToolRegistry().terminal_tools(), metrics=metric_readback())
+                       terminal=ToolRegistry().terminal_tools())
     bind_tag_id("tag-w")
     assert guard.evaluate("video_create", {"prompt": "x", "reference": sha[:6]}) is None
     assert (await call(prompt="a cat sings", reference=sha[:6]))["status"] == "unavailable"
@@ -1248,7 +1248,7 @@ async def test_a_refusal_that_says_why_reaches_her_note():
     registry = ToolRegistry(video=_desk(store, _Refusing()), video_ref_kinds=frozenset())
     specs = registry.specs(
         store=_Media(), conversation_id=ROOM, conversation_type="group", persons=_Persons(),
-        honcho=None, deliverer=None, metrics=metric_readback(), room=_room(),
+        honcho=None, deliverer=None, room=_room(),
     )
     call = {s.name: s.call for s in specs}["video_create"]
     bind_tag_id("tag-r")
@@ -1284,7 +1284,7 @@ async def test_recovery_keeps_a_durable_video_row_pending_and_sweeps_the_rest():
     video, worker = _row(VIDEO_KIND), _row(SUBAGENT_KIND, "bj1")
     await store.create(video)
     await store.create(worker)
-    swept = await recover(store=store, metrics=metric_readback(), now=NOW,
+    swept = await recover(store=store, now=NOW,
                           durable_kinds=frozenset({VIDEO_KIND}))
     assert [r.id for r in swept] == [worker.id]
     assert (await store.get(video.id)).state is ComputeJobState.PENDING
@@ -1358,7 +1358,7 @@ async def _deliver_a_finished_clip(
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={VIDEO_KIND: backend}, speak=path.speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=metrics,
+        slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
         tick_seconds=1.0, clock=lambda: NOW, blobs=blobs, media=media,
     )
     await poller.tick()

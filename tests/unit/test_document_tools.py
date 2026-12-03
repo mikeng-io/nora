@@ -21,7 +21,7 @@ from nora.app.documents_service import DocumentService
 from nora.domain.documents import handle_of
 from nora.domain.models import PersonRef
 from nora.testing import FakeDocumentStore, FakeMediaObjectStore, FakeMemoryStore, FakeRosterSource
-from nora.testing.metrics import RecordedMetrics, metric_readback
+from nora.testing.metrics import RecordedMetrics
 from tests.fakes import SinkSender
 
 MILES = PersonRef(person_id="miles", name="Miles Novak", honcho_peer_id="miles")
@@ -78,7 +78,6 @@ def _tools(
         persons=_Persons(),
         honcho=FakeMemoryStore(),
         deliverer=SinkSender(),
-        metrics=metrics or metric_readback(),
         room=room,
         fire_turn=fire_turn,
         dream_adaptor=dream_adaptor,
@@ -344,7 +343,7 @@ async def _later_turn_block(store: FakeDocumentStore, conversation_id: str = ROO
 
     reader = DocumentsContextReader(
         store=store, room_ids=lambda platform, cid: frozenset({cid}),
-        clock=lambda: datetime(2026, 10, 2, tzinfo=UTC), metrics=metric_readback(),
+        clock=lambda: datetime(2026, 10, 2, tzinfo=UTC),
     )
     block = render_documents(await reader.read(
         platform="signal", conversation_id=conversation_id, person_id="miles",

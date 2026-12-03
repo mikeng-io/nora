@@ -265,8 +265,8 @@ def proposal_scope(
 class MemoryProposalAdmission:
     """Admission only; the wake owns the model session and its clock."""
 
-    def __init__(self, *, graph: MemoryGraph, records: Any, metrics: Any) -> None:
-        self.graph, self.records, self.metrics = graph, records, metrics
+    def __init__(self, *, graph: MemoryGraph, records: Any) -> None:
+        self.graph, self.records = graph, records
 
     async def _refuse(self, session: int, part: str, reason: str) -> None:
         if part not in PARTS or reason not in REFUSAL_REASONS:

@@ -34,13 +34,13 @@ class InboxWiring:
     summons_wired: Any
 
 
-def inbox(cfg: Any, metrics: Any)-> InboxWiring:
+def inbox(cfg: Any)-> InboxWiring:
 
     # The public Instagram summons' intake: the Instagram adapter hands every `summons` SSE
     # event here. ALWAYS built, so a card that arrives while the summons is off is counted
     # `disabled` rather than silently absent; `enabled` only under BOTH `[social.instagram]…
     summons_wired = bool(cfg.social.instagram.enabled and cfg.social.instagram.summons.enabled)
-    summons_inbox = SummonsInbox(enabled=summons_wired, metrics=metrics)
+    summons_inbox = SummonsInbox(enabled=summons_wired)
     return InboxWiring(summons_inbox=summons_inbox, summons_wired=summons_wired)
 
 
@@ -51,7 +51,7 @@ class SummonsWiring:
 
 def summons(
     background: Any, cfg: Any, clock: Any, content_checks: Any,
-    doctrine_store: Any, engine: Any, limits: Any, metrics: Any,
+    doctrine_store: Any, engine: Any, limits: Any,
     persons: Any, registry: Any, social_subjects: Any, summons_inbox: Any,
     summons_runner: Any, summons_wired: Any, tier: Any, tool_registry: Any,
 ) -> SummonsWiring:
@@ -81,7 +81,6 @@ def summons(
                 doctrine_store=doctrine_store,
                 registry=tool_registry,
                 runner=summons_runner,
-                metrics=metrics,
                 canary=cfg.doctrine.canary,
                 handle=summons_cfg.handle,
                 mode=summons_cfg.mode,
@@ -92,7 +91,6 @@ def summons(
                 content_checks=content_checks,
             ),
             ledger=summons_ledger,
-            metrics=metrics,
             clock=clock,
         )
         background.spawn(summons_consumer.run())
@@ -117,7 +115,7 @@ class PollerWiring:
 
 def poller(
     allowlist: Any, blobs: Any, cfg: Any, comprehension: Any,
-    engine: Any, media_objects: Any, media_sources: Any, metrics: Any,
+    engine: Any, media_objects: Any, media_sources: Any,
     persons: Any, social_subjects: Any, stimulus_store: Any,
 ) -> PollerWiring:
 
@@ -132,7 +130,7 @@ def poller(
 
         # ONE store for the poller and every reader, holding who opted out:
         # the read-side exclusion lives in the store's reads (§2).
-        social_store = readable_social_store(engine, persons, metrics=metrics)
+        social_store = readable_social_store(engine, persons)
         social_poller = SocialPoller(
             source=InstagramSocialSource(
                 base_url=cfg.social.instagram.base_url,
@@ -142,7 +140,6 @@ def poller(
             health=SqlSourceHealthLog(engine),
             roster=functools.partial(instagram_roster, social_subjects),
             settings=cfg.social.poll,
-            metrics=metrics,
             units=LiveMapping(lambda: social_person_units(allowlist)),
             rooms=LiveMapping(lambda: social_unit_rooms(allowlist)),
             timezone=cfg.cognition.timezone,
@@ -167,7 +164,6 @@ def poller(
             chunk_seconds=cfg.media.describe.video.chunk_seconds,
             chunk_max=cfg.media.describe.video.chunk_max,
             tick_seconds=cfg.social.poll.tick_seconds,
-            metrics=metrics,
         )
         log.info("social poller wired (instagram)")
     return PollerWiring(social_perception=social_perception, social_poller=social_poller)
@@ -178,7 +174,7 @@ class ExpiryWiring:
     story_expiry: Any
 
 
-def expiry(blobs: Any, cfg: Any, engine: Any, metrics: Any)-> ExpiryWiring:
+def expiry(blobs: Any, cfg: Any, engine: Any)-> ExpiryWiring:
 
     # The bound is on bytes the poller already kept, so it holds while the
     # poller is off; it reads every person's frames, opted out or not.
@@ -189,7 +185,6 @@ def expiry(blobs: Any, cfg: Any, engine: Any, metrics: Any)-> ExpiryWiring:
             keep_days=cfg.social.story_media_keep_days,
             max_days=cfg.social.story_media_keep_max_days,
             tick_seconds=cfg.social.poll.tick_seconds,
-            metrics=metrics,
             embedded=_story_frames_embedded(engine, fingerprint(cfg.memory.index.embedder_model)),
         )
         if blobs is not None and cfg.social.story_expiry_enabled

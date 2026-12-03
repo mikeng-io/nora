@@ -51,7 +51,6 @@ from __future__ import annotations
 
 import enum
 import logging
-from typing import Any
 
 from opentelemetry.metrics import get_meter
 
@@ -86,7 +85,6 @@ def run(
     identity: PlatformIdentity,
     debounce: Debounce,
     slots: ConversationSlots,
-    metrics: Any,
 ) -> Admission:
     """Classify a tag. On `RUN_NOW`, `key` has already been acquired in
     `slots` — the caller (the pipeline) owns releasing it. On `QUEUED`, the

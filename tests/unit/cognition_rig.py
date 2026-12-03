@@ -154,7 +154,7 @@ async def session(
         "open_events": open_events, "prior_standing": _const(head),
         "budget": BUDGET, "cooldown_seconds": 300.0, "max_items": 12,
         "clock": lambda: NOW / 1000, "roster_of": _const(ROSTER),
-        "nora_names": frozenset({"Nora"}), "metrics": metrics,
+        "nora_names": frozenset({"Nora"}),
         "notes": stores.notes, "events": stores.events(), "standing": stores.standing,
         "reminders": stores.reminders, "ai_peer": "nora", "memos": stores.memos,
         "room_proactive": lambda platform, conversation_id: True,

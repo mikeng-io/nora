@@ -98,10 +98,10 @@ async def test_run_nightly_counts_fail_and_error_on_separate_metrics(recorded_me
         return results
 
     monkeypatch.setattr(assess_run, "run_deterministic_checks", _fake_checks)
-    metrics = metric_readback()
+    metric_readback()
 
     outcome = await run_nightly(
-        _FakeEngine(), mode="on", record=False, metrics=metrics,
+        _FakeEngine(), mode="on", record=False,
     )
 
     assert outcome.report.failing_checks == ("cross_room_duplicate_events",)

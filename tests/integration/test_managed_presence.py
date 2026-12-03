@@ -22,7 +22,6 @@ from nora.people import ManagedPresenceAccounts
 from nora.presence.collector import CircleSpec, PresenceCollector
 from nora.presence.composition import PresenceStartupError, build_collector
 from nora.testing.managed import FakeIdentityRegistry
-from nora.testing.metrics import metric_readback
 from tests.integration.managed_ory import ory as _ory
 
 ory = _ory
@@ -402,7 +401,7 @@ async def location(case):
         store = SelectedPresenceStore(case.engine, access=access)
         deps = ToolDeps(store=None, conversation_id="generated-location-room",
             conversation_type="group",
-            persons=access.persons_view(), honcho=None, deliverer=None, metrics=metric_readback(),
+            persons=access.persons_view(), honcho=None, deliverer=None,
             room=room, transit_source=None, presence_source=store, presence_circles=(),
             content_checks=True, location_trusted=True)
         yield SimpleNamespace(access=access, deps=deps, room=room, server=server,
@@ -591,7 +590,7 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
         assert outcome.status.value == "complete" and remote
         await case.bindings.correlate_kratos(person_id=PERSON, kratos_identity_id=remote)
         access = wired.services.access
-        selected = presence(cfg, case.engine, metric_readback(), None, access)
+        selected = presence(cfg, case.engine, None, access)
         room = Room(platform="signal", conversation_id="generated-location-room", access=access,
             roster_source=FakeRosterSource(groups={"generated-location-room": (
                 frozenset({"+85290000140"}),)}))

@@ -45,7 +45,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from typing import Any
 
 from nora.domain.media import MediaBlob, MediaRef, resolve_media_type, sniff_media_type
 from nora.domain.ports import (
@@ -88,11 +87,9 @@ class StickerReader:
         *,
         blobs: BlobStore,
         descriptions: MediaDescriptionStore,
-        metrics: Any,
     ) -> None:
         self._blobs = blobs
         self._descriptions = descriptions
-        self._metrics = metrics
         # Per-instance, not module-level — the test-seam policy's whole point:
         # a module-level singleton would let one test's in-flight sticker leak
         # into the next test's reader.

@@ -60,7 +60,6 @@ async def _admitted(files, channel_id):
             "424242424242424242", "Miles", 1, "hi", {},
         ),
         policy=files.policy, access=IdentityAccess.for_files(files.persons, files.policy),
-        metrics=files._test_metrics,
     )
 
 

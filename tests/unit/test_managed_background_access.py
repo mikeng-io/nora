@@ -10,7 +10,6 @@ from nora.app.composition_dream import _dream_tool_source
 from nora.persons import Persons
 from nora.policy import permissive_policy
 from nora.testing import FakeRosterSource
-from nora.testing.metrics import metric_readback
 from tests.unit.test_dreamer_runtime import _RecordingRegistry
 from tests.unit.test_scoped_engagement_names import (
     _M_PERSON,
@@ -30,7 +29,7 @@ async def test_dreamer_tools_use_live_scoped_identity_and_refuse_a_lookup_outage
     registry = _RecordingRegistry()
     source = _dream_tool_source(
         allowlist=permissive_policy(), audit=None, cfg=example_config, memory=None,
-        metrics=metric_readback(), persons=Persons(by_person={}, index={}),
+        persons=Persons(by_person={}, index={}),
         proactive_homes={_M_UNIT.id: SimpleNamespace(
             platform="signal", primary_id="g1", location=False)},
         registry=SimpleNamespace(self_aliases=lambda: frozenset()),
@@ -81,7 +80,7 @@ async def test_composed_culture_fold_uses_current_room_names_and_stops_on_outage
         label="Generated Room", description="Generated purpose"),))
     wired = composition_dream._character_adaptors(
         allowlist=policy, cfg=example_config, content_checks=False,
-        engine=None, metrics=metric_readback(), note_store=None,
+        engine=None, note_store=None,
         persons=access.persons_view(), access=access)
     adaptor = next(a for a in wired.adaptors if a.name == "culture")
     batch = (TranscriptRow(id=1, ts=1_757_000_000_000, sender_id="+852111",
@@ -168,7 +167,7 @@ async def test_character_and_profile_composition_enumerate_the_selected_managed_
     assert not persons.by_person  # File-shaped absence must not empty the managed population.
     character = _character_adaptors(
         allowlist=_population_rooms(), cfg=example_config, content_checks=None,
-        engine=None, metrics=metric_readback(), note_store=None, persons=persons, access=access)
+        engine=None, note_store=None, persons=persons, access=access)
     person = next(a for a in character.adaptors if a.name == "character-person")
     expected = character_key(_M_UNIT.id, _M_PERSON)
     assert await _population_keys(person) == (expected,)
@@ -179,7 +178,7 @@ async def test_character_and_profile_composition_enumerate_the_selected_managed_
     _, adaptors, *_ = _profile_person_adaptors(
         allowlist=_population_rooms(), cfg=example_config, character=character,
         clock=lambda: datetime.now(UTC), content_checks=None, engine=None,
-        media_join=None, metrics=metric_readback(), persons=persons,
+        media_join=None, persons=persons,
         profile_collective_keys={}, profile_index=None, access=access)
     profile = next(a for a in adaptors if a.name == "profile-person")
     assert await _population_keys(profile) == (expected,)
@@ -284,7 +283,7 @@ async def test_dream_loop_awaits_the_selected_population_before_dispatch(outage_
 
     runner = RecordingRunner()
     task = asyncio.create_task(dream_loop(
-        _FakeRecord({}), _KeyedLanguage(age=1000), metric_readback(), scopes=lambda: (),
+        _FakeRecord({}), _KeyedLanguage(age=1000), scopes=lambda: (),
         tick_seconds=0.01, safety_lag=0, quiet_seconds=0,
         max_age_seconds=1e9, batch_limit=1,
         adaptors=[PopulationAdaptor("character-person", _Evidence([1]))], runtime=runner,

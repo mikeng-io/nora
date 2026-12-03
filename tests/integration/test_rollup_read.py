@@ -126,7 +126,7 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
     tools = build_tools(
         store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or metric_readback(), room=room, transit_source=_UNREACHABLE,
+        room=room, transit_source=_UNREACHABLE,
         clock=lambda: NOW,
         rollup=SqlRollupRead(engine) if rollup else None,
         lineage=LineagePolicy.from_policy(policy, circles=(circle,)) if lineage else None,

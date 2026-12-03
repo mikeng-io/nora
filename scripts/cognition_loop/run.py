@@ -381,7 +381,6 @@ async def _run_wake(
                 before = await state_mod.snapshot(
                     engine, unit=scope.unit, rooms=scope.rooms,
                     profile_keys=scope.profile_keys, now_ms=at_ms,
-                    metrics=subject.deps.metrics,
                 )
                 boundary = await effect_boundary(engine)
                 session_id, inspection, no_session, step_error = await _settle(
@@ -469,7 +468,6 @@ async def _observe(
         got["after"] = after = await state_mod.snapshot(
             cast(AsyncEngine, reads), unit=scope.unit, rooms=scope.rooms,
             profile_keys=scope.profile_keys, now_ms=at_ms,
-            metrics=subject.deps.metrics,
         )
     if not subject.environment.guarded:
         subject.environment.check()

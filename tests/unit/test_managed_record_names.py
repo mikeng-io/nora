@@ -32,7 +32,6 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
-from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 from tests.unit.test_cognition_record_query_ids import NOW, ROOM, _Record, _stream
 from tests.unit.test_cognition_record_query_ids import policy as policy
@@ -73,7 +72,7 @@ async def _tools(policy, *, on_rows=None, services=None, record=None):
     tools = build_tools(
         store=store, conversation_id=ROOM, conversation_type='group',
         persons=services.access.persons_view(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metric_readback(), room=room,
+        room=room,
         transit_source=TransitClient(kmb_base_url='http://127.0.0.1:1',
             mtr_schedule_url='http://127.0.0.1:1/s', mtr_routes_url='http://127.0.0.1:1/r.csv',
             timeout_seconds=0.5),

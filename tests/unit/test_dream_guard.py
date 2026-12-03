@@ -36,7 +36,6 @@ def _guard(
     return DreamGuard(
         adaptor="room_language",
         budgets=BUDGETS if budgets is None else budgets,
-        metrics=metrics or metric_readback(),
         param_names=param_names,
     )
 
@@ -239,7 +238,7 @@ def test_a_parallel_batch_larger_than_the_pass_ceiling_admits_only_the_ceiling()
     `_before_tool` every call sees the pre-batch count and all five run.
     """
     g = DreamGuard(
-        adaptor="room_language", budgets=BUDGETS, metrics=metric_readback(), pass_budget=2,
+        adaptor="room_language", budgets=BUDGETS, pass_budget=2,
     )
     calls = [("place_info", "b1"), ("now", "b2"), ("place_info", "b3"),
              ("place_info", "b4"), ("now", "b5")]
@@ -263,10 +262,10 @@ def test_vetoes_are_counted_with_the_adaptor_label(recorded_metrics):
     """`nora_dream_guard_vetoes_total{adaptor, rule}`. The adaptor label is the
     point: a veto means an objective asked for a tool its own subset never
     granted, and an unlabelled series cannot say which objective."""
-    m = metric_readback()
-    DreamGuard(adaptor="room_language", budgets=BUDGETS, metrics=m).evaluate("rm_rf", {})
-    DreamGuard(adaptor="peer_facts", budgets=BUDGETS, metrics=m).evaluate("rm_rf", {})
-    DreamGuard(adaptor="peer_facts", budgets=BUDGETS, metrics=m).evaluate("rm_rf", {})
+    metric_readback()
+    DreamGuard(adaptor="room_language", budgets=BUDGETS).evaluate("rm_rf", {})
+    DreamGuard(adaptor="peer_facts", budgets=BUDGETS).evaluate("rm_rf", {})
+    DreamGuard(adaptor="peer_facts", budgets=BUDGETS).evaluate("rm_rf", {})
     assert recorded_metrics.get('nora.dream.guard.vetoes', adaptor="room_language") == 1
     assert recorded_metrics.get('nora.dream.guard.vetoes', adaptor="peer_facts", rule="R-7") == 2
 
@@ -382,7 +381,7 @@ def test_a_hook_failure_never_escapes_the_loop():
 
 def _capped_guard(cap: int) -> DreamGuard:
     return DreamGuard(
-        adaptor="fact-adjudication", budgets=BUDGETS, metrics=metric_readback(),
+        adaptor="fact-adjudication", budgets=BUDGETS,
         result_caps={"place_info": cap},
     )
 

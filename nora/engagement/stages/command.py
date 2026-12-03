@@ -55,7 +55,7 @@ async def run(
     *, request: EngagementRequest, identity: Any, indicator: Indicator | None,
     adapter: Any = None, disposition: dict[str, str] | None = None,
     commands: Any, policy: Any, audit: Any, adapter_for: Any,
-    doctrine_store: Any, canary: str, tool_registry: Any, metrics: Any,
+    doctrine_store: Any, canary: str, tool_registry: Any,
     access: Any, rosters: Any, preview_source: Any, spawn: Any,
     reasoning_strip_store: Any, tool_call_log_store: Any, slots: Any,
 ) -> None:
@@ -87,7 +87,7 @@ async def run(
             nora_sender_id=identity.primary,
             conversation_id=msg.conversation_id,
             budgets=tool_registry.budgets(allowed_mcp=allowed_mcp),
-            terminal=tool_registry.terminal_tools(), metrics=metrics,
+            terminal=tool_registry.terminal_tools(),
             param_names=tool_registry.tool_param_names(),
             audience=audience_names.TAG,
             cacheable_tools=tool_registry.cacheable_tools(),
@@ -95,7 +95,7 @@ async def run(
             reasoning_strip_store=reasoning_strip_store,
             composer=OutboundComposer(
                 platform=msg.platform, conversation_id=msg.conversation_id,
-                metrics=metrics, access=access,
+                access=access,
                 roster_source=rosters.get(msg.platform),
                 preview_source=preview_source,
                 content_checks=tool_registry.content_checks,

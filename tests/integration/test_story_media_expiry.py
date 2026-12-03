@@ -110,7 +110,7 @@ class World:
         """A new pass over the same rows and bytes: what a restart builds."""
         return StoryMediaExpiry(
             store=self.store, blobs=self.blobs, keep_days=KEEP, max_days=MAX,
-            tick_seconds=600, metrics=self.metrics, clock=self.clock,
+            tick_seconds=600, clock=self.clock,
             embedded=self.embedded,
         )
 

@@ -104,7 +104,6 @@ class ComputeJobPoller:
         backends: Mapping[str, ComputeBackend],
         speak: Callable[[Event], Awaitable[str]],
         slots: ConversationSlots,
-        metrics: Any,
         tick_seconds: float,
         clock: Callable[[], datetime],
         policy: Policy,
@@ -137,7 +136,6 @@ class ComputeJobPoller:
         self._unowned: set[UUID] = set()
         self._speak = speak
         self._slots = slots
-        self._metrics = metrics
         self._tick_seconds = tick_seconds
         self._clock = clock
 
@@ -419,7 +417,7 @@ class ComputeJobPoller:
 
 
 async def recover(
-    *, store: ComputeJobStore, metrics: Any, now: datetime,
+    *, store: ComputeJobStore, now: datetime,
     durable_kinds: frozenset[str] = frozenset(),
 ) -> list[ComputeJob]:
     """Boot recovery. BOTH non-terminal states resolve to `FAILED`; the

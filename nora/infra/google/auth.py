@@ -112,14 +112,13 @@ class GoogleCredentials:
 
     def __init__(
         self, *, client_id: str, client_secret: str, refresh_token: str,
-        metrics: Counter, timeout_seconds: float = 20.0,
+        timeout_seconds: float = 20.0,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.__client_id = client_id
         self.__client_secret = client_secret
         self.__refresh_token = refresh_token
-        self._metrics = metrics
         self._timeout = httpx.Timeout(timeout_seconds)
         self._transport = transport
         self._clock = clock

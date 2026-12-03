@@ -57,7 +57,7 @@ class _Prompts:
 def _formatter(model: _Model, metrics: RecordedMetrics, *, prompts: _Prompts | None = None,
                min_chars: int = 4, max_chars: int = 200) -> SpeechFormatter:
     return SpeechFormatter(
-        client=model, prompts=prompts or _Prompts(), metrics=metrics,
+        client=model, prompts=prompts or _Prompts(),
         timeout_seconds=0.2, min_chars=min_chars, max_chars=max_chars,
     )
 

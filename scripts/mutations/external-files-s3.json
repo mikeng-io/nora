@@ -16,8 +16,8 @@
  {
   "name": "unwired answers nothing_found instead of unavailable",
   "file": "nora/computer/adapters/tools/files.py",
-  "old": "_record(c.metrics, \"file_fetch\", \"unavailable\", reason=\"unwired\")\n        return (True, None, {\"status\": \"unavailable\", \"note\": c.off}",
-  "new": "            _record(c.metrics, \"file_fetch\", \"unavailable\", reason=\"unwired\")\n            return {\"status\": \"nothing_found\", \"note\": c.off}",
+  "old": "_record(\"file_fetch\", \"unavailable\", reason=\"unwired\")\n        return (True, None, {\"status\": \"unavailable\", \"note\": c.off}",
+  "new": "_record(\"file_fetch\", \"unavailable\", reason=\"unwired\")\n        return (True, None, {\"status\": \"nothing_found\", \"note\": c.off}",
   "target": "tests/unit/test_file_fetch_tool.py::test_unwired_is_unavailable_never_nothing_found"
  },
  {

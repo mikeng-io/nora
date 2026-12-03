@@ -204,7 +204,7 @@ async def test_an_utterance_from_an_unmarked_guild_records_nothing(
             load_persons(persons_path), load_policy(policy_path)),
         policy=TriggerTextPolicy(cfg.engagement.trigger.text),
         allowlist=load_policy(policy_path),
-        metrics=metric_readback(), spawn=background.spawn,
+        spawn=background.spawn,
     )
 
     async def sink(message):

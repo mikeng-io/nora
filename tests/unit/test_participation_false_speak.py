@@ -259,7 +259,7 @@ class _After:
 
 def _guard(*, lookups: frozenset[str] | None = LOOKUPS, metrics=None) -> ReplyGuard:
     return ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-                      metrics=metrics or metric_readback(), lookups=lookups)
+                      lookups=lookups)
 
 
 @pytest.mark.parametrize("status", ["nothing_found", "unavailable", "refused"])

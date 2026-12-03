@@ -74,7 +74,6 @@ def _make_document_publish(deps):
             document_id=document_id,
             base_revision=base_revision,
             documents=deps.documents,
-            metrics=deps.metrics,
             room=deps.room,
             subagent_job=deps.subagent_job,
             _disclosed_live_addresses=deps._disclosed_live_addresses,
@@ -99,7 +98,6 @@ def _make_document_publish(deps):
 
 def _make_document_read(deps):
     documents = deps.documents
-    metrics = deps.metrics
     room = deps.room
     _document_id = _make__document_id(deps)
     bound_conversation_id = deps.bound_conversation_id
@@ -115,7 +113,7 @@ def _make_document_read(deps):
         """
         tool = "document_read"
         if documents is None:
-            _record(metrics, tool, "unavailable", reason="not_wired")
+            _record(tool, "unavailable", reason="not_wired")
             return {
                 "status": "unavailable",
                 "note": "I can't read documents right now. Say you could not check.",
@@ -123,7 +121,7 @@ def _make_document_read(deps):
         target = _document_id(document_id)
         handle = str(document_id or "").strip().lower()
         if target is None and not _is_document_handle(handle):
-            _record(metrics, tool, "not_found", reason="bad_id")
+            _record(tool, "not_found", reason="bad_id")
             return {
                 "status": "not_found",
                 "note": "That is not a document id, so nothing was read.",
@@ -141,24 +139,24 @@ def _make_document_read(deps):
             )
         except Exception:
             log.exception("document_read failed")
-            _record(metrics, tool, "unavailable", reason="raised")
+            _record(tool, "unavailable", reason="raised")
             return {
                 "status": "unavailable",
                 "note": "I could not read it. Say you could not check.",
             }
         if out.status == "refused":
-            _record(metrics, tool, "not_found")
+            _record(tool, "not_found")
             return {
                 "status": "not_found",
                 "note": "There is no document with that id in this room.",
             }
         if out.status != "ok" or out.spec is None:
-            _record(metrics, tool, "unavailable", reason=out.status)
+            _record(tool, "unavailable", reason=out.status)
             return {
                 "status": "unavailable",
                 "note": "I could not read it. Say you could not check.",
             }
-        _record(metrics, tool, "ok", revision=out.revision)
+        _record(tool, "ok", revision=out.revision)
         body = json.dumps(out.spec, ensure_ascii=False, separators=(",", ":"))
         result: dict[str, Any] = {
             "status": "ok",
@@ -194,7 +192,6 @@ def _make_document_read(deps):
 
 def _make_document_set_status(deps):
     documents = deps.documents
-    metrics = deps.metrics
     room = deps.room
     _document_id = _make__document_id(deps)
     bound_conversation_id = deps.bound_conversation_id
@@ -222,14 +219,14 @@ def _make_document_set_status(deps):
         """
         tool = "document_set_status"
         if documents is None:
-            _record(metrics, tool, "unavailable", reason="not_wired")
+            _record(tool, "unavailable", reason="not_wired")
             return {
                 "status": "unavailable",
                 "note": "I can't change documents right now. Say so; nothing changed.",
             }
         tagger = getattr(room, "tagger", None) if room is not None else None
         if document_actor != "tag" or tagger is None:
-            _record(metrics, tool, "unavailable", reason="no_requester")
+            _record(tool, "unavailable", reason="no_requester")
             return {
                 "status": "unavailable",
                 "note": "A document's state is changed for the person who asked, "
@@ -238,7 +235,7 @@ def _make_document_set_status(deps):
         target = _document_id(document_id)
         handle = str(document_id or "").strip().lower()
         if target is None and not _is_document_handle(handle):
-            _record(metrics, tool, "not_found", reason="bad_id")
+            _record(tool, "not_found", reason="bad_id")
             return {"status": "not_found", "note": "That is not a document id, so nothing changed."}
         try:
             out = await documents.set_state(
@@ -251,25 +248,25 @@ def _make_document_set_status(deps):
             )
         except Exception:
             log.exception("document_set_status failed")
-            _record(metrics, tool, "unavailable", reason="raised")
+            _record(tool, "unavailable", reason="raised")
             return {
                 "status": "unavailable",
                 "note": "It could not be changed, so nothing changed. Say you could not.",
             }
         rules = [f.rule for f in out.findings]
         if out.status == "refused" and "no_such_document" in rules:
-            _record(metrics, tool, "not_found")
+            _record(tool, "not_found")
             return {
                 "status": "not_found",
                 "note": "There is no document with that id in this room. Nothing changed.",
             }
         if out.status != "ok":
-            _record(metrics, tool, "unavailable", reason=rules[0] if rules else out.status)
+            _record(tool, "unavailable", reason=rules[0] if rules else out.status)
             return {
                 "status": "unavailable",
                 "note": "It could not be changed, so nothing changed. Say you could not.",
             }
-        _record(metrics, tool, "ok", state=out.state)
+        _record(tool, "ok", state=out.state)
         notes = {
             "archived": "Archived. It is off the documents list; its link still "
             "opens it. Setting it active brings it back.",
@@ -298,7 +295,7 @@ def _make_document_set_status(deps):
 async def _document_publish__validate(c):
     c.tool = "document_publish"
     if c.documents is None:
-        _record(c.metrics, c.tool, "unavailable", reason="not_wired")
+        _record(c.tool, "unavailable", reason="not_wired")
         return (
             True,
             None,
@@ -312,7 +309,7 @@ async def _document_publish__validate(c):
         )
     c.link_carry.document_called()
     if c.spec is None or (isinstance(c.spec, str) and (not c.spec.strip())):
-        _record(c.metrics, c.tool, "bad_arguments", reason="no_spec")
+        _record(c.tool, "bad_arguments", reason="no_spec")
         return (
             True,
             None,
@@ -328,7 +325,7 @@ async def _document_publish__validate(c):
     c.link_carry.document_tried()
     c.tagger = getattr(c.room, "tagger", None) if c.room is not None else None
     if c.document_actor not in c.document_asked or c.tagger is None:
-        _record(c.metrics, c.tool, "unavailable", reason="no_requester")
+        _record(c.tool, "unavailable", reason="no_requester")
         return (
             True,
             None,
@@ -344,7 +341,7 @@ async def _document_publish__validate(c):
     if c.document_id is not None:
         c.target = c._document_id(c.document_id)
         if c.target is None:
-            _record(c.metrics, c.tool, "bad_arguments", reason="bad_id")
+            _record(c.tool, "bad_arguments", reason="bad_id")
             return (
                 True,
                 None,
@@ -374,7 +371,7 @@ async def _document_publish__publish(c):
         )
     except Exception:
         log.exception("document_publish failed")
-        _record(c.metrics, c.tool, "unavailable", reason="raised")
+        _record(c.tool, "unavailable", reason="raised")
         return (
             True,
             None,
@@ -387,7 +384,7 @@ async def _document_publish__publish(c):
         )
     c.rules = [f.rule for f in c.out.findings]
     if c.out.status == "ok":
-        _record(c.metrics, c.tool, "ok", revision=c.out.revision)
+        _record(c.tool, "ok", revision=c.out.revision)
         c.link_carry.document_saved()
         if not c.out.url:
             if c.subagent_job:
@@ -449,7 +446,7 @@ async def _document_publish__publish(c):
 
 async def _document_publish__record(c):
     if c.out.status == "conflict":
-        _record(c.metrics, c.tool, "bad_arguments", reason="conflict")
+        _record(c.tool, "bad_arguments", reason="conflict")
         return (
             True,
             None,
@@ -463,7 +460,7 @@ async def _document_publish__record(c):
             },
         )
     if c.out.status == "refused" and "document_not_active" in c.rules:
-        _record(c.metrics, c.tool, "bad_arguments", reason="not_active")
+        _record(c.tool, "bad_arguments", reason="not_active")
         return (
             True,
             None,
@@ -478,7 +475,7 @@ async def _document_publish__record(c):
             },
         )
     if c.out.status == "refused" and "no_such_document" in c.rules:
-        _record(c.metrics, c.tool, "not_found")
+        _record(c.tool, "not_found")
         return (
             True,
             None,
@@ -491,7 +488,7 @@ async def _document_publish__record(c):
             },
         )
     if c.out.status == "refused" and "json" in c.rules:
-        _record(c.metrics, c.tool, "bad_arguments", reason="not_json")
+        _record(c.tool, "bad_arguments", reason="not_json")
         return (
             True,
             None,
@@ -508,7 +505,7 @@ async def _document_publish__record(c):
             },
         )
     if c.out.status == "refused":
-        _record(c.metrics, c.tool, "bad_arguments", reason="findings")
+        _record(c.tool, "bad_arguments", reason="findings")
         return (
             True,
             None,
@@ -521,7 +518,7 @@ async def _document_publish__record(c):
                 "findings": c._document_findings(c.out.findings),
             },
         )
-    _record(c.metrics, c.tool, "unavailable", reason=c.out.status)
+    _record(c.tool, "unavailable", reason=c.out.status)
     return (
         True,
         None,

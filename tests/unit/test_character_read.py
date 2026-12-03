@@ -100,7 +100,7 @@ def _tool(tmp_path, culture, *, lineage=True, metrics=None):
     tools = build_tools(
         store=FakeRecordStore(), conversation_id="ROOM-A", conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or metric_readback(), room=room, transit_source=_UNREACHABLE,
+        room=room, transit_source=_UNREACHABLE,
         clock=lambda: NOW, culture=culture,
         lineage=LineagePolicy.from_policy(policy) if lineage else None,
     )

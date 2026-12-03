@@ -163,7 +163,7 @@ async def test_readings_do_not_complete_a_session_and_its_end_records_all_inputs
         rooms_by_unit={"u1": [("signal", "c1"), ("signal", "c2")]},
         persons_by_unit={"u1": {"p1"}})
     memory = WakeMemory(graph=SqlMemoryGraph(engine), records=records,
-                        metrics=None, content_checks=False)
+                        content_checks=False)
     items = {}
     for sid in (1, 2):
         work = WorkItem(f"stimuli:{sid}", ("stimulus", str(sid)), "u1", f"h{sid}", NOW)

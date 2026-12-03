@@ -33,7 +33,7 @@ async def test_queue_spans_use_messaging_semconv(exported_spans, tmp_path, monke
     store = SimpleNamespace(_engine=SimpleNamespace(begin=lambda: nullcontext()))
     runner = WorkRunner(
         store=store, redis=redis, ingest=None, engagement=None, slots=None, db_locks=None,
-        adapters={}, gate=None, metrics=None,
+        adapters={}, gate=None,
     )
 
     async def dispatch(claimed, key):

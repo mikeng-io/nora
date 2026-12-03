@@ -65,7 +65,6 @@ from nora.platform.bridge.rehydrate import (
 from nora.policy import Conversation, Policy
 from nora.testing import FakeMemoryStore, FakeRecordStore
 from nora.testing.cognition_store import InMemoryCognitionStore
-from nora.testing.metrics import metric_readback
 from nora.testing.note_store import InMemoryNoteStore
 from nora.testing.observations import FakeObservationStore
 from nora.testing.stimuli import InMemoryStimulusStore
@@ -141,7 +140,7 @@ async def _seed(store: FakeObservationStore) -> dict[str, int]:
 def _assembler(audit: FakeRecordStore, observations: Any) -> TranscriptInjection:
     return TranscriptInjection(
         audit=audit, memory=FakeMemoryStore(), persons=PERSONS,
-        context_window=40, metrics=metric_readback(), observations=observations)
+        context_window=40, observations=observations)
 
 
 def _request() -> EngagementRequest:
@@ -180,7 +179,6 @@ def _tools(audit: FakeRecordStore, store: Any, cid: str = CID,
     tools = build_tools(
         store=audit, conversation_id=cid, conversation_type="group",
         persons=PERSONS, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metric_readback(),
         room=AgentRoom(platform=platform, conversation_id=cid,
                        roster_source=None, persons=PERSONS),
         transit_source=TransitClient(
@@ -543,10 +541,10 @@ async def test_the_session_runner_assembles_and_consumes_an_observation_stimulus
                              timeout_seconds=30.0),
         cooldown_seconds=0.0, units=("u1",),
         session_timeout_seconds=policy.session_timeout_seconds,
-        max_items=12, metrics=metric_readback(),
+        max_items=12,
         clock=lambda: clock_ms[0] / 1000)
     ev = WakeEvaluator(
-        store=stimuli, units=lambda: ("u1",), policy=policy, metrics=metric_readback(),
+        store=stimuli, units=lambda: ("u1",), policy=policy,
         tz=HK, clock=lambda: clock_ms[0] / 1000, settle_seconds=0,
         on_wake=runner.wake_hook)
 
@@ -1251,7 +1249,7 @@ def _assembler_with_notes(
 ) -> TranscriptInjection:
     return TranscriptInjection(
         audit=audit, memory=FakeMemoryStore(), persons=PERSONS,
-        context_window=40, metrics=metric_readback(), observations=observations,
+        context_window=40, observations=observations,
         notes=notes, policy=_policy(), lineage=lineage)
 
 
@@ -1676,7 +1674,7 @@ async def test_an_off_window_target_uses_the_markdown_self_name(example_config_p
         event_id="generated-reaction", source_digest="generated-digest", target_message_id=mid)
     ctx = await build_assembler(
         cfg, audit=audit, memory=FakeMemoryStore(), persons=PERSONS,
-        metrics=metric_readback(), policy=_policy(), observations=observations,
+        policy=_policy(), observations=observations,
         clock=lambda: NOW,
     ).assemble(request=_request())
     assert mid not in {row.id for row in ctx.transcript}

@@ -27,7 +27,6 @@ from nora.domain.models import ConversationTarget, PersonRef
 from nora.domain.presence import PresenceFix, SavedPlace, WireState
 from nora.persons import Persons
 from nora.testing import FakeRecordStore
-from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 # Generated fictional contact/position data, never a production row or private config.
@@ -108,7 +107,7 @@ async def test_registry_routes_known_names_and_coordinates_through_the_configure
     registry = ToolRegistry(route=source, content_checks=enabled)
     tools = {s.name: s.call for s in registry.specs(
         store=None, conversation_id="room", conversation_type="group", persons=persons,
-        honcho=None, deliverer=None, metrics=metric_readback(), room=room,
+        honcho=None, deliverer=None, room=room,
     )}
     for origin in ("Juniper Cafe", PHONE, IDENTIFIER, COORDINATE):
         result = await tools["route"](origin=origin, destination="Library")
@@ -145,7 +144,7 @@ async def test_delivery_keeps_credential_and_all_doctrine_guards_independent(
     delivery = Deliverer(store=FakeRecordStore(), adapter=sink,
         target=ConversationTarget("signal", "room", "group"), doctrine=doctrine,
         canary="CANARY-SYNTHETIC", tag_id="synthetic", nora_sender_id="nora",
-        message_cap=1, audience="tag", metrics=metric_readback(), content_checks=enabled)
+        message_cap=1, audience="tag", content_checks=enabled)
     assert await delivery.deliver(text) is (not protected and not enabled)
     assert bool(sink.sent) is (not protected and not enabled)
     if protected and text != KEY:

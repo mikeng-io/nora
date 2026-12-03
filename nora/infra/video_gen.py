@@ -178,7 +178,7 @@ class MiniMaxVideoBackend:
 
     def __init__(
         self, *, api_key: str, model: str, resolution: str, duration_seconds: int,
-        ratio: str, metrics: Counter, host: str = "https://api.minimaxi.com",
+        ratio: str, host: str = "https://api.minimaxi.com",
         timeout_seconds: float = 45.0, transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.time, reference_seconds: float = 6.0,
         fit_runner: Runner | None = None,
@@ -188,7 +188,6 @@ class MiniMaxVideoBackend:
         self._resolution = resolution
         self._duration = duration_seconds
         self._ratio = ratio
-        self._metrics = metrics
         self._host = host.rstrip("/")
         self._timeout = httpx.Timeout(timeout_seconds)
         self._transport = transport

@@ -7,7 +7,6 @@ import pytest
 
 from nora.config import load
 from nora.doctrine.loader import DoctrineError, DoctrineStore, identity_name, parse_section
-from nora.testing.metrics import metric_readback
 
 
 @pytest.mark.parametrize("name", ["AgentAlpha", "AgentBeta"])
@@ -198,7 +197,6 @@ async def test_canonical_name_reaches_transcript_tools_and_note_validation(
         "persons": persons,
         "honcho": None,
         "deliverer": None,
-        "metrics": metric_readback(),
         "room": room,
         "transcript": window,
     }

@@ -263,7 +263,6 @@ async def test_degraded_identity_enrichment_is_counted_and_r12_still_holds(
         identity=identity,
         debounce=Debounce(0.0),
         slots=_slots(),
-        metrics=metrics,
     )
     assert verdict is Admission.REJECTED
     assert recorded_metrics.get('nora.engagement.tags', **{"nora.platform": "signal"}) == 0.0
@@ -292,7 +291,7 @@ async def test_enrichment_widens_r12_to_the_aci_it_could_not_see_before(
     def _admit(identity, metrics):
         return admission.run(
             message=_self_tag(ACI), identity=identity, debounce=Debounce(0.0),
-            slots=_slots(), metrics=metrics,
+            slots=_slots(),
         )
 
     # Refused (self-tag) only when enrichment saw the ACI; under the degraded

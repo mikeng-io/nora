@@ -198,10 +198,10 @@ async def test_a_degraded_platform_hears_and_sends_nothing_until_promoted(
     fake = FakePlatformAdapter(identities=[RuntimeError("logged out"), IDENTITY])
     registry = AdapterRegistry(adapters={"telegram": fake})
     fake.degrade("logged out")
-    metrics = metric_readback()
+    metric_readback()
     listen = asyncio.ensure_future(runtime.supervise_adapter(runtime.SupervisedAdapter(
         platform="telegram", listen=functools.partial(
-            _listen_when_live, registry, fake, {"on_message": _ignore})), metrics))
+            _listen_when_live, registry, fake, {"on_message": _ignore}))))
     redis = _CountingRedis()
     reader = asyncio.ensure_future(StreamReader(
         platform="telegram", account_key="a", redis=redis, store=_ElectedStore(),
@@ -270,7 +270,7 @@ class _AliasConsumers:
         self.reply = ReplyToNoraPolicy(view)
         nobody = SimpleNamespace(resolve=lambda platform, value: None)
         self.renderer = MentionRenderer(persons=nobody, display_name="Nora",
-                                        self_ids=view, metrics=metric_readback())
+                                        self_ids=view)
         self.addressed = _Addressed()
         self.lessons = LessonEvidence(
             store=self.addressed, book=None,
@@ -351,7 +351,7 @@ async def test_promotion_registers_identity_before_the_first_event(
     fake.on_first_listen = lambda: probes.setdefault("listen", registered())
     listen = asyncio.ensure_future(runtime.supervise_adapter(runtime.SupervisedAdapter(
         platform="telegram", listen=functools.partial(
-            _listen_when_live, registry, fake, {"on_message": _ignore})), metric_readback()))
+            _listen_when_live, registry, fake, {"on_message": _ignore}))))
     redis = _CountingRedis(on_first=lambda: probes.setdefault("stream", registered()))
     reader = asyncio.ensure_future(StreamReader(
         platform="telegram", account_key="a", redis=redis, store=_ElectedStore(),
@@ -411,7 +411,7 @@ async def test_platform_state_gauge_is_one_hot_and_follows_promotion():
                           telegram=SimpleNamespace(enabled=True))
     metrics = metric_readback()
     registry = await AdapterRegistry.from_config(
-        cfg, metrics=metrics, table=(*PLATFORMS, PlatformEntry("telegram", build)))
+        cfg, table=(*PLATFORMS, PlatformEntry("telegram", build)))
 
     def states() -> dict[str, dict[str, float]]:
         out: dict[str, dict[str, float]] = {}

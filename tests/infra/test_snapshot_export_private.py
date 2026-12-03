@@ -48,13 +48,13 @@ async def _recorded(engine: Any, tmp_path: Path) -> Any:
     config.write_text("# a config\n", encoding="utf-8")
     policy = tmp_path / "policy.toml"
     policy.write_text("# a policy\n", encoding="utf-8")
-    metrics = metric_readback()
+    metric_readback()
     recorder = RevisionRecorder(
         store=SqlRevisionStore(engine),
         doctrine=DoctrineStore(doctrine_dir),
         dreamer=DreamerInstructions(dreamer_dir),
         config_files=(("config.toml", config), ("policy.toml", policy)),
-        metrics=metrics, manifest_path=tmp_path / "absent-version.json",
+        manifest_path=tmp_path / "absent-version.json",
         hostname="test-host", environ={"NORA_GIT_SHA": "0" * 40},
     )
     await recorder.record_start(started_at=await _clock(engine))

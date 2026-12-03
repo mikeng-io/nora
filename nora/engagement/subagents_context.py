@@ -61,7 +61,6 @@ class SubagentsContextReader:
         *,
         jobs: ComputeJobStore,
         clock: Callable[[], datetime],
-        metrics: Any,
         documents: DocumentTitles | None = None,
         shown: int = SUBAGENTS_SHOWN,
         rows: int = ROWS_READ,
@@ -70,7 +69,6 @@ class SubagentsContextReader:
     ) -> None:
         self._jobs = jobs
         self._clock = clock
-        self._metrics = metrics
         self._documents = documents
         self._shown = shown
         self._rows = rows

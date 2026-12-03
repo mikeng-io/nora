@@ -149,7 +149,7 @@ def wiring(tmp_path, restore_logging):
         store=_FakeAudit(), adapter=sink,
         target=ConversationTarget("signal", GROUP, "group"), doctrine=doctrine,
         canary="C", tag_id="t1", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag", metrics=metric_readback(),
+        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
     )
     room = Room(
         platform="signal", conversation_id=GROUP,
@@ -162,7 +162,7 @@ def wiring(tmp_path, restore_logging):
             "Miles is from Ridgeline"
         ]},
                                            cards={"miles_novak": ["likes espresso"]}),
-        deliverer=deliverer, metrics=metrics, room=room, question="邊個係阿豹",
+        deliverer=deliverer, room=room, question="邊個係阿豹",
         transit_source=_UNREACHABLE_TRANSIT, context_window=40,
     )
     return {"tools": {t.tool_name: t for t in tools}, "log": log, "metrics": metrics,

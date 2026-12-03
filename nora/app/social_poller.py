@@ -202,7 +202,6 @@ class SocialPoller:
         health: SourceHealthLog,
         roster: Roster,
         settings: SocialPollConfig,
-        metrics: Any,
         units: Mapping[str, Sequence[str]] | None = None,
         rooms: Mapping[str, Sequence[tuple[str, str]]] | None = None,
         timezone: str = "Asia/Hong_Kong",
@@ -227,7 +226,6 @@ class SocialPoller:
         self._ceiling = timedelta(hours=settings.ceiling_hours)
         self._back_off_start = timedelta(minutes=settings.back_off_start_minutes)
         self._back_off_max = timedelta(hours=settings.back_off_max_hours)
-        self._metrics = metrics
         self._media = media
         self._blobs = blobs
         self._media_objects = media_objects

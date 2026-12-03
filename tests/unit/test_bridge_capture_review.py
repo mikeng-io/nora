@@ -131,9 +131,9 @@ def _bridge(tmp_path, *, with_journal: bool = True,
     journal = Journal(tmp_path / "journal.jsonl")
     producer = _Producer()
     publisher = JournalPublisher(
-        journal=journal, producer=producer, metrics=metrics)
+        journal=journal, producer=producer)
     sink = JournalCaptureSink(
-        journal=journal, publisher=publisher, metrics=metrics)
+        journal=journal, publisher=publisher)
     client = SimpleNamespace(
         get_channel=lambda channel_id: None,
         is_closed=lambda: False,

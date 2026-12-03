@@ -179,7 +179,7 @@ def _tools(
     specs = ToolRegistry(social=social).specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or metric_readback(), room=room,
+        room=room,
         fire_turn=fire_turn, dream_adaptor=dream_adaptor,
     )
     return {spec.name: spec.call for spec in specs}
@@ -658,7 +658,7 @@ async def test_cognition_screens_native_person_alias_before_profile_dispatch(wor
 
     fake, read = world(dream_adaptor="cognition")
     state = LookupState(GraphFetched(), "generated-unit", 1,
-                        InMemoryComprehendRecords(), metric_readback(), ("Quinn", "Q-bear"))
+                        InMemoryComprehendRecords(), ("Quinn", "Q-bear"))
     tool = ComprehendRead(adapt(ToolSpec(
         name="instagram_read", description="", schema={}, call=read)), state)
 

@@ -78,7 +78,7 @@ class SubagentStatus:
 
 class SubagentBackend:
     def __init__(
-        self, *, runner: SubagentRunner, metrics: Any, clock: Callable[[], datetime],
+        self, *, runner: SubagentRunner, clock: Callable[[], datetime],
         requester_name: Callable[[str], str], jobs: ComputeJobStore | None = None,
         admission: Any = None,
         scope_for: Callable[[str, str, str], str] | None = None,
@@ -86,7 +86,6 @@ class SubagentBackend:
     ) -> None:
         self._store = jobs
         self._runner = runner
-        self._metrics = metrics
         self._clock = clock
         self._requester_name = requester_name
         # The scoped computer's queue admission and scope resolver: when both

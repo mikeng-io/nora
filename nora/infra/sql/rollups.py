@@ -121,11 +121,10 @@ class UnitRooms:
 
 
 class SqlRollupStore:
-    def __init__(self, engine: AsyncEngine, *, metrics: Any = None) -> None:
+    def __init__(self, engine: AsyncEngine) -> None:
         """`metrics` is injected, never imported (`SqlMobilityStore`'s
         reason); it counts the memory index's projections."""
         self._engine = engine
-        self._metrics = metrics
 
     # -- builds --------------------------------------------------------------
 
@@ -172,13 +171,13 @@ class SqlRollupStore:
                 sa.update(ROLLUP_BUILD).where(ROLLUP_BUILD.c.id == build_id)
                 .values(status="current", switched_at=now)
             )
-            await memory_index.reproject_episodes(conn, metrics=self._metrics)
+            await memory_index.reproject_episodes(conn)
 
     async def drain_index_queue(self, *, limit: int = 500) -> int:
         """Re-project what the memory index's projections queued (the
         analytics process drains once per tick). Returns the rows tried."""
         async with self._engine.begin() as conn:
-            return await memory_index.drain_queue(conn, limit=limit, metrics=self._metrics)
+            return await memory_index.drain_queue(conn, limit=limit)
 
     async def abandon_build(self, *, build_id: int) -> None:
         async with self._engine.begin() as conn:
@@ -545,7 +544,7 @@ class SqlRollupStore:
             # before and after: a key the build no longer holds is dropped.
             await memory_index.project_episodes(
                 conn, build_id, "outing",
-                [_outing_key(r) for r in touched], metrics=self._metrics,
+                [_outing_key(r) for r in touched],
             )
         return changes
 

@@ -219,9 +219,7 @@ def wake_memory():
     from nora.app.cognition_memory import WakeMemory
     from nora.testing.comprehend import InMemoryComprehendRecords
     from nora.testing.memory_graph import FakeMemoryGraph
-    from nora.testing.metrics import metric_readback
-    return WakeMemory(graph=FakeMemoryGraph(), records=InMemoryComprehendRecords(),
-                      metrics=metric_readback())
+    return WakeMemory(graph=FakeMemoryGraph(), records=InMemoryComprehendRecords())
 
 
 def proposal(items=None):
@@ -1168,7 +1166,6 @@ async def test_native_transcript_rendered_file_text_is_the_proposals_evidence():
     from nora.domain.models import NormalizedMessage
     from nora.persons import Persons
     from nora.testing import FakeMemoryStore, FakeRecordStore, FakeRosterSource
-    from nora.testing.metrics import metric_readback
     from tests.fakes import SinkSender
 
     raw = "dinner plan https://docs.google.com/document/d/generatedfile123/edit"
@@ -1192,7 +1189,7 @@ async def test_native_transcript_rendered_file_text_is_the_proposals_evidence():
         specs = build_tool_specs(
             store=store, conversation_id="home-room", conversation_type="group",
             persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-            metrics=metric_readback(), room=room, transit_source=None,
+            room=room, transit_source=None,
             clock=lambda: datetime.fromtimestamp(NOW / 1000, UTC),
             on_rows=kw["on_rows"])
         native = next(spec.call for spec in specs if spec.name == "load_transcript")

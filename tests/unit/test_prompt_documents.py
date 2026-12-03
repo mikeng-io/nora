@@ -313,11 +313,11 @@ BUILDERS = {
     "prefill.volatile": prefill_volatile,
     "prefill.tag_message": tag_message,
     "debrief.turn": lambda body="去邊食", *, name="Grant": render_debrief_turn(
-        trace=trace(body, name=name), display_name="Nora", metrics=None,
+        trace=trace(body, name=name), display_name="Nora",
         tz=UTC),
     "debrief.fold": lambda body="去邊食", *, name="Grant": render_debrief_input(
         trace=trace(body, name=name), prior=standing(), display_name="Nora",
-        metrics=None, tz=UTC),
+        tz=UTC),
     "relevance_gate": lambda body="去邊食", *, name="Grant": render_context(
         (row(body, name=name),), (standing().body, TS), now=NOW),
     "culture": culture,

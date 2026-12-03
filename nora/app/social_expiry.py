@@ -44,7 +44,6 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 from opentelemetry.metrics import get_meter
 
@@ -80,7 +79,6 @@ class StoryMediaExpiry:
         keep_days: int,
         max_days: int,
         tick_seconds: float,
-        metrics: Any,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         embedded: EmbeddedFrames | None = None,
@@ -91,7 +89,6 @@ class StoryMediaExpiry:
         self._keep_days = keep_days
         self._max_days = max_days
         self._tick_seconds = tick_seconds
-        self._metrics = metrics
         self._clock = clock
         self._sleep = sleep
 

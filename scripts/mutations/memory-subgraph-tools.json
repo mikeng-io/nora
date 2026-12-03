@@ -93,8 +93,8 @@
  {
   "name": "search graph content retains untrusted memory framing",
   "file": "nora/memory/adapters/tools/search.py",
-  "old": "        _record_room(metrics, \"memory_read\" if seed else \"memory_search\", result[\"status\"])\n        return _memory_result(result) if result[\"status\"] in {\"ok\", \"partial\"} else result",
-  "new": "        _record_room(metrics, \"memory_read\" if seed else \"memory_search\", result[\"status\"])\n        return result",
+  "old": "        _record_room(\"memory_read\" if seed else \"memory_search\", result[\"status\"])\n        return _memory_result(result) if result[\"status\"] in {\"ok\", \"partial\"} else result",
+  "new": "        _record_room(\"memory_read\" if seed else \"memory_search\", result[\"status\"])\n        return result",
   "target": "tests/unit/test_memory_search_tool.py::test_graph_tool_results_preserve_untrusted_memory_framing[memory_search-arguments0]"
  },
  {

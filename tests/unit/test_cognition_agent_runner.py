@@ -37,7 +37,6 @@ def _runner(metrics: RecordedMetrics) -> DreamerAgentRunner:
             retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
             metrics=metrics,
         ),
-        metrics=metrics,
     )
 
 

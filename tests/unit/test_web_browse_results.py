@@ -26,7 +26,6 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
-from nora.testing.metrics import metric_readback
 
 GROUP = "g-browse"
 PAGE = "https://example.com/start"
@@ -49,7 +48,7 @@ def _browse(persons, *, browser, computer=True, events=None, settings=None):
     specs = build_tool_specs(
         unit_for=lambda platform, cid: cid,
         store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
+        persons=persons, honcho=None, deliverer=None,
         room=room, transit_source=None,
         blob_store=FakeBlobStore() if computer else None,
         computer=FakeSandboxRuntime() if computer else None,

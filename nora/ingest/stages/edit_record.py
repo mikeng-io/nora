@@ -30,7 +30,7 @@ runs on the listener's await path.
 from __future__ import annotations
 
 import logging
-from typing import Any, Literal
+from typing import Literal
 
 from nora.domain.models import EditedMessage, NormalizedMessage
 from nora.domain.ports import RecordStore
@@ -47,7 +47,6 @@ EditRecordOutcome = Literal[
 
 async def run(
     *, message: NormalizedMessage, original: EditedMessage, audit: RecordStore,
-    metrics: Any,
 ) -> EditRecordOutcome:
     same_text = (message.body or "") == (original.body or "")
     same_mentions = (

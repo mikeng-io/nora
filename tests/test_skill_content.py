@@ -700,7 +700,6 @@ def _live_inputs() -> tuple[tuple[str, str], ...]:
     from nora.domain.compute import ComputeJob, ComputeJobState
     from nora.domain.ports import ImageResult, JobResult, JobStatus
     from nora.persons import Persons
-    from nora.testing.metrics import metric_readback
 
     #: `ImageGenerator` has no fake in `nora/testing/` (R-C):
     #: `tests/architecture/test_port_fakes_live_in_nora_testing.py::_ALLOWED`
@@ -727,7 +726,7 @@ def _live_inputs() -> tuple[tuple[str, str], ...]:
         s.name: s
         for s in build_tool_specs(
             store=None, conversation_id="g1", conversation_type="group",
-            persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
+            persons=persons, honcho=None, deliverer=None,
             room=room,
             transit_source=None, route_source=None,
             question="點去", context_window=40,

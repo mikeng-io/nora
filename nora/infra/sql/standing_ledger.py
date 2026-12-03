@@ -201,9 +201,8 @@ async def _evidence(
 
 
 class SqlStandingLedger:
-    def __init__(self, engine: AsyncEngine, *, metrics: Any) -> None:
+    def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
-        self._metrics = metrics
 
     async def read(
         self,
@@ -348,5 +347,5 @@ class SqlStandingLedger:
             else:
                 await conn.execute(sa.insert(table).values(**_values(revised, table)))
             from nora.infra.sql.graph_projection import register_arrival
-            await register_arrival(conn,op.kind,revised.id, metrics=self._metrics)
+            await register_arrival(conn,op.kind,revised.id)
         return LedgerResult(entry=revised)

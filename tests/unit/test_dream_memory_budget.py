@@ -221,7 +221,6 @@ def _runtime(model: Model, tools: _Tools, *, budget: AdaptorBudget = BUDGET) -> 
         budgets={"proactive": budget},
         default_budget=budget,
         retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
-        metrics=metrics,
         model_name="scripted",
         # The production grant. Without it a unit-keyed adaptor may hold no
         # room-scoped verb, which is three of the four this file counts — so
@@ -474,7 +473,6 @@ def _guard(budget: int | None = 2) -> DreamGuard:
     return DreamGuard(
         adaptor="proactive",
         budgets=dict.fromkeys(MEMORY_TOOLS, 4) | {"note_read": 4},
-        metrics=metric_readback(),
         memory_tools=MEMORY_TOOLS,
         memory_budget=budget,
     )
@@ -632,7 +630,7 @@ def test_the_guard_rule_labels_come_from_one_vocabulary():
 
     m = metric_readback()
     guard = DreamGuard(
-        adaptor="proactive", budgets={"about": 1}, metrics=m,
+        adaptor="proactive", budgets={"about": 1},
         memory_tools=MEMORY_TOOLS, memory_budget=1,
         param_names={"about": frozenset({"query"})},
         pass_budget=1,
@@ -749,11 +747,11 @@ def test_the_pass_tool_ceiling_binds_over_every_verb_together():
     of them a memory verb: only a ceiling over the whole pass can refuse the
     third. The refusal is R-27 `unavailable` with the constant reason, and the
     call is not charged."""
-    m = metric_readback()
+    metric_readback()
     guard = DreamGuard(
         adaptor="note-candidates",
         budgets={"load_transcript": 4, "note_read": 3, "web_search": 4},
-        metrics=m, pass_budget=2,
+        pass_budget=2,
     )
     assert _run(guard, "load_transcript", "t1").cancel_tool is None
     assert _run(guard, "note_read", "t2").cancel_tool is None
@@ -768,7 +766,7 @@ def test_the_pass_tool_ceiling_binds_over_every_verb_together():
 
 def test_a_guard_with_no_pass_budget_refuses_nothing_on_it():
     guard = DreamGuard(
-        adaptor="proactive", budgets={"note_read": 9}, metrics=metric_readback(),
+        adaptor="proactive", budgets={"note_read": 9},
     )
     for i in range(6):
         assert _run(guard, "note_read", f"t{i}").cancel_tool is None

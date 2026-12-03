@@ -209,7 +209,6 @@ def _gate(client: ModelClient, **kw) -> RelevanceGate:
         client=client,
         prompts=kw.pop("prompts", _Doctrine()),
         records=kw.pop("records", _Records(["anyone know the AWS date?"])),
-        metrics=kw.pop("metrics", metric_readback()),
         **kw,
     )
 

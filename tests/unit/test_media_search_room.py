@@ -21,7 +21,6 @@ from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.models import NormalizedMessage
 from nora.persons import load_persons
 from nora.testing import FakeMediaObjectStore, FakeRecordStore, FakeRosterSource
-from nora.testing.metrics import metric_readback
 
 NOW = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
 NOW_MS = int(NOW.timestamp() * 1000)
@@ -49,7 +48,7 @@ def world():
 def _tool(persons, world, room_id: str = ROOM_B, platform: str = "signal"):
     specs = build_tool_specs(
         store=world["store"], conversation_id=room_id, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
+        persons=persons, honcho=None, deliverer=None,
         room=Room(platform=platform, conversation_id=room_id,
                   roster_source=FakeRosterSource(groups={}), persons=persons),
         transit_source=None, media_store=world["media"], clock=lambda: NOW,
@@ -253,7 +252,7 @@ def _fetch(persons, world, room_id: str = ROOM_B):
     blobs.blobs[PNG_SHA] = RED_PNG
     specs = build_tool_specs(
         store=world["store"], conversation_id=room_id, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
+        persons=persons, honcho=None, deliverer=None,
         room=Room(platform="signal", conversation_id=room_id,
                   roster_source=FakeRosterSource(groups={}), persons=persons),
         transit_source=None, media_store=world["media"], clock=lambda: NOW,

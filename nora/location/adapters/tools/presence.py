@@ -23,7 +23,6 @@ def _make_where_is(deps):
     content_checks = deps.content_checks
     geocoder = deps.geocoder
     location_trusted = deps.location_trusted
-    metrics = deps.metrics
     presence_source = deps.presence_source
     refresher = deps.refresher
     room = deps.room
@@ -46,7 +45,7 @@ def _make_where_is(deps):
             # Presence not wired (offline/eval compositions, or `[presence]`
             # disabled / identity.toml carrying no circle). `unavailable`, never a
             # silent empty — a wiring gap must look like «I could not check», not
-            _record(metrics, "where_is", "unavailable")
+            _record("where_is", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't check where people are right now. Say you have no "
@@ -64,13 +63,12 @@ def _make_where_is(deps):
                 refresher=refresher,
                 geocoder=geocoder,
                 location_trusted=location_trusted,
-                metrics=metrics,
                 content_checks=content_checks,
             ).locate(
                 person,
             )
             if str(out.get("status", "")) == "ok":
-                _record(metrics, "where_is", "ok", age_seconds=out.get("age_seconds"))
+                _record("where_is", "ok", age_seconds=out.get("age_seconds"))
                 # `where_is` carries NO address (position + saved place +
                 # lat/lng only), so the disclosed-live-address set (R-57) is
                 # filled by `reverse_geocode`: the tool that resolves a
@@ -80,7 +78,7 @@ def _make_where_is(deps):
             (r for r in results if r.get("status") != "refused"),
             results[0],
         )
-        _record(metrics, "where_is", str(answer.get("status", "unavailable")))
+        _record("where_is", str(answer.get("status", "unavailable")))
         return answer
 
     return where_is

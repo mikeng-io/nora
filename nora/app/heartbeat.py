@@ -139,7 +139,6 @@ class HeartbeatLoop:
         slots: ConversationSlots,
         access: _Access,
         clock: Callable[[], datetime],
-        metrics: Any,
         tick_seconds: float,
         fire: Callable[[Sequence[Reminder]], Awaitable[str]],
         proactive: ProactiveScreen | None = None,
@@ -148,7 +147,6 @@ class HeartbeatLoop:
         self._slots = slots
         self._access = access
         self._clock = clock
-        self._metrics = metrics
         self._tick_seconds = tick_seconds
         self._fire = fire
         # The `kind="proactive"` screen: the room's `proactive` flag instead
@@ -557,7 +555,7 @@ def publish_tick_age(loop: HeartbeatLoop | None) -> None:
     )
 
 
-async def recover(*, store: ReminderStore, metrics: Any, now: datetime) -> int:
+async def recover(*, store: ReminderStore, now: datetime) -> int:
     """Boot recovery: rows a crash left FIRING resolve to FAILED, counted.
 
     `now` is the moment the sweep ran, stamped onto every row it resolves. The

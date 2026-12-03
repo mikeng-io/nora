@@ -66,7 +66,6 @@ def _build_with(
     built = build_tools(
         store=_NullStore(), conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=honcho, deliverer=SinkSender(),
-        metrics=metrics or metric_readback(),
         room=room, transit_source=_UNREACHABLE_TRANSIT, question="佢鍾唔鍾意踢波",
         context_window=40, lineage=_LINEAGE, memory_retrieval=search,
     )
@@ -76,7 +75,7 @@ def _build_with(
 def _dense(index: FakeMemoryIndex, metrics: RecordedMetrics) -> MemorySearch:
     """The search as `[memory.index] embed` builds it (65 V2): dense seeds
     over the fake's vectors of model `m`, the question embedded by a fake."""
-    return MemorySearch(index, metrics, embedder=FakeQueryEmbedder(), model="m")
+    return MemorySearch(index, embedder=FakeQueryEmbedder(), model="m")
 
 
 def _index(**kw: Any) -> FakeMemoryIndex:

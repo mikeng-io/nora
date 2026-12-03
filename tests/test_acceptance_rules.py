@@ -461,11 +461,11 @@ async def test_r51_a_media_description_is_never_invented(recorded_metrics):
     ):
         store = FakeMediaObjectStore()
         memory = FakeMemoryStore()
-        metrics = metric_readback()
+        metric_readback()
         spawn = _CollectingSpawn()
         job = MediaComprehension(
             blobs=blobs, store=store, interpreter=interpreter, memory=memory,
-            metrics=metrics, spawn=spawn,
+            spawn=spawn,
         )
         job.schedule(
             subjects=(subject,), platform="signal", conversation_id="g1",
@@ -488,7 +488,7 @@ async def test_r51_a_media_description_is_never_invented(recorded_metrics):
     spawn = _CollectingSpawn()
     job = MediaComprehension(
         blobs=blobs, store=store, interpreter=FakeMediaInterpreter("a cartoon cat"),
-        memory=FakeMemoryStore(), metrics=metric_readback(), spawn=spawn,
+        memory=FakeMemoryStore(), spawn=spawn,
     )
     job.schedule(
         subjects=(subject,), platform="signal", conversation_id="g1",
@@ -843,7 +843,7 @@ async def test_r87_the_standing_fold_reads_since_a_row_id_watermark():
     )
     await debrief.run(
         trace=trace, platform="signal", store=store,
-        client=client, objective=_Objective(), metrics=metric_readback(),
+        client=client, objective=_Objective(),
         display_name="Nora", record_store=record, max_chars=1200, fold_batch=200,
         timeout_seconds=5.0, store_timeout_seconds=5.0, now_ms=60,
     )
@@ -881,7 +881,6 @@ async def test_r90_the_body_carries_the_handle_and_the_render_carries_the_readin
             media=(MediaRef(platform_id="att1", media_type="image/png"),),
         ),
         sources=MediaSourceRegistry([source]), blobs=FakeBlobStore(),
-        metrics=metric_readback(),
     )
 
     handle = blob.sha256[:6]
@@ -895,11 +894,7 @@ async def test_r90_the_body_carries_the_handle_and_the_render_carries_the_readin
     )])
     assembler = TranscriptInjection(
         audit=audit, memory=FakeMemoryStore(), persons=_R90_PERSONS,
-        context_window=10, metrics=metric_readback(),
-        # The SHARED join, with the REAL screen — the same object every other
-        # transcript builder is handed (`tests/architecture/
-        # test_media_join_reaches_every_transcript.py` is what makes «every»
-        # true).
+        context_window=10,
         media_join=MediaJoin(
             store=media, screen=scan_identifiers),
     )

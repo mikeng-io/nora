@@ -98,7 +98,7 @@ def _room(conversation_id: str = ROOM, *, tagger: Any = MILES) -> Room:
 def _specs(registry: ToolRegistry, *, conversation_id: str = ROOM, **kw: Any) -> dict[str, Any]:
     found = registry.specs(
         store=_Rows(), conversation_id=conversation_id, conversation_type="group",
-        persons=_Persons(), honcho=FakeMemoryStore(), deliverer=None, metrics=metric_readback(),
+        persons=_Persons(), honcho=FakeMemoryStore(), deliverer=None,
         room=_room(conversation_id, tagger=kw.pop("tagger", MILES)), **kw,
     )
     return {s.name: s.call for s in found}
@@ -107,7 +107,7 @@ def _specs(registry: ToolRegistry, *, conversation_id: str = ROOM, **kw: Any) ->
 def _surface_names(registry: ToolRegistry, **kw: Any) -> set[str]:
     surface = registry.surface(
         store=_Rows(), conversation_id=ROOM, conversation_type="group", persons=_Persons(),
-        honcho=FakeMemoryStore(), deliverer=None, metrics=metric_readback(), room=_room(), **kw,
+        honcho=FakeMemoryStore(), deliverer=None, room=_room(), **kw,
     )
     return {getattr(t, "tool_name", "") for t in surface.tools}
 
@@ -383,13 +383,13 @@ async def test_a_closure_built_off_the_tag_path_refuses_to_start_a_job():
 
 
 async def test_the_worker_cannot_hold_a_sub_agent_tool_even_over_a_registry_that_has_them(tmp_path):
-    rig = _Rig(tmp_path)
+    _Rig(tmp_path)
     registry = _Desk().registry
     assert SUBAGENT_TOOLS <= (NEVER | NOT_LOOKUPS)
     assert granted_names(registry) & SUBAGENT_TOOLS == set()
     source = SubagentToolSource(
         registry=registry, store=_Rows(), persons=_Persons(), honcho=FakeMemoryStore(),
-        metrics=rig.metrics, rosters={PLATFORM: FakeRosterSource(groups={ROOM: ()})},
+        rosters={PLATFORM: FakeRosterSource(groups={ROOM: ()})},
     )
     held = {
         t.tool_name for t in await source.build(
@@ -456,7 +456,7 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
     poller = ComputeJobPoller(
         policy=load_policy(policy_file),
         store=desk._jobs, backends={SUBAGENT_KIND: backend}, speak=path.speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=metric_readback(),
+        slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
         tick_seconds=1.0, clock=lambda: NOW, documents=service,
     )
     await poller.tick()

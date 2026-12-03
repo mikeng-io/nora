@@ -219,7 +219,6 @@ def _where_been(
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=None, deliverer=None,
-        metrics=metrics if metrics is not None else metric_readback(),
         room=_room(persons, members=members, fail=fail, tagger=tagger),
         transit_source=None,
         presence_circles=(_circle(persons, with_pat=with_pat),),
@@ -249,7 +248,7 @@ async def test_where_been_refuses_a_room_not_subset_of_the_circle(persons):
     metrics = metric_readback()
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=metrics,
+        persons=persons, honcho=None, deliverer=None,
         room=_room(persons, members=(MILES, GRANT, STRANGER)),
         transit_source=None, presence_circles=(_circle(persons),),
         mobility=mobility,
@@ -271,7 +270,7 @@ async def test_where_been_refuses_an_unnamed_account(persons):
     mobility = _FakeMobility()
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
+        persons=persons, honcho=None, deliverer=None,
         room=_room(persons, members=(MILES, UNNAMED)),
         transit_source=None, presence_circles=(_circle(persons),), mobility=mobility,
         clock=lambda: datetime.fromtimestamp(NOW_MS / 1000, tz=UTC),

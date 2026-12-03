@@ -107,7 +107,7 @@ def _session(
     )
     return CharacterPersonAdaptor(
         culture=InMemoryCultureStore(), evidence=evidence, keys=KEYS,
-        screen=scan_identifiers, render_chars=240, metrics=metrics, clock=lambda: NOW,
+        screen=scan_identifiers, render_chars=240, clock=lambda: NOW,
         handle_owners=lambda handle: HANDLES.get(handle, frozenset()),
     )
 
@@ -587,14 +587,14 @@ def _selected_background_adaptor(access, engine, example_config, kind):
     persons = access.persons_view()
     character = _character_adaptors(
         allowlist=_population_rooms(), cfg=example_config, content_checks=False,
-        engine=engine, metrics=metric_readback(), note_store=None,
+        engine=engine, note_store=None,
         persons=persons, access=access)
     adaptor = next(a for a in character.adaptors if a.name == "character-person")
     if kind == "profile":
         _, adaptors, *_ = _profile_person_adaptors(
             allowlist=_population_rooms(), cfg=example_config, character=character,
             clock=lambda: NOW, content_checks=False, engine=engine, media_join=None,
-            metrics=metric_readback(), persons=persons, profile_collective_keys={},
+            persons=persons, profile_collective_keys={},
             profile_index=None, access=access)
         adaptor = next(a for a in adaptors if a.name == "profile-person")
     return adaptor

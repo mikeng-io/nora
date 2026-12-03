@@ -46,7 +46,7 @@ def _credentials(
 ) -> GoogleCredentials:
     return GoogleCredentials(
         client_id="cid", client_secret=SECRET, refresh_token=server.refresh_token,
-        metrics=metrics or metric_readback(), transport=server.transport,
+        transport=server.transport,
     )
 
 

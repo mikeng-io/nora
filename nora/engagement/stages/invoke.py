@@ -118,7 +118,6 @@ async def run(
     limits: dict[str, Any],
     ctx: TagContext,
     timeout_seconds: float,
-    metrics: Any,
     audience: str,
     follow_up: Callable[[str], str | None] | None = None,
     force_send_reply: bool = False,

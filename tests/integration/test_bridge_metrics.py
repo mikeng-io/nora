@@ -57,13 +57,13 @@ async def producer(platform, tmp_path, monkeypatch, *, metrics, api_override=API
     if platform == "signal":
         bridge = wrapper.Bridge(
             cfg, store=SqlBridgeStore(engine), redis_client=redis,
-            rpc_client=signal_rpc, metrics=metrics)
+            rpc_client=signal_rpc)
         sink = bridge._sink
     else:
         journal = Journal(cfg.journal_path)
         publisher = JournalPublisher(
-            journal=journal, producer=StreamProducer(redis, cfg.stream), metrics=metrics)
-        sink = JournalCaptureSink(journal=journal, publisher=publisher, metrics=metrics)
+            journal=journal, producer=StreamProducer(redis, cfg.stream))
+        sink = JournalCaptureSink(journal=journal, publisher=publisher)
         bridge = DiscordBridge(
             api_token=cfg.token, account_key=cfg.account_key,
             client=SimpleNamespace(is_ready=lambda: True, is_closed=lambda: False),

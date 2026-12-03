@@ -5,7 +5,6 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import boto3
 from openai import AsyncOpenAI
@@ -149,7 +148,6 @@ def _describe_max_bytes(cfg: Config) -> dict[str, int]:
 
 def _image_gen_wiring(
     cfg: Config,
-    metrics: Any,
     environ: Mapping[str, str],
     *,
     state_dir: Path,
@@ -249,7 +247,7 @@ def _image_gen_wiring(
             "generate_image stays unavailable",
             cfg.image_gen.provider,
         )
-    keeper = OAuthKeepalive(metrics)
+    keeper = OAuthKeepalive()
     kept: tuple[tuple[KeptLane | None, bool, float], ...] = (
         (xai_lane, xai_cfg.keepalive, xai_cfg.refresh_interval_hours),
         (codex_lane, codex_cfg.keepalive, codex_cfg.refresh_interval_hours),

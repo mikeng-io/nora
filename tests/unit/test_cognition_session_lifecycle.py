@@ -260,7 +260,7 @@ def _rig(
         session_timeout_seconds=policy.session_timeout_seconds,
         max_items=max_items,
         max_self_wakes=max_self_wakes, max_self_wakes_per_day=max_self_wakes_per_day,
-        metrics=metrics, mint_ref=_counter(), clock=clock,
+        mint_ref=_counter(), clock=clock,
         model_window_tokens=model_window_tokens,
         overflow_window_fraction=overflow_window_fraction, person_known=person_known,
     )
@@ -277,12 +277,12 @@ def _rig(
                 timeout_seconds=5.0,
             ),
             retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
-            metrics=metrics, model_name="scripted", store_timeout_seconds=5.0,
+            model_name="scripted", store_timeout_seconds=5.0,
         ),
         runner=runner,
     )
     ev = WakeEvaluator(
-        store=stimuli, units=lambda: units, policy=policy, metrics=metrics, tz=HK,
+        store=stimuli, units=lambda: units, policy=policy, tz=HK,
         clock=clock, settle_seconds=0, on_wake=executor.wake_hook,
     )
     return Rig(ledger, stimuli, clock, metrics, agent, runner, executor, ev)
@@ -540,7 +540,7 @@ async def test_a_session_still_running_after_a_restart_still_holds_its_unit():
         calls.append(wake_id)
 
     reborn = WakeEvaluator(
-        store=rig.stimuli, units=lambda: ("u1",), policy=POLICY, metrics=metric_readback(),
+        store=rig.stimuli, units=lambda: ("u1",), policy=POLICY,
         tz=HK, clock=rig.clock, settle_seconds=0, on_wake=noop,
     )
     assert await reborn.tick() == []
@@ -960,9 +960,9 @@ async def test_a_hook_that_raises_synchronously_does_not_abort_the_tick_for_othe
     ledger = InMemoryCognitionStore()
     stimuli = InMemoryStimulusStore(ledger=ledger)
     clock = Clock(T)
-    metrics = metric_readback()
+    metric_readback()
     ev = WakeEvaluator(
-        store=stimuli, units=lambda: ("u1", "u2"), policy=POLICY, metrics=metrics, tz=HK,
+        store=stimuli, units=lambda: ("u1", "u2"), policy=POLICY, tz=HK,
         clock=clock, settle_seconds=0, on_wake=hook,
     )
     for unit in ("u1", "u2"):

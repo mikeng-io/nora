@@ -72,7 +72,7 @@ class _Store:
 
 def _watch(store: Any = None, metrics: RecordedMetrics | None = None) -> ReasoningStripWatch:
     return ReasoningStripWatch(
-        path="dreamer:culture", store=store, metrics=metrics or metric_readback(),
+        path="dreamer:culture", store=store,
     )
 
 
@@ -273,7 +273,7 @@ class _WedgedStore:
 
 async def _watch_with_one_opportunity(store: Any, **kwargs: Any):
     watch = ReasoningStripWatch(
-        path="tag", store=store, metrics=metric_readback(), **kwargs,
+        path="tag", store=store, **kwargs,
     )
     agent = _Agent([])
     _first_call(agent)
@@ -312,9 +312,9 @@ async def test_a_wedged_store_does_not_hold_the_conversation_slot():
 async def test_a_wedged_store_is_counted_as_a_failed_write(recorded_metrics):
     """And the abandoned row is REPORTED, not merely dropped: a record that
     goes blind with no series moving is the defect to avoid."""
-    metrics = metric_readback()
+    metric_readback()
     watch = ReasoningStripWatch(
-        path="tag", store=_WedgedStore(), metrics=metrics,
+        path="tag", store=_WedgedStore(),
         write_timeout_seconds=0.05,
     )
     agent = _Agent([])
@@ -360,7 +360,7 @@ async def test_a_later_unreadable_provenance_does_not_erase_an_earlier_read():
     agent = _Agent([])
     agent.model = _FlakyModel()  # type: ignore[assignment]
     store = _Store()
-    watch = ReasoningStripWatch(path="tag", store=store, metrics=metric_readback())
+    watch = ReasoningStripWatch(path="tag", store=store)
 
     _first_call(agent)
     watch._before_model(_Before(agent))
@@ -386,9 +386,9 @@ async def test_an_impossible_row_is_refused_and_named_as_such(recorded_metrics):
     `failed`: the same signal a wedged or restarting database gives.
 
     So it is refused here, before the write, under `impossible`."""
-    metrics = metric_readback()
+    metric_readback()
     store = _Store()
-    watch = ReasoningStripWatch(path="tag", store=store, metrics=metrics)
+    watch = ReasoningStripWatch(path="tag", store=store)
     # Reach past the hooks: this state is unreachable through them, which is
     # the point — the guard exists for a writer that has drifted, and a test
     # that could only build it through the writer could not test the guard.
@@ -409,8 +409,8 @@ async def test_a_turn_with_no_opportunity_moves_no_write_counter(recorded_metric
     """A single-call turn writes no row AND reports no write. Counting it
     `failed` would put every such turn in the system on the one series that
     says the record has gone blind."""
-    metrics = metric_readback()
-    watch = ReasoningStripWatch(path="tag", store=_Store(), metrics=metrics)
+    metric_readback()
+    watch = ReasoningStripWatch(path="tag", store=_Store())
     agent = _Agent([])
     _first_call(agent)
     watch._before_model(_Before(agent))
@@ -433,7 +433,7 @@ async def test_every_speaking_audience_is_a_path_this_watch_accepts(path: str):
     Parametrized over the DECLARED set rather than a list written here, so a
     fifth audience cannot arrive untested."""
     store = _Store()
-    watch = ReasoningStripWatch(path=path, store=store, metrics=metric_readback())
+    watch = ReasoningStripWatch(path=path, store=store)
     agent = _Agent([])
     _first_call(agent)
     watch._before_model(_Before(agent))

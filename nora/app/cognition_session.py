@@ -668,7 +668,7 @@ class CognitionSessionRunner:
         max_self_wakes_per_day: int = DEFAULT_MAX_SELF_WAKES_PER_DAY,
         read_only_tools: frozenset[str] = frozenset(),
         model_id: str | None = None, model_route: str | None = None,
-        metrics: Any = None, mint_ref: Callable[[], str] = default_mint_ref,
+        mint_ref: Callable[[], str] = default_mint_ref,
         clock: Callable[[], float] = time.time,
         doctrine_source: DoctrineSource | None = None,
         skill_versions_for: SkillVersionsFor | None = None,
@@ -751,7 +751,6 @@ class CognitionSessionRunner:
         self._max_self_wakes_per_day = max_self_wakes_per_day
         self._model_id = model_id
         self._model_route = model_route
-        self._metrics = metrics
         self._mint_ref = mint_ref
         self._clock = clock
         self._window_tokens = model_window_tokens
@@ -1606,7 +1605,7 @@ class CognitionSessionRunner:
         if self._memory is not None:
             from nora.agent.comprehend_tools import ComprehendRead, LookupState
             lookups = LookupState(state.graph_fetched, unit, state.session_id,
-                self._memory.records, self._metrics, self._memory.private_names,
+                self._memory.records, self._memory.private_names,
                 persons=tuple({p for v in state.memory_items.values()
                                for source in v.sources for p in source.persons}),
                 shown_keys=state.shown_keys,

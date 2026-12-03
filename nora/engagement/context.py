@@ -196,7 +196,6 @@ class TranscriptInjection:
         persons: Persons,
         context_window: int,
         prompt_window: int | None = None,
-        metrics: Any,
         quote_window: QuoteWindow | None = None,
         ai_peer: str = "",
         display_name: str = "",
@@ -254,7 +253,6 @@ class TranscriptInjection:
         # never reaching back less far than the quoted parent.
         self._prompt_window = prompt_window
         self._quote_window = quote_window
-        self._metrics = metrics
         self._ai_peer = ai_peer
         self._display_name = display_name
         self._tagger_card_conclusions = tagger_card_conclusions
@@ -582,7 +580,7 @@ class TranscriptInjection:
         # span still ends ERROR on a read that timed out.
         found = await read_culture(
             self._culture_reader.head(key=convo.primary_id),
-            stage="tag_culture", platform=msg.platform, metrics=self._metrics,
+            stage="tag_culture", platform=msg.platform,
         )
         return found
 
@@ -674,7 +672,7 @@ class TranscriptInjection:
         ) -> ProfileView | None:
             lines = await read_profile(
                 reader.account_heads(key=key), stage=stage,
-                platform=msg.platform, metrics=self._metrics,
+                platform=msg.platform,
             )
             if lines is None:
                 return None
@@ -767,7 +765,7 @@ class TranscriptInjection:
                 await self._room_members(msg), access=self._access,
                 message=msg, tagger=ref, transcript=transcript,
             ),
-            stage="tag_character", platform=msg.platform, metrics=self._metrics,
+            stage="tag_character", platform=msg.platform,
         )
 
     async def _unit_culture(self, msg: NormalizedMessage) -> CultureRevision | None:
@@ -785,7 +783,7 @@ class TranscriptInjection:
         return await read_culture(
             self._culture_reader.head(
             key=unit_culture_key(convo.unit)),
-            stage="tag_unit_culture", platform=msg.platform, metrics=self._metrics,
+            stage="tag_unit_culture", platform=msg.platform,
         )
 
     async def _self_account(self, msg: NormalizedMessage) -> CultureRevision | None:
@@ -807,7 +805,7 @@ class TranscriptInjection:
         return await read_culture(
             self._culture_reader.head(
             key=nora_character_key(convo.unit)),
-            stage="tag_self", platform=msg.platform, metrics=self._metrics,
+            stage="tag_self", platform=msg.platform,
         )
 
     async def _lessons(self, msg: NormalizedMessage) -> tuple[str, ...]:
@@ -825,7 +823,7 @@ class TranscriptInjection:
             return ()
         return await read_lessons(
             self._lessons_reader.bodies(unit=convo.unit),
-            stage="tag_lessons", platform=msg.platform, metrics=self._metrics,
+            stage="tag_lessons", platform=msg.platform,
         )
 
     async def _computer(self, msg: NormalizedMessage) -> ComputerView | None:

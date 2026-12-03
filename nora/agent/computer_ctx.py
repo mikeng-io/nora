@@ -199,7 +199,7 @@ def _cctx__make_begin(c):
         except Exception:
             log.exception("computer_events started append failed (tool=%s); refusing", tool)
             COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "row"})
-            _record(c.metrics, tool, "unavailable")
+            _record(tool, "unavailable")
             return False
         return True
 
@@ -217,7 +217,7 @@ def _cctx__make_begin(c):
         session_id: UUID | None = None,
     ) -> None:
         """Count the call and append its `finished` row."""
-        _record(c.metrics, tool, status)
+        _record(tool, status)
         await c._computer_append_finished(
             c._computer_row(
                 tool,
@@ -271,7 +271,7 @@ def _cctx__make_off(c):
                 result={("reason"): "off"},
             )
         elif c.computer_events is None:
-            _record(c.metrics, tool, "unavailable")
+            _record(tool, "unavailable")
 
     c._computer_off = _computer_off
     c.computer_live = is_live_actor(c.computer_actor)
@@ -354,7 +354,7 @@ def _cctx__make_lease(c):
         )
         request = {"key": key, "for_tool": tool, "for_operation": str(operation_id)}
         if lease is None:
-            _record(c.metrics, tool, "unavailable")
+            _record(tool, "unavailable")
             await c._computer_append_finished(
                 c._computer_row(
                     "computer_lease",
@@ -529,7 +529,6 @@ def build_computer_ctx(deps):
         dream_adaptor=deps.dream_adaptor,
         fire_turn=deps.fire_turn,
         grant=deps.grant,
-        metrics=deps.metrics,
         question=deps.question,
         relay_turn=deps.relay_turn,
         room=deps.room,

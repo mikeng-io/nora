@@ -2,7 +2,7 @@
   {
     "name": "5: a fired self-wake is not counted",
     "file": "nora/app/cognition_session.py",
-    "old": "                        SELF_WAKE.add(1, {\"outcome\": 'fired'})\n",
+    "old": "                        SELF_WAKE.add(1, {\"event\": 'fired'})\n",
     "new": "                        pass\n",
     "target": "tests/unit/test_cognition_session_lifecycle.py -k moved_self_wake_fires_once"
   },

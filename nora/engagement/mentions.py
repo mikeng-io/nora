@@ -87,7 +87,7 @@ class MentionRenderer:
 
     def __init__(
         self, *, persons: Persons | None = None, display_name: str,
-        self_ids: Set[str], metrics: Any,
+        self_ids: Set[str],
         access: Any = None,
         content_checks: bool = True,
     ) -> None:
@@ -99,7 +99,6 @@ class MentionRenderer:
         # The registry's LIVE view, kept — never copied: a platform promoted
         # after startup must reach this renderer (platform-liveness.md).
         self._self_ids = self_ids
-        self._metrics = metrics
 
     async def rehydrate(self, ctx: TagContext) -> TagContext:
         """`ctx` with every mention placeholder replaced, in the message and in

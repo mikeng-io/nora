@@ -6,7 +6,7 @@ from reforming. Enforced by import-linter (DEC-12).
 
 `build_dependencies` is the whole composition root: it owns the ordered, fatal
 startup validation (`StartupError`, one `except` clause per fallible step) and
-builds the full object graph: `audit`/`memory`/`persons`/`metrics`, the
+builds the full object graph: `audit`/`memory`/`persons`, the
 `EngagePolicy`, the `ContextAssembler`, both pipelines, the `Dispatcher` that
 glues them, and the runtime pieces (`BackgroundTasks`, `Debounce`).
 `nora.__main__.build_app` has exactly three steps: load config, await this
@@ -185,7 +185,7 @@ class Dependencies:
     platform-neutral: `nora_sender_id`, the signal-cli roster, and the `sse`
     block `/health` pins for the watchdog. Everything that must work across
     platforms reads `registry` instead (DEC-102) — so widening this field would
-    hide the split rather than close it. `persons`, `metrics`, `doctrine`,
+    hide the split rather than close it. `persons`, `doctrine`,
     `doctrine_store`, `debounce`, `background`, `llm_state`, `ingest`,
     `engagement`, `dispatcher` stay concrete too: none has a port at all.
 
@@ -205,7 +205,6 @@ class Dependencies:
     # instance to the dream loop and to lazy adoption — the two transcript
     # builders this module does not construct itself.
     media_join: MediaJoin
-    metrics: Any
     policy: EngagePolicy
     # A Discord guild id → where its SPOKEN utterances are recorded, or `None`.
     # `__main__` hands
@@ -504,7 +503,6 @@ async def _compose_dependencies(
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
-    metrics = None
     _agenda_wire = importlib.import_module("nora.agenda").wire
     _computer_wire = importlib.import_module("nora.computer").wire
     _conversation_wire = importlib.import_module("nora.conversation").wire
@@ -522,19 +520,19 @@ async def _compose_dependencies(
     discord_box = _platforms_channels.discord_box
     discord_control = _platforms_channels.discord_control
     owner.own_discord_control(discord_control)
-    _stores_identity = identity(cfg=cfg, channel_directory=channel_directory, metrics=metrics)
+    _stores_identity = identity(cfg=cfg, channel_directory=channel_directory)
     allowlist = _stores_identity.allowlist
     persons = _stores_identity.persons
     reload_files: ReloadFiles = _stores_identity.reload_files
     _stores_backend = await identity_backend(
-        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons,
+        allowlist=allowlist, cfg=cfg, persons=persons,
         owner=owner)
     _stores_database = _stores_backend.database
     engine = _stores_database.engine
     _stores_managed = _stores_backend.managed
     access = _stores_backend.access
     persons_view = _stores_backend.persons_view
-    _stores_audit = build_audit(cfg=cfg, engine=engine, metrics=metrics)
+    _stores_audit = build_audit(cfg=cfg, engine=engine)
     audit = _stores_audit.audit
     owner.own_audit(audit)
     _location_stores = _location_wire.stores(engine=engine)
@@ -552,7 +550,7 @@ async def _compose_dependencies(
         allowlist=allowlist, background=lambda: background, cfg=cfg,
         clock=clock, compute_jobs=compute_jobs,
         computer_context=lambda: computer_context, engine=engine,
-        metrics=metrics, op_clock=op_clock, owner=owner,
+        op_clock=op_clock, owner=owner,
     )
     browser_manager = _computer.browser_manager
     computer = _computer.computer
@@ -573,9 +571,9 @@ async def _compose_dependencies(
     standing_store = _memory_stores.standing_store
     _stores_observation = observation(engine=engine)
     observation_store = _stores_observation.observation_store
-    _memory_ledger = _memory_wire.ledger(engine=engine, metrics=metrics)
+    _memory_ledger = _memory_wire.ledger(engine=engine)
     ledger_store = _memory_ledger.ledger_store
-    _media_stores = _media_wire.stores(engine=engine, metrics=metrics)
+    _media_stores = _media_wire.stores(engine=engine)
     media_objects = _media_stores.media_objects
     _documents_stores = _documents_wire.stores(engine=engine)
     documents_store = _documents_stores.documents_store
@@ -601,38 +599,37 @@ async def _compose_dependencies(
         content_checks=content_checks,
         documents_store=documents_store,
         media_objects=media_objects,
-        metrics=metrics,
         persons=persons,
         route_client=route_client)
     document_service = _documents_service.document_service
     documents_context = _documents_service.documents_context
     _subagents_subjects = _subagents_wire.subjects(
-        cfg=cfg, compute_jobs=compute_jobs, document_service=document_service, metrics=metrics
+        cfg=cfg, compute_jobs=compute_jobs, document_service=document_service
     )
     subagents_context = _subagents_subjects.subagents_context
     _media_join = _media_wire.join(cfg=cfg, media_objects=media_objects)
     media_join = _media_join.media_join
-    _conversation_quote = _conversation_wire.quote(audit=audit, cfg=cfg, metrics=metrics)
+    _conversation_quote = _conversation_wire.quote(audit=audit, cfg=cfg)
     quote_window = _conversation_quote.quote_window
     _stores_decision_log = build_decision_log(
-        allowlist=allowlist, clock=clock, engine=engine, metrics=metrics
+        allowlist=allowlist, clock=clock, engine=engine
     )
     decision_log = _stores_decision_log.decision_log
-    _stores_language_store = build_language_store(cfg=cfg, engine=engine, metrics=metrics)
+    _stores_language_store = build_language_store(cfg=cfg, engine=engine)
     language_store = _stores_language_store.language_store
     _memory_notes = _memory_wire.notes(cfg=cfg, engine=engine)
     memo_store = _memory_notes.memo_store
     note_store, entry_store = _memory_notes.note_store, _memory_notes.entry_store
     _voice_speech = _voice_wire.speech(
         _discord_bridge=_discord_bridge, allowlist=allowlist, cfg=cfg,
-        engine=engine, metrics=metrics)
+        engine=engine)
     discord_token = _voice_speech.discord_token
     music_manager = _voice_speech.music_manager
     voice_hub = _voice_speech.voice_hub
-    _stores_doctrine = build_doctrine(cfg=cfg, content_checks=content_checks, metrics=metrics)
+    _stores_doctrine = build_doctrine(cfg=cfg, content_checks=content_checks)
     doctrine = _stores_doctrine.doctrine
     doctrine_store: DoctrineStore = _stores_doctrine.doctrine_store
-    _voice_speaker = _voice_wire.speaker(cfg=cfg, doctrine_store=doctrine_store, metrics=metrics)
+    _voice_speaker = _voice_wire.speaker(cfg=cfg, doctrine_store=doctrine_store)
     speaker = _voice_speaker.speaker
     _voice_rooms = _voice_wire.rooms(
         _discord_bridge=_discord_bridge, allowlist=allowlist, music_manager=music_manager,
@@ -640,14 +637,13 @@ async def _compose_dependencies(
     resolve_music_channel = _voice_rooms.resolve_music_channel
     voice_event_consumer = _voice_rooms.voice_event_consumer
     voice_guild_ids = _voice_rooms.voice_guild_ids
-    _social_inbox = inbox(cfg=cfg, metrics=metrics)
+    _social_inbox = inbox(cfg=cfg)
     summons_inbox = _social_inbox.summons_inbox
     summons_wired = _social_inbox.summons_wired
     _platforms_adapters = await adapters(
         cfg=cfg,
         discord_box=discord_box,
         discord_token=discord_token,
-        metrics=metrics,
         music_manager=music_manager,
         persons=persons,
         resolve_music_channel=resolve_music_channel,
@@ -662,7 +658,7 @@ async def _compose_dependencies(
     account = _platforms_adapters.account
     adapter = _platforms_adapters.adapter
     registry = _platforms_adapters.registry
-    _stores_instructions = instructions(cfg=cfg, metrics=metrics)
+    _stores_instructions = instructions(cfg=cfg)
     dreamer_instructions = _stores_instructions.dreamer_instructions
     _memory_honcho = await _memory_wire.honcho(
         allowlist=allowlist, cfg=cfg, persons=persons, owner=owner)
@@ -701,7 +697,7 @@ async def _compose_dependencies(
     profile_reader = _stores_readers.profile_reader
     profile_store_reader = _stores_readers.profile_store_reader
     _people_note_maps = _people_wire.note_maps(allowlist=allowlist)
-    _memory_search = _memory_wire.search(cfg=cfg, engine=engine, metrics=metrics, access=access)
+    _memory_search = _memory_wire.search(cfg=cfg, engine=engine, access=access)
     memory_index_reader = _memory_search.memory_index_reader
     memory_search = _memory_search.memory_search
     _people_unit_rooms = _people_wire.unit_rooms(allowlist=allowlist)
@@ -723,7 +719,6 @@ async def _compose_dependencies(
         memo_store=memo_store,
         memory=memory,
         memory_search=memory_search,
-        metrics=metrics,
         note_store=note_store,
         observation_store=observation_store,
         persons=persons_view,
@@ -767,13 +762,12 @@ async def _compose_dependencies(
         route_model=route_model,
     )
     browser = _browse_wiring.browser
-    _models_runner = build_runner(cfg=cfg, metrics=metrics, models=models, tier=tier)
+    _models_runner = build_runner(cfg=cfg, models=models, tier=tier)
     runner = _models_runner.runner
     _people_homes = _people_wire.homes(allowlist=allowlist)
     proactive_homes = _people_homes.proactive_homes
     _models_runners = runners(
         cfg=cfg,
-        metrics=metrics,
         model_client_for=model_client_for,
         route_model=route_model,
         summons_wired=summons_wired,
@@ -808,7 +802,6 @@ async def _compose_dependencies(
         extra_model_clients=extra_model_clients,
         media_objects=media_objects,
         memory=memory,
-        metrics=metrics,
         model_client_for=model_client_for,
         route_model=route_model,
         tier=tier,
@@ -834,7 +827,6 @@ async def _compose_dependencies(
         media_objects=media_objects,
         media_sources=media_sources,
         memory=memory,
-        metrics=metrics,
         policy=policy,
         sticker_reader=sticker_reader,
         stimulus_wiring=stimulus_wiring,
@@ -852,11 +844,11 @@ async def _compose_dependencies(
     _people_steam = _people_wire.steam(cfg=cfg)
     steam_client = _people_steam.steam_client
     _location_presence = _location_wire.presence(
-        cfg=cfg, engine=engine, metrics=metrics, persons=persons, access=access
+        cfg=cfg, engine=engine, persons=persons, access=access
     )
     presence_circles = _location_presence.presence_circles
     presence_store = _location_presence.presence_store
-    _media_images = _media_wire.images(cfg=cfg, metrics=metrics)
+    _media_images = _media_wire.images(cfg=cfg)
     image_generator = _media_images.image_generator
     image_refs_allowed = _media_images.image_refs_allowed
     oauth_keepalive = _media_images.oauth_keepalive
@@ -869,7 +861,7 @@ async def _compose_dependencies(
     compute_backends = _agent_backends.compute_backends
     _media_video = _media_wire.video(
         cfg=cfg, clock=clock, compute_backends=compute_backends,
-        compute_jobs=compute_jobs, metrics=metrics,
+        compute_jobs=compute_jobs,
     )
     video_desk = _media_video.video_desk
     _computer_settings = _computer_wire.settings(cfg=cfg)
@@ -880,7 +872,7 @@ async def _compose_dependencies(
     mcp_tool_groups = _agent_mcp.mcp_tool_groups
     version_manifest = _agent_mcp.version_manifest
     _conversation_reactions = _conversation_wire.reactions(
-        cfg=cfg, content_checks=content_checks, doctrine_store=doctrine_store, metrics=metrics
+        cfg=cfg, content_checks=content_checks, doctrine_store=doctrine_store
     )
     giphy_client = _conversation_reactions.giphy_client
     reaction_picker = _conversation_reactions.reaction_picker
@@ -888,7 +880,7 @@ async def _compose_dependencies(
         access=access,
         allowlist=allowlist,
         content_checks=content_checks,
-        fire_path=lambda: fire_path, metrics=metrics,
+        fire_path=lambda: fire_path,
         presence_reader=presence_reader,
         slots=slots,
     )
@@ -946,7 +938,6 @@ async def _compose_dependencies(
         media_objects=media_objects,
         memo_store=memo_store,
         memory_search=memory_search,
-        metrics=metrics,
         mobility=mobility,
         music_bridge=music_bridge,
         note_store=note_store,
@@ -987,7 +978,6 @@ async def _compose_dependencies(
         computer_admission=computer_admission,
         computer_scope_for=computer_scope_for,
         memory=memory,
-        metrics=metrics,
         model_client_for=model_client_for,
         persons=persons,
         registry=registry,
@@ -1009,7 +999,6 @@ async def _compose_dependencies(
         computer_scope_for=computer_scope_for,
         computer_task_backend=computer_task_backend,
         memory=memory,
-        metrics=metrics,
         persons=persons,
         registry=registry,
         rosters=rosters,
@@ -1020,7 +1009,6 @@ async def _compose_dependencies(
         allowlist=allowlist,
         background=background,
         content_checks=content_checks,
-        metrics=metrics,
         persons=persons,
         presence_circles=presence_circles,
         presence_store=presence_store,
@@ -1037,7 +1025,6 @@ async def _compose_dependencies(
         ledger_store=ledger_store,
         lineage=lineage,
         media_join=media_join,
-        metrics=metrics,
         standing_store=standing_store,
         tag_trace_store=tag_trace_store,
     )
@@ -1058,7 +1045,6 @@ async def _compose_dependencies(
         limits=limits,
         llm_state=llm_state,
         memory=memory,
-        metrics=metrics,
         persons=persons,
         preview_source=preview_source,
         reasoning_strip_store=reasoning_strip_store,
@@ -1077,7 +1063,6 @@ async def _compose_dependencies(
         clock=clock,
         compute_backends=compute_backends,
         compute_jobs=compute_jobs,
-        metrics=metrics,
         reminders=reminders,
     )
     lost_jobs = _fire_recover.lost_jobs
@@ -1101,7 +1086,6 @@ async def _compose_dependencies(
         media_join=media_join,
         memo_store=memo_store,
         memory=memory,
-        metrics=metrics,
         note_store=note_store,
         participation_runner=participation_runner,
         persons=persons_view,
@@ -1128,7 +1112,6 @@ async def _compose_dependencies(
         cfg=cfg,
         clock=clock,
         fire_path=fire_path,
-        metrics=metrics,
         note_store=note_store,
         reminders=reminders,
         slots=slots,
@@ -1145,7 +1128,6 @@ async def _compose_dependencies(
         document_service=document_service,
         fire_path=fire_path,
         media_objects=media_objects,
-        metrics=metrics,
         slots=slots,
         access=access,
         persons=persons,
@@ -1158,7 +1140,6 @@ async def _compose_dependencies(
         doctrine_store=doctrine_store,
         engine=engine,
         limits=limits,
-        metrics=metrics,
         persons=persons_view,
         registry=registry,
         social_subjects=social_subjects,
@@ -1176,14 +1157,13 @@ async def _compose_dependencies(
         engine=engine,
         media_objects=media_objects,
         media_sources=media_sources,
-        metrics=metrics,
         persons=persons_view,
         social_subjects=social_subjects,
         stimulus_store=stimulus_store,
     )
     social_perception = _social_poller.social_perception
     social_poller = _social_poller.social_poller
-    _social_expiry = expiry(blobs=blobs, cfg=cfg, engine=engine, metrics=metrics)
+    _social_expiry = expiry(blobs=blobs, cfg=cfg, engine=engine)
     story_expiry = _social_expiry.story_expiry
     _fire_trigger = trigger()
     participation_trigger = _fire_trigger.participation_trigger
@@ -1194,7 +1174,6 @@ async def _compose_dependencies(
         engine=engine,
         fire_path=fire_path,
         media_join=media_join,
-        metrics=metrics,
         model_client_for=model_client_for,
         persons=persons_view,
         route_model=route_model,
@@ -1220,7 +1199,6 @@ async def _compose_dependencies(
         fire_path=fire_path,
         ingest=ingest,
         memory=memory,
-        metrics=metrics,
         observation_store=observation_store,
         onboarding=onboarding_runner,
         participation_trigger=participation_trigger,
@@ -1249,7 +1227,6 @@ async def _compose_dependencies(
         content_checks=content_checks,
         engine=engine,
         media_join=media_join,
-        metrics=metrics,
         persons=persons_view,
         presence_circles=presence_circles,
         profile_index=profile_index,
@@ -1289,7 +1266,6 @@ async def _compose_dependencies(
         media_join=media_join,
         memo_store=memo_store,
         memory=memory,
-        metrics=metrics,
         mobility=mobility,
         model_client_for=model_client_for,
         note_store=note_store,
@@ -1331,7 +1307,6 @@ async def _compose_dependencies(
         cognition_runner=cognition_runner,
         cognition_session_units=cognition_session_units,
         cognition_upcoming=cognition_upcoming,
-        metrics=metrics,
         stimulus_store=stimulus_store,
     )
     cognition_shutdown = _dreamer_wake.cognition_shutdown
@@ -1342,7 +1317,6 @@ async def _compose_dependencies(
         cfg=cfg,
         doctrine_store=doctrine_store,
         engine=engine,
-        metrics=metrics,
         persons=persons,
         registry=registry, identity_services=_stores_managed.services,
     )
@@ -1362,7 +1336,6 @@ async def _compose_dependencies(
         memory=memory,
         persons=persons_view, access=access,
         managed_services=_stores_managed.services, managed_session=_stores_managed.session,
-        metrics=metrics,
         media_join=media_join,
         policy=policy,
         assembler=assembler,
@@ -1440,7 +1413,6 @@ async def _compose_dependencies(
                 manager=browser_manager,
                 sessions=computer_sweeper,
                 session_seconds=cfg.computer.sessions.sweep_interval_seconds,
-                metrics=metrics,
                 sweep_seconds=cfg.computer.scoped.browser_sweep_seconds,
             )
             if computer_queue_runner is not None
@@ -1449,7 +1421,6 @@ async def _compose_dependencies(
         computer_probe=computer_probe,
         health_recorder=AdapterHealthRecorder(
             log=SqlSourceHealthLog(engine),
-            metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
         otp=otp,
@@ -1459,7 +1430,7 @@ async def _compose_dependencies(
         social_perception=social_perception,
         story_expiry=story_expiry,
         graph_batches=(
-            GraphBatchProducer(engine, metrics=metrics) if cfg.memory.graph.enabled else None
+            GraphBatchProducer(engine) if cfg.memory.graph.enabled else None
         ),
         memory_embed=(
             MemoryEmbedWorker(
@@ -1470,7 +1441,6 @@ async def _compose_dependencies(
                 model_file=model_file(cfg.memory.index.embedder_model),
                 batch=cfg.memory.index.embed_batch,
                 images_per_hour=cfg.memory.index.embed_images_per_hour,
-                metrics=metrics,
             )
             if cfg.memory.index.embed
             else None

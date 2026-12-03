@@ -148,13 +148,13 @@ class _Rig:
         )
         self.source = SubagentToolSource(
             registry=self.registry, store=_Rows(), persons=_Persons(), honcho=FakeMemoryStore(),
-            metrics=self.metrics, rosters={PLATFORM: FakeRosterSource(groups={ROOM: ()})},
+            rosters={PLATFORM: FakeRosterSource(groups={ROOM: ()})},
         )
         self.tmp = tmp_path
 
     def runner(self, model: Any, *, turns: int = 30, timeout: float = 20.0) -> SubagentRunner:
         return SubagentRunner(
-            models=_Models(model), metrics=self.metrics, tools=self.source,
+            models=_Models(model), tools=self.source,
             retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
             system_prompt="You are a worker.", skills_dir=ROOT / "nora" / "skills",
             budget=AdaptorBudget(
@@ -166,7 +166,7 @@ class _Rig:
 
     def backend(self, model: Any, **kw: Any) -> SubagentBackend:
         return SubagentBackend(
-            runner=self.runner(model, **kw), metrics=self.metrics,
+            runner=self.runner(model, **kw),
             clock=lambda: datetime(2026, 10, 4, 14, 0, tzinfo=UTC),
             requester_name=lambda pid: "Miles",
         )
@@ -181,7 +181,7 @@ class _Rig:
         found = self.registry.specs(
             store=_Rows(), conversation_id=ROOM, conversation_type="group",
             persons=_Persons(), honcho=FakeMemoryStore(), deliverer=None,
-            metrics=self.metrics, room=self.room(), subagent_job=job, **kw,
+            room=self.room(), subagent_job=job, **kw,
         )
         return {s.name: s.call for s in found}
 
@@ -444,7 +444,7 @@ def test_the_workers_guard_has_no_call_ceiling_and_every_other_adaptors_keeps_it
         guard._before_tool(before)
         assert before.cancel_tool is None
         guard._after_tool(_Ev(i))
-    other = DreamGuard(adaptor="proactive", budgets={"about": 4}, metrics=metric_readback())
+    other = DreamGuard(adaptor="proactive", budgets={"about": 4})
     for i in range(4):
         before = _Ev(i)
         other._before_tool(before)
@@ -536,7 +536,7 @@ def test_the_workers_model_is_built_with_the_configured_reasoning_effort(
         backend = build_subagent_backend(
             cfg=cfg, client=object(), tier=SimpleNamespace(temperature=0.0, timeout_seconds=30),
             registry=rig.registry, store=_Rows(), persons=_Persons(), honcho=FakeMemoryStore(),
-            metrics=rig.metrics, rosters={}, self_ids=frozenset(),
+            rosters={}, self_ids=frozenset(),
             clock=lambda: datetime(2026, 10, 4, tzinfo=UTC), result_caps={},
             reasoning_effort=effort,
         )
@@ -622,7 +622,7 @@ async def test_a_finished_job_is_evicted_after_its_ttl_and_not_before(tmp_path):
     rig = _Rig(tmp_path)
     now = [datetime(2026, 10, 4, 14, 0, tzinfo=UTC)]
     backend = SubagentBackend(
-        runner=rig.runner(_Script([("text", "ok")])), metrics=rig.metrics,
+        runner=rig.runner(_Script([("text", "ok")])),
         clock=lambda: now[0], requester_name=lambda pid: "Miles",
     )
     job = await backend.launch(request=_request())

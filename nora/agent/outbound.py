@@ -315,7 +315,6 @@ class OutboundComposer:
         platform: str,
         conversation_id: str,
         persons: Persons | None = None,
-        metrics: Any,
         access: Any = None,
         roster_source: RosterSource | None = None,
         preview_source: LinkPreviewSource | None = None,
@@ -327,7 +326,6 @@ class OutboundComposer:
         self._access = access
         self._persons = (persons if persons is not None
                          else access.persons_view())
-        self._metrics = metrics
         self._roster_source = roster_source
         self._preview_source = preview_source
         # `None` means "build lazily from `access`" — the managed vocabulary

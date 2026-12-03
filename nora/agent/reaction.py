@@ -107,10 +107,6 @@ class PromptSource(Protocol):
     def get(self, *, applies_to: str = ...) -> Any: ...
 
 
-class Counter(Protocol):
-    def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
-
-
 @dataclass(frozen=True)
 class Reaction:
     mode: str
@@ -171,14 +167,13 @@ class ReactionPicker:
 
     def __init__(
         self, *, client: ModelClient, prompts: PromptSource, gifs: GifSource,
-        metrics: Counter, timeout_seconds: float = 8.0,
+        timeout_seconds: float = 8.0,
         content_checks: bool = True,
     ) -> None:
         self._content_checks = content_checks
         self._client = client
         self._prompts = prompts
         self._gifs = gifs
-        self._metrics = metrics
         self._timeout_seconds = timeout_seconds
 
     def _count(self, outcome: str) -> None:

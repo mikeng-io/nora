@@ -998,7 +998,6 @@ class ToolRegistry:
             persons=None,
             honcho=None,
             deliverer=None,
-            metrics=None,
             room=self._catalog_room(),
             # The catalog is the DECLARED surface: «what can this deployment
             # call», not «what does one room see». `_catalog_room()` says
@@ -1108,7 +1107,6 @@ class ToolRegistry:
         persons: Any,
         honcho: Any,
         deliverer: Any,
-        metrics: Any,
         room: Room,
         question: str = "",
         context_window: int = 40,
@@ -1140,7 +1138,7 @@ class ToolRegistry:
         return build_tool_specs(
             display_name=self._display_name,
             store=store, conversation_id=conversation_id, conversation_type=conversation_type,
-            persons=persons, honcho=honcho, deliverer=deliverer, metrics=metrics,
+            persons=persons, honcho=honcho, deliverer=deliverer,
             room=room, transit_source=self._transit, route_source=self._route,
             vision_source=self._vision, blob_store=self._blobs,
             vision_cache=self._vision_cache, video_readings=self._video_readings,
@@ -1226,7 +1224,6 @@ class ToolRegistry:
         persons: Any,
         honcho: Any,
         deliverer: Any,
-        metrics: Any,
         room: Room,
         question: str = "",
         context_window: int = 40,
@@ -1250,7 +1247,7 @@ class ToolRegistry:
         never defers, so it is the resident-everything build."""
         return self.surface(
             store=store, conversation_id=conversation_id, conversation_type=conversation_type,
-            persons=persons, honcho=honcho, deliverer=deliverer, metrics=metrics,
+            persons=persons, honcho=honcho, deliverer=deliverer,
             room=room, question=question, context_window=context_window,
             transcript=transcript, lookup_window=lookup_window,
             fire_turn=fire_turn, allowed_mcp=allowed_mcp,
@@ -1268,7 +1265,6 @@ class ToolRegistry:
         persons: Any,
         honcho: Any,
         deliverer: Any,
-        metrics: Any,
         room: Room,
         question: str = "",
         context_window: int = 40,
@@ -1327,7 +1323,7 @@ class ToolRegistry:
         shelf = ToolShelf()
         specs = self.specs(
             store=store, conversation_id=conversation_id, conversation_type=conversation_type,
-            persons=persons, honcho=honcho, deliverer=deliverer, metrics=metrics,
+            persons=persons, honcho=honcho, deliverer=deliverer,
             room=room, question=question, context_window=context_window,
             transcript=transcript, lookup_window=lookup_window,
             fire_turn=fire_turn, relay_turn=relay_turn,

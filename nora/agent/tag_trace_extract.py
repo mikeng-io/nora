@@ -34,7 +34,6 @@ def extract_tag_trace(
     transcript: tuple[TranscriptRow, ...],
     outcome: str,
     max_chars: int,
-    metrics: Any,
 ) -> TagTrace:
     try:
         raw = list(agent.messages)[baseline:]

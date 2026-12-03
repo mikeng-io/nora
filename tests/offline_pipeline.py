@@ -135,7 +135,7 @@ def build_offline_pipeline(
         if standing is not None or ledger is not None else None
     )
     assembler = build_assembler(
-        cfg, audit=audit, memory=memory, persons=persons, access=access, metrics=metrics,
+        cfg, audit=audit, memory=memory, persons=persons, access=access,
         policy=harness_policy,
         notes=notes,
         shared=shared,
@@ -191,7 +191,7 @@ def build_offline_pipeline(
 
     ingest = IngestPipeline(
         audit=audit, memory=memory, access=access,
-        policy=policy, allowlist=permissive_policy(), metrics=metrics, spawn=_spawn,
+        policy=policy, allowlist=permissive_policy(), spawn=_spawn,
     )
 
     tier = cfg.llm
@@ -232,7 +232,7 @@ def build_offline_pipeline(
         ai_peer=cfg.honcho.ai_peer,
         context_window=cfg.store.context_window, timeout_seconds=tier.timeout_seconds,
         limits=limits, defer_tools=cfg.llm.defer_tools,
-        metrics=metrics, spawn=background.spawn, llm_state=None,
+        spawn=background.spawn, llm_state=None,
         # Defaults to None: an offline harness has no signal-cli to ask, and
         # `nora.agent.room.Room` reports an absent source as UNAVAILABLE rather
         # than as an empty room — so the three room-scoped tools degrade
@@ -282,7 +282,7 @@ def build_offline_pipeline(
             # `<memos>`: `None`, the assembler's reason above.
             memos=None,
             quote_window=quote_window,
-            doctrine_store=doctrine_store, metrics=metrics,
+            doctrine_store=doctrine_store,
             runner=runner, adapters=adapters,
             registry=tool_registry,
             canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,

@@ -202,7 +202,6 @@ def _client(base, *, metrics=None, access_token=None) -> Life360Client:
         circles_url=f"{base}circles",
         places_url=f"{base}circles/{{circle_id}}/places",
         request_url=f"{base}circles/{{circle_id}}/members/{{member_id}}/request",
-        metrics=metrics,
     )
 
 

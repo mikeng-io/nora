@@ -60,7 +60,7 @@ async def _leave_open(*, unit: str, view: UnitView, wake_id: int, now_ms: int) -
 def _process(store: InMemoryStimulusStore, clock: Clock, *, metrics: RecordedMetrics | None = None):
     """One process's evaluator over the shared database."""
     return WakeEvaluator(
-        store=store, units=lambda: ("u1",), policy=POLICY, metrics=metrics or metric_readback(),
+        store=store, units=lambda: ("u1",), policy=POLICY,
         tz=HK, clock=clock, settle_seconds=0, on_wake=_leave_open,
     )
 

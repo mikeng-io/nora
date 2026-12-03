@@ -83,7 +83,7 @@ async def _deliver(doctrine_store, persons, reply, document_ids, service):
     poller = ComputeJobPoller(
         policy=_room_policy(),
         store=store, backends={"subagent": backend}, speak=path.speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=metric_readback(),
+        slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
         tick_seconds=1.0, clock=lambda: NOW, documents=service,
     )
     await poller.tick()

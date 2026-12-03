@@ -244,7 +244,6 @@ async def test_acknowledged_routine_does_not_wake_writer_until_revision_changes(
     from nora.agent.dreamer import AdaptorSchedule
     from nora.app.runtime import _dream_evidence_once
     from nora.infra.sql.language import SqlLanguageStore
-    from nora.testing.metrics import metric_readback
     from tests.infra.test_profile_source_inputs import wired
 
     async with env.begin() as conn:
@@ -275,7 +274,7 @@ async def test_acknowledged_routine_does_not_wake_writer_until_revision_changes(
 
     async def tick():
         return await _dream_evidence_once(adaptor=adaptor, runtime=Runner(),
-            language=SqlLanguageStore(env), metrics=metric_readback(), evidence=evidence,
+            language=SqlLanguageStore(env), evidence=evidence,
             key=SOURCE_KEY, sched=AdaptorSchedule(min_interval_seconds=604800,
                 wake_batch=100, batch_limit=100), batch_limit=100, max_age_seconds=604800)
 

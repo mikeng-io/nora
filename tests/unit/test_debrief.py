@@ -106,7 +106,7 @@ async def _run(*, store=None, client=None, metrics=None,
             trace=trace if trace is not None else _trace(),
             platform="signal", store=store,
             client=client if client is not None else _Client(_ok("a position")),
-            objective=_Objective(), metrics=metrics, display_name="Nora",
+            objective=_Objective(), display_name="Nora",
             record_store=record_store if record_store is not None else FakeRecordStore(),
             max_chars=max_chars, fold_batch=fold_batch,
             timeout_seconds=timeout_seconds,
@@ -1631,7 +1631,7 @@ async def _unit_fold(*, ledger, trace=None, items=(), status="stop",
     await debrief.fold_unit(
         trace=trace, unit="u1", rooms=(("signal", "room-a"),),
         ledger=ledger, target=_unit_target(), tag_traces=traces,
-        client=client, objective=_Objective(), metrics=metrics,
+        client=client, objective=_Objective(),
         display_name="Nora", timeout_seconds=5.0,
         store_timeout_seconds=5.0, now_ms=2000,
     )
@@ -1701,7 +1701,7 @@ async def test_a_malformed_unit_fold_preserves_the_prior_entries():
     await debrief.fold_unit(
         trace=trace, unit="u1", rooms=(("signal", "room-a"),),
         ledger=ledger, target=_unit_target(), tag_traces=traces,
-        client=client, objective=_Objective(), metrics=metric_readback(),
+        client=client, objective=_Objective(),
         display_name="Nora", timeout_seconds=5.0,
         store_timeout_seconds=5.0, now_ms=2000,
     )
@@ -1727,13 +1727,13 @@ async def test_a_unit_fold_refuses_when_no_saved_record_exists():
         json.dumps({"items": [{"kind": "decision", "subject": "x",
                                "sections": {"Options": "a", "Leaning": "b"}}]}),
         "stop"))
-    metrics = metric_readback()
+    metric_readback()
     trace = dataclasses.replace(_trace(), unit="u1", tag_id="never-saved")
     with capture_eval_event("nora.standing.fold") as events:
         await debrief.fold_unit(
             trace=trace, unit="u1", rooms=(("signal", "room-a"),),
             ledger=ledger, target=_unit_target(), tag_traces=FakeTagTraceStore(),
-            client=client, objective=_Objective(), metrics=metrics,
+            client=client, objective=_Objective(),
             display_name="Nora", timeout_seconds=5.0,
             store_timeout_seconds=5.0, now_ms=2000,
         )

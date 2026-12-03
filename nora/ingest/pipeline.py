@@ -116,37 +116,11 @@ IngestOutcome = Literal[
 _OUTCOMES: frozenset[str] = frozenset(get_args(IngestOutcome))
 
 
-def _outcome(metrics: Any, message: NormalizedMessage, value: IngestOutcome) -> None:
-    """Record what this ingest actually did — ON A COUNTER, and on the root span
-    as well.
+def _outcome(message: NormalizedMessage, value: IngestOutcome) -> None:
+    """Record admission by platform and conversation type, and annotate the trace.
 
-    THE COUNTER IS THE LIVE ONE (R-76). An ingest contains no model call, so its
-    trace is plumbing and the OpenTelemetry API's sampler drops it before it
-    reaches the collector; «how many messages ended each way, on which platform,
-    in which kind of room» is a Prometheus question and this is where it is
-    answered. `platform` and `conversation_type` ride along because they are the
-    two dimensions that make the series readable — a room type is what separates
-    a group Nora watches from a DM, and a stuck platform is invisible in a
-    total.
-
-    THE SPAN ATTRIBUTE IS LATENT, and kept on purpose. The ingest trace is not
-    deleted, only unexported: it is opened, populated and dropped at the
-    sampler. That is what makes «ingest reaches the collector with nothing» a
-    measurement of the RULE rather than of an absence — a pipeline that opened
-    no spans would satisfy it for the wrong reason — and it is what makes the
-    reversal condition one declaration rather than a re-instrumentation.
-
-    **Never load-bearing.** A tracer that cannot record must not stop an ingest,
-    which is why the span half goes through `annotate` (guarded there, once) —
-    and the counter half is guarded here for the same reason, because an ingest
-    runs on the listener's await path and an exception from an observation would
-    stop ingest for every conversation on the adapter.
-
-    The vocabulary check LOGS rather than raising or withholding: an unknown
-    outcome is still recorded, because refusing to record an unexpected value
-    would leave the case least understood with no record at all. `make gate`'s
-    mypy does not reach `nora/ingest`, so the `Literal` annotation alone is a
-    claim rather than a check — hence the runtime membership test.
+    The counter records every admission even when the collector drops its trace.
+    Log an unexpected admission value and keep the observation for diagnosis.
     """
     if value not in _OUTCOMES:
         log.warning(
@@ -199,7 +173,6 @@ class IngestPipeline:
         policy: EngagePolicy,
         allowlist: Policy,
         access: IdentityAccess,
-        metrics: Any,
         spawn: Callable[[Coroutine[Any, Any, None]], None],
         media_sources: MediaSourceRegistry | None = None,
         blobs: BlobStore | None = None,
@@ -256,7 +229,6 @@ class IngestPipeline:
         self._access = access
         self._policy = policy
         self._allowlist = allowlist
-        self._metrics = metrics
         self._spawn = spawn
         self._media_sources = media_sources
         self._blobs = blobs
@@ -290,7 +262,6 @@ class IngestPipeline:
     async def _run(self, *, message: NormalizedMessage,
                    tx_hook: Any = None, durable: bool = False) -> IngestResult:
         """Run ingest inside the caller span."""
-        m = self._metrics
         tracer = otel_trace.get_tracer(__name__)
         if message.touch is None:
             _INGEST_MESSAGES.add(1, {"nora.platform": message.platform})
@@ -300,14 +271,14 @@ class IngestPipeline:
         with tracer.start_as_current_span("ingest.scope") as otel_span:
             try:
                 admitted = await scope_stage.run(
-                    message=message, policy=self._allowlist, access=self._access, metrics=m,
+                    message=message, policy=self._allowlist, access=self._access,
                 )
             except BaseException as exc:
                 otel_span.set_attribute("error.type", type(exc).__qualname__)
                 otel_span.set_status(otel_trace.StatusCode.ERROR)
                 raise
         if not admitted:
-            _outcome(m, message, "scope_refused")
+            _outcome(message, "scope_refused")
             return IngestResult(message=None, decision=None,
                                 outcome="scope_refused")
         room = self._allowlist.conversation(message.platform, message.conversation_id)
@@ -318,14 +289,14 @@ class IngestPipeline:
                 try:
                     found = await edit_target_stage.run(
                         message=message, target=message.edit_of, audit=self._audit,
-                        access=self._access, metrics=m,
+                        access=self._access,
                     )
                 except BaseException as exc:
                     otel_span.set_attribute("error.type", type(exc).__qualname__)
                     otel_span.set_status(otel_trace.StatusCode.ERROR)
                     raise
             if found.ending is not None or found.original is None:
-                _outcome(m, message, found.ending or "edit_orphaned")
+                _outcome(message, found.ending or "edit_orphaned")
                 return IngestResult(message=None, decision=None,
                                     outcome=found.ending or "edit_orphaned")
             return await self._run_edit(
@@ -339,7 +310,7 @@ class IngestPipeline:
         with tracer.start_as_current_span("ingest.identity") as otel_span:
             try:
                 person = await identity_stage.run(
-                    message=message, access=self._access, metrics=m
+                    message=message, access=self._access
                 )
             except BaseException as exc:
                 otel_span.set_attribute("error.type", type(exc).__qualname__)
@@ -352,7 +323,7 @@ class IngestPipeline:
             try:
                 message = await media_stage.run(
                     message=message, sources=self._media_sources, blobs=self._blobs,
-                    media_store=self._media_store, metrics=m,
+                    media_store=self._media_store,
                     stickers=self._stickers, transcriber=self._transcriber,
                     comprehension=self._comprehension,
                     person=person, language=self._language,
@@ -370,7 +341,7 @@ class IngestPipeline:
         with tracer.start_as_current_span("ingest.quote_target") as otel_span:
             try:
                 message = await quote_target_stage.run(
-                    message=message, audit=self._audit, metrics=m,
+                    message=message, audit=self._audit,
                 )
             except BaseException as exc:
                 otel_span.set_attribute("error.type", type(exc).__qualname__)
@@ -380,14 +351,14 @@ class IngestPipeline:
         if durable:
 
             # The handoff stores the gate result in the audit transaction.
-            decision = await self._decide(message=message, person=person, m=m)
+            decision = await self._decide(message=message, person=person)
             if decision.reason == "sender_unavailable":
                 return IngestResult(message=None, decision=decision,
                                     outcome="sender_unavailable")
         with tracer.start_as_current_span("ingest.audit") as otel_span:
             try:
                 row_id = await audit_stage.run(
-                    message=message, audit=self._audit, metrics=m, person=person,
+                    message=message, audit=self._audit, person=person,
                     tx_hook=tx_hook, absorbed=absorbed, decision=decision,
                     unit=room.unit if room is not None else None,
                 )
@@ -396,7 +367,7 @@ class IngestPipeline:
                 otel_span.set_status(otel_trace.StatusCode.ERROR)
                 raise
         if row_id is None:
-            _outcome(m, message, "audit_refused")
+            _outcome(message, "audit_refused")
             return IngestResult(message=None, decision=None,
                                 outcome="audit_refused")
         # Durable delivery resumes the two post-commit stages from its persisted work.
@@ -407,7 +378,7 @@ class IngestPipeline:
                         await stimulus_stage.run(
                             message=message, item="message", row_id=row_id,
                             person_id=person.person_id if person else None,
-                            wiring=self._stimulus_wiring, metrics=m,
+                            wiring=self._stimulus_wiring,
                         )
                     except BaseException as exc:
                         otel_span.set_attribute("error.type", type(exc).__qualname__)
@@ -417,14 +388,14 @@ class IngestPipeline:
                 try:
                     await memory_feed_stage.run(
                         message=message, person=person, memory=self._memory,
-                        metrics=m, spawn=self._spawn, absorbed=absorbed,
+                        spawn=self._spawn, absorbed=absorbed,
                     )
                 except BaseException as exc:
                     otel_span.set_attribute("error.type", type(exc).__qualname__)
                     otel_span.set_status(otel_trace.StatusCode.ERROR)
                     raise
 
-            decision = await self._decide(message=message, person=person, m=m)
+            decision = await self._decide(message=message, person=person)
         if decision is None:
             raise AssertionError("gate did not run before the outcome")
         return IngestResult(message=message, decision=decision,
@@ -434,13 +405,13 @@ class IngestPipeline:
                             unit=room.unit if room is not None else None)
 
     async def _decide(self, *, message: NormalizedMessage,
-                      person: PersonRef | None, m: Any) -> EngageDecision:
+                      person: PersonRef | None) -> EngageDecision:
         """The gate plus the SENDER gate — one decision, called once per run
         whether it sits before the audit (durable) or after it (inline)."""
         with otel_trace.get_tracer(__name__).start_as_current_span("ingest.gate") as otel_span:
             try:
                 decision = await gate_stage.run(
-                    message=message, policy=self._policy, metrics=m
+                    message=message, policy=self._policy
                 )
             except BaseException as exc:
                 otel_span.set_attribute("error.type", type(exc).__qualname__)
@@ -471,11 +442,11 @@ class IngestPipeline:
             )
             reason: IngestOutcome = "sender_unavailable" if unavailable else "sender_not_allowed"
             decision = EngageDecision(engage=False, reason=reason)
-            _outcome(m, message, reason)
+            _outcome(message, reason)
         else:
             # The ambient majority ends `recorded`, so a message that passed
             # cleanly still says how it ended.
-            _outcome(m, message, "engaged" if decision.engage else "recorded")
+            _outcome(message, "engaged" if decision.engage else "recorded")
         return decision
 
     async def _run_edit(
@@ -493,13 +464,12 @@ class IngestPipeline:
         platform handle — because that is the message the room sees, and what
         the 👀 reaction and a threaded reply have to point at. A WhatsApp edit's
         own stanza id is not a message anyone can react to."""
-        m = self._metrics
         room = self._allowlist.conversation(message.platform, message.conversation_id)
         absorbed = room is not None and room.absorbed
         with otel_trace.get_tracer(__name__).start_as_current_span("ingest.identity") as otel_span:
             try:
                 person = await identity_stage.run(
-                    message=message, access=self._access, metrics=m
+                    message=message, access=self._access
                 )
             except BaseException as exc:
                 otel_span.set_attribute("error.type", type(exc).__qualname__)
@@ -509,7 +479,7 @@ class IngestPipeline:
         async def _custody(msg: NormalizedMessage) -> NormalizedMessage:
             return await media_stage.run(
                 message=msg, sources=self._media_sources, blobs=self._blobs,
-                media_store=self._media_store, metrics=m,
+                media_store=self._media_store,
                 stickers=self._stickers, transcriber=self._transcriber,
                 comprehension=self._comprehension,
                 person=person, language=self._language,
@@ -528,14 +498,14 @@ class IngestPipeline:
         ) as otel_span:
             try:
                 recorded = await edit_record_stage.run(
-                    message=message, original=original, audit=self._audit, metrics=m,
+                    message=message, original=original, audit=self._audit,
                 )
             except BaseException as exc:
                 otel_span.set_attribute("error.type", type(exc).__qualname__)
                 otel_span.set_status(otel_trace.StatusCode.ERROR)
                 raise
         if recorded != "recorded":
-            _outcome(m, message, "edit_unchanged" if recorded == "recorded_unchanged" else recorded)
+            _outcome(message, "edit_unchanged" if recorded == "recorded_unchanged" else recorded)
             return IngestResult(message=None, decision=None)
         # Only an edit that CHANGED what a reader sees is a stimulus: an
         # unchanged one stopped above, and would wake nothing new.
@@ -547,7 +517,7 @@ class IngestPipeline:
                     await stimulus_stage.run(
                         message=message, item="edit", row_id=original.id,
                         person_id=person.person_id if person else original.person_id,
-                        wiring=self._stimulus_wiring, metrics=m, target=original,
+                        wiring=self._stimulus_wiring, target=original,
                     )
                 except BaseException as exc:
                     otel_span.set_attribute("error.type", type(exc).__qualname__)
@@ -558,7 +528,7 @@ class IngestPipeline:
         ) as otel_span:
             try:
                 await memory_feed_stage.run(
-                    message=message, person=person, memory=self._memory, metrics=m,
+                    message=message, person=person, memory=self._memory,
                     spawn=self._spawn, edited=original, absorbed=absorbed,
                 )
             except BaseException as exc:
@@ -568,7 +538,7 @@ class IngestPipeline:
         with otel_trace.get_tracer(__name__).start_as_current_span("ingest.gate") as otel_span:
             try:
                 decision = await edit_gate_stage.run(
-                    message=message, previous=original, policy=self._policy, metrics=m,
+                    message=message, previous=original, policy=self._policy,
                 )
             except BaseException as exc:
                 otel_span.set_attribute("error.type", type(exc).__qualname__)
@@ -591,7 +561,7 @@ class IngestPipeline:
                         else "sender_not_allowed"
                     ),
                 )
-        _outcome(m, message, "edit_engaged" if decision.engage else "edit_recorded")
+        _outcome(message, "edit_engaged" if decision.engage else "edit_recorded")
         answered_as = dataclasses.replace(
             message, timestamp=original.ts,
             message_id=original.platform_message_id,
@@ -603,12 +573,11 @@ class IngestPipeline:
         found, recorded beside its target, raising a stimulus — never a turn,
         never fed to Honcho, never a transcript line. `touch` decides and
         records; this only sequences."""
-        m = self._metrics
         with otel_trace.get_tracer(__name__).start_as_current_span("ingest.touch") as otel_span:
             try:
                 done = await touch_stage.run(
                     message=message, touch=touch, audit=self._audit,
-                    access=self._access, metrics=m,
+                    access=self._access,
                 )
             except BaseException as exc:
                 otel_span.set_attribute("error.type", type(exc).__qualname__)
@@ -622,11 +591,11 @@ class IngestPipeline:
                     await stimulus_stage.run(
                         message=done.message, item=touch.kind, row_id=done.row_id,
                         person_id=done.person_id, wiring=self._stimulus_wiring,
-                        metrics=m, target=done.target,
+                        target=done.target,
                     )
                 except BaseException as exc:
                     otel_span.set_attribute("error.type", type(exc).__qualname__)
                     otel_span.set_status(otel_trace.StatusCode.ERROR)
                     raise
-        _outcome(m, message, done.ending)
+        _outcome(message, done.ending)
         return IngestResult(message=None, decision=None, outcome=done.ending)

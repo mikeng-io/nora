@@ -243,14 +243,12 @@ class ReasoningStripWatch(HookProvider):
         self,
         *,
         path: str,
-        metrics: Any,
         tag_id: str | None = None,
         store: Any = None,
         clock: Callable[[], datetime] | None = None,
         write_timeout_seconds: float = DEFAULT_WRITE_TIMEOUT_SECONDS,
     ) -> None:
         self._path = path
-        self._metrics = metrics
         self._tag_id = tag_id
         self._store = store
         self._clock = clock

@@ -51,7 +51,6 @@ class PresenceStore:
         engine: AsyncEngine,
         *,
         retention_days: int = DEFAULT_RETENTION_DAYS,
-        metrics: Any = None,
     ) -> None:
         """`metrics` is INJECTED, never imported, for the reason
         `SqlRecordStore` documents: `nora.infra` sits below `nora.obs` in the
@@ -60,7 +59,6 @@ class PresenceStore:
         tests that assert only on rows."""
         self._engine = engine
         self._retention_days = retention_days
-        self._metrics = metrics
 
     async def recorded_circles(self, person_ids: Sequence[str]) -> dict[str, tuple[str, ...]]:
         """Observed Record circles, not current provider membership or collection authority."""

@@ -11,7 +11,6 @@ from nora.agent.surface import ToolScope
 from nora.agent.tools import build_tool_specs
 from nora.domain.models import PersonRef
 from nora.domain.ports import MusicToolOutcome
-from nora.testing.metrics import metric_readback
 
 
 class _FakePersons:
@@ -71,7 +70,7 @@ def _specs(*, platform: str, persons=None, music=None, tagger=None) -> dict:
     specs = build_tool_specs(
         store=None, conversation_id="g1/c1", conversation_type="group",
         persons=persons or _FakePersons(), honcho=None, deliverer=None,
-        metrics=metric_readback(), room=room, transit_source=None,
+        room=room, transit_source=None,
         music=music,
     )
     return {s.name: s.call for s in specs}

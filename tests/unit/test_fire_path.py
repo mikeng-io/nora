@@ -112,7 +112,7 @@ def fire_path(
     them. Everything `build_context` DOES touch is real."""
     return FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -220,7 +220,7 @@ async def test_build_context_chases_an_unresolved_quote_within_the_window(
     ))
     path = FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                 # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=10, limits={},
@@ -415,7 +415,7 @@ def _fire_path(
         persons=persons,
         records=records if records is not None else FakeRecordStore(),
         memory=memory if memory is not None else FakeMemoryStore(),
-        doctrine_store=doctrine_store, metrics=metrics, runner=runner,
+        doctrine_store=doctrine_store, runner=runner,
         adapters=adapters if adapters is not None else {
             "signal": adapter if adapter is not None else _FireAdapter()
         },
@@ -733,10 +733,10 @@ async def test_the_fire_path_hands_its_tools_the_turn_provenance(
     assert await path.run([_reminder()]) == "sent"
     assert adapter.texts == ["記得食藥"]
 
-    # The refusal is the assertion; the empty store is what makes it mean
-    # something (a refusal that still wrote the row would satisfy a
-    # status-only check and lose nothing but the truth).
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="fire_turn") == 1
+    # Check the refusal and its lack of a write.
+    assert recorded_metrics.get(
+        'nora.reminders.created', outcome="unavailable", reason="fire_turn",
+    ) == 1
     assert recorded_metrics.get('nora.reminders.created', outcome="ok", reason="created") == 0
     assert await store.count_pending("miles") == 0
     assert recorded_metrics.get('nora.tool.calls', tool="remind", status="refused") == 1
@@ -1058,7 +1058,7 @@ async def _fire_path_with_standing(
     call `build_context` only."""
     return FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -1147,7 +1147,7 @@ async def _fire_path_with_tiers(
     the `nora` unit, matching where the seeds below are keyed."""
     return FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -2271,7 +2271,7 @@ async def test_a_quiet_proactive_turn_is_silent_not_a_failure(
     proactive_runner = FakeAgentRunner([ScriptedTurn(final_text="nothing to add")])
     path = FirePath(
         persons=persons, records=FakeRecordStore(), memory=FakeMemoryStore(),
-        doctrine_store=doctrine_store, metrics=metrics, runner=runner,
+        doctrine_store=doctrine_store, runner=runner,
         adapters={"signal": adapter}, registry=ToolRegistry(),
         canary="test-canary", display_name="Nora", ai_peer="nora",
         context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0,
@@ -2299,7 +2299,7 @@ async def test_a_proactive_turn_that_speaks_is_sent_and_counted(
     adapter = _FireAdapter()
     path = FirePath(
         persons=persons, records=FakeRecordStore(), memory=FakeMemoryStore(),
-        doctrine_store=doctrine_store, metrics=metrics, runner=FakeAgentRunner([]),
+        doctrine_store=doctrine_store, runner=FakeAgentRunner([]),
         adapters={"signal": adapter}, registry=ToolRegistry(),
         canary="test-canary", display_name="Nora", ai_peer="nora",
         context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0,
@@ -2319,7 +2319,7 @@ def _intent_path(persons, doctrine_store, metrics):
     records = FakeRecordStore()
     path = FirePath(
         persons=persons, records=records, memory=FakeMemoryStore(),
-        doctrine_store=doctrine_store, metrics=metrics, runner=FakeAgentRunner([]),
+        doctrine_store=doctrine_store, runner=FakeAgentRunner([]),
         adapters={"signal": _FireAdapter()}, registry=ToolRegistry(),
         canary="test-canary", display_name="Nora", ai_peer="nora",
         context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0,
@@ -2364,7 +2364,7 @@ async def test_a_proactive_decline_is_readable_as_a_determination(
     """
     path = FirePath(
         persons=persons, records=FakeRecordStore(), memory=FakeMemoryStore(),
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=FakeAgentRunner([]), adapters={"signal": _FireAdapter()},
         registry=ToolRegistry(), canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits=LIMITS,
@@ -2397,7 +2397,7 @@ async def test_a_proactive_send_is_readable_as_a_determination(
     outcomes are counted AND read in one place rather than one each."""
     path = FirePath(
         persons=persons, records=FakeRecordStore(), memory=FakeMemoryStore(),
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=FakeAgentRunner([]), adapters={"signal": _FireAdapter()},
         registry=ToolRegistry(), canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits=LIMITS,
@@ -3005,7 +3005,7 @@ async def test_a_fire_turn_reads_presence_for_the_occasions_room(
 
     path = FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -3048,7 +3048,7 @@ async def test_the_fire_context_reads_run_concurrently_not_one_after_another(
 
     path = FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -3264,7 +3264,7 @@ async def test_a_proactive_act_is_withheld_when_a_required_check_fails(
         )
     path = FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, registry=ToolRegistry(),                   # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -3304,7 +3304,7 @@ async def test_a_proactive_act_runs_when_only_optional_display_coverage_fails(
         )
     path = FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, registry=ToolRegistry(),                   # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -3335,7 +3335,7 @@ async def test_a_proactive_act_is_withheld_when_the_whole_read_failed(
         )
     path = FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},

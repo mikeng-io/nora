@@ -46,7 +46,7 @@ async def test_the_character_read_is_keyed_by_the_rooms_unit_for_its_listed_pers
     ada = PersonRef(person_id="ada", name="Ada", honcho_peer_id="ada")
     got = await read_character(
         store, unit="friends", members=(ada,), stage="tag_character",
-        platform="signal", metrics=None,
+        platform="signal",
     )
     assert [(name, rev.body) for name, rev in got] == [("Ada", "steady")]
     assert store.reads == [character_key("friends", "ada")]

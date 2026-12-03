@@ -42,7 +42,6 @@ from nora.testing import (
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
 from nora.testing.fakes import FakeRecordStore
 from nora.testing.google_drive import GDOC, DriveFile, FakeDriveServer
-from nora.testing.metrics import metric_readback
 
 GROUP = "g1"
 PHOTO = "1SynthPhotoLink00000000000"
@@ -122,7 +121,6 @@ def _drive(server: FakeDriveServer) -> GoogleDriveSource:
             client_id="cid",
             client_secret="cs",  # noqa: S106 - a test value
             refresh_token=server.refresh_token,
-            metrics=metric_readback(),
             transport=server.transport,
         ),
         transport=server.transport,
@@ -156,7 +154,6 @@ class _World:
             unit_for=lambda platform, cid: cid,
             store=store or FakeRecordStore(), conversation_id=GROUP,
             conversation_type="group", persons=_NoPersons(), honcho=None, deliverer=None,
-            metrics=metric_readback(),
             room=Room(platform="signal", conversation_id=GROUP, roster_source=None,
                       persons=_NoPersons()),
             transit_source=None, vision_source=self.vision, blob_store=self.blobs,

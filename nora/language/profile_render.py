@@ -14,7 +14,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Protocol
 
 from nora.domain.character_card import format_card
 from nora.domain.composed import compose_body
@@ -84,7 +84,6 @@ async def read_profile(
     *,
     stage: str,
     platform: str,
-    metrics: Any | None,
     timeout_seconds: float = PROFILE_READ_TIMEOUT_SECONDS,
 ) -> tuple[ProfileLine, ...] | None:
     """One account's chain heads for a prompt, or `None` — every occasion's

@@ -92,10 +92,8 @@ def _key(name: str) -> str:
 class Relay:
     """Resolves a room by label, checks the five gates, and sends. Nothing else.
 
-    Holds process-lifetime collaborators only: the allowlist, the adapters, the
-    metrics sink. Per-turn facts (who asked, which room they are in) arrive as
-    arguments, so one instance serves every turn and holds nothing about any of
-    them.
+    Holds the allowlist and adapters for the life of the process. Each call
+    passes the sender and room as arguments.
     """
 
     def __init__(
@@ -107,7 +105,6 @@ class Relay:
         slots: Any = None,
         occasion_for: Any = None,
         transport: Callable[[str], Awaitable[TransportState]],
-        metrics: Any = None,
         content_checks: bool = True,
     ) -> None:
         self._content_checks = content_checks
@@ -129,7 +126,6 @@ class Relay:
         # else; a second instance would be a second lock and no serialisation.
         self._slots = slots
         self._occasion_for = occasion_for
-        self._metrics = metrics
 
     def _count(self, outcome: str) -> None:
         _AGENT_RELAY.add(1, {"state": outcome})

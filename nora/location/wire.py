@@ -115,7 +115,7 @@ class PresenceWiring:
     presence_store: Any
 
 
-def presence(cfg, engine, metrics, persons, access=None) -> PresenceWiring:
+def presence(cfg, engine, persons, access=None) -> PresenceWiring:
     # `whereis` (DEC-59) is wired ONLY when `[presence] enabled` AND identity.toml yields at
     # least one circle — the enabled-AND-configured gate `route` and media custody use. Off,
     # or circle-less, leaves the registry without a reader and `whereis` answers…
@@ -134,7 +134,6 @@ def presence(cfg, engine, metrics, persons, access=None) -> PresenceWiring:
         presence_store = store_type(
             engine, **selected,
             retention_days=cfg.presence.retention_days,
-            metrics=metrics,
         )
     return PresenceWiring(presence_circles=presence_circles, presence_store=presence_store)
 

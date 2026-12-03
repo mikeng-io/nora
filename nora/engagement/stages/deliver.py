@@ -77,7 +77,6 @@ def build(
     conversation_id: str,
     budgets: Mapping[str, int],
     terminal: Collection[str],
-    metrics: Any,
     audience: str,
     composer: OutboundComposer | None,
     forced_first_tool: str | None = None,
@@ -153,11 +152,6 @@ def build(
         # then bound her replies by a number nobody chose.
         message_cap=budgets["send_reply"],
         audience=audience,
-        metrics=metrics,
-        # DEC-83: who to tell the moment a reply lands, so the ✅ does not wait
-        # for the agent loop's last (discarded) model call. Optional and
-        # defaulting to None — the fire path passes nothing, and a turn with no
-        # observer delivers without notifying anyone.
         on_delivered=on_delivered,
         composer=composer,
         links=links,
@@ -170,13 +164,12 @@ def build(
     # are both properties of the tool, never of the guard (DEC-10, DEC-32).
     guard = ReplyGuard(
         conversation_id=conversation_id, budgets=budgets, terminal=terminal,
-        deliverer=deliverer, metrics=metrics, forced_first_tool=forced_first_tool,
+        deliverer=deliverer, forced_first_tool=forced_first_tool,
         lookups=lookups, param_names=param_names,
     )
     tool_call_log = ToolCallLog(
         conversation_id=conversation_id, conversation_type=target.conversation_type,
         tag_id=tag_id, cacheable=cacheable_tools, store=tool_call_log_store,
-        metrics=metrics,
     )
     # `path=audience` rather than a literal or a second keyword: the two
     # production callers already declare which loop they are
@@ -186,7 +179,7 @@ def build(
     # could not be read beside it. `store=None` leaves the watch counting in
     # Prometheus and writing no row.
     reasoning_watch = ReasoningStripWatch(
-        path=audience, tag_id=tag_id, store=reasoning_strip_store, metrics=metrics,
+        path=audience, tag_id=tag_id, store=reasoning_strip_store,
     )
     return DeliveryHandle(
         deliverer=deliverer, guard=guard, links=links, tool_call_log=tool_call_log,
@@ -239,7 +232,6 @@ def check_outcome(
     deliverer: Deliverer,
     tag_id: str,
     platform: str,
-    metrics: Any,
     stop_reason: str | None,
     audience: str,
     llm_state: Any = None,

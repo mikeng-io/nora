@@ -268,7 +268,7 @@ def _runner(
         open_note_titles=const, open_events=const, prior_standing=const,
         budget=AdaptorBudget(turns=4, total_tokens=1000, output_tokens=100, timeout_seconds=30),
         cooldown_seconds=300.0, units=("u",), session_timeout_seconds=900.0,
-        max_items=12, metrics=metrics, clock=lambda: NOW / 1000, **kw,
+        max_items=12, clock=lambda: NOW / 1000, **kw,
     )
     return runner, stimuli, ledger
 

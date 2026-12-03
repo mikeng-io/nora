@@ -114,7 +114,6 @@ def _reader(store, *, worker=None, metrics=None, documents=None, **kw) -> Subage
     reader = SubagentsContextReader(
         jobs=store,
         clock=lambda: NOW,
-        metrics=metrics or metric_readback(),
         documents=documents,
         **kw,
     )
@@ -276,7 +275,7 @@ async def test_a_tag_turn_titles_the_document_for_its_tagger_and_not_for_another
         )
         assembler = TranscriptInjection(
             audit=FakeRecordStore(), memory=FakeMemoryStore(), persons=persons,
-            context_window=10, metrics=metric_readback(), subagents=reader,
+            context_window=10, subagents=reader,
         )
         ctx = await assembler.assemble(request=EngagementRequest(
             message=msg, decision=EngageDecision(engage=True, reason="trigger_text"),

@@ -34,7 +34,6 @@ from nora.persons import Persons
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.policy import permissive_policy
 from nora.testing import FakeRecordStore
-from nora.testing.metrics import metric_readback
 
 ROOM = "synthetic-ig-thread"
 TARGET = ConversationTarget("instagram", ROOM, "group")
@@ -53,7 +52,7 @@ def _deliverer(store: FakeRecordStore, adapter: BridgeAdapter) -> Deliverer:
     return Deliverer(
         store=store, adapter=adapter, target=TARGET, doctrine=_doctrine(),
         canary="CANARY", tag_id="tag-1", nora_sender_id="nora-ig",
-        message_cap=5, audience="tag", metrics=metric_readback(),
+        message_cap=5, audience="tag",
     )
 
 
@@ -168,7 +167,7 @@ async def test_a_confirmed_send_lands_its_native_id_for_a_later_reaction():
     message, touch = _reaction(REF)
     result = await touch_stage.run(
         message=message, touch=touch, audit=store,
-        access=IdentityAccess.for_files(_persons(), permissive_policy()), metrics=metric_readback())
+        access=IdentityAccess.for_files(_persons(), permissive_policy()))
     assert result.ending == "reaction_recorded"
     assert store.reactions[-1]["message_id"] == found.id
 
@@ -226,7 +225,7 @@ async def test_a_multi_post_send_lands_every_native_id_for_a_later_reaction():
     message, touch = _reaction(refs[0])
     result = await touch_stage.run(
         message=message, touch=touch, audit=store,
-        access=IdentityAccess.for_files(_persons(), permissive_policy()), metrics=metric_readback())
+        access=IdentityAccess.for_files(_persons(), permissive_policy()))
     assert result.ending == "reaction_recorded"
     assert store.reactions[-1]["message_id"] == row.id
 

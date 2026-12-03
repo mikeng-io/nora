@@ -107,7 +107,6 @@ def _pipeline(store: FakeRecordStore, *, memory: RecordingMemory | None = None,
             MentionPolicy(frozenset({NORA})), TriggerTextPolicy(TRIGGER),
         ]),
         allowlist=permissive_policy(),
-        metrics=metrics or metric_readback(),
         spawn=_spawn,
         **kwargs,
     )

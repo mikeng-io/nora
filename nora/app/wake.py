@@ -32,7 +32,6 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
 
 from opentelemetry.metrics import get_meter
 
@@ -104,7 +103,6 @@ class WakeEvaluator:
         store: StimulusStore,
         units: Callable[[], Sequence[str]],
         policy: WakePolicy,
-        metrics: Any,
         floors: Sequence[Floor] = (),
         tz: dt.tzinfo = dt.UTC,
         floor_grace_seconds: float = 3600.0,
@@ -171,7 +169,6 @@ class WakeEvaluator:
         self._store = store
         self._units = units
         self._policy = policy
-        self._metrics = metrics
         self._floors = tuple(floors)
         self._tz = tz
         self._floor_grace_ms = int(floor_grace_seconds * 1000)
@@ -570,7 +567,7 @@ class WakeEvaluator:
 
 
 async def wake_loop(
-    evaluator: WakeEvaluator, metrics: Any, *, tick_seconds: float,
+    evaluator: WakeEvaluator, *, tick_seconds: float,
 ) -> None:
     """The evaluator's clock: `tick` every `tick_seconds`, forever. A failing
     tick is logged and counted and never takes the loop down."""

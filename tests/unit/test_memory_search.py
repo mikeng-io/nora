@@ -267,7 +267,7 @@ async def test_venues_out_of_scope_take_no_anchor_slot_and_a_ceiling_cut_is_part
     assert set(hits) == {("event", f"e{i}") for i in range(6)}
     async def status() -> str:
         found = await MemorySearch(
-            index, metric_readback(), embedder=FakeQueryEmbedder(), model=M,
+            index, embedder=FakeQueryEmbedder(), model=M,
         ).search(query="a restaurant near Mong Kok", person_id=None, target=_target(),
                  depth="low", now_ms=NOW, social_off=())
         return found.status
@@ -393,7 +393,7 @@ async def test_kinds_narrow_the_answer_not_the_hops_so_an_outing_is_reached() ->
         embed_model=M,
     )
     found = await MemorySearch(
-        index, metric_readback(), embedder=FakeQueryEmbedder(), model=M,
+        index, embedder=FakeQueryEmbedder(), model=M,
     ).search(query="ramen night market", person_id=None, target=_target(),
              depth="low", now_ms=NOW, kinds=("outing", "stay", "trip"), social_off=())
     assert found.status == "ok", found
@@ -415,7 +415,7 @@ async def test_with_kinds_a_line_waiting_for_its_vector_still_bridges_to_an_outi
     )
     del index.vectors[waiting.key]
     found = await MemorySearch(
-        index, metric_readback(), embedder=FakeQueryEmbedder(), model=M, drain_seconds=60.0,
+        index, embedder=FakeQueryEmbedder(), model=M, drain_seconds=60.0,
     ).search(query="ramen night market", person_id=None, target=_target(),
              depth="low", now_ms=NOW, kinds=("outing", "stay", "trip"), social_off=())
     assert found.status == "ok", found
@@ -481,7 +481,7 @@ async def test_a_fresh_wait_is_read_by_its_words_and_is_not_partial() -> None:
     del index.vectors[fresh.key]
     async def search(drain_seconds: float | None) -> MemorySearchResult:
         return await MemorySearch(
-            index, metric_readback(), embedder=FakeQueryEmbedder(), model=M,
+            index, embedder=FakeQueryEmbedder(), model=M,
             drain_seconds=drain_seconds,
         ).search(query="noodle shop", person_id=None, target=_target(), depth="low",
                  now_ms=NOW, social_off=())
@@ -846,7 +846,7 @@ async def test_a_line_waiting_for_its_vector_keeps_the_lexical_floor() -> None:
     index = FakeMemoryIndex([_msg("1", "zzz"), fresh], embed_model=M, fresh=[fresh.key])
     del index.vectors[fresh.key]
     found = await MemorySearch(
-        index, metric_readback(), embedder=FakeQueryEmbedder(), model=M, drain_seconds=60.0,
+        index, embedder=FakeQueryEmbedder(), model=M, drain_seconds=60.0,
     ).search(query="noodle soup tonight", person_id=None, target=_target(), depth="low",
              now_ms=NOW, social_off=())
     assert [(h.node.source_id, round(h.score, 2)) for h in found.hits] == [("2", 0.33)]
@@ -868,7 +868,7 @@ async def test_a_dense_seed_still_reaches_the_outing_it_was_said_during() -> Non
     near = cosine(bag_of_words(q), bag_of_words(said.text))
     assert near >= DENSE_FLOOR and near * 0.5 < DENSE_FLOOR
     found = await MemorySearch(
-        index, metric_readback(), embedder=FakeQueryEmbedder(), model=M
+        index, embedder=FakeQueryEmbedder(), model=M
     ).search(
         query=q,
         person_id=None,
@@ -907,7 +907,7 @@ async def test_inside_a_date_window_the_best_seeds_are_kept_whatever_their_cosin
     index = FakeMemoryIndex([sent], embed_model=M)
     async def search(since_ms: int | None) -> MemorySearchResult:
         return await MemorySearch(
-            index, metric_readback(), embedder=FakeQueryEmbedder(), model=M
+            index, embedder=FakeQueryEmbedder(), model=M
         ).search(
             query=q,
             person_id=None,
@@ -949,7 +949,7 @@ async def test_shared_search_hides_profile_after_render_rollback():
     control = _note("control", "ramen")
     index = FakeMemoryIndex([node, control])
     for render in (True, False):
-        found = await MemorySearch(index, metric_readback(), profile_render=render).search(
+        found = await MemorySearch(index, profile_render=render).search(
             query="ramen", person_id=None, target=_target(), depth="low", now_ms=NOW,
             social_off=(),
         )
@@ -1030,7 +1030,7 @@ async def test_read_publishes_the_keys_of_the_nodes_it_actually_emits():
         "r", ("event", "u:event:gala"), "about", ("event", "u:event:venue"),
         "notebook", "u1", asserted_at=datetime.fromtimestamp(NOW / 1000, UTC))
     out = await MemorySearch(
-        FakeMemoryIndex(()), metric_readback(), graph=graph,
+        FakeMemoryIndex(()), graph=graph,
     ).read(seed=("event", "u:event:gala"), target=_target(), depth=0,
            now_ms=NOW, social_off=())
     assert out["status"] == "ok"

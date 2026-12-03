@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Set
 from datetime import datetime
-from typing import Any
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.memory_search import MemorySearch
@@ -63,7 +62,6 @@ def build_assembler(
     audit: RecordStore,
     memory: MemoryStore,
     persons: Persons,
-    metrics: Any,
     policy: Policy,
     notes: StandingNotesReader | None = None,
 
@@ -87,7 +85,7 @@ def build_assembler(
 ) -> TranscriptInjection:
     return TranscriptInjection(
         audit=audit, memory=memory, persons=persons,
-        context_window=cfg.store.context_window, metrics=metrics,
+        context_window=cfg.store.context_window,
         prompt_window=cfg.store.effective_prompt_window,
         # SHARED (DEC-195) with `nora.app.fire.FirePath`, not built here from
         # `cfg.store.quote_margin`/`.quote_window_multiplier` — those two

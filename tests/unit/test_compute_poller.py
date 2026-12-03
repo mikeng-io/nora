@@ -65,7 +65,7 @@ async def test_a_still_running_job_is_left_pending(fake_slots, fake_metrics):
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={"subagent": backend}, speak=lambda occ: spoken.append(occ) or "sent",
-        slots=fake_slots, metrics=fake_metrics, tick_seconds=1.0,
+        slots=fake_slots, tick_seconds=1.0,
         clock=lambda: datetime.now(UTC),
     )
     await poller.tick()
@@ -93,7 +93,7 @@ async def test_a_finished_job_is_delivered_and_marked_done(fake_slots, fake_metr
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={"subagent": backend}, speak=speak, slots=fake_slots,
-        metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
+        tick_seconds=1.0, clock=lambda: datetime.now(UTC),
     )
     await poller.tick()
     assert len(spoken) == 1
@@ -136,7 +136,7 @@ async def test_a_job_never_delivered_twice(fake_slots, fake_metrics):
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={"subagent": backend}, speak=speak, slots=fake_slots,
-        metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
+        tick_seconds=1.0, clock=lambda: datetime.now(UTC),
     )
 
     # Simulate another poller pass (or another process) having already won
@@ -177,7 +177,7 @@ async def test_a_turn_that_did_not_speak_still_ends_the_job(
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={"subagent": backend}, speak=speak, slots=fake_slots,
-        metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
+        tick_seconds=1.0, clock=lambda: datetime.now(UTC),
     )
     await poller.tick()
 
@@ -223,7 +223,7 @@ async def test_a_held_slot_defers_the_delivery_and_says_so_in_the_series(
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={"subagent": backend}, speak=speak, slots=fake_slots,
-        metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
+        tick_seconds=1.0, clock=lambda: datetime.now(UTC),
     )
     # A tag is holding this conversation, exactly as `try_acquire` sees it.
     assert fake_slots.try_acquire((job.platform, job.conversation_id)) is True
@@ -261,7 +261,7 @@ async def test_boot_recovery_fails_pending_rows_a_restart_orphaned(recorded_metr
     await store.create(crashed)
     await store.claim(crashed.id)   # FIRING: the older, already-handled case
 
-    swept = await recover(store=store, metrics=fake_metrics, now=datetime.now(UTC))
+    swept = await recover(store=store, now=datetime.now(UTC))
 
     # The ROWS, not a count — boot recovery returns them so each requester can
     # be told she lost track of their job. They were promised «I'm working on
@@ -328,7 +328,7 @@ def _poller(store, backends, fake_slots, fake_metrics, spoken, documents=None, p
     return ComputeJobPoller(
         policy=policy if policy is not None else permissive_policy(),
         store=store, backends=backends, speak=speak, slots=fake_slots,
-        metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
+        tick_seconds=1.0, clock=lambda: datetime.now(UTC),
         documents=documents,
     )
 
@@ -385,7 +385,7 @@ async def test_boot_recovery_still_sweeps_pending_and_firing_rows_of_any_kind(fa
     await store.create(firing)
     await store.claim(firing.id)
 
-    swept = await recover(store=store, metrics=fake_metrics, now=datetime.now(UTC))
+    swept = await recover(store=store, now=datetime.now(UTC))
 
     assert {j.id for j in swept} == {pending.id, firing.id}
     assert await store.pending(limit=10) == []
@@ -606,7 +606,7 @@ async def _finished_job_under(policy: Policy, fake_slots, fake_metrics):
 
     poller = ComputeJobPoller(
         store=store, backends={"subagent": backend}, speak=speak, slots=fake_slots,
-        metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
+        tick_seconds=1.0, clock=lambda: datetime.now(UTC),
         policy=policy,
     )
     await poller.tick()
@@ -658,7 +658,7 @@ async def test_a_lost_job_is_not_spoken_after_restart_once_its_grant_is_gone():
 
     await _tell_about_lost_jobs(
         jobs=[job], speak=speak, slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
-        metrics=metric_readback(), policy=_policy(persons='["someone-else"]'),
+        policy=_policy(persons='["someone-else"]'),
         access=IdentityAccess.for_files(
             persons=Persons(by_person={}, index={}),
             policy=_policy(persons='["someone-else"]')),
@@ -679,7 +679,7 @@ async def test_a_lost_job_is_still_told_while_the_grant_stands():
 
     await _tell_about_lost_jobs(
         jobs=[job], speak=speak, slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
-        metrics=metric_readback(), policy=_policy(),
+        policy=_policy(),
         access=IdentityAccess.for_files(
             persons=Persons(by_person={}, index={}), policy=_policy()),
     )
@@ -717,7 +717,7 @@ async def test_jobs_finished_together_in_one_conversation_are_one_message(
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={"subagent": backend}, speak=speak, slots=fake_slots,
-        metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
+        tick_seconds=1.0, clock=lambda: datetime.now(UTC),
     )
     await poller.tick()
 

@@ -237,7 +237,6 @@ def _manager(
         autoplay_enabled=autoplay_enabled, playback_probe=playback_probe,
         generation_probe=generation_probe, drop_voice_session=drop_voice_session,
         exit_voice_session=exit_voice_session, read_playback=read_playback,
-        metrics=metrics,
     )
 
 

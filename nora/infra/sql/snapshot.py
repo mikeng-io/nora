@@ -63,7 +63,7 @@ WHAT IT CANNOT FREEZE, stated rather than left to be discovered:
   description of the photo. A reconstruction therefore shows bare handles in
   every row that had media, strictly less than the model saw at that instant.
   The join that resolves them (`nora.domain.media_join.MediaJoin`) needs a
-  store, a screen and a metrics sink, all of which sit ABOVE `nora.infra`, so
+  store and a screen, which sit above `nora.infra`, so
   reaching it from here would invert the layering. The limitation is registered
   in `tests/architecture/test_media_join_reaches_every_transcript.py`. Closing
   it means building the reconstruction's transcript one layer up, where the

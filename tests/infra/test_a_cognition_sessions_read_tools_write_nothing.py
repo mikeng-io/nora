@@ -234,7 +234,7 @@ class World:
             # The memory graph's surface (DEC-316): `memory_search` over the
             # real index read, and no Honcho memory verb.
             memory_search=(
-                MemorySearch(SqlMemoryIndex(engine), self.metrics, graph=SqlMemoryGraph(engine))
+                MemorySearch(SqlMemoryIndex(engine), graph=SqlMemoryGraph(engine))
                 if graph else None
             ),
             note_unit=lambda platform, cid: "u1", unit_for=lambda platform, cid: "u1",
@@ -254,7 +254,7 @@ class World:
         members = (frozenset({ADA}), frozenset({BEN}))
         self.source = RegistryToolSource(
             registry=registry, store=SqlRecordStore(engine), persons=self.persons,
-            honcho=self.memory, metrics=self.metrics, ai_peer="nora",
+            honcho=self.memory, ai_peer="nora",
             home_rooms={"u1": rooms["ROOM-A"]}, scope_rooms=rooms,
             rosters={
                 "signal": FakeRosterSource(groups={"ROOM-A": members}),

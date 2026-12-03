@@ -927,7 +927,7 @@ class GateProbe:
         )
         gate = RelevanceGate(
             client=model, prompts=self._doctrine,
-            records=await _gate_records(transcript), metrics=metric_readback(),
+            records=await _gate_records(transcript),
             standing=_GateStanding(standing),
             transcript_limit=self._cfg.transcript_rows,
             # The deployment's own ceiling, so a suite run cannot report a
@@ -1117,7 +1117,7 @@ async def run_proactive_act_case(
     adapter = FakeAdapter()
     path = FirePath(
         persons=_EVAL_PERSONS, records=records, memory=FakeMemoryStore(),
-        doctrine_store=doctrine, metrics=metrics, runner=runner,
+        doctrine_store=doctrine, runner=runner,
         adapters={"signal": cast(Any, adapter)},
         registry=build_eval_tool_registry(
             notes=note_store,

@@ -127,7 +127,7 @@ def fetch_provider(cfg: Config)-> SearchProvider | None:
 _GOOGLE_ENV_FIELDS = ("client_id_env", "client_secret_env", "refresh_token_env")
 
 
-def google_credentials(cfg: Config, *, metrics: Any)-> GoogleCredentials | None:
+def google_credentials(cfg: Config)-> GoogleCredentials | None:
 
     """Nora's ONE Google identity (`[google]`), or
     None. Built when a Google service is switched on (shared files today) and
@@ -152,7 +152,6 @@ def google_credentials(cfg: Config, *, metrics: Any)-> GoogleCredentials | None:
         client_id=client_id,
         client_secret=client_secret,
         refresh_token=refresh_token,
-        metrics=metrics,
     )
 
 

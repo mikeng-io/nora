@@ -124,7 +124,7 @@ def _reader(runtime, sessions, events, caps=None, tasks=None):
     return ComputerContextReader(
         unit_for=lambda platform, cid: cid,
         sessions=sessions, events=events, runtime=runtime, tasks=tasks,
-        caps=caps or ComputerContextCaps(), clock=lambda: NOW, metrics=metric_readback(),
+        caps=caps or ComputerContextCaps(), clock=lambda: NOW,
     )
 
 
@@ -195,7 +195,7 @@ async def test_a_lapsed_task_shows_within_its_window_and_is_gone_after():
     assert "book a table" in block.body.text
     later = ComputerContextReader(
         unit_for=lambda platform, cid: cid, sessions=sessions, events=events, runtime=runtime,
-                                  caps=ComputerContextCaps(), metrics=metric_readback(),
+                                  caps=ComputerContextCaps(),
                                   clock=lambda: NOW + timedelta(hours=2))
     assert await later.read(platform="signal", conversation_id=ROOM) is None
 
@@ -331,13 +331,12 @@ async def _open_session(sessions, objective="scrape prices"):
 
 
 async def test_a_slow_machine_does_not_delay_the_block_past_its_budget(recorded_metrics):
-    sessions, metrics = FakeComputerSessionStore(), metric_readback()
+    sessions, _metrics = FakeComputerSessionStore(), metric_readback()
     await _open_session(sessions)
     reader = ComputerContextReader(
         unit_for=lambda platform, cid: cid,
         sessions=sessions, events=FakeComputerEventStore(), runtime=SlowRuntime(5.0),
         caps=ComputerContextCaps(read_timeout_seconds=0.2), clock=lambda: NOW,
-        metrics=metrics,
     )
     started = time.monotonic()
     view = await reader.read(platform="signal", conversation_id=ROOM)
@@ -368,7 +367,7 @@ async def test_a_good_machine_read_is_kept_for_the_cache_window():
         unit_for=lambda platform, cid: cid,
         sessions=sessions, events=FakeComputerEventStore(), runtime=runtime,
         caps=ComputerContextCaps(state_cache_seconds=30), clock=lambda: NOW,
-        metrics=metric_readback(), monotonic=lambda: tick[0],
+        monotonic=lambda: tick[0],
     )
     await reader.read(platform="signal", conversation_id=ROOM)
     tick[0] = 29.0

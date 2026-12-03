@@ -39,7 +39,6 @@ import logging
 import time
 from collections.abc import Callable, Set
 from dataclasses import dataclass
-from typing import Any
 
 from nora.domain.cues import cues_of
 from nora.domain.models import EditedMessage, NormalizedMessage
@@ -106,7 +105,6 @@ async def run(
     row_id: int,
     person_id: str | None,
     wiring: Wiring,
-    metrics: Any,
     target: EditedMessage | None = None,
 ) -> int | None:
     """Append the item's stimulus; return its id, or None when none was
@@ -122,7 +120,7 @@ async def run(
     try:
         sid, _reason = await _append(
             message=message, item=item, row_id=row_id, person_id=person_id,
-            wiring=wiring, metrics=metrics, target=target,
+            wiring=wiring, target=target,
         )
         return sid
     except Exception:
@@ -138,7 +136,6 @@ async def run_typed(
     row_id: int,
     person_id: str | None,
     wiring: Wiring,
-    metrics: Any,
     target: EditedMessage | None = None,
     recorded_at_ms: int | None = None,
     dedupe: bool = False,
@@ -163,7 +160,7 @@ async def run_typed(
                     return ("written", existing, None)
         sid, reason = await _append(
             message=message, item=item, row_id=row_id, person_id=person_id,
-            wiring=wiring, metrics=metrics, target=target,
+            wiring=wiring, target=target,
             recorded_at_ms=recorded_at_ms,
         )
         if sid is not None:
@@ -185,7 +182,7 @@ async def run_observation(
     actor_id: str | None = None,
     message: NormalizedMessage | None = None,
     person_id: str | None = None,
-    wiring: Wiring, metrics: Any,
+    wiring: Wiring,
     recorded_at_ms: int | None = None,
 ) -> tuple[str, int | None, str | None]:
     """The ONE source-event stimulus family (docs/design/platform/observations.md
@@ -270,7 +267,7 @@ async def run_observation(
 
 async def _append(
     *, message: NormalizedMessage, item: MessageItem, row_id: int,
-    person_id: str | None, wiring: Wiring, metrics: Any,
+    person_id: str | None, wiring: Wiring,
     target: EditedMessage | None, recorded_at_ms: int | None = None,
 ) -> tuple[int | None, str | None]:
     if _authored_by_nora(message, target, wiring.self_ids):

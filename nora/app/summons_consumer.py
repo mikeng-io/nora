@@ -43,7 +43,6 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
-from typing import Any
 
 from nora.app.summons import APP_SUMMONS, SummonsOccasion
 from nora.app.summons_inbox import SummonsInbox
@@ -78,13 +77,11 @@ class SummonsConsumer:
         inbox: SummonsInbox,
         occasion: SummonsOccasion,
         ledger: SummonsLedger,
-        metrics: Any,
         clock: Callable[[], datetime],
     ) -> None:
         self._inbox = inbox
         self._occasion = occasion
         self._ledger = ledger
-        self._metrics = metrics
         self._clock = clock
         self._backoff = 0.0
         self._pause = 0.0

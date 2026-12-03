@@ -105,7 +105,7 @@ def _boot_config(path: Path) -> Any:
 
 
 def _fleet_publishers(
-    cfg: Any, *, config_path: Path, out_dir: Path, metrics: Any,
+    cfg: Any, *, config_path: Path, out_dir: Path,
 ) -> list[ProjectionPublisher]:
     """One publisher per platform; a platform's missing leg denies itself only."""
     token = os.environ.get(ENV_API_TOKEN) or os.environ.get(ENV_TOKEN_FALLBACK)
@@ -127,7 +127,7 @@ def _fleet_publishers(
             ProjectionPublisher, platform=platform, config_path=config_path,
             out_dir=out_dir,
             config_loader=functools.partial(config.load, require_secrets=False),
-            ack_emoji=ACK, metrics=metrics,
+            ack_emoji=ACK,
             self_url=_self_url(platform) or (f"{base}/v1/self" if base else None),
             self_token=token,
             reads_url=_reads_url(platform) or (f"{base}/v1/reads" if base else None),
@@ -221,11 +221,10 @@ def _single(args: argparse.Namespace) -> int:
 
 def _all(args: argparse.Namespace) -> int:
     """One process, every platform: each leg's failure denies only itself."""
-    metrics = None
     cfg = _boot_config(Path(args.config))
     publishers = _fleet_publishers(
         cfg, config_path=Path(args.config),
-        out_dir=Path(args.projection_dir), metrics=metrics,
+        out_dir=Path(args.projection_dir),
     )
     logging.getLogger("nora.bridge.projection").info(
         "bridge projection fleet starting: platforms=%s dir=%s",

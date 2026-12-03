@@ -215,7 +215,6 @@ async def test_every_non_ok_weather_carries_a_dash_free_note():
     provider is a fault-only double: the tool folds a raise and a `None` into
     the same `_WEATHER_OFF`."""
     from nora.agent.tools import build_tool_specs
-    from nora.testing.metrics import metric_readback
 
     class _Down:
         async def current(self, *, place=None, forecast=False):
@@ -225,7 +224,7 @@ async def test_every_non_ok_weather_carries_a_dash_free_note():
         specs = build_tool_specs(
             store=None, conversation_id="c", conversation_type="group",
             persons=None, honcho=None, deliverer=None, room=None,
-            transit_source=None, weather_source=source, metrics=metric_readback(),
+            transit_source=None, weather_source=source,
         )
         out = await next(s for s in specs if s.name == "weather").call()
         assert out["status"] == "unavailable"

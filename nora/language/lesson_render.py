@@ -18,7 +18,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Mapping, Sequence
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Protocol
 
 from nora.domain.blocks import (
     ContextBlock,
@@ -60,7 +60,6 @@ class ActiveLessons:
 
 async def read_lessons(
     read: Awaitable[tuple[str, ...]] | None, *, stage: str, platform: str,
-    metrics: Any | None,
     timeout_seconds: float = DEFAULT_LESSONS_READ_TIMEOUT_SECONDS,
 ) -> tuple[str, ...]:
     """The caller's `ActiveLessons.bodies(...)` call, bounded; `()` with no

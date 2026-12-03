@@ -717,7 +717,6 @@ async def test_circle_memory_uses_admitted_correction_and_scoped_read(unavailabl
     from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
     from nora.domain.memory_graph import Walk
     from nora.subject.circle import CircleMemory
-    from nora.testing.metrics import metric_readback
     memory = CircleMemory(unavailable=unavailable)
     subject = SimpleNamespace(unit='generated-unit', room=('signal', 'generated-room'))
     await memory.populate(subject, person='generated-person', now_ms=1_790_000_000_000)
@@ -727,7 +726,7 @@ async def test_circle_memory_uses_admitted_correction_and_scoped_read(unavailabl
                      frozenset({'generated-person'}))
     target = RenderRoom(room=room, rooms=(room,), circles=(),
                         live=LiveRoom(person_ids=frozenset({'generated-person'})))
-    service = MemorySearch(memory.index, metric_readback(), graph=memory.graph)
+    service = MemorySearch(memory.index, graph=memory.graph)
     result = await service.read(query=query, target=target, now_ms=1_790_000_000_000,
                                 social_off=())
     assert result['status'] == ('unavailable' if unavailable else 'partial'), result
@@ -763,10 +762,9 @@ async def test_circle_gif_absence_reaches_existing_registry_boundary():
         assert registry._giphy is None
     assert ToolRegistry(giphy='positive')._giphy == 'positive'
     from nora.testing import FakeRecordStore
-    from nora.testing.metrics import metric_readback
     specs = registry.specs(store=FakeRecordStore(), conversation_id='generated-room',
         conversation_type='group', persons=None, honcho=None,
-        deliverer=SimpleNamespace(), metrics=metric_readback(), room=None)
+        deliverer=SimpleNamespace(), room=None)
     tools = {spec.name: spec for spec in specs}
     result = await tools['search_gifs'].call(query='laughing noodles')
     assert result == {'status': 'unavailable', 'note': 'Reply in words instead.'}
@@ -822,7 +820,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
                             doctrine=SimpleNamespace(canary='GENERATED-CANARY')))
     job_id = await circle.seed_job(subject, circle.CircleOverlay(job=state),
         person='generated-person', now_ms=1_790_000_000_000)
-    reader = SubagentsContextReader(jobs=store, clock=lambda: now, metrics=metrics)
+    reader = SubagentsContextReader(jobs=store, clock=lambda: now)
     reader.attach(backend)
     view = await reader.read(platform='signal', conversation_id='generated-room',
                               person_id='generated-person')

@@ -499,7 +499,7 @@ async def fold_recorded_unit(
                 prior[entry.id] = entry
     rendered = render_debrief_input(
         trace=trace, prior=None, display_name=subject.cfg.doctrine.display_name,
-        metrics=None, since_rows=(), ledger_prior=tuple(prior.values()),
+        since_rows=(), ledger_prior=tuple(prior.values()),
     )
     system, prompt = fold_prompt(
         instructions=wiring.objective.objective_body("standing-debrief"),

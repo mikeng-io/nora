@@ -29,7 +29,6 @@ from nora.testing import (
     FakeMediaSource,
     FakeMemoryStore,
 )
-from nora.testing.metrics import metric_readback
 
 THUMB_URL = "https://cdn.example/thumb.jpg"
 PHOTO_URL = "https://cdn.example/photo.jpg"
@@ -112,7 +111,7 @@ class _Wiring:
         self.spawn = _CollectingSpawn()
         self.job = MediaComprehension(
             blobs=self.blobs, store=self.store, interpreter=self.interpreter,
-            memory=FakeMemoryStore(), metrics=metric_readback(), spawn=self.spawn,
+            memory=FakeMemoryStore(), spawn=self.spawn,
         )
         source = FakeMediaSource({
             f"attachment:{THUMB_URL}": PIXELS,
@@ -127,7 +126,7 @@ class _Wiring:
         assert message is not None
         staged = await media_stage.run(
             message=message, sources=self.sources, blobs=self.blobs,
-            media_store=self.store, metrics=metric_readback(), comprehension=self.job,
+            media_store=self.store, comprehension=self.job,
         )
         await self.spawn.drain()
         return staged

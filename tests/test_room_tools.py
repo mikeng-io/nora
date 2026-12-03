@@ -108,7 +108,7 @@ def _build(
     tools = build_tools(
         store=_NullStore(), conversation_id=group_id, conversation_type="group",
         persons=persons, honcho=honcho or FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics, room=room, transit_source=_UNREACHABLE_TRANSIT,
+        room=room, transit_source=_UNREACHABLE_TRANSIT,
         question=question, context_window=40,
     )
     return {t.tool_name: t for t in tools}

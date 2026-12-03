@@ -75,7 +75,6 @@ def _job(
         store=store if store is not None else FakeMediaObjectStore(),
         interpreter=interpreter if interpreter is not None else FakeMediaInterpreter(),
         memory=memory if memory is not None else FakeMemoryStore(),
-        metrics=metrics if metrics is not None else metric_readback(),
         spawn=spawn,
         stickers_enabled=stickers_enabled,
     )
@@ -733,7 +732,7 @@ async def test_concurrent_reads_are_bounded():
     spawn = _CollectingSpawn()
     job = MediaComprehension(
         blobs=blobs, store=FakeMediaObjectStore(),
-        interpreter=_Slow(), memory=FakeMemoryStore(), metrics=metric_readback(),
+        interpreter=_Slow(), memory=FakeMemoryStore(),
         spawn=spawn, max_concurrent=3,
     )
     job.schedule(

@@ -11,7 +11,6 @@ import logging
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from opentelemetry.metrics import get_meter
 
@@ -100,7 +99,6 @@ class PresenceCollector:
         cadence_seconds: float,
         cadence_moving_seconds: float | None = None,
         cadence_still_seconds: float | None = None,
-        metrics: Any = None,
         health_log: SourceHealthLog | None = None,
         managed_accounts: ManagedPresenceAccounts | None = None,
     ) -> None:
@@ -123,7 +121,6 @@ class PresenceCollector:
         self._cadence_still_seconds = (
             cadence_still_seconds if cadence_still_seconds is not None else cadence_seconds
         )
-        self._metrics = metrics
         self._last_success_ms: dict[str, int] = {}
         # When each circle was FIRST attempted. The liveness age falls back to
         # this until a circle's first success, so a from-boot-broken collector

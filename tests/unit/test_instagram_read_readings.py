@@ -628,7 +628,7 @@ def world(bridge, tmp_path, monkeypatch):
         specs = registry.specs(
             store=_NoStore(), conversation_id="g1", conversation_type="group",
             persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-            metrics=metrics, room=room, **turn,
+            room=room, **turn,
         )
         return {s.name: s.call for s in specs}
 

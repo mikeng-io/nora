@@ -167,8 +167,8 @@ async def test_the_loop_survives_a_failing_sweep_and_counts_it(recorded_metrics)
                 thrice.set()
             raise RuntimeError("down")
 
-    metrics = metric_readback()
-    task = asyncio.create_task(computer_sweep_loop(Boom(), metrics, interval_seconds=0.001))
+    metric_readback()
+    task = asyncio.create_task(computer_sweep_loop(Boom(), interval_seconds=0.001))
     await asyncio.wait_for(thrice.wait(), 5)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):

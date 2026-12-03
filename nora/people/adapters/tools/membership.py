@@ -8,7 +8,6 @@ from nora.people.app.room_invocation import Clarify, RoomRequest, _guess_kind
 
 
 def _make_member_update(deps):
-    metrics = deps.metrics
 
     async def member_update(
         action: Literal["register", "add", "remove"],
@@ -43,7 +42,7 @@ def _make_member_update(deps):
         commands = deps.room_management
         message = deps.message
         if commands is None or message is None:
-            _record(metrics, "member_update", "unavailable", reason="unwired")
+            _record("member_update", "unavailable", reason="unwired")
             return {
                 "status": "unavailable",
                 "note": "Room membership management is not wired here. Say "
@@ -65,7 +64,7 @@ def _make_member_update(deps):
             RoomRequest(kind=action, reference=reference, reference_kind=kind),
         )
         if isinstance(result, Clarify):
-            _record(metrics, "member_update", result.status)
+            _record("member_update", result.status)
             return {"status": result.status, "note": result.question}
         status = _OUTCOME_STATUS.get(result.status, "unavailable")
         if result.status is OutcomeStatus.COMPLETE and result.detail in (
@@ -73,7 +72,7 @@ def _make_member_update(deps):
         ):
             status = "already_present"
         _record(
-            metrics, "member_update", status,
+            "member_update", status,
             detail=result.detail or status,
         )
         return {

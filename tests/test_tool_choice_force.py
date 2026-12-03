@@ -8,7 +8,6 @@ from typing import Any
 
 from nora.agent import tool_choice
 from nora.agent.guards import ReplyGuard
-from nora.testing.metrics import metric_readback
 
 FIRST_TOOL = {"type": "function", "function": {"name": "place_info"}}
 
@@ -79,7 +78,7 @@ def test_force_and_require_never_raise_on_a_configless_model():
 def _guard(forced):
     return ReplyGuard(
         conversation_id="c1", budgets={"place_info": 4, "send_reply": 3},
-        terminal={"send_reply"}, metrics=metric_readback(), forced_first_tool=forced,
+        terminal={"send_reply"}, forced_first_tool=forced,
     )
 
 

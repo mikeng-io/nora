@@ -526,7 +526,7 @@ async def walk(
     person_id: str | None, hops: int, admits: Callable[[IndexedNode], bool],
     exact: Sequence[ExactTerm] = (), vector: Sequence[float] | None = None,
     model: str | None = None, unembedded: bool = False, embedded: int = 0,
-    metrics: Any = None, bridge: MemoryScope | None = None,
+    bridge: MemoryScope | None = None,
     about: Sequence[str] = (), media: Sequence[str] = (),
     anchors: Mapping[tuple[str, str], Hit] | None = None,
 ) -> list[Hit]:
@@ -536,7 +536,7 @@ async def walk(
     `terms` over the nodes holding no vector of `model` when `unembedded`
     (the scope holds some: waiting for one, or given up on); else the
     lexical one on `terms`. `embedded` is how many vectors the scope holds,
-    so a dense scan that came back short is counted on `metrics`. `admits`
+    so a dense scan that came back short can be counted. `admits`
     is the per-row presence check an episode must pass (R-31); every other
     rule is the index's scope or this function's.
 
@@ -750,8 +750,8 @@ async def place_anchors(
 
 
 class MemorySearch:
-    """`search` for one read. Takes the index and the metrics registry, and,
-    while `[memory.index] embed`, the query embedder and the fingerprint of
+    """`search` for one read. Takes the index and, while `[memory.index] embed`,
+    the query embedder and the fingerprint of
     the model its vectors are stored under (`nora.infra.embedder.
     fingerprint`); without them every search is the lexical fallback.
     `drain_seconds` is the embedding worker's tick (`[memory.index]
@@ -759,8 +759,8 @@ class MemorySearch:
     for a vector is a backlog (`partial`), the safe side."""
 
     def __init__(
-        self, index: MemoryIndexRead, metrics: Any, *,
-        embedder: QueryEmbedder | None = None, model: str | None = None,
+        self, index: MemoryIndexRead,
+        *, embedder: QueryEmbedder | None = None, model: str | None = None,
         drain_seconds: float | None = None, profile_render: bool = False,
         graph: MemoryGraph | None = None, access: Any = None,
     ) -> None:
@@ -769,7 +769,6 @@ class MemorySearch:
         self._graph = graph
         self._profile_render = profile_render
         self._index = index
-        self._metrics = metrics
         self._embedder = embedder
         self._model = model
         self._access = access
@@ -1016,7 +1015,6 @@ class MemorySearch:
                 admits=admits,
                 exact=exact_terms_of(query, names), vector=vector, model=self._model,
                 unembedded=seeding.unembedded + seeding.given_up > 0, embedded=state.embedded,
-                metrics=self._metrics,
                 bridge=bridge, about=about, media=media, anchors=anchors,
             )
         except Exception as exc:  # noqa: BLE001 — fail closed: «I couldn't check»

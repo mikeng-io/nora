@@ -158,7 +158,7 @@ def _relay(policy: Policy, fire=None, slots=None, metrics=None, reader=None):
     relay = Relay(
         policy=policy, speak=fire.speak, slots=slots,
         access=_access(policy),
-        occasion_for=_occasion_for, metrics=metrics, transport=reader.state,
+        occasion_for=_occasion_for, transport=reader.state,
     )
     return relay, fire, slots
 

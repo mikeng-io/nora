@@ -36,7 +36,6 @@ def projection_context(
     persons: Persons,
     *,
     nora_name: str,
-    metrics: Any = None,
     produce: bool = True,
 ) -> ProjectionContext:
     """One authored identity/room-name mapping for live writes and backfill."""
@@ -72,7 +71,6 @@ def projection_context(
         members=LiveMapping(members),
         names=LiveMapping(names),
         produce=produce,
-        metrics=metrics,
     )
 
 

@@ -76,7 +76,7 @@ class ComputerContextReader:
     def __init__(
         self, *, sessions: ComputerSessionStore, events: ComputerEventStore,
         runtime: SandboxRuntime, caps: ComputerContextCaps,
-        clock: Callable[[], datetime], metrics: object,
+        clock: Callable[[], datetime],
         unit_for: Callable[[str, str], str | None] | None = None,
         # The canonical scope resolver the whole scoped feature shares
         # ([computer.scoped]): `(platform, conversation_id, conversation_type)`
@@ -98,7 +98,6 @@ class ComputerContextReader:
         self._runtime = runtime
         self._caps = caps
         self._clock = clock
-        self._metrics = metrics
         self._monotonic = monotonic
         self._tasks = tasks
         self._tabs = tabs
@@ -111,10 +110,6 @@ class ComputerContextReader:
         #: have built — the block's revision mark.
         self._revisions: dict[str, int] = {}
 
-    def _inc(self, name: str, **labels: object) -> None:
-        inc = getattr(self._metrics, "inc", None)
-        if inc is not None:
-            inc(name, **labels)
 
     async def _state(self, scope: str) -> tuple[StateResult, datetime] | None:
         """The room's machine state AND the time it was read, within the

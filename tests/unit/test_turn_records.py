@@ -157,7 +157,7 @@ async def test_the_real_sdk_retains_the_exchange_and_requirements(occasion):
         _, _, trace = await LiveAgentRunner(models=FixedModelSource(model), retry=RETRY).invoke(
             doctrine=_doctrine(), tools=[tool], pre_fill=[],
             guard=ReplyGuard(conversation_id="room-a", budgets={"now": 2},
-                             terminal=frozenset(), metrics=metric_readback()),
+                             terminal=frozenset()),
             tag_message="check", limits={"turns": 4, "total_tokens": 1000, "output_tokens": 1000},
             ctx=ctx, trace_attributes={},
         )
@@ -189,7 +189,6 @@ async def test_character_read_records_exclusions_and_location_subjects():
     from nora.infra.transit import TransitClient
     from nora.policy import Conversation, Policy
     from nora.testing import FakeMemoryStore, FakeRecordStore
-    from nora.testing.metrics import metric_readback
     from tests.fakes import SinkSender
     from tests.unit.test_profile_disclosure import _Heads
 
@@ -218,7 +217,6 @@ async def test_character_read_records_exclusions_and_location_subjects():
         persons=persons,
         honcho=FakeMemoryStore(),
         deliverer=SinkSender(),
-        metrics=metric_readback(),
         room=Room(
             platform="signal",
             conversation_id="room-a",
@@ -330,7 +328,6 @@ async def test_turn_citations_derive_note_and_memo_disclosure_and_refuse_unknown
                                    .with_live(live), origin=None)
     from nora.agent.registry import ToolRegistry
     from nora.testing import FakeMemoryStore, FakeRecordStore
-    from nora.testing.metrics import metric_readback
     from tests.fakes import SinkSender
 
     for target, expected in ((B, "ok"), (replace(B, location=False), "nothing_found")):
@@ -345,7 +342,7 @@ async def test_turn_citations_derive_note_and_memo_disclosure_and_refuse_unknown
             store=FakeRecordStore(), conversation_id="room-b", conversation_type="group",
             persons=Persons(by_person={}, index={}), honcho=FakeMemoryStore(),
             deliverer=SinkSender(),
-            metrics=metric_readback(), room=room,
+            room=room,
         )
         read = next(s.call for s in specs if s.name == "memo_read")
         assert (await read(memo_id=row.mid))["status"] == expected

@@ -171,8 +171,8 @@ async def _listen(adapter: InstagramAdapter, events: list[dict[str, Any] | str],
 
 
 async def test_a_summons_reaches_the_sink_and_never_room_ingest(recorded_metrics):
-    metrics = metric_readback()
-    inbox = SummonsInbox(enabled=True, metrics=metrics)
+    metric_readback()
+    inbox = SummonsInbox(enabled=True)
     adapter = InstagramAdapter("http://unused", summons=inbox)
     got = await _listen(
         adapter,
@@ -189,8 +189,8 @@ async def test_a_summons_reaches_the_sink_and_never_room_ingest(recorded_metrics
 
 
 async def test_a_malformed_summons_is_counted_and_never_ingested(recorded_metrics):
-    metrics = metric_readback()
-    inbox = SummonsInbox(enabled=True, metrics=metrics)
+    metric_readback()
+    inbox = SummonsInbox(enabled=True)
     adapter = InstagramAdapter("http://unused", summons=inbox)
     got = await _listen(
         adapter, [_event(resolved="yes"), _message()],
@@ -202,8 +202,8 @@ async def test_a_malformed_summons_is_counted_and_never_ingested(recorded_metric
 
 
 async def test_with_the_summons_off_a_card_is_counted_dropped_and_never_ingested(recorded_metrics):
-    metrics = metric_readback()
-    inbox = SummonsInbox(enabled=False, metrics=metrics)
+    metric_readback()
+    inbox = SummonsInbox(enabled=False)
     adapter = InstagramAdapter("http://unused", summons=inbox)
     got = await _listen(adapter, [_event(), _message()], until=lambda got: len(got) >= 1)
     assert [m.body for m in got] == ["a room message"]
@@ -224,10 +224,10 @@ async def test_the_registry_hands_the_inbox_to_the_instagram_adapter():
     from nora.platform.registry import AdapterRegistry
     from tests.unit.test_instagram_degradation import _InstagramCfg, _PlatformsCfg
 
-    inbox = SummonsInbox(enabled=True, metrics=metric_readback())
+    inbox = SummonsInbox(enabled=True)
     cfg = _PlatformsCfg(instagram=_InstagramCfg(enabled=True, base_url="http://127.0.0.1:1"))
     registry = await AdapterRegistry.from_config(
-        cfg, metrics=metric_readback(), instagram_summons=inbox,
+        cfg, instagram_summons=inbox,
     )
     adapter = registry.get("instagram")
     assert isinstance(adapter, InstagramAdapter)
@@ -253,7 +253,7 @@ async def test_a_summons_never_reaches_the_room_parser_even_if_it_would_accept_i
         return real(_message())
 
     monkeypatch.setattr(adapter_module, "parse_event", accepting)
-    inbox = SummonsInbox(enabled=True, metrics=metric_readback())
+    inbox = SummonsInbox(enabled=True)
     adapter = InstagramAdapter("http://unused", summons=inbox)
     got = await _listen(
         adapter, [_event(), _message()],

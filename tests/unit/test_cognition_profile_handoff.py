@@ -92,7 +92,6 @@ def _state(item: Any, *, relations: tuple[str, ...] = ("rel-1",),
 def _memory(store: Any, records: Any) -> WakeMemory:
     return WakeMemory(
         graph=SimpleNamespace(), records=records,
-        metrics=SimpleNamespace(inc=lambda *a, **k: None),
         profile=store, listed_rooms=lambda u, p: (ROOM,))
 
 
@@ -437,8 +436,7 @@ def test_profile_writer_ownership_matrix() -> None:
 async def test_shadow_mode_receipts_ops_without_writing() -> None:
     records = _records()
     memory = WakeMemory(
-        graph=SimpleNamespace(), records=records,
-        metrics=SimpleNamespace(inc=lambda *a, **k: None))
+        graph=SimpleNamespace(), records=records)
     state = _state(_item())
     result = await memory.profile(state, ["person", PERSON], [_induced_op()])
     assert result["status"] == "ok", result
@@ -502,7 +500,6 @@ async def test_prepare_keeps_each_social_sources_real_provenance() -> None:
             "signal", ROOM, author=PERSON,
             snapshot={"metadata": {"taken_at": stamp}})
     memory = WakeMemory(graph=FakeMemoryGraph(), records=records,
-                        metrics=SimpleNamespace(inc=lambda *a, **k: None),
                         profile=store, listed_rooms=lambda u, p: (ROOM,), content_checks=False)
     state = _state(None)
     state.historical = False

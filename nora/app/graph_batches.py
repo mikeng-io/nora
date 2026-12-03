@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime
-from typing import Any
 
 from opentelemetry.metrics import get_meter
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -21,9 +20,8 @@ log = logging.getLogger(__name__)
 
 
 class GraphBatchProducer:
-    def __init__(self, engine: AsyncEngine, *, metrics: Any) -> None:
+    def __init__(self, engine: AsyncEngine) -> None:
         self.engine = engine
-        self.metrics = metrics
 
     def _record(self, outcome: GraphBatchOutcome) -> None:
         if outcome not in GRAPH_BATCH_OUTCOMES:

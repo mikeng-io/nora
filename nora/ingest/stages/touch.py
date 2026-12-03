@@ -46,7 +46,7 @@ import dataclasses
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
 
 from nora.access import IdentityAccess
 from nora.domain.models import EditedMessage, NormalizedMessage, Touch
@@ -80,7 +80,7 @@ class TouchResult:
 
 async def run(
     *, message: NormalizedMessage, touch: Touch, audit: RecordStore,
-    access: IdentityAccess, metrics: Any,
+    access: IdentityAccess,
 ) -> TouchResult:
     """`touch` is `message.touch`, passed on its own so its presence is a
     type rather than a runtime check."""

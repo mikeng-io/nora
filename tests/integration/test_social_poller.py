@@ -140,7 +140,7 @@ class World:
                 enabled=True, jitter_seconds=0,
                 **{"relist_pages_per_tick": 0, "recount_interval_hours": 0, **settings},
             ),
-            metrics=self.metrics, media=self.media, blobs=self.blobs,
+            media=self.media, blobs=self.blobs,
             media_objects=self.media_objects, clock=self.clock,
         )
 
@@ -447,7 +447,7 @@ async def test_a_listed_page_records_every_new_item_with_its_media_and_reads_no_
             store=world.store, health=world.health,
             roster=functools.partial(instagram_roster, FakeSocialSubjectIndex({"ada": ADA})),
             settings=SocialPollConfig(enabled=True, jitter_seconds=0),
-            metrics=world.metrics, media=world.media, blobs=world.blobs,
+            media=world.media, blobs=world.blobs,
             media_objects=world.media_objects, clock=world.clock,
         )
         await poller.tick()
@@ -825,7 +825,7 @@ async def test_the_first_call_of_a_tick_is_jittered_too(world) -> None:
         source=world.source, store=world.store, health=world.health,
         roster=functools.partial(instagram_roster, world.subjects),
         settings=SocialPollConfig(enabled=True, jitter_seconds=10),
-        metrics=world.metrics, clock=world.clock, sleep=sleep, rand=lambda: 0.5,
+        clock=world.clock, sleep=sleep, rand=lambda: 0.5,
     )
     await poller.tick()
     assert pauses == [5.0, 5.0], "one pause before the probe, one before the list read"
@@ -882,7 +882,7 @@ async def test_a_post_with_no_usable_media_is_recorded_and_not_read_again(world)
             store=world.store, health=world.health,
             roster=functools.partial(instagram_roster, FakeSocialSubjectIndex({"ada": ADA})),
             settings=SocialPollConfig(enabled=True, jitter_seconds=0, relist_pages_per_tick=0),
-            metrics=world.metrics, clock=world.clock,
+            clock=world.clock,
         )
         await poller.tick()
         reads = served.count("items")

@@ -51,8 +51,8 @@ def _consumer(world: World, *, mode: str = "dry_run", turns=None,
         )] * 4,
     )
     return SummonsConsumer(
-        inbox=inbox or SummonsInbox(enabled=True, metrics=world.metrics),
-        occasion=occasion, ledger=world.ledger, metrics=world.metrics,
+        inbox=inbox or SummonsInbox(enabled=True),
+        occasion=occasion, ledger=world.ledger,
         clock=lambda: NOW,
     )
 
@@ -65,12 +65,12 @@ def _reads(fake: FakeSummonsBridge) -> list[str]:
 
 
 def test_a_card_is_queued_only_when_the_summons_is_on_and_counted_either_way(recorded_metrics):
-    metrics = metric_readback()
-    off = SummonsInbox(enabled=False, metrics=metrics)
+    metric_readback()
+    off = SummonsInbox(enabled=False)
     off.offer(_card())
     assert len(off) == 0
     assert recorded_metrics.get('nora.summons.intake', state="disabled") == 1
-    on = SummonsInbox(enabled=True, metrics=metrics)
+    on = SummonsInbox(enabled=True)
     on.offer(_card())
     assert len(on) == 1
     assert recorded_metrics.get('nora.summons.intake', state="queued") == 1
@@ -79,8 +79,8 @@ def test_a_card_is_queued_only_when_the_summons_is_on_and_counted_either_way(rec
 
 
 async def test_a_full_inbox_drops_the_oldest_card_and_counts_it(recorded_metrics):
-    metrics = metric_readback()
-    inbox = SummonsInbox(enabled=True, metrics=metrics, maxsize=2)
+    metric_readback()
+    inbox = SummonsInbox(enabled=True, maxsize=2)
     for i in range(3):
         inbox.offer(_card(message_id=f"mid.${i}"))
     assert recorded_metrics.get('nora.summons.intake', state="overflow") == 1
@@ -91,7 +91,7 @@ async def test_a_full_inbox_drops_the_oldest_card_and_counts_it(recorded_metrics
 
 
 async def test_a_waiting_consumer_is_woken_by_an_offer():
-    inbox = SummonsInbox(enabled=True, metrics=metric_readback())
+    inbox = SummonsInbox(enabled=True)
     waiter = asyncio.create_task(inbox.get(wait_seconds=5))
     await asyncio.sleep(0)
     inbox.offer(_card())

@@ -76,7 +76,7 @@ async def bridge(clean_pg_url, redis_client):
 
 def _reader(redis_client, store, metrics=None) -> StreamReader:
     return StreamReader(platform=PLATFORM, account_key=ACCOUNT,
-                        redis=redis_client, store=store, metrics=metrics)
+                        redis=redis_client, store=store)
 
 
 def _runner(store, redis_client, harness, **kw) -> WorkRunner:
@@ -89,7 +89,7 @@ def _runner(store, redis_client, harness, **kw) -> WorkRunner:
         engagement=harness._engagement,
         slots=harness._engagement._slots, db_locks=DbSpeakingLocks(store),
         adapters={PLATFORM: harness.sink}, gate=None,
-        metrics=harness.metrics, instance="w-test", **kw)
+        instance="w-test", **kw)
 
 
 async def _pending(redis_client, stream) -> int:
@@ -451,8 +451,7 @@ async def test_runtime_exposes_bounded_inspection(
     metrics = metric_readback()
     reader = _reader(redis_client, store, metrics=metrics)
     runner = _runner(store, redis_client, harness)
-    inspector = QueueInspector(redis_client, engine=store._engine,
-                               metrics=metrics)
+    inspector = QueueInspector(redis_client, engine=store._engine)
     runtime = BridgeRuntime(redis=redis_client, store=store,
                             readers=[reader], runner=runner,
                             inspector=inspector)
@@ -476,9 +475,8 @@ async def test_failed_stream_inspection_is_unavailable_not_zero(
     aggregate is `unavailable`, and NO backlog gauge is published."""
     store, _, stream = bridge
     await _produce(redis_client, stream, _envelope("kept", 2007))
-    metrics = metric_readback()
-    inspector = QueueInspector(redis_client, engine=store._engine,
-                               metrics=metrics)
+    metric_readback()
+    inspector = QueueInspector(redis_client, engine=store._engine)
     result = await inspector.inspect(
         [stream, "nq:in:signal:never-created"], platform=PLATFORM)
     assert result.status == "ok"
@@ -500,8 +498,7 @@ async def test_failed_stream_inspection_is_unavailable_not_zero(
         async def time(self):
             raise ConnectionError("gone")
 
-    degraded = QueueInspector(BrokenRedis(), engine=store._engine,
-                              metrics=metrics)
+    degraded = QueueInspector(BrokenRedis(), engine=store._engine)
     out = await degraded.inspect([stream], platform=PLATFORM)
     assert out.status == "unavailable"
     assert out.waiting_entries is None and out.pending_entries is None

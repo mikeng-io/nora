@@ -55,7 +55,7 @@ class ScopedCircles:
         if reads is not None:
             reads.append(rows)
 
-    def guarded(self, function: Any, name: str, metrics: Any) -> Any:
+    def guarded(self, function: Any, name: str) -> Any:
         if not self.managed:
             return function
 
@@ -70,10 +70,10 @@ class ScopedCircles:
                     current = await self._load()
                     if any(snapshot != current for snapshot in snapshots):
                         raise CircleUnavailableError("location authority changed")
-                _record(metrics, name, str(result.get("status", "unavailable")))
+                _record(name, str(result.get("status", "unavailable")))
                 return result
             except Exception:  # noqa: BLE001 — errors never turn into location absence
-                _record(metrics, name, "unavailable")
+                _record(name, "unavailable")
                 return {"status": "unavailable",
                         "note": "I can't verify current location access. Say you couldn't check."}
             finally:
@@ -88,7 +88,7 @@ def reader_for(deps: Any) -> ScopedCircles:
     return reader if reader is not None else ScopedCircles(deps.room, deps.presence_circles)
 
 
-def record_result(metrics: Any, tool: str, status: str, **detail: object) -> None:
+def record_result(tool: str, status: str, **detail: object) -> None:
     if _pending_result.get() == tool:
         return
-    _record(metrics, tool, status, **detail)
+    _record(tool, status, **detail)

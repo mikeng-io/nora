@@ -146,12 +146,7 @@ class Life360DiscoveryError(Exception):
 
 
 class Life360Client:
-    """One Life360 account's circle reads, behind the collector.
-
-    Constructed once per process. `metrics` is injected and optional (the same
-    port-layer rule `SqlRecordStore` states): `None` means no counters, correct
-    for unit tests that assert on the returned status.
-    """
+    """One Life360 account's circle reads, behind the collector."""
 
     def __init__(
         self,
@@ -166,7 +161,6 @@ class Life360Client:
         places_url: str = PLACES_URL,
         request_url: str = REQUEST_URL,
         timeout_seconds: float = TIMEOUT_SECONDS,
-        metrics: Any = None,
         access_token: str | None = None,
     ) -> None:
         self._client_credential = client_credential
@@ -179,7 +173,6 @@ class Life360Client:
         self._places_url = places_url
         self._request_url = request_url
         self._timeout_seconds = timeout_seconds
-        self._metrics = metrics
         # Token mode (module docstring): a static operator-supplied bearer.
         # `_authenticate` is the ONE place a credential can be POSTed, so it is
         # the one place token mode short-circuits — every read reaches it the

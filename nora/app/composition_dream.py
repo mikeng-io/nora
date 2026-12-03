@@ -100,12 +100,12 @@ class ProfileAdaptorWiring:
 
 def _character_adaptors(
     allowlist: Any, cfg: Any, content_checks: Any, engine: Any,
-    metrics: Any, note_store: Any, persons: Any, access: Any = None,
+    note_store: Any, persons: Any, access: Any = None,
 ) -> CharacterAdaptorWiring:
     """Culture's room fold and the Character sessions (person, unit, Nora)."""
     schedules, adaptors = _culture_adaptor(
         allowlist=allowlist, cfg=cfg, engine=engine,
-        metrics=metrics, note_store=note_store, persons=persons, access=access,
+        note_store=note_store, persons=persons, access=access,
     )
     person_keys = (AsyncLiveMapping(lambda: selected_character_person_keys(allowlist, access))
         if access is not None and not access.is_file_backend
@@ -113,12 +113,12 @@ def _character_adaptors(
     culture_store = SqlCultureStore(engine)
     p_sched, p_ad = _character_person_adaptor(
         cfg=cfg, content_checks=content_checks, culture_store=culture_store,
-        engine=engine, metrics=metrics, person_keys=person_keys, persons=persons,
+        engine=engine, person_keys=person_keys, persons=persons,
         access=access,
     )
     c_sched, c_ad, unit_keys, nora_keys = _character_collective_adaptors(
         allowlist=allowlist, cfg=cfg, culture_store=culture_store, engine=engine,
-        metrics=metrics, persons=persons, access=access,
+        persons=persons, access=access,
     )
     return CharacterAdaptorWiring(
         adaptors=(*adaptors, *p_ad, *c_ad),
@@ -131,7 +131,7 @@ def _character_adaptors(
 
 
 def _culture_adaptor(
-    allowlist: Any, cfg: Any, engine: Any, metrics: Any,
+    allowlist: Any, cfg: Any, engine: Any,
     note_store: Any, persons: Any, access: Any = None,
 ) -> Any:
 
@@ -207,7 +207,7 @@ def _culture_adaptor(
 
 def _character_person_adaptor(
     cfg: Any, content_checks: Any, culture_store: Any, engine: Any,
-    metrics: Any, person_keys: Any, persons: Any, access: Any = None,
+    person_keys: Any, persons: Any, access: Any = None,
 ) -> Any:
     schedules = {
         CHARACTER_PERSON_ADAPTOR_NAME: AdaptorSchedule(
@@ -232,7 +232,6 @@ def _character_person_adaptor(
                     else persons.former_ids_for,
             ),
             keys=person_keys, identity=BackgroundIdentity(access),
-            metrics=metrics,
             screen=functools.partial(scan_identifiers, content_checks=content_checks),
             render_chars=cfg.media.comprehension_render_chars,
             # A caption keeps only the author's own @handle.
@@ -244,7 +243,7 @@ def _character_person_adaptor(
 
 def _character_collective_adaptors(
     allowlist: Any, cfg: Any, culture_store: Any, engine: Any,
-    metrics: Any, persons: Any, access: Any = None,
+    persons: Any, access: Any = None,
 ) -> Any:
 
 
@@ -305,7 +304,7 @@ def _character_collective_adaptors(
 
 def _profile_adaptors(
     allowlist: Any, cfg: Any, character: Any, clock: Any,
-    content_checks: Any, engine: Any, media_join: Any, metrics: Any,
+    content_checks: Any, engine: Any, media_join: Any,
     persons: Any, profile_index: Any, access: Any = None,
 ) -> ProfileAdaptorWiring:
     """The Profile sessions (person, verdict judge, collectives), in shadow."""
@@ -342,7 +341,7 @@ def _profile_adaptors(
             _profile_person_adaptors(
                 allowlist=allowlist, cfg=cfg, character=character,
                 clock=clock, content_checks=content_checks, engine=engine,
-                media_join=media_join, metrics=metrics, persons=persons,
+                media_join=media_join, persons=persons,
                 profile_collective_keys=profile_collective_keys,
                 profile_index=profile_index, access=access,
             )
@@ -350,7 +349,7 @@ def _profile_adaptors(
         c_sched, c_ad = _profile_collective_adaptors(
             allowlist=allowlist, cfg=cfg, character=character,
             content_checks=content_checks, engine=engine,
-            media_join=media_join, metrics=metrics, persons=persons,
+            media_join=media_join, persons=persons,
             profile_index=profile_index, profile_reads=profile_reads,
             profile_room_keys=profile_room_keys,
             profile_social=profile_social, profile_store=profile_store,
@@ -364,7 +363,7 @@ def _profile_adaptors(
 
 def _profile_person_adaptors(
     allowlist: Any, cfg: Any, character: Any, clock: Any,
-    content_checks: Any, engine: Any, media_join: Any, metrics: Any,
+    content_checks: Any, engine: Any, media_join: Any,
     persons: Any, profile_collective_keys: Any, profile_index: Any,
     access: Any = None,
 ) -> Any:
@@ -422,10 +421,6 @@ def _profile_person_adaptors(
             ),
             clock_ms=lambda: int(clock().timestamp() * 1000),
             clock=clock,
-            metrics=metrics,
-            # The social items' render (45 §4): screened like the
-            # Character session's, captions redacted to the author's
-            # own handle, each reading clipped as the media reads.
             social=profile_social, identity=BackgroundIdentity(access),
             coordinate_screen=looks_like_coordinate if content_checks else None,
             screen=functools.partial(scan_identifiers, content_checks=content_checks),
@@ -474,7 +469,7 @@ def _profile_person_adaptors(
 
 def _profile_collective_adaptors(
     allowlist: Any, cfg: Any, character: Any, content_checks: Any,
-    engine: Any, media_join: Any, metrics: Any, persons: Any,
+    engine: Any, media_join: Any, persons: Any,
     profile_index: Any, profile_reads: Any, profile_room_keys: Any, profile_social: Any,
     profile_store: Any, profile_unit_keys: Any, profile_nora_keys: Any, access: Any = None,
 ) -> Any:
@@ -537,7 +532,6 @@ def _profile_collective_adaptors(
                     else "someone"
                 ),
                 clock_ms=_now_ms,
-                metrics=metrics,
             )
             for kind, keys in collective_kinds
         ),
@@ -554,7 +548,7 @@ class DreamObjectivesWiring:
 
 def _dream_objectives(
     allowlist: Any, cfg: Any, clock: Any, content_checks: Any,
-    engine: Any, media_join: Any, metrics: Any, note_store: Any,
+    engine: Any, media_join: Any, note_store: Any,
     persons: Any, profile_index: Any, unit_scopes: Any, access: Any = None,
 ) -> DreamObjectivesWiring:
     """Every objective session and its wake schedule, minus the retired."""
@@ -563,7 +557,7 @@ def _dream_objectives(
     if cfg.culture.enabled or cfg.memory.profile.write:
         character = _character_adaptors(
             allowlist=allowlist, cfg=cfg, content_checks=content_checks,
-            engine=engine, metrics=metrics, note_store=note_store,
+            engine=engine, note_store=note_store,
             persons=persons, access=access,
         )
         adaptors = (*adaptors, *character.adaptors)
@@ -571,7 +565,7 @@ def _dream_objectives(
         profile = _profile_adaptors(
             allowlist=allowlist, cfg=cfg, character=character,
             clock=clock, content_checks=content_checks, engine=engine,
-            media_join=media_join, metrics=metrics, persons=persons,
+            media_join=media_join, persons=persons,
             profile_index=profile_index, access=access,
         )
         adaptors = (*adaptors, *profile.adaptors)
@@ -596,7 +590,7 @@ def _dream_objectives(
 
 def _lessons_evidence(
     allowlist: Any, cfg: Any, content_checks: Any, doctrine_store: Any,
-    dreamer_instructions: Any, engine: Any, metrics: Any, model_client_for: Any,
+    dreamer_instructions: Any, engine: Any, model_client_for: Any,
     persons: Any, registry: Any, route_model: Any,
 ) -> Any:
     """The lesson evidence seam the Cognition session reads and settles."""
@@ -670,7 +664,7 @@ def _lessons_evidence(
 
 def _dream_tool_source(
     allowlist: Any, audit: Any, cfg: Any, memory: Any,
-    metrics: Any, persons: Any, proactive_homes: Any, registry: Any,
+    persons: Any, proactive_homes: Any, registry: Any,
     rosters: Any, tool_registry: Any, access: Any,
 ) -> Any:
     """The registry-backed tool source every Dreamer session speaks through."""
@@ -679,7 +673,6 @@ def _dream_tool_source(
         store=audit, access=access,
         persons=persons,
         honcho=memory,
-        metrics=metrics,
         ai_peer=cfg.honcho.ai_peer,
         # The home rooms, from the SAME allowlist read the adaptor's room map came from, with
         # each room's `location` flag threaded as DEC-74 threads it on a tag. Passed whether or

@@ -73,14 +73,14 @@ async def test_an_instagram_image_ends_up_with_a_label_AND_a_handle(
     assert message is not None
     assert message.body == "睇下 [image]", "the parser writes the placeholder"
 
-    metrics = metric_readback()
+    metric_readback()
     blobs = FakeBlobStore()
     out = await media_stage.run(
         message=message,
         sources=MediaSourceRegistry([InstagramMediaSource(
             attachment_host_suffixes={url.host},
         )]),
-        blobs=blobs, metrics=metrics,
+        blobs=blobs,
     )
 
     assert out.body == f"睇下 [image {PHOTO_SHA[:6]}]"
@@ -107,7 +107,7 @@ async def test_the_stored_type_is_ground_from_the_bytes_not_left_a_wildcard(
         sources=MediaSourceRegistry([InstagramMediaSource(
             attachment_host_suffixes={url.host},
         )]),
-        blobs=FakeBlobStore(), metrics=metric_readback(),
+        blobs=FakeBlobStore(),
     )
 
     assert out.media_blobs[0].media_type == "image/jpeg"
@@ -124,13 +124,13 @@ async def test_one_time_media_is_recorded_and_never_fetched(recorded_metrics, ai
     }, text=""))
     assert message is not None
 
-    metrics = metric_readback()
+    metric_readback()
     out = await media_stage.run(
         message=message,
         sources=MediaSourceRegistry([InstagramMediaSource(
             attachment_host_suffixes={server.host},
         )]),
-        blobs=FakeBlobStore(), metrics=metrics,
+        blobs=FakeBlobStore(),
     )
 
     assert out.body == "[file]"
@@ -151,13 +151,13 @@ async def test_an_image_from_a_host_the_allowlist_refuses_never_gains_a_handle(
     message = parse_event(_event({"kind": "image", "url": str(url)}))
     assert message is not None
 
-    metrics = metric_readback()
+    metric_readback()
     out = await media_stage.run(
         message=message,
         # The default allowlist: Instagram's own two domains, which a loopback
         # host is not under.
         sources=MediaSourceRegistry([InstagramMediaSource()]),
-        blobs=FakeBlobStore(), metrics=metrics,
+        blobs=FakeBlobStore(),
     )
 
     assert out.body == "睇下 [image]"

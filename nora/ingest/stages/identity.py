@@ -22,15 +22,13 @@ ingest path's failure behaviour is to DROP the message. Pruning stays off the
 write path for the same reason.
 
 The counter is the live tripwire; the `person_id` column is the durable
-record. Both are needed: metrics here live only in the process's own registry
-and reset on restart. Mapping hot-reloads; a refused edit keeps the old
-version and is separately counted by nora_config_reloads_total.
+record. Mapping hot-reloads. A refused edit keeps the old version and is
+counted by `nora.config.reloads`.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from opentelemetry.metrics import get_meter
 
@@ -46,7 +44,7 @@ log = logging.getLogger("nora.ingest.identity")
 
 
 async def run(
-    *, message: NormalizedMessage, access: IdentityAccess, metrics: Any
+    *, message: NormalizedMessage, access: IdentityAccess
 ) -> PersonRef | None:
     """Return the mapped person, or `None` if the sender is unmapped."""
     person = await access.resolve_ref(message.platform, message.sender_id)

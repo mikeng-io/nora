@@ -29,7 +29,6 @@ async def test_wrong_call_shape_can_be_corrected_in_the_one_session(implementati
                 retry=RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
                 metrics=metric_readback(),
             ),
-            metrics=metric_readback(),
         )
     memory = wake_memory()
     runner, store, _ = _runner(agent_runner=model, memory=memory)

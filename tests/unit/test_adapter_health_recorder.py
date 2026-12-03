@@ -12,7 +12,7 @@ from nora.testing.stimuli import InMemorySourceHealthLog
 def _recorder(log=None):
     log = log if log is not None else InMemorySourceHealthLog()
     return AdapterHealthRecorder(
-        log=log, metrics=metric_readback(), clock=lambda: 1_790_000_000.0
+        log=log, clock=lambda: 1_790_000_000.0
     ), log
 
 
@@ -83,8 +83,8 @@ async def test_a_hung_write_times_out_and_is_retried(recorded_metrics):
             return await super().record(**kwargs)
 
     log = _Hung()
-    metrics = metric_readback()
-    rec = AdapterHealthRecorder(log=log, metrics=metrics, timeout_seconds=0.01)
+    metric_readback()
+    rec = AdapterHealthRecorder(log=log, timeout_seconds=0.01)
     await asyncio.wait_for(rec.sample(AdapterHealth(platform="signal", connected=True)), 1)
     assert log.rows == []
     assert (

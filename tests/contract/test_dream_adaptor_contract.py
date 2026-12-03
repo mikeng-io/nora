@@ -54,7 +54,6 @@ from nora.agent.dreamer import AdaptorGrant
 from nora.agent.registry import ToolRegistry
 from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.domain.ports import DreamAdaptor, Proposal
-from nora.testing.metrics import metric_readback
 
 DREAMER_DIR = Path(__file__).resolve().parents[2] / "nora" / "dreamer"
 
@@ -494,7 +493,7 @@ def _screened(adaptor, items):
     """`screen()` exactly as the runtime calls it — same function, same
     argument order, a real `RecordedMetrics` so a drop is counted rather than
     swallowed."""
-    return screen(adaptor=adaptor.name, items=items, metrics=metric_readback())
+    return screen(adaptor=adaptor.name, items=items)
 
 
 async def test_a_legal_batch_survives_the_runtimes_own_egress_screen(

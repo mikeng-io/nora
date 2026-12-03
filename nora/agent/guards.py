@@ -164,7 +164,6 @@ class Deliverer:
         nora_sender_id: str,
         message_cap: int,
         audience: str,
-        metrics: Any,
         on_delivered: DeliveredObserver | None = None,
         composer: OutboundComposer | None = None,
         links: LinkCarry | None = None,
@@ -186,7 +185,6 @@ class Deliverer:
         # Which path is speaking: `"tag"` or `"heartbeat"`. Carried only onto
         # `nora_silent_failures_total`; see the class docstring.
         self._audience = audience
-        self._metrics = metrics
         self._leak = LeakGuard(doctrine, canary)
         self._doctrine_sha256 = doctrine.sha256
         self._message_cap = message_cap
@@ -818,7 +816,7 @@ class ToolCallLog(HookProvider):
 
     def __init__(
         self, *, conversation_id: str, conversation_type: str, tag_id: str,
-        cacheable: frozenset[str], store: Any, metrics: Any,
+        cacheable: frozenset[str], store: Any,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         self._conversation_id = conversation_id
@@ -826,7 +824,6 @@ class ToolCallLog(HookProvider):
         self._tag_id = tag_id
         self._cacheable = cacheable
         self._store = store
-        self._metrics = metrics
         self._clock = clock
 
     async def _after_tool_async(self, event: Any) -> None:
@@ -896,7 +893,7 @@ class ReplyGuard(HookProvider):
 
     def __init__(
         self, *, conversation_id: str, budgets: Mapping[str, int],
-        terminal: Collection[str], deliverer=None, metrics: Any,
+        terminal: Collection[str], deliverer=None,
         forced_first_tool: str | None = None,
         lookups: Collection[str] | None = None,
         param_names: Mapping[str, frozenset[str]] | None = None,
@@ -905,7 +902,6 @@ class ReplyGuard(HookProvider):
         self._budgets = dict(budgets)
         self._terminal = frozenset(terminal)
         self._deliverer = deliverer
-        self._metrics = metrics
         # R-97's set, or None. `None` is the rule OFF and the default, because
         # the rule is false of the tag path: there she was called, and "I looked
         # and there is nothing" is an answer she owes the person who asked. A

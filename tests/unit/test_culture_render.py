@@ -103,7 +103,6 @@ def _fire_path(*, culture, policy) -> FirePath:
     path = object.__new__(FirePath)
     path._culture = culture
     path._policy = policy
-    path._metrics = metric_readback()
     path._standing_store_timeout_seconds = 5.0
     # Pre-switch (45 §5): no Profile reader wired, so the culture reads run.
     path._profile_reader = None
@@ -250,7 +249,6 @@ async def test_the_TAG_path_reads_the_rooms_account_by_PRIMARY_ID():
     assembler = object.__new__(TranscriptInjection)
     assembler._culture_reader = culture
     assembler._policy = _Policy("the-conversation")
-    assembler._metrics = metric_readback()
     assembler._profile_reader = None
     msg = type("_Msg", (), {
         "platform": "discord", "conversation_id": "the-arriving-thread"})()
@@ -266,7 +264,6 @@ async def test_the_TAG_path_reads_nothing_when_the_tier_is_off():
     assembler = object.__new__(TranscriptInjection)
     assembler._culture_reader = None
     assembler._policy = _Policy("g1")
-    assembler._metrics = metric_readback()
     assembler._profile_reader = None
     msg = type("_Msg", (), {"platform": "discord", "conversation_id": "g1"})()
     assert await assembler._culture(msg) is None  # type: ignore[arg-type]
@@ -280,10 +277,10 @@ async def test_read_culture_counts_a_failure_under_the_callers_stage(recorded_me
         async def head(self, *, key: str):
             raise RuntimeError("postgres is away")
 
-    metrics = metric_readback()
+    metric_readback()
     got = await read_culture(
         _Broken().head(key="g1"), stage="note_candidates_culture",
-        platform="dreamer", metrics=metrics,
+        platform="dreamer",
     )
     assert got is None
     assert recorded_metrics.get(
@@ -294,9 +291,9 @@ async def test_read_culture_counts_a_failure_under_the_callers_stage(recorded_me
 async def test_read_culture_with_no_read_to_make_returns_none_and_counts_nothing(recorded_metrics):
     """`None` is no reader or no key — the dormant default and a room outside
     the policy — and neither is an error."""
-    metrics = metric_readback()
+    metric_readback()
     assert await read_culture(
-        None, stage="tag_culture", platform="discord", metrics=metrics) is None
+        None, stage="tag_culture", platform="discord") is None
     assert recorded_metrics.get(
         'nora.stage.unavailable', stage="tag_culture", platform="discord") == 0
 
@@ -328,7 +325,6 @@ async def test_both_paths_read_the_units_culture_by_the_rooms_UNIT():
     assembler = object.__new__(TranscriptInjection)
     assembler._culture_reader = culture
     assembler._policy = _UnitPolicy()
-    assembler._metrics = metric_readback()
     assembler._profile_reader = None
     msg = type("_Msg", (), {"platform": "discord", "conversation_id": "x"})()
     assert await assembler._unit_culture(msg) is None  # type: ignore[arg-type]

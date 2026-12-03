@@ -303,7 +303,6 @@ class SummonsOccasion:
         doctrine_store: DoctrineStore,
         registry: ToolRegistry,
         runner: invoke.AgentRunner,
-        metrics: Any,
         canary: str,
         handle: str,
         mode: str,
@@ -323,7 +322,6 @@ class SummonsOccasion:
         self._doctrine_store = doctrine_store
         self._registry = registry
         self._runner = runner
-        self._metrics = metrics
         self._canary = canary
         self._handle = handle
         self._mode = mode
@@ -514,7 +512,7 @@ class SummonsOccasion:
                 "web_search": SUMMONS_WEB_SEARCHES,
             },
             terminal=frozenset({"send_reply"}),
-            metrics=self._metrics, audience=SUMMONS,
+            audience=SUMMONS,
             content_checks=self._content_checks,
             # No roster and no preview: a comment tags nobody.
             composer=None,
@@ -529,7 +527,7 @@ class SummonsOccasion:
         turn_tools: dict[str, Any] = {
             "store": _NoTranscript(), "conversation_id": conversation_id,
             "conversation_type": CONVERSATION_TYPE, "persons": self._persons,
-            "honcho": None, "deliverer": handle.deliverer, "metrics": self._metrics,
+            "honcho": None, "deliverer": handle.deliverer,
             "room": room, "question": question, "transcript": (),
             # Not a tag: `send_reply` asks no reaction picker for a GIF.
             "fire_turn": True, "links": handle.links,
@@ -576,7 +574,7 @@ class SummonsOccasion:
             reasoning_watch=handle.reasoning_watch, tool_hooks=surface.hooks,
             tag_message=context_text, limits=surface.limits(self._limits),
             ctx=ctx, timeout_seconds=self._timeout_seconds,
-            metrics=self._metrics, audience=SUMMONS,
+            audience=SUMMONS,
             follow_up=follow_up,
         )
         # How the follow-up ended, when there was one: the invocation's own

@@ -22,7 +22,6 @@ import logging
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any
 
 from aiohttp import ClientSession
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -83,7 +82,6 @@ class PresenceDependencies:
 
     collector: PresenceCollector | None
     store: PresenceStore | None
-    metrics: Any
     metrics_port: int
     identity_reload: FileReload[Persons] | None = None
 
@@ -119,12 +117,11 @@ def build_collector(
 ) -> PresenceDependencies:
     """Build the collector object graph from `cfg`, or an inert one when
     presence is disabled."""
-    metrics = None
     presence = cfg.presence
     if not presence.enabled:
         log.info("presence is disabled (presence.enabled = false) — collector inert")
         return PresenceDependencies(
-            collector=None, store=None, metrics=metrics, metrics_port=presence.metrics_port
+            collector=None, store=None, metrics_port=presence.metrics_port
         )
 
     identity_reload = None
@@ -172,13 +169,11 @@ def build_collector(
     store = PresenceStore(
         engine,
         retention_days=presence.retention_days,
-        metrics=metrics,
     )
     client = Life360Client(
         client_credential=credential,
         username=username,
         password=password,
-        metrics=metrics,
         access_token=access_token or None,
     )
     if access_token:
@@ -191,9 +186,6 @@ def build_collector(
         cadence_seconds=presence.cadence_seconds,
         cadence_moving_seconds=presence.cadence_moving_seconds,
         cadence_still_seconds=presence.cadence_still_seconds,
-        metrics=metrics,
-        # Every poll's outcome, as Record: what
-        # lets a later step prove «the collector was healthy for the span».
         health_log=SqlSourceHealthLog(engine),
         managed_accounts=managed_accounts,
     )
@@ -207,7 +199,6 @@ def build_collector(
     return PresenceDependencies(
         collector=collector,
         store=store,
-        metrics=metrics,
         metrics_port=presence.metrics_port, identity_reload=identity_reload,
     )
 

@@ -118,8 +118,8 @@ def _media_id(item: str, sha: str) -> str:
 
 
 async def test_a_carousel_is_one_item_node_and_a_media_node_per_medium(recorded_metrics, engine):
-    metrics = metric_readback()
-    store = SqlSocialStreamStore(engine, metrics=metrics)
+    metric_readback()
+    store = SqlSocialStreamStore(engine)
     await _insert(store, _item(), (A, B))
     sid = "instagram:9001"
 

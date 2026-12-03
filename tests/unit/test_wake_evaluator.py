@@ -53,7 +53,7 @@ def _setup(*, units=("nora",), policy=POLICY, floors=(), start=T, settle=0.0, on
     clock = Clock(start)
     metrics = metric_readback()
     ev = WakeEvaluator(
-        store=store, units=lambda: units, policy=policy, metrics=metrics,
+        store=store, units=lambda: units, policy=policy,
         floors=floors, tz=HK, clock=clock, settle_seconds=settle, on_wake=on_wake,
         upcoming=upcoming,
     )
@@ -195,12 +195,12 @@ async def test_a_would_wake_consumes_through_the_id_it_read():
 
 async def test_the_watermark_survives_a_restart():
     """A fresh evaluator over the same rows is the same evaluator."""
-    ev, store, clock, metrics = _setup()
+    ev, store, clock, _metrics = _setup()
     await _say(store, clock)
     clock.advance(1800)
     await ev.tick()
     fresh = WakeEvaluator(store=store, units=lambda: ("nora",), policy=POLICY,
-                          metrics=metrics, tz=HK, clock=clock, settle_seconds=0)
+                          tz=HK, clock=clock, settle_seconds=0)
     clock.advance(1000)
     assert await fresh.tick() == []
     assert len(store.wakes) == 1
@@ -567,7 +567,7 @@ def _floor_setup(*, floors_ready, units=("nora",), session_units=None):
     store = InMemoryStimulusStore()
     clock = Clock(int(dt.datetime(2026, 9, 28, 7, 5, tzinfo=HK).timestamp() * 1000))
     ev = WakeEvaluator(
-        store=store, units=lambda: units, policy=POLICY, metrics=metric_readback(),
+        store=store, units=lambda: units, policy=POLICY,
         floors=(Floor(7, 0),), tz=HK, clock=clock, settle_seconds=0,
         on_wake=_noop_hook, session_units=session_units, floors_ready=floors_ready,
     )
@@ -658,7 +658,7 @@ async def _time_floor(store, clock, *, hours_old):
     ), recorded_at_ms=clock.ms)
 
 
-async def test_an_inert_time_stimulus_does_not_age_the_backlog_gauge():
+async def test_an_inert_time_stimulus_does_not_age_the_backlog_gauge(recorded_metrics):
     """An operator reads this gauge as «the oldest stimulus that COULD wake the
     unit». A `time` floor while no skill ships for it never can (`inert_kinds`), so
     five hours of it is not a stuck unit: counting it would fire the alert and
@@ -666,19 +666,19 @@ async def test_an_inert_time_stimulus_does_not_age_the_backlog_gauge():
     ev, store, clock = _floor_setup(floors_ready=False)
     await _time_floor(store, clock, hours_old=5)
     assert await ev.tick() == []                          # nothing woke: it IS inert
-    assert ev._metrics.get(AGE, unit="nora") == 0.0
+    assert recorded_metrics.get(AGE, unit="nora") == 0.0
 
 
-async def test_the_backlog_gauge_still_counts_a_time_stimulus_once_its_kind_is_ready():
+async def test_the_backlog_gauge_counts_a_ready_time_stimulus(recorded_metrics):
     """The control: the same floor, the kind ready, IS the oldest thing that could wake
     the unit, so the gauge carries its age. Only the inert kind is skipped."""
     ev, store, clock = _floor_setup(floors_ready=True)
     await _time_floor(store, clock, hours_old=5)
     await ev.tick()
-    assert ev._metrics.get(AGE, unit="nora") == 5 * 3600
+    assert recorded_metrics.get(AGE, unit="nora") == 5 * 3600
 
 
-async def test_the_backlog_gauge_skips_the_inert_kind_and_keeps_the_next_oldest():
+async def test_the_backlog_gauge_skips_the_inert_kind_and_keeps_the_next_oldest(recorded_metrics):
     ev, store, clock = _floor_setup(floors_ready=False)
     await _time_floor(store, clock, hours_old=5)
     await store.append(stimulus=NewStimulus(
@@ -686,7 +686,7 @@ async def test_the_backlog_gauge_skips_the_inert_kind_and_keeps_the_next_oldest(
         at_ms=clock.ms - 3_600_000, platform="signal", conversation_id="g1",
     ), recorded_at_ms=clock.ms - 3_600_000)
     await ev.tick()
-    assert ev._metrics.get(AGE, unit="nora") == 3600
+    assert recorded_metrics.get(AGE, unit="nora") == 3600
 
 
 def test_the_inert_kinds_are_time_only_while_tracked_and_no_skill_ships():

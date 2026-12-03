@@ -52,7 +52,7 @@ class DreamerAgentRunner:
     one owner, one deadline vocabulary and one spend handoff."""
 
     def __init__(
-        self, *, runtime: DreamerRuntime, metrics: Any | None = None,
+        self, *, runtime: DreamerRuntime,
         agent_name: str = "cognition",
         param_names: Mapping[str, frozenset[str]] | None = None,
         result_caps: Mapping[str, int] | None = None,
@@ -63,7 +63,6 @@ class DreamerAgentRunner:
         per-tool, memory or pass-wide call ceiling (DEC-247), only the
         loop's rounds, tokens and clock."""
         self._runtime = runtime
-        self._metrics = metrics if metrics is not None else None
         self._agent_name = agent_name
         self._param_names = param_names
         self._result_caps = dict(result_caps or {})
@@ -146,7 +145,6 @@ class DreamerAgentRunner:
         return DreamGuard(
             adaptor="cognition",
             budgets=dict.fromkeys(tool_names, 0),
-            metrics=self._metrics,
             result_caps=self._result_caps,
             param_names=self._param_names,
             per_tool_ceilings=False,

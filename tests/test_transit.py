@@ -671,7 +671,6 @@ def _tool_wiring(client: TransitClient) -> dict:
     tools = build_tools(
         store=None, conversation_id="g1", conversation_type="group",
         persons=Persons(by_person={}, index={}), honcho=None, deliverer=None,
-        metrics=metrics,
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=Persons(by_person={}, index={})),
         transit_source=client, question="K73 幾時到", context_window=40,

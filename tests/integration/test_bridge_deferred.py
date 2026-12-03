@@ -115,7 +115,7 @@ def _runner(store, redis_client, harness, **kw) -> WorkRunner:
         ingest=pipeline, engagement=harness._engagement,
         db_locks=DbSpeakingLocks(store),
         adapters={PLATFORM: harness.sink}, gate=None,
-        metrics=harness.metrics, **kw)
+        **kw)
 
 
 def _state(store) -> SqlParticipationStateStore:
@@ -519,7 +519,6 @@ async def main() -> None:
     runner = WorkRunner(
         store=store, redis=redis, ingest=None, engagement=None, slots=None,
         db_locks=DbSpeakingLocks(store), adapters={}, gate=None,
-        metrics=None,
         memory_feed={"memory": HonchoClient(honcho_url, workspace)},
         allowlist=permissive_policy(),
         persons=Persons(by_person={"miles": person},

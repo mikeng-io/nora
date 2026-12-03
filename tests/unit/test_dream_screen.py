@@ -87,11 +87,10 @@ ADAPTORS = ("note-candidates", "note-curation")
 def test_an_item_carrying_a_phone_number_never_reaches_the_kept_set(adaptor):
     """R-18 on the sink. The benign sibling in the same batch is the half that
     proves the drop is per item rather than per run."""
-    metrics = metric_readback()
+    metric_readback()
     kept, rejected = screen(
         adaptor=adaptor,
         items=[CARRIES_A_PHONE[adaptor], BENIGN[adaptor]],
-        metrics=metrics,
     )
     assert kept == (BENIGN[adaptor],)
     assert [(r.index, r.reason) for r in rejected] == [(0, "identifier")]
@@ -102,20 +101,19 @@ def test_an_item_carrying_a_coordinate_never_reaches_the_kept_set(adaptor):
     """R-28 on the sink. `scan_identifiers` passes a lat/lng pair — it matches
     no `+`, no UUID, no key prefix — so a screen built on it alone would write
     a machine position into a store that renders into every later turn."""
-    metrics = metric_readback()
+    metric_readback()
     kept, rejected = screen(
         adaptor=adaptor,
         items=[BENIGN[adaptor], CARRIES_A_COORDINATE[adaptor]],
-        metrics=metrics,
     )
     assert kept == (BENIGN[adaptor],)
     assert [(r.index, r.reason) for r in rejected] == [(1, "coordinate")]
 
 
 def test_a_benign_batch_is_kept_whole_and_counts_nothing(recorded_metrics):
-    metrics = metric_readback()
+    metric_readback()
     items = [BENIGN[a] for a in ADAPTORS]
-    kept, rejected = screen(adaptor="note-curation", items=items, metrics=metrics)
+    kept, rejected = screen(adaptor="note-curation", items=items)
     assert kept == tuple(items)
     assert rejected == ()
     assert recorded_metrics.get('nora.dream.screened') == 0.0
@@ -142,8 +140,8 @@ def test_a_model_word_is_still_kept_by_the_screen(recorded_metrics, item):
         "the model-name veto is disabled; the reply predicate passes it"
     )
 
-    metrics = metric_readback()
-    kept, rejected = screen(adaptor="note-curation", items=[item], metrics=metrics)
+    metric_readback()
+    kept, rejected = screen(adaptor="note-curation", items=[item])
     assert kept == (item,)
     assert rejected == ()
     assert recorded_metrics.get('nora.dream.screened') == 0.0
@@ -153,7 +151,7 @@ def test_the_drop_is_counted_under_its_adaptor_and_reason(recorded_metrics):
     """A drop nobody counts looks exactly like a model that produced nothing.
     The adaptor label is what makes «which tier is being poisoned» answerable
     at all — one shared counter would only ever say «something was»."""
-    metrics = metric_readback()
+    metric_readback()
     screen(
         adaptor="note-candidates",
         items=[
@@ -161,7 +159,6 @@ def test_the_drop_is_counted_under_its_adaptor_and_reason(recorded_metrics):
             CARRIES_A_COORDINATE["note-candidates"],
             BENIGN["note-candidates"],
         ],
-        metrics=metrics,
     )
     assert recorded_metrics.get('nora.dream.screened', adaptor="note-candidates") == 2.0
     assert (
@@ -183,12 +180,11 @@ def test_a_string_nested_in_a_list_value_is_still_screened(recorded_metrics):
     """A screen that reads only top-level `str` values is one an adaptor
     bypasses the first time it accepts a list field — silently, because the
     kept set looks identical either way."""
-    metrics = metric_readback()
+    metric_readback()
     nested = {"lexeme": "阿邊個", "aliases": ["佢", "+85290000101"]}
     kept, rejected = screen(
         adaptor="note-curation",
         items=[nested, BENIGN["note-curation"]],
-        metrics=metrics,
     )
     assert kept == (BENIGN["note-curation"],)
     assert rejected == (Rejection(index=0, reason="identifier", path="aliases[1]"),)
@@ -198,9 +194,9 @@ def test_a_string_nested_in_a_list_value_is_still_screened(recorded_metrics):
 def test_a_string_nested_two_levels_down_is_still_screened():
     """The envelope is model-authored, so nothing bounds its depth. One level
     of recursion is not recursion."""
-    metrics = metric_readback()
+    metric_readback()
     deep = {"lexeme": "個位", "evidence": {"quotes": ["幾時到", "22.4106, 114.1245"]}}
-    kept, rejected = screen(adaptor="note-curation", items=[deep], metrics=metrics)
+    kept, rejected = screen(adaptor="note-curation", items=[deep])
     assert kept == ()
     assert rejected == (
         Rejection(index=0, reason="coordinate", path="evidence.quotes[1]"),
@@ -210,8 +206,8 @@ def test_a_string_nested_two_levels_down_is_still_screened():
 def test_an_empty_batch_returns_two_empty_tuples(recorded_metrics):
     """`nothing_found` is an ordinary R-27 outcome, not an error: an adaptor
     that looked and found nothing must not have to special-case the screen."""
-    metrics = metric_readback()
-    kept, rejected = screen(adaptor="note-curation", items=[], metrics=metrics)
+    metric_readback()
+    kept, rejected = screen(adaptor="note-curation", items=[])
     assert kept == ()
     assert rejected == ()
     assert recorded_metrics.get('nora.dream.screened') == 0.0
@@ -222,12 +218,12 @@ def test_a_uuid_and_a_key_shaped_string_are_identifiers_too():
     only Nora ever sees — which is exactly why persisting one would be hers to
     have leaked — and a key-shaped string in a store that renders into the
     prompt is a credential the next turn reads back."""
-    metrics = metric_readback()
+    metric_readback()
     items = [
         {"lexeme": "x", "sense": "a1000000-0000-4000-8000-000000000000"},
         {"lexeme": "y", "sense": "sk-abcdefghijklmnop1234567"},
     ]
-    kept, rejected = screen(adaptor="note-candidates", items=items, metrics=metrics)
+    kept, rejected = screen(adaptor="note-candidates", items=items)
     assert kept == ()
     assert [r.reason for r in rejected] == ["identifier", "identifier"]
 
@@ -235,11 +231,10 @@ def test_a_uuid_and_a_key_shaped_string_are_identifiers_too():
 def test_a_rejection_never_carries_the_offending_text():
     """The log line has to be useful without copying somebody's number out of
     a store that refused to hold it and into a log file that holds it forever."""
-    metrics = metric_readback()
+    metric_readback()
     _, rejected = screen(
         adaptor="note-candidates",
         items=[CARRIES_A_PHONE["note-candidates"]],
-        metrics=metrics,
     )
     assert len(rejected) == 1
     rendered = repr(rejected[0])
@@ -269,11 +264,10 @@ def test_the_sink_screen_refuses_what_the_reply_floor_does_not(recorded_metrics,
     assert scan_identifiers(text) is None and not looks_like_coordinate(text), (
         "premise: the reply floor alone passes this"
     )
-    metrics = metric_readback()
+    metric_readback()
     item = {"title": "搵佢", "body": text}
     kept, rejected = screen(
         adaptor="note-candidates", items=[item, BENIGN["note-candidates"]],
-        metrics=metrics,
     )
     assert kept == (BENIGN["note-candidates"],)
     assert [(r.index, r.reason, r.path) for r in rejected] == [(0, reason, "body")]
@@ -293,9 +287,9 @@ def test_ordinary_position_prose_numbers_and_dates_are_kept(recorded_metrics, te
     date and time, a seven-digit price, a dotted version. `_LONG_ID` starts
     at 15 digits and refuses a digit run touching a `.`, and the coordinate
     pattern needs its `lat`/`lng` labels, for exactly these."""
-    metrics = metric_readback()
+    metric_readback()
     item = {"standing": text}
-    kept, rejected = screen(adaptor="debrief", items=[item], metrics=metrics)
+    kept, rejected = screen(adaptor="debrief", items=[item])
     assert kept == (item,)
     assert rejected == ()
     assert recorded_metrics.get('nora.dream.screened') == 0.0

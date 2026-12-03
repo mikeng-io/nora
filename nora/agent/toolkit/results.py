@@ -67,19 +67,19 @@ def _send_status(
     return HELD if deliverer.held_count > held_before else REFUSED
 
 
-def _record(metrics, tool: str, status: str, **detail: object) -> None:
+def _record(tool: str, status: str, **detail: object) -> None:
     """Count and log a call to a tool that has no counter of its own."""
     _TOOL_CALLS.add(1, {"tool": tool, "status": status})
     _log_call(tool, status, **detail)
 
 
-def _record_room(metrics, tool: str, status: str, **detail: object) -> None:
+def _record_room(tool: str, status: str, **detail: object) -> None:
     """The same, for the three room-scoped tools."""
     _ROOM_LOOKUPS.add(1, {"tool": tool, "status": status})
     _log_call(tool, status, **detail)
 
 
-def _record_media(metrics, status: str, *, cached: bool = False, **detail: object) -> None:
+def _record_media(status: str, *, cached: bool = False, **detail: object) -> None:
     """`nora_media_fetch_total{status,cached,caller}`, plus the uniform log line."""
     caller, _persist = _MEDIA_READ.get()
     _MEDIA_FETCH.add(1, {"cached": str(cached).lower(), "caller": caller, "status": status})
@@ -95,16 +95,16 @@ _QUERY_FRAME = (
 )
 
 
-def _record_created(metrics, status: str, **detail: object) -> None:
+def _record_created(status: str, **detail: object) -> None:
     """`remind`'s two counters, incremented together."""
     outcome: Outcome = "ok" if status == "created" else "unavailable"
     _REMINDERS_CREATED.add(1, {"outcome": outcome, "reason": status})
     if status == "created":
-        _record(metrics, "remind", "ok", **detail)
+        _record("remind", "ok", **detail)
     elif status == "unavailable":
-        _record(metrics, "remind", "unavailable", **detail)
+        _record("remind", "unavailable", **detail)
     else:
-        _record(metrics, "remind", "refused", reason=status, **detail)
+        _record("remind", "refused", reason=status, **detail)
 
 
 _ROLLUP_TIME = (

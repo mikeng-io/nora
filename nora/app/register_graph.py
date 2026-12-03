@@ -18,9 +18,8 @@ from nora.domain.memory_graph import (
 
 
 class RegisterGraphLinks:
-    def __init__(self, *, graph: MemoryGraph, records: Any, metrics: Any = None) -> None:
+    def __init__(self, *, graph: MemoryGraph, records: Any) -> None:
         self.graph, self.records = graph, records
-        self.metrics = metrics if metrics is not None else None
 
     async def project(
         self, item: Any, session_id: int, *, selected: tuple[Key, ...] | None = None

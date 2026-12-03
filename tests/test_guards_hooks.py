@@ -36,8 +36,7 @@ class FakeAfterEvent:
 
 
 def _guard(metrics=None):
-    return ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-                      metrics=metrics or metric_readback())
+    return ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL)
 
 
 def test_before_tool_allows_a_valid_call():

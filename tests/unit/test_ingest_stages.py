@@ -75,9 +75,9 @@ async def test_audit_failure_drops_the_message_and_never_raises(monkeypatch):
         raise RuntimeError("disk full")
 
     monkeypatch.setattr(store, "append", _boom)
-    metrics = metric_readback()
+    metric_readback()
 
-    recorded = await audit.run(message=_msg(), audit=store, metrics=metrics)
+    recorded = await audit.run(message=_msg(), audit=store)
 
     assert recorded is None
     assert store.rows == []
@@ -90,9 +90,9 @@ async def test_audit_failure_counts_nora_errors_total_stage_ambient(recorded_met
         raise RuntimeError("disk full")
 
     monkeypatch.setattr(store, "append", _boom)
-    metrics = metric_readback()
+    metric_readback()
 
-    await audit.run(message=_msg(), audit=store, metrics=metrics)
+    await audit.run(message=_msg(), audit=store)
 
     assert recorded_metrics.get('nora.stage.unavailable', stage="ambient") == 1
 
@@ -106,17 +106,17 @@ async def test_an_unmapped_sender_is_audited_but_never_fed(recorded_metrics):
     conditional on identity."""
     store = FakeRecordStore()
     fake_memory = FakeMemory()
-    metrics = metric_readback()
+    metric_readback()
     persons = Persons(by_person={}, index={})   # nobody mapped
     spawned: list = []
     msg = _msg(sender_id="+85299999999")
 
-    person = await identity.run(message=msg, metrics=metrics, access=IdentityAccess.for_files(
+    person = await identity.run(message=msg, access=IdentityAccess.for_files(
         persons=persons, policy=permissive_policy()))
     assert person is None
 
     recorded = await audit.run(
-        message=msg, audit=store, metrics=metrics, person=person
+        message=msg, audit=store, person=person
     )
     assert recorded == 1
     assert len(store.rows) == 1
@@ -129,7 +129,7 @@ async def test_an_unmapped_sender_is_audited_but_never_fed(recorded_metrics):
     assert recorded_metrics.get('nora.unmapped.senders', platform="signal") == 1
 
     await memory_feed.run(
-        message=msg, person=person, memory=fake_memory, metrics=metrics,
+        message=msg, person=person, memory=fake_memory,
         spawn=spawned.append,
     )
 
@@ -152,7 +152,7 @@ async def test_memory_feed_runs_off_the_listener_path():
     spawned: list = []
 
     await memory_feed.run(
-        message=msg, person=person, memory=fake_memory, metrics=metrics,
+        message=msg, person=person, memory=fake_memory,
         spawn=spawned.append,
     )
 
@@ -173,17 +173,17 @@ async def test_a_policy_error_becomes_a_no_engage_decision():
     """TriggerTextPolicy cannot raise, but ClassifierPolicy will. Under R-5 a
     gate that propagates would take the listener down; the decision must
     degrade closed."""
-    metrics = metric_readback()
+    metric_readback()
 
-    decision = await gate.run(message=_msg(), policy=_RaisingPolicy(), metrics=metrics)
+    decision = await gate.run(message=_msg(), policy=_RaisingPolicy())
 
     assert decision.engage is False
     assert decision.reason == "policy_error"
 
 
 async def test_a_policy_error_counts_nora_errors_total_stage_engage_gate(recorded_metrics):
-    metrics = metric_readback()
+    metric_readback()
 
-    await gate.run(message=_msg(), policy=_RaisingPolicy(), metrics=metrics)
+    await gate.run(message=_msg(), policy=_RaisingPolicy())
 
     assert recorded_metrics.get('nora.stage.unavailable', stage="engage_gate") == 1

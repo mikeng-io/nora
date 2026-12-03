@@ -77,18 +77,6 @@ class _Audit:
         return []
 
 
-class _Metrics:
-    def __init__(self) -> None:
-        self.counts: dict[tuple, float] = {}
-
-    def inc(self, name, **labels) -> None:
-        key = (name, tuple(sorted(labels.items())))
-        self.counts[key] = self.counts.get(key, 0.0) + 1.0
-
-    def total(self, name) -> float:
-        return sum(v for (n, _), v in self.counts.items() if n == name)
-
-
 def _persons() -> Persons:
     return Persons(
         by_person={"blake_lindqvist": BLAKE},
@@ -105,10 +93,10 @@ def _msg(body: str = "今晚食咩", sender: str = "uuid-blake") -> NormalizedMe
     )
 
 
-def _assembler(memory, *, metrics=None, tagger_conclusions=8) -> TranscriptInjection:
+def _assembler(memory, *, tagger_conclusions=8) -> TranscriptInjection:
     return TranscriptInjection(
         audit=_Audit(), memory=memory, persons=_persons(), context_window=10,
-        metrics=metrics or _Metrics(), ai_peer="nora",
+        ai_peer="nora",
         tagger_card_conclusions=tagger_conclusions,
     )
 
@@ -259,15 +247,13 @@ async def test_an_empty_card_for_a_mapped_person_is_counted(recorded_metrics):
     nothing says why. The counter does not disambiguate those four; it makes «her card
     stopped appearing» visible at all.
     """
-    metrics = _Metrics()
-    await _assemble(_Memory(card=()), metrics=metrics)
+    await _assemble(_Memory(card=()))
 
     assert recorded_metrics.get('nora.peer.card.empty') == 1.0
 
 
 async def test_a_present_card_is_not_counted_as_empty(recorded_metrics):
-    metrics = _Metrics()
-    await _assemble(_Memory(), metrics=metrics)
+    await _assemble(_Memory())
 
     assert recorded_metrics.get('nora.peer.card.empty') == 0.0
 
@@ -338,7 +324,7 @@ async def test_a_tag_turn_carries_the_rooms_account_through_assemble_and_prefill
     culture.reads.clear()
     assembler = TranscriptInjection(
         audit=_Audit(), memory=_Memory(), persons=_persons(), context_window=10,
-        metrics=_Metrics(), ai_peer="nora", policy=_Policy(),  # type: ignore[arg-type]
+        ai_peer="nora", policy=_Policy(),  # type: ignore[arg-type]
         culture=culture,
     )
     ctx = await assembler.assemble(

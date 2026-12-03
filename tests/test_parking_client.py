@@ -169,12 +169,11 @@ async def test_parking_client_no_status_when_basic_unavailable(monkeypatch):
 
 def _parking_status_tool(parking_source):
     from nora.agent.tools import build_tool_specs
-    from nora.testing.metrics import metric_readback
 
     specs = build_tool_specs(
         store=None, conversation_id="c", conversation_type="group",
         persons=None, honcho=None, deliverer=None, room=None,
-        transit_source=None, parking_source=parking_source, metrics=metric_readback(),
+        transit_source=None, parking_source=parking_source,
     )
     return next(s for s in specs if s.name == "parking_status")
 

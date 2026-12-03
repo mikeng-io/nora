@@ -70,7 +70,7 @@ async def _run(*, store, backend, speak):
     metrics = metric_readback()
     poller = ComputeJobPoller(
         policy=permissive_policy(), store=store, backends={"subagent": backend}, speak=speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda coro: None), metrics=metrics,
+        slots=ConversationSlots(maxlen=16, spawn=lambda coro: None),
         tick_seconds=1.0, clock=lambda: datetime.now(UTC),
     )
     await poller.tick()

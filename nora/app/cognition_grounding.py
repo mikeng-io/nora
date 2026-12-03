@@ -631,7 +631,6 @@ def build_grounder(
     place_release: Callable[[str, str], Awaitable[bool]] | None = None,
     self_account: Callable[[str], Awaitable[CultureRevision | None] | None] | None = None,
     self_profile: Callable[[str], Awaitable[tuple[ProfileLine, ...]] | None] | None = None,
-    metrics: Any = None,
     memo_index: Callable[[str], Awaitable[Sequence[Memo]]] | None = None,
     topic_index: Callable[[str], Awaitable[Sequence[Any]]] | None = None,
     pending_reminds: Callable[[], Awaitable[Sequence[Reminder]]] | None = None,
@@ -864,7 +863,6 @@ def build_grounder(
             lines = await read_profile(
                 self_profile(unit),
                 stage="cognition_self_profile", platform="cognition",
-                metrics=metrics,
             )
             if lines is not None:
                 profile_view = ProfileView(entity="nora", of="nora", lines=lines)
@@ -876,7 +874,7 @@ def build_grounder(
         elif context is None:
             account = await read_culture(
                 None if self_account is None else self_account(unit),
-                stage="cognition_self", platform="cognition", metrics=metrics,
+                stage="cognition_self", platform="cognition",
             )
         source_objects, source_objects_more, retained_objects, retained_more = (
             await _source_objects(

@@ -166,8 +166,7 @@ async def _finalize(index: int, ctx: dict[str, Any], *, subject: Any,
             rooms=scope.rooms, profile_keys=scope.profile_keys, events=subset)
         after = await state_mod.snapshot(
             cast(AsyncEngine, reads), unit=scope.unit, rooms=scope.rooms,
-            profile_keys=scope.profile_keys, now_ms=_now_ms(),
-            metrics=None)
+            profile_keys=scope.profile_keys, now_ms=_now_ms())
     diff = state_mod.diff(before, after)
     causes = _evidence_causes(
         ctx, subset, trajectory, scope=scope, session_id=session_id,

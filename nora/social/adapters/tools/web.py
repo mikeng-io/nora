@@ -32,7 +32,6 @@ log = logging.getLogger("nora.tools")
 
 def _make_web_search(deps):
     content_checks = deps.content_checks
-    metrics = deps.metrics
     search_source = deps.search_source
     _search_person_names = deps._search_person_names
 
@@ -59,7 +58,7 @@ def _make_web_search(deps):
         # must never be searched — it is unsafe at every exit — so it is blocked
         # BEFORE the call, and `nothing_found` rather than a fourth state: from where
         if scan_identifiers(query, content_checks=content_checks) is not None:
-            _record(metrics, "web_search", "nothing_found", reason="identifier")
+            _record("web_search", "nothing_found", reason="identifier")
             return {
                 "status": "nothing_found",
                 "note": "I won't put something that looks like a phone number or ID "
@@ -69,7 +68,7 @@ def _make_web_search(deps):
         # bare «22.31,114.16», so a `where_is` fallback coordinate the model just
         # received could otherwise ride a search query to Tavily. The R-28 barrier
         if content_checks and _looks_like_coordinate(query):
-            _record(metrics, "web_search", "nothing_found", reason="coordinate")
+            _record("web_search", "nothing_found", reason="coordinate")
             return {
                 "status": "nothing_found",
                 "note": "I won't search a raw coordinate. Say the place by name.",
@@ -83,7 +82,7 @@ def _make_web_search(deps):
         if search_source is None:
             # No client wired — `[search]` is off (it ships inert) or the
             # services are unreachable. `unavailable`, never a silent empty (R-5).
-            _record(metrics, "web_search", "unavailable")
+            _record("web_search", "unavailable")
             return dict(_SEARCH_OFF)
         try:
             out = await search_source.search(query=query)
@@ -93,7 +92,6 @@ def _make_web_search(deps):
             log.exception("web_search failed")
             out = dict(_SEARCH_OFF)
         _record(
-            metrics,
             "web_search",
             out["status"],
             results=len(out.get("results") or ()),
@@ -137,7 +135,6 @@ def _make_web_fetch(deps):
             conversation_id=deps.conversation_id,
             fetch_source=deps.fetch_source,
             fetched_pages=deps.fetched_pages,
-            metrics=deps.metrics,
             search_source=deps.search_source,
             now_fn=deps.now_fn,
         )
@@ -155,10 +152,10 @@ def _make_web_fetch(deps):
 async def _web_fetch__guards(c):
     c.file_code = quoted_handle_code(c.url)
     if c.file_code is not None:
-        _record(c.metrics, "web_fetch", "nothing_found", reason="file_handle")
+        _record("web_fetch", "nothing_found", reason="file_handle")
         return (True, None, _with_note(_file_handle_pointer(c.file_code), _FETCH_NOTES))
     if not c.url.startswith(("http://", "https://")):
-        _record(c.metrics, "web_fetch", "nothing_found", reason="not_a_url")
+        _record("web_fetch", "nothing_found", reason="not_a_url")
         return (
             True,
             None,
@@ -169,7 +166,7 @@ async def _web_fetch__guards(c):
         )
     c.decoded_url = urllib.parse.unquote(c.url)
     if scan_identifiers(c.decoded_url, content_checks=c.content_checks) is not None:
-        _record(c.metrics, "web_fetch", "nothing_found", reason="identifier")
+        _record("web_fetch", "nothing_found", reason="identifier")
         return (
             True,
             None,
@@ -181,7 +178,7 @@ async def _web_fetch__guards(c):
             },
         )
     if c.content_checks and _looks_like_coordinate(c.decoded_url):
-        _record(c.metrics, "web_fetch", "nothing_found", reason="coordinate")
+        _record("web_fetch", "nothing_found", reason="coordinate")
         return (
             True,
             None,
@@ -194,7 +191,7 @@ async def _web_fetch__guards(c):
         )
     c.fetch_client = c.fetch_source if c.fetch_source is not None else c.search_source
     if c.fetch_client is None:
-        _record(c.metrics, "web_fetch", "unavailable")
+        _record("web_fetch", "unavailable")
         return (True, None, dict(_FETCH_OFF))
     c.text: str | None = None
     c.provenance: dict[str, Any] = {}
@@ -217,7 +214,7 @@ async def _web_fetch__guards(c):
             log.exception("web_fetch failed")
             c.out = dict(_FETCH_OFF)
         if c.out.get("status") != "ok":
-            _record(c.metrics, "web_fetch", c.out.get("status", "unavailable"))
+            _record("web_fetch", c.out.get("status", "unavailable"))
             return (True, None, _with_note(dict(c.out), _FETCH_NOTES))
         c.text = str(c.out.get("text") or "")
         c.provenance = {
@@ -259,7 +256,6 @@ async def _web_fetch__serve(c):
         saved_copy=bool(c.provenance.get("saved_copy")),
     )
     _record(
-        c.metrics,
         "web_fetch",
         c.served["status"],
         cached=c.cached,

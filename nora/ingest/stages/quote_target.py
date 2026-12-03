@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from typing import Any
 
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import RecordStore
@@ -25,7 +24,7 @@ from nora.obs.logging import STAGE_UNAVAILABLE
 log = logging.getLogger("nora.ingest.quote_target")
 
 
-async def run(*, message: NormalizedMessage, audit: RecordStore, metrics: Any) -> NormalizedMessage:
+async def run(*, message: NormalizedMessage, audit: RecordStore) -> NormalizedMessage:
     quote = message.quote
     # SIGNAL ONLY. It is the one network that quotes a revision: WhatsApp,
     # Instagram and Discord quote the parent's own timestamp, and running the

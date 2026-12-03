@@ -65,8 +65,8 @@
   {
     "name": "the scoped computer is wired to the owner at composition",
     "file": "nora/app/composition_computer.py",
-    "old": "        engine=engine,\n        metrics=metrics,\n        op_clock=op_clock,\n        owner=owner,\n    )",
-    "new": "        engine=engine,\n        metrics=metrics,\n        op_clock=op_clock,\n    )",
+    "old": "        engine=engine,\n        op_clock=op_clock,\n        owner=owner,\n    )",
+    "new": "        engine=engine,\n        op_clock=op_clock,\n    )",
     "target": "tests/integration/test_composition_unwind.py::test_a_scoped_computer_acquisition_unwinds_redis_and_journal"
   },
   {

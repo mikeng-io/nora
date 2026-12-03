@@ -6,7 +6,7 @@ fire-and-forget spawn is tracked in, the retention prune sweep, the `Debounce`
 TTL sweep, and per-adapter restart-with-backoff supervision.
 `nora.app.composition.build_dependencies` constructs them for production
 traffic. It takes **dependencies, not config**: the composition root passes a
-store, metrics, adapters and intervals, never `Config` itself (`nora.app` is one
+store, adapters and intervals, never `Config` itself (`nora.app` is one
 of only two packages allowed to read it — see `nora/app/composition.py` — and
 `runtime.py` deliberately isn't one of them).
 
@@ -122,7 +122,7 @@ class _PrunableStore(Protocol):
     async def prune_all(self) -> int: ...
 
 
-async def prune_loop(store: _PrunableStore, metrics: Any, *, interval_seconds: float) -> None:
+async def prune_loop(store: _PrunableStore, *, interval_seconds: float) -> None:
     """The retention sweep: sleep, prune, log a non-zero count,
     and on failure log + count `nora_errors_total{stage=prune}` and keep looping
     — a failing sweep must never take the loop, or the process, down with it.
@@ -153,7 +153,7 @@ class _EmbedsIndexNodes(Protocol):
 
 
 async def memory_drain_loop(
-    store: _DrainsIndexQueue, metrics: Any, *, interval_seconds: float,
+    store: _DrainsIndexQueue, *, interval_seconds: float,
     embed: _EmbedsIndexNodes | None = None,
 ) -> None:
     """Re-project what the memory index queued, `prune_loop`'s shape: sleep, drain, and on
@@ -195,7 +195,7 @@ class _SweepsComputerSessions(Protocol):
 
 
 async def computer_sweep_loop(
-    sweeper: _SweepsComputerSessions, metrics: Any, *, interval_seconds: float,
+    sweeper: _SweepsComputerSessions, *, interval_seconds: float,
 ) -> None:
     """Expire idle computer sessions, `prune_loop`'s
     shape and discipline: sleep, sweep, log a non-zero count, and on failure
@@ -221,7 +221,7 @@ class _TicksComputerQueue(Protocol):
 
 
 async def computer_queue_loop(
-    runner: _TicksComputerQueue, metrics: Any, *, tick_seconds: float = 1.0,
+    runner: _TicksComputerQueue, *, tick_seconds: float = 1.0,
 ) -> None:
     """Grant the scope FIFOs and sweep dead grants
     (`nora.app.computer_queue.ComputerQueueRunner`), `prune_loop`'s
@@ -245,7 +245,7 @@ class _SweepsBrowserTabs(Protocol):
 
 
 async def computer_browser_sweep_loop(
-    manager: _SweepsBrowserTabs, metrics: Any, *, interval_seconds: float,
+    manager: _SweepsBrowserTabs, *, interval_seconds: float,
 ) -> None:
     """Expire idle task-owned tabs and stop idle browsers
     (`ScopeBrowserManager.sweep`), `computer_sweep_loop`'s discipline.
@@ -275,12 +275,11 @@ class ComputerLifecycle:
     """
 
     def __init__(self, *, runner: Any = None, manager: Any = None,
-                 metrics: Any, sweep_seconds: float,
+                 sweep_seconds: float,
                  tick_seconds: float = 1.0, sessions: Any = None,
                  session_seconds: float = 300.0) -> None:
         self._runner = runner
         self._manager = manager
-        self._metrics = metrics
         self._sweep_seconds = sweep_seconds
         self._tick_seconds = tick_seconds
         self._sessions = sessions
@@ -298,13 +297,13 @@ class ComputerLifecycle:
         self._spawned = True
         if self._sessions is not None:
             self._loops.append(background.spawn(computer_sweep_loop(
-                self._sessions, self._metrics, interval_seconds=self._session_seconds)))
+                self._sessions, interval_seconds=self._session_seconds)))
         if self._runner is not None:
             self._loops.append(background.spawn(computer_queue_loop(
-                self._runner, self._metrics, tick_seconds=self._tick_seconds)))
+                self._runner, tick_seconds=self._tick_seconds)))
         if self._manager is not None:
             self._loops.append(background.spawn(computer_browser_sweep_loop(
-                self._manager, self._metrics,
+                self._manager,
                 interval_seconds=self._sweep_seconds)))
 
     async def close(self, *, settle_seconds: float = 3.0) -> None:
@@ -334,7 +333,7 @@ class _ProbesComputerd(Protocol):
 
 
 async def computer_probe_loop(
-    probe: _ProbesComputerd, metrics: Any, *, interval_seconds: float,
+    probe: _ProbesComputerd, *, interval_seconds: float,
 ) -> None:
     """Ask computerd whether it answers, on a clock (DEC-261): the first probe
     straight away (the series has no value until it runs) and then every
@@ -354,9 +353,7 @@ async def computer_probe_loop(
 
 async def debounce_sweep_loop(
     debounce: tag_module.Debounce,
-    metrics: Any,
-    *,
-    interval_seconds: float,
+    *, interval_seconds: float,
     ttl_seconds: float,
 ) -> None:
     """Keeps `Debounce._last` bounded: `nora/tag.py` grows one entry per
@@ -387,9 +384,7 @@ class _ClosesParticipationWindows(Protocol):
 
 async def participation_loop(
     trigger: _ClosesParticipationWindows,
-    metrics: Any,
-    *,
-    tick_seconds: float,
+    *, tick_seconds: float,
     sweep_ttl_seconds: float,
 ) -> None:
     """The participation occasion's clock.
@@ -440,9 +435,7 @@ class SupervisedAdapter:
 
 async def supervise_adapter(
     adapter: SupervisedAdapter,
-    metrics: Any,
-    *,
-    base_delay_seconds: float = 1.0,
+    *, base_delay_seconds: float = 1.0,
     max_delay_seconds: float = 60.0,
 ) -> None:
     """Runs `adapter.listen()` forever, restarting with capped exponential
@@ -471,12 +464,11 @@ async def supervise_adapter(
 def start_adapters(
     background: BackgroundTasks,
     adapters: Sequence[SupervisedAdapter],
-    metrics: Any,
 ) -> list[asyncio.Task[None]]:
     """Spawns one supervised task per adapter, tracked by `background` like
     every other fire-and-forget coroutine — the strong-reference requirement
     applies here too."""
-    return [background.spawn(supervise_adapter(a, metrics)) for a in adapters]
+    return [background.spawn(supervise_adapter(a)) for a in adapters]
 
 
 # ---------------------------------------------------------------------------
@@ -871,7 +863,7 @@ async def _dream_run(
 
 async def _dream_adaptor_once(
     *, adaptor: DreamAdaptor, runtime: _AdaptorRunner,
-    record: _SinceReadable, language: _ConsolidationCursor, metrics: Any,
+    record: _SinceReadable, language: _ConsolidationCursor,
     key: str, safety_lag: int, quiet_seconds: float, max_age_seconds: float,
     batch_limit: int,
     media_join: MediaJoin | None = None,
@@ -927,7 +919,7 @@ async def _dream_adaptor_once(
     evidence: _KeyEvidence | None = getattr(adaptor, "evidence", None)
     if evidence is not None:
         return await _dream_evidence_once(
-            adaptor=adaptor, runtime=runtime, language=language, metrics=metrics,
+            adaptor=adaptor, runtime=runtime, language=language,
             evidence=evidence, key=key, sched=sched, batch_limit=batch_limit,
             max_age_seconds=max_age_seconds,
         )
@@ -1090,7 +1082,7 @@ async def _dream_adaptor_once(
 
 async def _dream_evidence_once(
     *, adaptor: DreamAdaptor, runtime: _AdaptorRunner,
-    language: _ConsolidationCursor, metrics: Any, evidence: _KeyEvidence,
+    language: _ConsolidationCursor, evidence: _KeyEvidence,
     key: str, sched: AdaptorSchedule | None, batch_limit: int,
     max_age_seconds: float,
 ) -> str | None:
@@ -1143,8 +1135,7 @@ async def _dream_evidence_once(
 
 async def dream_loop(
     record: _SinceReadable, language: _ConsolidationCursor,
-    metrics: Any, *,
-    scopes: Callable[[], Sequence[str]], tick_seconds: float,
+    *, scopes: Callable[[], Sequence[str]], tick_seconds: float,
     safety_lag: int, quiet_seconds: float, max_age_seconds: float,
     batch_limit: int,
     media_join: MediaJoin | None = None,
@@ -1329,7 +1320,7 @@ async def dream_loop(
                     lease.deadline = unit_deadline
                     status = await _dream_adaptor_once(
                         adaptor=adaptor, runtime=runner, record=record,
-                        language=language, metrics=metrics, key=key,
+                        language=language, key=key,
                         safety_lag=safety_lag, quiet_seconds=quiet_seconds,
                         max_age_seconds=max_age_seconds, batch_limit=batch_limit,
                         media_join=media_join,

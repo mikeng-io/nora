@@ -71,7 +71,7 @@ def _setup(*, wired: bool = True, reply_quiet_seconds: float = 600.0):
         access=IdentityAccess.for_files(
             persons=Persons(by_person={}, index={}), policy=permissive_policy()),
         policy=TriggerTextPolicy("nora.000"), allowlist=permissive_policy(),
-        metrics=metrics, spawn=lambda coro: coro.close(), stimulus_wiring=wiring,
+        spawn=lambda coro: coro.close(), stimulus_wiring=wiring,
     )
     return pipeline, audit, store, metrics
 
@@ -122,12 +122,12 @@ async def test_the_stage_refuses_nora_s_item_directly():
     )
     got = await stimulus_stage.run(
         message=_msg(sender=NORA), item="message", row_id=7, person_id=None,
-        wiring=wiring, metrics=metric_readback(),
+        wiring=wiring,
     )
     assert got is None and store.stimuli == []
     control = await stimulus_stage.run(
         message=_msg(), item="message", row_id=8, person_id=None,
-        wiring=wiring, metrics=metric_readback(),
+        wiring=wiring,
     )
     assert control is not None and [s.ref for s in store.stimuli] == ["messages:8"]
 

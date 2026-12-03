@@ -23,7 +23,6 @@ from nora.domain.models import (
 )
 from nora.engagement.mentions import MentionRenderer
 from nora.persons import Persons
-from nora.testing.metrics import metric_readback
 
 PLACEHOLDER = "￼"
 NOW = datetime(2026, 9, 23, 12, 0, tzinfo=UTC)
@@ -108,7 +107,7 @@ async def test_each_text_is_rehydrated_against_the_envelope_it_came_from():
         tagger=None, transcript=(row,), peer_card=(), started_at=0.0,
     )
     out = (await MentionRenderer(
-        persons=persons, display_name="Nora", self_ids=frozenset(), metrics=metric_readback(),
+        persons=persons, display_name="Nora", self_ids=frozenset(),
     ).rehydrate(ctx)).transcript[0]
 
     assert out.body == "ok @Amy come?"

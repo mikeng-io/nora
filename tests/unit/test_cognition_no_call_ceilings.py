@@ -47,7 +47,6 @@ def _runner(model: _ScriptedModel, metrics: RecordedMetrics) -> DreamerAgentRunn
             models=_Models(model), metrics=metrics,
             retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
         ),
-        metrics=metrics,
         param_names={"about": frozenset({"person"}), "note_read": frozenset({"person"})},
     )
 
@@ -154,7 +153,7 @@ def test_every_other_adaptor_keeps_its_per_tool_ceiling():
     `subagent`, which DEC-247's amendment (DEC-282) exempts by name. The sub-agent's own half
     is `tests/unit/test_subagent_worker.py::
     test_the_workers_guard_has_no_call_ceiling_and_every_other_adaptors_keeps_its_own`."""
-    guard = DreamGuard(adaptor="proactive", budgets={"about": 4}, metrics=metric_readback())
+    guard = DreamGuard(adaptor="proactive", budgets={"about": 4})
     message = _veto_after(guard, 4)
     assert message is not None
     assert "You already called about 4 time(s)" in message
@@ -181,7 +180,7 @@ def test_the_session_guard_is_the_same_class_with_the_ceiling_switched_off():
     """The same four calls, the same budget map, one flag: the only difference
     between the session and every other adaptor is `per_tool_ceilings`."""
     guard = DreamGuard(
-        adaptor="cognition", budgets={"about": 4}, metrics=metric_readback(),
+        adaptor="cognition", budgets={"about": 4},
         per_tool_ceilings=False,
     )
     assert _veto_after(guard, 4) is None

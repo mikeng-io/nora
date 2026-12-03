@@ -217,8 +217,7 @@ async def _drive(subject: Any, *, world: Any, steps: list[dict[str, Any]],
             journey_boundary = boundary
             before = await state_mod.snapshot(
                 cast(AsyncEngine, reads), unit=scope.unit, rooms=scope.rooms,
-                profile_keys=scope.profile_keys, now_ms=_now_ms(),
-                metrics=None)
+                profile_keys=scope.profile_keys, now_ms=_now_ms())
         sent = 0
         for step in steps:
             if "send" in step or "envelope" in step:

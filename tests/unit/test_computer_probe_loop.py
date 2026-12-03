@@ -22,7 +22,7 @@ async def test_the_first_probe_runs_before_the_first_sleep() -> None:
             return True
 
     task = asyncio.create_task(
-        computer_probe_loop(Probe(), metric_readback(), interval_seconds=3600)
+        computer_probe_loop(Probe(), interval_seconds=3600)
     )
     await asyncio.wait_for(seen.wait(), 5)
     task.cancel()
@@ -42,8 +42,8 @@ async def test_a_probe_that_raises_is_counted_and_the_loop_keeps_probing(recorde
                 thrice.set()
             raise RuntimeError("down")
 
-    metrics = metric_readback()
-    task = asyncio.create_task(computer_probe_loop(Boom(), metrics, interval_seconds=0.001))
+    metric_readback()
+    task = asyncio.create_task(computer_probe_loop(Boom(), interval_seconds=0.001))
     await asyncio.wait_for(thrice.wait(), 5)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):

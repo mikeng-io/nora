@@ -116,7 +116,6 @@ def _make_routine_read(deps):
             place=place,
             detail=detail,
             clock=deps.clock,
-            metrics=deps.metrics,
             mobility=deps.mobility,
             persons=deps.persons,
             presence_circles=await reader_for(deps).read(),
@@ -331,7 +330,7 @@ def _movement_person__evidence(c):
 
 async def _routine_read__wired(c):
     if c.mobility is None or not c.presence_circles:
-        _record(c.metrics, "routine_read", "unavailable")
+        _record("routine_read", "unavailable")
         return (
             True,
             None,
@@ -353,7 +352,7 @@ async def _routine_read__wired(c):
             raise ValueError("detail")
         c.now_ms = int((c.clock() if c.clock is not None else datetime.now(UTC)).timestamp() * 1000)
     except (TypeError, ValueError):
-        _record(c.metrics, "routine_read", "unavailable", reason="window")
+        _record("routine_read", "unavailable", reason="window")
         return (
             True,
             None,
@@ -498,14 +497,14 @@ async def _routine_read__ok_note(c):
             else ""
         )
     )
-    _record(c.metrics, "routine_read", "ok", people=len(c.people))
+    _record("routine_read", "ok", people=len(c.people))
     return (True, None, {"status": "ok", "window": c.window, "people": c.people, "note": c.ok_note})
     return (False, None, None)
 
 
 async def _routine_read__answer(c):
     c.answer = next((r for r in c.results if r.get("status") != "refused"), c.results[0])
-    _record(c.metrics, "routine_read", str(c.answer["status"]))
+    _record("routine_read", str(c.answer["status"]))
     if c.answer["status"] == "ambiguous":
         return (
             True,

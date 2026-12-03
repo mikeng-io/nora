@@ -270,7 +270,7 @@ class StreamReader:
     def __init__(self, *, platform: str, account_key: str,
                  redis: aioredis.Redis, store: SqlBridgeStore,
                  consumer: str | None = None,
-                 metrics: Any = None, wait_live: Callable[[], Awaitable[None]] | None = None,
+                 wait_live: Callable[[], Awaitable[None]] | None = None,
                  ) -> None:
         self._platform = platform
         self._wait_live = wait_live  # no stream call before the platform is live
@@ -278,7 +278,6 @@ class StreamReader:
         self.stream = stream_name(platform, account_key)
         self._redis = redis
         self._store = store
-        self._metrics = metrics
         self._consumer = consumer or f"nora-{uuid.uuid4().hex[:8]}"
         self._stop = asyncio.Event()
 
@@ -395,7 +394,7 @@ class WorkRunner:
     def __init__(self, *, store: SqlBridgeStore, redis: aioredis.Redis,
                  ingest: Any, engagement: Any, slots: Any,
                  db_locks: DbSpeakingLocks,
-                 adapters: dict[str, Any], gate: Any = None, metrics: Any = None,
+                 adapters: dict[str, Any], gate: Any = None,
                  participation: Any = None, memory_feed: Any = None,
                  stimulus: Any = None, debrief: Any = None,
                  instance: str | None = None, lease_seconds: int = 300,
@@ -414,7 +413,6 @@ class WorkRunner:
         self._db_locks = db_locks      # the cross-process speaking half
         self._adapters = adapters
         self._gate = gate            # RelevanceGate | None (participation eval)
-        self._metrics = metrics
         self._participation = participation  # ParticipationTrigger | None
         self._memory_feed = memory_feed      # memory_feed stage deps bundle | None
         self._stimulus = stimulus            # stimulus_stage.Wiring | None
@@ -1452,7 +1450,7 @@ class WorkRunner:
         await memory_feed_stage.run(
             message=message_from_dict(work.payload["message"]),
             person=person,
-            memory=wiring["memory"], metrics=self._metrics,
+            memory=wiring["memory"],
             spawn=lambda coro: pending.append(coro), absorbed=True,
             on_effect_start=_mark_started)
         if not pending:
@@ -1519,7 +1517,7 @@ class WorkRunner:
                 message=(message_from_dict(sibling)
                          if sibling is not None else None),
                 person_id=work.payload.get("person_id"),
-                wiring=self._stimulus, metrics=self._metrics,
+                wiring=self._stimulus,
                 recorded_at_ms=work.payload.get("enqueued_ms"))
             if outcome == "written":
                 await self._finish(work, "done", {"stimulus_id": sid})
@@ -1534,7 +1532,7 @@ class WorkRunner:
             message=message_from_dict(work.payload["message"]),
             item="message", row_id=work.payload.get("row_id"),
             person_id=work.payload.get("person_id"),
-            wiring=self._stimulus, metrics=self._metrics,
+            wiring=self._stimulus,
             recorded_at_ms=work.payload.get("enqueued_ms"),
             dedupe=True)
         if outcome == "written":

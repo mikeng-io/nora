@@ -396,12 +396,11 @@ async def enqueue(conn: AsyncConnection, item: WorkItem) -> WorkItem:
 class SqlMemoryGraph:
     # ponytail: live walks; precomputed neighbourhoods if measured p95 exceeds 200 ms.
     def __init__(
-        self, engine: AsyncEngine, *, metrics: Any = None, statement_timeout_ms: int = 1000
+        self, engine: AsyncEngine, *, statement_timeout_ms: int = 1000
     ) -> None:
         if statement_timeout_ms <= 0:
             raise ValueError("positive statement timeout required")
         self.engine = engine
-        self.metrics = metrics
         self.statement_timeout_ms = statement_timeout_ms
     async def upsert_entity(self, entity: Entity) -> Entity:
         async with self.engine.begin() as conn:

@@ -37,7 +37,6 @@ from nora.infra.social import (
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeMemoryStore, FakeRosterSource
-from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
@@ -261,7 +260,7 @@ def world(bridge, persons):
         specs = ToolRegistry(social=router).specs(
             store=_NoStore(), conversation_id=room_id, conversation_type="group",
             persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-            metrics=metric_readback(), room=room, **turn,
+            room=room, **turn,
         )
         spec = next(s for s in specs if s.name == "instagram_read")
         return fake, (spec if as_spec else spec.call)
@@ -805,7 +804,7 @@ def test_the_schema_takes_one_of_person_handle_or_link_and_an_optional_read():
         s for s in ToolRegistry().specs(
             store=_NoStore(), conversation_id="g1", conversation_type="group",
             persons=_NoPersons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-            metrics=metric_readback(), room=room,
+            room=room,
         ) if s.name == "instagram_read"
     ]
     schema = adapt(spec).tool_spec["inputSchema"]["json"]
@@ -880,7 +879,7 @@ async def test_an_unreadable_roster_makes_a_handle_story_unavailable(persons, br
     specs = ToolRegistry(social=router).specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metric_readback(), room=room,
+        room=room,
     )
     read = next(s.call for s in specs if s.name == "instagram_read")
 

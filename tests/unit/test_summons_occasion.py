@@ -135,7 +135,6 @@ class World:
             doctrine_store=self.doctrine,
             registry=_registry(content_checks=content_checks),
             runner=self.runner,
-            metrics=self.metrics,
             canary="CANARY-7f3a",
             handle="noraexample",
             mode=mode,

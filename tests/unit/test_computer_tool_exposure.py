@@ -43,7 +43,6 @@ from nora.testing import (
     FakeSandboxRuntime,
     FakeStreamRedis,
 )
-from nora.testing.metrics import metric_readback
 
 NOW = datetime(2026, 2, 1, 12, 0, tzinfo=UTC)
 CID = "g-computer"
@@ -96,7 +95,7 @@ class _Rig:
         return {
             "store": None, "conversation_id": conversation_id,
             "conversation_type": conversation_type, "persons": persons,
-            "honcho": None, "deliverer": None, "metrics": metric_readback(),
+            "honcho": None, "deliverer": None,
             "room": room}
 
 

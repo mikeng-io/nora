@@ -100,15 +100,15 @@
  {
   "name": "(p) a labelled handle: two links sharing its code pick the first",
   "file": "nora/agent/tool_deps.py",
-  "old": "        if found.status == \"ambiguous\":\n            _record_media(self.metrics, \"ambiguous\", candidates=len(found.refs))",
-  "new": "        if False:\n            _record_media(self.metrics, \"ambiguous\", candidates=len(found.refs))",
+  "old": "        if found.status == \"ambiguous\":\n            _record_media(\"ambiguous\", candidates=len(found.refs))",
+  "new": "        if False:\n            _record_media(\"ambiguous\", candidates=len(found.refs))",
   "target": "tests/unit/test_media_fetch_shared_file.py::test_two_link_handles_with_one_code_are_ambiguous_and_fetch_nothing"
  },
  {
   "name": "(q) a link the source does not know falls through to the public download",
   "file": "nora/media/adapters/tools/fetch.py",
-  "old": "if c.shared is None:\n            _record_media(c.metrics, \"unavailable\", reason=\"files_unrecognised\")",
-  "new": "            if False:\n                _record_media(c.metrics, \"unavailable\", reason=\"files_unrecognised\")",
+  "old": "if c.shared is None:\n            _record_media(\"unavailable\", reason=\"files_unrecognised\")",
+  "new": "if False:\n            _record_media(\"unavailable\", reason=\"files_unrecognised\")",
   "target": "tests/unit/test_media_fetch_shared_file.py::test_a_link_the_domain_knows_and_the_source_does_not_is_unavailable"
  },
  {

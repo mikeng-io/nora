@@ -158,14 +158,12 @@ async def test_bridge_mode_builds_the_runtime_and_only_proxies(recorded_metrics,
     try:
         deps = app.deps
         # The runtime is real and complete: elected readers named by the
-        # actual account keys, the inspector on the SAME redis+engine+metrics,
-        # the metrics primed as real series.
+        # actual account keys, the inspector, and the metrics primed as real series.
         rt = deps.bridge_runtime
         assert isinstance(rt, BridgeRuntime)
         assert isinstance(rt.inspector, QueueInspector)
         assert {r.stream for r in rt.readers} == {
             stream_name("signal", "sig-1"), stream_name("discord", "dc-1")}
-        assert all(r._metrics is deps.metrics for r in rt.readers)
         # `get` answers 0 only because prime CREATED the series — an
         # unprimed counter is absent entirely.
         assert recorded_metrics.get(

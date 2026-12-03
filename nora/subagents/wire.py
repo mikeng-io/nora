@@ -17,7 +17,7 @@ class SubjectsWiring:
     subagents_context: Any
 
 
-def subjects(cfg, compute_jobs, document_service, metrics) -> SubjectsWiring:
+def subjects(cfg, compute_jobs, document_service) -> SubjectsWiring:
     # `<subagents>`: this room's sub-agent jobs, tag turn only. `None`
     # while `[subagent]` is off. The worker is attached where the desk's is, once built.
     subagents_context: SubagentsContextReader | None = None
@@ -25,7 +25,6 @@ def subjects(cfg, compute_jobs, document_service, metrics) -> SubjectsWiring:
         subagents_context = SubagentsContextReader(
             jobs=compute_jobs,
             clock=lambda: datetime.now(UTC),
-            metrics=metrics,
             documents=document_service if cfg.documents.enabled else None,
         )
     return SubjectsWiring(subagents_context=subagents_context)

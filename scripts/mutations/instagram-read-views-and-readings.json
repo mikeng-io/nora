@@ -219,8 +219,8 @@
   {
     "name": "the automatic readings are counted as the model's own",
     "file": "nora/agent/toolkit/results.py",
-    "old": "_MEDIA_FETCH.add(1, {\"cached\": str(cached).lower(), \"caller\": caller, \"outcome\": status})",
-    "new": "_MEDIA_FETCH.add(1, {\"cached\": str(cached).lower(), \"caller\": \"model\", \"outcome\": status})",
+    "old": "_MEDIA_FETCH.add(1, {\"cached\": str(cached).lower(), \"caller\": caller, \"status\": status})",
+    "new": "_MEDIA_FETCH.add(1, {\"cached\": str(cached).lower(), \"caller\": \"model\", \"status\": status})",
     "target": "tests/unit/test_instagram_read_readings.py -k counted_apart"
   },
   {

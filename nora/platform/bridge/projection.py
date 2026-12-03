@@ -387,7 +387,6 @@ class ProjectionPublisher:
     def __init__(
         self, *, platform: str, config_path: Path, out_dir: Path,
         account_key: str, config_loader: Callable[[Path], Any], ack_emoji: str,
-        metrics: Any | None = None,
         self_url: str | None = None, self_token: str | None = None,
         reads_url: str | None = None,
     ) -> None:
@@ -404,7 +403,6 @@ class ProjectionPublisher:
         self.account_key = account_key
         self._config_loader = config_loader
         self._ack_emoji = ack_emoji
-        self.metrics = metrics if metrics is not None else None
         self.self_url = self_url
         self._reads_url = reads_url
         self._self_token = self_token

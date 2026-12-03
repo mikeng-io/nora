@@ -70,7 +70,7 @@ def parts(tmp_path, store, request):
         store=store, persons=load_persons(identity), adapters={"signal": adapter},
         records=records,
         doctrine_store=DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora"),
-        canary="CANARY-1", metrics=metrics, secret=b"k" * 32,
+        canary="CANARY-1", secret=b"k" * 32,
         ttl=timedelta(minutes=5), max_attempts=3, max_per_hour=2, max_per_day=3,
         clock=clock,
     )

@@ -443,7 +443,7 @@ Owners = Callable[[str], frozenset[str]]
 
 def _shows(
     item: PersonSocialItem, *, screen: Callable[[str], str | None], render_chars: int,
-    metrics: Any | None, person: str, owners: Owners,
+    person: str, owners: Owners,
 ) -> str | None:
     """What perception made of an item's media, each reading clipped to
     `render_chars`, other people's handles redacted (`_redact`: a reading
@@ -693,7 +693,7 @@ class CharacterPersonAdaptor(EntitySessions):
     def __init__(
         self, *, culture: _CultureStore, evidence: PersonEvidence,
         keys: Mapping[str, PersonKey], screen: Callable[[str], str | None],
-        render_chars: int, metrics: Any | None = None,
+        render_chars: int,
         identity: BackgroundIdentity | None = None,
         clock: Callable[[], datetime] | None = None,
         handle_owners: Callable[[str], frozenset[str]] = lambda _handle: frozenset(),
@@ -710,7 +710,6 @@ class CharacterPersonAdaptor(EntitySessions):
         self._screen = screen
         self._render_chars = render_chars
         self._handle_owners = handle_owners
-        self._metrics = metrics
         self._clock = clock or (lambda: datetime.now().astimezone())
         self._sessions_init()
 
@@ -748,7 +747,7 @@ class CharacterPersonAdaptor(EntitySessions):
             _Shown(
                 item=it,
                 shows=_shows(it, screen=self._screen, render_chars=self._render_chars,
-                             metrics=self._metrics, person=person,
+                             person=person,
                              owners=self._handle_owners),
                 caption=_caption(it.caption, person=person, owners=self._handle_owners),
             )
@@ -1041,7 +1040,6 @@ class CharacterNoraAdaptor(EntitySessions):
     def __init__(
         self, *, culture: _CultureStore, evidence: NoraEvidence,
         keys: Mapping[str, NoraKey], name_of: Callable[[str | None], str],
-        metrics: Any | None = None,
         clock: Callable[[], datetime] | None = None,
         identity: BackgroundIdentity | None = None,
     ) -> None:
@@ -1052,7 +1050,6 @@ class CharacterNoraAdaptor(EntitySessions):
         #: Canonical identity names, never platform-supplied sender labels.
         self._name_of = name_of
         self._identity = identity or BackgroundIdentity(None)
-        self._metrics = metrics
         self._clock = clock or (lambda: datetime.now().astimezone())
         self._sessions_init()
 

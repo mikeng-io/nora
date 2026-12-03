@@ -105,7 +105,7 @@ def _specs(social, *, metrics=None, fire_turn=False, dream_adaptor=""):
     return ToolRegistry(social=social).specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
         persons=_NoPersons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or metric_readback(), room=room,
+        room=room,
         fire_turn=fire_turn, dream_adaptor=dream_adaptor,
     )
 

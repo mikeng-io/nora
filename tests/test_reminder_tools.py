@@ -52,6 +52,7 @@ from tests.fakes import SinkSender
 CONVERSATION = "conv-1"
 TARGET = ConversationTarget("signal", CONVERSATION, "group")
 UNIT = "friends"
+REMINDERS_CREATED = "nora.reminders.created"
 
 # A Wednesday, 19:00 HKT — the clock every test in this file runs against, so
 # «two hours from now» is a literal rather than a computation.
@@ -133,7 +134,6 @@ def _tools(
         persons=persons if persons is not None else _FakePersons(MILES, TYLER),
         honcho=FakeMemoryStore(),
         deliverer=SinkSender(),
-        metrics=metrics or metric_readback(),
         room=room if room is not None else _room(tagger=tagger),
         fire_turn=fire_turn,
         location_trusted=location_trusted,
@@ -202,7 +202,7 @@ async def test_remind_refuses_on_a_fire_turn(recorded_metrics):
     assert result["status"] == "refused"
     assert result["note"]
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="fire_turn") == 1
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="unavailable", reason="fire_turn") == 1
 
 
 async def test_a_tag_turn_is_not_a_fire_turn():
@@ -234,7 +234,7 @@ async def test_remind_refuses_an_unmapped_requester(recorded_metrics):
     assert result["status"] == "refused"
     assert result["note"]
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="unmapped") == 1
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="unavailable", reason="unmapped") == 1
 
 
 # ---- the three caps and the two clock refusals -------------------------------
@@ -251,7 +251,7 @@ async def test_remind_refuses_past_the_pending_cap(recorded_metrics):
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 2
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="too_many") == 1
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="unavailable", reason="too_many") == 1
 
 
 async def test_remind_refuses_a_time_in_the_past(recorded_metrics):
@@ -265,7 +265,7 @@ async def test_remind_refuses_a_time_in_the_past(recorded_metrics):
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="past") == 1
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="unavailable", reason="past") == 1
 
 
 async def test_remind_refuses_inside_min_lead_seconds(recorded_metrics):
@@ -283,7 +283,7 @@ async def test_remind_refuses_inside_min_lead_seconds(recorded_metrics):
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="too_soon") == 1
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="unavailable", reason="too_soon") == 1
 
 
 async def test_remind_refuses_beyond_max_horizon_days(recorded_metrics):
@@ -298,7 +298,7 @@ async def test_remind_refuses_beyond_max_horizon_days(recorded_metrics):
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="too_far") == 1
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="unavailable", reason="too_far") == 1
 
 
 async def test_remind_refuses_a_when_it_cannot_read(recorded_metrics):
@@ -313,7 +313,7 @@ async def test_remind_refuses_a_when_it_cannot_read(recorded_metrics):
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="unparseable") == 1
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="unavailable", reason="unparseable") == 1
 
 
 async def test_remind_is_unavailable_rather_than_broken_without_a_store():
@@ -410,7 +410,7 @@ async def test_a_created_row_carries_the_requesters_own_sentence_and_this_room(r
     assert row.created_at == T0
     assert row.state is ReminderState.PENDING
     assert result["id"] == str(row.id)
-    assert recorded_metrics.get('nora.reminders.created', outcome="ok", reason="created") == 1
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="ok", reason="created") == 1
 
 
 async def test_a_when_without_an_offset_is_read_in_noras_own_zone():
@@ -667,21 +667,10 @@ def test_the_three_tools_are_described_to_the_model():
 # ---- the counter's own documentation ----------------------------------------
 
 def test_every_status_remind_can_emit_is_named_in_the_metric_help():
-    """`nora_reminders_created_total`'s `# HELP` line is the ONLY description of
-    what its `status` axis can hold — the series is unlabelled-by-default in
-    every dashboard until someone reads that line.
+    """Read the reminder counter's reasons from the production call sites.
 
-    Every status `_record_created` can emit must be named there, including
-    `unavailable` (no store is wired at all) and `fire_turn` (R-39); an operator
-    seeing an undocumented one could not tell a genuine status from a typo. Read
-    out of the module SOURCE rather than from a hand-kept list here, so adding a
-    refusal without documenting it is what turns this red.
-
-    TWO patterns are read, not one (DEC-85). The recurrence refusals do not
-    reach `_record_created` as literals — they travel as `_RepeatRefusal`
-    values and are recorded through `rule.status` — so a regex that only knew
-    the call site would find neither `bad_repeat` nor `bad_bound`. Both
-    constructors are matched, and both must name their status in the help text.
+    Recurrence refusals pass through `_RepeatRefusal` before `_record_created`.
+    Count both sources so the reason inventory includes those refusals too.
     """
     import re
     from pathlib import Path
@@ -690,7 +679,7 @@ def test_every_status_remind_can_emit_is_named_in_the_metric_help():
 
     source = "".join(Path(m.__file__).read_text(encoding="utf-8")
                      for m in (reminders, shared))
-    emitted = set(re.findall(r'_record_created\(\s*c\.metrics,\s*"([a-z_]+)"', source))
+    emitted = set(re.findall(r'_record_created\(\s*"([a-z_]+)"', source))
     emitted |= set(re.findall(r'_RepeatRefusal\(\s*\n?\s*"([a-z_]+)"', source))
     assert len(emitted) >= 11, f"expected every status to be a literal; found {emitted}"
     assert {"bad_repeat", "bad_bound"} <= emitted, emitted
@@ -861,7 +850,7 @@ async def test_remind_refuses_a_repeat_it_does_not_have(recorded_metrics):
     assert result["status"] == "refused"
     assert result["note"]
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="bad_repeat") == 1
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="unavailable", reason="bad_repeat") == 1
 
 
 async def test_remind_refuses_a_bound_with_nothing_to_repeat(recorded_metrics):
@@ -876,7 +865,7 @@ async def test_remind_refuses_a_bound_with_nothing_to_repeat(recorded_metrics):
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="bad_bound") == 1
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="unavailable", reason="bad_bound") == 1
 
 
 async def test_remind_refuses_an_until_that_precedes_the_first_occurrence(recorded_metrics):
@@ -893,7 +882,7 @@ async def test_remind_refuses_an_until_that_precedes_the_first_occurrence(record
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="bad_bound") == 1
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="unavailable", reason="bad_bound") == 1
 
 
 async def test_min_lead_seconds_still_holds_for_the_first_occurrence(recorded_metrics):
@@ -912,7 +901,7 @@ async def test_min_lead_seconds_still_holds_for_the_first_occurrence(recorded_me
 
     assert result["status"] == "refused"
     assert await store.count_pending("miles") == 0
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="too_soon") == 1
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="unavailable", reason="too_soon") == 1
 
 
 async def test_a_yearly_recurrence_gets_one_period_of_horizon_headroom():
@@ -1254,7 +1243,7 @@ async def test_a_nonsense_every_n_is_refused_rather_than_silently_becoming_one(r
     assert zero["status"] == "refused"
 
     assert store._rows == {}
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="bad_repeat") == 2
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="unavailable", reason="bad_repeat") == 2
 
 
 async def test_the_repeat_floor_refusal_is_counted(recorded_metrics):
@@ -1266,7 +1255,7 @@ async def test_the_repeat_floor_refusal_is_counted(recorded_metrics):
 
     await tools["remind"](when=SOON, text="起身", repeat="minutely", times=30)
 
-    assert recorded_metrics.get('nora.reminders.created', outcome="unavailable", reason="too_often") == 1
+    assert recorded_metrics.get(REMINDERS_CREATED, outcome="unavailable", reason="too_often") == 1
 
 
 # ---- `remind` under Dreamer provenance ---------------------------------------

@@ -20,11 +20,11 @@ def rig(*, fails=False, permitted=True, observer=None, cap=3, metrics=None):
                         runtime_context='', loaded_at=0.0)
     delivery = Deliverer(store=store, adapter=adapter, target=TARGET, doctrine=doctrine,
                          canary='CANARY', tag_id='tag', nora_sender_id='nora',
-                         message_cap=cap, audience='tag', metrics=metrics,
+                         message_cap=cap, audience='tag',
                          send_permitted=permitted, on_delivered=observer)
     specs = ToolRegistry().specs(store=store, conversation_id='room',
                                 conversation_type='group', persons=None, honcho=None,
-                                deliverer=delivery, metrics=metrics,
+                                deliverer=delivery,
                                 room=SimpleNamespace(platform='signal', conversation_id='room',
                                                      tagger=None), transcript=(ROW,))
     tool = next(s for s in specs if s.name == 'reaction_send')
@@ -69,7 +69,6 @@ async def test_reaction_retracts_progress_before_sending_and_keeps_authored_emoj
         adapter=adapter,
         message=NormalizedMessage("signal", "room", "group", "sender", None, 1000, "", {}),
         tag_id="tag",
-        metrics=metric_readback(),
         spawn=lambda c: tasks.append(asyncio.create_task(c)),
     )
     observer = indicate.DeliverySettler(indicator=indicator,
@@ -106,7 +105,7 @@ async def test_cancel_during_progress_handover_does_not_strand_the_indicator(mon
 
     adapter = FakeAdapter()
     indicator = indicate.Indicator(adapter=adapter, target=TARGET, author='sender',
-        timestamp=1000, tag_id='tag', metrics=metric_readback())
+        timestamp=1000, tag_id='tag')
     indicator.placed.set()
     tasks = []
     observer = indicate.DeliverySettler(indicator=indicator,
@@ -141,7 +140,7 @@ async def test_a_suppressed_resolution_can_resume_after_reaction_failure():
 
     adapter = FakeAdapter()
     indicator = indicate.Indicator(adapter=adapter, target=TARGET, author='sender',
-        timestamp=1000, tag_id='tag', metrics=metric_readback())
+        timestamp=1000, tag_id='tag')
     indicator.placed.set()
     tasks = []
     observer = indicate.DeliverySettler(indicator=indicator,

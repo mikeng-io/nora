@@ -41,7 +41,6 @@ def _msg(*, body="hello", ts=1, sender="+852111", platform="signal") -> Normaliz
 async def _run(audit, memory, persons, metrics=None, **kw):
     return await adoption.backfill(
         audit=audit, memory=memory, persons=persons,
-        metrics=metrics if metrics is not None else metric_readback(),
         start_delay_seconds=0.0, **kw,
     )
 
@@ -297,7 +296,7 @@ async def test_the_sweep_waits_before_touching_the_single_writer():
     await audit.append(message=_msg())
 
     task = asyncio.create_task(adoption.backfill(
-        audit=audit, memory=memory, persons=_persons(), metrics=metric_readback(),
+        audit=audit, memory=memory, persons=_persons(),
         start_delay_seconds=5.0,
     ))
     await asyncio.sleep(0.05)

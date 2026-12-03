@@ -10,7 +10,6 @@ classifier outage — worse than just not engaging.
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import EngageDecision, EngagePolicy
@@ -19,7 +18,7 @@ from nora.obs.logging import STAGE_UNAVAILABLE
 log = logging.getLogger("nora.ingest.gate")
 
 
-async def run(*, message: NormalizedMessage, policy: EngagePolicy, metrics: Any) -> EngageDecision:
+async def run(*, message: NormalizedMessage, policy: EngagePolicy) -> EngageDecision:
     try:
         return await policy.should_engage(message=message)
     except Exception:

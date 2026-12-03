@@ -35,7 +35,6 @@ log = logging.getLogger("nora.tools")
 def _make_remember(deps):
     ai_peer = deps.ai_peer
     honcho = deps.honcho
-    metrics = deps.metrics
     room = deps.room
     _memory_route = deps._memory_route
 
@@ -61,7 +60,7 @@ def _make_remember(deps):
             # Fail-closed on identity, the same refusal `note_create` makes:
             # without a resolved tagger there is no observed peer to attach the
             # fact to, and a conclusion written under a guessed peer id would be a
-            _record(metrics, "remember", "refused", reason="no_tagger")
+            _record("remember", "refused", reason="no_tagger")
             return {
                 "status": "refused",
                 "note": "Nothing was saved: I don't know who you are well enough "
@@ -69,7 +68,7 @@ def _make_remember(deps):
             }
         text = content.strip()
         if not text:
-            _record(metrics, "remember", "refused", reason="empty")
+            _record("remember", "refused", reason="empty")
             return {
                 "status": "refused",
                 "note": "Nothing was saved: there's no fact in that. Say the "
@@ -79,7 +78,7 @@ def _make_remember(deps):
             # The endpoint's own bound (see `_CONCLUSION_MAX_CHARS`): refuse
             # with the fix rather than let the write die as an `unavailable`
             # that reads like memory being down.
-            _record(metrics, "remember", "refused", reason="too_long")
+            _record("remember", "refused", reason="too_long")
             return {
                 "status": "refused",
                 "note": f"Nothing was saved: that's past even a long memory's "
@@ -103,14 +102,14 @@ def _make_remember(deps):
             # THE WHOLE POINT OF THREE STATES: memory got the call and could not
             # commit it. This is `unavailable` — never a silent success, and never
             # a fallback to the note tier (a failed conclusion is a failure;
-            _record(metrics, "remember", "unavailable")
+            _record("remember", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "My memory isn't accepting writes right now, so nothing "
                 "was saved. Say so, never say 記低咗, and don't write it "
                 "down as a note instead.",
             }
-        _record(metrics, "remember", "ok")
+        _record("remember", "ok")
         # ADR 0015: «say 記低咗 only when it is saved» is an OUTPUT rule, so
         # it rides on the one result where it is true.
         return {
@@ -178,7 +177,6 @@ def _make_remember_told(deps):
             valid_until=valid_until,
             content_checks=deps.content_checks,
             lineage=deps.lineage,
-            metrics=deps.metrics,
             profile=deps.profile,
             room=deps.room,
             transcript=deps.transcript,
@@ -197,21 +195,21 @@ def _make_remember_told(deps):
     return remember_told
 
 
-async def _dispute_subject(person: str, tagger, room, metrics, content_checks):
+async def _dispute_subject(person: str, tagger, room, content_checks):
     """Whose account the dispute lands on: the speaker unless `person` names someone here."""
     subject = tagger
     if person.strip():
         view = await room.scope()
         if not view.available:
-            _record(metrics, "profile_dispute", "unavailable", reason="roster")
+            _record("profile_dispute", "unavailable", reason="roster")
             return subject, dict(_PROFILE_DISPUTE_UNAVAILABLE)
         matches = view.find(person)
         if not matches:
             miss = _miss(person, view, content_checks=content_checks)
-            _record(metrics, "profile_dispute", miss["status"], candidates=0)
+            _record("profile_dispute", miss["status"], candidates=0)
             return subject, miss
         if len(matches) > 1:
-            _record(metrics, "profile_dispute", "ambiguous", candidates=len(matches))
+            _record("profile_dispute", "ambiguous", candidates=len(matches))
             return subject, {
                 "status": "ambiguous",
                 **_asked_about(person, content_checks=content_checks),
@@ -225,7 +223,6 @@ async def _dispute_subject(person: str, tagger, room, metrics, content_checks):
 def _make_profile_dispute(deps):
     content_checks = deps.content_checks
     lineage = deps.lineage
-    metrics = deps.metrics
     profile = deps.profile
     room = deps.room
     _now_ms = deps._now_ms
@@ -257,7 +254,7 @@ def _make_profile_dispute(deps):
         # it in one transaction. The line the claim names is matched by code
         tagger = room.tagger
         if tagger is None:
-            _record(metrics, "profile_dispute", "refused", reason="no_tagger")
+            _record("profile_dispute", "refused", reason="no_tagger")
             return {
                 "status": "refused",
                 "note": "Nothing was recorded: I don't know who you are well "
@@ -266,13 +263,13 @@ def _make_profile_dispute(deps):
             }
         text = claim.strip()
         if not text:
-            _record(metrics, "profile_dispute", "refused", reason="empty")
+            _record("profile_dispute", "refused", reason="empty")
             return {
                 "status": "refused",
                 "note": "Nothing was recorded: say what is wrong, one line, then call again.",
             }
         if len(text) > PROFILE_LINE_MAX_CHARS:
-            _record(metrics, "profile_dispute", "refused", reason="too_long")
+            _record("profile_dispute", "refused", reason="too_long")
             return {
                 "status": "refused",
                 "note": f"Nothing was recorded: a dispute fits in "
@@ -284,10 +281,10 @@ def _make_profile_dispute(deps):
         if profile is None or lineage is None or unit is None or not cites:
             # A wiring gap, or a turn no Record message raised: «I couldn't»,
             # never a record.
-            _record(metrics, "profile_dispute", "unavailable", reason="unwired")
+            _record("profile_dispute", "unavailable", reason="unwired")
             return dict(_PROFILE_DISPUTE_UNAVAILABLE)
         subject, blocked = await _dispute_subject(
-            person, tagger, room, metrics, content_checks=content_checks
+            person, tagger, room, content_checks=content_checks
         )
         if blocked is not None:
             return blocked
@@ -307,10 +304,10 @@ def _make_profile_dispute(deps):
             )
         except Exception:
             log.exception("profile_dispute failed")
-            _record(metrics, "profile_dispute", "unavailable")
+            _record("profile_dispute", "unavailable")
             return dict(_PROFILE_DISPUTE_UNAVAILABLE)
         if result.status == "ok":
-            _record(metrics, "profile_dispute", "ok", effect=result.effect)
+            _record("profile_dispute", "ok", effect=result.effect)
             return {
                 "status": "ok",
                 "effect": result.effect,
@@ -318,10 +315,10 @@ def _make_profile_dispute(deps):
                 "note": _PROFILE_DISPUTE_NOTES.get(result.effect or "", "It is recorded."),
             }
         if result.status == "conflict":
-            _record(metrics, "profile_dispute", "unavailable", reason="conflict")
+            _record("profile_dispute", "unavailable", reason="conflict")
             return dict(_PROFILE_DISPUTE_UNAVAILABLE)
         reason = result.refusal.reason if result.refusal else "refused"
-        _record(metrics, "profile_dispute", "refused", reason=reason)
+        _record("profile_dispute", "refused", reason=reason)
         return {
             "status": "refused",
             "note": _PROFILE_DISPUTE_REFUSED_NOTES.get(
@@ -335,7 +332,7 @@ def _make_profile_dispute(deps):
 async def _remember_told__tagger(c):
     c.tagger = c.room.tagger
     if c.tagger is None:
-        _record(c.metrics, "remember", "refused", reason="no_tagger")
+        _record("remember", "refused", reason="no_tagger")
         return (
             True,
             None,
@@ -349,7 +346,7 @@ async def _remember_told__tagger(c):
         )
     c.text = c.content.strip()
     if not c.text:
-        _record(c.metrics, "remember", "refused", reason="empty")
+        _record("remember", "refused", reason="empty")
         return (
             True,
             None,
@@ -362,7 +359,7 @@ async def _remember_told__tagger(c):
             },
         )
     if len(c.text) > PROFILE_LINE_MAX_CHARS:
-        _record(c.metrics, "remember", "refused", reason="too_long")
+        _record("remember", "refused", reason="too_long")
         return (
             True,
             None,
@@ -377,21 +374,21 @@ async def _remember_told__tagger(c):
     c.cites = c.room.trigger_message_ids
     c.unit = c._unit()
     if c.profile is None or c.lineage is None or c.unit is None or (not c.cites):
-        _record(c.metrics, "remember", "unavailable", reason="unwired")
+        _record("remember", "unavailable", reason="unwired")
         return (True, None, dict(_PROFILE_UNAVAILABLE))
     c.subject = c.tagger
     if c.person.strip():
         c.view = await c.room.scope()
         if not c.view.available:
-            _record(c.metrics, "remember", "unavailable", reason="roster")
+            _record("remember", "unavailable", reason="roster")
             return (True, None, dict(_PROFILE_UNAVAILABLE))
         c.matches = c.view.find(c.person)
         if not c.matches:
             c.miss = _miss(c.person, c.view, content_checks=c.content_checks)
-            _record(c.metrics, "remember", c.miss["status"], candidates=0)
+            _record("remember", c.miss["status"], candidates=0)
             return (True, None, c.miss)
         if len(c.matches) > 1:
-            _record(c.metrics, "remember", "ambiguous", candidates=len(c.matches))
+            _record("remember", "ambiguous", candidates=len(c.matches))
             return (
                 True,
                 None,
@@ -426,7 +423,7 @@ async def _remember_told__room(c):
         c.here = c.bound_conversation_id
         c.source = {r.id: r for r in c.transcript or () if r.id in c.cites}
         if set(c.source) != set(c.cites):
-            _record(c.metrics, "remember", "unavailable", reason="source")
+            _record("remember", "unavailable", reason="source")
             return (True, None, dict(_PROFILE_UNAVAILABLE))
         c.said = {
             n: ProfileSaid(ts=r.ts, person_id=r.person_id, room=c.here) for n, r in c.source.items()
@@ -497,10 +494,10 @@ async def _remember_told__room(c):
         )
     except Exception:
         log.exception("remember (profile) failed")
-        _record(c.metrics, "remember", "unavailable")
+        _record("remember", "unavailable")
         return (True, None, dict(_PROFILE_UNAVAILABLE))
     if c.result.status == "ok":
-        _record(c.metrics, "remember", "ok")
+        _record("remember", "ok")
         return (
             True,
             None,
@@ -511,10 +508,10 @@ async def _remember_told__room(c):
             },
         )
     if c.result.status == "conflict":
-        _record(c.metrics, "remember", "unavailable", reason="conflict")
+        _record("remember", "unavailable", reason="conflict")
         return (True, None, dict(_PROFILE_UNAVAILABLE))
     c.reason = c.result.refusals[0].reason if c.result.refusals else "refused"
-    _record(c.metrics, "remember", "refused", reason=c.reason)
+    _record("remember", "refused", reason=c.reason)
     return (
         True,
         None,

@@ -69,7 +69,6 @@ def _build_with(
     built = build_tools(
         store=_NullStore(), conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=honcho, deliverer=SinkSender(),
-        metrics=metrics or metric_readback(),
         room=room, transit_source=_UNREACHABLE_TRANSIT, question="佢鍾唔鍾意踢波",
         context_window=40, lineage=extra.pop("lineage", _LINEAGE),
         memory_retrieval=search, **extra,
@@ -80,7 +79,7 @@ def _build_with(
 def _dense(index: FakeMemoryIndex, metrics: RecordedMetrics) -> MemorySearch:
     """The search as `[memory.index] embed` builds it: dense seeds
     over the fake's vectors of model `m`, the question embedded by a fake."""
-    return MemorySearch(index, metrics, embedder=FakeQueryEmbedder(), model="m")
+    return MemorySearch(index, embedder=FakeQueryEmbedder(), model="m")
 
 
 def _index(**kw: Any) -> FakeMemoryIndex:
@@ -192,7 +191,7 @@ def _graph_search(index, metrics):
         ),
     }
     graph.evidence = [Evidence(node.key, relation_id="generated-plan", span="football")]
-    search = MemorySearch(index, metrics, graph=graph, embedder=FakeQueryEmbedder(), model="m")
+    search = MemorySearch(index, graph=graph, embedder=FakeQueryEmbedder(), model="m")
     return search, graph
 
 
@@ -332,7 +331,7 @@ async def test_unlinked_profile_line_search_and_cached_read(persons, hidden):
     node = IndexedNode("profile_line", "generated-profile", "football on Sundays", _T,
                        unit="u1", persons=("miles_novak",))
     index = FakeMemoryIndex([node], embed_model="m")
-    search = MemorySearch(index, metric_readback(), graph=FakeMemoryGraph(), profile_render=True,
+    search = MemorySearch(index, graph=FakeMemoryGraph(), profile_render=True,
                           embedder=FakeQueryEmbedder(), model="m")
     if hidden:
         from dataclasses import replace
@@ -511,7 +510,7 @@ def _managed_tools(access, search, members):
     built = build_tools(
         store=_NullStore(), conversation_id=GROUP, conversation_type="group",
         persons=access.persons_view(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metric_readback(), room=room, transit_source=_UNREACHABLE_TRANSIT,
+        room=room, transit_source=_UNREACHABLE_TRANSIT,
         question="generated question", context_window=40,
         lineage=_MANAGED_LINEAGE, memory_retrieval=search,
     )
@@ -528,7 +527,7 @@ def _managed_search(access):
         embed_model="m")
     graph = FakeMemoryGraph()
     graph.indexed[("message", "41")] = index.nodes[("message", "41")]
-    return MemorySearch(index, metric_readback(), graph=graph, access=access,
+    return MemorySearch(index, graph=graph, access=access,
                         embedder=FakeQueryEmbedder(), model="m")
 
 

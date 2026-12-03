@@ -24,7 +24,6 @@ from nora.agent.registry import ToolRegistry
 from nora.app.agent_runner import LiveAgentRunner
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget, NormalizedMessage, TagContext
-from nora.testing.metrics import metric_readback
 from tests.fakes import FixedModelSource, SinkSender
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
@@ -100,7 +99,7 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
     deliverer = Deliverer(
         store=_Store(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="t1", nora_sender_id="nora", message_cap=budgets["send_reply"],
-        audience="tag", metrics=metric_readback(),
+        audience="tag",
     )
 
     async def send_reply(text: str, reply_to: int | None = None,
@@ -130,7 +129,7 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
                               budget=budgets["now"]))
     guard = ReplyGuard(
         conversation_id="g1", budgets=budgets, terminal=registry.terminal_tools(),
-        deliverer=deliverer, metrics=metric_readback(),
+        deliverer=deliverer,
     )
     await LiveAgentRunner(models=FixedModelSource(model), retry=RETRY).invoke(
         doctrine=_doctrine(), tools=[tool, now_tool], pre_fill=[], guard=guard,

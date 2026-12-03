@@ -55,7 +55,6 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime, timedelta, tzinfo
-from typing import Any
 
 from opentelemetry.metrics import get_meter
 
@@ -110,7 +109,6 @@ class SocialPerception:
         chunk_seconds: int,
         chunk_max: int,
         tick_seconds: float,
-        metrics: Any,
         batch: int = 50,
         rooms: Mapping[tuple[str, str], tuple[str, str]] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -130,7 +128,6 @@ class SocialPerception:
         self._chunk_seconds = chunk_seconds
         self._chunk_max = chunk_max
         self._tick_seconds = tick_seconds
-        self._metrics = metrics
         self._batch = batch
         self._clock = clock
         self._sleep = sleep

@@ -58,7 +58,7 @@ def _deliverer(store, doctrine, sink, metrics=None, *, message_cap=MESSAGE_CAP,
     return Deliverer(store=store, adapter=sink, target=TARGET, doctrine=doctrine,
                      canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
                      message_cap=message_cap, audience="tag",
-                     metrics=metrics or metric_readback(), on_delivered=on_delivered,
+                     on_delivered=on_delivered,
                      links=links, send_permitted=send_permitted)
 
 
@@ -516,7 +516,7 @@ async def test_a_composer_that_raises_still_sends_the_bold(store, doctrine):
     d = Deliverer(
         store=store, adapter=sink, target=TARGET, doctrine=doctrine, canary="CANARY-1",
         tag_id="tag-1", nora_sender_id="nora", message_cap=MESSAGE_CAP, audience="tag",
-        metrics=metric_readback(), composer=composer,
+        composer=composer,
     )
 
     assert await d.deliver("**燒烤堂** — 好正") is True
@@ -676,7 +676,7 @@ async def test_the_composed_mention_reaches_the_adapter(store, doctrine):
     d = Deliverer(
         store=store, adapter=sink, target=TARGET, doctrine=doctrine, canary="CANARY-1",
         tag_id="tag-1", nora_sender_id="nora", message_cap=MESSAGE_CAP, audience="tag",
-        metrics=metric_readback(), composer=composer,
+        composer=composer,
     )
 
     assert await d.deliver("@Grant 你幾高?") is True
@@ -692,7 +692,7 @@ async def test_the_audited_row_carries_the_text_the_wire_carried(store, doctrine
     d = Deliverer(
         store=store, adapter=sink, target=TARGET, doctrine=doctrine, canary="CANARY-1",
         tag_id="tag-1", nora_sender_id="nora", message_cap=MESSAGE_CAP, audience="tag",
-        metrics=metric_readback(), composer=_Composer(),
+        composer=_Composer(),
     )
 
     await d.deliver("@Grant 你幾高?")
@@ -709,11 +709,11 @@ async def test_a_composer_that_raises_still_sends_the_plain_message(
     A composer failure is not a delivery failure — the sentence answers a human
     either way, and it goes out untagged rather than not at all."""
     sink = SinkSender()
-    metrics = metric_readback()
+    metric_readback()
     d = Deliverer(
         store=store, adapter=sink, target=TARGET, doctrine=doctrine, canary="CANARY-1",
         tag_id="tag-1", nora_sender_id="nora", message_cap=MESSAGE_CAP, audience="tag",
-        metrics=metrics, composer=_Composer(raises=True),
+        composer=_Composer(raises=True),
     )
 
     assert await d.deliver("@Grant 你幾高?") is True

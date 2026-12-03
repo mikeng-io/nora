@@ -272,14 +272,12 @@ class JournalPublisher:
         on_enqueued: Callable[[Envelope, str], Awaitable[None]] | None = None,
         retry_pending: Callable[[], Awaitable[None]] | None = None,
         has_pending: Callable[[], bool] = lambda: False,
-        metrics: Any | None = None,
     ) -> None:
         self._journal = journal
         self._producer = producer
         self._on_enqueued = on_enqueued
         self._retry_pending = retry_pending
         self._has_pending = has_pending
-        self._metrics = metrics
         self._offset = 0
         self._stop = asyncio.Event()
         self._dirty = asyncio.Event()
@@ -358,12 +356,10 @@ class JournalCaptureSink:
     def __init__(
         self, *, journal: Journal, publisher: JournalPublisher,
         intent_for: Callable[[Envelope], dict[str, str] | None] | None = None,
-        metrics: Any | None = None,
     ) -> None:
         self._journal = journal
         self._publisher = publisher
         self._intent_for = intent_for
-        self._metrics = metrics
 
     def preflight(self) -> None:
         """Prove append+fsync works BEFORE upstream starts receiving —
@@ -433,7 +429,6 @@ class DurableActionService:
         execute: _Executor,
         receipt_intents: Callable[[], frozenset[str]],
         ops: frozenset[str] | None = None,
-        metrics: Any | None = None,
     ) -> None:
         self._store = store
         self._platform = platform
@@ -441,7 +436,6 @@ class DurableActionService:
         self._execute = execute
         self._receipt_intents = receipt_intents
         self._ops = ops
-        self._metrics = metrics
 
     # ---- HTTP path ---------------------------------------------------------
 

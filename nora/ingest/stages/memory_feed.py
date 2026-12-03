@@ -39,7 +39,6 @@ async def run(
     message: NormalizedMessage,
     person: PersonRef | None,
     memory: MemoryStore,
-    metrics: Any,
     spawn: Callable[[Coroutine[Any, Any, Any]], None],
     edited: EditedMessage | None = None,
     absorbed: bool = True,
@@ -72,13 +71,13 @@ async def run(
     spawn(_feed(
         memory=memory, peer_id=person.honcho_peer_id, text=text,
         conversation_id=message.conversation_id, metadata=metadata,
-        metrics=metrics, on_effect_start=on_effect_start,
+        on_effect_start=on_effect_start,
     ))
 
 
 async def _feed(
     *, memory: MemoryStore, peer_id: str, text: str, conversation_id: str,
-    metadata: dict[str, object], metrics: Any,
+    metadata: dict[str, object],
     on_effect_start: Callable[[], Any] | None = None,
 ) -> str:
     await memory.ensure_peer(peer_id=peer_id, conversation_id=conversation_id)

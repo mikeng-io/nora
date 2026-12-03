@@ -68,7 +68,7 @@ async def _run(adapter, *, delivered: bool, message: NormalizedMessage | None = 
     metrics, background = metric_readback(), BackgroundTasks()
     indicator = indicate.begin(
         adapter=adapter, message=message or _msg(), tag_id="tag-1",
-        metrics=metrics, spawn=background.spawn,
+        spawn=background.spawn,
     )
     indicate.resolve(indicator=indicator, delivered=delivered, spawn=background.spawn)
     await _drain(background)

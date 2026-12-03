@@ -123,7 +123,6 @@ def _build(*, store, policy=None, fire=None, slots=None, metrics=None, clock=Non
         slots=slots if slots is not None else ConversationSlots(maxlen=16, spawn=lambda c: None),
         access=policy if policy is not None else _RecordingAllowlist(allow=True),
         clock=clock or (lambda: T0),
-        metrics=metrics or metric_readback(),
         tick_seconds=60.0,
         fire=fire or _default_fire, proactive=proactive)
     return loop, fired
@@ -492,9 +491,9 @@ async def test_boot_recovery_counts_every_row_it_sweeps(recorded_metrics):
     ok = _row()
     for r in (stuck_a, stuck_b, ok):
         await store.create(r)
-    metrics = metric_readback()
+    metric_readback()
 
-    assert await recover(store=store, metrics=metrics, now=T0) == 2
+    assert await recover(store=store, now=T0) == 2
 
     assert recorded_metrics.get('nora.reminders.fired', delivery="failed_error") == 2
     assert (await store.get(stuck_a.id)).state is ReminderState.FAILED
@@ -510,9 +509,9 @@ async def test_boot_recovery_counts_every_row_it_sweeps(recorded_metrics):
 async def test_recovery_that_sweeps_nothing_counts_nothing(recorded_metrics):
     store = FakeReminderStore()
     await store.create(_row())
-    metrics = metric_readback()
+    metric_readback()
 
-    assert await recover(store=store, metrics=metrics, now=T0) == 0
+    assert await recover(store=store, now=T0) == 0
 
     assert recorded_metrics.get('nora.reminders.fired', delivery="failed_error") == 0
 
@@ -627,7 +626,7 @@ async def test_a_silent_proactive_turn_resolves_done_with_outcome_silent(recorde
     notes, note = await _note_store()
     row = _proactive_row(note)
     await store.create(row)
-    metrics = metric_readback()
+    metric_readback()
 
     async def _fire(rows):
         return "silent"
@@ -635,7 +634,7 @@ async def test_a_silent_proactive_turn_resolves_done_with_outcome_silent(recorde
     loop = HeartbeatLoop(
         store=store, slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
         access=_RoomPolicy(allow=False, proactive=True), clock=lambda: T0,
-        metrics=metrics, tick_seconds=60.0, fire=_fire,
+        tick_seconds=60.0, fire=_fire,
         proactive=ProactiveScreen(policy=_RoomPolicy(allow=False, proactive=True), notes=notes))
 
     await loop.tick()
@@ -665,7 +664,7 @@ async def test_a_proactive_row_is_screened_on_the_flag_not_on_a_person():
 
         loop = HeartbeatLoop(
             store=store, slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
-            access=policy, clock=lambda: T0, metrics=metric_readback(), tick_seconds=60.0,
+            access=policy, clock=lambda: T0, tick_seconds=60.0,
             fire=_fire, proactive=ProactiveScreen(policy=policy, notes=notes))
         await loop.tick()
         return fired, await store.get(row.id), policy.calls
@@ -719,7 +718,7 @@ async def test_a_tag_path_revision_since_the_link_cancels_the_row():
     def _loop():
         return HeartbeatLoop(
             store=store, slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
-            access=policy, clock=lambda: T0, metrics=metric_readback(), tick_seconds=60.0,
+            access=policy, clock=lambda: T0, tick_seconds=60.0,
             fire=_fire, proactive=ProactiveScreen(policy=policy, notes=notes))
 
     # Background move only: the row fires.
@@ -800,7 +799,7 @@ async def test_a_pending_proactive_row_on_a_merged_note_follows_its_survivor():
     def _loop():
         return HeartbeatLoop(
             store=store, slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
-            access=policy, clock=lambda: T0, metrics=metric_readback(), tick_seconds=60.0,
+            access=policy, clock=lambda: T0, tick_seconds=60.0,
             fire=_fire, proactive=ProactiveScreen(policy=policy, notes=notes))
 
     await _loop().tick()

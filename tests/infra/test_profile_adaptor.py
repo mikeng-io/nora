@@ -86,7 +86,7 @@ def _adaptor(engine: Any, *, reads: InMemoryCharacterEvidence | None = None,
         profile=profile, culture=culture or InMemoryCultureStore(),
         evidence=ProfileEvidence(store=reads, profile=profile, keys={KEY: PK}, wake_batch=5),
         reads=reads, keys={KEY: PK}, name_of=lambda pid: NAMES.get(pid or "", "someone"),
-        clock_ms=lambda: T0 + 5 * DAY, metrics=metrics, clock=lambda: NOW,
+        clock_ms=lambda: T0 + 5 * DAY, clock=lambda: NOW,
     )
 
 

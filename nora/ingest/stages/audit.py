@@ -21,7 +21,6 @@ async def run(
     *,
     message: NormalizedMessage,
     audit: RecordStore,
-    metrics: Any,
     person: PersonRef | None = None,
     tx_hook: Any = None,
     absorbed: bool = True,

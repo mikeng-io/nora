@@ -57,7 +57,7 @@ To tell "quiet" from "broken":
    handful of failed reminders can blow an alarm nobody can then diagnose. The
    heartbeat's own health is a separate expression —
    `nora.silent.failures{audience="heartbeat"}` alongside
-   `nora.reminders.fired{outcome}` and `nora.heartbeat.last.tick.age`.
+   `nora.reminders.fired{delivery}` and `nora.heartbeat.last.tick.age`.
 
    The participation occasion (docs/design/cognition/loop.md, once enabled) is the
    third audience on this series, and it changes what "silent" MEANS: a
@@ -98,7 +98,7 @@ To tell "quiet" from "broken":
    **Those two can disagree, and the disagreement is a reading, not a bug.** A
    reminder that delivered message 1 of 3 and then timed out increments
    `nora.silent.failures{audience="heartbeat",reason="invocation_timeout"}`
-   *and* resolves `nora.reminders.fired{outcome="sent"}` — because both are
+   *and* resolves `nora.reminders.fired{delivery="sent"}` — because both are
    true: the invocation was abandoned, and the group did hear something.
    `nora.partial.replies{reason="invocation_failed"}` is the series that
    says which one it was. Every increment there is a message the group was meant
@@ -215,7 +215,7 @@ To tell "quiet" from "broken":
      name beside the id you need to add.
 
      In SigNoz, read `nora.ingest.outcomes` by platform, conversation type
-     and outcome. The trace shows the instance when it was retained.
+     and `admission`. The trace shows the instance when it was retained.
 
    - `nora.denied.senders` rising → the room is allowed but the sender is not in
      that entry's `persons` list. The message **is** audited, so it is visible in
@@ -1156,7 +1156,7 @@ Inspect both the job row and delivery counter when a promised result is missing.
 
 Read `nora.compute.jobs.delivered` in SigNoz.
 
-| outcome | what happened | what to do |
+| `delivery` | what happened | what to do |
 |---|---|---|
 | `sent` | she delivered it | nothing |
 | `deferred` | a tag held the conversation on that tick | nothing — the row is still `PENDING` and the next tick retries. Climbing without ever reaching `sent` means the slot is never freeing; look at the tag path, not at compute |

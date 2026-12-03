@@ -59,7 +59,6 @@ def _make_who_said(deps):
             words=words,
             content_checks=deps.content_checks,
             display_name=deps.display_name,
-            metrics=deps.metrics,
             lookup_rows=deps.lookup_rows,
         )
         k_, _, v_ = await _who_said__query(c)
@@ -163,7 +162,6 @@ def _make_load_transcript(deps):
             kind=kind,
             display_name=deps.display_name,
             media_join=deps.media_join,
-            metrics=deps.metrics,
             observations=deps.observations,
             on_rows=deps.on_rows,
             persons=deps.persons,
@@ -192,7 +190,7 @@ async def _who_said__query(c):
                 otel_trace.get_current_span().set_attributes(
                     {"nora.tool.status": "unavailable", "nora.who_said.matches": 0}
                 )
-                _record(c.metrics, "who_said", "unavailable")
+                _record("who_said", "unavailable")
                 return (
                     True,
                     None,
@@ -220,7 +218,7 @@ async def _who_said__query(c):
                 otel_trace.get_current_span().set_attributes(
                     {"nora.tool.status": "nothing_found", "nora.who_said.matches": 0}
                 )
-                _record(c.metrics, "who_said", "nothing_found", rows=len(c.lookup_rows))
+                _record("who_said", "nothing_found", rows=len(c.lookup_rows))
                 return (
                     True,
                     None,
@@ -237,7 +235,7 @@ async def _who_said__query(c):
             otel_trace.get_current_span().set_attributes(
                 {"nora.tool.status": "ok", "nora.who_said.matches": len(c.hits)}
             )
-            _record(c.metrics, "who_said", "ok", rows=len(c.lookup_rows), matches=len(c.hits))
+            _record("who_said", "ok", rows=len(c.lookup_rows), matches=len(c.hits))
             return (
                 True,
                 None,
@@ -262,7 +260,7 @@ async def _load_transcript__window(c):
     try:
         c.before_ts = _before_bound(c.before, c.now)
     except (ValueError, OverflowError):
-        _record(c.metrics, "load_transcript", "unavailable", reason="before")
+        _record("load_transcript", "unavailable", reason="before")
         return (True, None, {"status": "unavailable", "messages": [], "note": _BEFORE_UNREADABLE})
     c.asked = LOAD_TRANSCRIPT_DEFAULT
     try:
@@ -290,7 +288,7 @@ async def _load_transcript__window(c):
                                   conversation_id=c.bound_conversation_id)
     except Exception:
         log.exception("load_transcript failed")
-        _record(c.metrics, "load_transcript", "unavailable")
+        _record("load_transcript", "unavailable")
         if c.thread is not None:
             return (
                 True,
@@ -341,7 +339,6 @@ async def _load_transcript__window(c):
         on_rows=c.on_rows,
     )
     _record(
-        c.metrics,
         "load_transcript",
         "ok",
         limit=c.asked,

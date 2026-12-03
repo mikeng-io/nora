@@ -349,7 +349,6 @@ class AdapterRegistry:
         cls,
         platforms: Any,
         *,
-        metrics: Any = None,
         discord_token: str = "",
         music_manager: MusicPlayerManager | None = None,
         discord_speaker: Any = None,

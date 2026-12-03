@@ -111,7 +111,7 @@ class World:
     def comprehension(self) -> MediaComprehension:
         return MediaComprehension(
             blobs=self.blobs, store=self.media_objects, interpreter=self.interpreter,
-            memory=FakeMemoryStore(), metrics=self.metrics, spawn=_spawn,
+            memory=FakeMemoryStore(), spawn=_spawn,
         )
 
     def perception(self, *, cap: int = 200, batch: int = 50,
@@ -120,7 +120,7 @@ class World:
             store=self.store, media_objects=self.media_objects,
             comprehension=self.comprehension() if comprehension else None,
             stimuli=SqlStimulusStore(self.engine), units=UNITS, daily_cap=cap, tz=HK,
-            chunk_seconds=90, chunk_max=10, tick_seconds=600, metrics=self.metrics,
+            chunk_seconds=90, chunk_max=10, tick_seconds=600,
             batch=batch, rooms=rooms, clock=self.clock,
         )
 
@@ -338,7 +338,7 @@ async def test_a_polled_read_raises_one_stimulus_per_unit_after_its_items_are_pe
     poller = SocialPoller(
         source=source, store=world.store, health=InMemorySourceHealthLog(),
         roster=functools.partial(instagram_roster, FakeSocialSubjectIndex({"ada": ADA})),
-        settings=SocialPollConfig(enabled=True, jitter_seconds=0), metrics=world.metrics,
+        settings=SocialPollConfig(enabled=True, jitter_seconds=0),
         media=media, blobs=world.blobs, media_objects=world.media_objects, clock=clock,
     )
     await poller.tick()
@@ -438,7 +438,7 @@ async def test_a_pass_that_runs_mid_read_waits_for_the_whole_read(world) -> None
     poller = SocialPoller(
         source=source, store=world.store, health=InMemorySourceHealthLog(),
         roster=functools.partial(instagram_roster, FakeSocialSubjectIndex({"ada": ADA})),
-        settings=SocialPollConfig(enabled=True, jitter_seconds=0), metrics=world.metrics,
+        settings=SocialPollConfig(enabled=True, jitter_seconds=0),
         media=media, blobs=world.blobs, media_objects=world.media_objects, clock=clock,
     )
     perception = world.perception()

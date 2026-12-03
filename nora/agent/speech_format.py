@@ -79,10 +79,6 @@ class PromptSource(Protocol):
     def get(self, *, applies_to: str = ...) -> Any: ...
 
 
-class Recorder(Protocol):
-    def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
-
-    def observe(self, name: str, value: float, **labels: object) -> None: ...
 
 
 def render_input(base: str) -> str:
@@ -101,12 +97,11 @@ class SpeechFormatter:
     normalised."""
 
     def __init__(
-        self, *, client: ModelClient, prompts: PromptSource, metrics: Recorder,
+        self, *, client: ModelClient, prompts: PromptSource,
         timeout_seconds: float, min_chars: int, max_chars: int,
     ) -> None:
         self._client = client
         self._prompts = prompts
-        self._metrics = metrics
         self._timeout_seconds = timeout_seconds
         self._min_chars = min_chars
         self._max_chars = max_chars

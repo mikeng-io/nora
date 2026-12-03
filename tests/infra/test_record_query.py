@@ -28,7 +28,6 @@ from nora.infra.transit import TransitClient
 from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.testing import FakeMemoryStore, FakeRecordStore, FakeRosterSource
-from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 NOW = datetime(2026, 9, 29, 4, 0, tzinfo=UTC)          # 12:00 HKT
@@ -283,7 +282,7 @@ def _tools(engine, policy, persons, *, room_id="ROOM-B", platform="discord",
     tools = build_tools(
         store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metric_readback(), room=room, transit_source=_UNREACHABLE_TRANSIT,
+        room=room, transit_source=_UNREACHABLE_TRANSIT,
         clock=lambda: NOW,
         record=SqlRecordQuery(engine) if record else None,
         lineage=LineagePolicy.from_policy(policy) if lineage else None,

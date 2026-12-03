@@ -52,7 +52,7 @@ def _adaptor(
     return CharacterPersonAdaptor(
         culture=store or InMemoryCultureStore(),
         evidence=PersonEvidence(store=InMemoryCharacterEvidence(), keys={KEY: PK}),
-        keys={KEY: PK}, metrics=metrics, clock=lambda: NOW,
+        keys={KEY: PK}, clock=lambda: NOW,
         screen=scan_identifiers, render_chars=240,
     )
 

@@ -62,7 +62,6 @@ class ProjectionContext:
     rooms: Mapping[str, str]
     members: Mapping[str, frozenset[str] | None]
     produce: bool = True
-    metrics: Any = None
     names: Mapping[Key, str] = field(default_factory=dict)
     report: ProjectionReport | None = None
     def _units(self, persons: tuple[str, ...]) -> tuple[str, ...]:
@@ -760,13 +759,13 @@ async def project_register(conn: AsyncConnection, kind: str, sid: str) -> None:
 
 
 async def register_arrival(
-    conn: AsyncConnection, kind: str, sid: object, *, metrics: Any = None
+    conn: AsyncConnection, kind: str, sid: object
 ) -> None:
     if context(conn) is not None:
         from nora.infra.sql import memory_index
         # Use the source projection's savepoint, retry queue and counter. These
         # Register kinds have no search-index node; this only produces work.
-        await memory_index.project(conn, kind, str(sid), metrics=metrics)
+        await memory_index.project(conn, kind, str(sid))
 
 
 async def during(

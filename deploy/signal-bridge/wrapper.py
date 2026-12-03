@@ -284,7 +284,6 @@ class Bridge:
         rpc_client: Callable[..., Any] | None = None,
         redis_client: Any | None = None,
         store: SqlBridgeStore | None = None,
-        metrics: Any | None = None,
     ) -> None:
         _valid_account_key(cfg)
         self.cfg = cfg
@@ -320,16 +319,15 @@ class Bridge:
             journal=self.journal, producer=self.producer,
             on_enqueued=self._receipt_step,
             retry_pending=self._retry_pending_receipts,
-            has_pending=lambda: bool(self._pending_receipts),
-            metrics=metrics)
+            has_pending=lambda: bool(self._pending_receipts))
         self._sink = JournalCaptureSink(
             journal=self.journal, publisher=self._publisher,
-            intent_for=self._capture_intent, metrics=metrics)
+            intent_for=self._capture_intent)
         self._actions = DurableActionService(
             store=self.store, platform=PLATFORM,
             account_key=self.cfg.account_key, execute=self._executor,
             receipt_intents=self._receipt_intent_ids,
-            ops=frozenset({"send", "react"}), metrics=metrics)
+            ops=frozenset({"send", "react"}))
         # Kept as the object tests poke (`bridge._dirty.set()` is "_handle
         # appended"): it IS the publisher's wake flag.
         self._dirty = self._publisher._dirty
@@ -761,7 +759,7 @@ async def supervise() -> None:
     # Preflight BEFORE the child may receive a byte — every restart, not once.
     journal.probe()
     cfg.attach_dir.mkdir(parents=True, exist_ok=True)
-    bridge = Bridge(cfg, metrics=None)
+    bridge = Bridge(cfg)
     replay_task = asyncio.ensure_future(bridge.replay_journal())
     child = await asyncio.create_subprocess_exec(
         # signal-cli's raw JSON-RPC binds LOOPBACK only: co-networked

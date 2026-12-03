@@ -21,7 +21,7 @@ from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.domain.models import PersonRef
 from nora.testing import FakeMemoryStore, FakeRosterSource
-from nora.testing.metrics import RecordedMetrics, metric_readback
+from nora.testing.metrics import RecordedMetrics
 from tests.fakes import SinkSender
 
 MILES = PersonRef(person_id="miles", name="Miles Novak", honcho_peer_id="miles")
@@ -58,7 +58,7 @@ def _tools(
         store=_NullStore(), conversation_id=conversation_id,
         conversation_type="group",
         persons=_FakePersons(MILES), honcho=honcho or FakeMemoryStore(),
-        deliverer=SinkSender(), metrics=metrics or metric_readback(),
+        deliverer=SinkSender(),
         room=_room(tagger=tagger, conversation_id=conversation_id),
     )
     return {spec.name: spec.call for spec in specs}

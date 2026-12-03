@@ -120,7 +120,7 @@ def _path(
     base.update(kw)
     return FirePath(
         persons=persons, records=records, memory=memory,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                 # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},

@@ -157,7 +157,6 @@ class LiveAgentRunner:
         skills_dir: Path | None = None,
         agent_name: str = factory.DEFAULT_AGENT_NAME,
         max_trace_chars: int = DEFAULT_MAX_TRACE_CHARS,
-        metrics: Any | None = None,
         draft_timeout_seconds: float = DEFAULT_DRAFT_TIMEOUT_SECONDS,
     ) -> None:
         self._models = models
@@ -175,12 +174,8 @@ class LiveAgentRunner:
         # over this operator directory. Held as the resolved path so the
         # per-tag construction stays a pure hand-off.
         self._skills_dir = skills_dir
-        # `TagTrace` extraction — cap and metrics sink for
-        # `nora.agent.tag_trace_extract.extract_tag_trace`.
+        # Cap for `nora.agent.tag_trace_extract.extract_tag_trace`.
         self._max_trace_chars = max_trace_chars
-        # Falls back to a private registry when the caller has none to share.
-        # Every production caller (the composition root) passes the process
-        self._metrics = metrics
         # See DEFAULT_DRAFT_TIMEOUT_SECONDS. Injected through __init__ like
         # every other collaborator (no `*_fn` hooks, no `_for_test` params), so
         # a test can drive the timeout without a clock.
@@ -317,7 +312,6 @@ class LiveAgentRunner:
                 agent, baseline=baseline, tag_id=ctx.tag_id,
                 conversation_id=ctx.message.conversation_id, transcript=(),
                 outcome="send_reply", max_chars=self._max_trace_chars,
-                metrics=self._metrics,
             )
             # `TagTrace` is frozen (`nora/domain/tag_trace.py`) — `dataclasses.
             # replace` produces a corrected instance. Stamped here because this is

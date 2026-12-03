@@ -11,7 +11,6 @@ from nora.agent.guards import ReplyGuard
 from nora.agent.ports import ToolSpec, adapt
 from nora.agent.registry import ToolRegistry
 from nora.agent.tool_choice import AFTER_SPEAKING, FIRST_CALL
-from nora.testing.metrics import metric_readback
 
 BASE_URL = "http://localhost:20128/v1"
 BUDGETS = ToolRegistry().budgets()
@@ -29,7 +28,7 @@ def _client() -> object:
 
 def _guard() -> ReplyGuard:
     return ReplyGuard(
-        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL, metrics=metric_readback()
+        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL
     )
 
 

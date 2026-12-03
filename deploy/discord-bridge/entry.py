@@ -195,7 +195,6 @@ async def main(cfg: config.Config) -> None:
     voice_guild_ids = hub.guild_ids if hub is not None else frozenset()
 
     redis = aioredis.from_url(os.environ["NORA_REDIS_URL"])
-    metrics = None
     # The shared durable halves (nora.platform.bridge.service) — the same
     # collaborators Signal runs: the ONE journal→stream publisher (capture
     # never enqueues directly; the head blocks on a Redis failure and
@@ -205,15 +204,14 @@ async def main(cfg: config.Config) -> None:
     # the REAL Discord REST path — SDK send/react/edit/typing semantics
     # stay behind `DiscordRestActionService`, never reimplemented.
     publisher = JournalPublisher(
-        journal=JOURNAL, producer=StreamProducer(redis, STREAM),
-        metrics=metrics)
+        journal=JOURNAL, producer=StreamProducer(redis, STREAM))
     bridge = DiscordBridge(
         api_token=TOKEN, account_key=ACCOUNT_KEY,
         client_factory=_client,
         bot_token=BOT_TOKEN,
         api_base=API_BASE,
         capture=JournalCaptureSink(
-            journal=JOURNAL, publisher=publisher, metrics=metrics),
+            journal=JOURNAL, publisher=publisher),
         publisher=publisher,
         journal=JOURNAL,
         correlation_key=CORRELATION_KEY, key_version=KEY_VERSION,
@@ -228,8 +226,7 @@ async def main(cfg: config.Config) -> None:
         account_key=ACCOUNT_KEY,
         execute=DiscordRestActionService(bridge).run,
         receipt_intents=lambda: receipt_intent_ids(JOURNAL),
-        ops=frozenset({"send", "react", "edit", "typing"}),
-        metrics=metrics))
+        ops=frozenset({"send", "react", "edit", "typing"})))
 
     app = bridge.routes()
     runner = web.AppRunner(app, access_log=None)

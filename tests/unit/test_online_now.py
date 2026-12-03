@@ -99,7 +99,6 @@ def _online_now(
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=None, deliverer=None,
-        metrics=metrics if metrics is not None else metric_readback(),
         room=_room(persons, members=members, fail=fail, tagger=tagger, roster=roster),
         transit_source=None,
         online_source=online_source, voice_source=voice_source,

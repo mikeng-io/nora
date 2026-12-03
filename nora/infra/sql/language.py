@@ -31,7 +31,6 @@ from __future__ import annotations
 import logging
 import time
 from datetime import UTC, datetime
-from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
@@ -52,7 +51,7 @@ class SqlLanguageStore:
     adaptor reads and advances it, so this store is TIER-NEUTRAL despite the
     module's inherited name (see the module docstring)."""
 
-    def __init__(self, engine: AsyncEngine, *, metrics: Any = None) -> None:
+    def __init__(self, engine: AsyncEngine) -> None:
         """`metrics` is INJECTED, never imported — the same discipline
         `SqlRecordStore.__init__` documents: `nora.infra` sits BELOW
         `nora.obs` in import-linter's layers contract, so importing
@@ -61,7 +60,6 @@ class SqlLanguageStore:
         (the default) means this store simply does not count, which is
         correct for every unit test that does not care."""
         self._engine = engine
-        self._metrics = metrics
 
     async def watermark_for(self, *, consolidator_name: str, scope_id: str) -> int:
         stmt = sa.select(CONSOLIDATION_WATERMARK.c.last_message_id).where(

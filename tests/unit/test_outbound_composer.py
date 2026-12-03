@@ -93,7 +93,6 @@ def _composer(
     return OutboundComposer(
         platform="signal", conversation_id=CONVERSATION,
         persons=persons if persons is not None else _persons(),
-        metrics=metrics or metric_readback(),
         roster_source=roster if roster is not None else _roster(),
         preview_source=preview,
     )
@@ -235,7 +234,7 @@ async def test_no_roster_source_at_all_tags_nobody():
     not permission, it is the absence of confirmation."""
     composer = OutboundComposer(
         platform="signal", conversation_id=CONVERSATION, persons=_persons(),
-        metrics=metric_readback(), roster_source=None,
+        roster_source=None,
     )
 
     out = await composer.compose(_draft("@Grant 你幾高?"))
@@ -315,7 +314,6 @@ def _discord_composer(
     return OutboundComposer(
         platform="discord", conversation_id=DISCORD_CONVERSATION,
         persons=persons if persons is not None else _discord_persons(),
-        metrics=metrics or metric_readback(),
         roster_source=roster,
     )
 
@@ -334,7 +332,6 @@ def _instagram_composer(*, roster=None, persons=None, metrics=None) -> OutboundC
     return OutboundComposer(
         platform="instagram", conversation_id=IG_CONVERSATION,
         persons=persons if persons is not None else _instagram_persons(),
-        metrics=metrics or metric_readback(),
         roster_source=roster,
     )
 

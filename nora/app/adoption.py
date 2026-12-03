@@ -98,7 +98,6 @@ async def backfill(
     audit: RecordStore,
     memory: MemoryStore,
     persons: Persons,
-    metrics: Any,
     access: Any = None,
     media_join: MediaJoin | None = None,
     limit: int = DEFAULT_SCAN_LIMIT,

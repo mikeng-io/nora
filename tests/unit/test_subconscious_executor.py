@@ -157,7 +157,7 @@ async def test_the_session_body_is_not_reachable_without_run():
     from nora.app.cognition_wiring import build_cognition_runner
     with pytest.raises(ValueError, match="DreamerRuntime"):
         build_cognition_runner(
-            cfg=SimpleNamespace(), models=None, retry=None, metrics=metric_readback(),
+            cfg=SimpleNamespace(), models=None, retry=None,
             tools=SimpleNamespace(tool_param_names=lambda: {}),
             instructions=None, store=None, stimulus_store=None,
             note_titles=None, room_proactive=None, notes=None, events=None,
@@ -214,7 +214,7 @@ async def test_a_composed_tick_reaches_the_session_only_through_the_lane():
     runtime = _runtime()
     executor = _executor(runtime, runner)
     ev = WakeEvaluator(
-        store=store, units=lambda: ("u1",), metrics=metric_readback(),
+        store=store, units=lambda: ("u1",),
         policy=WakePolicy(
             quiet_seconds=0, cue_quiet_seconds=0, batch_max=10,
             max_age_seconds=3600, cooldown_seconds=0,

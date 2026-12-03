@@ -331,7 +331,7 @@ def _build_pipeline(
     metrics = metrics if metrics is not None else metric_readback()
     background = background if background is not None else BackgroundTasks()
     context_assembler = context_assembler or TranscriptInjection(
-        audit=audit, memory=memory, persons=PERSONS, context_window=10, metrics=metrics,
+        audit=audit, memory=memory, persons=PERSONS, context_window=10,
     )
     if adapters is None:
         the_adapter = adapter or _FakeAdapter()
@@ -352,7 +352,6 @@ def _build_pipeline(
         timeout_seconds=timeout_seconds,
         limits=LIMITS,
         defer_tools=defer_tools,
-        metrics=metrics,
         spawn=background.spawn,
         llm_state=llm_state,
         reactions=reactions,
@@ -2138,7 +2137,6 @@ async def test_the_scripted_double_returns_the_cancel_text_like_the_real_sdk():
 
     guard = ReplyGuard(
         conversation_id="g1", budgets={"send_reply": 1}, terminal={"send_reply"},
-        metrics=metric_readback(),
     )
     guard._turn_is_over = True          # a terminal verb has run
 
@@ -3128,7 +3126,7 @@ async def test_who_said_searches_the_whole_read_window_not_the_prompt_slice():
         tool_registry=_Spy(),
         context_assembler=TranscriptInjection(
             audit=audit, memory=memory, persons=PERSONS, context_window=10,
-            prompt_window=4, metrics=metrics,
+            prompt_window=4,
         ),
     )
     await pipeline.run(_req(body="q", tag_id="t1", ts=500))

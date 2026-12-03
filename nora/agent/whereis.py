@@ -318,7 +318,6 @@ def check_disclosure_invariant(
     *,
     circle: Circle,
     group_person_ids: frozenset[str],
-    metrics: Any = None,
     platform: str = "",
     conversation: str = "",
 ) -> bool:
@@ -395,7 +394,6 @@ class Whereis:
         refresher: LocationRefresher | None = None,
         geocoder: ReverseGeocoder | None = None,
         location_trusted: bool = False,
-        metrics: Any = None,
         content_checks: bool = True,
     ) -> None:
         self._content_checks = content_checks
@@ -419,7 +417,6 @@ class Whereis:
         # read at all (an R-27 `unavailable`, never a PASS no matter who trusts
         # the room).
         self._location_trusted = location_trusted
-        self._metrics = metrics
 
     async def locate(self, person: str, *, now_ms: int | None = None) -> dict[str, Any]:
         """Where `person` was last recorded, or why Nora cannot say. NEVER raises.

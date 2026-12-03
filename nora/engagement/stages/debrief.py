@@ -310,7 +310,6 @@ def _working_set(
     prior: tuple[WorkingSetItem, ...],
     max_items: int,
     max_chars: int,
-    metrics: Any,
     content_checks: bool = True,
 ) -> tuple[WorkingSetItem, ...]:
     """The revised `working_set`, from the model's raw array
@@ -411,7 +410,6 @@ def _working_set(
              "bears_on": item.bears_on or ""}
             for item in candidates
         ],
-        metrics=metrics,
         content_checks=content_checks,
     )
     rejected_indices = {r.index for r in rejected}
@@ -525,7 +523,6 @@ async def fold_unit(
     tag_traces: Any,
     client: ModelClient,
     objective: ObjectiveSource,
-    metrics: Any,
     display_name: str,
     timeout_seconds: float,
     store_timeout_seconds: float,
@@ -602,7 +599,7 @@ async def fold_unit(
         instructions = objective.objective_body(OBJECTIVE)
         rendered = render_debrief_input(
             trace=trace, prior=None,
-            display_name=display_name, metrics=metrics, since_rows=(), tz=tz,
+            display_name=display_name, since_rows=(), tz=tz,
             # The scoped prior rides the declared assemble walk — escaped,
             # with every entry's id/kind/scope/revision/status and full body.
             ledger_prior=prior,
@@ -842,7 +839,6 @@ async def run(
     store: StandingStore,
     client: ModelClient,
     objective: ObjectiveSource,
-    metrics: Any,
     display_name: str,
     record_store: RecordStore,
     max_chars: int,
@@ -955,7 +951,7 @@ async def run(
         # position over one that is holding threads open.
         rendered = render_debrief_input(
             trace=trace, prior=prior,
-            display_name=display_name, metrics=metrics, since_rows=batch, tz=tz,
+            display_name=display_name, since_rows=batch, tz=tz,
             # The room's account (DEC-207) — the one the turn itself read at
             # its start, handed through rather than read a second time. Under
             # the switch (45 §5) that account is the Profile view.
@@ -1026,7 +1022,7 @@ async def run(
         # turn until a later fold happens to drop it, so a coordinate reaching
         # it persists by design rather than by attack.
         kept, rejected = screen(
-            adaptor="debrief", items=[{"standing": body}], metrics=metrics,
+            adaptor="debrief", items=[{"standing": body}],
             content_checks=content_checks,
         )
         if not kept:
@@ -1048,7 +1044,6 @@ async def run(
             shown_steps=shown_step_tool_names(trace.messages),
             prior=prior.working_set if prior is not None else (),
             max_items=working_set_max_items, max_chars=working_set_max_chars,
-            metrics=metrics,
             content_checks=content_checks,
         )
 

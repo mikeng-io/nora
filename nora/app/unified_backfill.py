@@ -514,7 +514,6 @@ def historical_grounder(engine: AsyncEngine, *, cfg: Any, deps: Any,
         # current-state too — withheld by the same rule.
         stay_context=None, place_release=None,
         self_account=None, self_profile=None,
-        metrics=deps.metrics,
         observations=_AsOfObservations(deps.cognition_runner.observations),
     )
 

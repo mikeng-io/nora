@@ -14,10 +14,9 @@ log = logging.getLogger("nora.tools")
 
 
 def _make__subagent_unavailable(deps):
-    metrics = deps.metrics
 
     def _subagent_unavailable(tool: str, reason: str) -> dict:
-        _record(metrics, tool, "unavailable", reason=reason)
+        _record(tool, "unavailable", reason=reason)
         return {
             "status": "unavailable",
             "note": "I can't reach background jobs right now. Say so; nothing was "
@@ -56,30 +55,30 @@ def _make__subagent_view(deps):
     return _subagent_view
 
 
-def _subagent_create_answer(metrics, tool: str, out) -> dict:
+def _subagent_create_answer(tool: str, out) -> dict:
     """The started-job reply: started, or why nothing is running."""
     if out.status == "bad_arguments":
-        _record(metrics, tool, "bad_arguments", reason="brief")
+        _record(tool, "bad_arguments", reason="brief")
         return {
             "status": "bad_arguments",
             "note": f"Nothing was started: {out.problem}. Call again with it fixed.",
         }
     if out.status != "started":
-        _record(metrics, tool, "unavailable", reason=out.reason or "unavailable")
+        _record(tool, "unavailable", reason=out.reason or "unavailable")
         return {
             "status": "unavailable",
             "note": "I couldn't start it, and nothing is running. Say so; don't "
             "say you are on it.",
         }
     if out.repeated:
-        _record(metrics, tool, "started", reason="repeated_in_turn")
+        _record(tool, "started", reason="repeated_in_turn")
         return {
             "status": "started",
             "id": out.id,
             "note": "This job was already started earlier in this turn, and nothing "
             "new was started. Tell the room once that you are on it.",
         }
-    _record(metrics, tool, "started")
+    _record(tool, "started")
     return {
         "status": "started",
         "id": out.id,
@@ -91,7 +90,6 @@ def _subagent_create_answer(metrics, tool: str, out) -> dict:
 
 def _make_subagent_create(deps):
     conversation_type = deps.conversation_type
-    metrics = deps.metrics
     room = deps.room
     subagent = deps.subagent
     bound_conversation_id = deps.bound_conversation_id
@@ -133,21 +131,21 @@ def _make_subagent_create(deps):
         """
         tool = "subagent_create"
         if subagent is None:
-            _record(metrics, tool, "unavailable", reason="not_wired")
+            _record(tool, "unavailable", reason="not_wired")
             return {
                 "status": "unavailable",
                 "note": "I can't start background jobs right now. Say so; nothing was started.",
             }
         tagger = getattr(room, "tagger", None) if room is not None else None
         if not subagent_on_tag or tagger is None:
-            _record(metrics, tool, "unavailable", reason="no_requester")
+            _record(tool, "unavailable", reason="no_requester")
             return {
                 "status": "unavailable",
                 "note": "A background job is started for the person who asked, in a "
                 "turn they started. Nothing was started.",
             }
         if isinstance(inputs, str) or isinstance(document_ids, str):
-            _record(metrics, tool, "bad_arguments", reason="not_a_list")
+            _record(tool, "bad_arguments", reason="not_a_list")
             return {
                 "status": "bad_arguments",
                 "note": "`inputs` and `document_ids` are lists of strings, not one string. "
@@ -155,7 +153,7 @@ def _make_subagent_create(deps):
             }
         listed = decisions or []
         if not all(isinstance(d, Mapping) for d in listed):
-            _record(metrics, tool, "bad_arguments", reason="decisions")
+            _record(tool, "bad_arguments", reason="decisions")
             return {
                 "status": "bad_arguments",
                 "note": "Each decision is an object with `question`, `answer` and `by`. "
@@ -180,13 +178,12 @@ def _make_subagent_create(deps):
             tag_id=current_tag_id() or None,
             brief=brief,
         )
-        return _subagent_create_answer(metrics, tool, out)
+        return _subagent_create_answer(tool, out)
 
     return subagent_create
 
 
 def _make_subagent_list(deps):
-    metrics = deps.metrics
     room = deps.room
     subagent = deps.subagent
     _subagent_unavailable = _make__subagent_unavailable(deps)
@@ -215,9 +212,9 @@ def _make_subagent_list(deps):
             log.exception("subagent_list failed")
             return _subagent_unavailable(tool, "raised")
         if not views:
-            _record(metrics, tool, "nothing_found")
+            _record(tool, "nothing_found")
             return {"status": "nothing_found", "note": "There are no background jobs in this room."}
-        _record(metrics, tool, "ok", count=len(views))
+        _record(tool, "ok", count=len(views))
         return {
             "status": "ok",
             "jobs": [_subagent_view(v) for v in views],
@@ -228,7 +225,6 @@ def _make_subagent_list(deps):
 
 
 def _make_subagent_read(deps):
-    metrics = deps.metrics
     room = deps.room
     subagent = deps.subagent
     _subagent_unavailable = _make__subagent_unavailable(deps)
@@ -265,12 +261,12 @@ def _make_subagent_read(deps):
             log.exception("subagent_read failed")
             return _subagent_unavailable(tool, "raised")
         if view is None:
-            _record(metrics, tool, "nothing_found")
+            _record(tool, "nothing_found")
             return {
                 "status": "nothing_found",
                 "note": "There is no background job with that id in this room.",
             }
-        _record(metrics, tool, "ok", state=view.state)
+        _record(tool, "ok", state=view.state)
         return {
             "status": "ok",
             **_subagent_view(view),
@@ -281,7 +277,6 @@ def _make_subagent_read(deps):
 
 
 def _make_subagent_cancel(deps):
-    metrics = deps.metrics
     room = deps.room
     subagent = deps.subagent
     _subagent_unavailable = _make__subagent_unavailable(deps)
@@ -311,21 +306,21 @@ def _make_subagent_cancel(deps):
             log.exception("subagent_cancel failed")
             return _subagent_unavailable(tool, "raised")
         if done is None:
-            _record(metrics, tool, "nothing_found")
+            _record(tool, "nothing_found")
             return {
                 "status": "nothing_found",
                 "note": "There is no background job with that id in this room.",
             }
         view, changed = done
         if not changed:
-            _record(metrics, tool, "already_present", state=view.state)
+            _record(tool, "already_present", state=view.state)
             return {
                 "status": "already_present",
                 "id": view.id,
                 "state": view.state,
                 "note": "Nothing was left to stop: it was already " + view.state + ". Say so.",
             }
-        _record(metrics, tool, "ok")
+        _record(tool, "ok")
         return {
             "status": "ok",
             "id": view.id,

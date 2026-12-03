@@ -46,7 +46,7 @@ class MessagePath:
                 await asyncio.sleep(0.01)
         reader = StreamReader(
             platform="signal", account_key=envelope.account_key, redis=self.redis,
-            store=self.store, metrics=None,
+            store=self.store,
         )
         reading = asyncio.create_task(reader._read())
         try:
@@ -124,7 +124,7 @@ async def message_path(
     runner = WorkRunner(
         store=store, redis=redis_client, ingest=ingest, engagement=h._engagement,
         slots=h._engagement._slots, db_locks=DbSpeakingLocks(store),
-        adapters={"signal": adapter}, gate=None, metrics=None, instance="obs-probe",
+        adapters={"signal": adapter}, gate=None, instance="obs-probe",
         allowlist=ingest._allowlist, access=ingest._access, participation=h.participation_trigger,
         memory_feed={"memory": h.honcho},
         stimulus=Wiring(stimuli, lambda _platform, _conversation: "room-g1",

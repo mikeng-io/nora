@@ -11,8 +11,7 @@ _CAP = BUDGETS["send_reply"]
 
 
 def _guard(metrics=None) -> ReplyGuard:
-    return ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-                      metrics=metrics or metric_readback())
+    return ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL)
 
 
 def _send(text="hi", **extra) -> dict:
@@ -204,7 +203,6 @@ def _guard_with(*, attempts: int, send_reply_budget: int,
             attempts=attempts,
             message_cap=send_reply_budget if deliverer_cap is None else deliverer_cap,
         ),
-        metrics=metrics or metric_readback(),
     )
 
 

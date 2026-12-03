@@ -309,7 +309,7 @@ class TestInspection:
                 CONSUMER_GROUP, "c-1", {stream: ">"}, count=1)
         await asyncio.sleep(0.03)
         metrics = metric_readback()
-        inspector = QueueInspector(redis_client, metrics=metrics)
+        inspector = QueueInspector(redis_client)
         measured = await inspector.inspect([stream], platform=PLATFORM)
         assert measured.status == "ok"
         metric = f"nora.bridge.queue.{kind}.oldest"
@@ -329,8 +329,8 @@ class TestInspection:
         stream = "nq:in:signal:obs-inspect"
         for i in range(3):
             await redis_client.xadd(stream, {"env": json.dumps({"i": i})})
-        metrics = metric_readback()
-        insp = QueueInspector(redis_client, metrics=metrics)
+        metric_readback()
+        insp = QueueInspector(redis_client)
 
         # the group does not exist yet: every entry waits (not "checked 0
         # with entries present")
@@ -365,8 +365,8 @@ class TestInspection:
         dead = _MiniRedis(host, port)
         await dead.connect()
         await dead.close()                    # dead wire
-        metrics = metric_readback()
-        insp = QueueInspector(dead, metrics=metrics)
+        metric_readback()
+        insp = QueueInspector(dead)
         snap = await insp.inspect(["nq:in:signal:dead"], platform=PLATFORM)
         assert snap.status == "unavailable"
         assert snap.waiting_entries is None and snap.pending_entries is None
@@ -388,8 +388,8 @@ class TestInspection:
         client = _OneStreamDies(host, port, doomed=stream_dead)
         await client.connect()
         await client.xadd(stream_ok, {"env": "{}"})
-        metrics = metric_readback()
-        insp = QueueInspector(client, metrics=metrics)
+        metric_readback()
+        insp = QueueInspector(client)
         snap = await insp.inspect([stream_ok, stream_dead],
                                   platform=PLATFORM)
         assert snap.status == "unavailable"     # not a fourth result
@@ -424,8 +424,8 @@ class TestInspection:
                 " VALUES ('act-u1', :p, 'synthetic', 'work', 'w-x',"
                 " 'send_reply', '{}'::jsonb, 'h-u1', 'uncertain')"),
                 {"p": PLATFORM})
-        metrics = metric_readback()
-        insp = QueueInspector(redis_client, engine=engine, metrics=metrics)
+        metric_readback()
+        insp = QueueInspector(redis_client, engine=engine)
         snap = await insp.inspect([], platform=PLATFORM)
         assert snap.status == "ok"
         assert snap.deferred == {"pending": 1, "retryable_failure": 1}
@@ -459,8 +459,8 @@ class TestInspection:
         from sqlalchemy.ext.asyncio import create_async_engine
         bad = create_async_engine(
             clean_pg_url.replace("/t_", "/db_that_does_not_exist_"))
-        metrics = metric_readback()
-        insp = QueueInspector(redis_client, engine=bad, metrics=metrics)
+        metric_readback()
+        insp = QueueInspector(redis_client, engine=bad)
         await redis_client.xadd("nq:in:signal:dbf", {"env": "{}"})
         snap = await insp.inspect(["nq:in:signal:dbf"], platform=PLATFORM)
         assert snap.status == "unavailable"  # can't measure fully

@@ -213,7 +213,7 @@ class App:
         # failing database costs the rows, not the start.
         recorder = RevisionRecorder(
             store=deps.revisions, doctrine=deps.doctrine_store,
-            dreamer=deps.dreamer_instructions, metrics=deps.metrics,
+            dreamer=deps.dreamer_instructions,
             config_files=tuple(
                 (name, path) for name, path in (
                     ("config.toml", self.config_path),
@@ -237,7 +237,7 @@ class App:
         # so a huge window would pay for that forever to delete nothing.
         if self.cfg.store.prune_enabled:
             deps.background.spawn(runtime.prune_loop(
-                deps.audit, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS,
+                deps.audit, interval_seconds=PRUNE_INTERVAL_SECONDS,
             ))
         else:
             log.info("retention sweep disabled (store.prune_enabled = false)")
@@ -246,7 +246,7 @@ class App:
         # Unconditional: every store write projects into the memory index,
         # so there is always a queue a failed projection may have filled.
         deps.background.spawn(runtime.memory_drain_loop(
-            deps.audit, deps.metrics,
+            deps.audit,
             interval_seconds=self.cfg.memory.index.refresh_seconds,
             # `[memory.index] embed`; None while off.
             embed=deps.memory_embed,
@@ -283,7 +283,6 @@ class App:
             )
             deps.background.spawn(runtime.dream_loop(
                 deps.audit, deps.language_store,
-                deps.metrics,
                 scopes=deps.language_scopes,
                 # The shared media join: every scope-keyed dream adaptor reads one
                 # batch, so joining it once here covers all of them and none has to
@@ -336,7 +335,7 @@ class App:
             # not release expires on its own clock.
             await deps.wake_evaluator.reclaim_orphans(process_started_ms=int(started_at * 1000))
             deps.background.spawn(wake.wake_loop(
-                deps.wake_evaluator, deps.metrics,
+                deps.wake_evaluator,
                 tick_seconds=deps.wake_tick_seconds))
         else:
             log.info("cognition loop disabled ([cognition] enabled = false)")
@@ -365,7 +364,7 @@ class App:
         # `[computer] enabled`.
         if deps.computer_sweeper is not None and deps.computer_lifecycle is None:
             deps.background.spawn(runtime.computer_sweep_loop(
-                deps.computer_sweeper, deps.metrics,
+                deps.computer_sweeper,
                 interval_seconds=deps.computer_sweep_seconds,
             ))
         # The scoped computer's queue and tab sweep ([computer.scoped]):
@@ -376,11 +375,11 @@ class App:
         # The timed probe of computerd (DEC-261), the same flag.
         if deps.computer_probe is not None:
             deps.background.spawn(runtime.computer_probe_loop(
-                deps.computer_probe, deps.metrics,
+                deps.computer_probe,
                 interval_seconds=COMPUTER_PROBE_INTERVAL_SECONDS,
             ))
         deps.background.spawn(runtime.debounce_sweep_loop(
-            deps.debounce, deps.metrics,
+            deps.debounce,
             interval_seconds=DEBOUNCE_SWEEP_INTERVAL_SECONDS,
             ttl_seconds=DEBOUNCE_SWEEP_TTL_SECONDS))
         # The participation occasion's clock: `deps.participation_trigger` is
@@ -389,7 +388,7 @@ class App:
         # flag is what decides, not a widened interval" shape.
         if deps.participation_trigger is not None:
             deps.background.spawn(runtime.participation_loop(
-                deps.participation_trigger, deps.metrics,
+                deps.participation_trigger,
                 tick_seconds=PARTICIPATION_TICK_SECONDS,
                 sweep_ttl_seconds=PARTICIPATION_SWEEP_TTL_SECONDS))
         # EVERY enabled adapter, not just Signal's: one that never had
@@ -424,7 +423,6 @@ class App:
                 )
                 for adapter in deps.registry
             ],
-            deps.metrics,
         )
         try:
             await asyncio.gather(*adapter_tasks)
@@ -441,7 +439,7 @@ class App:
         deps = self.deps
         await adoption.backfill(
             audit=deps.audit, memory=deps.memory, persons=deps.persons,
-            metrics=deps.metrics, media_join=deps.media_join,
+            media_join=deps.media_join,
             start_delay_seconds=ADOPTION_START_DELAY_SECONDS,
         )
 

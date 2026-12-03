@@ -123,7 +123,7 @@ async def test_all_platforms_degraded_composes_serves_503_and_recovers(
         allowlist=None, cfg=override_config(cfg, {"lessons.enabled": True}),
         content_checks=True, doctrine_store=deps.doctrine_store,
         dreamer_instructions=deps.dreamer_instructions, engine=engine,
-        metrics=deps.metrics, model_client_for=lambda name: deps.client,
+        model_client_for=lambda name: deps.client,
         persons=deps.persons, registry=deps.registry,
         route_model=lambda name, model: model or "nora")
     assert "+85290000100" not in lessons._evidence._self_ids

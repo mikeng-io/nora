@@ -412,7 +412,6 @@ class SqlRecordStore:
         engine: AsyncEngine,
         *,
         max_per_conversation: int = DEFAULT_MAX_PER_CONVERSATION,
-        metrics: Any = None,
         mention_persons: Any = None,
     ) -> None:
         """`metrics` is INJECTED, never imported.
@@ -434,7 +433,6 @@ class SqlRecordStore:
         """
         self._engine = engine
         self._max_per_conversation = max_per_conversation
-        self._metrics = metrics
         self._mention_persons = mention_persons
     def _resolved_mentions_json(self, message: NormalizedMessage) -> str | None:
         """`mention_persons_json` for one message or edit: the sorted person
@@ -501,7 +499,7 @@ class SqlRecordStore:
                 await tx_hook(conn, row_id)
             # Its node, attachments and edges in the same transaction; a failure
             # queues the projection and never costs the message.
-            await memory_index.project(conn, "message", row_id, metrics=self._metrics)
+            await memory_index.project(conn, "message", row_id)
         return row_id
     async def recent(
         self, *, conversation_id: str, limit: int, as_of_ms: int | None = None,
@@ -874,7 +872,7 @@ class SqlRecordStore:
                 platform_message_id=None, sent_ts=message.timestamp,
                 sender_id=original.sender_id)
             # The node's text is the newest edit's.
-            await memory_index.project(conn, "message", message_id, metrics=self._metrics)
+            await memory_index.project(conn, "message", message_id)
 
     async def append_reaction(
         self, *, message_id: int, message: NormalizedMessage, person_id: str | None,
@@ -903,7 +901,7 @@ class SqlRecordStore:
             await conn.execute(sa.update(PLATFORM_OBJECT_STATE).where(
                 PLATFORM_OBJECT_STATE.c.kind == "reaction", target_link,
             ).values(updated_at=sa.func.clock_timestamp()))
-            await memory_index.project(conn, "message", message_id, metrics=self._metrics)
+            await memory_index.project(conn, "message", message_id)
         return row_id
 
     async def append_delete(
@@ -934,7 +932,7 @@ class SqlRecordStore:
             if result.rowcount:
                 # A hidden message is never a hit: its node, its attachments'
                 # nodes and their edges go in the hide's own write.
-                await memory_index.project(conn, "message", message_id, metrics=self._metrics)
+                await memory_index.project(conn, "message", message_id)
         return bool(result.rowcount)
 
     async def aclose(self) -> None:
@@ -992,7 +990,7 @@ class SqlRecordStore:
             # the delivery status is not, so a status-only close projects
             # nothing.
             if ts is not None:
-                await memory_index.project(conn, "message", row_id, metrics=self._metrics)
+                await memory_index.project(conn, "message", row_id)
 
     async def unattributed(self, *, limit: int) -> list[UnattributedRow]:
         """Audited rows still attributed to nobody, OLDEST FIRST.
@@ -1061,7 +1059,7 @@ class SqlRecordStore:
         async with self._engine.begin() as conn:
             await conn.execute(stmt)
             # The attribution is the `authored_by` and `shared_by` edges.
-            await memory_index.project(conn, "message", row_id, metrics=self._metrics)
+            await memory_index.project(conn, "message", row_id)
 
     async def room_activity(
         self, *, conversation_id: str, since_ts: int,
@@ -1140,7 +1138,7 @@ class SqlRecordStore:
         process drains too (`SqlRollupStore.drain_index_queue`), and the two
         take disjoint rows. Returns the rows tried."""
         async with self._engine.begin() as conn:
-            return await memory_index.drain_queue(conn, limit=limit, metrics=self._metrics)
+            return await memory_index.drain_queue(conn, limit=limit)
 
     async def prune_all(self) -> int:
         """Trim every conversation to the retention window. Called periodically
@@ -1160,7 +1158,7 @@ class SqlRecordStore:
         async with self._engine.begin() as conn:
             pruned = list((await conn.execute(stmt)).scalars())
             # A pruned message's node goes with it.
-            await memory_index.drop(conn, "message", pruned, metrics=self._metrics)
+            await memory_index.drop(conn, "message", pruned)
         return len(pruned)
 
 

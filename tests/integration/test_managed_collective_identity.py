@@ -6,7 +6,6 @@ import pytest
 
 from nora.app.composition_dream import _character_adaptors, _profile_adaptors
 from nora.domain.profile_inputs import PersonSourceRevision
-from nora.testing.metrics import metric_readback
 from tests.infra.test_profile_source_inputs import message
 from tests.integration.test_character_social import _record
 from tests.integration.test_character_social import social as _sql_social
@@ -31,7 +30,6 @@ def _collective(case, engine, config, kind, media_join=None, policy=None):
         "cfg": config,
         "content_checks": False,
         "engine": engine,
-        "metrics": metric_readback(),
         "persons": persons,
         "access": case.access,
     }

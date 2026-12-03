@@ -31,7 +31,6 @@ log = logging.getLogger("nora.tools")
 
 def _make_social_read(deps):
     content_checks = deps.content_checks
-    metrics = deps.metrics
     persons = deps.persons
     social_items = deps.social_items
     _lineage_target = deps._lineage_target
@@ -52,12 +51,12 @@ def _make_social_read(deps):
                 whole day.
         """
         if social_items is None:
-            _record(metrics, "social_read", "unavailable", reason="unwired")
+            _record("social_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": _SOCIAL_OFF}
         try:
             start_ms, end_ms = parse_interval(interval)
         except (ValueError, OverflowError):
-            _record(metrics, "social_read", "unavailable", reason="time")
+            _record("social_read", "unavailable", reason="time")
             return {"status": "unavailable", "note": _SOCIAL_TIME}
         bound = await _lineage_target("social_read")
         if bound is None:
@@ -75,10 +74,10 @@ def _make_social_read(deps):
             ref for ref in listed if by_id and ref.person_id == str(person).strip()
         )
         if not matches:
-            _record(metrics, "social_read", "nothing_found", reason="person")
+            _record("social_read", "nothing_found", reason="person")
             return {"status": "nothing_found", "note": _SOCIAL_NO_PERSON}
         if len(matches) > 1:
-            _record(metrics, "social_read", "ambiguous")
+            _record("social_read", "ambiguous")
             return _ambiguous_person(matches, listed, by_id=by_id)
         who = matches[0]
         # Every id their items may be recorded under: an item recorded before
@@ -95,7 +94,7 @@ def _make_social_read(deps):
             )
         except Exception:
             log.exception("social_read failed")
-            _record(metrics, "social_read", "unavailable", reason="store")
+            _record("social_read", "unavailable", reason="store")
             return {"status": "unavailable", "note": _SOCIAL_OFF}
         more = len(got) > SOCIAL_READ_MAX
         shown, withheld, cut = render_items(
@@ -106,7 +105,7 @@ def _make_social_read(deps):
             content_checks=content_checks,
         )
         if not shown:
-            _record(metrics, "social_read", "nothing_found", withheld=withheld)
+            _record("social_read", "nothing_found", withheld=withheld)
             return {
                 "status": "nothing_found",
                 "note": _SOCIAL_WITHHELD if withheld else _SOCIAL_NONE,
@@ -121,7 +120,6 @@ def _make_social_read(deps):
         if withheld:
             notes.append(_SOCIAL_WITHHELD)
         _record(
-            metrics,
             "social_read",
             "ok",
             items=len(shown),

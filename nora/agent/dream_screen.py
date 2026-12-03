@@ -66,7 +66,6 @@ import logging
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from opentelemetry.metrics import get_meter
 
@@ -189,7 +188,7 @@ def text_offence(text: str, *, content_checks: bool = True) -> str | None:
 
 
 def screen(
-    *, adaptor: str, items: Sequence[Mapping[str, object]], metrics: Any,
+    *, adaptor: str, items: Sequence[Mapping[str, object]],
     content_checks: bool = True,
 ) -> tuple[tuple[Mapping[str, object], ...], tuple[Rejection, ...]]:
     """Split a Dreamer envelope's items into (kept, rejected).

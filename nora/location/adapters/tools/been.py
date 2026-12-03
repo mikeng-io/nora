@@ -66,7 +66,6 @@ def _make_where_been(deps):
             date=date,
             clock=deps.clock,
             content_checks=deps.content_checks,
-            metrics=deps.metrics,
             mobility=deps.mobility,
             persons=deps.persons,
             presence_circles=await reader_for(deps).read(),
@@ -107,7 +106,7 @@ def _make_where_been(deps):
 
 async def _where_been__check_what(c):
     if str(c.what) not in c._been_arms:
-        _record(c.metrics, "where_been", "unavailable", reason="what")
+        _record("where_been", "unavailable", reason="what")
         return (
             True,
             None,
@@ -121,7 +120,7 @@ async def _where_been__check_what(c):
             },
         )
     if c.mobility is None or not c.presence_circles:
-        _record(c.metrics, "where_been", "unavailable")
+        _record("where_been", "unavailable")
         return (
             True,
             None,
@@ -137,7 +136,7 @@ async def _where_been__check_what(c):
         c.now_ms = int((c.clock() if c.clock is not None else datetime.now(UTC)).timestamp() * 1000)
         c.window_days = min(max(int(c.days), 0), c._been_max_days)
     except (TypeError, ValueError):
-        _record(c.metrics, "where_been", "unavailable", reason="window")
+        _record("where_been", "unavailable", reason="window")
         return (
             True,
             None,
@@ -157,7 +156,7 @@ async def _where_been__check_what(c):
                 else datetime.fromtimestamp(c.now_ms / 1000, tz=c.hk).date()
             )
         except ValueError:
-            _record(c.metrics, "where_been", "unavailable", reason="date")
+            _record("where_been", "unavailable", reason="date")
             return (
                 True,
                 None,
@@ -403,11 +402,11 @@ async def _where_been__been_through(c):
         c.circle = _w1
         c.out = await c._been_through(c.circle)
         if str(c.out.get("status", "")) == "ok":
-            _record(c.metrics, "where_been", "ok", what=c.what, people=len(c.out["people"]))
+            _record("where_been", "ok", what=c.what, people=len(c.out["people"]))
             return (True, None, c.out)
         c.results.append(c.out)
     c.answer = next((r for r in c.results if r.get("status") != "refused"), c.results[0])
-    _record(c.metrics, "where_been", str(c.answer.get("status", "unavailable")))
+    _record("where_been", str(c.answer.get("status", "unavailable")))
     return (False, None, None)
 
 

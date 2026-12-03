@@ -174,7 +174,6 @@ def build_rollup(
     cfg: Config, *, access: IdentityAccess | None = None,
     policy: Policy | None = None, engine: AsyncEngine | None = None,
 ) -> AnalyticsDependencies:
-    metrics = None
     analytics = cfg.analytics
     if not analytics.enabled:
         log.info("analytics is disabled (analytics.enabled = false) — rollup inert")
@@ -215,7 +214,7 @@ def build_rollup(
             raise AnalyticsStartupError(f"migration error: {exc}") from exc
 
     engine = engine or create_sql_engine(database_url)
-    mobility = SqlMobilityStore(engine, metrics=metrics)
+    mobility = SqlMobilityStore(engine)
     # Google-cache-only labelling: this process READS `geocode_cache` only —
     # it never calls a geocoder itself. REUSES `engine` for the same reason
     # `nora.app.composition` reuses its own (a second `create_sql_engine`
@@ -258,7 +257,7 @@ def build_rollup(
         health_max_poll_gap_seconds=analytics.health_max_poll_gap_seconds,
         tz_name=analytics.tz_name,
     )
-    rollups = SqlRollupStore(engine, metrics=metrics)
+    rollups = SqlRollupStore(engine)
     people = (LiveMapping(lambda: inputs.current.people) if inputs is not None else
         LiveMapping(lambda: {
         s.subject_id: PersonScope(

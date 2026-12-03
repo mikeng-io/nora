@@ -62,7 +62,6 @@ def _drive(server: FakeDriveServer) -> GoogleDriveSource:
             client_id="cid",
             client_secret="cs",  # noqa: S106 - a test value
             refresh_token=server.refresh_token,
-            metrics=metric_readback(),
             transport=server.transport,
         ),
         transport=server.transport,
@@ -86,7 +85,7 @@ def _tool(source, store=None, metrics: RecordedMetrics | None = None):
     specs = ToolRegistry(external_files=source, google_account="nora@example.org").specs(
         store=store or FakeRecordStore(), conversation_id="g1", conversation_type="group",
         persons=_NoPersons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or metric_readback(), room=room,
+        room=room,
     )
     return {s.name: s.call for s in specs}["file_fetch"]
 

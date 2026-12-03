@@ -222,7 +222,6 @@ def _runtime(
         budgets=budgets or {},
         default_budget=BUDGET,
         retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
-        metrics=metrics,
         model_name="deepseek-v4-flash",
         schedules=schedules,
         grants=grants,
@@ -881,7 +880,6 @@ def test_the_tool_source_never_builds_a_tool_outside_the_ceiling():
 
     source = RegistryToolSource(
         registry=ToolRegistry(), store=None, persons=None, honcho=None,
-        metrics=metric_readback(),
         home_rooms={"friends": HomeRoom(
             unit="friends", platform="signal", conversation_id="g1",
         )},
@@ -932,7 +930,6 @@ def test_a_home_room_grant_builds_the_room_the_operator_named():
     roster = object()
     source = RegistryToolSource(
         registry=registry, store=None, persons=None, honcho=None,
-        metrics=metric_readback(),
         home_rooms={"friends": HomeRoom(
             unit="friends", platform="signal", conversation_id="g1",
             location_trusted=True,
@@ -967,7 +964,7 @@ def test_a_home_room_grant_with_no_home_room_falls_back_closed():
     registry = _RecordingRegistry()
     source = RegistryToolSource(
         registry=registry, store=None, persons=None, honcho=None,
-        metrics=metric_readback(), home_rooms={},
+        home_rooms={},
     )
 
     source.build(
@@ -997,7 +994,6 @@ def test_a_SCOPE_keyed_grant_resolves_the_adaptors_OWN_room():
     roster = object()
     source = RegistryToolSource(
         registry=registry, store=None, persons=None, honcho=None,
-        metrics=metric_readback(),
         home_rooms={},
         scope_rooms={"g1": HomeRoom(
             unit="friends", platform="discord", conversation_id="g1",
@@ -1032,10 +1028,10 @@ def test_a_scope_keyed_grant_for_an_unknown_room_falls_back_closed_and_says_so(
     conversation: the empty room, no acts, and a LOUD line naming the SCOPE —
     not the unit, which is `None` here and would have read as the config
     fault the unit branch describes."""
-    metrics = metric_readback()
+    metric_readback()
     source = RegistryToolSource(
         registry=_RecordingRegistry(), store=None, persons=None, honcho=None,
-        metrics=metrics, scope_rooms={},
+        scope_rooms={},
     )
 
     with caplog.at_level(logging.ERROR, logger="nora.dreamer"):
@@ -1058,7 +1054,7 @@ def test_two_broken_scopes_are_logged_SEPARATELY_not_collapsed_onto_one():
     one."""
     source = RegistryToolSource(
         registry=_RecordingRegistry(), store=None, persons=None, honcho=None,
-        metrics=metric_readback(), scope_rooms={},
+        scope_rooms={},
     )
 
     with caplog_at_error() as records:
@@ -1102,10 +1098,10 @@ def test_the_missing_home_room_is_counted_every_pass_and_logged_once(recorded_me
     carries the news: «this adaptor has been inert here for a week» has to
     stay answerable.
     """
-    metrics = metric_readback()
+    metric_readback()
     source = RegistryToolSource(
         registry=_RecordingRegistry(), store=None, persons=None, honcho=None,
-        metrics=metrics, home_rooms={},
+        home_rooms={},
     )
 
     with caplog.at_level(logging.ERROR, logger="nora.dreamer"):
@@ -1138,7 +1134,6 @@ def test_without_a_grant_the_build_is_byte_for_byte_the_old_one():
     registry = _RecordingRegistry()
     source = RegistryToolSource(
         registry=registry, store=None, persons=None, honcho=None,
-        metrics=metric_readback(),
         home_rooms={"friends": HomeRoom(
             unit="friends", platform="signal", conversation_id="g1",
             location_trusted=True,
@@ -1173,7 +1168,6 @@ def test_without_a_grant_a_SCOPE_keyed_build_is_the_closed_empty_room():
     registry = _RecordingRegistry()
     source = RegistryToolSource(
         registry=registry, store=None, persons=None, honcho=None,
-        metrics=metric_readback(),
         scope_rooms={"g1": HomeRoom(
             unit="friends", platform="discord", conversation_id="g1",
             location_trusted=True,
@@ -1200,7 +1194,6 @@ def test_the_tool_source_builds_the_unit_safe_tools():
 
     source = RegistryToolSource(
         registry=ToolRegistry(), store=None, persons=None, honcho=None,
-        metrics=metric_readback(),
     )
 
     built = source.build(key="nora", names=frozenset({"now", "calculate"}))
@@ -1219,7 +1212,6 @@ def test_asking_for_nothing_builds_nothing_and_touches_no_collaborator():
 
     source = RegistryToolSource(
         registry=ToolRegistry(), store=None, persons=None, honcho=None,
-        metrics=metric_readback(),
     )
 
     assert source.build(key="nora", names=frozenset()) == []
@@ -1823,7 +1815,7 @@ async def test_each_sample_gets_its_own_guard(monkeypatch):
         models=_Models(), instructions=_InstructionStore(), tools=_ToolSource(),
         budgets={}, default_budget=BUDGET,
         retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
-        metrics=metric_readback(), model_name="deepseek-v4-flash",
+        model_name="deepseek-v4-flash",
         schedules=_sampled(3),
     )
 
@@ -2159,7 +2151,7 @@ async def test_a_dream_pass_publishes_its_own_deadline_to_its_tools(monkeypatch)
         models=_Models(), instructions=_InstructionStore(), tools=_ToolSource(),
         budgets={}, default_budget=BUDGET,
         retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
-        metrics=metric_readback(), model_name="deepseek-v4-flash",
+        model_name="deepseek-v4-flash",
     )
 
     await runtime.run(adaptor=_Adaptor(sink=_Sink()), key="g1", batch=())

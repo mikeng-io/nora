@@ -41,7 +41,6 @@ from nora.testing import (
     FakeSandboxRuntime,
     FakeStreamRedis,
 )
-from nora.testing.metrics import metric_readback
 
 NOW = datetime(2026, 2, 1, 12, 0, tzinfo=UTC)
 UNIT = "unit-x"
@@ -105,7 +104,7 @@ def _rig(persons):
     surface = registry.surface(
         store=None, conversation_id="g-computer", conversation_type="group",
         persons=persons, honcho=None, deliverer=None,
-        metrics=metric_readback(), room=room, defer=True)
+        room=room, defer=True)
     return room, registry, runtime, surface
 
 
@@ -176,8 +175,7 @@ async def test_deferred_computer_schemas_reach_the_real_request(persons):
             tools=surface.tools, pre_fill=[],
             guard=ReplyGuard(conversation_id="g-computer",
                              budgets=registry.budgets(),
-                             terminal=registry.terminal_tools(),
-                             metrics=metric_readback()),
+                             terminal=registry.terminal_tools()),
             tool_hooks=surface.hooks, trace_attributes={},
             retry=factory.build_retry_policy(timeout_seconds=5))
         result = await factory.invoke(

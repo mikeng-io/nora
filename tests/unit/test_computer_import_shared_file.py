@@ -47,7 +47,6 @@ from nora.testing import FakeBlobStore, FakeComputerEventStore, FakeSandboxRunti
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
 from nora.testing.fakes import FakeRecordStore
 from nora.testing.google_drive import GDOC, GSHEET, GSLIDES, DriveFile, FakeDriveServer
-from nora.testing.metrics import metric_readback
 
 GROUP = "g1"
 DOC = "1SynthDocLink000000000000"
@@ -100,7 +99,6 @@ def _drive(server: FakeDriveServer, **kwargs) -> GoogleDriveSource:
             client_id="cid",
             client_secret="cs",  # noqa: S106 - a test value
             refresh_token=server.refresh_token,
-            metrics=metric_readback(),
             transport=server.transport,
         ),
         transport=server.transport,
@@ -144,7 +142,7 @@ def _tools(source, computer: _Computer, store=None, blobs=None) -> dict:
     specs = build_tool_specs(
         unit_for=lambda platform, cid: cid,
         store=store or FakeRecordStore(), conversation_id=GROUP, conversation_type="group",
-        persons=_NoPersons(), honcho=None, deliverer=None, metrics=metric_readback(),
+        persons=_NoPersons(), honcho=None, deliverer=None,
         room=room, transit_source=None, blob_store=blobs or FakeBlobStore(),
         computer=computer.runtime, computer_events=computer.events,
         computer_settings=computer.settings, computer_leases=computer.leases,

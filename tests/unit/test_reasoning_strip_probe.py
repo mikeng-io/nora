@@ -162,12 +162,12 @@ async def _drive(
     store = store if store is not None else _RecordingStore()
     model = model if model is not None else _ScriptedModel(reasons=reasons)
     watch = ReasoningStripWatch(
-        path="tag", tag_id="tag-1", store=store, metrics=metrics,
+        path="tag", tag_id="tag-1", store=store,
     )
     deliverer = Deliverer(
         store=_Store(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="tag-1", nora_sender_id="nora", message_cap=1,
-        audience="tag", metrics=metrics,
+        audience="tag",
     )
     tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
                           budget=budgets["now"]))
@@ -180,10 +180,10 @@ async def _drive(
         runner=LiveAgentRunner(models=FixedModelSource(model), retry=RETRY),
         doctrine=_doctrine(), tools=[tool], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=budgets, terminal=terminal,
-                         deliverer=deliverer, metrics=metrics),
+                         deliverer=deliverer),
         reasoning_watch=watch,
         tag_message="<tag_message/>", ctx=_ctx(), limits=LIMITS,
-        timeout_seconds=30.0, metrics=metrics, audience="tag",
+        timeout_seconds=30.0, audience="tag",
     )
     return model, watch, store, metrics
 
@@ -307,7 +307,7 @@ async def test_a_single_call_turn_writes_no_row():
     contributed to either half.
     """
     store = _RecordingStore()
-    watch = ReasoningStripWatch(path="tag", store=store, metrics=metric_readback())
+    watch = ReasoningStripWatch(path="tag", store=store)
     assert watch.observation is None
     await watch.flush()
     assert store.rows == []
@@ -361,16 +361,16 @@ async def test_the_budget_exhaustion_draft_is_counted_into_the_same_row():
     somebody is looking), so the row's scope is pinned rather than left to be
     rediscovered from a `model_calls` that does not match the loop.
     """
-    metrics = metric_readback()
+    metric_readback()
     store = _RecordingStore()
     model = _ScriptedModel(reasons=True, tool_passes=99)
     watch = ReasoningStripWatch(
-        path="tag", tag_id="tag-1", store=store, metrics=metrics,
+        path="tag", tag_id="tag-1", store=store,
     )
     deliverer = Deliverer(
         store=_Store(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="tag-1", nora_sender_id="nora", message_cap=1,
-        audience="tag", metrics=metrics,
+        audience="tag",
     )
     tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
                           budget=BUDGETS["now"]))
@@ -378,12 +378,11 @@ async def test_the_budget_exhaustion_draft_is_counted_into_the_same_row():
         runner=LiveAgentRunner(models=FixedModelSource(model), retry=RETRY),
         doctrine=_doctrine(), tools=[tool], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=BUDGETS,
-                         terminal=frozenset(), deliverer=deliverer,
-                         metrics=metrics),
+                         terminal=frozenset(), deliverer=deliverer),
         reasoning_watch=watch,
         tag_message="<tag_message/>", ctx=_ctx(),
         limits={"turns": 2, "output_tokens": 12_000, "total_tokens": 64_000},
-        timeout_seconds=30.0, metrics=metrics, audience="tag",
+        timeout_seconds=30.0, audience="tag",
     )
 
     assert model.calls == 3, (
@@ -411,7 +410,7 @@ def _handle(*, audience: str, store: Any):
         store=_Store(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="tag-1", nora_sender_id="nora",
         conversation_id="g1", budgets={"send_reply": 1},
-        terminal={"send_reply"}, metrics=metric_readback(), audience=audience,
+        terminal={"send_reply"}, audience=audience,
         composer=None, reasoning_strip_store=store,
     )
 

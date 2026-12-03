@@ -29,7 +29,6 @@ from nora.testing.managed import (
     FakeIdentityRegistry,
     FakeTopologySource,
 )
-from nora.testing.metrics import metric_readback
 
 PERSON = "generated-person"
 ACCOUNT = Identifier("signal", "uuid", "generated-account")
@@ -87,7 +86,7 @@ async def _pipeline(engine):
     pipeline = IngestPipeline(
         audit=SqlRecordStore(engine), memory=FakeMemoryStore(),
         policy=TriggerTextPolicy("nora.000"),
-        allowlist=policy, access=access, metrics=metric_readback(), spawn=lambda task: task.close(),
+        allowlist=policy, access=access, spawn=lambda task: task.close(),
     )
     return pipeline, backend
 

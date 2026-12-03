@@ -31,7 +31,6 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
 
 from nora.domain.documents import DocumentAuthority, DocumentStore, DocumentSummary, RoomKey
 from nora.domain.documents_context import (
@@ -52,7 +51,6 @@ class DocumentsContextReader:
         store: DocumentStore,
         room_ids: Callable[[str, str], frozenset[str]],
         clock: Callable[[], datetime],
-        metrics: Any,
         shown: int = DOCUMENTS_SHOWN,
         put_away: int = PUT_AWAY_SHOWN,
         timeout: float = 1.0,
@@ -66,7 +64,6 @@ class DocumentsContextReader:
         self._room_ids = room_ids
         self._rooms_of = rooms_of
         self._clock = clock
-        self._metrics = metrics
         self._shown = shown
         self._put_away = put_away
         self._timeout = timeout

@@ -461,7 +461,7 @@ async def test_idle_expiry_sweeps_and_context_reports_it(monkeypatch) -> None:
     tasks = FakeComputerTaskStore()
     reader = ComputerContextReader(
         sessions=sessions, events=events, runtime=rig.runtime,
-        caps=ComputerContextCaps(), clock=clock(), metrics=None,
+        caps=ComputerContextCaps(), clock=clock(),
         unit_for=lambda platform, cid: "unit-x",
         tasks=tasks, tabs=rig.tabs, browser_idle_after=timedelta(minutes=10))
     view = await reader.read(platform="signal", conversation_id="room-a")
@@ -713,7 +713,7 @@ async def test_context_renders_full_opaque_handles(monkeypatch) -> None:
     events = FakeComputerEventStore()
     reader = ComputerContextReader(
         sessions=sessions, events=events, runtime=rig.runtime,
-        caps=ComputerContextCaps(), clock=clock(), metrics=None,
+        caps=ComputerContextCaps(), clock=clock(),
         unit_for=lambda platform, cid: "unit-x",
         tasks=tasks, tabs=rig.tabs, browser_idle_after=timedelta(minutes=10))
     view = await reader.read(platform="signal", conversation_id="room-a")
@@ -1043,7 +1043,7 @@ async def test_context_stamps_instance_revision_and_the_reads_own_time(
 
     reader = ComputerContextReader(
         sessions=sessions, events=events, runtime=rig.runtime,
-        caps=ComputerContextCaps(), clock=lambda: tick[0], metrics=None,
+        caps=ComputerContextCaps(), clock=lambda: tick[0],
         unit_for=lambda platform, cid: "unit-x", monotonic=mono,
         tasks=FakeComputerTaskStore(), tabs=rig.tabs,
         browser_idle_after=timedelta(minutes=10))
@@ -1084,7 +1084,7 @@ async def test_context_marks_a_dead_instances_tab_expired(monkeypatch) -> None:
         trace_id="", span_id="", status="ok", result={"note": "ran"}))
     reader = ComputerContextReader(
         sessions=sessions, events=events, runtime=rig.runtime,
-        caps=ComputerContextCaps(), clock=clock(), metrics=None,
+        caps=ComputerContextCaps(), clock=clock(),
         unit_for=lambda platform, cid: "unit-x",
         tasks=FakeComputerTaskStore(), tabs=rig.tabs,
         browser_idle_after=timedelta(minutes=10))

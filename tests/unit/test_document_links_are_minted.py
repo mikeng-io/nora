@@ -139,7 +139,7 @@ def _handle(adapter: _FakeAdapter, metrics: RecordedMetrics):
     return deliver.build(
         store=FakeRecordStore(), adapter=adapter, target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="t1", nora_sender_id="nora", conversation_id="g1",
-        budgets=BUDGETS, terminal=TERMINAL, metrics=metrics, audience="tag", composer=None,
+        budgets=BUDGETS, terminal=TERMINAL, audience="tag", composer=None,
     )
 
 
@@ -213,7 +213,7 @@ async def _tools_with(carrier: LinkCarry, service: Any = None) -> dict[str, Any]
     )
     specs = ToolRegistry(documents=service or _service()).specs(
         store=_Rows(), conversation_id=ROOM, conversation_type="group", persons=_Persons(),
-        honcho=FakeMemoryStore(), deliverer=SinkSender(), metrics=metric_readback(), room=room,
+        honcho=FakeMemoryStore(), deliverer=SinkSender(), room=room,
         links=carrier,
     )
     return {s.name: s.call for s in specs}
@@ -298,7 +298,7 @@ async def test_the_recorded_copy_of_a_gif_caption_never_keeps_a_made_up_link() -
     handle = deliver.build(
         store=store, adapter=adapter, target=TARGET, doctrine=_doctrine(), canary="C",
         tag_id="t1", nora_sender_id="nora", conversation_id="g1", budgets=BUDGETS,
-        terminal=TERMINAL, metrics=metric_readback(), audience="tag", composer=None,
+        terminal=TERMINAL, audience="tag", composer=None,
     )
     handle.links.claim_documents(PUBLIC)
     await handle.deliverer.deliver(

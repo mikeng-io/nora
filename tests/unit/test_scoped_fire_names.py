@@ -29,7 +29,6 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
-from nora.testing.metrics import metric_readback
 from tests.unit.test_fire_path import T0, _reminder
 
 _M_FIRE_ROOM = Scope(ScopeKind.ROOM, room_scope_id("signal", "conv-1"))
@@ -75,7 +74,7 @@ async def _managed_fire_path(
     return FirePath(
         persons=Persons(by_person={}, index={}),   # unused under managed
         records=store, memory=FakeMemoryStore(),
-        doctrine_store=None, metrics=metric_readback(),                     # type: ignore[arg-type]
+        doctrine_store=None,
         runner=None, adapters={}, registry=None,                    # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},

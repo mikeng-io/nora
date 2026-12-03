@@ -72,7 +72,6 @@ def _tools(
         store=_NullStore(), conversation_id=conversation_id,
         conversation_type="group",
         persons=_FakePersons(MILES), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or metric_readback(),
         room=_room(tagger=tagger, conversation_id=conversation_id),
         transcript=_WINDOW,
     )
@@ -511,8 +510,7 @@ TERMINAL = ToolRegistry().terminal_tools()
 
 
 def _guard(metrics: RecordedMetrics | None = None) -> ReplyGuard:
-    return ReplyGuard(conversation_id=GROUP, budgets=BUDGETS, terminal=TERMINAL,
-                      metrics=metrics or metric_readback())
+    return ReplyGuard(conversation_id=GROUP, budgets=BUDGETS, terminal=TERMINAL)
 
 
 class _AfterEvent:

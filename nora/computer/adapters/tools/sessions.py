@@ -253,13 +253,13 @@ def _make_web_browse(deps):
                 for value in (objective, unquote(start_url or ""))
             )
         ):
-            _record(deps.metrics, "web_browse", "unavailable")
+            _record("web_browse", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "Use a public web link and leave out personal details.",
             }
         result = await retrieve(objective=objective, start_url=start_url, task=task)
-        _record(deps.metrics, "web_browse", result["status"])
+        _record("web_browse", result["status"])
         reply = {
             "status": result["status"],
             "note": result.get("note") or "Report only what the browser verified.",

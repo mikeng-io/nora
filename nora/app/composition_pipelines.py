@@ -28,7 +28,7 @@ def build_shared(
     access: Any, allowlist: Any, audit: Any, background: Any, cfg: Any,
     clock: Any, computer_context: Any, culture_reader: Any, documents_context: Any,
     engine: Any, ledger_store: Any, lessons_reader: Any, media_join: Any,
-    memo_store: Any, memory: Any, memory_search: Any, metrics: Any,
+    memo_store: Any, memory: Any, memory_search: Any,
     note_store: Any, observation_store: Any, persons: Any, presence_reader: Any,
     profile_reader: Any, quote_window: Any, registry: Any, reminders: Any,
     rosters: Any, standing_store: Any, subagents_context: Any, tag_trace_store: Any,
@@ -49,7 +49,6 @@ def build_shared(
         audit=audit,
         memory=memory,
         persons=persons,
-        metrics=metrics,
         memory_search=memory_search,
         clock=clock,
         rosters=rosters,
@@ -111,7 +110,7 @@ class IngestWiring:
 def build_ingest(
     _spawn: Any, access: Any, allowlist: Any, audit: Any, blobs: Any,
     cfg: Any, comprehension: Any, media_objects: Any, media_sources: Any,
-    memory: Any, metrics: Any, policy: Any,
+    memory: Any, policy: Any,
     sticker_reader: Any, stimulus_wiring: Any, transcriber: Any,
 ) -> IngestWiring:
     ingest = IngestPipeline(
@@ -120,7 +119,6 @@ def build_ingest(
         policy=policy,
         allowlist=allowlist,
         access=access,
-        metrics=metrics,
         spawn=_spawn,
         media_sources=media_sources,
         blobs=blobs,
@@ -143,7 +141,7 @@ class StandingWiring:
 async def standing(
     audit: Any, cfg: Any, clock: Any, content_checks: Any,
     dreamer_instructions: Any, ledger_store: Any, lineage: Any, media_join: Any,
-    metrics: Any, standing_store: Any, tag_trace_store: Any,
+    standing_store: Any, tag_trace_store: Any,
 ) -> StandingWiring:
     # The debrief's collaborators, as ONE object that is either present or absent
     # (`debrief.Wiring` — the shape is deliberate: four optional parameters would let a
@@ -204,7 +202,6 @@ async def standing(
                 tag_traces=tag_trace_store,
                 client=debrief_wiring.client,
                 objective=debrief_wiring.objective,
-                metrics=metrics,
                 display_name=cfg.doctrine.display_name,
                 timeout_seconds=debrief_wiring.timeout_seconds,
                 store_timeout_seconds=debrief_wiring.store_timeout_seconds,
@@ -223,7 +220,7 @@ def build_engagement(
     access: Any, allowlist: Any, assembler: Any, audit: Any, background: Any,
     cfg: Any, clock: Any, debounce: Any, debrief_wiring: Any,
     decision_log: Any, doctrine_store: Any, limits: Any, llm_state: Any,
-    memory: Any, metrics: Any, persons: Any, preview_source: Any,
+    memory: Any, persons: Any, preview_source: Any,
     reasoning_strip_store: Any, registry: Any, room_commands: Any,
     rosters: Any, runner: Any,
     slots: Any, tag_trace_store: Any, tier: Any, tool_call_log_store: Any,
@@ -255,7 +252,6 @@ def build_engagement(
         timeout_seconds=tier.timeout_seconds,
         limits=limits,
         defer_tools=cfg.llm.defer_tools,
-        metrics=metrics,
         spawn=background.spawn,
         llm_state=llm_state,
         reactions=cfg.engagement.reactions.enabled,

@@ -73,7 +73,6 @@ def _pipeline(*, memory, persons, policy, spawn, audit=None, allowlist=None,
         allowlist=allowlist if allowlist is not None else permissive_policy(),
         access=(access or IdentityAccess.for_files(
             persons=persons, policy=allowlist or permissive_policy())),
-        metrics=metrics if metrics is not None else metric_readback(),
         spawn=spawn,
         media_sources=media_sources,
         blobs=blobs,
@@ -340,7 +339,8 @@ async def test_a_failed_transcription_still_records_the_voice_note_with_a_bare_h
 
     digest = hashlib.sha256(AUDIO).hexdigest()
     assert store.rows[0]["body"] == f"[voice note {digest[:6]}]"
-    assert recorded_metrics.get('nora.speech.transcriptions', outcome="unavailable", reason='error') == 1
+    labels = {"outcome": "unavailable", "reason": "error"}
+    assert recorded_metrics.get("nora.speech.transcriptions", **labels) == 1
 
 
 async def test_a_song_is_never_transcribed_even_when_a_transcriber_is_wired():
@@ -712,7 +712,7 @@ async def test_every_declared_outcome_is_reachable(monkeypatch):
         await drive()
 
     seen = {
-        dict(labels)["outcome"]
+        dict(labels)["admission"]
         for (name, labels), value in metrics.snapshot().items()
         if name == "nora.ingest.outcomes" and value
     }
@@ -790,9 +790,9 @@ async def test_an_undeclared_outcome_is_still_recorded_and_reported(recorded_met
 
     from nora.ingest.pipeline import _outcome
 
-    metrics = metric_readback()
+    metric_readback()
     with caplog.at_level(_logging.WARNING, logger="nora.ingest.pipeline"):
-        _outcome(metrics, _msg(), "something_nobody_declared")  # type: ignore[arg-type]
+        _outcome(_msg(), "something_nobody_declared")  # type: ignore[arg-type]
 
     assert recorded_metrics.get(
         'nora.ingest.outcomes', admission="something_nobody_declared",

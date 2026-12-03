@@ -511,7 +511,6 @@ class RelevanceGate:
         client: ModelClient,
         prompts: PromptSource,
         records: RecordStore,
-        metrics: Any,
         persons: Persons | None = None,
         standing: StandingReader | None = None,
         transcript_limit: int = 40,
@@ -528,7 +527,6 @@ class RelevanceGate:
         self._capabilities = capabilities
         self._prompts = prompts
         self._records = records
-        self._metrics = metrics
         # The same join every other transcript builder runs. A gate blind to
         # media does not merely render less — it under-admits exactly the
         # windows a photo prompted, because `render_context` drops a row whose

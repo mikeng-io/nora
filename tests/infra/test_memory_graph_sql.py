@@ -13,7 +13,6 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_projection import ProjectionContext, form_batch
 from nora.infra.sql.memory_graph import WALK_SQL, SqlMemoryGraph, walk_parameters
 from nora.infra.sql.schema import MEMORY_GRAPH_REFUSAL, MEMORY_WORK_ITEM, RELATION
-from nora.testing.metrics import metric_readback
 from tests.contract.test_memory_graph_contract import PERSON, load
 from tests.contract.test_memory_graph_contract import _graph_db as _graph_db
 
@@ -35,7 +34,7 @@ async def sql(_graph_db):
             )
         )
     try:
-        yield SqlMemoryGraph(engine, metrics=metric_readback())
+        yield SqlMemoryGraph(engine)
     finally:
         await engine.dispose()
 
@@ -192,7 +191,7 @@ async def test_projection_failure_keeps_source_and_requeues(recorded_metrics, sq
             {"signal:generated-room": "generated-unit"}, {"generated-unit": frozenset()}
         )
     )
-    store = SqlRecordStore(sql.engine, metrics=sql.metrics)
+    store = SqlRecordStore(sql.engine)
     async with sql.engine.begin() as conn:
         await conn.execute(sa.text("ALTER TABLE relation RENAME TO faulted_relation"))
     try:
@@ -418,7 +417,7 @@ async def test_register_writers_enqueue_their_own_committed_revisions(sql):
     persons = frozenset({"generated-person"})
     sql.engine.update_execution_options(
         memory_graph=ProjectionContext(
-            {f"signal:{room}": unit}, {unit: persons}, metrics=sql.metrics
+            {f"signal:{room}": unit}, {unit: persons}
         )
     )
     mid = await SqlRecordStore(sql.engine).append(
@@ -447,7 +446,7 @@ async def test_register_writers_enqueue_their_own_committed_revisions(sql):
         scope="unit",
         sections={"Options": f"Generated option [{mid}]", "Leaning": "none yet"},
     )
-    result = await SqlStandingLedger(sql.engine, metrics=sql.metrics).apply(
+    result = await SqlStandingLedger(sql.engine).apply(
         op,
         target=target,
         shown=Shown(rendered=(ShownMessage(id=mid, sender="Generated"),)),
@@ -489,7 +488,6 @@ async def test_excluded_node_retires_projection_and_counts_skip(recorded_metrics
         {"signal:generated-room": "u1"},
         {"u1": frozenset({"p1"})},
         produce=False,
-        metrics=sql.metrics,
     )
     sql.engine.update_execution_options(memory_graph=scope)
     async with sql.engine.begin() as conn:
@@ -668,7 +666,7 @@ async def test_graph_batch_tick_records_nothing_found(recorded_metrics, sql):
 
     from nora.app.graph_batches import GraphBatchProducer
 
-    producer = GraphBatchProducer(sql.engine, metrics=sql.metrics)
+    producer = GraphBatchProducer(sql.engine)
     task = asyncio.create_task(producer.run())
     try:
         async with asyncio.timeout(5):

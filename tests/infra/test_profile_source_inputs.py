@@ -508,7 +508,6 @@ async def test_operator_media_retry_wakes_once_without_resetting_or_acknowledgin
     from nora.domain.media_join import MediaJoin
     from nora.infra.sql.language import SqlLanguageStore
     from nora.infra.sql.media_objects import SqlMediaObjectStore
-    from nora.testing.metrics import metric_readback
 
     sha = 'a' * 64
     await message(env, media=json.dumps([{'sha256': sha, 'media_type': 'image/png'}]))
@@ -545,7 +544,7 @@ async def test_operator_media_retry_wakes_once_without_resetting_or_acknowledgin
 
     async def tick():
         return await _dream_evidence_once(adaptor=adaptor, runtime=Runner(), language=language,
-            metrics=metric_readback(), evidence=evidence, key=KEY, sched=sched, batch_limit=100,
+            evidence=evidence, key=KEY, sched=sched, batch_limit=100,
             max_age_seconds=604800)
 
     assert await tick() is None and calls == []

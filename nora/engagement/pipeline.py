@@ -224,7 +224,6 @@ class EngagementPipeline:
         timeout_seconds: float,
         limits: dict[str, Any],
         defer_tools: bool = False,
-        metrics: Any,
         spawn: Callable[[Coroutine[Any, Any, None]], Any],
         slots: ConversationSlots,
         llm_state: Any = None,
@@ -268,7 +267,6 @@ class EngagementPipeline:
         self._clock = clock
         self._timeout_seconds, self._limits = timeout_seconds, limits
         self._defer_tools = defer_tools
-        self._metrics = metrics
         self._spawn = spawn
         self._reactions = reactions
         self._llm_state = llm_state
@@ -368,7 +366,7 @@ class EngagementPipeline:
                     try:
                         verdict = admission.run(
                             message=message, identity=identity, debounce=self._debounce,
-                            slots=self._slots, metrics=self._metrics,
+                            slots=self._slots,
                         )
                     except BaseException as exc:
                         otel_span.set_attribute("error.type", type(exc).__qualname__)
@@ -434,7 +432,6 @@ class EngagementPipeline:
                             verdict = admission.run(
                                 message=message, identity=identity,
                                 debounce=self._debounce, slots=self._slots,
-                                metrics=self._metrics,
                             )
                         except BaseException as exc:
                             otel_span.set_attribute("error.type", type(exc).__qualname__)
@@ -480,7 +477,7 @@ class EngagementPipeline:
         return indicate.begin(
             adapter=adapter or self._adapter_for(request.message.platform),
             message=request.message, tag_id=request.tag_id,
-            metrics=self._metrics, spawn=self._spawn,
+            spawn=self._spawn,
         )
 
     async def _run_queued(
@@ -561,7 +558,6 @@ class EngagementPipeline:
                     store=wiring.store,
                     client=wiring.client,
                     objective=wiring.objective,
-                    metrics=self._metrics,
                     display_name=self._display_name,
                     record_store=wiring.record_store,
                     media_join=wiring.media_join,
@@ -631,7 +627,7 @@ class EngagementPipeline:
             commands=self._room_commands, policy=self._policy,
             audit=self._audit, adapter_for=self._adapter_for,
             doctrine_store=self._doctrine_store, canary=self._canary,
-            tool_registry=self._tool_registry, metrics=self._metrics,
+            tool_registry=self._tool_registry,
             access=self._access, rosters=self._rosters,
             preview_source=self._preview_source, spawn=self._spawn,
             reasoning_strip_store=self._reasoning_strip_store,
@@ -701,7 +697,6 @@ class EngagementPipeline:
             ctx = await MentionRenderer(
                 display_name=self._display_name, access=self._access,
                 self_ids=frozenset(getattr(identity, "aliases", ())),
-                metrics=self._metrics,
                 content_checks=self._tool_registry.content_checks).rehydrate(ctx)
             doctrine = self._doctrine_store.get(applies_to="tag")
             log.info(
@@ -749,7 +744,7 @@ class EngagementPipeline:
                 nora_sender_id=identity.primary,
                 conversation_id=msg.conversation_id,
                 budgets=self._tool_registry.budgets(allowed_mcp=allowed_mcp),
-                terminal=self._tool_registry.terminal_tools(), metrics=self._metrics,
+                terminal=self._tool_registry.terminal_tools(),
                 param_names=self._tool_registry.tool_param_names(),
                 audience=audience_names.TAG,
                 cacheable_tools=self._tool_registry.cacheable_tools(),
@@ -762,7 +757,7 @@ class EngagementPipeline:
                 # and at most once, rather than against the whole address book.
                 composer=OutboundComposer(
                     platform=msg.platform, conversation_id=msg.conversation_id,
-                    metrics=self._metrics, access=self._access,
+                    access=self._access,
                     roster_source=self._rosters.get(msg.platform),
                     preview_source=self._preview_source,
                     content_checks=self._tool_registry.content_checks,
@@ -814,18 +809,7 @@ class EngagementPipeline:
                 persons=self._access.persons_view(),
                 honcho=self._memory, deliverer=handle.deliverer,
                 room=room, question=render_file_links(msg.body), message=msg,
-                context_window=self._context_window, metrics=self._metrics,
-                # DEC-146: the SAME tuple `build_prefill` below renders
-                # `<group_transcript>` from. `who_said` answers out of the window
-                # the model is looking at, so it is passed rather than re-read —
-                # a second store call here would be a second interpretation of
-                # the same messages, and the two would drift the first time one
-                # side's limit or naming pass changed.
-                # `transcript` is the SHOWN rows: `send_reply(reply_to=n)` and
-                # note `[#n]` citations index them. `lookup_window` is the
-                # deeper read, for `who_said` ONLY: a lookup must not shrink
-                # with the prompt, or «nobody said it» turns into «not in the
-                # 20 you were shown».
+                context_window=self._context_window,
                 transcript=ctx.transcript,
                 lookup_window=ctx.lookup_transcript or None,
                 allowed_mcp=allowed_mcp, location_trusted=location_trusted,
@@ -875,7 +859,6 @@ class EngagementPipeline:
                         limits=surface.limits(self._limits),
                         ctx=ctx,
                         timeout_seconds=self._timeout_seconds,
-                        metrics=self._metrics,
                         audience=audience_names.TAG,
                         force_send_reply=request.occasion == "tag",
                     )
@@ -1082,9 +1065,7 @@ class EngagementPipeline:
             # as `no_send_call`.
             delivered = deliver.check_outcome(
                 deliverer=handle.deliverer, tag_id=request.tag_id, platform=msg.platform,
-                stop_reason=stop_reason, llm_state=self._llm_state, metrics=self._metrics,
-                # Literal at the call site, like `invoke.run`'s above: this
-                # pipeline IS the tag path (the A8 filter reads this label).
+                stop_reason=stop_reason, llm_state=self._llm_state,
                 audience="tag",
             )
             # Correct `trace`'s placeholder `outcome` now that the
@@ -1165,7 +1146,7 @@ class EngagementPipeline:
             if sent and ctx.tagger is not None:
                 self._spawn(feedback.run(
                     memory=self._memory, ai_peer=self._ai_peer, sent_texts=sent,
-                    conversation_id=msg.conversation_id, metrics=self._metrics,
+                    conversation_id=msg.conversation_id,
                 ))
             completed = True
         except BaseException:

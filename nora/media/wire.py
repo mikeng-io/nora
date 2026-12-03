@@ -50,11 +50,11 @@ class StoresWiring:
     media_objects: Any
 
 
-def stores(engine, metrics) -> StoresWiring:
+def stores(engine) -> StoresWiring:
     # The unified media index (DEC-138), built HERE rather than beside the vision client
     # below because THREE readers now hold it and the earliest is the context assembler:
     # ingest writes the custody row, the comprehension job writes the read, the assembler…
-    media_objects = SqlMediaObjectStore(engine, metrics=metrics)
+    media_objects = SqlMediaObjectStore(engine)
     return StoresWiring(media_objects=media_objects)
 
 
@@ -111,7 +111,6 @@ def describers(
     extra_model_clients,
     media_objects,
     memory,
-    metrics,
     model_client_for,
     route_model,
     tier,
@@ -119,7 +118,7 @@ def describers(
     # `media_fetch` (DEC-56) reads a stored blob back through MiMo. Its two collaborators
     # are wired together: the blob store (already built above, `None` while `[media]
     # enabled=false` or unkeyed) and a `VisionClient` over the process-wide OmniRoute…
-    media_descriptions = SqlMediaDescriptionStore(engine, metrics=metrics)
+    media_descriptions = SqlMediaDescriptionStore(engine)
     # The per-modality DIRECT lanes (DEC-197): a describer configured with a direct provider
     # travels through its own client, NOT the process-wide OmniRoute client — OmniRoute
     # drops `video_url` content blocks, so a video described through it would reach the…
@@ -153,7 +152,6 @@ def describers(
         sticker_reader = StickerReader(
             blobs=blobs,
             descriptions=media_descriptions,
-            metrics=metrics,
         )
     # THE COMPREHENSION JOB — one model pass per medium into title/description/content,
     # spawned off the ingest path. Wired only when custody is on AND `[media] comprehension`
@@ -177,7 +175,6 @@ def describers(
                 max_chunks=cfg.media.describe.video.chunk_max,
             ),
             memory=memory,
-            metrics=metrics,
             spawn=_spawn,
             stickers_enabled=cfg.media.sticker_descriptions,
             max_concurrent=cfg.media.comprehension_max_concurrent,
@@ -230,7 +227,7 @@ class ImagesWiring:
     preview_source: Any
 
 
-def images(cfg, metrics) -> ImagesWiring:
+def images(cfg) -> ImagesWiring:
     # Image generation ([image_gen], DEC-137): enabled AND refresh token present → build the
     # lane (the same keyless-`enabled` gate `route` uses). Off (or tokenless) leaves the
     # `generate_image` tool answering `unavailable` — never a crash, never `nothing_found`…
@@ -239,7 +236,6 @@ def images(cfg, metrics) -> ImagesWiring:
     # OWN blob_store (rustfs) and sent as platform attachments.
     image_generator, oauth_keepalive = _image_gen_wiring(
         cfg,
-        metrics,
         cfg.credentials,
         state_dir=Path(cfg.image_gen.state_dir),
     )
@@ -269,7 +265,7 @@ class VideoWiring:
     video_desk: Any
 
 
-def video(cfg, clock, compute_backends, compute_jobs, metrics) -> VideoWiring:
+def video(cfg, clock, compute_backends, compute_jobs) -> VideoWiring:
     # Video generation ([video_gen]): enabled AND the key named by `[video_gen.minimax_cn]
     # api_key_env` present builds the MiniMax CN backend, registered under `VIDEO_KIND` for
     # the poller, and the desk `video_create` calls. The config refuses `enabled` without…
@@ -286,7 +282,6 @@ def video(cfg, clock, compute_backends, compute_jobs, metrics) -> VideoWiring:
                 resolution=cfg.video_gen.resolution,
                 duration_seconds=cfg.video_gen.duration_seconds,
                 ratio=cfg.video_gen.ratio,
-                metrics=metrics,
                 host=video_cfg.host,
                 timeout_seconds=video_cfg.timeout_seconds,
                 reference_seconds=cfg.video_gen.reference_seconds,

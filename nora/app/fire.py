@@ -595,7 +595,6 @@ class FirePath:
         records: RecordStore,
         memory: MemoryStore,
         doctrine_store: DoctrineStore,
-        metrics: Any,
         runner: AgentRunner,
         adapters: Mapping[str, PlatformAdapter],
         registry: ToolRegistry,
@@ -740,7 +739,6 @@ class FirePath:
         self._media_join = media_join
         self._memory = memory
         self._doctrine_store = doctrine_store
-        self._metrics = metrics
         self._runner = runner
         # Platform -> adapter, for the reason `EngagementPipeline` holds the
         # same map: fire-path eligibility is NOT platform-specific, so a
@@ -1398,7 +1396,7 @@ class FirePath:
             return None
         found = await read_culture(
             self._culture.head(key=convo.primary_id), stage="fire_culture",
-            platform=occasion.platform, metrics=self._metrics,
+            platform=occasion.platform,
             timeout_seconds=self._standing_store_timeout_seconds,
         )
         return found
@@ -1417,7 +1415,6 @@ class FirePath:
         return await read_culture(
             self._culture.head(key=unit_culture_key(convo.unit)),
             stage="fire_unit_culture", platform=occasion.platform,
-            metrics=self._metrics,
             timeout_seconds=self._standing_store_timeout_seconds,
         )
 
@@ -1439,7 +1436,6 @@ class FirePath:
         return await read_culture(
             self._culture.head(key=nora_character_key(convo.unit)),
             stage="fire_self", platform=occasion.platform,
-            metrics=self._metrics,
             timeout_seconds=self._standing_store_timeout_seconds,
         )
 
@@ -1456,7 +1452,7 @@ class FirePath:
             return ()
         return await read_lessons(
             self._lessons.bodies(unit=convo.unit),
-            stage="fire_lessons", platform=occasion.platform, metrics=self._metrics,
+            stage="fire_lessons", platform=occasion.platform,
             timeout_seconds=self._standing_store_timeout_seconds,
         )
 
@@ -1484,7 +1480,6 @@ class FirePath:
                 await self._room_members(occasion), access=self._access,
                 platform=occasion.platform, person=ref, transcript=transcript),
             stage="fire_character", platform=occasion.platform,
-            metrics=self._metrics,
             timeout_seconds=self._standing_store_timeout_seconds,
         )
 
@@ -1524,7 +1519,7 @@ class FirePath:
         ) -> ProfileView | None:
             lines = await read_profile(
                 reader.account_heads(key=key), stage=stage,
-                platform=occasion.platform, metrics=self._metrics,
+                platform=occasion.platform,
                 timeout_seconds=self._standing_store_timeout_seconds,
             )
             if lines is None:
@@ -1940,7 +1935,7 @@ class FirePath:
             # nora.platform).
             ctx = await MentionRenderer(
                 display_name=self._display_name, access=self._access,
-                self_ids=self_ids, metrics=self._metrics,
+                self_ids=self_ids,
                 content_checks=self._registry.content_checks,
             ).rehydrate(ctx)
 
@@ -1969,7 +1964,7 @@ class FirePath:
                 # turn is an occasion nobody asked for, so it gets no MCP tool,
                 # and the `surface()` call below likewise never passes one.
                 budgets=self._registry.budgets(),
-                terminal=self._registry.terminal_tools(), metrics=self._metrics,
+                terminal=self._registry.terminal_tools(),
                 param_names=self._registry.tool_param_names(),
                 audience=audience,
                 intent=occasion.intent,
@@ -2011,7 +2006,7 @@ class FirePath:
                 # shape where a mention is most obviously wanted.
                 composer=OutboundComposer(
                     platform=occasion.platform, conversation_id=occasion.conversation_id,
-                    metrics=self._metrics, access=self._access,
+                    access=self._access,
                     roster_source=self._rosters.get(occasion.platform),
                     preview_source=self._preview_source,
                     content_checks=self._registry.content_checks,
@@ -2055,11 +2050,6 @@ class FirePath:
                 honcho=self._memory, deliverer=handle.deliverer, room=room,
                 question=render_file_links(ctx.message.body),
                 context_window=self._context_window,
-                metrics=self._metrics,
-                # DEC-146: the same window `build_prefill` renders below. A fire
-                # turn reads a real room's real transcript, so `who_said` works
-                # here exactly as it does on a tag — and an occasion nobody asked
-                # for is precisely where an unchecked attribution would be worst.
                 transcript=ctx.transcript,
                 # The one thing that tells a tool this turn was not a tag.
                 # `remind` refuses on it: a reminder that can set a reminder
@@ -2587,7 +2577,7 @@ class FirePath:
                 nora_sender_id=identity.primary,
                 conversation_id=self._shadow_channel,
                 budgets=self._registry.budgets(),
-                terminal=self._registry.terminal_tools(), metrics=self._metrics,
+                terminal=self._registry.terminal_tools(),
                 param_names=self._registry.tool_param_names(),
                 audience=SHADOW_AUDIENCE,
                 # Plain operator-facing text: no roster, no mention composer —
@@ -2686,7 +2676,7 @@ class FirePath:
                 nora_sender_id=identity.primary,
                 conversation_id=self._gate_shadow_channel,
                 budgets=self._registry.budgets(),
-                terminal=self._registry.terminal_tools(), metrics=self._metrics,
+                terminal=self._registry.terminal_tools(),
                 param_names=self._registry.tool_param_names(),
                 audience=GATE_SHADOW_AUDIENCE,
                 composer=None,
@@ -2822,7 +2812,7 @@ class FirePath:
         try:
             await feedback.run(
                 memory=self._memory, ai_peer=self._ai_peer, sent_texts=sent_texts,
-                conversation_id=conversation_id, metrics=self._metrics,
+                conversation_id=conversation_id,
             )
         except Exception:
             log.exception("fire turn feedback failed; the reminder was still delivered")

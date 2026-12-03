@@ -46,9 +46,9 @@ def _msg(conversation_id, platform="signal", conversation_type="group", sender="
 
 
 async def test_an_allowlisted_conversation_continues(recorded_metrics, policy):
-    metrics = metric_readback()
+    metric_readback()
     admitted = await scope.run(
-        message=_msg(ALLOWED), policy=policy, access=_access(PERSONS, policy), metrics=metrics,
+        message=_msg(ALLOWED), policy=policy, access=_access(PERSONS, policy),
     )
     assert admitted is True
     assert recorded_metrics.get('nora.denied.conversations', platform="signal") == 0
@@ -57,19 +57,19 @@ async def test_an_allowlisted_conversation_continues(recorded_metrics, policy):
 async def test_an_unlisted_conversation_is_refused_and_counted(recorded_metrics, policy):
     """Counted, not silent: 'she stopped answering in that group' has to be
     answerable without attaching a debugger (R-5)."""
-    metrics = metric_readback()
+    metric_readback()
     admitted = await scope.run(
-        message=_msg("some-other"), policy=policy, access=_access(PERSONS, policy), metrics=metrics,
+        message=_msg("some-other"), policy=policy, access=_access(PERSONS, policy),
     )
     assert admitted is False
     assert recorded_metrics.get('nora.denied.conversations', platform="signal") == 1
 
 
 async def test_the_same_id_on_another_platform_is_a_different_room(policy):
-    metrics = metric_readback()
+    metric_readback()
     refused = await scope.run(
         message=_msg(ALLOWED, platform="telegram"), policy=policy,
-        access=_access(PERSONS, policy), metrics=metrics
+        access=_access(PERSONS, policy)
     )
     assert refused is False
 
@@ -80,9 +80,9 @@ async def test_a_direct_message_from_somebody_not_in_identity_toml_is_never_reco
     """Operator rule: Nora never receives a message from a person
     who is not in identity.toml. Refused before the audit write, whatever
     policy.toml lists, and counted."""
-    metrics = metric_readback()
+    metric_readback()
     dm = _msg("85299999999@s.whatsapp.net", platform="whatsapp",
               conversation_type="dm", sender="+85299999999")
     assert await scope.run(
-        message=dm, policy=policy, access=_access(PERSONS, policy), metrics=metrics) is False
+        message=dm, policy=policy, access=_access(PERSONS, policy)) is False
     assert recorded_metrics.get('nora.denied.conversations', platform="whatsapp") == 1

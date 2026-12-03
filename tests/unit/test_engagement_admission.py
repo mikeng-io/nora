@@ -75,7 +75,7 @@ def _slots(*, maxlen: int = QUEUE_MAX, held=(), depth: int = 0) -> ConversationS
 
 def _run(msg, identity, debounce, slots, metrics):
     return admission.run(
-        message=msg, identity=identity, debounce=debounce, slots=slots, metrics=metrics,
+        message=msg, identity=identity, debounce=debounce, slots=slots,
     )
 
 

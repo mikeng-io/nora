@@ -91,7 +91,7 @@ def _whereis(persons, store, *, members, fail=False, tagger=None, metrics=None,
     return Whereis(
         room=_room(persons, members=members, fail=fail, tagger=tagger),
         circle=CIRCLE, presence=store, refresher=refresher, geocoder=geocoder,
-        location_trusted=location_trusted, metrics=metrics,
+        location_trusted=location_trusted,
     )
 
 
@@ -467,21 +467,19 @@ async def test_whereis_not_found_for_a_name_not_in_the_room(persons, store):
 # ── the startup invariant ────────────────────────────────────────────────────
 
 def test_the_startup_invariant_holds_when_group_is_a_subset_of_the_circle(recorded_metrics):
-    metrics = metric_readback()
+    metric_readback()
     ok = check_disclosure_invariant(
         circle=CIRCLE, group_person_ids=frozenset({"miles_novak", "grant_carver"}),
-        metrics=metrics,
     )
     assert ok is True
     assert recorded_metrics.get('nora.presence.circle.subset.ok', circle=CIRCLE_ID) == 1.0
 
 
 def test_the_startup_invariant_alarms_the_day_group_is_not_a_subset(recorded_metrics):
-    metrics = metric_readback()
+    metric_readback()
     ok = check_disclosure_invariant(
         circle=CIRCLE,
         group_person_ids=frozenset({"miles_novak", "grant_carver", "outsider"}),
-        metrics=metrics,
     )
     assert ok is False
     assert recorded_metrics.get('nora.presence.circle.subset.ok', circle=CIRCLE_ID) == 0.0
@@ -503,7 +501,6 @@ def _whereis_tool(persons, *, room, presence_source=None, presence_circles=(),
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=None, deliverer=None,
-        metrics=metrics if metrics is not None else metric_readback(),
         room=room, transit_source=None,
         presence_source=presence_source, presence_circles=presence_circles,
         location_trusted=location_trusted,
@@ -664,7 +661,6 @@ async def test_location_trust_threads_through_the_registry_build(persons, store)
     common = {
         "store": None, "conversation_id": GROUP, "conversation_type": "group",
         "persons": persons, "honcho": None, "deliverer": None, "room": room,
-        "metrics": metric_readback(),
     }
     def _where_is(tools):
         return next(t for t in tools if t.tool_name == "where_is")
@@ -988,7 +984,7 @@ def _route_tool(persons, store, *, members):
     rec = _RecordingRoute()
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
+        persons=persons, honcho=None, deliverer=None,
         room=_room(persons, members=members),
         transit_source=None, route_source=rec,
         presence_source=store, presence_circles=(CIRCLE,),
@@ -1027,7 +1023,6 @@ def _saved_places_tool(persons, store, *, members, location_trusted=False,
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=None, deliverer=None,
-        metrics=metrics if metrics is not None else metric_readback(),
         room=_room(persons, members=members),
         transit_source=None,
         presence_source=store, presence_circles=(CIRCLE,),
@@ -1101,7 +1096,7 @@ async def test_saved_places_says_unavailable_when_the_read_fails(persons):
 async def test_saved_places_unavailable_when_presence_not_wired(persons):
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
+        persons=persons, honcho=None, deliverer=None,
         room=_room(persons, members=(MILES, NORA)),
         transit_source=None, question="", context_window=40,
     )
@@ -1115,7 +1110,7 @@ async def test_every_non_ok_saved_places_carries_a_dash_free_note(persons):
     is the result's `note`. Both unavailable paths (unwired, failed read)."""
     unwired = {t.tool_name: t for t in build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
+        persons=persons, honcho=None, deliverer=None,
         room=_room(persons, members=(MILES, NORA)),
         transit_source=None, question="", context_window=40,
     )}["saved_places"]

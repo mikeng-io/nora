@@ -244,7 +244,6 @@ def _make__observation_query(deps):
             object=object,
             history=history,
             at_id=at_id,
-            metrics=deps.metrics,
             observations=deps.observations,
             room=deps.room,
             _head_target=_make__head_target(deps),
@@ -321,7 +320,6 @@ def _make_record_query(deps):
             at_id=at_id,
             lineage=deps.lineage,
             media_join=deps.media_join,
-            metrics=deps.metrics,
             observations=deps.observations,
             persons=deps.persons,
             record=deps.record,
@@ -397,7 +395,7 @@ def _make__record_messages(deps):
 
 async def _observation_query__check_kind(c):
     if c.kind in UNSUPPORTED_KINDS.get(c.room.platform, frozenset()):
-        _record(c.metrics, "record_query", "unavailable", kind=c.kind, reason="unsupported")
+        _record("record_query", "unavailable", kind=c.kind, reason="unsupported")
         return (
             True,
             None,
@@ -437,7 +435,7 @@ async def _observation_query__discover_heads(c):
             for h in c.heads[:_DISCOVERY_LIMIT]
         ]
         if not c.out:
-            _record(c.metrics, "record_query", "nothing_found", kind=c.kind)
+            _record("record_query", "nothing_found", kind=c.kind)
             return (
                 True,
                 None,
@@ -446,7 +444,7 @@ async def _observation_query__discover_heads(c):
                     "note": (f"No {c.kind} objects are recorded for this room."),
                 },
             )
-        _record(c.metrics, "record_query", "ok", kind=c.kind, objects=len(c.out), more=c.more)
+        _record("record_query", "ok", kind=c.kind, objects=len(c.out), more=c.more)
         return (
             True,
             None,
@@ -463,7 +461,7 @@ async def _observation_query__discover_heads(c):
         )
     c.head = await c.observations.head_for_handle(scope=c.scope, handle=c.object)
     if c.head is None or c.head.kind != c.kind:
-        _record(c.metrics, "record_query", "nothing_found", kind=c.kind, handle=bool(c.object))
+        _record("record_query", "nothing_found", kind=c.kind, handle=bool(c.object))
         return (
             True,
             None,
@@ -486,7 +484,7 @@ async def _observation_query__discover_heads(c):
                 c.row = _w1
                 if c.row.target_message_id is not None:
                     c.note = " ".join(n for n in (c.note, _RECORD_QUERY_AS_OF_TARGET) if n)
-        _record(c.metrics, "record_query", "ok", kind=c.kind, as_of=True)
+        _record("record_query", "ok", kind=c.kind, as_of=True)
         return (
             True,
             None,
@@ -555,7 +553,7 @@ async def _observation_query__read_history(c):
             }
             for r in c.rows[:_HISTORY_LIMIT]
         ]
-        _record(c.metrics, "record_query", "ok", kind=c.kind, events=len(c.out))
+        _record("record_query", "ok", kind=c.kind, events=len(c.out))
         return (
             True,
             None,
@@ -573,7 +571,7 @@ async def _observation_query__read_history(c):
     c.target = await c._head_target(c.scope, c.head)
     if c.target is not None:
         c.detail["target"] = c.target
-    _record(c.metrics, "record_query", "ok", kind=c.kind, detail=True)
+    _record("record_query", "ok", kind=c.kind, detail=True)
     return (
         True,
         None,
@@ -584,14 +582,14 @@ async def _observation_query__read_history(c):
 
 async def _observation_query__fail(c):
     log.exception("record_query observation branch failed")
-    _record(c.metrics, "record_query", "unavailable", kind=c.kind)
+    _record("record_query", "unavailable", kind=c.kind)
     return (True, None, {"status": "unavailable", "note": _RECORD_QUERY_OFF})
     return (False, None, None)
 
 
 async def _record_query__guard_scope(c):
     if (c.kind is not None or c.object is not None) and c.scope != "this_room":
-        _record(c.metrics, "record_query", "unavailable", reason="object_scope")
+        _record("record_query", "unavailable", reason="object_scope")
         return (
             True,
             None,
@@ -606,7 +604,6 @@ async def _record_query__guard_scope(c):
     if c.kind is not None or c.object is not None:
         if c.observations is None or (c.kind is not None and c.kind not in _OBSERVATION_KINDS):
             _record(
-                c.metrics,
                 "record_query",
                 "unavailable",
                 reason="unwired" if c.observations is None else ("kind"),
@@ -623,7 +620,7 @@ async def _record_query__guard_scope(c):
             )
         c.parsed = parse_handle(c.object) if c.object else ("", "")
         if c.object is not None and c.kind is None and (not c.parsed[0]):
-            _record(c.metrics, "record_query", "nothing_found", reason="handle")
+            _record("record_query", "nothing_found", reason="handle")
             return (
                 True,
                 None,
@@ -635,21 +632,21 @@ async def _record_query__guard_scope(c):
             await c._observation_query(c.kind or c.parsed[0], c.object, c.history, c.at_id),
         )
     if c.record is None or c.lineage is None:
-        _record(c.metrics, "record_query", "unavailable", reason="unwired")
+        _record("record_query", "unavailable", reason="unwired")
         return (True, None, {"status": "unavailable", "note": _RECORD_QUERY_OFF})
     c.target = c.lineage.render_room(
         platform=c.room.platform, conversation_id=c.bound_conversation_id
     )
     c.here = c.target.room
     if c.here is None:
-        _record(c.metrics, "record_query", "unavailable", reason="room")
+        _record("record_query", "unavailable", reason="room")
         return (True, None, {"status": "unavailable", "note": _RECORD_QUERY_OFF})
     c.now = c.now_fn().astimezone(_HKT)
     c.as_of_ms = int(c.now.timestamp() * 1000)
     try:
         c.start_ms, c.end_ms = _record_interval(c.start, c.end, c.now)
     except (ValueError, OverflowError):
-        _record(c.metrics, "record_query", "unavailable", reason="time")
+        _record("record_query", "unavailable", reason="time")
         return (True, None, {"status": "unavailable", "note": _RECORD_QUERY_TIME})
     if c.scope == "all_rooms":
         c.view = await c.room.scope()
@@ -666,14 +663,14 @@ async def _record_query__guard_scope(c):
     if c.author is not None and c.author.strip():
         c.view = await c.room.scope()
         if not c.view.available:
-            _record(c.metrics, "record_query", "unavailable", reason="roster")
+            _record("record_query", "unavailable", reason="roster")
             return (True, None, {"status": "unavailable", "note": _RECORD_QUERY_OFF})
         c.matches = c.view.find(c.author)
         if not c.matches:
-            _record(c.metrics, "record_query", "nothing_found", reason="author")
+            _record("record_query", "nothing_found", reason="author")
             return (True, None, {"status": "nothing_found", "note": _RECORD_QUERY_NO_AUTHOR})
         if len(c.matches) > 1:
-            _record(c.metrics, "record_query", "ambiguous")
+            _record("record_query", "ambiguous")
             return (
                 True,
                 None,
@@ -704,10 +701,10 @@ async def _record_query__run(c):
                                    conversation_id=h.conversation_id))[0] for h in c.hits]
     except Exception:
         log.exception("record_query failed")
-        _record(c.metrics, "record_query", "unavailable")
+        _record("record_query", "unavailable")
         return (True, None, {"status": "unavailable", "note": _RECORD_QUERY_OFF})
     if not c.hits:
-        _record(c.metrics, "record_query", "nothing_found", rooms=len(c.rooms), withheld=c.withheld)
+        _record("record_query", "nothing_found", rooms=len(c.rooms), withheld=c.withheld)
         return (
             True,
             None,
@@ -731,7 +728,6 @@ async def _record_query__run(c):
     if c.withheld:
         c.notes.append(_RECORD_QUERY_WITHHELD.strip())
     _record(
-        c.metrics,
         "record_query",
         "ok",
         rows=len(c.out),

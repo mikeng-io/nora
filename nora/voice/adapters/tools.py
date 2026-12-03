@@ -67,7 +67,6 @@ def _make__music_sender_ids(deps):
 
 def _make_play_music(deps):
     conversation_id = deps.conversation_id
-    metrics = deps.metrics
     music = deps.music
     room = deps.room
     _music_sender_ids = _make__music_sender_ids(deps)
@@ -90,14 +89,14 @@ def _make_play_music(deps):
             query: What to play: a search term, a video URL or a playlist URL.
         """
         if room.platform != "discord":
-            _record(metrics, "play_music", "unavailable")
+            _record("play_music", "unavailable")
             return dict(_MUSIC_NOT_DISCORD)
         if music is None:
-            _record(metrics, "play_music", "unavailable")
+            _record("play_music", "unavailable")
             return dict(_MUSIC_OFF)
         sender_ids = _music_sender_ids()
         if not sender_ids:
-            _record(metrics, "play_music", "unavailable")
+            _record("play_music", "unavailable")
             return dict(_MUSIC_NO_TAGGER)
         try:
             outcome = await music.play(
@@ -109,9 +108,9 @@ def _make_play_music(deps):
             log.exception("play_music failed")
             outcome = None
         if outcome is None:
-            _record(metrics, "play_music", "unavailable")
+            _record("play_music", "unavailable")
             return dict(_MUSIC_OFF)
-        _record(metrics, "play_music", outcome.status)
+        _record("play_music", outcome.status)
         result = _music_result(outcome)
         if outcome.status == "ok":
             # How to report a start (ADR 0015 §3), per `queued`: the system posts
@@ -130,7 +129,6 @@ def _make_play_music(deps):
 
 def _make_skip_music(deps):
     conversation_id = deps.conversation_id
-    metrics = deps.metrics
     music = deps.music
     room = deps.room
 
@@ -142,10 +140,10 @@ def _make_skip_music(deps):
         unavailable, with a `note` when it is not ok.
         """
         if room.platform != "discord":
-            _record(metrics, "skip_music", "unavailable")
+            _record("skip_music", "unavailable")
             return dict(_MUSIC_NOT_DISCORD)
         if music is None:
-            _record(metrics, "skip_music", "unavailable")
+            _record("skip_music", "unavailable")
             return dict(_MUSIC_OFF)
         try:
             outcome = await music.skip(conversation_id=conversation_id)
@@ -153,9 +151,9 @@ def _make_skip_music(deps):
             log.exception("skip_music failed")
             outcome = None
         if outcome is None:
-            _record(metrics, "skip_music", "unavailable")
+            _record("skip_music", "unavailable")
             return dict(_MUSIC_OFF)
-        _record(metrics, "skip_music", outcome.status)
+        _record("skip_music", outcome.status)
         return _music_result(outcome)
 
     return skip_music
@@ -163,7 +161,6 @@ def _make_skip_music(deps):
 
 def _make_top_music(deps):
     conversation_id = deps.conversation_id
-    metrics = deps.metrics
     music = deps.music
     room = deps.room
 
@@ -182,10 +179,10 @@ def _make_top_music(deps):
             position: The 1-based queue position to move to the front.
         """
         if room.platform != "discord":
-            _record(metrics, "top_music", "unavailable")
+            _record("top_music", "unavailable")
             return dict(_MUSIC_NOT_DISCORD)
         if music is None:
-            _record(metrics, "top_music", "unavailable")
+            _record("top_music", "unavailable")
             return dict(_MUSIC_OFF)
         try:
             outcome = await music.top(conversation_id=conversation_id, position=position)
@@ -193,9 +190,9 @@ def _make_top_music(deps):
             log.exception("top_music failed")
             outcome = None
         if outcome is None:
-            _record(metrics, "top_music", "unavailable")
+            _record("top_music", "unavailable")
             return dict(_MUSIC_OFF)
-        _record(metrics, "top_music", outcome.status)
+        _record("top_music", outcome.status)
         return _music_result(outcome)
 
     return top_music
@@ -203,7 +200,6 @@ def _make_top_music(deps):
 
 def _make_stop_music(deps):
     conversation_id = deps.conversation_id
-    metrics = deps.metrics
     music = deps.music
     room = deps.room
 
@@ -215,10 +211,10 @@ def _make_stop_music(deps):
         with a `note` when it is not ok.
         """
         if room.platform != "discord":
-            _record(metrics, "stop_music", "unavailable")
+            _record("stop_music", "unavailable")
             return dict(_MUSIC_NOT_DISCORD)
         if music is None:
-            _record(metrics, "stop_music", "unavailable")
+            _record("stop_music", "unavailable")
             return dict(_MUSIC_OFF)
         try:
             outcome = await music.stop(conversation_id=conversation_id)
@@ -226,9 +222,9 @@ def _make_stop_music(deps):
             log.exception("stop_music failed")
             outcome = None
         if outcome is None:
-            _record(metrics, "stop_music", "unavailable")
+            _record("stop_music", "unavailable")
             return dict(_MUSIC_OFF)
-        _record(metrics, "stop_music", outcome.status)
+        _record("stop_music", outcome.status)
         return _music_result(outcome)
 
     return stop_music
@@ -236,7 +232,6 @@ def _make_stop_music(deps):
 
 def _make_music_status(deps):
     conversation_id = deps.conversation_id
-    metrics = deps.metrics
     music = deps.music
     room = deps.room
 
@@ -248,10 +243,10 @@ def _make_music_status(deps):
         or unavailable, with a `note` when it is not ok.
         """
         if room.platform != "discord":
-            _record(metrics, "music_status", "unavailable")
+            _record("music_status", "unavailable")
             return dict(_MUSIC_NOT_DISCORD)
         if music is None:
-            _record(metrics, "music_status", "unavailable")
+            _record("music_status", "unavailable")
             return dict(_MUSIC_OFF)
         try:
             outcome = await music.status(conversation_id=conversation_id)
@@ -259,9 +254,9 @@ def _make_music_status(deps):
             log.exception("music_status failed")
             outcome = None
         if outcome is None:
-            _record(metrics, "music_status", "unavailable")
+            _record("music_status", "unavailable")
             return dict(_MUSIC_OFF)
-        _record(metrics, "music_status", outcome.status)
+        _record("music_status", outcome.status)
         return _music_result(outcome)
 
     return music_status
@@ -269,7 +264,6 @@ def _make_music_status(deps):
 
 def _make_set_music_volume(deps):
     conversation_id = deps.conversation_id
-    metrics = deps.metrics
     music = deps.music
     room = deps.room
 
@@ -287,17 +281,17 @@ def _make_set_music_volume(deps):
         # app_commands.Range) because the model is the only gate otherwise: a
         # hallucinated `percent=500` would fall through to the manager's out-of-range
         if not 0 <= percent <= 200:
-            _record(metrics, "set_music_volume", "unavailable")
+            _record("set_music_volume", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "Volume must be between 0 and 200. Pick a number in that "
                 "range, or ask what they want.",
             }
         if room.platform != "discord":
-            _record(metrics, "set_music_volume", "unavailable")
+            _record("set_music_volume", "unavailable")
             return dict(_MUSIC_NOT_DISCORD)
         if music is None:
-            _record(metrics, "set_music_volume", "unavailable")
+            _record("set_music_volume", "unavailable")
             return dict(_MUSIC_OFF)
         try:
             outcome = await music.set_volume(
@@ -308,9 +302,9 @@ def _make_set_music_volume(deps):
             log.exception("set_music_volume failed")
             outcome = None
         if outcome is None:
-            _record(metrics, "set_music_volume", "unavailable")
+            _record("set_music_volume", "unavailable")
             return dict(_MUSIC_OFF)
-        _record(metrics, "set_music_volume", outcome.status)
+        _record("set_music_volume", outcome.status)
         return _music_result(outcome)
 
     return set_music_volume

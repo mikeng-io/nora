@@ -153,7 +153,6 @@ class MediaComprehension:
         store: MediaObjectStore,
         interpreter: MediaInterpreter,
         memory: MemoryStore,
-        metrics: Any,
         spawn: Callable[[Coroutine[Any, Any, None]], None],
         stickers_enabled: bool = True,
         max_concurrent: int = DEFAULT_MAX_CONCURRENT,
@@ -164,7 +163,6 @@ class MediaComprehension:
         self._store = store
         self._interpreter = interpreter
         self._memory = memory
-        self._metrics = metrics
         self._spawn = spawn
         # `[media] sticker_descriptions`. Off excludes stickers from the read
         # and nothing else — the identity ladder in `StickerReader` is custody

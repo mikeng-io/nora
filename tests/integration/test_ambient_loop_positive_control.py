@@ -394,7 +394,7 @@ async def _drive(tmp_path: Path) -> _Journey:
 
     gate_client = _ScriptedGateClient()
     gate = RelevanceGate(
-        client=gate_client, prompts=doctrine_store, records=audit, metrics=metrics,
+        client=gate_client, prompts=doctrine_store, records=audit,
         persons=persons, standing=standing_store,
         transcript_limit=cfg.relevance_gate.transcript_rows,
     )

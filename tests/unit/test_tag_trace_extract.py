@@ -16,7 +16,7 @@ def test_extracts_only_messages_after_the_baseline():
     ])
     trace = extract_tag_trace(
         agent, baseline=1, tag_id="t1", conversation_id="c1", transcript=(),
-        outcome="send_reply", max_chars=10_000, metrics=metric_readback(),
+        outcome="send_reply", max_chars=10_000,
     )
     assert trace.messages == (
         {"role": "user", "content": [{"text": "hi"}]},
@@ -31,7 +31,7 @@ def test_strips_synthetic_artifacts_before_returning():
     ])
     trace = extract_tag_trace(
         agent, baseline=0, tag_id="t1", conversation_id="c1", transcript=(),
-        outcome="vetoed", max_chars=10_000, metrics=metric_readback(),
+        outcome="vetoed", max_chars=10_000,
     )
     assert trace.messages == ()
 
@@ -39,17 +39,17 @@ def test_a_missing_messages_attribute_degrades_to_an_empty_trace_not_a_raise():
     agent = SimpleNamespace()  # no .messages at all -- simulates a renamed SDK field
     trace = extract_tag_trace(
         agent, baseline=0, tag_id="t1", conversation_id="c1", transcript=(),
-        outcome="llm_error", max_chars=10_000, metrics=metric_readback(),
+        outcome="llm_error", max_chars=10_000,
     )
     assert trace.messages == ()
 
 def test_counts_truncations_on_the_declared_metric(recorded_metrics):
-    metrics = metric_readback()
+    metric_readback()
     long_text = "x" * 20_000
     agent = _agent([{"role": "assistant", "content": [{"text": long_text}]}])
     extract_tag_trace(
         agent, baseline=0, tag_id="t1", conversation_id="c1", transcript=(),
-        outcome="send_reply", max_chars=100, metrics=metrics,
+        outcome="send_reply", max_chars=100,
     )
     assert recorded_metrics.get(
         'nora.tagtrace.truncations', what="assistant_narration",

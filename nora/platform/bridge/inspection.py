@@ -168,11 +168,10 @@ class QueueInspector:
     """
 
     def __init__(self, redis: Any, *, engine: Any = None,
-                 metrics: Any = None, group: str = CONSUMER_GROUP,
+                 group: str = CONSUMER_GROUP,
                  page_size: int = 500, max_pages: int = 10) -> None:
         self._redis = redis
         self._engine = engine
-        self._metrics = metrics
         self._group = group
         self._page = page_size
         self._max_pages = max_pages
@@ -450,7 +449,7 @@ class QueueInspector:
         BRIDGE_INSPECTIONS.add(1, {"platform": platform, "outcome": outcome})
 
 
-def prime(metrics: Any, platforms: Sequence[str], *,
+def prime(platforms: Sequence[str], *,
           work_kinds: Iterable[str], action_ops: Iterable[str] = ACTION_OPS
           ) -> None:
     """Zero-series for this platform's counters at boot — `increase()` over a

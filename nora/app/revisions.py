@@ -28,7 +28,7 @@ import socket
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Literal, Protocol
 
 from opentelemetry.metrics import get_meter
 
@@ -113,7 +113,7 @@ class RevisionRecorder:
 
     def __init__(
         self, *, store: SqlRevisionStore, doctrine: _Doctrine, dreamer: _Corpus,
-        config_files: Sequence[tuple[str, Path]], metrics: Any,
+        config_files: Sequence[tuple[str, Path]],
         manifest_path: Path = DEFAULT_MANIFEST_PATH, hostname: str | None = None,
         environ: Mapping[str, str] | None = None,
     ) -> None:
@@ -121,7 +121,6 @@ class RevisionRecorder:
         self._doctrine = doctrine
         self._dreamer = dreamer
         self._config_files = tuple(config_files)
-        self._metrics = metrics
         self._manifest_path = manifest_path
         self._hostname = hostname if hostname is not None else socket.gethostname()
         self._environ = os.environ if environ is None else environ

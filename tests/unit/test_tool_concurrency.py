@@ -22,7 +22,6 @@ from strands.models.model import Model
 from nora.agent import factory
 from nora.agent.guards import ReplyGuard
 from nora.agent.ports import ToolSpec, adapt
-from nora.testing.metrics import metric_readback
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 SKILLS_DIR = Path(__file__).resolve().parent.parent.parent / "nora" / "skills"
@@ -97,7 +96,7 @@ def _tools(gauge: _Gauge, names: list[str], delays: list[float | None]) -> list[
 
 def _guard(names: list[str]) -> ReplyGuard:
     return ReplyGuard(conversation_id="g1", budgets=dict.fromkeys(names, 10),
-                      terminal=frozenset(), metrics=metric_readback())
+                      terminal=frozenset())
 
 
 def _agent(model: Any, tools: list[Any], names: list[str], executor: Any) -> Any:

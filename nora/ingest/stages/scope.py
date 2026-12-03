@@ -36,7 +36,6 @@ answerable without attaching a debugger.
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from opentelemetry.metrics import get_meter
 
@@ -53,7 +52,6 @@ log = logging.getLogger("nora.ingest.scope")
 
 async def run(
     *, message: NormalizedMessage, policy: Policy, access: IdentityAccess,
-    metrics: Any,
 ) -> bool:
     """Return True if this conversation is allowlisted and ingest may continue."""
     if (

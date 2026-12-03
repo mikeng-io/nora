@@ -51,10 +51,9 @@ def _make__resolve(deps):
 
 
 def _make__ambiguous(deps):
-    metrics = deps.metrics
 
     def _ambiguous(candidates: list[Note]) -> dict:
-        _record(metrics, "note_read", "refused", reason="ambiguous")
+        _record("note_read", "refused", reason="ambiguous")
         return {
             "status": "refused",
             "candidates": [n.title for n in candidates],
@@ -66,7 +65,6 @@ def _make__ambiguous(deps):
 
 
 def _make_note_read(deps):
-    metrics = deps.metrics
     _ambiguous = _make__ambiguous(deps)
     _notebook = deps._notebook
     _resolve = _make__resolve(deps)
@@ -89,14 +87,14 @@ def _make_note_read(deps):
         """
         book = _notebook()
         if book is None:
-            _record(metrics, "note_read", "unavailable")
+            _record("note_read", "unavailable")
             return dict(notes_off)
         try:
             candidates = await _resolve(book, title)
             if len(candidates) > 1:
                 return _ambiguous(candidates)
             if not candidates:
-                _record(metrics, "note_read", "nothing_found")
+                _record("note_read", "nothing_found")
                 return {
                     "status": "nothing_found",
                     "note": "There's no note by that title. Only the ones in "
@@ -106,18 +104,18 @@ def _make_note_read(deps):
             found = await book.read(unit=_unit() or "", note_id=candidates[0].id)
         except Exception:
             log.exception("note_read failed")
-            _record(metrics, "note_read", "unavailable")
+            _record("note_read", "unavailable")
             return dict(notes_off)
         if found is None:
             # The note was standing a moment ago and is not readable now — a
             # note_set_status (or note_merge) took it out from under this call, or
             # the unit moved. «I could not read it», never «there is no such
-            _record(metrics, "note_read", "unavailable", reason="vanished")
+            _record("note_read", "unavailable", reason="vanished")
             return dict(notes_off)
         note, head = found
         # The CAS anchor, recorded HERE and not asked of the model.
         note_heads[note.id] = head.id
-        _record(metrics, "note_read", "ok", chars=len(head.body))
+        _record("note_read", "ok", chars=len(head.body))
         return {
             "status": "ok",
             "title": note.title,
@@ -137,7 +135,6 @@ def _make_note_read(deps):
 
 
 def _make_note_search(deps):
-    metrics = deps.metrics
     _notebook = deps._notebook
     _unit = deps._unit
     notes_off = deps.notes_off
@@ -159,11 +156,11 @@ def _make_note_search(deps):
         """
         book = _notebook()
         if book is None:
-            _record(metrics, "note_search", "unavailable")
+            _record("note_search", "unavailable")
             return dict(notes_off)
         probe = query.strip()
         if not probe:
-            _record(metrics, "note_search", "refused", reason="empty")
+            _record("note_search", "refused", reason="empty")
             return {
                 "status": "refused",
                 "note": "Give me a word or phrase to look for.",
@@ -176,16 +173,16 @@ def _make_note_search(deps):
             )
         except Exception:
             log.exception("note_search failed")
-            _record(metrics, "note_search", "unavailable")
+            _record("note_search", "unavailable")
             return dict(notes_off)
         if not hits:
-            _record(metrics, "note_search", "nothing_found")
+            _record("note_search", "nothing_found")
             return {
                 "status": "nothing_found",
                 "note": "Nothing written down mentions that. That's a real "
                 "answer, so say so rather than inventing one.",
             }
-        _record(metrics, "note_search", "ok", count=len(hits))
+        _record("note_search", "ok", count=len(hits))
         return {
             "status": "ok",
             "matches": [
@@ -199,7 +196,6 @@ def _make_note_search(deps):
 
 def _make__held_to_schema(deps):
     display_name = deps.display_name
-    metrics = deps.metrics
     persons = deps.persons
     bound_window = deps.bound_window
 
@@ -236,7 +232,7 @@ def _make__held_to_schema(deps):
                 ),
             )
         except NoteBodyError as refused:
-            _record(metrics, tool, "refused", reason="schema", rule=refused.rule)
+            _record(tool, "refused", reason="schema", rule=refused.rule)
             return {
                 "status": "refused",
                 "note": f"Nothing was written: the body is not in the note's "
@@ -248,7 +244,6 @@ def _make__held_to_schema(deps):
 
 
 def _make_note_create(deps):
-    metrics = deps.metrics
     room = deps.room
     _held_to_schema = _make__held_to_schema(deps)
     _notebook = deps._notebook
@@ -302,14 +297,14 @@ def _make_note_create(deps):
                 the way this group names them."""
         book = _notebook()
         if book is None:
-            _record(metrics, "note_create", "unavailable")
+            _record("note_create", "unavailable")
             return dict(notes_off)
         # WHO WROTE IT. `established_by` is not decoration: the strike reset fires
         # only on a tag-path revision, and a revision written under nobody's name
         # makes the strike-reset loop breaker reset itself forever. Same refusal
         tagger = room.tagger
         if tagger is None:
-            _record(metrics, "note_create", "refused", reason="no_tagger")
+            _record("note_create", "refused", reason="no_tagger")
             return {
                 "status": "refused",
                 "note": "I don't know who you are well enough to write this down "
@@ -327,7 +322,7 @@ def _make_note_create(deps):
         try:
             open_titles = [n.title for n in await book.standing(unit=_unit() or "")]
             if has_duplicate_open_title(title, open_titles):
-                _record(metrics, "note_create", "refused", reason="duplicate_title")
+                _record("note_create", "refused", reason="duplicate_title")
                 return {
                     "status": "refused",
                     "note": "A note with that title is already open. Read it "
@@ -336,7 +331,7 @@ def _make_note_create(deps):
                 }
         except Exception:
             log.exception("note_create could not check the open titles")
-            _record(metrics, "note_create", "unavailable")
+            _record("note_create", "unavailable")
             return dict(notes_off)
         try:
             note = await book.create(
@@ -356,14 +351,14 @@ def _make_note_create(deps):
             # THE DOMAIN'S OWN SENTENCE, surfaced rather than swallowed.
             # `nora.domain.notes` refuses a note with no anchor, no closing
             # condition, or an over-long index entry, and each refusal says
-            _record(metrics, "note_create", "refused", reason="domain")
+            _record("note_create", "refused", reason="domain")
             return {"status": "refused", "note": str(exc)}
         except Exception:
             log.exception("note_create failed")
-            _record(metrics, "note_create", "unavailable")
+            _record("note_create", "unavailable")
             return dict(notes_off)
         note_heads[note.id] = note.head_revision_id
-        _record(metrics, "note_create", "ok")
+        _record("note_create", "ok")
         return {"status": "ok", "title": note.title}
 
     return note_create
@@ -389,7 +384,6 @@ def _make_note_revise(deps):
         c = SimpleNamespace(
             title=title,
             body=body,
-            metrics=deps.metrics,
             room=deps.room,
             _ambiguous=_make__ambiguous(deps),
             _held_to_schema=_make__held_to_schema(deps),
@@ -415,11 +409,11 @@ def _make_note_revise(deps):
 async def _note_revise__notebook(c):
     c.book = c._notebook()
     if c.book is None:
-        _record(c.metrics, "note_revise", "unavailable")
+        _record("note_revise", "unavailable")
         return (True, None, dict(c.notes_off))
     c.tagger = c.room.tagger
     if c.tagger is None:
-        _record(c.metrics, "note_revise", "refused", reason="no_tagger")
+        _record("note_revise", "refused", reason="no_tagger")
         return (
             True,
             None,
@@ -435,12 +429,12 @@ async def _note_revise__notebook(c):
         c.candidates = await c._resolve(c.book, c.title)
     except Exception:
         log.exception("note_revise could not resolve the title")
-        _record(c.metrics, "note_revise", "unavailable")
+        _record("note_revise", "unavailable")
         return (True, None, dict(c.notes_off))
     if len(c.candidates) > 1:
         return (True, None, c._ambiguous(c.candidates))
     if not c.candidates:
-        _record(c.metrics, "note_revise", "nothing_found")
+        _record("note_revise", "nothing_found")
         return (
             True,
             None,
@@ -452,7 +446,7 @@ async def _note_revise__notebook(c):
     c.note = c.candidates[0]
     c.parent = c.note_heads.get(c.note.id)
     if c.parent is None:
-        _record(c.metrics, "note_revise", "refused", reason="not_read")
+        _record("note_revise", "refused", reason="not_read")
         NOTE_REVISE_REFUSED.add(1, {"reason": 'title_moved'})
         return (
             True,
@@ -470,7 +464,7 @@ async def _note_revise__notebook(c):
         c.current = await c.book.read(unit=c._unit() or "", note_id=c.note.id)
     except Exception:
         log.exception("note_revise could not read the head it revises")
-        _record(c.metrics, "note_revise", "unavailable")
+        _record("note_revise", "unavailable")
         return (True, None, dict(c.notes_off))
     c.held = c._held_to_schema(
         "note_revise",
@@ -497,7 +491,7 @@ async def _note_revise__append(c):
         )
     except StaleNoteHeadError:
         c.note_heads.pop(c.note.id, None)
-        _record(c.metrics, "note_revise", "unavailable", reason="stale_head")
+        _record("note_revise", "unavailable", reason="stale_head")
         NOTE_REVISE_REFUSED.add(1, {"reason": 'stale_head'})
         return (
             True,
@@ -514,13 +508,13 @@ async def _note_revise__append(c):
         )
     except ValueError as _w1:
         c.exc = _w1
-        _record(c.metrics, "note_revise", "refused", reason="domain")
+        _record("note_revise", "refused", reason="domain")
         return (True, None, {"status": "refused", "note": str(c.exc)})
     except Exception:
         log.exception("note_revise failed")
-        _record(c.metrics, "note_revise", "unavailable")
+        _record("note_revise", "unavailable")
         return (True, None, dict(c.notes_off))
     c.note_heads[c.note.id] = c.revision.id
-    _record(c.metrics, "note_revise", "ok", chars=len(c.body))
+    _record("note_revise", "ok", chars=len(c.body))
     return (True, None, {"status": "ok", "title": c.note.title})
     return (False, None, None)

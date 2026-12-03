@@ -644,7 +644,6 @@ class ProfilePersonAdaptor:
         keys: Mapping[str, PersonKey],
         name_of: Callable[[str | None], str],
         clock_ms: Callable[[], int],
-        metrics: Any | None = None,
         clock: Callable[[], datetime] | None = None,
         render: bool = False,
         media_join: MediaJoin | None = None,
@@ -673,7 +672,6 @@ class ProfilePersonAdaptor:
         self._live_keys = keys if isinstance(keys, AsyncLiveMapping) else None
         self._name_of = name_of
         self._clock_ms = clock_ms
-        self._metrics = metrics
         self._clock = clock or (lambda: datetime.now().astimezone())
         self._social = social
         self._identity = identity
@@ -751,7 +749,7 @@ class ProfilePersonAdaptor:
                 item=it,
                 shows=None if self._screen is None else _shows(
                     it, screen=self._screen, render_chars=self._render_chars,
-                    metrics=self._metrics, person=person, owners=self._handle_owners),
+                    person=person, owners=self._handle_owners),
                 caption=_caption(it.caption, person=person, owners=self._handle_owners),
                 counts=counts.get((it.network, it.item_id)),
             )

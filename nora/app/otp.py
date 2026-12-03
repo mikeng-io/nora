@@ -69,7 +69,7 @@ _MESSAGES = {
 class OtpService:
     def __init__(
         self, *, store: SqlOtpStore, persons: Persons, adapters: Mapping[str, Any],
-        records: Any, doctrine_store: Any, canary: str, metrics: Any, secret: bytes,
+        records: Any, doctrine_store: Any, canary: str, secret: bytes,
         ttl: timedelta, max_attempts: int, max_per_hour: int, max_per_day: int,
         clock: Callable[[], datetime],
         bindings: BindingStore | None = None, registry: IdentityRegistry | None = None,
@@ -81,7 +81,6 @@ class OtpService:
         self._records = records
         self._doctrine_store = doctrine_store
         self._canary = canary
-        self._metrics = metrics
         self._secret = secret
         self._ttl = ttl
         self._max_attempts = max_attempts
@@ -177,7 +176,7 @@ class OtpService:
                 conversation_id=target.conversation_id,
                 # One message, no tools: nothing here is a model turn.
                 budgets={"send_reply": 1}, terminal=frozenset(),
-                metrics=self._metrics, audience=ONE_TIME_CODE, composer=None,
+                audience=ONE_TIME_CODE, composer=None,
             )
             sent = await handle.deliverer.deliver(
                 text, source=ONE_TIME_CODE,

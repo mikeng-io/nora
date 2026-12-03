@@ -133,7 +133,7 @@ def _place_info_tool(links):
     persons = Persons(by_person={}, index={})
     tools = build_tools(
         store=None, conversation_id="g1", conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
+        persons=persons, honcho=None, deliverer=None,
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
         transit_source=None, route_source=_Places(),
@@ -168,7 +168,7 @@ async def test_a_refused_or_unavailable_lookup_offers_nothing():
     persons = Persons(by_person={}, index={})
     down = {t.tool_name: t for t in build_tools(
         store=None, conversation_id="g1", conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=metric_readback(),
+        persons=persons, honcho=None, deliverer=None,
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
         transit_source=None, route_source=_Down(), links=links,
@@ -213,7 +213,7 @@ def _deliverer(store, doctrine, sink, links, metrics=None):
     return Deliverer(store=store, adapter=sink, target=TARGET, doctrine=doctrine,
                      canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
                      message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
-                     metrics=metrics or metric_readback(), links=links)
+                     links=links)
 
 
 async def test_the_group_gets_the_link_the_model_dropped(recorded_metrics, store, doctrine):
@@ -291,8 +291,7 @@ async def test_a_deliverer_built_without_a_carrier_behaves_exactly_as_before(sto
     sink = SinkSender()
     d = Deliverer(store=store, adapter=sink, target=TARGET, doctrine=doctrine,
                   canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
-                  message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
-                  metrics=metric_readback())
+                  message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag")
     assert await d.deliver("Soi.29 好食") is True
     assert sink.texts == ["Soi.29 好食"]
 
@@ -310,7 +309,7 @@ async def test_deliver_build_hands_out_the_same_carrier_it_gave_the_sender(store
         store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
         canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
         conversation_id="g1", budgets=NATIVE_TOOL_BUDGETS,
-        terminal=("send_reply",), metrics=metric_readback(), audience="tag", composer=None,
+        terminal=("send_reply",), audience="tag", composer=None,
     )
     handle.links.offer(anchor="Soi.29", url=SHORT)
     await handle.deliverer.deliver("Soi.29 好食")
@@ -329,7 +328,7 @@ async def test_place_info_through_a_shared_carrier_reaches_the_group(store, doct
         store=store, adapter=sink, target=TARGET, doctrine=doctrine,
         canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
         conversation_id="g1", budgets=NATIVE_TOOL_BUDGETS,
-        terminal=("send_reply",), metrics=metric_readback(), audience="tag", composer=None,
+        terminal=("send_reply",), audience="tag", composer=None,
     )
     await _place_info_tool(handle.links)._tool_func(name="Soi.29")
     await handle.deliverer.deliver("Soi.29 4.3 分，抵食，不過唔設訂位")

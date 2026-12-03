@@ -13,7 +13,6 @@ import pytest
 from nora.access import IdentityAccess
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import PolicyError, load_policy
-from nora.testing.metrics import metric_readback
 
 GUILD = "100000000000000042"
 CHANNEL_A = "100000000000000101"
@@ -316,7 +315,7 @@ def _pipeline(allowlist, memory, spawned, stimulus_calls, monkeypatch, audit=Non
         audit=audit or FakeRecordStore(), memory=memory,
         policy=TriggerTextPolicy("nora.000"), allowlist=allowlist,
         access=IdentityAccess.for_files(persons=_persons(), policy=allowlist),
-        metrics=metric_readback(), spawn=spawned.append,
+        spawn=spawned.append,
         stimulus_wiring=object(),
     )
 

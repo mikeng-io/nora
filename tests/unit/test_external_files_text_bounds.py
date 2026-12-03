@@ -24,7 +24,6 @@ from nora.infra.external_files.text import (
 )
 from nora.infra.google.auth import GoogleCredentials
 from nora.testing.google_drive import GDOC, DriveFile, FakeDriveServer
-from nora.testing.metrics import metric_readback
 
 S = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
 R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
@@ -282,7 +281,6 @@ def _drive(data: bytes) -> tuple[FakeDriveServer, GoogleDriveSource]:
             client_id="cid",
             client_secret="cs",  # noqa: S106 - a test value
             refresh_token=server.refresh_token,
-            metrics=metric_readback(),
             transport=server.transport,
         ),
         transport=server.transport,

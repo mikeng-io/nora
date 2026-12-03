@@ -141,7 +141,7 @@ async def _pick(
     )
     picker = ReactionPicker(
         client=model, prompts=_Prompts(instruction), gifs=_Gifs(*gifs),
-        metrics=metric_readback(), timeout_seconds=5.0,
+        timeout_seconds=5.0,
     )
     await picker.pick(recent=render_recent(rows, display_name="Nora"), reply=reply)
     return model.calls
@@ -421,7 +421,7 @@ async def _tag_fold(
     await debrief.run(
         trace=trace if trace is not None else _trace(rows=_ordinary_rows()),
         platform="signal", store=store, client=client,
-        objective=_Objective(objective), metrics=metric_readback(), display_name="Nora",
+        objective=_Objective(objective), display_name="Nora",
         record_store=FakeRecordStore(), max_chars=max_chars, fold_batch=200,
         timeout_seconds=5.0, store_timeout_seconds=5.0, now_ms=T + 10 * H + 1_000,
         tz=UTC, culture=culture, working_set_max_items=ws_items,

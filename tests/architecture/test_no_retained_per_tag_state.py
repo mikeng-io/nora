@@ -120,11 +120,11 @@ class _ReplyingRunner:
 def _build_pipeline() -> tuple[EngagementPipeline, BackgroundTasks]:
     audit = FakeRecordStore()
     memory = _FakeMemory()
-    metrics = metric_readback()
+    metric_readback()
     background = BackgroundTasks()
     persons = Persons(by_person={}, index={})
     assembler = TranscriptInjection(
-        audit=audit, memory=memory, persons=persons, context_window=10, metrics=metrics,
+        audit=audit, memory=memory, persons=persons, context_window=10,
     )
     pipeline = EngagementPipeline(
         adapters={"signal": _FakeAdapter()},
@@ -136,7 +136,7 @@ def _build_pipeline() -> tuple[EngagementPipeline, BackgroundTasks]:
         debounce=Debounce(0.0), canary="CANARY-XYZ",
         display_name="Nora", ai_peer="nora", context_window=10,
         timeout_seconds=5.0, limits={"turns": 4, "output_tokens": 400, "total_tokens": 24000},
-        metrics=metrics, spawn=background.spawn,
+        spawn=background.spawn,
         slots=ConversationSlots(maxlen=16, spawn=background.spawn),
     )
     return pipeline, background

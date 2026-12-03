@@ -231,7 +231,7 @@ class World:
             client=self.client, ledger=self.ledger,
             summoners=PersonsSubjectIndex(self.persons, _Explode("room policy")),  # type: ignore[arg-type]
             persons=self.persons, doctrine_store=self.doctrine, registry=self.registry,
-            runner=self.runner, metrics=self.metrics, canary="CANARY-7f3a",
+            runner=self.runner, canary="CANARY-7f3a",
             handle="noraexample", mode="dry_run", max_age=timedelta(minutes=60),
             limits={"turns": 8, "total_tokens": 64000, "output_tokens": 8000},
             timeout_seconds=30, clock=clock or (lambda: NOW), **extra,

@@ -912,7 +912,7 @@ class RegistryToolSource:
 
     def __init__(
         self, *, registry: ToolRegistry, store: Any, persons: Any, honcho: Any,
-        metrics: Any, ai_peer: str = "nora", access: Any = None,
+        ai_peer: str = "nora", access: Any = None,
         home_rooms: Mapping[str, HomeRoom] | None = None,
         scope_rooms: Mapping[str, HomeRoom] | None = None,
         rosters: Mapping[str, RosterSource] | None = None,
@@ -923,7 +923,6 @@ class RegistryToolSource:
         self._access = access
         self._persons = access.persons_view() if access is not None else persons
         self._honcho = honcho
-        self._metrics = metrics
         self._ai_peer = ai_peer
         # Unit -> home room from `Policy.home_rooms()`; empty when none is declared.
         self._home_rooms = home_rooms if home_rooms is not None else {}
@@ -1041,7 +1040,6 @@ class RegistryToolSource:
             # the filter below cannot admit a tool that would; the absence is
             # stated here too so a `None` is not replaced by a deliverer.
             deliverer=None,
-            metrics=self._metrics,
             room=room,
             # DEC-74's flag, threaded from the home room exactly as a tag threads
             # it from `Conversation.location`. `False` (the strict gate) for every
@@ -1091,7 +1089,6 @@ class DreamerRuntime:
         budgets: Mapping[str, AdaptorBudget],
         default_budget: AdaptorBudget,
         retry: factory.RetryPolicy,
-        metrics: Any,
         model_name: str,
         schedules: Mapping[str, AdaptorSchedule] | None = None,
         tool_budget_overrides: Mapping[str, int] | None = None,
@@ -1107,7 +1104,6 @@ class DreamerRuntime:
         self._budgets = dict(budgets)
         self._default_budget = default_budget
         self._retry = retry
-        self._metrics = metrics
         self._model_name = model_name
         # `| None` rather than `= {}`: a mutable default shared across instances is
         # a trap (ruff B006), and this mapping is only ever READ, so coalescing
@@ -1573,7 +1569,7 @@ class DreamerRuntime:
                 items = items[:max_items]
 
             kept, _rejected = screen(
-                adaptor=adaptor.name, items=items, metrics=self._metrics,
+                adaptor=adaptor.name, items=items,
                 content_checks=self._content_checks,
             )
             if items and not kept:
@@ -1701,7 +1697,6 @@ class DreamerRuntime:
         guard = DreamGuard(
             adaptor=adaptor.name,
             budgets=dict(tool_budgets),
-            metrics=self._metrics,
             result_caps=_TOOL_RESULT_CAPS,
             memory_tools=MEMORY_TOOLS,
             memory_budget=budget.max_memory_calls,
@@ -1847,7 +1842,7 @@ class DreamerRuntime:
                  ))),
                 0,
             ),
-            metrics=self._metrics, result_caps=_TOOL_RESULT_CAPS,
+            result_caps=_TOOL_RESULT_CAPS,
             param_names=self._tools.tool_param_names(), per_tool_ceilings=False,
         )
         attributes = dict(trace_attributes or {})
@@ -1912,7 +1907,7 @@ class DreamerRuntime:
                     agent, baseline=baseline,
                     tag_id=str(trace_attributes.get("cognition.session_id", "")),
                     conversation_id="", transcript=(), outcome="silent",
-                    max_chars=max_trace_chars, metrics=self._metrics,
+                    max_chars=max_trace_chars,
                 )
                 if agent is not None else None
             )
@@ -1960,7 +1955,6 @@ class DreamerRuntime:
         """
         watch = ReasoningStripWatch(
             path=dreamer_path(agent_name), store=self._reasoning_strip_store,
-            metrics=self._metrics,
         )
         agent = factory.create_dream_agent(
             model=self._models.create(), system_prompt=system_prompt,

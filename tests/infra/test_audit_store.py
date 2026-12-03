@@ -35,7 +35,6 @@ async def make_store(clean_pg_url):
     def _make(*, max_per_conversation=500, metrics=None):
         s = SqlRecordStore(
             create_sql_engine(clean_pg_url), max_per_conversation=max_per_conversation,
-            metrics=metrics,
         )
         created.append(s)
         return s

@@ -75,9 +75,9 @@ class _App:
     stops the sessions first and then closes the store, in `App.shutdown`'s order."""
 
     def __init__(self, evaluator: WakeEvaluator, shutdown: CognitionShutdown,
-                 model: _Model, engine: Any, metrics: None) -> None:
+                 model: _Model, engine: Any) -> None:
         self._evaluator, self._cognition_shutdown = evaluator, shutdown
-        self._model, self._engine, self._metrics = model, engine, metrics
+        self._model, self._engine = model, engine
 
     async def run(self) -> None:
         async def announce() -> None:
@@ -86,7 +86,7 @@ class _App:
 
         pulse = asyncio.ensure_future(announce())
         try:
-            await wake_loop(self._evaluator, self._metrics, tick_seconds=0.05)
+            await wake_loop(self._evaluator, tick_seconds=0.05)
         finally:
             pulse.cancel()
 
@@ -100,8 +100,8 @@ async def main() -> None:
     mode = os.environ.get("PROBE_MODE", "block")
     grace = float(os.environ.get("PROBE_GRACE", "1.5"))
     engine = create_sql_engine(os.environ["DATABASE_URL"])
-    stimuli, ledger, metrics, model = (
-        SqlStimulusStore(engine), InMemoryCognitionStore(), None, _Model(mode),
+    stimuli, ledger, model = (
+        SqlStimulusStore(engine), InMemoryCognitionStore(), _Model(mode),
     )
     runner = CognitionSessionRunner(
         store=ledger, stimulus_store=stimuli, agent_runner=model,
@@ -111,10 +111,9 @@ async def main() -> None:
         open_events=_empty, prior_standing=_none,
         budget=AdaptorBudget(turns=4, total_tokens=1000, output_tokens=100, timeout_seconds=600),
         cooldown_seconds=300.0, units=(UNIT,), session_timeout_seconds=900.0, max_items=12,
-        metrics=metrics,
     )
     evaluator = WakeEvaluator(
-        store=stimuli, units=lambda: (UNIT,), policy=POLICY, metrics=metrics, settle_seconds=0,
+        store=stimuli, units=lambda: (UNIT,), policy=POLICY, settle_seconds=0,
         on_wake=runner.wake_hook,
     )
     now = int(time.time() * 1000)
@@ -124,7 +123,7 @@ async def main() -> None:
     ), recorded_at_ms=now - 60_000)
     app = _App(
         evaluator, CognitionShutdown(evaluator=evaluator, runner=runner, grace_seconds=grace),
-        model, engine, metrics,
+        model, engine,
     )
     if os.environ.get("PROBE_LEGACY") == "1":
         # `main()` without `run_until_stopped`: no handler. The control that shows

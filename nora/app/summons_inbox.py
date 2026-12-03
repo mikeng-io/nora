@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import asyncio
 import collections
-from typing import Any
 
 from opentelemetry.metrics import get_meter
 
@@ -41,12 +40,11 @@ DEFAULT_MAXSIZE = 32
 class SummonsInbox:
     """Satisfies `nora.domain.summons.SummonsSink`."""
 
-    def __init__(self, *, enabled: bool, metrics: Any,
+    def __init__(self, *, enabled: bool,
                  maxsize: int = DEFAULT_MAXSIZE) -> None:
         if maxsize < 1:
             raise ValueError("maxsize must be at least 1")
         self._enabled = enabled
-        self._metrics = metrics
         self._cards: collections.deque[SummonsCard] = collections.deque()
         self._maxsize = maxsize
         self._ready = asyncio.Event()

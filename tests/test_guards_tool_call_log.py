@@ -34,7 +34,7 @@ def _log(store=None, clock=None):
     return ToolCallLog(
         conversation_id="conv-1", conversation_type="group", tag_id="tag-1",
         cacheable=CACHEABLE, store=store or FakeToolCallLogStore(),
-        metrics=metric_readback(), clock=clock or (lambda: datetime(2026, 8, 14, tzinfo=UTC)),
+        clock=clock or (lambda: datetime(2026, 8, 14, tzinfo=UTC)),
     )
 
 
@@ -115,7 +115,7 @@ async def test_the_default_clock_produces_a_row_a_real_construction_would_write(
     store = FakeToolCallLogStore()
     log = ToolCallLog(
         conversation_id="conv-1", conversation_type="group", tag_id="tag-1",
-        cacheable=CACHEABLE, store=store, metrics=metric_readback(),
+        cacheable=CACHEABLE, store=store,
     )
     event = _Event(
         tool_use={"name": "place_info", "input": {"name": "Yoho Mall"}},
@@ -145,10 +145,10 @@ async def test_a_write_failure_is_swallowed_not_raised():
 
 
 async def test_a_successful_write_increments_the_writes_counter(recorded_metrics):
-    metrics = metric_readback()
+    metric_readback()
     log = ToolCallLog(
         conversation_id="conv-1", conversation_type="group", tag_id="tag-1",
-        cacheable=CACHEABLE, store=FakeToolCallLogStore(), metrics=metrics,
+        cacheable=CACHEABLE, store=FakeToolCallLogStore(),
         clock=lambda: datetime(2026, 8, 14, tzinfo=UTC),
     )
     event = _Event(
@@ -166,10 +166,10 @@ async def test_a_failed_write_increments_the_writes_counter_as_failed(recorded_m
         async def append(self, entry):
             raise ConnectionError("db unreachable")
 
-    metrics = metric_readback()
+    metric_readback()
     log = ToolCallLog(
         conversation_id="conv-1", conversation_type="group", tag_id="tag-1",
-        cacheable=CACHEABLE, store=_BrokenStore(), metrics=metrics,
+        cacheable=CACHEABLE, store=_BrokenStore(),
         clock=lambda: datetime(2026, 8, 14, tzinfo=UTC),
     )
     event = _Event(
@@ -248,14 +248,14 @@ async def _run_the_chain(
     specs = registry.specs(
         store=_FakeStore(), conversation_id=CONVERSATION, conversation_type="group",
         persons=_FakePersons(MILES), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics, room=_e2e_room(),
+        room=_e2e_room(),
     )
     specs_by_name = {s.name: s for s in specs}
     tools = [adapt(s) for s in specs]
 
     guard = ReplyGuard(
         conversation_id=CONVERSATION, budgets=registry.budgets(),
-        terminal=registry.terminal_tools(), metrics=metrics,
+        terminal=registry.terminal_tools(),
     )
     tool_call_log_kwargs: dict = {
         "conversation_id": CONVERSATION, "conversation_type": "group",
@@ -330,7 +330,7 @@ async def test_every_non_ok_recall_lookups_status_carries_a_note():
         specs = ToolRegistry(tool_call_log_store=store).specs(
             store=_FakeStore(), conversation_id=CONVERSATION, conversation_type="group",
             persons=_FakePersons(MILES), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-            metrics=metric_readback(), room=_e2e_room(),
+            room=_e2e_room(),
         )
         return next(s for s in specs if s.name == "recall_lookups").call
 

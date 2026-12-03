@@ -109,14 +109,13 @@ def load_system_prompt(doctrine: Path, constraints: Path) -> str:
 
 class SubagentRunner:
     def __init__(
-        self, *, models: Any, retry: factory.RetryPolicy, metrics: Any,
+        self, *, models: Any, retry: factory.RetryPolicy,
         tools: SubagentToolSource, system_prompt: str, skills_dir: Path,
         budget: AdaptorBudget, clock: Callable[[], datetime], tz: str,
         result_caps: Mapping[str, int] | None = None,
     ) -> None:
         self._models = models
         self._retry = retry
-        self._metrics = metrics
         self._tools = tools
         self._system_prompt = system_prompt
         self._skills_dir = skills_dir
@@ -254,7 +253,6 @@ class SubagentRunner:
         return DreamGuard(
             adaptor="subagent",
             budgets=dict.fromkeys(names, 0),
-            metrics=self._metrics,
             result_caps=self._result_caps,
             param_names=self._param_names(names),
             per_tool_ceilings=False,
@@ -272,7 +270,7 @@ class SubagentRunner:
             model=self._models.create(), system_prompt=self._system_prompt, tools=tools,
             guard=guard, progress=progress, skills_dir=self._skills_dir,
             reasoning_watch=ReasoningStripWatch(
-                path=dreamer_path("subagent"), metrics=self._metrics,
+                path=dreamer_path("subagent"),
             ),
             trace_attributes=dict(trace), retry=self._retry,
         )

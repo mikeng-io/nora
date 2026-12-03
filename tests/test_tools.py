@@ -66,7 +66,7 @@ def wiring_with(wiring):
             store=wiring["store"], conversation_id="g1",
             conversation_type="group", persons=wiring["persons"],
             honcho=wiring["honcho"], deliverer=wiring["deliverer"],
-            metrics=wiring["metrics"], room=wiring["room"],
+            room=wiring["room"],
             transit_source=UNREACHABLE_TRANSIT,
             question="who is here", context_window=40,
             # Several verbs are unit-scoped, so a fixture that did not
@@ -105,7 +105,7 @@ async def wiring(record_pg_url, tmp_path):
     deliverer = Deliverer(store=store, adapter=sink, target=TARGET, doctrine=doctrine,
                           canary="C", tag_id="t1", nora_sender_id="nora",
                           message_cap=NATIVE_TOOL_BUDGETS["send_reply"],
-                          audience="tag", metrics=metric_readback())
+                          audience="tag")
     metrics = metric_readback()
     persons = load_persons(persons_file)
     # No roster source: this fixture is about the tools that do not need one.
@@ -115,7 +115,7 @@ async def wiring(record_pg_url, tmp_path):
     room = Room(platform="signal", conversation_id="g1", roster_source=None, persons=persons)
     tools = build_tools(store=store, conversation_id="g1", conversation_type="group",
                         persons=persons, honcho=honcho,
-                        deliverer=deliverer, metrics=metrics, room=room,
+                        deliverer=deliverer, room=room,
                         transit_source=UNREACHABLE_TRANSIT,
                         question="who is here", context_window=40, display_name="Nora")
     try:
@@ -668,7 +668,6 @@ async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_r
         # the same way for both would make the positive half assert nothing.
         present = OutboundComposer(
             platform="signal", conversation_id="g1", persons=persons,
-            metrics=metric_readback(),
             roster_source=FakeRosterSource(groups={"g1": (frozenset({JORDAN_ACI}),)}),
         )
         # DEC-82 made `compose` take a `Styled` — the reply and its style
@@ -684,7 +683,6 @@ async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_r
 
         absent = OutboundComposer(
             platform="signal", conversation_id="g1", persons=persons,
-            metrics=metric_readback(),
             roster_source=FakeRosterSource(groups={"g1": (frozenset({OTHER_ACI}),)}),
         )
         assert (await absent.compose(render_markdown(line))).mentions == ()
@@ -940,7 +938,7 @@ async def test_gif_tools_bind_turn_candidate_and_audit_a_gif_only_reply(wiring):
     tools = {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=source,
     )}
 
@@ -966,7 +964,7 @@ async def test_a_gif_caption_is_stripped_of_media_markers_like_a_reply(wiring):
     tools = {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=source,
     )}
 
@@ -989,7 +987,7 @@ async def test_gif_send_failure_raises_so_the_agent_can_send_a_text_reply(wiring
     tools = {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=source,
     )}
 
@@ -1059,12 +1057,12 @@ async def test_a_held_reply_gets_no_gif_after_it(wiring):
         store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
         canary="C", tag_id="t-held", nora_sender_id="nora",
         message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
-        metrics=metric_readback(), send_permitted=False,
+        send_permitted=False,
     )
     tools = {t.tool_name: t for t in build_tools(
         store=store, conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=held,
-        metrics=metric_readback(), room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=_GifSource(), reaction_picker=picker,
     )}
     long = "一個幾長嘅答案，講晒成件事點解會咁，同埋下一步點做"
@@ -1096,12 +1094,12 @@ async def test_a_gif_the_platform_refuses_still_sends_her_words(wiring):
     deliverer = Deliverer(
         store=wiring["store"], adapter=sink, target=TARGET, doctrine=wiring["doctrine"],
         canary="C", tag_id="t-noatt", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag", metrics=metric_readback(),
+        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
     )
     tools = {t.tool_name: t for t in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=deliverer,
-        metrics=metric_readback(), room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=_GifSource(), reaction_picker=_Picker(_nod("alone")),
     )}
     assert await _call(tools["send_reply"], text="係囉") == "sent"
@@ -1113,7 +1111,7 @@ async def test_a_fire_turn_never_asks_the_picker(wiring):
     specs = build_tool_specs(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=_GifSource(), reaction_picker=picker, fire_turn=True,
     )
     reply = next(s for s in specs if s.name == "send_reply")
@@ -1152,7 +1150,7 @@ def _with_image_tools(wiring, *, generator=None, refs_allowed=False,
     return {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         image_generator=generator, image_refs_allowed=refs_allowed,
         media_store=media_store, blob_store=blob_store,
     )}
@@ -1449,7 +1447,7 @@ def _deliverer(wiring, *, adapter=None, send_permitted: bool = True) -> Delivere
         store=wiring["store"], adapter=adapter or SinkSender(), target=TARGET,
         doctrine=wiring["doctrine"], canary="C", tag_id="t-noted",
         nora_sender_id="nora", message_cap=NATIVE_TOOL_BUDGETS["send_reply"],
-        audience="tag", metrics=metric_readback(), send_permitted=send_permitted,
+        audience="tag", send_permitted=send_permitted,
     )
 
 
@@ -1457,7 +1455,7 @@ def _tools_over(wiring, deliverer, **extra) -> dict:
     return {t.tool_name: t for t in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=deliverer,
-        metrics=metric_readback(), room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         **extra,
     )}
 
@@ -1657,7 +1655,6 @@ def _unit_memory_tools(wiring, **over):
         persons=over.pop("persons", wiring["persons"]),
         honcho=over.pop("honcho", wiring["honcho"]),
         deliverer=wiring["deliverer"],
-        metrics=over.pop("metrics", wiring["metrics"]),
         room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         question="who is here", context_window=40,
         # `dream_adaptor` is what SHIPS this verb at all: it is
@@ -1770,12 +1767,12 @@ def _held_tools(wiring):
         store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
         canary="C", tag_id="t-held", nora_sender_id="nora",
         message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="participation",
-        metrics=metric_readback(), send_permitted=False,
+        send_permitted=False,
     )
     tools = build_tools(
         store=store, conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=held,
-        metrics=metric_readback(), room=wiring["room"],
+        room=wiring["room"],
         transit_source=UNREACHABLE_TRANSIT, question="who is here",
         context_window=40, unit_for=lambda *_a: "ws-main",
     )
@@ -1802,12 +1799,12 @@ async def test_send_reply_still_says_refused_when_a_guard_stops_it(wiring):
         store=wiring["store"], adapter=sink, target=TARGET,
         doctrine=wiring["doctrine"],
         canary="C", tag_id="t-capped", nora_sender_id="nora",
-        message_cap=1, audience="tag", metrics=metric_readback(),
+        message_cap=1, audience="tag",
     )
     tools = {t.tool_name: t for t in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=capped,
-        metrics=metric_readback(), room=wiring["room"],
+        room=wiring["room"],
         transit_source=UNREACHABLE_TRANSIT, question="who is here",
         context_window=40, unit_for=lambda *_a: "ws-main",
     )}

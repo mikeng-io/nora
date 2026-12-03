@@ -90,7 +90,6 @@ def test_image_oauth_issuers_and_state_reach_both_kept_lanes(
     from nora.infra.image_gen.openai_codex_oauth import OPENAI_AUTH_ISSUER
     from nora.infra.image_gen.xai_oauth import XAI_OAUTH_ISSUER
     from nora.media.wire import images
-    from nora.testing.metrics import metric_readback
 
     for name in ("XAI_OAUTH_REFRESH_TOKEN", "OPENAI_CODEX_REFRESH_TOKEN"):
         monkeypatch.setenv(name, "generated-refresh-token")
@@ -112,7 +111,7 @@ def test_image_oauth_issuers_and_state_reach_both_kept_lanes(
             "image_gen.openai_codex.issuer_url": "http://codex.generated.invalid",
         },
     ))
-    wiring = images(cfg, metric_readback())
+    wiring = images(cfg)
     assert wiring.image_generator is not None
     assert set(wiring.oauth_keepalive.lanes) == {"xai", "openai_codex"}
     lanes = {lane.lane: lane for lane, _ in wiring.oauth_keepalive._lanes}

@@ -35,7 +35,6 @@ class Indicator:
     author: str
     timestamp: int
     tag_id: str
-    metrics: Any
     # The platform's OWN handle for the tagging message, when it has one.
     # Empty on Signal, which addresses a message by (author, timestamp); a
     # snowflake on Discord, whose reaction endpoint accepts nothing else. Both
@@ -124,7 +123,6 @@ def begin(
     adapter: Any,
     message: NormalizedMessage,
     tag_id: str,
-    metrics: Any,
     spawn: Callable[[Coroutine[Any, Any, None]], Any],
 ) -> Indicator | None:
     """Schedule the 👀 on the tagging message. Returns the handle `resolve`
@@ -147,7 +145,7 @@ def begin(
         return None
     indicator = Indicator(
         adapter=adapter, target=message.target(), author=message.sender_id,
-        timestamp=message.timestamp, tag_id=tag_id, metrics=metrics,
+        timestamp=message.timestamp, tag_id=tag_id,
         message_id=message.message_id,
     )
     spawn(_place(indicator))

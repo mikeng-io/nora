@@ -111,7 +111,7 @@ def _tool(engine, tmp_path, *, room_id="ROOM-A", platform="signal", roster=_A_RO
     tools = build_tools(
         store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or metric_readback(), room=room, transit_source=_UNREACHABLE,
+        room=room, transit_source=_UNREACHABLE,
         clock=lambda: NOW,
         standing_head=SqlStandingStore(engine) if wired else None,
         lineage=LineagePolicy.from_policy(policy) if lineage else None,

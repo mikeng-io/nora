@@ -182,7 +182,7 @@ def dreamer_runtime_for(
             turns=10, total_tokens=1_000_000, output_tokens=100_000,
             timeout_seconds=30.0,
         ),
-        retry=retry, metrics=metrics, model_name="test",
+        retry=retry, model_name="test",
     )
 
 

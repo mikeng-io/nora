@@ -81,7 +81,6 @@ def _make_media_fetch(deps):
             describe_providers=deps.describe_providers,
             external_files=deps.external_files,
             media_store=deps.media_store,
-            metrics=deps.metrics,
             room=deps.room,
             store=deps.store,
             video_chunk_seconds=deps.video_chunk_seconds,
@@ -134,7 +133,7 @@ async def _media_fetch__scan_question(c):
     if c.question:
         c.kind = scan_identifiers(c.question, content_checks=c.content_checks)
         if c.kind is not None:
-            _record_media(c.metrics, "nothing_found", reason="identifier")
+            _record_media("nothing_found", reason="identifier")
             EGRESS_BLOCKS.add(1, {"kind": c.kind})
             return (
                 True,
@@ -150,7 +149,7 @@ async def _media_fetch__scan_question(c):
                 },
             )
     if c.blob_store is None or c.vision_source is None:
-        _record_media(c.metrics, "unavailable", reason="not_configured")
+        _record_media("unavailable", reason="not_configured")
         return (
             True,
             None,
@@ -163,7 +162,7 @@ async def _media_fetch__scan_question(c):
             },
         )
     if bool(c.code) == bool(c.url):
-        _record_media(c.metrics, "nothing_found", reason="no_target")
+        _record_media("nothing_found", reason="no_target")
         return (
             True,
             None,
@@ -192,7 +191,7 @@ async def _media_fetch__scan_question(c):
             else _recognise_file_link(c.pasted)
         )
         if c.shared is None:
-            _record_media(c.metrics, "unavailable", reason="files_unrecognised")
+            _record_media("unavailable", reason="files_unrecognised")
             return (True, None, {"status": "unavailable", "note": _FILE_LOOK_NOTES["unavailable"]})
         c.code = c.url = ""
     return (False, None, None)
@@ -201,7 +200,7 @@ async def _media_fetch__scan_question(c):
 async def _media_fetch__scan_url(c):
     c.decoded_url = urllib.parse.unquote(c.url)
     if scan_identifiers(c.decoded_url, content_checks=c.content_checks) is not None:
-        _record_media(c.metrics, "nothing_found", reason="identifier")
+        _record_media("nothing_found", reason="identifier")
         return (
             True,
             None,
@@ -213,7 +212,7 @@ async def _media_fetch__scan_url(c):
             },
         )
     if c.content_checks and _looks_like_coordinate(c.decoded_url):
-        _record_media(c.metrics, "nothing_found", reason="coordinate")
+        _record_media("nothing_found", reason="coordinate")
         return (
             True,
             None,
@@ -225,7 +224,7 @@ async def _media_fetch__scan_url(c):
             },
         )
     if not c.url.startswith(("http://", "https://")):
-        _record_media(c.metrics, "nothing_found", reason="not_a_url")
+        _record_media("nothing_found", reason="not_a_url")
         return (
             True,
             None,
@@ -239,7 +238,7 @@ async def _media_fetch__scan_url(c):
         )
     c.data, c.media_type = await _download_media(c.url)
     if not c.data:
-        _record_media(c.metrics, "unavailable", reason="download")
+        _record_media("unavailable", reason="download")
         return (
             True,
             None,
@@ -269,7 +268,7 @@ async def _media_fetch__scan_url(c):
 async def _media_fetch__resolve_handle(c):
     c.hex_handle = _handle_hex(c.code)
     if len(c.hex_handle) < HANDLE_CHARS:
-        _record_media(c.metrics, "nothing_found", reason="no_handle")
+        _record_media("nothing_found", reason="no_handle")
         return (
             True,
             None,
@@ -293,7 +292,7 @@ async def _media_fetch__resolve_handle(c):
         c.seen = c.reach.sightings
     except Exception:
         log.exception("media_fetch failed to read the transcript")
-        _record_media(c.metrics, "unavailable", reason="store")
+        _record_media("unavailable", reason="store")
         return (
             True,
             None,
@@ -335,7 +334,7 @@ async def _media_fetch__resolve_handle(c):
         c.store, code=c.hex_handle, conversation_id=c.bound_conversation_id, now_ms=c._now_ms()
     )
     if c.links.status == "unavailable" and (not c.matches):
-        _record_media(c.metrics, "unavailable", reason="store")
+        _record_media("unavailable", reason="store")
         return (
             True,
             None,
@@ -350,7 +349,7 @@ async def _media_fetch__resolve_handle(c):
             },
         )
     if c.links.refs and (c.matches or len(c.links.refs) > 1):
-        _record_media(c.metrics, "ambiguous", candidates=len(c.matches) + len(c.links.refs))
+        _record_media("ambiguous", candidates=len(c.matches) + len(c.links.refs))
         return (
             True,
             None,
@@ -380,14 +379,14 @@ async def _media_fetch__match_media(c):
             and (c.__dict__.__setitem__(("link"), _shared_page_link(sg.cover_body)) or c.link)
         }
         if not c.matches and (c.reach.truncated or c.links.truncated):
-            _record_media(c.metrics, "unavailable", reason="truncated")
+            _record_media("unavailable", reason="truncated")
             return (
                 True,
                 None,
                 {"status": "unavailable", "code": c.hex_handle, "note": _TRUNCATED_CODE_NOTE},
             )
         if not c.matches:
-            _record_media(c.metrics, "nothing_found", candidates=0)
+            _record_media("nothing_found", candidates=0)
             return (
                 True,
                 None,
@@ -402,7 +401,7 @@ async def _media_fetch__match_media(c):
                 },
             )
         if len(c.matches) > 1:
-            _record_media(c.metrics, "ambiguous", candidates=len(c.matches))
+            _record_media("ambiguous", candidates=len(c.matches))
             return (
                 True,
                 None,
@@ -419,7 +418,7 @@ async def _media_fetch__match_media(c):
         c.is_cover = c.covers.get(c.sha256, False)
         c.stale_link = c.cover_links.get(c.sha256, "") if c.is_cover else ""
         if c.stale_link:
-            _record_media(c.metrics, "nothing_found", reason="stale_cover")
+            _record_media("nothing_found", reason="stale_cover")
             return (
                 True,
                 None,
@@ -476,7 +475,7 @@ async def _media_fetch__shared_bytes(c):
 async def _media_fetch__plan_describe(c):
     c.modality = _modality_of(c.media_type)
     if c.modality is None:
-        _record_media(c.metrics, "not_an_image")
+        _record_media("not_an_image")
         return (
             True,
             None,
@@ -488,7 +487,7 @@ async def _media_fetch__plan_describe(c):
         )
     c.describe_model = (c.describe_models or {}).get(c.modality, "")
     if not c.describe_model:
-        _record_media(c.metrics, "unavailable", reason=f"no_{c.modality}_describer")
+        _record_media("unavailable", reason=f"no_{c.modality}_describer")
         return (
             True,
             None,
@@ -577,7 +576,7 @@ async def _media_fetch__gather_data(c):
             log.exception("media_fetch could not open blob %s", c.sha256[:HANDLE_CHARS])
             c.data = b""
         if not c.data:
-            _record_media(c.metrics, "unavailable", reason="blob")
+            _record_media("unavailable", reason="blob")
             return (
                 True,
                 None,
@@ -626,7 +625,6 @@ async def _media_fetch__cut_video(c):
             c.one = await c._ask(c.view, 1)
             if c.one is None or not getattr(c.one, "available", False):
                 _record_media(
-                    c.metrics,
                     "unavailable",
                     reason=getattr(c.one, "reason", "") or c.cut.reason or ("ffmpeg"),
                 )
@@ -655,7 +653,7 @@ async def _media_fetch__cut_video(c):
                 cut=c.cut, media_type=c.media_type, ask=c._ask,
             )
             if not c.read_windows:
-                _record_media(c.metrics, "unavailable", reason="vision")
+                _record_media("unavailable", reason="vision")
                 return (
                     True,
                     None,
@@ -677,7 +675,7 @@ async def _media_fetch__cut_video(c):
         c.result = await c._ask(await preprocess_media(c.data_for_vision, c.media_type), 1)
         if c.result is None or not getattr(c.result, "available", False):
             _record_media(
-                c.metrics, "unavailable", reason=getattr(c.result, "reason", "") or ("vision")
+                "unavailable", reason=getattr(c.result, "reason", "") or ("vision")
             )
             return (
                 True,

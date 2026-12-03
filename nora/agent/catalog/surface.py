@@ -34,7 +34,6 @@ def on_memory_surface(name: str, *, graph: bool, everything: bool = False) -> bo
 def _apply_link_owners(
     specs: tuple[ToolSpec, ...],
     *,
-    metrics,
     unwired: frozenset[str] = frozenset(),
 ) -> tuple[ToolSpec, ...]:
     """`build_tool_specs`'s one post-pass."""
@@ -47,7 +46,7 @@ def _apply_link_owners(
         out.append(
             replace(
                 spec,
-                call=_link_owner_wrapped(spec.name, spec.call, link_inputs, metrics, unwired),
+                call=_link_owner_wrapped(spec.name, spec.call, link_inputs, unwired),
             )
         )
     return tuple(out)
@@ -57,7 +56,6 @@ def _link_owner_wrapped(
     tool_name: str,
     call: Callable[..., Awaitable[Any]],
     link_inputs: tuple[LinkInput, ...],
-    metrics,
     unwired: frozenset[str] = frozenset(),
 ) -> Callable[..., Awaitable[Any]]:
     """`call`, with each of `link_inputs` checked against the link-owner"""
@@ -82,7 +80,6 @@ def _link_owner_wrapped(
             owner, claim = found
             if tool_name == "media_fetch":
                 _record_media(
-                    metrics,
                     "nothing_found",
                     reason="link_owner",
                     owner=owner.network,
@@ -90,7 +87,6 @@ def _link_owner_wrapped(
                 )
             else:
                 _record(
-                    metrics,
                     tool_name,
                     "nothing_found",
                     reason="link_owner",

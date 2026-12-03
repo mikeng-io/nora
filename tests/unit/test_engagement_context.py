@@ -100,7 +100,6 @@ async def test_a_transcript_read_failure_yields_an_empty_transcript_not_an_error
         memory=FakeMemory(),
         persons=_MILES,
         context_window=10,
-        metrics=metric_readback(),
     )
     ctx = await assembler.assemble(request=_request())
     assert ctx.transcript == ()
@@ -109,9 +108,9 @@ async def test_a_transcript_read_failure_yields_an_empty_transcript_not_an_error
 async def test_a_transcript_read_failure_counts_nora_errors_total_stage_context(recorded_metrics):
     store = FakeRecordStore()
     store.fail_on_recent = True
-    metrics = metric_readback()
+    metric_readback()
     assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES, context_window=10, metrics=metrics,
+        audit=store, memory=FakeMemory(), persons=_MILES, context_window=10,
     )
     await assembler.assemble(request=_request())
     assert recorded_metrics.get('nora.stage.unavailable', stage="context") == 1
@@ -122,7 +121,7 @@ async def test_an_unmapped_tagger_yields_no_peer_card_and_no_honcho_call():
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=memory,
         persons=Persons(by_person={}, index={}),   # nobody mapped
-        context_window=10, metrics=metric_readback(),
+        context_window=10,
     )
     ctx = await assembler.assemble(request=_request(_msg(sender_id="+85299999999")))
     assert ctx.tagger is None
@@ -142,7 +141,6 @@ async def test_the_transcript_is_oldest_first_and_window_bounded():
         memory=FakeMemory(),
         persons=_MILES,
         context_window=3,
-        metrics=metric_readback(),
     )
     ctx = await assembler.assemble(request=_request())
     assert [row.body for row in ctx.transcript] == ["m2", "m3", "m4"]  # bounded, oldest-first
@@ -166,7 +164,7 @@ async def _seeded(
         ))
     assembler = TranscriptInjection(
         audit=store, memory=FakeMemory(), persons=_MILES,
-        context_window=context_window, metrics=metric_readback(), quote_window=quote_window,
+        context_window=context_window, quote_window=quote_window,
     )
     msg = NormalizedMessage(
         platform="signal", conversation_id="g1", conversation_type="group",
@@ -199,7 +197,6 @@ async def test_a_quote_outside_the_window_pulls_the_parent_back_into_it():
         memory=FakeMemory(),
         persons=_MILES,
         context_window=10,
-        metrics=metric_readback(),
         quote_window=_quote_window(store),
     )
     msg = NormalizedMessage(
@@ -236,7 +233,6 @@ async def test_a_resolvable_quote_inside_the_window_does_not_grow_it():
         memory=FakeMemory(),
         persons=_MILES,
         context_window=10,
-        metrics=metric_readback(),
         quote_window=_quote_window(store),
     )
     msg = NormalizedMessage(
@@ -265,7 +261,6 @@ async def test_a_quote_beyond_the_cap_falls_back_to_the_plain_window():
         memory=FakeMemory(),
         persons=_MILES,
         context_window=10,
-        metrics=metric_readback(),
         quote_window=_quote_window(store, quote_window_multiplier=2),
     )
     msg = NormalizedMessage(
@@ -293,7 +288,6 @@ async def test_a_quote_with_no_resolvable_parent_falls_back_to_the_plain_window(
         memory=FakeMemory(),
         persons=_MILES,
         context_window=3,
-        metrics=metric_readback(),
         quote_window=_quote_window(store),
     )
     msg = NormalizedMessage(
@@ -327,7 +321,6 @@ async def test_the_transcript_carries_the_identity_name_not_the_profile_name():
         memory=FakeMemory(),
         persons=_MILES,
         context_window=10,
-        metrics=metric_readback(),
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -351,7 +344,6 @@ async def test_an_unmapped_speaker_keeps_a_null_person_name():
         memory=FakeMemory(),
         persons=_MILES,
         context_window=10,
-        metrics=metric_readback(),
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -363,7 +355,6 @@ async def test_an_unmapped_speaker_keeps_a_null_person_name():
 def test_it_satisfies_the_context_assembler_port():
     assembler: ContextAssembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES, context_window=10,
-        metrics=metric_readback(),
     )
     assert isinstance(assembler, ContextAssembler)
 
@@ -375,7 +366,7 @@ def test_it_satisfies_the_context_assembler_port():
 def _assembler(memory, **kw):
     return TranscriptInjection(
         audit=FakeRecordStore(), memory=memory, persons=_MILES,
-        context_window=10, metrics=kw.pop("metrics", metric_readback()),
+        context_window=10,
         ai_peer=kw.pop("ai_peer", "nora"),
     )
 
@@ -446,7 +437,7 @@ async def test_standing_notes_reach_the_tag_context_when_a_store_is_wired():
     store = FakeNoteStore({"ridgeline": (note,)})
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metric_readback(), notes=store, policy=_policy(),
+        context_window=10, notes=store, policy=_policy(),
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -457,7 +448,7 @@ async def test_standing_notes_reach_the_tag_context_when_a_store_is_wired():
 async def test_notes_are_empty_when_no_store_is_configured():
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metric_readback(), policy=_policy(),
+        context_window=10, policy=_policy(),
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -477,7 +468,7 @@ async def test_the_notes_read_is_keyed_on_the_unit_not_the_conversation():
     store = FakeNoteStore({"ridgeline": (mine,), "friends": (theirs,)})
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metric_readback(), notes=store,
+        context_window=10, notes=store,
         policy=_policy(unit="ridgeline"),
     )
 
@@ -492,7 +483,7 @@ async def test_a_failing_notes_read_yields_an_empty_index_not_a_dead_turn():
     await store.append(message=_msg())
     assembler = TranscriptInjection(
         audit=store, memory=FakeMemory(), persons=_MILES, context_window=10,
-        metrics=metric_readback(), notes=RaisingNoteStore(), policy=_policy(),
+        notes=RaisingNoteStore(), policy=_policy(),
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -502,10 +493,10 @@ async def test_a_failing_notes_read_yields_an_empty_index_not_a_dead_turn():
 
 
 async def test_a_failing_notes_read_counts_nora_errors_total_stage_notes(recorded_metrics):
-    metrics = metric_readback()
+    metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, notes=RaisingNoteStore(),
+        context_window=10, notes=RaisingNoteStore(),
         policy=_policy(),
     )
 
@@ -521,11 +512,11 @@ async def test_a_room_the_policy_does_not_know_reads_no_notes_and_is_counted(rec
     defaults safely — a thinner prompt, never notes from a guessed unit —
     and it is COUNTED, because the alternative is the `<notes>` block quietly
     never appearing for the life of a deployment."""
-    metrics = metric_readback()
+    metric_readback()
     store = FakeNoteStore({"ridgeline": (_note("n1", "ridgeline", "9 Sept dinner"),)})
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, notes=store,
+        context_window=10, notes=store,
         policy=_policy(conversation_id="another-room"),
     )
 
@@ -549,10 +540,10 @@ async def test_the_index_gauge_reports_how_many_notes_she_was_actually_shown(rec
     notes = tuple(
         _note(f"n{i}", "ridgeline", f"note {i}") for i in range(3)
     )
-    metrics = metric_readback()
+    metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, notes=FakeNoteStore({"ridgeline": notes}),
+        context_window=10, notes=FakeNoteStore({"ridgeline": notes}),
         policy=_policy(),
     )
 
@@ -573,12 +564,12 @@ async def test_the_index_gauge_is_labelled_so_two_units_do_not_overwrite(recorde
         "ridgeline": (_note("n1", "ridgeline", "9 Sept dinner"),),
         "friends": tuple(_note(f"f{i}", "friends", f"note {i}") for i in range(4)),
     })
-    metrics = metric_readback()
+    metric_readback()
 
     for conversation_id, unit in (("g1", "ridgeline"), ("g2", "friends")):
         assembler = TranscriptInjection(
             audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-            context_window=10, metrics=metrics, notes=store,
+            context_window=10, notes=store,
             policy=_policy(conversation_id=conversation_id, unit=unit),
         )
         await assembler.assemble(
@@ -594,7 +585,7 @@ async def test_an_empty_notebook_reads_zero_rather_than_going_absent(recorded_me
     metrics = metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, notes=FakeNoteStore({"ridgeline": ()}),
+        context_window=10, notes=FakeNoteStore({"ridgeline": ()}),
         policy=_policy(),
     )
 
@@ -614,7 +605,7 @@ async def test_a_failed_read_leaves_the_gauge_absent_rather_than_zero(recorded_m
     metrics = metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, notes=RaisingNoteStore(),
+        context_window=10, notes=RaisingNoteStore(),
         policy=_policy(),
     )
 
@@ -628,10 +619,10 @@ async def test_a_failed_read_leaves_the_gauge_absent_rather_than_zero(recorded_m
 async def test_no_shared_reader_is_the_dormant_default(recorded_metrics):
     """`[standing] enabled = false` — no shared reader wired, no view, the
     same "not yet wired" shape `notes` uses."""
-    metrics = metric_readback()
+    metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, shared=None,
+        context_window=10, shared=None,
     )
     ctx = await assembler.assemble(request=_request())
     assert ctx.shared is None
@@ -664,7 +655,7 @@ async def test_the_position_is_read_by_platform_and_conversation():
     ))
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metric_readback(), policy=_policy(),
+        context_window=10, policy=_policy(),
         shared=shared_reader(
             standing=store, ai_peer="nora",
             rooms_of_unit=lambda unit: (("signal", "g1"),)),
@@ -687,10 +678,10 @@ async def test_a_failed_standing_read_is_unavailable_never_nothing_found():
 
     from nora.agent.shared_state import shared_reader
 
-    metrics = metric_readback()
+    metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, policy=_policy(),
+        context_window=10, policy=_policy(),
         shared=shared_reader(
             standing=_Broken(), ai_peer="nora",
             rooms_of_unit=lambda unit: (("signal", "g1"),)),
@@ -718,11 +709,11 @@ async def test_the_tag_path_reads_presence_at_turn_start():
 
     wired = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metric_readback(), presence=_Reader(),
+        context_window=10, presence=_Reader(),
     )
     bare = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metric_readback(),
+        context_window=10,
     )
 
     ctx = await wired.assemble(request=_request())
@@ -752,7 +743,7 @@ async def _seeded_prompt(count: int, *, context_window: int, prompt_window: int,
         ))
     assembler = TranscriptInjection(
         audit=store, memory=FakeMemory(), persons=_MILES, context_window=context_window,
-        prompt_window=prompt_window, metrics=metric_readback(),
+        prompt_window=prompt_window,
         quote_window=_quote_window(store) if quote_window_for_store else None,
     )
     msg = NormalizedMessage(
@@ -805,7 +796,7 @@ def test_the_composition_root_hands_the_configured_prompt_window_to_the_assemble
 
     assembler = build_assembler(
         example_config, audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        metrics=metric_readback(), policy=permissive_policy(),
+        policy=permissive_policy(),
     )
     assert assembler._prompt_window == example_config.store.effective_prompt_window == 20
 
@@ -828,7 +819,7 @@ async def test_the_memos_read_is_this_rooms_unit_only():
     await _kept(store, "friends", "their door code")
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metric_readback(), memos=store,
+        context_window=10, memos=store,
         policy=_policy(unit="ridgeline"),
     )
     ctx = await assembler.assemble(request=_request())
@@ -840,10 +831,10 @@ async def test_a_failing_memos_read_is_counted_and_renders_none(recorded_metrics
         async def kept(self, *, unit: str) -> tuple[object, ...]:
             raise RuntimeError("memo store is down")
 
-    metrics = metric_readback()
+    metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, memos=_Down(), policy=_policy(),
+        context_window=10, memos=_Down(), policy=_policy(),
     )
     ctx = await assembler.assemble(request=_request())
     assert ctx.memos == ()
@@ -855,10 +846,10 @@ async def test_a_room_the_policy_does_not_know_reads_no_memos_and_is_counted(rec
     wiring gap, counted as `_notes` counts it, never a silent empty list."""
     from nora.testing.memo_store import InMemoryMemoStore
 
-    metrics = metric_readback()
+    metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, memos=InMemoryMemoStore(),
+        context_window=10, memos=InMemoryMemoStore(),
         policy=_policy(conversation_id="some-other-room"),
     )
     ctx = await assembler.assemble(request=_request())

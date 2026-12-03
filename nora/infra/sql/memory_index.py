@@ -284,38 +284,38 @@ _METRIC = "nora_memory_projection_total"
 
 
 async def project(
-    conn: AsyncConnection, kind: str, source_id: str | int, *, metrics: Any = None,
+    conn: AsyncConnection, kind: str, source_id: str | int,
 ) -> None:
     """Upsert `kind`'s node for `source_id` and its column edges, or drop
     them when the source is hidden or gone. A message brings its attachments
     with it, so an attachment is never projected on its own."""
     sid = str(source_id)
-    await _guarded(conn, kind, [sid], lambda: _PROJECTORS[kind](conn, sid), metrics)
+    await _guarded(conn, kind, [sid], lambda: _PROJECTORS[kind](conn, sid))
 
 
 async def reproject_media(
-    conn: AsyncConnection, sha256: str, *, metrics: Any = None,
+    conn: AsyncConnection, sha256: str,
 ) -> None:
     """Copy the reading of `sha256` into every attachment of those bytes. A
     reading that lands before its message is ingested is copied by that
     message's own `project` instead; this is the reading landing after."""
-    await _guarded(conn, "media", [sha256], lambda: _reproject_media(conn, sha256), metrics)
+    await _guarded(conn, "media", [sha256], lambda: _reproject_media(conn, sha256))
 
 
 async def drop(
-    conn: AsyncConnection, kind: str, ids: Iterable[str | int], *, metrics: Any = None,
+    conn: AsyncConnection, kind: str, ids: Iterable[str | int],
 ) -> None:
     """Remove `kind`'s nodes for `ids` and the edges they own (`_delete`); a
     message takes its attachments with it."""
     sids = [str(i) for i in ids]
     if not sids:
         return
-    await _guarded(conn, kind, sids, lambda: _drop(conn, kind, sids), metrics)
+    await _guarded(conn, kind, sids, lambda: _drop(conn, kind, sids))
 
 
 async def _guarded(
     conn: AsyncConnection, kind: str, source_ids: list[str],
-    work: Callable[[], Awaitable[None]], metrics: Any,
+    work: Callable[[], Awaitable[None]],
 ) -> None:
     """The savepoint every projection runs in. `begin_nested` rolls
     back the projection alone; the caller's transaction, and the store write
@@ -1315,8 +1315,7 @@ class _Episode(NamedTuple):
 
 
 async def project_episodes(
-    conn: AsyncConnection, build_id: int, kind: str, keys: Iterable[str], *,
-    metrics: Any = None,
+    conn: AsyncConnection, build_id: int, kind: str, keys: Iterable[str],
 ) -> None:
     """`apply` and `commit_fold`: project the episodes of `kind` at `keys`
     (`episode_key`) when `build_id` is the current build, and drop a key the
@@ -1329,7 +1328,7 @@ async def project_episodes(
     wanted = list(dict.fromkeys(keys))
     if not wanted:
         from nora.infra.sql.graph_projection import project_rollups
-        await _guarded(conn, kind, ["graph-rollups"], lambda: project_rollups(conn), metrics)
+        await _guarded(conn, kind, ["graph-rollups"], lambda: project_rollups(conn))
         return
     status = (await conn.execute(
         sa.select(ROLLUP_BUILD.c.status).where(ROLLUP_BUILD.c.id == build_id)
@@ -1343,10 +1342,10 @@ async def project_episodes(
         await _drop_episodes(conn, kind, sorted(set(wanted) - {e.key for e in found}))
         await _write_episodes(conn, build_id, found)
 
-    await _guarded(conn, kind, wanted, work, metrics)
+    await _guarded(conn, kind, wanted, work)
 
 
-async def reproject_episodes(conn: AsyncConnection, *, metrics: Any = None) -> None:
+async def reproject_episodes(conn: AsyncConnection) -> None:
     """`switch_build`, after the pointer moved in the same transaction: every
     episode node of the build switched out is dropped, unless the new build
     holds the same happening under the same key, and every episode of the new
@@ -1376,7 +1375,7 @@ async def reproject_episodes(conn: AsyncConnection, *, metrics: Any = None) -> N
             await _drop_episodes(conn, kind, stale)
             await _write_episodes(conn, build, found)
 
-        await _guarded(conn, kind, stale + [e.key for e in found], work, metrics)
+        await _guarded(conn, kind, stale + [e.key for e in found], work)
 
 
 class _NoCurrentBuildError(RuntimeError):
@@ -1604,7 +1603,7 @@ _KEYED_WITH: dict[str, str] = {"social": "social_location"}
 # --- the queue ---------------------------------------------------------------
 
 
-async def drain_queue(conn: AsyncConnection, *, limit: int = 500, metrics: Any = None) -> int:
+async def drain_queue(conn: AsyncConnection, *, limit: int = 500) -> int:
     """Re-project up to `limit` queued sources, the least-tried first, then
     the oldest. A projection that lands clears its row and one that fails
     again counts an attempt (`_guarded`), so a drain is idempotent and a
@@ -1633,9 +1632,9 @@ async def drain_queue(conn: AsyncConnection, *, limit: int = 500, metrics: Any =
     for r in rows:
         if r.kind == "media":
             # A media row is keyed by its sha256 (`_queue`).
-            await reproject_media(conn, r.source_id, metrics=metrics)
+            await reproject_media(conn, r.source_id)
         else:
-            await project(conn, r.kind, r.source_id, metrics=metrics)
+            await project(conn, r.kind, r.source_id)
     return len(rows)
 
 
@@ -2093,7 +2092,6 @@ async def _set_state(conn: AsyncConnection, **values: Any) -> None:
 
 async def rebuild(
     engine: AsyncEngine, *, dry_run: bool = False, batch: int = REBUILD_BATCH,
-    metrics: Any = None,
 ) -> RebuildReport:
     """`nora memory rebuild`, and the first deployment's backfill: every source through the SAME
     projector a live write calls, so a rebuild equals live projection by construction.
@@ -2132,7 +2130,7 @@ async def rebuild(
                 "wait for it to finish"
             )
         try:
-            return await _rebuild(engine, batch=batch, metrics=metrics)
+            return await _rebuild(engine, batch=batch)
         finally:
             await lock.execute(sa.select(sa.func.pg_advisory_unlock(REBUILD_LOCK_KEY)))
             await lock.commit()
@@ -2145,7 +2143,7 @@ async def rebuild(
         await lock.close()
 
 
-async def _rebuild(engine: AsyncEngine, *, batch: int, metrics: Any) -> RebuildReport:
+async def _rebuild(engine: AsyncEngine, *, batch: int) -> RebuildReport:
     now = sa.func.clock_timestamp()
     async with engine.begin() as conn:
         await _set_state(conn, status="building", started_at=now, finished_at=None)
@@ -2162,21 +2160,21 @@ async def _rebuild(engine: AsyncEngine, *, batch: int, metrics: Any) -> RebuildR
                     .order_by(key).limit(batch)
                 )).scalars())
                 for sid in ids:
-                    await project(conn, kind, sid, metrics=metrics)
+                    await project(conn, kind, sid)
             if not ids:
                 break
             projected[kind] += len(ids)
             last = ids[-1]
     async with engine.begin() as conn:
         if await _has_current_build(conn):
-            await reproject_episodes(conn, metrics=metrics)
+            await reproject_episodes(conn)
     for kind in _EPISODES:
         async with engine.begin() as conn:
             current, held = await _episode_keys(conn, kind)
             stale = sorted(held - current)
             if stale:
                 # Not the current build's (or no build is current): no node.
-                await drop(conn, kind, stale, metrics=metrics)
+                await drop(conn, kind, stale)
         projected[kind] = len(current)
         dropped[kind] = len(stale)
     for kind, _, _ in _sources():
@@ -2186,13 +2184,13 @@ async def _rebuild(engine: AsyncEngine, *, batch: int, metrics: Any) -> RebuildR
         for i in range(0, len(stale), batch):
             async with engine.begin() as conn:
                 for sid in stale[i:i + batch]:
-                    await project(conn, kind, sid, metrics=metrics)
+                    await project(conn, kind, sid)
     async with engine.begin() as conn:
         queued = await _queue_length(conn)
     tried = 0
     while tried < queued:
         async with engine.begin() as conn:
-            n = await drain_queue(conn, limit=min(batch, queued - tried), metrics=metrics)
+            n = await drain_queue(conn, limit=min(batch, queued - tried))
         if n == 0:
             break
         tried += n

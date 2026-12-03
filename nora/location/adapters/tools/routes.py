@@ -21,7 +21,6 @@ log = logging.getLogger("nora.tools")
 
 def _make_transit(deps):
     content_checks = deps.content_checks
-    metrics = deps.metrics
     transit_source = deps.transit_source
 
     async def transit(route: str, near: str = "") -> dict:
@@ -74,7 +73,6 @@ def _make_transit(deps):
                     if scan_identifiers(str(name), content_checks=content_checks) is None
                 ]
         _record(
-            metrics,
             "transit",
             out["status"],
             known_route=out.get("known_route"),
@@ -165,7 +163,6 @@ def _make_route(deps):
             depart_after=depart_after,
             content_checks=deps.content_checks,
             location_trusted=deps.location_trusted,
-            metrics=deps.metrics,
             presence_circles=deps.presence_circles, circle_reader=reader_for(deps),
             presence_source=deps.presence_source,
             room=deps.room,
@@ -202,7 +199,6 @@ def _make__place_info_ok_note(deps):
 
 def _make_place_info(deps):
     content_checks = deps.content_checks
-    metrics = deps.metrics
     route_source = deps.route_source
     _place_info_ok_note = _make__place_info_ok_note(deps)
     _route_person_names = deps._route_person_names
@@ -230,7 +226,7 @@ def _make_place_info(deps):
             content_checks=content_checks,
         )
         if result.status == "refused":
-            _record(metrics, "place_info", "refused", reason=result.reason)
+            _record("place_info", "refused", reason=result.reason)
             if result.reason == "person":
                 return {
                     "status": "refused",
@@ -243,7 +239,7 @@ def _make_place_info(deps):
                 "a shop, a restaurant, a building.",
             }
         if result.status == "unavailable":
-            _record(metrics, "place_info", "unavailable")
+            _record("place_info", "unavailable")
             return {
                 "status": "unavailable",
                 "note": _PLACE_INFO_UNAVAILABLE,
@@ -253,7 +249,7 @@ def _make_place_info(deps):
             # Unreachable in practice — `status == "resolved"` always carries
             # `data` by construction — but degrades honestly (R-5) instead of
             # trusting that invariant with an `assert` in production code.
-            _record(metrics, "place_info", "unavailable")
+            _record("place_info", "unavailable")
             return {
                 "status": "unavailable",
                 "note": _PLACE_INFO_UNAVAILABLE,
@@ -286,7 +282,7 @@ def _make_place_info(deps):
             link_carry.offer(anchor=name, url=maps_url)
             link_carry.offer(anchor=str(out.get("name", "")), url=maps_url)
             out["note"] = _place_info_ok_note(has_rating=out.get("rating") is not None)
-        _record(metrics, "place_info", out["status"], rating=out.get("rating"))
+        _record("place_info", out["status"], rating=out.get("rating"))
         return out
 
     return place_info
@@ -295,7 +291,6 @@ def _make_place_info(deps):
 def _make_saved_places(deps):
     content_checks = deps.content_checks
     location_trusted = deps.location_trusted
-    metrics = deps.metrics
     presence_source = deps.presence_source
     room = deps.room
 
@@ -311,7 +306,7 @@ def _make_saved_places(deps):
         """
         circles = await reader_for(deps).read()
         if presence_source is None or not circles:
-            _record(metrics, "saved_places", "unavailable")
+            _record("saved_places", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't see any saved places in this conversation. Say "
@@ -328,7 +323,7 @@ def _make_saved_places(deps):
         # names» would tell the model `ok` with an empty list while the presence store
         # is unreachable, and Nora would say 「你冇 save 過任何地方」 with `status="ok"` in the
         if places is None:
-            _record(metrics, "saved_places", "unavailable")
+            _record("saved_places", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't check the saved places just now. Say you "
@@ -342,7 +337,7 @@ def _make_saved_places(deps):
         # place question («我返工嗰度個地址係咩») needs the street address
         # (SavedPlace.address). Never a coordinate; address only.
         addresses = {p.name: p.address for p in places if p.address}
-        _record(metrics, "saved_places", "ok", count=len(names))
+        _record("saved_places", "ok", count=len(names))
         # ADR 0015 §3: how to use the list rides with it, per field present.
         if names:
             note = (
@@ -372,7 +367,7 @@ async def _route__normalize(c):
     for _w1 in (c.origin, c.destination):
         c.place = _w1
         if not c.location_trusted and c.place.strip().casefold() in c._disclosed_live_addresses:
-            _record(c.metrics, "route", "refused", reason="untrusted_position")
+            _record("route", "refused", reason="untrusted_position")
             return (
                 True,
                 None,
@@ -389,7 +384,7 @@ async def _route__normalize(c):
         if str(c.place).strip().casefold() in c._bound_places:
             continue
         if scan_identifiers(c.place, content_checks=c.content_checks) is not None:
-            _record(c.metrics, "route", "refused", reason="identifier")
+            _record("route", "refused", reason="identifier")
             return (
                 True,
                 None,
@@ -402,7 +397,7 @@ async def _route__normalize(c):
                 },
             )
         if c.content_checks and _looks_like_coordinate(c.place):
-            _record(c.metrics, "route", "refused", reason="coordinate")
+            _record("route", "refused", reason="coordinate")
             return (
                 True,
                 None,
@@ -416,7 +411,7 @@ async def _route__normalize(c):
                 },
             )
         if c.content_checks and _names_a_person(c.place, c._route_person_names):
-            _record(c.metrics, "route", "refused", reason="person")
+            _record("route", "refused", reason="person")
             return (
                 True,
                 None,
@@ -430,7 +425,7 @@ async def _route__normalize(c):
                 },
             )
     if c.route_source is None:
-        _record(c.metrics, "route", "unavailable")
+        _record("route", "unavailable")
         return (
             True,
             None,
@@ -459,7 +454,7 @@ async def _route__bind_places(c):
             and c.raw_label
             and (c.raw_label.strip().casefold() in c._disclosed_live_addresses)
         ):
-            _record(c.metrics, "route", "refused", reason="untrusted_position")
+            _record("route", "refused", reason="untrusted_position")
             return (
                 True,
                 None,
@@ -474,7 +469,7 @@ async def _route__bind_places(c):
                 },
             )
         if c.resolved is None:
-            _record(c.metrics, "route", "refused", reason="bound_place")
+            _record("route", "refused", reason="bound_place")
             return (
                 True,
                 None,
@@ -591,7 +586,6 @@ async def _route__resolve_places(c):
             )
         )
     _record(
-        c.metrics,
         "route",
         c.out["status"],
         mode=c.out.get("mode"),

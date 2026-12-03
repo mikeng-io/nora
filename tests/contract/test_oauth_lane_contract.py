@@ -333,9 +333,9 @@ async def test_a_rotation_held_only_in_memory_raises_the_refused_gauge(
 
     base, srv = issuer
     clock = srv["clock"]
-    metrics = metric_readback()
+    metric_readback()
     lane = _lane(kind, tmp_path, base, clock)
-    OAuthKeepalive(metrics, clock=clock).register(lane, KeepaliveTiming(interval_seconds=DAY))
+    OAuthKeepalive(clock=clock).register(lane, KeepaliveTiming(interval_seconds=DAY))
     real_replace = os.replace
 
     def failing_replace(src, dst):
@@ -403,9 +403,9 @@ async def test_the_gauges_follow_the_lane_from_boot_through_a_refusal(
 ):
     base, srv = issuer
     clock = srv["clock"]
-    metrics = metric_readback()
+    metric_readback()
     lane = _lane(kind, tmp_path, base, clock)
-    keeper = OAuthKeepalive(metrics, clock=clock)
+    keeper = OAuthKeepalive(clock=clock)
     keeper.register(lane, KeepaliveTiming(interval_seconds=DAY))
     assert recorded_metrics.get('nora.oauth.last.refresh.timestamp', lane=kind) == 0
     assert recorded_metrics.get('nora.oauth.refresh.interval', lane=kind) == DAY

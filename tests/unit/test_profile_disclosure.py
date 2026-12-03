@@ -29,7 +29,6 @@ from nora.infra.transit import TransitClient
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeMemoryStore, FakeRecordStore, FakeRosterSource
-from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 NOW = datetime(2026, 10, 19, 12, 0, tzinfo=UTC)
@@ -97,7 +96,7 @@ def _assembler(
 ) -> TranscriptInjection:
     return TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemoryStore(), persons=_PERSONS,
-        context_window=10, metrics=metric_readback(), policy=_policy(convo),
+        context_window=10, policy=_policy(convo),
         profile=reader, rosters={"signal": roster},
         lineage=LineagePolicy.from_policy(_policy(convo)),
         self_ids=frozenset({"+852999"}),
@@ -177,7 +176,7 @@ async def test_no_roster_is_read_when_no_line_names_an_exclusion() -> None:
 def _fire_path(convo: Conversation, reader: _Heads, roster: FakeRosterSource) -> FirePath:
     return FirePath(
         persons=_PERSONS, records=FakeRecordStore(), memory=FakeMemoryStore(),
-        doctrine_store=None, metrics=metric_readback(),  # type: ignore[arg-type]
+        doctrine_store=None,
         runner=None, adapters={}, registry=None,  # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -227,7 +226,7 @@ async def test_each_profile_surface_checks_the_actual_room(surface, case):
         tools = build_tools(
             store=FakeRecordStore(), conversation_id="g1", conversation_type="group",
             persons=_PERSONS, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-            metrics=metric_readback(), room=Room(platform="signal", conversation_id="g1",
+            room=Room(platform="signal", conversation_id="g1",
                 roster_source=roster, persons=_PERSONS),
             transit_source=TransitClient(kmb_base_url="http://127.0.0.1:1",
                 mtr_schedule_url="http://127.0.0.1:1/s", mtr_routes_url="http://127.0.0.1:1/r",

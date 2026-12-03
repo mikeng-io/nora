@@ -59,7 +59,6 @@ from nora.engagement.debrief_render import _transcript as debrief_transcript
 from nora.infra.vision.client import VisionClient
 from nora.infra.vision.comprehend import MediaComprehender
 from nora.infra.vision.preprocess import VideoCut, VideoWindow
-from nora.testing.metrics import metric_readback
 from tests.unit.test_reaction import _Gifs
 
 GOLDEN: dict[str, Any] = json.loads(
@@ -126,7 +125,7 @@ async def _picker_turn(
     )
     picker = ReactionPicker(
         client=model, prompts=_Prompts(), gifs=_Gifs(_NOD),
-        metrics=metric_readback(), timeout_seconds=5.0,
+        timeout_seconds=5.0,
     )
     await picker.pick(recent=recent, reply="乖你個頭")
     return {"recent": recent, "calls": model.calls}

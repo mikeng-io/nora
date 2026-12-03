@@ -44,7 +44,7 @@ def subagent_budget(b: Any) -> Any:
 
 def build_subagent_backend(
     *, cfg: Any, client: Any, tier: Any, registry: ToolRegistry, store: Any, persons: Any,
-    honcho: Any, metrics: Any, rosters: Mapping[str, Any], self_ids: Set[str],
+    honcho: Any, rosters: Mapping[str, Any], self_ids: Set[str],
     clock: Callable[[], datetime], result_caps: Mapping[str, int],
     reasoning_effort: str, jobs: Any = None,
     admission: Any = None,
@@ -69,10 +69,9 @@ def build_subagent_backend(
     runner = SubagentRunner(
         models=models,
         retry=factory.build_retry_policy(timeout_seconds=tier.timeout_seconds),
-        metrics=metrics,
         tools=SubagentToolSource(
             registry=registry, store=store, persons=persons, honcho=honcho,
-            metrics=metrics, rosters=rosters, self_ids=self_ids, access=access,
+            rosters=rosters, self_ids=self_ids, access=access,
         ),
         system_prompt=load_system_prompt(
             nora_dir / SUBAGENT_DOCTRINE, doctrine_root / CONSTRAINTS,
@@ -91,7 +90,7 @@ def build_subagent_backend(
         return ref.name if ref is not None else person_id
 
     return SubagentBackend(
-        runner=runner, metrics=metrics, clock=clock, requester_name=requester_name,
+        runner=runner, clock=clock, requester_name=requester_name,
         jobs=jobs, admission=admission, scope_for=scope_for,
         worker_seconds=960.0,
     )

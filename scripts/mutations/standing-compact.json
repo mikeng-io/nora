@@ -226,7 +226,7 @@
   {
     "name": "working-set #445 fix: a working-set item is screened like the body before the write",
     "file": "nora/engagement/stages/debrief.py",
-    "old": "    _kept, rejected = screen(\n        adaptor=\"debrief_working_set\",\n        items=[\n            {\"what\": item.what, \"source\": item.source,\n             \"bears_on\": item.bears_on or \"\"}\n            for item in candidates\n        ],\n        metrics=metrics,\n        content_checks=content_checks,\n    )\n    rejected_indices = {r.index for r in rejected}\n    survivors = tuple(\n        item for i, item in enumerate(candidates) if i not in rejected_indices\n    )\n",
+    "old": "    _kept, rejected = screen(\n        adaptor=\"debrief_working_set\",\n        items=[\n            {\"what\": item.what, \"source\": item.source,\n             \"bears_on\": item.bears_on or \"\"}\n            for item in candidates\n        ],\n        content_checks=content_checks,\n    )\n    rejected_indices = {r.index for r in rejected}\n    survivors = tuple(\n        item for i, item in enumerate(candidates) if i not in rejected_indices\n    )\n",
     "new": "    survivors = tuple(candidates)\n",
     "target": "tests/unit/test_debrief.py -k test_a_working_set_item_is_screened_like_the_body"
   },

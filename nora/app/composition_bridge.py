@@ -23,7 +23,7 @@ class RuntimeWiring:
 
 async def runtime(
     allowlist: Any, cfg: Any, engagement: Any, engine: Any,
-    fire_path: Any, ingest: Any, memory: Any, metrics: Any,
+    fire_path: Any, ingest: Any, memory: Any,
     observation_store: Any, onboarding: Any, participation_trigger: Any,
     persons: Any, policy: Any, registry: Any, slots: Any, stimulus_wiring: Any,
     access: Any = None, room_command: Any = None, owner: Any = None,
@@ -70,7 +70,6 @@ async def runtime(
             # stays pending until its identity is registered.
             live_platforms=registry.live_platforms,
             gate=policy,
-            metrics=metrics,
             participation=participation_trigger,
             # Absorption is a PER-MESSAGE admission fact, never a wiring constant: each obligation
             # carries the value canonical policy computed at ingest, and the deferred executor
@@ -91,7 +90,7 @@ async def runtime(
         )
         # The inspector reads the REAL redis client + engine the runtime
         # runs on — a second connection would measure a different world.
-        queue_inspector = QueueInspector(bridge_redis, engine=engine, metrics=metrics)
+        queue_inspector = QueueInspector(bridge_redis, engine=engine)
         bridge_runtime = BridgeRuntime(
             redis=bridge_redis,
             store=bridge_store,
@@ -101,8 +100,6 @@ async def runtime(
                     account_key=getattr(cfg.platforms, p).account_key,
                     redis=bridge_redis,
                     store=bridge_store,
-                    metrics=metrics,
-                    # The first stream call waits for the platform to be live.
                     wait_live=functools.partial(registry.wait_live, p),
                 )
                 for p in bridged
@@ -115,5 +112,5 @@ async def runtime(
         # Zero-series for the counters the runtime increments — the REAL
         # work-kind and action-op tuples, so `increase()` over a series the
         # first event creates does not lose it.
-        prime_queue_metrics(metrics, bridged, work_kinds=sorted(WORK_KINDS))
+        prime_queue_metrics(bridged, work_kinds=sorted(WORK_KINDS))
     return RuntimeWiring(bridge_runtime=bridge_runtime)

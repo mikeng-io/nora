@@ -49,7 +49,6 @@ def _make_file_fetch(deps):
             part=part,
             external_files=deps.external_files,
             google_account=deps.google_account,
-            metrics=deps.metrics,
             store=deps.store,
             _now_ms=deps._now_ms,
             bound_conversation_id=deps.bound_conversation_id,
@@ -70,7 +69,7 @@ async def _file_fetch__resolve_ref(c):
     c.code = c.code.strip() if isinstance(c.code, str) else ""
     c.link = c.link.strip() if isinstance(c.link, str) else ""
     if bool(c.code) == bool(c.link):
-        _record(c.metrics, "file_fetch", "unavailable", reason="input")
+        _record("file_fetch", "unavailable", reason="input")
         return (
             True,
             None,
@@ -86,7 +85,7 @@ async def _file_fetch__resolve_ref(c):
     ):
         c.code, c.link = (c.made_up, "")
     if c.external_files is None:
-        _record(c.metrics, "file_fetch", "unavailable", reason="unwired")
+        _record("file_fetch", "unavailable", reason="unwired")
         return (True, None, {"status": "unavailable", "note": c.off})
     try:
         c.want = max(1, int(c.part))
@@ -95,7 +94,7 @@ async def _file_fetch__resolve_ref(c):
     if c.link:
         c.ref = c.external_files.recognise(url=c.link)
         if c.ref is None:
-            _record(c.metrics, "file_fetch", "nothing_found", reason="link")
+            _record("file_fetch", "nothing_found", reason="link")
             return (
                 True,
                 None,
@@ -111,11 +110,11 @@ async def _file_fetch__resolve_ref(c):
             c.store, code=c.code, conversation_id=c.bound_conversation_id, now_ms=c._now_ms()
         )
         if c.found.status == "unavailable":
-            _record(c.metrics, "file_fetch", "unavailable", reason="store")
+            _record("file_fetch", "unavailable", reason="store")
             return (True, None, {"status": "unavailable", "note": c.off})
         if c.found.status == "nothing_found":
             _record(
-                c.metrics, "file_fetch", "nothing_found", reason="code", truncated=c.found.truncated
+                "file_fetch", "nothing_found", reason="code", truncated=c.found.truncated
             )
             return (
                 True,
@@ -130,7 +129,7 @@ async def _file_fetch__resolve_ref(c):
                 },
             )
         if c.found.status == "ambiguous":
-            _record(c.metrics, "file_fetch", "ambiguous", matches=len(c.found.refs))
+            _record("file_fetch", "ambiguous", matches=len(c.found.refs))
             return (
                 True,
                 None,
@@ -150,16 +149,16 @@ async def _file_fetch__resolve_ref(c):
     except ExternalFileError as _w1:
         c.err = _w1
         c.note = _file_note(c.err.reason, c.google_account) or _FILE_STATUS_NOTES[c.err.status]
-        _record(c.metrics, "file_fetch", c.err.status, reason=c.err.reason[:40])
+        _record("file_fetch", c.err.status, reason=c.err.reason[:40])
         c.out: dict[str, object] = {"status": c.err.status, "note": c.note}
         if c.described is not None:
             c.out.update(name=_file_name(c.described.name), kind=c.described.kind)
         return (True, None, c.out)
     except Exception:
         log.exception("file_fetch failed")
-        _record(c.metrics, "file_fetch", "unavailable", reason="error")
+        _record("file_fetch", "unavailable", reason="error")
         return (True, None, {"status": "unavailable", "note": c.off})
-    _record(c.metrics, "file_fetch", "ok", part=c.got.part, parts=c.got.parts)
+    _record("file_fetch", "ok", part=c.got.part, parts=c.got.parts)
     c.more = c.got.part < c.got.parts
     return (False, None, None)
 

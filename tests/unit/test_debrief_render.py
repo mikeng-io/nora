@@ -397,12 +397,12 @@ def test_the_standing_render_is_the_prior_plus_the_same_turn_block():
     trace = _trace(rows=(_row(1, 1_756_000_920_000, "Miles", "去邊食"),),
                    messages=({"role": "assistant",
                               "content": [{"text": "我諗諗"}]},))
-    turn = render_debrief_turn(trace=trace, display_name="Nora", metrics=metric_readback(), tz=UTC)
+    turn = render_debrief_turn(trace=trace, display_name="Nora", tz=UTC)
     standing = render_debrief_input(
         trace=trace,
         prior=Standing(platform="signal", conversation_id="g1",
                        body="old position", fold_count=1, updated_at=1),
-        display_name="Nora", metrics=metric_readback(), tz=UTC,
+        display_name="Nora", tz=UTC,
     )
     # The PRIOR's exact bytes are `_standing_prior`'s, not this test's — what
     # must hold is that the standing render is the prior followed by EXACTLY

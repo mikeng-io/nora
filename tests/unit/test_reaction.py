@@ -76,7 +76,7 @@ def _picker(model, gifs=None, prompts=None, timeout=1.0):
     metrics = metric_readback()
     return ReactionPicker(
         client=model, prompts=prompts or _Prompts(), gifs=gifs or _Gifs(NOD, CLAP),
-        metrics=metrics, timeout_seconds=timeout,
+        timeout_seconds=timeout,
     ), metrics
 
 

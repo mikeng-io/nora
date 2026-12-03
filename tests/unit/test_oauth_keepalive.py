@@ -184,7 +184,7 @@ async def test_every_lane_with_a_token_is_kept_whichever_provider_is_selected(
     example_config, tmp_path, provider,
 ) -> None:
     generator, keeper = _image_gen_wiring(
-        _cfg(example_config, provider), metric_readback(), ENV, state_dir=tmp_path,
+        _cfg(example_config, provider), ENV, state_dir=tmp_path,
     )
     assert generator is not None
     assert keeper is not None and set(keeper.lanes) == {"xai", "openai_codex"}
@@ -199,10 +199,10 @@ async def test_a_lane_without_a_token_or_with_keepalive_off_is_not_kept(
     cfg = _cfg(example_config, "xai")
     xai = cfg.image_gen.xai.model_copy(update={"keepalive": False})
     cfg = cfg.model_copy(update={"image_gen": cfg.image_gen.model_copy(update={"xai": xai})})
-    _, keeper = _image_gen_wiring(cfg, metric_readback(), ENV, state_dir=tmp_path)
+    _, keeper = _image_gen_wiring(cfg, ENV, state_dir=tmp_path)
     assert keeper is not None and keeper.lanes == ("openai_codex",)
     _, none = _image_gen_wiring(
-        _cfg(example_config, "xai"), metric_readback(), {"XAI_OAUTH_REFRESH_TOKEN": ""},
+        _cfg(example_config, "xai"), {"XAI_OAUTH_REFRESH_TOKEN": ""},
         state_dir=tmp_path,
     )
     assert none is None
@@ -214,8 +214,8 @@ async def test_image_generation_off_keeps_nothing_and_composing_starts_nothing(
     """Off: no lane, no keeper. On: composing spawns no task, because the
     eval subject composes this graph too; only `nora/__main__.py` starts it."""
     assert _image_gen_wiring(
-        _cfg(example_config, "xai", enabled=False), metric_readback(), ENV, state_dir=tmp_path,
+        _cfg(example_config, "xai", enabled=False), ENV, state_dir=tmp_path,
     ) == (None, None)
     before = asyncio.all_tasks()
-    _image_gen_wiring(_cfg(example_config, "xai"), metric_readback(), ENV, state_dir=tmp_path)
+    _image_gen_wiring(_cfg(example_config, "xai"), ENV, state_dir=tmp_path)
     assert asyncio.all_tasks() == before

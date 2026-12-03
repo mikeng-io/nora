@@ -50,7 +50,6 @@ def _make__instagram_look(deps):
 
 
 def _make__instagram_posts_page(deps):
-    metrics = deps.metrics
     _instagram_pages = deps._instagram_pages
 
     def _instagram_posts_page(
@@ -65,7 +64,7 @@ def _make__instagram_posts_page(deps):
         if remaining or after is not None:
             token = "igpage-" + uuid.uuid4().hex
             _instagram_pages[token] = (subject, remaining, after)
-        _record(metrics, "instagram_read", "ok", what="posts", input=subject[0])
+        _record("instagram_read", "ok", what="posts", input=subject[0])
         return {
             "posts": shown,
             "next_cursor": token,
@@ -126,7 +125,6 @@ def _make_instagram_read(deps):
             content_checks=deps.content_checks,
             dream_adaptor=deps.dream_adaptor,
             fire_turn=deps.fire_turn,
-            metrics=deps.metrics,
             room=deps.room,
             social_source=deps.social_source,
             _instagram_look=_make__instagram_look(deps),
@@ -154,7 +152,6 @@ def _make_instagram_read(deps):
 
 def _make_instagram_search(deps):
     content_checks = deps.content_checks
-    metrics = deps.metrics
     social_source = deps.social_source
 
     async def instagram_search(query: str) -> dict:
@@ -179,7 +176,7 @@ def _make_instagram_search(deps):
             # Refused HERE, so nothing is sent: the bridge would answer 400, and a
             # 400 is our bug. `unavailable` («I couldn't search that»), never
             # `nothing_found`, which would claim nobody matched. The query is not
-            _record(metrics, "instagram_search", "unavailable", reason="query")
+            _record("instagram_search", "unavailable", reason="query")
             return {
                 "status": "unavailable",
                 "note": "I need a shorter name or handle to search for. Ask what to search.",
@@ -191,14 +188,14 @@ def _make_instagram_search(deps):
         if scan_identifiers(decoded, content_checks=content_checks) is not None or (
             content_checks and _looks_like_coordinate(decoded)
         ):
-            _record(metrics, "instagram_search", "refused", reason="egress")
+            _record("instagram_search", "refused", reason="egress")
             return {
                 "status": "refused",
                 "note": "I won't put a phone number, ID or coordinate into a "
                 "search. Ask for a name or handle instead.",
             }
         if social_source is None:
-            _record(metrics, "instagram_search", "unavailable")
+            _record("instagram_search", "unavailable")
             return dict(_INSTAGRAM_OFF)
         try:
             out = await social_source.read(
@@ -215,7 +212,7 @@ def _make_instagram_search(deps):
         # The query is on no log line here: it is a name typed about a
         # person. It is NOT absent everywhere: tool spans and the ToolCallLog
         # carry a tool's arguments, this one's like every tool's.
-        _record(metrics, "instagram_search", out["status"])
+        _record("instagram_search", out["status"])
         return out
 
     return instagram_search
@@ -223,7 +220,7 @@ def _make_instagram_search(deps):
 
 async def _instagram_read__resolve_link(c):
     c.link, c.differ = _resolve_url_alias(
-        "instagram_read", c.link, c.url, _parse_instagram_link, c.metrics
+        "instagram_read", c.link, c.url, _parse_instagram_link
     )
     if c.differ:
         return (True, None, dict(_URL_AND_LINK_DIFFER))
@@ -233,7 +230,7 @@ async def _instagram_read__resolve_link(c):
         if isinstance(value, str) and value.strip()
     ]
     if len(c.given) != 1:
-        _record(c.metrics, "instagram_read", "unavailable", reason="input")
+        _record("instagram_read", "unavailable", reason="input")
         return (
             True,
             None,
@@ -252,7 +249,6 @@ async def _instagram_read__resolve_link(c):
             if c.found is not None:
                 c.owner, c.claim = c.found
                 _record(
-                    c.metrics,
                     "instagram_read",
                     "nothing_found",
                     reason="link_owner",
@@ -260,7 +256,7 @@ async def _instagram_read__resolve_link(c):
                     kind=c.claim.kind,
                 )
                 return (True, None, _link_redirect(c.owner, c.claim, _OWNER_LINK_INPUT))
-            _record(c.metrics, "instagram_read", "unavailable", reason="link")
+            _record("instagram_read", "unavailable", reason="link")
             return (
                 True,
                 None,
@@ -277,7 +273,7 @@ async def _instagram_read__resolve_link(c):
         if c.parsed.kind == "profile" and c.what in ("story", "posts"):
             c.read = c.what
         elif c.what is not None and (c.what not in _INSTAGRAM_READ_WHATS or c.what != c.read):
-            _record(c.metrics, "instagram_read", "unavailable", reason="what")
+            _record("instagram_read", "unavailable", reason="what")
             return (
                 True,
                 None,
@@ -292,7 +288,7 @@ async def _instagram_read__resolve_link(c):
         c.target = c.parsed.key
     else:
         if c.what not in _INSTAGRAM_READ_WHATS:
-            _record(c.metrics, "instagram_read", "unavailable", reason="what")
+            _record("instagram_read", "unavailable", reason="what")
             return (
                 True,
                 None,
@@ -311,7 +307,7 @@ async def _instagram_read__resolve_link(c):
 
 async def _instagram_read__guard_unasked(c):
     if c.read in ("story", "post", "posts") and (c.fire_turn or c.dream_adaptor):
-        _record(c.metrics, "instagram_read", "refused", reason="unasked", what=c.read)
+        _record("instagram_read", "refused", reason="unasked", what=c.read)
         return (
             True,
             None,
@@ -352,7 +348,7 @@ async def _instagram_read__guard_unasked(c):
     if c.source == "handle":
         c.username = cast(str, c.handle).strip().removeprefix("@")
         if not _is_instagram_handle(c.username):
-            _record(c.metrics, "instagram_read", "unavailable", reason="handle")
+            _record("instagram_read", "unavailable", reason="handle")
             return (
                 True,
                 None,
@@ -370,7 +366,7 @@ async def _instagram_read__guard_unasked(c):
         c.kind == "handle"
         and scan_identifiers(c.target, content_checks=c.content_checks) is not None
     ):
-        _record(c.metrics, "instagram_read", "refused", reason="egress")
+        _record("instagram_read", "refused", reason="egress")
         return (
             True,
             None,
@@ -395,7 +391,7 @@ async def _instagram_read__read(c):
     if c.source == "person":
         c.view = await c.room.scope()
         if not c.view.available:
-            _record(c.metrics, "instagram_read", "unavailable", reason="room")
+            _record("instagram_read", "unavailable", reason="room")
             return (
                 True,
                 None,
@@ -411,7 +407,7 @@ async def _instagram_read__read(c):
         c.matches = c.view.find(c.spoken)
         if not c.matches:
             if c.view.degraded:
-                _record(c.metrics, "instagram_read", "unavailable", reason="room")
+                _record("instagram_read", "unavailable", reason="room")
                 return (
                     True,
                     None,
@@ -424,7 +420,7 @@ async def _instagram_read__read(c):
                         "Instagram that is. Say so.",
                     },
                 )
-            _record(c.metrics, "instagram_read", "nothing_found", reason="person")
+            _record("instagram_read", "nothing_found", reason="person")
             return (
                 True,
                 None,
@@ -438,7 +434,7 @@ async def _instagram_read__read(c):
                 },
             )
         if len(c.matches) > 1:
-            _record(c.metrics, "instagram_read", "ambiguous", reason="person")
+            _record("instagram_read", "ambiguous", reason="person")
             return (
                 True,
                 None,
@@ -451,7 +447,7 @@ async def _instagram_read__read(c):
             )
         c.target, c.name = (c.matches[0].person_id, c.matches[0].name)
     if c.social_source is None:
-        _record(c.metrics, "instagram_read", "unavailable")
+        _record("instagram_read", "unavailable")
         return (True, None, dict(_INSTAGRAM_OFF))
     try:
         if c.read == "posts" and c.page is not None and c.page[1]:
@@ -503,7 +499,7 @@ async def _instagram_read__record_story(c):
             for item in c.out.get("items") or ()
             if isinstance(item, dict) and isinstance(item.get("url"), str)
         )
-    _record(c.metrics, "instagram_read", c.out["status"], what=c.read, input=c.source)
+    _record("instagram_read", c.out["status"], what=c.read, input=c.source)
     if c.name:
         return (True, None, {**c.out, "person": c.name})
     return (True, None, c.out)

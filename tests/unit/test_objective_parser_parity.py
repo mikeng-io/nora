@@ -421,7 +421,6 @@ def test_the_worked_example_survives_the_egress_screen():
     and an exemption for one tier is how that rule dies.
     """
     from nora.agent.dream_screen import screen
-    from nora.testing.metrics import metric_readback
 
     offences: dict[str, list[tuple[str, str]]] = {}
     for module, cls in _adaptors():
@@ -434,7 +433,7 @@ def test_the_worked_example_survives_the_egress_screen():
             items = _return_examples(cls.objective, cls.envelope_key)
         assert items, f"{cls.objective}.md shows no example items"
         _, rejected = screen(
-            adaptor=cls.name, items=items, metrics=metric_readback(),
+            adaptor=cls.name, items=items,
         )
         if rejected:
             offences[f"{module.__name__}:{cls.objective}"] = [
@@ -454,12 +453,10 @@ def test_the_example_screen_would_catch_an_identifier():
     what an empty example list, a screen that rejects nothing, or an import
     that quietly resolved to a no-op would produce."""
     from nora.agent.dream_screen import screen
-    from nora.testing.metrics import metric_readback
 
     _, rejected = screen(
         adaptor="probe",
         items=({"note_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7"},),
-        metrics=metric_readback(),
     )
 
     assert [r.reason for r in rejected] == ["identifier"]

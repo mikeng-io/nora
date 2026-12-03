@@ -87,7 +87,7 @@ def worker(
     return MemoryEmbedWorker(
         engine, LlamaEmbedder(url), blobs, model=fingerprint(model_id),
         model_file=model_file(model_id), batch=batch,
-        images_per_hour=images_per_hour, metrics=metrics, clock=clock or Clock(),
+        images_per_hour=images_per_hour, clock=clock or Clock(),
     )
 
 

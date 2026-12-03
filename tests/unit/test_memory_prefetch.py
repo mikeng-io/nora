@@ -105,7 +105,7 @@ def _search(index: FakeMemoryIndex, metrics: RecordedMetrics) -> MemorySearch:
         graph.relations[f"fixture-{i}"] = Relation(
             f"fixture-{i}", node.key, "in_room", ("room", "u1:room:signal:g1"),
             "record", "u1", asserted_at=datetime(2026, 1, 1, tzinfo=UTC))
-    return MemorySearch(index, metrics, embedder=FakeQueryEmbedder(), model=MODEL, graph=graph)
+    return MemorySearch(index, embedder=FakeQueryEmbedder(), model=MODEL, graph=graph)
 
 
 async def _assemble(
@@ -117,7 +117,7 @@ async def _assemble(
     policy = _policy()
     assembler = TranscriptInjection(
         audit=audit or FakeRecordStore(), memory=_Memory(),  # type: ignore[arg-type]
-        persons=persons, context_window=10, metrics=metrics, policy=policy,
+        persons=persons, context_window=10, policy=policy,
         lineage=LineagePolicy.from_policy(policy),
         memory_search=_search(index, metrics) if index is not None else None,
         clock=clock, shared=shared,
@@ -383,7 +383,7 @@ async def test_a_graph_that_is_unavailable_is_counted_not_a_dead_turn(recorded_m
     search = _search(index, metrics)
     search._graph.available = False
     assembler = TranscriptInjection(audit=FakeRecordStore(), memory=_Memory(),
-        persons=_PERSONS, context_window=10, metrics=metrics, policy=_policy(),
+        persons=_PERSONS, context_window=10, policy=_policy(),
         lineage=LineagePolicy.from_policy(_policy()), memory_search=search)
     ctx = await assembler.assemble(request=_request(_msg()))
     assert ctx.recalled == ({"status": "unavailable", "text": "Memory could not be checked."},)
@@ -432,7 +432,7 @@ async def test_prefetch_injects_new_graph_about_without_shared_words() -> None:
         origin_room=ROOM, persons=("miles",))], embed_model=MODEL)
     search = _search(index, metrics)
     graph = search._graph
-    search = MemorySearch(index, metrics, graph=graph)
+    search = MemorySearch(index, graph=graph)
     event = Entity("generated-event", "event", "u1", "Generated stargazing expedition")
     foreign = Entity("foreign-event", "event", "outside", "Forbidden expedition")
     await graph.upsert_entity(event)
@@ -452,7 +452,7 @@ async def test_prefetch_injects_new_graph_about_without_shared_words() -> None:
                                  now_ms=int(at.timestamp() * 1000), social_off=())
     assert {hit.node.key for hit in legacy.hits} == {("reading", "breakfast")}
     assembler = TranscriptInjection(audit=FakeRecordStore(), memory=_Memory(),
-        persons=_PERSONS, context_window=10, metrics=metrics, policy=_policy(),
+        persons=_PERSONS, context_window=10, policy=_policy(),
         lineage=LineagePolicy.from_policy(_policy()), memory_search=search)
     ctx = await assembler.assemble(request=_request(_msg("breakfast")))
     block = build_prefill(ctx, display_name="Nora", context_window=10)[1]["content"][0]["text"]

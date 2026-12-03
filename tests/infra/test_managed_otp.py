@@ -44,7 +44,7 @@ phone = "+85290000102"
     doctrine = tmp_path / "doctrine"
     doctrine.mkdir()
     write(doctrine, "constraints.md", name="guardrails", order=40, body="# Guardrails\nBe kind.")
-    metrics, adapter, records = metric_readback(), FakeAdapter(), FakeRecordStore()
+    _metrics, adapter, records = metric_readback(), FakeAdapter(), FakeRecordStore()
 
     def service(store):
         return OtpService(
@@ -56,7 +56,6 @@ phone = "+85290000102"
             records=records,
             doctrine_store=DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora"),
             canary="CANARY-1",
-            metrics=metrics,
             secret=b"generated-otp-storage-key",
             ttl=timedelta(minutes=5),
             max_attempts=3,

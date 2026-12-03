@@ -162,7 +162,7 @@ class DreamGuard(HookProvider):
     """
 
     def __init__(
-        self, *, adaptor: str, budgets: Mapping[str, int], metrics: Any,
+        self, *, adaptor: str, budgets: Mapping[str, int],
         result_caps: Mapping[str, int] | None = None,
         memory_tools: frozenset[str] = frozenset(),
         memory_budget: int | None = None,
@@ -177,7 +177,6 @@ class DreamGuard(HookProvider):
         # reads is not told «you already called X». Every other adaptor
         # keeps the default; the session's bound is rounds, tokens and time.
         self._per_tool_ceilings = per_tool_ceilings
-        self._metrics = metrics
         self._ledger = CallLedger(budgets)
         # R-99: each
         # tool's accepted argument names, from `DreamToolSource.tool_param_

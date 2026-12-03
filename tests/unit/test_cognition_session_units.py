@@ -15,7 +15,6 @@ from typing import Any
 
 from nora.app.wake import WakeEvaluator
 from nora.domain.stimuli import NewStimulus, UnitView, WakePolicy
-from nora.testing.metrics import metric_readback
 from nora.testing.stimuli import InMemoryStimulusStore
 
 T = 1_790_000_000_000
@@ -48,7 +47,6 @@ async def test_a_unit_outside_session_units_is_still_recorded_and_never_hooked()
         store=store,
         units=lambda: ("with-home", "no-home"),
         policy=POLICY,
-        metrics=metric_readback(),
         clock=clock,
         settle_seconds=0,
         on_wake=hook,
@@ -73,7 +71,7 @@ async def test_an_untracked_would_wake_holds_its_unit_for_the_shadow_assumption_
     store = InMemoryStimulusStore()
     clock = _Clock()
     ev = WakeEvaluator(
-        store=store, units=lambda: ("no-home",), policy=POLICY, metrics=metric_readback(),
+        store=store, units=lambda: ("no-home",), policy=POLICY,
         clock=clock, settle_seconds=0, on_wake=lambda **kw: None,
         session_units=lambda: set(),
     )

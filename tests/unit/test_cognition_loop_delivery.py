@@ -69,7 +69,7 @@ def test_a_queued_summons_card_causes_no_network_call(monkeypatch):
 
     cfg = SimpleNamespace(social=SimpleNamespace(instagram=SimpleNamespace(
         enabled=False, summons=SimpleNamespace(enabled=False))))
-    wiring = composition_social.inbox(cfg, metrics=None)
+    wiring = composition_social.inbox(cfg)
     assert wiring.summons_wired is False
     # The intake is closed too: a card landing now is counted `disabled`.
     assert wiring.summons_inbox.enabled is False
@@ -81,7 +81,7 @@ def test_a_queued_summons_card_causes_no_network_call(monkeypatch):
     background = SimpleNamespace(spawn=spawned.append)
     composition_social.summons(
         background=background, cfg=cfg, clock=None, content_checks=None,
-        doctrine_store=None, engine=None, limits=None, metrics=None,
+        doctrine_store=None, engine=None, limits=None,
         persons=None, registry=None,
         social_subjects=object(), summons_inbox=wiring.summons_inbox,
         summons_runner=object(), summons_wired=wiring.summons_wired,
@@ -97,13 +97,13 @@ def test_a_lost_compute_job_cannot_reach_speak():
     spawned: list[Any] = []
     background = SimpleNamespace(spawn=spawned.append)
     _path_lost_jobs(
-        metrics=None, background=background, lost_jobs=[object()],
+        background=background, lost_jobs=[object()],
         slots=None, allowlist=None, fire_path=None, access=None)
     assert spawned == []
 
     # Positive control: the same job DOES spawn recovery with a fire path.
     _path_lost_jobs(
-        metrics=None, background=background, lost_jobs=[object()],
+        background=background, lost_jobs=[object()],
         slots=None, allowlist=None, fire_path=SimpleNamespace(speak=None), access=None)
     assert len(spawned) == 1
     spawned.pop().close()
