@@ -28,7 +28,6 @@ from nora.app.oauth_keepalive import KeepaliveTiming, OAuthKeepalive
 from nora.infra.image_gen.oauth_lane import RotatingOAuthLane
 from nora.infra.image_gen.openai_codex_oauth import OpenAICodexOAuth
 from nora.infra.image_gen.xai_oauth import XaiOAuth
-from nora.testing.metrics import RecordedMetrics, metric_readback
 
 LANES = ("xai", "openai_codex")
 DAY = 86400.0
@@ -127,9 +126,9 @@ def _sleeper(clock: Clock, slept: list[float], stop_after: int):
 
 
 async def _run_keeper(lane: RotatingOAuthLane, clock: Clock, *, stop_after: int,
-                      interval: float = DAY, metrics: RecordedMetrics | None = None) -> list[float]:
+                      interval: float = DAY) -> list[float]:
     slept: list[float] = []
-    keeper = OAuthKeepalive(metrics or metric_readback(), clock=clock,
+    keeper = OAuthKeepalive(clock=clock,
                             sleep=_sleeper(clock, slept, stop_after), rand=lambda: 0.0)
     keeper.register(lane, KeepaliveTiming(interval_seconds=interval))
     with pytest.raises(asyncio.CancelledError):
@@ -333,7 +332,6 @@ async def test_a_rotation_held_only_in_memory_raises_the_refused_gauge(
 
     base, srv = issuer
     clock = srv["clock"]
-    metric_readback()
     lane = _lane(kind, tmp_path, base, clock)
     OAuthKeepalive(clock=clock).register(lane, KeepaliveTiming(interval_seconds=DAY))
     real_replace = os.replace
@@ -403,7 +401,6 @@ async def test_the_gauges_follow_the_lane_from_boot_through_a_refusal(
 ):
     base, srv = issuer
     clock = srv["clock"]
-    metric_readback()
     lane = _lane(kind, tmp_path, base, clock)
     keeper = OAuthKeepalive(clock=clock)
     keeper.register(lane, KeepaliveTiming(interval_seconds=DAY))
@@ -418,8 +415,7 @@ async def test_the_gauges_follow_the_lane_from_boot_through_a_refusal(
     )
 
     # A restart publishes the state file's link, not 0.
-    rebooted = metric_readback()
-    OAuthKeepalive(rebooted, clock=clock).register(
+    OAuthKeepalive(clock=clock).register(
         _lane(kind, tmp_path, base, clock), KeepaliveTiming(interval_seconds=DAY),
     )
     assert recorded_metrics.get('nora.oauth.last.refresh.timestamp', lane=kind) == clock.now

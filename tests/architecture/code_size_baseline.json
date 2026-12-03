@@ -3237,7 +3237,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_memory_search.py": {
-  "file_lines": 1038,
+  "file_lines": 1033,
   "internal_docstrings": 2
  },
  "tests/unit/test_memory_search_tool.py": {

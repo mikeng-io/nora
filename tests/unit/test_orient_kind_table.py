@@ -858,7 +858,7 @@ async def _read_through_the_tool(state, memory, edge, **kwargs):
     target = RenderRoom(RoomFacts("signal", frozenset({"home-room"}), "unit-1",
                                   frozenset({"generated-person"})))
     answer = await MemorySearch(
-        None, SimpleNamespace(inc=lambda *a, **k: None), graph=memory.graph
+        None, graph=memory.graph
     ).read(seed=edge.src, depth=1, target=target, now_ms=NOW,
            social_off=(), content_checks=False, **kwargs)
     assert answer["status"] == "ok", answer

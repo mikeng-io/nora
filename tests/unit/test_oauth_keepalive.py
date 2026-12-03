@@ -20,7 +20,6 @@ import pytest
 from nora.app.composition_media import _image_gen_wiring
 from nora.app.oauth_keepalive import KeepaliveTiming, OAuthKeepalive
 from nora.obs.logging import scrub_root_handlers
-from nora.testing.metrics import RecordedMetrics, metric_readback
 
 HOUR = 3600.0
 DAY = 24 * HOUR
@@ -76,7 +75,6 @@ async def _run(
     clock: Clock,
     *,
     sleeps: int,
-    metrics: RecordedMetrics | None = None,
     rand: float = 0.0,
 ) -> list[float]:
     slept: list[float] = []
@@ -88,7 +86,7 @@ async def _run(
         clock.now += seconds
 
     keeper = OAuthKeepalive(
-        metrics or metric_readback(), clock=clock, sleep=sleep, rand=lambda: rand
+        clock=clock, sleep=sleep, rand=lambda: rand
     )
     timing = KeepaliveTiming(interval_seconds=DAY)
     keeper.register(lane, timing)
@@ -133,10 +131,9 @@ async def test_a_crash_is_logged_counted_and_the_loop_restarted(
         monkeypatch.setattr(handler, "filters", handler.filters.copy())
     scrub_root_handlers([marker])
     clock = Clock()
-    metrics = metric_readback()
     lane = ScriptedLane(clock, [RuntimeError(f"boom {marker}"), "ok"])
     with caplog.at_level(logging.ERROR, logger="nora.app.oauth_keepalive"):
-        slept = await _run(lane, clock, sleeps=3, metrics=metrics)
+        slept = await _run(lane, clock, sleeps=3)
     # plan 0 -> crash -> restart backoff 60 -> plan 0 -> ok -> a day
     assert slept == [0.0, 60.0, 0.0, DAY]
     assert lane.calls == 2

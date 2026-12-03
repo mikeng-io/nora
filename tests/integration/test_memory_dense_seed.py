@@ -48,7 +48,6 @@ from nora.infra.sql.memory_read import SqlMemoryIndex
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import MEMORY_EDGE, MEMORY_INDEX_STATE, MEMORY_NODE
 from nora.testing.memory_index import DIMENSIONS, FakeQueryEmbedder
-from nora.testing.metrics import RecordedMetrics, metric_readback
 
 NOW = 1_790_000_000_000
 MODEL = "model-a.gguf@0000+fmt1"
@@ -162,12 +161,12 @@ async def _age(engine: Any, *sids: str) -> None:
 
 async def _search(
     engine: Any, query: str = "the question", *, embedder: FakeQueryEmbedder | None = None,
-    people: tuple[PersonRef, ...] = (), metrics: RecordedMetrics | None = None,
+    people: tuple[PersonRef, ...] = (),
     drain_seconds: float | None = DRAIN_SECONDS,
 ) -> MemorySearchResult:
     embedder = embedder or FakeQueryEmbedder({query: QUESTION})
     return await MemorySearch(
-        SqlMemoryIndex(engine), metrics or metric_readback(), embedder=embedder, model=MODEL,
+        SqlMemoryIndex(engine), embedder=embedder, model=MODEL,
         drain_seconds=drain_seconds,
     ).search(query=query, person_id=None, target=_TARGET, depth="low", now_ms=NOW,
              people=people, social_off=())
@@ -317,14 +316,12 @@ async def test_embedder_down_answers_partial_with_lexical_results(
     recorded_metrics, engine: Any
 ) -> None:
     await _node(engine, "lex", "ramen crawl tonight", SAME)
-    metrics = metric_readback()
-    found = await _search(engine, "ramen crawl", embedder=FakeQueryEmbedder(fail=OSError()),
-                          metrics=metrics)
+    found = await _search(engine, "ramen crawl", embedder=FakeQueryEmbedder(fail=OSError()))
     assert _ids(found) == ["lex"]
     assert found.hits[0].path[0].how == "matched"
     assert found.status == "partial"
     empty = await _search(engine, "nothing like this",
-                          embedder=FakeQueryEmbedder(fail=OSError()), metrics=metrics)
+                          embedder=FakeQueryEmbedder(fail=OSError()))
     assert (empty.status, empty.hits) == ("partial", ())
     assert recorded_metrics.get('nora.memory.search', coverage="partial") == 2
 
@@ -455,15 +452,14 @@ async def test_a_short_dense_scan_is_counted(
     for i in range(3):
         # About 0.53 from the question: above `DENSE_FLOOR`, under the crowd.
         await _node(engine, f"mine{i}", "second", _spread(rng, 0.6))
-    metrics = metric_readback()
-    found = await _search(engine, metrics=metrics)
+    found = await _search(engine)
     assert len(found.hits) == 3  # positive control: the whole scope is found
     assert recorded_metrics.get('nora.memory.dense.short') == 0
     # pgvector does not bound the initial scan (`ef_search`), only the
     # iterative one after it: both small, so the scan stops in the crowd.
     monkeypatch.setattr(memory_read, "HNSW_EF_SEARCH", 10)
     monkeypatch.setattr(memory_read, "HNSW_MAX_SCAN_TUPLES", 20)
-    found = await _search(engine, metrics=metrics)
+    found = await _search(engine)
     assert len(found.hits) < 3
     assert recorded_metrics.get('nora.memory.dense.short') == 1
 

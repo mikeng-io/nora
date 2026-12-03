@@ -55,7 +55,6 @@ from nora.infra.sql.schema import (
 )
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.testing.memory_index import FakeQueryEmbedder, bag_of_words
-from nora.testing.metrics import RecordedMetrics, metric_readback
 
 NOW = 1_790_000_000_000
 MODEL = "model-a.gguf@0000+fmt1"
@@ -190,7 +189,7 @@ async def _anchor(engine: Any) -> None:
 
 async def _search(
     engine: Any, query: str, *, seeds: str, room: RoomFacts = _B,
-    person: str | None = None, metrics: RecordedMetrics | None = None, embed: bool = True,
+    person: str | None = None, embed: bool = True,
     target: RenderRoom | None = None,
 ) -> MemorySearchResult:
     if seeds in ("dense", "fresh"):
@@ -199,10 +198,10 @@ async def _search(
                 await _anchor(engine)
         elif embed:
             await _embed_all(engine)
-        search = MemorySearch(SqlMemoryIndex(engine), metrics or metric_readback(),
+        search = MemorySearch(SqlMemoryIndex(engine),
                               embedder=FakeQueryEmbedder(), model=MODEL, drain_seconds=60.0)
     else:
-        search = MemorySearch(SqlMemoryIndex(engine), metrics or metric_readback())
+        search = MemorySearch(SqlMemoryIndex(engine))
     return await search.search(
         query=query, person_id=person, target=target or _target(room), depth="low",
         now_ms=NOW, social_off=(),
@@ -517,9 +516,8 @@ async def test_k_unavailable_on_a_database_error(
         f"@{pg_admin.host}:{pg_admin.port}/t_memory_scope_no_such_db"
     )
     eng = create_sql_engine(url)
-    metrics = metric_readback()
     try:
-        found = await _search(eng, seeds=seeds, query="ramen", metrics=metrics, embed=False)
+        found = await _search(eng, seeds=seeds, query="ramen", embed=False)
     finally:
         await eng.dispose()
     assert found.status == "unavailable"

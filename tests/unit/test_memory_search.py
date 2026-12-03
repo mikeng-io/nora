@@ -23,7 +23,6 @@ from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
 from nora.domain.memory_index import IndexedNode, IndexState, exact_holds
 from nora.domain.models import PersonRef
 from nora.testing.memory_index import FakeMemoryIndex, FakeQueryEmbedder, bag_of_words
-from nora.testing.metrics import RecordedMetrics, metric_readback
 
 NOW = 1_790_000_000_000
 _B = RoomFacts("signal", frozenset({"b"}), "u1", frozenset({"kit", "sam"}),
@@ -356,7 +355,6 @@ M = "m"
 async def _search(
     index: FakeMemoryIndex,
     query: str = "ramen",
-    metrics: RecordedMetrics | None = None,
     target: RenderRoom | None = None,
     embedder: FakeQueryEmbedder | None = None,
     people: tuple[PersonRef, ...] = (),
@@ -365,15 +363,15 @@ async def _search(
     (`embed_model=M`); without them it falls back to lexical (`_lexical`
     is the search with no embedder at all)."""
     return await MemorySearch(
-        index, metrics or metric_readback(), embedder=embedder or FakeQueryEmbedder(), model=M,
+        index, embedder=embedder or FakeQueryEmbedder(), model=M,
     ).search(query=query, person_id=None, target=target or _target(), depth="low",
              now_ms=NOW, people=people, social_off=())
 
 
 async def _lexical(
-    index: FakeMemoryIndex, query: str = "ramen", metrics: RecordedMetrics | None = None
+    index: FakeMemoryIndex, query: str = "ramen"
 ):
-    return await MemorySearch(index, metrics or metric_readback()).search(
+    return await MemorySearch(index).search(
         query=query, person_id=None, target=_target(), depth="low", now_ms=NOW,
         social_off=(),
     )
@@ -432,8 +430,7 @@ async def test_with_kinds_a_line_waiting_for_its_vector_still_bridges_to_an_outi
 async def test_status(
     recorded_metrics, nodes: list[IndexedNode], state: IndexState, status: str
 ) -> None:
-    metrics = metric_readback()
-    found = await _search(FakeMemoryIndex(nodes, state=state, embed_model=M), metrics=metrics)
+    found = await _search(FakeMemoryIndex(nodes, state=state, embed_model=M))
     assert found.status == status
     assert recorded_metrics.get('nora.memory.search', coverage=status) == 1
 
@@ -579,8 +576,7 @@ def test_a_latin_name_matches_as_a_whole_word(term: str, text: str, holds: bool)
 
 
 async def test_any_error_is_unavailable_and_counted(recorded_metrics) -> None:
-    metrics = metric_readback()
-    found = await _search(FakeMemoryIndex([_msg("1", "ramen")], fail=OSError()), metrics=metrics)
+    found = await _search(FakeMemoryIndex([_msg("1", "ramen")], fail=OSError()))
     assert (found.status, found.hits) == ("unavailable", ())
     assert recorded_metrics.get('nora.memory.search', coverage="unavailable") == 1
 
@@ -665,8 +661,7 @@ async def test_a_scope_that_raises_is_unavailable_and_counted(
     def boom(target: RenderRoom, **_: object) -> None:
         raise RuntimeError("policy")
     monkeypatch.setattr(ms, "scope_for", boom)
-    metrics = metric_readback()
-    found = await _search(FakeMemoryIndex([_msg("1", "ramen")]), metrics=metrics)
+    found = await _search(FakeMemoryIndex([_msg("1", "ramen")]))
     assert found.status == "unavailable"
     assert recorded_metrics.get('nora.memory.search', coverage="unavailable") == 1
 
