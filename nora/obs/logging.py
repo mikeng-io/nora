@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import re
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, MutableMapping
 from typing import Any, TextIO
 
 import structlog
@@ -260,7 +260,9 @@ def drop_http_client_url_queries() -> None:
         target.addFilter(_DropUrlQueries())
 
 
-def _omit_platform_identifiers(_logger: Any, _method: str, event: dict[str, Any]) -> dict:
+def _omit_platform_identifiers(
+    _logger: Any, _method: str, event: MutableMapping[str, Any],
+) -> MutableMapping[str, Any]:
     # Keep identifiers on the LogRecord for OTLP and omit them from stdout.
     for key in (
         "gen_ai.conversation.id", "messaging.message.id", "user.id", "user.name", "account.id",
