@@ -71,6 +71,7 @@ import (
 	"strconv"
 
 	"instagram-bridge/internal/domain"
+	"instagram-bridge/internal/observability"
 
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 )
@@ -152,7 +153,7 @@ func readRoster(
 		// excluded by the wire" comment rests on has changed.
 		slog.WarnContext(ctx, "roster dropped self rows from Users[]: the measured "+
 			"shape does NOT include the viewer, so this is a library change worth reading",
-			"gen_ai.conversation.id", shortThreadID, "dropped", dropped)
+			observability.ConversationIDKey, shortThreadID, "dropped", dropped)
 	}
 	if len(members) == 0 {
 		return domain.Thread{}, fmt.Errorf("%w: %s", errEmptyRoster, shortThreadID)

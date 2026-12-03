@@ -61,6 +61,7 @@ import (
 	"sync"
 
 	"instagram-bridge/internal/domain"
+	"instagram-bridge/internal/observability"
 
 	"go.mau.fi/mautrix-meta/pkg/instameow"
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
@@ -311,7 +312,7 @@ func sendMedia(
 	media *httpclient.MercuryUploadMedia, replyTo string,
 ) (domain.Sent, error) {
 	resp, err := call(ctx, "instagram.Upload",
-		[]attribute.KeyValue{attribute.String("gen_ai.conversation.id", strconv.FormatInt(shortThreadID, 10))},
+		[]attribute.KeyValue{attribute.String(observability.ConversationIDKey, strconv.FormatInt(shortThreadID, 10))},
 		func(ctx context.Context) (*types.MercuryUploadResponse, error) {
 			resp, err := up(ctx, shortThreadID, media)
 			if err != nil {
@@ -452,7 +453,7 @@ func sendReaction(
 		// A false failure on an acknowledgement reaction is worse than an
 		// unconfirmed success — it turns every tag into an error report.
 		slog.WarnContext(ctx, "reaction post-state did not confirm",
-			"reaction_status", status, "instagram.fbid", strconv.FormatInt(ownFBID, 10),
+			"reaction_status", status, observability.MessagingFBIDKey, strconv.FormatInt(ownFBID, 10),
 			"reaction_count", len(resp.Message.Reactions))
 		return errReactionUnconfirmed
 	}
@@ -497,7 +498,7 @@ func unsendMessage(ctx context.Context, cli Client, longThreadID, messageID stri
 // (handlematrix.go:484); arrival was never verified in either id space.
 func setTyping(ctx context.Context, cli Client, shortThreadID string, typing bool) error {
 	_, err := call(ctx, "instagram.SetTyping",
-		[]attribute.KeyValue{attribute.String("gen_ai.conversation.id", shortThreadID)},
+		[]attribute.KeyValue{attribute.String(observability.ConversationIDKey, shortThreadID)},
 		func(ctx context.Context) (struct{}, error) {
 			return struct{}{}, cli.SetTyping(ctx, shortThreadID, typing)
 		})
@@ -507,7 +508,7 @@ func setTyping(ctx context.Context, cli Client, shortThreadID string, typing boo
 // lookupThread is the route lookup behind threadIndex, under its span.
 func lookupThread(ctx context.Context, cli Client, shortID int64) (*instameow.ThreadIGIDs, error) {
 	return call(ctx, "instagram.FetchThreadID",
-		[]attribute.KeyValue{attribute.String("gen_ai.conversation.id", strconv.FormatInt(shortID, 10))},
+		[]attribute.KeyValue{attribute.String(observability.ConversationIDKey, strconv.FormatInt(shortID, 10))},
 		func(ctx context.Context) (*instameow.ThreadIGIDs, error) {
 			return cli.FetchThreadID(ctx, shortID)
 		})

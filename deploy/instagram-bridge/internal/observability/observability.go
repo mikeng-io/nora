@@ -31,7 +31,7 @@ func Setup(ctx context.Context, verbose bool) (func(context.Context) error, erro
 		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
 			// The collector hashes these on the OTLP path. Omit them from stdout.
 			switch attr.Key {
-			case "gen_ai.conversation.id", "instagram.fbid", "user.id", "user.name":
+			case ConversationIDKey, MessagingFBIDKey, UserIDKey, UserNameKey:
 				return slog.Attr{}
 			default:
 				return attr

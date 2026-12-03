@@ -18,6 +18,29 @@ SIGNOZ = ROOT / "deploy/signoz"
 PHONE = "+" + "1202" + "555" + "0199"
 KEY = "sk-proj-" + "synthetic" * 3
 SAFE = "synthetic-positive-control"
+THREAD_ID = "12345678901234567"
+USER_ID = "1234567890123456789"
+GROUP_JID = "@".join(("12345678901-9876543210", "g.us"))
+HOSTED_JID = "@".join(("12345678901_1:2", "hosted.lid"))
+# These match the former send, rate-limit and heartbeat messages, and the
+# error message still returned in the Instagram roster error envelope.
+BODY_CANARIES = (
+    (f"sent 12 chars to {GROUP_JID} (id=synthetic-request)",
+     {"gen_ai.conversation.id": GROUP_JID}, "id=synthetic-request"),
+    (f"sent 12 chars to {HOSTED_JID} (id=synthetic-request)",
+     {"gen_ai.conversation.id": HOSTED_JID}, "id=synthetic-request"),
+    (f"send rate-limited: HTTP 429 (channel={THREAD_ID}, id=synthetic-request)",
+     {"discord.channel.id": THREAD_ID}, "HTTP 429"),
+    (f"heartbeat deferred 2 reminder(s) in {USER_ID}: slot held",
+     {"gen_ai.conversation.id": USER_ID}, "slot held"),
+    (json.dumps({"error": {
+        "code": "upstream_rejected",
+        "message": f'thread {THREAD_ID} returned a member with no interop_messaging_user_fbid '
+        f'(igid="{USER_ID}" username="synthetic"); refusing the whole roster '
+        'rather than under-report the room',
+    }}),
+     {"gen_ai.conversation.id": THREAD_ID, "user.id": USER_ID}, "refusing the whole roster"),
+)
 IDENTIFIERS = {
     "user.id": 1842,
     "user.name": "synthetic-platform-user",
@@ -99,10 +122,15 @@ def _send_canaries(endpoint: str):
         "attributes": attrs, "body": {"stringValue": f"{SAFE}: {PHONE} or {KEY}"},
     }
     tag_log = {**log, "body": {"stringValue": record.getMessage()}}
+    body_logs = [
+        {**log, "body": {"stringValue": body},
+         "attributes": [_attr("test.marker", SAFE), *[_attr(k, v) for k, v in fields.items()]]}
+        for body, fields, _ in BODY_CANARIES
+    ]
     for signal, body in {
         "traces": {"resourceSpans": [{"resource": resource, "scopeSpans": [{"spans": [span]}]}]},
         "logs": {"resourceLogs": [{
-            "resource": resource, "scopeLogs": [{"logRecords": [log, tag_log]}],
+            "resource": resource, "scopeLogs": [{"logRecords": [log, tag_log, *body_logs]}],
         }]},
     }.items():
         response = requests.post(f"{endpoint}/v1/{signal}", json=body, timeout=5)
@@ -142,7 +170,7 @@ def test_identifiers_hashed_and_coordinates_removed(tmp_path):
         metrics = _export(collector, "metrics", "otelcol_process_uptime")
 
     trace = traces["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
-    log, tag_log = logs["resourceLogs"][0]["scopeLogs"][0]["logRecords"]
+    log, tag_log, *body_logs = logs["resourceLogs"][0]["scopeLogs"][0]["logRecords"]
     for row in (trace, log, tag_log):
         assert {key: row[key] for key in ids} == ids
         attrs = {kv["key"]: kv["value"] for kv in row["attributes"]}
@@ -159,6 +187,16 @@ def test_identifiers_hashed_and_coordinates_removed(tmp_path):
     tag_body = tag_log["body"]["stringValue"]
     assert tag_body.startswith(f"tag start (tag_id={SAFE} ")
     assert all(str(value) not in tag_body for value in IDENTIFIERS.values())
+    leaks = []
+    for row, (_, identifiers, control) in zip(body_logs, BODY_CANARIES, strict=True):
+        body = row["body"]["stringValue"]
+        assert control in body
+        hashed = {kv["key"]: kv["value"]["stringValue"] for kv in row["attributes"]}
+        for key, value in identifiers.items():
+            assert hashed[key] == hashlib.sha256(value.encode()).hexdigest()
+        if any(value in body for value in identifiers.values()):
+            leaks.append(body)
+    assert not leaks, f"Unmasked synthetic log bodies: {leaks}"
     assert log["severityNumber"] == 17
     assert any(
         _attr("service.name", "signoz-ingester") in batch["resource"]["attributes"]

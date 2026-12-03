@@ -31,6 +31,21 @@ def test_hashed_custom_identifiers_have_emitters():
     assert keys - semconv <= keys_in_source
 
 
+def test_bridge_identifier_keys_are_hashed():
+    privacy = INGESTER["processors"]["transform/privacy"]
+    logs = "\n".join(privacy["log_statements"][-1]["statements"])
+    spans = "\n".join(privacy["trace_statements"][1]["statements"])
+    go = (ROOT / "deploy/instagram-bridge/internal/observability/identifiers.go").read_text()
+    js = (ROOT / "deploy/whatsapp-bridge/obs.js").read_text()
+    go_keys = set(re.findall(r'\b\w+Key\s*=\s*"([^"]+)"', go))
+    declaration = js.partition("const logIdentifier =")[2].partition("{")[2].partition("}")[0]
+    js_keys = set(re.findall(r"'([\w.]+)'", declaration))
+    assert go_keys and js_keys
+    hashed_keys = r'SHA256\(String\(attributes\["([^"]+)"\]'
+    assert go_keys <= set(re.findall(hashed_keys, spans))
+    assert go_keys | js_keys <= set(re.findall(hashed_keys, logs))
+
+
 def test_ingester_receives_every_signal_over_otlp():
     assert set(INGESTER["receivers"]) == {"otlp"}
     assert set(INGESTER["receivers"]["otlp"]["protocols"]) == {"grpc", "http"}

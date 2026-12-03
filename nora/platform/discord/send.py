@@ -250,8 +250,8 @@ class DiscordSender:
                         body = await resp.json()
                         retry_after = body.get("retry_after") if isinstance(body, dict) else None
                         log.error(
-                            "send rate-limited: HTTP 429 (channel=%s, id=%s)",
-                            post_channel, request_id,
+                            "send rate-limited: HTTP 429 (id=%s)", request_id,
+                            extra={"discord.channel.id": post_channel},
                         )
                         return SendResult(
                             ok=False,

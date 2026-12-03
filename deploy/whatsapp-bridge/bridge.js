@@ -64,7 +64,7 @@ import { ActionStore, receiptIntentIds } from './store.js';
 import { createV1, runAction } from './actions.js';
 import { metrics } from '@opentelemetry/api';
 import { createPipeline } from './pipeline.js';
-import { logger, jlog } from './obs.js';
+import { logger, jlog, logIdentifier } from './obs.js';
 import {
   groupsUpsertObservations,
   groupsUpdateObservations,
@@ -449,8 +449,8 @@ async function startSocket() {
         }
         if (!opened.msg) {
           logger.info({
-            'messaging.message.id': msg.key.id,
-            'gen_ai.conversation.id': msg.key.remoteJid,
+            [logIdentifier.message]: msg.key.id,
+            [logIdentifier.conversation]: msg.key.remoteJid,
             reason: opened.reason, shape: opened.shape,
           }, 'secret edit not decrypted');
           if (pipeline) {
@@ -459,7 +459,7 @@ async function startSocket() {
           continue;
         }
         logger.info({
-          'messaging.message.id': msg.key.id, 'gen_ai.conversation.id': msg.key.remoteJid,
+          [logIdentifier.message]: msg.key.id, [logIdentifier.conversation]: msg.key.remoteJid,
           shape: opened.shape,
         }, 'secret edit decrypted');
         source = opened.msg;
@@ -475,7 +475,7 @@ async function startSocket() {
         }
         if (obsEvents.length) {
           logger.info({
-            'messaging.message.id': msg.key.id, 'gen_ai.conversation.id': msg.key.remoteJid,
+            [logIdentifier.message]: msg.key.id, [logIdentifier.conversation]: msg.key.remoteJid,
             observations: obsEvents.length,
           }, 'service stanza');
         }
@@ -492,7 +492,7 @@ async function startSocket() {
           const outer = Object.keys(msg.message || {}).join(',');
           const inner = Object.keys(getMessageContent(msg) || {}).join(',');
           logger.info({
-            'messaging.message.id': msg.key.id, 'gen_ai.conversation.id': msg.key.remoteJid,
+            [logIdentifier.message]: msg.key.id, [logIdentifier.conversation]: msg.key.remoteJid,
             outer, inner,
           }, 'message dropped');
           continue;
@@ -502,7 +502,7 @@ async function startSocket() {
         // not a synthetic empty message.
         for (const obsEvent of obsEvents) {
           logger.info({
-            'messaging.message.id': msg.key.id, 'gen_ai.conversation.id': msg.key.remoteJid,
+            [logIdentifier.message]: msg.key.id, [logIdentifier.conversation]: msg.key.remoteJid,
             kind: obsEvent.kind,
           }, 'observation');
           if (pipeline) {
@@ -524,8 +524,8 @@ async function startSocket() {
         }
       }
       logger.info({
-        'messaging.message.id': event.id, 'gen_ai.conversation.id': event.chat_jid,
-        'user.id': event.sender_jid,
+        [logIdentifier.message]: event.id, [logIdentifier.conversation]: event.chat_jid,
+        [logIdentifier.user]: event.sender_jid,
         group: event.is_group, from_me: event.from_me, edit: !!event.edit_of,
         type: event.type, media: (event.media || []).length, buffered: sseClients.size === 0,
       }, 'message');
@@ -831,7 +831,7 @@ async function handleSend(req, res) {
     const sent = await sendWithTimeout(jid, { text });
     if (sent?.key?.id) recentMessages.remember(sent);
     logger.info({
-      'gen_ai.conversation.id': jid, 'messaging.message.id': sent?.key?.id,
+      [logIdentifier.conversation]: jid, [logIdentifier.message]: sent?.key?.id,
     }, 'send ok');
     sendJson(res, 200, sentResult(sent));
   } catch (err) {
@@ -870,7 +870,7 @@ async function handleSendMedia(req, res) {
     const sent = await sendWithTimeout(jid, payload);
     if (sent?.key?.id) recentMessages.remember(sent);
     logger.info({
-      'gen_ai.conversation.id': jid, 'messaging.message.id': sent?.key?.id,
+      [logIdentifier.conversation]: jid, [logIdentifier.message]: sent?.key?.id,
       kind: mediaType, bytes: bufferData.length,
     }, 'send-media ok');
     sendJson(res, 200, sentResult(sent));
@@ -892,7 +892,7 @@ async function handleEdit(req, res) {
   }
   try {
     await sendWithTimeout(jid, { text, edit: { id, fromMe: true, remoteJid: jid } });
-    logger.info({ 'gen_ai.conversation.id': jid, 'messaging.message.id': id }, 'edit ok');
+    logger.info({ [logIdentifier.conversation]: jid, [logIdentifier.message]: id }, 'edit ok');
     sendJson(res, 200, { ok: true });
   } catch (err) {
     sendJson(res, 500, { error: 'bridge operation failed' });
@@ -917,7 +917,7 @@ async function handleReact(req, res) {
   try {
     await sendWithTimeout(jid, { react: { text: remove ? '' : emoji, key: cached.key } });
     logger.info({
-      'gen_ai.conversation.id': jid, 'messaging.message.id': messageId, remove: !!remove,
+      [logIdentifier.conversation]: jid, [logIdentifier.message]: messageId, remove: !!remove,
     }, 'react ok');
     sendJson(res, 200, { ok: true });
   } catch (err) {

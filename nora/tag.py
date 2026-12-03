@@ -13,6 +13,8 @@ import unicodedata
 from collections.abc import Callable, Coroutine, Hashable
 from typing import Any, Protocol
 
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
+
 log = logging.getLogger("nora.tag")
 
 # Zero-width and bidi-control characters used to smuggle a trigger past a naive match.
@@ -194,7 +196,10 @@ class Debounce:
             # RuntimeWarning at collection, and a warning about a write nobody
             # asked for is how a real one gets tuned out.
             coro.close()
-            log.debug("debounce state not persisted for %r", room, exc_info=True)
+            log.debug(
+                "debounce state not persisted for %s",
+                room[0], extra={GEN_AI_CONVERSATION_ID: room[1]}, exc_info=True,
+            )
 
     def sweep(self, older_than: float) -> int:
         """Drop entries last seen more than `older_than` seconds ago (by the

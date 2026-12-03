@@ -1,4 +1,7 @@
-"""Platform identifiers travel as attributes so the collector can hash them."""
+"""Platform identifiers travel as attributes so the collector can hash them.
+
+This guard checks names only. The collector masks supported identifier shapes carried by aliases.
+"""
 
 import ast
 import re

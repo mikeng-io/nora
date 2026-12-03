@@ -189,9 +189,10 @@ class HeartbeatLoop:
                 # same batch still gets its tick, and the batch's tail is not
                 # silently skipped until the fault clears.
                 log.exception(
-                    "heartbeat: %d reminder(s) for %s in %s failed; "
+                    "heartbeat: %d reminder(s) for %s failed; "
                     "the rest of the tick continues",
-                    len(rows), rows[0].requester_person_id, turn_key[1],
+                    len(rows), rows[0].requester_person_id,
+                    extra={GEN_AI_CONVERSATION_ID: turn_key[1]},
                 )
                 STAGE_UNAVAILABLE.add(1, {"stage": 'heartbeat'})
         # Only a tick that got here counts as a tick. A pass that raised leaves
@@ -245,8 +246,8 @@ class HeartbeatLoop:
             # under continuous tag load could starve its own reminders
             # indefinitely. The series counts TURNS per tick rather than
             # distinct reminders.
-            log.info("heartbeat deferred %d reminder(s) in %s: slot held",
-                     len(allowed), slot[1])
+            log.info("heartbeat deferred %d reminder(s): slot held",
+                     len(allowed), extra={GEN_AI_CONVERSATION_ID: slot[1]})
             _HEARTBEAT_DEFERRALS.add(1)
             return
         try:
