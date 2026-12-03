@@ -54,9 +54,9 @@ async def run(
         # `nora persons pending` is where the operator gets a pasteable copy.
         # Logs are a separate exposure surface and do not need it.
         log.warning(
-            "unmapped sender (platform=%s sender=%s) — no Honcho memory is "
-            "being written for them; check identity.toml and its reload outcome",
+            "unmapped sender (platform=%s) — no Honcho memory is being written for them; check "
+            "identity.toml and its reload outcome",
             message.platform,
-            sanitize_unmapped(message.sender_id),
+            extra={"user.id": sanitize_unmapped(message.sender_id)},
         )
     return person

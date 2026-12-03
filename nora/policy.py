@@ -431,8 +431,8 @@ class Policy:
         if key not in self._refusal_log:
             self._refusal_log.add(key)
             log.warning(
-                "discord server-entry admission refused: %s (guild %s, unit %s)",
-                kind, entry.guild, entry.unit,
+                "discord server-entry admission refused: %s (unit %s)", kind, entry.unit,
+                extra={"discord.guild.id": entry.guild, "discord.channel.id": channel_id},
             )
 
     def _location_flags(self, unit: str) -> set[bool]:

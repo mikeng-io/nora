@@ -67,13 +67,18 @@ class SignalRoster:
                 base_url=self._base_url, account=self._account, timeout=self._timeout,
             )
         except directory.DirectoryError as exc:
-            log.warning("roster unavailable for %s: %s", conversation_id, exc)
+            log.warning(
+                "roster unavailable: %s",
+                exc,
+                extra={"gen_ai.conversation.id": conversation_id},
+            )
             return Roster(available=False)
         for group in groups:
             if group.id == conversation_id:
                 return Roster(available=True, members=group.members)
         log.warning(
-            "roster unavailable: signal-cli did not list conversation %s at all "
-            "(stale group state? see CLAUDE.md constraint 3)", conversation_id,
+            "roster unavailable: signal-cli did not list this conversation (stale group "
+            "state? see CLAUDE.md constraint 3)",
+            extra={"gen_ai.conversation.id": conversation_id},
         )
         return Roster(available=False)

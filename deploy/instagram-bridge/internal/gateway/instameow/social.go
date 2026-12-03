@@ -102,7 +102,7 @@ func readProfile(ctx context.Context, cli Client, igid domain.IGID) (domain.Acco
 	canonical := igid.String()
 
 	resp, err := call(ctx, "instagram.GetProfile",
-		[]attribute.KeyValue{attribute.String("instagram.igid", canonical)},
+		[]attribute.KeyValue{attribute.String("user.id", canonical)},
 		func(ctx context.Context) (*slidetypes.ProfilePageResponse, error) {
 			return cli.GetProfile(ctx, canonical)
 		})
@@ -165,7 +165,7 @@ func readSocial(ctx context.Context, issuer GraphQLIssuer, issuerErr error, igid
 		// page from a parse failure is the entire reason this half exists
 		// as a measurement before it exists as a feature. 0 is "no response".
 		slog.WarnContext(ctx, "social profile read failed",
-			"igid", igid.String(), "status", status, "error", err)
+			"user.id", igid.String(), "status", status, "error", err)
 		return domain.SocialRead{Sent: true, Status: status, Err: err}
 	}
 	return domain.SocialRead{Sent: true, Status: status, Profile: &s}
@@ -447,7 +447,7 @@ func parseStory(ctx context.Context, raw []byte, canonical string) (domain.Story
 			// story short by one frame is not the safety problem a roster short
 			// by one member is — nothing gates a disclosure on it.
 			slog.WarnContext(ctx, "story frame had no url; skipped",
-				"igid", canonical, "frame", frame.ID)
+				"user.id", canonical)
 			continue
 		}
 		out.Items = append(out.Items, frame)

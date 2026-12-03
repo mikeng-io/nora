@@ -69,34 +69,23 @@ async def _presence_preflight(
                     break
             if view is None:
                 log.warning(
-                    "presence pre-flight: roster unreadable for %s conversation "
-                    "%r (%s) — subset invariant unverified there; whereis's "
-                    "per-call guard still refuses anything unverifiable",
-                    conv.platform,
-                    conv.label or conv.primary_id,
-                    conv.primary_id,
+                    "presence pre-flight: %s roster unreadable; whereis continues to refuse",
+                    conv.platform, extra={"gen_ai.conversation.id": conv.primary_id},
                 )
                 continue
             if view.unnamed:
                 log.warning(
-                    "presence pre-flight: %d unmapped account(s) in %s "
-                    "conversation %r (%s) — whereis refuses there until "
-                    "identity.toml names them (`nora persons pending`)",
-                    view.unnamed,
-                    conv.platform,
-                    conv.label or conv.primary_id,
-                    conv.primary_id,
+                    "presence pre-flight: %d unmapped account(s) in %s; whereis refuses",
+                    view.unnamed, conv.platform, extra={"gen_ai.conversation.id": conv.primary_id},
                 )
             if conv.location:
                 # DEC-74: this room is location-TRUSTED, so its group is DELIBERATELY not a subse…
                 # the circle. Running the subset invariant here would log a permanent false «R-21…
                 # … whereis must refuse» and pin `nora_presence_circle_subset_ok=0` for the circl…
                 log.info(
-                    "presence pre-flight: %s conversation %r is location-trusted "
-                    "(DEC-74) — the circle-subset invariant is intentionally "
-                    "skipped here",
-                    conv.platform,
-                    conv.label or conv.primary_id,
+                    "presence pre-flight: skipping the subset check for a location-trusted "
+                    "%s conversation",
+                    conv.platform, extra={"gen_ai.conversation.id": conv.primary_id},
                 )
                 continue
             group_person_ids = frozenset(p.person_id for p in view.people)

@@ -92,8 +92,8 @@ class DiscordRoster:
             # is a wiring fault, and answering "nobody is here" would hide it.
             # Only a snowflake reaches the request path.
             log.warning(
-                "conversation_id %r is not '<guild_id>/<channel_id>'; roster unavailable",
-                conversation_id,
+                "conversation ID is not '<guild_id>/<channel_id>'; roster unavailable",
+                extra={"gen_ai.conversation.id": conversation_id},
             )
             return Roster(available=False)
 
@@ -114,7 +114,10 @@ class DiscordRoster:
         set is never an answer.
         """
         if not (guild_id.isascii() and guild_id.isdigit()):
-            log.warning("guild_id %r is not a snowflake; member read refused", guild_id)
+            log.warning(
+                "guild ID is not a snowflake; member read refused",
+                extra={"discord.guild.id": guild_id},
+            )
             return None
 
         headers = {"Authorization": f"Bot {self._token}"}
@@ -135,10 +138,10 @@ class DiscordRoster:
                     ) as resp:
                         if resp.status == 403:
                             log.error(
-                                "roster read forbidden for guild %s — the GUILD_MEMBERS "
-                                "privileged intent is probably off for this application; "
-                                "room-scoped tools stay unavailable until it is enabled",
-                                guild_id,
+                                "roster read forbidden — the GUILD_MEMBERS privileged intent is "
+                                "probably off for this application; room-scoped tools stay "
+                                "unavailable until it is enabled",
+                                extra={"discord.guild.id": guild_id},
                             )
                             return None
                         if resp.status != 200:

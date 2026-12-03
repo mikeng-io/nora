@@ -307,8 +307,10 @@ class HeartbeatLoop:
                 allowed.append(row)
                 continue
             log.warning(
-                "reminder %s not fired: %s is no longer allowed in %s",
-                row.id, row.requester_person_id, row.conversation_id,
+                "reminder %s not fired: %s is no longer allowed",
+                row.id,
+                row.requester_person_id,
+                extra={"gen_ai.conversation.id": row.conversation_id},
             )
             await self._resolve_all(
                 [row], ReminderState.FAILED, outcome="failed_policy", now=now,
@@ -395,7 +397,10 @@ class HeartbeatLoop:
         try:
             outcome = await self._fire(firing)
         except Exception:
-            log.exception("fire turn failed in %s", firing[0].conversation_id)
+            log.exception(
+                "fire turn failed",
+                extra={"gen_ai.conversation.id": firing[0].conversation_id},
+            )
             await self._resolve_all(
                 firing, ReminderState.FAILED, outcome="failed_error", now=now,
             )

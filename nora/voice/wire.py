@@ -101,12 +101,8 @@ def speech(_discord_bridge, allowlist, cfg, engine) -> SpeechWiring:
         _guild = _convo.primary_id.partition("/")[0]
         if _guild not in _joinable:
             log.warning(
-                "policy.toml marks %s (guild %s) `voice = true`, but no "
-                "audio-controller is configured for that guild in "
-                "[speech.tts] sidecars — nothing can join it, so no spoken "
-                "utterance will ever be recorded there",
-                _convo.label or _convo.primary_id,
-                _guild,
+                "voice is enabled in policy.toml but the guild lacks an audio controller",
+                extra={"gen_ai.conversation.id": _convo.primary_id, "discord.guild.id": _guild},
             )
     if music_manager is not None and voice_hub is None:
         log.warning(
@@ -191,12 +187,9 @@ def rooms(_discord_bridge, allowlist, music_manager, voice_hub) -> RoomsWiring:
         music_guild, _, _ = convo.primary_id.partition("/")
         if music_guild not in voice_guild_ids:
             log.warning(
-                "%s names music_channel %s but guild %s has no audio-controller "
-                "in [speech.tts] sidecars — music cannot play there, so the "
-                "channel will never be announced into",
-                convo.label or convo.primary_id,
-                convo.music_channel,
-                music_guild,
+                "music_channel is set but the guild lacks an audio controller",
+                extra={"gen_ai.conversation.id": convo.primary_id,
+                       "discord.channel.id": convo.music_channel, "discord.guild.id": music_guild},
             )
     return RoomsWiring(
         resolve_music_channel=resolve_music_channel,

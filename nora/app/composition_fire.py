@@ -45,10 +45,10 @@ async def _tell_about_lost_jobs(
         )
         if not verdict.allowed:
             log.warning(
-                "lost compute job %s not told: %s is no longer allowed in %s",
+                "lost compute job %s not told: %s is no longer allowed",
                 job.id,
                 job.requester_person_id,
-                job.conversation_id,
+                extra={"gen_ai.conversation.id": job.conversation_id},
             )
             _COMPUTE_LOST_TOLD.add(1, {"delivery": FAILED_POLICY})
             continue
@@ -57,8 +57,8 @@ async def _tell_about_lost_jobs(
         # one to interrupt, and this is the least urgent thing the process does.
         if not slots.try_acquire(key):
             log.warning(
-                "could not tell %s about a lost job: the room is mid-turn",
-                job.conversation_id,
+                "could not report a lost job: the room is mid-turn",
+                extra={"gen_ai.conversation.id": job.conversation_id},
             )
             _COMPUTE_LOST_TOLD.add(1, {"delivery": 'busy'})
             continue
@@ -66,7 +66,10 @@ async def _tell_about_lost_jobs(
             outcome = await speak(lost_job_occasion(job))
             _COMPUTE_LOST_TOLD.add(1, {"delivery": outcome})
         except Exception:
-            log.exception("failed to tell %s about a lost job", job.conversation_id)
+            log.exception(
+                "failed to report a lost job",
+                extra={"gen_ai.conversation.id": job.conversation_id},
+            )
             _COMPUTE_LOST_TOLD.add(1, {"delivery": 'failed_error'})
         finally:
             slots.release_and_dispatch(key)

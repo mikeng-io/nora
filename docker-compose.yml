@@ -283,8 +283,7 @@ services:
       - ./state/instagram:/session
       - ./state/bridge/instagram:/data/bridge
       - bridge-projection:/bridge-projection:ro
-    # host.docker.internal reaches the collector on the host (4318). Egress
-    # only: the service still publishes nothing.
+    # OTLP goes to the ingester over the shared SigNoz network.
     extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
       - OTEL_SERVICE_NAME=instagram-bridge

@@ -126,16 +126,18 @@ def make_notify(
             # any of them lands in the same unguarded transition. See the
             # module docstring for what one actually cost.
             log.exception(
-                "music notify: announcement for guild %s failed and was dropped "
-                "(text: %r)", guild_id, text,
+                "music notify: announcement failed and was dropped (text: %r)",
+                text,
+                extra={"discord.guild.id": guild_id},
             )
 
     async def _post(text: str) -> None:
         live = _live_client(client)
         if live is None:
             log.warning(
-                "music notify: no usable Discord client for guild %s — "
-                "announcement dropped (text: %r)", guild_id, text,
+                "music notify: no usable Discord client — announcement dropped (text: %r)",
+                text,
+                extra={"discord.guild.id": guild_id},
             )
             return
         routed = resolve_music_channel(guild_id)
@@ -147,18 +149,18 @@ def make_notify(
             # recoverable, a silent session is the failure this whole path
             # exists to prevent.
             log.warning(
-                "music notify: guild %s routes to channel %s (policy.toml "
-                "music_channel) but it is not usable — falling back to %s",
-                guild_id, routed, fallback_channel_id,
+                "music notify: the policy channel is unusable — falling back",
+                extra={"discord.guild.id": guild_id, "discord.channel.id": routed,
+                       "discord.channel.fallback.id": fallback_channel_id},
             )
         fallback = _messageable(live, fallback_channel_id, guild_id)
         if channel is None:
             channel = fallback
         if channel is None:
             log.warning(
-                "music notify: guild %s has no usable channel "
-                "(routed=%s, fallback=%s) — announcement dropped (text: %r)",
-                guild_id, routed, fallback_channel_id, text,
+                "music notify: no usable channel — announcement dropped (text: %r)", text,
+                extra={"discord.guild.id": guild_id, "discord.channel.id": routed,
+                       "discord.channel.fallback.id": fallback_channel_id},
             )
             return
         if await _send(channel, text, guild_id) != _REFUSED:
@@ -173,9 +175,9 @@ def make_notify(
         # try it here before giving up.
         if fallback is not None and fallback is not channel:
             log.warning(
-                "music notify: guild %s could not post to channel %s — "
-                "retrying the session's own channel %s",
-                guild_id, routed, fallback_channel_id,
+                "music notify: could not post to the policy channel — retrying the session channel",
+                extra={"discord.guild.id": guild_id, "discord.channel.id": routed,
+                       "discord.channel.fallback.id": fallback_channel_id},
             )
             await _send(fallback, text, guild_id)
 
@@ -197,20 +199,22 @@ async def _send(channel: discord.abc.Messageable, text: str, guild_id: str) -> s
         await channel.send(text, silent=True)
     except (discord.Forbidden, discord.NotFound) as exc:
         log.warning(
-            "music notify: send to channel %s refused for guild %s: %s",
-            getattr(channel, "id", "?"), guild_id, exc,
+            "music notify: send refused: %s",
+            exc,
+            extra={"discord.channel.id": getattr(channel, 'id', '?'), "discord.guild.id": guild_id},
         )
         return _REFUSED
     except discord.HTTPException as exc:
         log.warning(
-            "music notify: send to channel %s failed for guild %s (outcome unknown, "
-            "not retrying elsewhere): %s",
-            getattr(channel, "id", "?"), guild_id, exc,
+            "music notify: send failed with unknown outcome, no fallback: %s",
+            exc,
+            extra={"discord.channel.id": getattr(channel, 'id', '?'), "discord.guild.id": guild_id},
         )
         return _UNKNOWN
     log.info(
-        "music notify: sent %r to channel %s (guild %s)",
-        text, getattr(channel, "id", "?"), guild_id,
+        "music notify: sent %r",
+        text,
+        extra={"discord.channel.id": getattr(channel, 'id', '?'), "discord.guild.id": guild_id},
     )
     return _SENT
 
@@ -254,9 +258,8 @@ def _messageable(
     guild = getattr(channel, "guild", None)
     if guild is None or str(guild.id) != guild_id:
         log.warning(
-            "music notify: channel %s is not in guild %s (guild=%s) — refusing "
-            "to post one guild's announcements outside it",
-            channel_id, guild_id, getattr(guild, "id", None),
+            "music notify: refusing to post announcements outside the intended guild",
+            extra={"discord.channel.id": channel_id, "discord.guild.id": guild_id},
         )
         return None
     return channel

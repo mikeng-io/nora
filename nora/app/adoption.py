@@ -180,5 +180,9 @@ async def _feed(
             peer_id=peer_id, text=text, conversation_id=conversation_id,
         )
     except Exception as exc:  # noqa: BLE001 — Honcho is never load-bearing
-        log.warning("honcho feed failed during lazy adoption of %s: %s", peer_id, exc)
+        log.warning(
+            "honcho feed failed during lazy adoption: %s",
+            exc,
+            extra={"user.id": peer_id},
+        )
         return False

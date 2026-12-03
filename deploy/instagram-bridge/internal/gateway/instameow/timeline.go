@@ -317,7 +317,7 @@ func parseTimeline(ctx context.Context, raw []byte, igid domain.IGID) (domain.Ti
 			// No shortcode: nothing can read the item (`GET /posts/{shortcode}`)
 			// and nothing can key it. Counted in the log, never fatal to the
 			// page, which is still a true list of what else is there.
-			slog.WarnContext(ctx, "timeline item had no code; skipped", "igid", igid.String())
+			slog.WarnContext(ctx, "timeline item had no code; skipped", "user.id", igid.String())
 			continue
 		}
 		item := domain.TimelineItem{

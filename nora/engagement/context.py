@@ -1007,9 +1007,8 @@ class TranscriptInjection:
         )
         if convo is None:
             log.warning(
-                "no policy conversation for %s/%s — the shared state cannot "
-                "be scoped to a unit; continuing without it",
-                msg.platform, msg.conversation_id,
+                "no policy conversation for %s; omitting the unscoped shared state",
+                msg.platform, extra={"gen_ai.conversation.id": msg.conversation_id},
             )
             STAGE_UNAVAILABLE.add(1, {"stage": 'shared_state', "platform": msg.platform})
             return SharedView(
@@ -1034,8 +1033,8 @@ class TranscriptInjection:
                 # failure, so the read itself is reported unavailable —
                 # the failure the renderer can show.
                 log.exception(
-                    "shared-state permit build failed for %s:%s",
-                    msg.platform, msg.conversation_id,
+                    "shared-state permit build failed for %s",
+                    msg.platform, extra={"gen_ai.conversation.id": msg.conversation_id},
                 )
                 return SharedView(
                     unit=convo.unit, status="unavailable",
@@ -1364,8 +1363,8 @@ class TranscriptInjection:
             # A store wired with no unit to scope it by is a WIRING GAP, not an
             # empty list: counted, as `_notes` counts it .
             log.warning(
-                "no policy conversation for %s/%s; the memo index cannot be scoped "
-                "to a unit; continuing without it", msg.platform, msg.conversation_id,
+                "no policy conversation for %s; omitting the unscoped memo index",
+                msg.platform, extra={"gen_ai.conversation.id": msg.conversation_id},
             )
             STAGE_UNAVAILABLE.add(1, {"stage": 'memos', "platform": msg.platform})
             return ()
@@ -1420,9 +1419,8 @@ class TranscriptInjection:
         )
         if convo is None:
             log.warning(
-                "no policy conversation for %s/%s — the note index cannot be "
-                "scoped to a unit; continuing without it",
-                msg.platform, msg.conversation_id,
+                "no policy conversation for %s; omitting the unscoped note index",
+                msg.platform, extra={"gen_ai.conversation.id": msg.conversation_id},
             )
             STAGE_UNAVAILABLE.add(1, {"stage": 'notes', "platform": msg.platform})
             return ()

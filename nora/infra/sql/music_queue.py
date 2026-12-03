@@ -97,8 +97,9 @@ class SqlMusicQueueStore:
                 if getattr(exc.orig, "sqlstate", None) != _PG_UNIQUE_VIOLATION:
                     raise
                 log.info(
-                    "enqueue position collision for guild %s, retrying (attempt %d)",
-                    guild_id, _attempt + 1,
+                    "enqueue position collision, retrying (attempt %d)",
+                    _attempt + 1,
+                    extra={"discord.guild.id": guild_id},
                 )
                 last_error = exc
                 continue

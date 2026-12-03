@@ -270,10 +270,9 @@ async def test_an_event_seq_gap_is_warned_about(caplog):
         )
 
     assert status == 200
-    assert any(
-        "seq gap" in record.message and "guild-1" in record.message
-        for record in caplog.records
-    )
+    gap, = [record for record in caplog.records if "seq gap" in record.message]
+    assert getattr(gap, "discord.guild.id") == GUILD
+    assert GUILD not in gap.message
     assert hub.last_event_seq(GUILD) == 5, (
         "a SUCCESSFUL delivery moves the bookmark; the gap warning compared "
         "against the previous one"

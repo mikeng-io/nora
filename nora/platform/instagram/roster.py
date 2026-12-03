@@ -162,32 +162,40 @@ class InstagramRoster:
                     # the one an operator will be looking for when every
                     # room-scoped tool has gone quiet on Instagram at once.
                     log.error(
-                        "roster read refused for room %s: the instagram session is "
-                        "checkpointed or logged out — a human has to clear it, and "
-                        "every room-scoped tool stays unavailable until they do",
-                        room_id,
+                        "roster read refused: session is checkpointed or logged out; "
+                        "room tools stay unavailable until the operator clears it",
+                        extra={"gen_ai.conversation.id": room_id},
                     )
                     return Roster(available=False)
                 if resp.status != 200:
                     log.warning(
-                        "roster read for room %s returned HTTP %s", room_id, resp.status
+                        "roster read returned HTTP %s",
+                        resp.status,
+                        extra={"gen_ai.conversation.id": room_id},
                     )
                     return Roster(available=False)
                 body = await resp.json()
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 — the route degrades to unavailable
             # Never raises — see the module docstring. `aiohttp` raises for an
             # unreachable bridge, a timeout AND a body that is not JSON, and
             # all three are the same answer here.
-            log.warning("roster read failed for room %s", room_id, exc_info=True)
+            log.warning(
+                "roster read failed",
+                extra={"gen_ai.conversation.id": room_id, "error.type": type(exc).__name__},
+            )
             return Roster(available=False)
 
         if not isinstance(body, dict):
-            log.warning("roster read for room %s returned a non-object body", room_id)
+            log.warning(
+                "roster read returned a non-object body",
+                extra={"gen_ai.conversation.id": room_id},
+            )
             return Roster(available=False)
         rows = body.get("members")
         if not isinstance(rows, list):
             log.warning(
-                "roster read for room %s carried no members list", room_id
+                "roster read carried no members list",
+                extra={"gen_ai.conversation.id": room_id},
             )
             return Roster(available=False)
 
@@ -203,9 +211,9 @@ class InstagramRoster:
                 # shape; refusing again is the only answer that cannot be
                 # acted on as a complete room.
                 log.error(
-                    "roster read for room %s carried a member with no fbid — "
-                    "refusing the whole roster rather than under-report the room",
-                    room_id,
+                    "roster read carried a member with no fbid — refusing the whole roster rather "
+                    "than under-report the room",
+                    extra={"gen_ai.conversation.id": room_id},
                 )
                 return Roster(available=False)
             # ONE id form per member and it is the messaging fbid. See the
@@ -220,8 +228,8 @@ class InstagramRoster:
             # `available=True, members=()` here would let «there is nobody
             # here» through on a shape that means «I could not look».
             log.warning(
-                "roster read for room %s returned no members at all; unavailable",
-                room_id,
+                "roster read returned no members at all; unavailable",
+                extra={"gen_ai.conversation.id": room_id},
             )
             return Roster(available=False)
         return Roster(available=True, members=tuple(members))

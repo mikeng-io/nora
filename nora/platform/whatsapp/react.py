@@ -87,16 +87,21 @@ class WhatsAppReactor:
                     return ReactionResult(ok=True, supported=True)
                 if resp.status == 404:
                     log.warning(
-                        "reaction target not in the bridge's recent-message cache "
-                        "(conversation=%s) — the message predates it or never landed",
-                        conversation_id,
+                        "reaction target not in the bridge's recent-message cache — the message "
+                        "predates it or never landed",
+                        extra={"gen_ai.conversation.id": conversation_id},
                     )
                     return ReactionResult(ok=False, supported=True)
-                log.error("reaction failed: HTTP %s (conversation=%s)",
-                          resp.status, conversation_id)
+                log.error(
+                    "reaction failed: HTTP %s",
+                    resp.status,
+                    extra={"gen_ai.conversation.id": conversation_id},
+                )
                 return ReactionResult(ok=False, supported=True)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 — the route degrades to unavailable
             # Never raises, for the reason in the module docstring.
-            log.error("reaction failed (conversation=%s)", conversation_id,
-                      exc_info=True)
+            log.error(
+                "reaction failed",
+                extra={"gen_ai.conversation.id": conversation_id, "error.type": type(exc).__name__},
+            )
             return ReactionResult(ok=False, supported=True)

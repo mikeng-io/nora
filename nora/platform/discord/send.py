@@ -135,9 +135,8 @@ class DiscordSender:
             # config schema refuses this at boot too — this is the floor
             # under a target that reaches the adapter from anywhere else.
             log.error(
-                "refusing to send to conversation_id=%r — discord needs "
-                "\"<guild_id>/<channel_id>\" and this names no channel",
-                target.conversation_id,
+                "send refused: Discord needs a target of the form <guild_id>/<channel_id>",
+                extra={"gen_ai.conversation.id": target.conversation_id},
             )
             return SendResult(ok=False)
 
@@ -260,18 +259,24 @@ class DiscordSender:
                         )
                     if resp.status not in (200, 201):
                         log.error(
-                            "send failed: HTTP %s (channel=%s, id=%s)",
-                            resp.status, post_channel, request_id,
+                            "send failed: HTTP %s (id=%s)", resp.status, request_id,
+                            extra={"discord.channel.id": post_channel},
                         )
                         return SendResult(ok=False)
                     body = await resp.json()
         except Exception as exc:  # noqa: BLE001 — a send failure is never fatal
             log.error(
-                "send failed: %s (channel=%s, id=%s)", type(exc).__name__, post_channel, request_id
+                "send failed: %s (id=%s)", type(exc).__name__, request_id,
+                extra={"discord.channel.id": post_channel},
             )
             return SendResult(ok=False)
         message_id = body.get("id") if isinstance(body, dict) else None
-        log.info("sent %d chars to %s (id=%s)", text_len, target.conversation_id, request_id)
+        log.info(
+            "sent %d chars (id=%s)",
+            text_len,
+            request_id,
+            extra={"gen_ai.conversation.id": target.conversation_id},
+        )
         return SendResult(
             ok=True,
             timestamp=timestamp_ms(int(message_id)) if message_id is not None else None,

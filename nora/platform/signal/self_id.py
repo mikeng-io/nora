@@ -183,7 +183,7 @@ async def derive_identifiers(
 
     row = _self_row(results.get(_CONTACTS_ID), primary)
     if row is None:
-        log.warning("listContacts returned no row for Nora's own account %s", primary)
+        log.warning("listContacts omitted Nora's account", extra={"account.id": primary})
         _degraded("no_self_contact_row")
     else:
         for field_name, kind in _CONTACT_FIELDS:

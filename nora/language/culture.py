@@ -450,10 +450,8 @@ class CultureAdaptor(EntitySessions):
                     batch = tuple(self._resolve_names(batch, platform))
                 except Exception:
                     log.exception(
-                        "culture: resolve_names raised for scope=%s "
-                        "platform=%s; rendering the batch on the "
-                        "pre-resolution speaker_name floor instead",
-                        key, platform,
+                        "culture: name resolution failed for %s; using existing speaker names",
+                        platform, extra={"gen_ai.conversation.id": key},
                     )
                     _DREAM_NAME_RESOLUTION_FAILED.add(1, {"adaptor": self.name})
         parts: list[ContextBlock] = [self._room_block(key)]
@@ -524,8 +522,8 @@ class CultureAdaptor(EntitySessions):
             # second id form reaches this adaptor, this branch is the only
             # thing that reports it.
             log.warning(
-                "culture: scope=%s resolves to no policy conversation "
-                "(unit=%r); folding without those inputs", key, unit,
+                "culture: no policy conversation (unit=%r); folding without policy inputs",
+                unit, extra={"gen_ai.conversation.id": key},
             )
         # WRAPPED: bodies keep their newlines in the element form, so an
         # uncontained batch would let a member's message write free text at

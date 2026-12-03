@@ -548,7 +548,7 @@ class DiscordBridge:
         user_id = str(getattr(getattr(interaction, "user", None), "id", "") or "")
         if self._admit_room(conv_id) and self._admit_requester(conv_id, (user_id,)):
             return True
-        log.info("slash admission denied in guild %s", guild_id)
+        log.info("slash admission denied", extra={"discord.guild.id": guild_id})
         with contextlib.suppress(Exception):
             await interaction.response.send_message(
                 m.room_not_admitted_line(), ephemeral=True)

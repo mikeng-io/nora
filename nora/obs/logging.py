@@ -260,6 +260,16 @@ def drop_http_client_url_queries() -> None:
         target.addFilter(_DropUrlQueries())
 
 
+def _omit_platform_identifiers(_logger: Any, _method: str, event: dict[str, Any]) -> dict:
+    # Keep identifiers on the LogRecord for OTLP and omit them from stdout.
+    for key in (
+        "gen_ai.conversation.id", "messaging.message.id", "user.id", "user.name", "account.id",
+        "discord.guild.id", "discord.channel.id", "discord.channel.fallback.id",
+    ):
+        event.pop(key, None)
+    return event
+
+
 def setup_logging(*, level: str, secrets: list[str], stream: TextIO | None = None) -> None:
     shared = _shared_processors()
     structlog.configure(
@@ -271,6 +281,7 @@ def setup_logging(*, level: str, secrets: list[str], stream: TextIO | None = Non
     formatter = structlog.stdlib.ProcessorFormatter(
         processors=[
             structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+            _omit_platform_identifiers,
             structlog.processors.EventRenamer("message"),
             structlog.processors.JSONRenderer(),
         ],

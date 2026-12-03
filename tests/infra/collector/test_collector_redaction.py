@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -18,11 +19,15 @@ PHONE = "+" + "1202" + "555" + "0199"
 KEY = "sk-proj-" + "synthetic" * 3
 SAFE = "synthetic-positive-control"
 IDENTIFIERS = {
-    "nora.platform.user.id": "synthetic-platform-user",
     "user.id": 1842,
+    "user.name": "synthetic-platform-user",
     "gen_ai.conversation.id": "synthetic-conversation",
+    "messaging.message.id": "synthetic-message",
     "account.id": "synthetic-account",
-    "phone.number": PHONE,
+    "discord.guild.id": "synthetic-guild",
+    "discord.channel.id": "synthetic-channel",
+    "discord.channel.fallback.id": "synthetic-fallback",
+    "instagram.fbid": "synthetic-messaging-user",
 }
 SENSITIVE = {
     "geo.latitude": 12.5,
@@ -83,13 +88,22 @@ def _send_canaries(endpoint: str):
         "startTimeUnixNano": str(now), "endTimeUnixNano": str(now + 1),
         "status": {"code": 2},
     }
+    record = logging.makeLogRecord({
+        "msg": "tag start (tag_id=%s person_id=%s doctrine_sha256=%s doctrine_versions=%s)",
+        "args": (SAFE, "synthetic-person", "synthetic-doctrine", ()),
+        "gen_ai.conversation.id": IDENTIFIERS["gen_ai.conversation.id"],
+        "user.id": IDENTIFIERS["user.id"],
+    })
     log = {
         **ids, "timeUnixNano": str(now), "severityNumber": 17,
         "attributes": attrs, "body": {"stringValue": f"{SAFE}: {PHONE} or {KEY}"},
     }
+    tag_log = {**log, "body": {"stringValue": record.getMessage()}}
     for signal, body in {
         "traces": {"resourceSpans": [{"resource": resource, "scopeSpans": [{"spans": [span]}]}]},
-        "logs": {"resourceLogs": [{"resource": resource, "scopeLogs": [{"logRecords": [log]}]}]},
+        "logs": {"resourceLogs": [{
+            "resource": resource, "scopeLogs": [{"logRecords": [log, tag_log]}],
+        }]},
     }.items():
         response = requests.post(f"{endpoint}/v1/{signal}", json=body, timeout=5)
         response.raise_for_status()
@@ -128,8 +142,8 @@ def test_identifiers_hashed_and_coordinates_removed(tmp_path):
         metrics = _export(collector, "metrics", "otelcol_process_uptime")
 
     trace = traces["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
-    log = logs["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0]
-    for row in (trace, log):
+    log, tag_log = logs["resourceLogs"][0]["scopeLogs"][0]["logRecords"]
+    for row in (trace, log, tag_log):
         assert {key: row[key] for key in ids} == ids
         attrs = {kv["key"]: kv["value"] for kv in row["attributes"]}
         for key, value in IDENTIFIERS.items():
@@ -142,6 +156,9 @@ def test_identifiers_hashed_and_coordinates_removed(tmp_path):
     assert SAFE in log["body"]["stringValue"]
     assert PHONE not in log["body"]["stringValue"]
     assert KEY not in log["body"]["stringValue"]
+    tag_body = tag_log["body"]["stringValue"]
+    assert tag_body.startswith(f"tag start (tag_id={SAFE} ")
+    assert all(str(value) not in tag_body for value in IDENTIFIERS.values())
     assert log["severityNumber"] == 17
     assert any(
         _attr("service.name", "signoz-ingester") in batch["resource"]["attributes"]

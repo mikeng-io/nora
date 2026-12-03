@@ -95,7 +95,7 @@ def run(
 
     key = (message.platform, message.conversation_id)
     if not debounce.allow(key):                             # R-9
-        log.info("debounced tag in %s", message.conversation_id)
+        log.info("debounced tag", extra={"gen_ai.conversation.id": message.conversation_id})
         _TAGS_DEBOUNCED.add(1)
         return Admission.REJECTED
 
@@ -103,13 +103,17 @@ def run(
         depth, maximum = slots.depth(key), slots.maxlen
         if depth >= maximum:                                # R-30: flood guard
             log.warning(
-                "tag_dropped_queue_full in %s (depth=%d, max=%d)",
-                message.conversation_id, depth, maximum,
+                "tag_dropped_queue_full (depth=%d, max=%d)",
+                depth,
+                maximum,
+                extra={"gen_ai.conversation.id": message.conversation_id},
             )
             _TAGS_DROPPED.add(1, {"reason": 'queue_full'})
             return Admission.QUEUE_FULL
         log.info(
-            "tag_queued in %s (depth=%d)", message.conversation_id, depth,
+            "tag_queued (depth=%d)",
+            depth,
+            extra={"gen_ai.conversation.id": message.conversation_id},
         )
         # Counted the same as a run-now tag: a queued tag IS accepted for
         # handling, just later — dequeue does not pass back through here, so

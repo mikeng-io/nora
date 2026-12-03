@@ -92,7 +92,6 @@ import {
   isValidTargetJid,
   jidUserDigits,
   normalizeJid,
-  redactJid,
   renderQr,
   resolveIdentity,
   timestampMs,
@@ -449,13 +448,20 @@ async function startSocket() {
           opened = { reason: `error:${err?.code || err?.name || 'unknown'}` };
         }
         if (!opened.msg) {
-          log(`secret edit not decrypted id=${msg.key.id} chat=${redactJid(msg.key.remoteJid)} reason=${opened.reason}${opened.shape ? ` shape=[${opened.shape}]` : ''}`);
+          logger.info({
+            'messaging.message.id': msg.key.id,
+            'gen_ai.conversation.id': msg.key.remoteJid,
+            reason: opened.reason, shape: opened.shape,
+          }, 'secret edit not decrypted');
           if (pipeline) {
             onChain(() => pipeline.noteAmbiguous(ambiguousFor(msg, opened))).catch(captureDied);
           }
           continue;
         }
-        log(`secret edit decrypted id=${msg.key.id} chat=${redactJid(msg.key.remoteJid)} shape=[${opened.shape}]`);
+        logger.info({
+          'messaging.message.id': msg.key.id, 'gen_ai.conversation.id': msg.key.remoteJid,
+          shape: opened.shape,
+        }, 'secret edit decrypted');
         source = opened.msg;
       }
       const obsEvents = stanzaObservations(source, obsCtx);
@@ -468,7 +474,10 @@ async function startSocket() {
           }
         }
         if (obsEvents.length) {
-          log(`service stanza id=${msg.key.id} chat=${redactJid(msg.key.remoteJid)} observations=${obsEvents.length}`);
+          logger.info({
+            'messaging.message.id': msg.key.id, 'gen_ai.conversation.id': msg.key.remoteJid,
+            observations: obsEvents.length,
+          }, 'service stanza');
         }
         continue;
       }
@@ -482,14 +491,20 @@ async function startSocket() {
           // from an encrypted payload it cannot read.
           const outer = Object.keys(msg.message || {}).join(',');
           const inner = Object.keys(getMessageContent(msg) || {}).join(',');
-          log(`dropped id=${msg.key.id} chat=${redactJid(msg.key.remoteJid)} outer=[${outer}] inner=[${inner}]`);
+          logger.info({
+            'messaging.message.id': msg.key.id, 'gen_ai.conversation.id': msg.key.remoteJid,
+            outer, inner,
+          }, 'message dropped');
           continue;
         }
         // An object stanza (poll/vote/pin/shared artifact) with no ordinary
         // turn: its observations are the whole event — pure v2 envelopes,
         // not a synthetic empty message.
         for (const obsEvent of obsEvents) {
-          log(`observation id=${msg.key.id} kind=${obsEvent.kind} chat=${redactJid(msg.key.remoteJid)}`);
+          logger.info({
+            'messaging.message.id': msg.key.id, 'gen_ai.conversation.id': msg.key.remoteJid,
+            kind: obsEvent.kind,
+          }, 'observation');
           if (pipeline) {
             onChain(() => pipeline.capture(obsEvent, msg)).catch(captureDied);
           }
@@ -508,7 +523,12 @@ async function startSocket() {
           }
         }
       }
-      log(`message id=${event.id || '?'} chat=${redactJid(event.chat_jid)} from=${redactJid(event.sender_jid)} group=${event.is_group} from_me=${event.from_me} edit=${!!event.edit_of} type=${event.type} media=${(event.media || []).length} buffered=${sseClients.size === 0}`);
+      logger.info({
+        'messaging.message.id': event.id, 'gen_ai.conversation.id': event.chat_jid,
+        'user.id': event.sender_jid,
+        group: event.is_group, from_me: event.from_me, edit: !!event.edit_of,
+        type: event.type, media: (event.media || []).length, buffered: sseClients.size === 0,
+      }, 'message');
       if (pipeline) {
         // The durable path owns admission → custody → journal → enqueue →
         // receipt and emits the legacy SSE event inside, for compat.
@@ -810,7 +830,9 @@ async function handleSend(req, res) {
   try {
     const sent = await sendWithTimeout(jid, { text });
     if (sent?.key?.id) recentMessages.remember(sent);
-    log(`send ok jid=${redactJid(jid)} id=${sent?.key?.id || '?'}`);
+    logger.info({
+      'gen_ai.conversation.id': jid, 'messaging.message.id': sent?.key?.id,
+    }, 'send ok');
     sendJson(res, 200, sentResult(sent));
   } catch (err) {
     sendJson(res, 500, { error: 'bridge operation failed' });
@@ -847,7 +869,10 @@ async function handleSendMedia(req, res) {
   try {
     const sent = await sendWithTimeout(jid, payload);
     if (sent?.key?.id) recentMessages.remember(sent);
-    log(`send-media ok jid=${redactJid(jid)} kind=${mediaType} bytes=${bufferData.length} id=${sent?.key?.id || '?'}`);
+    logger.info({
+      'gen_ai.conversation.id': jid, 'messaging.message.id': sent?.key?.id,
+      kind: mediaType, bytes: bufferData.length,
+    }, 'send-media ok');
     sendJson(res, 200, sentResult(sent));
   } catch (err) {
     sendJson(res, 500, { error: 'bridge operation failed' });
@@ -867,7 +892,7 @@ async function handleEdit(req, res) {
   }
   try {
     await sendWithTimeout(jid, { text, edit: { id, fromMe: true, remoteJid: jid } });
-    log(`edit ok jid=${redactJid(jid)} id=${id}`);
+    logger.info({ 'gen_ai.conversation.id': jid, 'messaging.message.id': id }, 'edit ok');
     sendJson(res, 200, { ok: true });
   } catch (err) {
     sendJson(res, 500, { error: 'bridge operation failed' });
@@ -891,7 +916,9 @@ async function handleReact(req, res) {
   }
   try {
     await sendWithTimeout(jid, { react: { text: remove ? '' : emoji, key: cached.key } });
-    log(`react ok jid=${redactJid(jid)} id=${messageId} remove=${!!remove}`);
+    logger.info({
+      'gen_ai.conversation.id': jid, 'messaging.message.id': messageId, remove: !!remove,
+    }, 'react ok');
     sendJson(res, 200, { ok: true });
   } catch (err) {
     sendJson(res, 500, { error: 'bridge operation failed' });

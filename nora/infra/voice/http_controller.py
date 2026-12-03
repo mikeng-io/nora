@@ -373,9 +373,9 @@ class HttpVoiceSession:
         if not isinstance(generation, str) or not generation:
             return False
         log.info(
-            "voice session for guild %s: adopting generation %s after a "
-            "generation conflict (controller restarted or re-joined)",
-            self._guild_id, generation,
+            "voice session: adopting generation %s after controller restart or rejoin",
+            generation,
+            extra={"discord.guild.id": self._guild_id},
         )
         self._generation = generation
         playback_id = status.get("playback_id")
@@ -441,9 +441,8 @@ class HttpVoiceSession:
             if exc.reason != "generation_conflict":
                 raise
             log.info(
-                "music stop for guild %s: generation already invalid — "
-                "the music slot is definitionally stopped",
-                self._guild_id,
+                "music stop: generation already invalid and the music slot has stopped",
+                extra={"discord.guild.id": self._guild_id},
             )
         self.playback_id = None
 
@@ -469,8 +468,8 @@ class HttpVoiceSession:
             )
         except GenerationConflict:
             log.info(
-                "voice exit for guild %s: generation already invalid — treated as done",
-                self._guild_id,
+                "voice exit for guild: generation already invalid — treated as done",
+                extra={"discord.guild.id": self._guild_id},
             )
 
     @staticmethod

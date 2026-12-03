@@ -329,8 +329,9 @@ class ComputeJobPoller:
                 # Nothing is fetched, claimed or said: each row closes as policy-failed, and
                 # the outbound adapter is never called (8765_44864).
                 log.warning(
-                    "compute jobs not delivered: %s is no longer allowed in %s",
-                    first.requester_person_id, first.conversation_id,
+                    "compute jobs not delivered: %s is no longer allowed",
+                    first.requester_person_id,
+                    extra={"gen_ai.conversation.id": first.conversation_id},
                 )
                 for job, _ in finished:
                     try:

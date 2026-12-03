@@ -13,6 +13,24 @@ INGESTER = yaml.safe_load(
 APP_COMPOSE = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
 COMPOSE = yaml.safe_load(
     (ROOT / "deploy/signoz/deployment/compose.yaml").read_text())
+
+
+def test_hashed_custom_identifiers_have_emitters():
+    privacy = INGESTER["processors"]["transform/privacy"]["trace_statements"][0]["statements"]
+    keys = set(re.findall(r'SHA256\(String\(attributes\["([^"]+)"\]', "\n".join(privacy)))
+    semconv = {"user.id", "user.name", "gen_ai.conversation.id", "messaging.message.id"}
+    runtimes = ("nora", "deploy/instagram-bridge/internal", "deploy/whatsapp-bridge")
+    stdout_sinks = {"logging.py", "observability.go", "obs.js"}
+    keys_in_source = set()
+    for runtime, extension in zip(runtimes, ("py", "go", "js"), strict=True):
+        for path in (ROOT / runtime).rglob(f"*.{extension}"):
+            if "node_modules" in path.parts or path.name in stdout_sinks:
+                continue
+            if not path.name.endswith("_test.go"):
+                keys_in_source.update(re.findall(r"""["']([\w.]+)["']""", path.read_text()))
+    assert keys - semconv <= keys_in_source
+
+
 def test_ingester_receives_every_signal_over_otlp():
     assert set(INGESTER["receivers"]) == {"otlp"}
     assert set(INGESTER["receivers"]["otlp"]["protocols"]) == {"grpc", "http"}

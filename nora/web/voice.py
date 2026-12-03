@@ -127,9 +127,8 @@ def register_voice(
             # every other room refusal is — the scope stage never sees this
             # message, so it cannot count it for us.
             log.warning(
-                "voice utterance from guild %s refused: no conversation in "
-                "policy.toml marks voice = true for it (channel %s)",
-                guild_id, voice_channel_id,
+                "voice utterance refused: policy.toml has no voice-enabled conversation",
+                extra={"discord.guild.id": guild_id, "discord.channel.id": voice_channel_id},
             )
             return web.json_response(
                 {"error": "no voice room for this guild"}, status=400,

@@ -334,7 +334,10 @@ class Room:
             # `RosterSource.roster` is documented never to raise. A tool inside
             # a live turn must degrade, never propagate; the failure is logged
             # loudly because an implementation that raises violates its port.
-            log.exception("roster source raised for %s", self._conversation_id)
+            log.exception(
+                "roster source raised",
+                extra={"gen_ai.conversation.id": self._conversation_id},
+            )
             return Roster(available=False)
 
     async def _resolve_account(self, value: str) -> PersonRef | None:

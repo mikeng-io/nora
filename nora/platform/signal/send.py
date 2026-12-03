@@ -319,13 +319,10 @@ class SignalSender:
         quote: OutboundQuote | None = None,
         request_id: str = "",
     ) -> SendResult:
-        # A direct message goes only to somebody in `identity.toml`: any
-        # other address is refused here, before a byte
-        # leaves, whatever path asked. Its logs name it "dm", never the
-        # number or ACI, which would be an identifier at rest in a log file.
-        where = target.conversation_id
+        # Reject unlisted DMs before sending. Mask their number or ACI in logs.
+        log_fields = {"gen_ai.conversation.id": target.conversation_id}
         if target.conversation_type == "dm":
-            where = "dm"
+            log_fields["gen_ai.conversation.id"] = "dm"
             refusal = await self._dm_refusal(target.conversation_id)
             if refusal is not None:
                 log.error(refusal)
@@ -338,13 +335,8 @@ class SignalSender:
         else:
             log.error("refusing to send to conversation_type=%r", target.conversation_type)
             return SendResult(ok=False)
-        # Every decoration key is ABSENT when there is nothing to say, never
-        # present and empty. An empty `mention: []` is harmless today, but the
-        # whole point of a plain message's payload being exactly two keys is
-        # that a reader can see what one looks like on the wire — and an
-        # argparse4j namespace with an empty list in it is a different object
-        # from one without the key, which is the kind of difference that turns
-        # out to matter on the version nobody tested against.
+        # Omit empty decorations. signal-cli can distinguish an empty option
+        # from an absent one, and a plain message requires only target and text.
         if ranges := _mention_params(mentions):
             params["mention"] = ranges
         if spans := _text_style_params(styles, text):
@@ -371,21 +363,16 @@ class SignalSender:
             "params": params,
             "id": request_id or "nora",
         }
-        # Chosen off the payload actually being sent, not off the caller's
-        # intent: a retry that has DROPPED its decoration still carries its
-        # attachments, and picking the budget here means the two can never
-        # disagree about which kind of send this is.
+        # A retry still carries attachments. Use the budget for the actual payload.
         timeout = self._attachment_timeout if attachments else self._timeout
         try:
             status, retry_after_header, body = await self._rpc(payload, timeout)
             if status == 429:
                 retry_after = _retry_after_seconds(retry_after_header)
-                log.error("send rate-limited: HTTP 429 (conversation=%s, id=%s)",
-                          where, request_id)
+                log.error("send rate-limited: HTTP 429 (id=%s)", request_id, extra=log_fields)
                 return SendResult(ok=False, retryable=True, retry_after=retry_after)
             if status != 200:
-                log.error("send failed: HTTP %s (conversation=%s, id=%s)",
-                          status, where, request_id)
+                log.error("send failed: HTTP %s (id=%s)", status, request_id, extra=log_fields)
                 return SendResult(ok=False)
         except TimeoutError:
             # ITS OWN BRANCH, and the log line says what a timeout means: «I
@@ -400,16 +387,14 @@ class SignalSender:
             # The wider budget above keeps this branch from firing for the
             # ordinary case.
             log.error(
-                "send timed out after %ss — the message may STILL have arrived; "
-                "this is not evidence it did not (conversation=%s, id=%s, "
-                "attachments=%d)",
-                (timeout.total if timeout else None),
-                where, request_id, len(attachments),
+                "send timed out after %ss; it may have arrived (id=%s, attachments=%d)",
+                timeout.total if timeout else None, request_id, len(attachments), extra=log_fields,
             )
             return SendResult(ok=False)
         except Exception as exc:               # noqa: BLE001 — a send failure is never fatal
-            log.error("send failed: %s (conversation=%s, id=%s)",
-                      type(exc).__name__, where, request_id)
+            log.error(
+                "send failed: %s (id=%s)", type(exc).__name__, request_id, extra=log_fields,
+            )
             return SendResult(ok=False)
         if isinstance(body, dict) and body.get("error"):
             # RETRY ONCE, UNDECORATED, and this is the one retry in the send path.
@@ -432,21 +417,22 @@ class SignalSender:
             # (blocked, not a member, bad group id) still fails on the first call.
             decorated = any(k in params for k in _DECORATION_KEYS)
             log.error(
-                "send rejected by signal-cli (conversation=%s, id=%s, decorated=%s)",
-                where, request_id, decorated,
+                "send rejected by signal-cli (id=%s, decorated=%s)",
+                request_id, decorated, extra=log_fields,
             )
             if not decorated:
                 return SendResult(ok=False)
             log.warning(
-                "retrying the send UNDECORATED (conversation=%s, id=%s) — the "
-                "reply matters, the card does not", where, request_id,
+                "retrying the send UNDECORATED (id=%s)", request_id, extra=log_fields,
             )
             return await self.send(target, text, attachments=attachments, request_id=request_id)
         # A COUNT of mentions, never the recipients — the same rule
         # `Deliverer` follows for the reply text. An ACI in a log line is an
         # identifier at rest in a file the operator greps, which R-18 is about
         # as much as it is about the group.
-        log.info("sent %d chars to %s (id=%s, mentions=%d, styles=%d, preview=%s)",
-                 len(text), where, request_id,
-                 len(mentions), len(styles), preview is not None)
+        log.info(
+            "sent %d chars (id=%s, mentions=%d, styles=%d, preview=%s)",
+            len(text), request_id, len(mentions), len(styles), preview is not None,
+            extra=log_fields,
+        )
         return SendResult(ok=True, timestamp=_sent_timestamp(body))

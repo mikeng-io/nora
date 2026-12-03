@@ -166,7 +166,7 @@ class DiscordMusicToolBridge:
                 notify_channel_id=notify_channel_id or None,
             )
         except Exception:
-            log.exception("agent tool play_music failed for guild %s", guild_id)
+            log.exception("agent tool play_music failed", extra={"discord.guild.id": guild_id})
             return MusicToolOutcome(status="unavailable", note=m.join_failed_note())
         if outcome is None:
             return _UNAVAILABLE_NOT_IN_VOICE
@@ -216,7 +216,10 @@ class DiscordMusicToolBridge:
                 self._guild_id(conversation_id), percent / 100.0,
             )
         except Exception:
-            log.exception("agent tool set_volume failed for guild %s", conversation_id)
+            log.exception(
+                "agent tool set_volume failed",
+                extra={"gen_ai.conversation.id": conversation_id},
+            )
             return _UNAVAILABLE_DISCONNECTED
         if result is None:
             return _NOTHING_PLAYING

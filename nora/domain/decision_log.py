@@ -523,9 +523,10 @@ class DecisionLogRecorder:
             # nothing saying so» is how `nora_peer_card_empty_total`'s lesson
             # was bought.
             log.warning(
-                "decision log: no policy unit for %s/%s — the row is "
-                "written but no reader will ever see it",
-                platform, conversation_id,
+                "decision log: no policy unit for %s — the row is written but no reader will ever "
+                "see it",
+                platform,
+                extra={"gen_ai.conversation.id": conversation_id},
             )
             self._count("decision_log_unit", platform)
         return unit

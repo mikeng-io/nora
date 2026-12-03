@@ -348,8 +348,8 @@ class ParticipationTrigger:
             # queued, never waited on.
             if not self._slots.try_acquire(key):
                 log.debug(
-                    "participation window skipped: slot held (%s/%s)",
-                    platform, conversation_id,
+                    "participation window skipped: slot held (%s)",
+                    platform, extra={"gen_ai.conversation.id": conversation_id},
                 )
                 continue
             try:

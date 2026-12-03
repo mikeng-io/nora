@@ -37,7 +37,11 @@ async function reserve() {
       res.once('end', resolve);
     }).on('error', reject);
   });
-  logger.info('instrumented bridge action');
+  logger.info({
+    'gen_ai.conversation.id': 'synthetic-chat-jid',
+    'messaging.message.id': 'synthetic-message-id',
+    'user.id': 'synthetic-sender-jid',
+  }, 'instrumented bridge action');
   return { verdict: 'replay', row: { action_id: 'probe', state: 'confirmed' } };
 }
 

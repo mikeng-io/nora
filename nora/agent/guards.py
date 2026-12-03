@@ -1049,9 +1049,9 @@ class ReplyGuard(HookProvider):
         target = (tool_input or {}).get("conversation_id")
         if target is not None and target != self._conversation_id:
             log.warning(
-                "tool scope mismatch on %s: model supplied conversation_id=%r (not a "
-                "parameter of any tool); the bound %r is used regardless",
-                tool_name, target, self._conversation_id,
+                "tool scope mismatch on %s: using the bound conversation",
+                tool_name,
+                extra={"gen_ai.conversation.id": self._conversation_id},
             )
             _TOOL_SCOPE_VIOLATIONS.add(1, {"tool": tool_name})
 

@@ -147,20 +147,32 @@ class WhatsAppSender:
                         platform_message_id=_sent_message_id(body))
                 if resp.status == 429:
                     retry_after = _retry_after_seconds(resp.headers.get("Retry-After"))
-                    log.error("send rate-limited: HTTP 429 (conversation=%s)", conversation_id)
+                    log.error(
+                        "send rate-limited: HTTP 429",
+                        extra={"gen_ai.conversation.id": conversation_id},
+                    )
                     return SendResult(ok=False, retryable=True, retry_after=retry_after)
                 if resp.status == 503:
                     # The WhatsApp socket is down. Transient by definition —
                     # the bridge reconnects on its own, so the caller may
                     # back off and retry rather than latch a failure.
-                    log.error("send failed: bridge not connected (conversation=%s)",
-                              conversation_id)
+                    log.error(
+                        "send failed: bridge not connected",
+                        extra={"gen_ai.conversation.id": conversation_id},
+                    )
                     return SendResult(ok=False, retryable=True)
-                log.error("send failed: HTTP %s (conversation=%s)",
-                          resp.status, conversation_id)
+                log.error(
+                    "send failed: HTTP %s",
+                    resp.status,
+                    extra={"gen_ai.conversation.id": conversation_id},
+                )
                 return SendResult(ok=False)
         except Exception as exc:               # noqa: BLE001 — a send failure is never fatal
-            log.error("send failed: %s (conversation=%s)", type(exc).__name__, conversation_id)
+            log.error(
+                "send failed: %s",
+                type(exc).__name__,
+                extra={"gen_ai.conversation.id": conversation_id},
+            )
             return SendResult(ok=False)
 
     async def send(

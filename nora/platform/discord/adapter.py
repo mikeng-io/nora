@@ -346,8 +346,8 @@ class DiscordAdapter(DegradeLatch):
             # no session, a TTS outage, an unwired guild. Each already logged
             # its own reason.
             log.info(
-                "voice reply for %s could not be spoken — sending it as text",
-                target.conversation_id,
+                "voice reply could not be spoken — sending it as text",
+                extra={"gen_ai.conversation.id": target.conversation_id},
             )
         return await self._sender.send(
             target, text, mentions=mentions, styles=styles, preview=preview,
@@ -357,9 +357,8 @@ class DiscordAdapter(DegradeLatch):
     async def _send_voice(self, *, target: ConversationTarget, text: str) -> SendResult:
         if self._speaker is None or self._voice_hub is None:
             log.warning(
-                "voice-channel send to %s but speaker/voice hub unset — "
-                "voice replies stay silent (config [speech.tts])",
-                target.conversation_id,
+                "voice-channel send: speaker or voice hub unset ([speech.tts]); reply withheld",
+                extra={"gen_ai.conversation.id": target.conversation_id},
             )
             return SendResult(ok=False)
         if not speakable(text):
@@ -367,8 +366,8 @@ class DiscordAdapter(DegradeLatch):
             # rewords the reply or sends it text-only (`speakable`), and
             # `send` above posts it as text.
             log.info(
-                "voice-channel send refused: not speakable (target=%s)",
-                target.conversation_id,
+                "voice-channel send refused: not speakable",
+                extra={"gen_ai.conversation.id": target.conversation_id},
             )
             return SendResult(ok=False)
         # REFUSE BEFORE PAYING. `policy.toml`'s `voice = true` and
@@ -381,8 +380,11 @@ class DiscordAdapter(DegradeLatch):
         guild_id, _, _ = target.conversation_id.partition("/")
         if self._voice_hub.session_for(guild_id) is None:
             log.info(
-                "voice reply for %s not synthesized: no live voice session for "
-                "guild %s", target.conversation_id, guild_id,
+                "voice reply not synthesized: no live voice session",
+                extra={
+                    "gen_ai.conversation.id": target.conversation_id,
+                    "discord.guild.id": guild_id,
+                },
             )
             return SendResult(ok=False)
         result = await self._speaker.speak(text=text)

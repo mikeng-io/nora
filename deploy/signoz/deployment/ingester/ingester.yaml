@@ -62,24 +62,14 @@ processors:
       - 'delete_matching_keys(attributes, "(?i)(^|[._-])(password|passwd|authorization|cookies?|secret|credentials?|api[._-]?key|private[._-]?key|token)$$")'
       - 'delete_key(attributes, "db.connection_string")'
       - set(attributes["user.id"], SHA256(String(attributes["user.id"]))) where attributes["user.id"] != nil
-      - set(attributes["nora.user.id"], SHA256(String(attributes["nora.user.id"]))) where attributes["nora.user.id"] != nil
-      - set(attributes["platform.user.id"], SHA256(String(attributes["platform.user.id"]))) where attributes["platform.user.id"] != nil
-      - set(attributes["nora.platform.user.id"], SHA256(String(attributes["nora.platform.user.id"]))) where attributes["nora.platform.user.id"] != nil
-      - set(attributes["user_id"], SHA256(String(attributes["user_id"]))) where attributes["user_id"] != nil
-      - set(attributes["sender_id"], SHA256(String(attributes["sender_id"]))) where attributes["sender_id"] != nil
+      - set(attributes["user.name"], SHA256(String(attributes["user.name"]))) where attributes["user.name"] != nil
       - set(attributes["gen_ai.conversation.id"], SHA256(String(attributes["gen_ai.conversation.id"]))) where attributes["gen_ai.conversation.id"] != nil
-      - set(attributes["conversation.id"], SHA256(String(attributes["conversation.id"]))) where attributes["conversation.id"] != nil
-      - set(attributes["conversation_id"], SHA256(String(attributes["conversation_id"]))) where attributes["conversation_id"] != nil
-      - set(attributes["room_id"], SHA256(String(attributes["room_id"]))) where attributes["room_id"] != nil
-      - set(attributes["nora.conversation.id"], SHA256(String(attributes["nora.conversation.id"]))) where attributes["nora.conversation.id"] != nil
+      - set(attributes["messaging.message.id"], SHA256(String(attributes["messaging.message.id"]))) where attributes["messaging.message.id"] != nil
       - set(attributes["account.id"], SHA256(String(attributes["account.id"]))) where attributes["account.id"] != nil
-      - set(attributes["nora.account.id"], SHA256(String(attributes["nora.account.id"]))) where attributes["nora.account.id"] != nil
-      - set(attributes["account_id"], SHA256(String(attributes["account_id"]))) where attributes["account_id"] != nil
-      - set(attributes["account_key"], SHA256(String(attributes["account_key"]))) where attributes["account_key"] != nil
-      - set(attributes["phone.number"], SHA256(String(attributes["phone.number"]))) where attributes["phone.number"] != nil
-      - set(attributes["user.phone"], SHA256(String(attributes["user.phone"]))) where attributes["user.phone"] != nil
-      - set(attributes["phone_number"], SHA256(String(attributes["phone_number"]))) where attributes["phone_number"] != nil
-      - set(attributes["phone"], SHA256(String(attributes["phone"]))) where attributes["phone"] != nil
+      - set(attributes["discord.guild.id"], SHA256(String(attributes["discord.guild.id"]))) where attributes["discord.guild.id"] != nil
+      - set(attributes["discord.channel.id"], SHA256(String(attributes["discord.channel.id"]))) where attributes["discord.channel.id"] != nil
+      - set(attributes["discord.channel.fallback.id"], SHA256(String(attributes["discord.channel.fallback.id"]))) where attributes["discord.channel.fallback.id"] != nil
+      - set(attributes["instagram.fbid"], SHA256(String(attributes["instagram.fbid"]))) where attributes["instagram.fbid"] != nil
     - context: span
       statements: *privacy
     - context: spanevent

@@ -471,9 +471,9 @@ class HonchoClient:
             route = self._router.unrouted()
         if route is None:
             log.warning(
-                "honcho call has no route (unit=%r, conversation=%r): policy.toml "
-                "names no workspace for it, so it is refused, not widened",
-                unit, conversation_id,
+                "honcho call refused (unit=%r): policy.toml assigns no workspace",
+                unit,
+                extra={"gen_ai.conversation.id": conversation_id},
             )
             return None
         return route if await self._owned(route.workspace, claim=claim) else None

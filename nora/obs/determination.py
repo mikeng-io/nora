@@ -153,7 +153,7 @@ def as_shape(d: Determination) -> dict[str, Any]:
     return {
         "occasion": d.occasion,
         "platform": d.platform,
-        "conversation_id": d.conversation_id,
+        "gen_ai.conversation.id": d.conversation_id,
         "verdict": d.verdict,
         "disposition": d.disposition,
         "text_count": len(d.texts),
@@ -166,13 +166,13 @@ def as_shape(d: Determination) -> dict[str, Any]:
 def as_content(d: Determination) -> dict[str, Any]:
     """The speech the shape left out — the DEBUG record.
 
-    Carries the same `occasion`/`conversation_id` pair as `as_shape` so the
+    Carries the same `occasion`/`gen_ai.conversation.id` pair as `as_shape` so the
     two events join, and then the two things only a determination has: what
     she would have said, and the tail of what she read before deciding not to.
     """
     return {
         "occasion": d.occasion,
-        "conversation_id": d.conversation_id,
+        "gen_ai.conversation.id": d.conversation_id,
         "disposition": d.disposition,
         "texts": list(d.texts),
         "window": [
