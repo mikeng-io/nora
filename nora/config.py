@@ -4146,7 +4146,7 @@ class Config(BaseModel):
     identity: IdentityBackendConfig = IdentityBackendConfig()
     http: HttpConfig
     logging: LoggingConfig
-    evals: EvalsConfig
+    evals: EvalsConfig = Field(default_factory=EvalsConfig)
 
     @model_validator(mode="after")
     def _resolve_paths(self, info: ValidationInfo) -> Config:
