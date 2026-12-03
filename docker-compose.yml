@@ -227,9 +227,7 @@ services:
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/whatsapp.jsonl
       - NORA_BRIDGE_PROJECTION_DIR=/bridge-projection
       - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
-      # Tracing (deploy/whatsapp-bridge/tracing.js `otlpEndpoint`): the same
-      # collector the app's [obs.tracing] writes to. Unset traces nothing —
-      # initTracing returns the null surface and capture never notices.
+      # The bridge reads its trace export endpoint from the SDK environment.
       - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
       - OTEL_SERVICE_NAME=whatsapp-bridge
     depends_on: [redis]
