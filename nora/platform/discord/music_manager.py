@@ -278,15 +278,14 @@ class MusicPlayerManager:
                 and playback_id != self._playback_probe(guild_id)
             ):
                 log.info(
-                    "track-finished for guild %s ignored: playback %s is not the "
-                    "currently-expected one (a superseded track's tail)",
-                    guild_id, playback_id,
+                    "track-finished ignored: superseded playback %s",
+                    playback_id, extra={"discord.guild.id": guild_id},
                 )
                 return False
             if playback_id is not None and self._finish_consumed.get(guild_id) == playback_id:
                 log.info(
-                    "track-finished for guild %s ignored: playback %s already "
-                    "drove an advance (a retried delivery)", guild_id, playback_id,
+                    "track-finished ignored: playback %s already advanced the queue",
+                    playback_id, extra={"discord.guild.id": guild_id},
                 )
                 return False
             player = self._players.get(guild_id)
@@ -365,9 +364,8 @@ class MusicPlayerManager:
                 and playback_id != self._playback_probe(guild_id)
             ):
                 log.info(
-                    "stream-failed for guild %s ignored: playback %s is not the "
-                    "currently-expected one (a superseded track's tail)",
-                    guild_id, playback_id,
+                    "stream-failed ignored: superseded playback %s",
+                    playback_id, extra={"discord.guild.id": guild_id},
                 )
                 return False
             player = self._players.get(guild_id)
@@ -379,22 +377,22 @@ class MusicPlayerManager:
                     {"guild_id": guild_id, "reason": reason or 'unknown'},
                 )
             except Exception:  # telemetry must never break playback
-                log.exception("music stream-failed metric failed for guild %s", guild_id)
+                log.exception("stream-failed metric failed", extra={"discord.guild.id": guild_id})
             pending = None
             locator = player.now_playing_locator
             if locator is not None and self._take_stream_retry(guild_id, locator):
                 _, spent = self._stream_retries[guild_id]
                 log.warning(
-                    "music stream failed for guild %s (playback %s): %s — "
-                    "re-resolving the same track, attempt %d of %d",
-                    guild_id, playback_id, reason, spent, _MAX_STREAM_RETRIES,
+                    "music stream failed (playback %s): %s; re-resolving track, attempt %d of %d",
+                    playback_id, reason, spent, _MAX_STREAM_RETRIES,
+                    extra={"discord.guild.id": guild_id},
                 )
                 pending = await player.retry_current_prepare()
             retrying = pending is not None
             if not retrying:
                 log.warning(
-                    "music stream failed for guild %s (playback %s): %s — advancing",
-                    guild_id, playback_id, reason,
+                    "music stream failed (playback %s): %s — advancing",
+                    playback_id, reason, extra={"discord.guild.id": guild_id},
                 )
                 self._stream_retries.pop(guild_id, None)
                 pending = await player.prepare_advance()
@@ -546,9 +544,8 @@ class MusicPlayerManager:
         async with lock:
             if not self._generation_matches(guild_id, generation):
                 log.info(
-                    "channel-emptied for guild %s ignored: generation %r is not "
-                    "the live one (a delayed event from before an exit/rejoin)",
-                    guild_id, generation,
+                    "channel-emptied ignored for stale generation %r (delayed event)",
+                    generation, extra={"discord.guild.id": guild_id},
                 )
                 return
             player = self._players.get(guild_id)
@@ -557,9 +554,8 @@ class MusicPlayerManager:
                 and player.voice_channel_id != channel_id
             ):
                 log.info(
-                    "channel-emptied for guild %s ignored: channel %r is not the "
-                    "session's channel %r",
-                    guild_id, channel_id, player.voice_channel_id,
+                    "channel-emptied ignored for a channel outside the session",
+                    extra={"discord.guild.id": guild_id, "discord.channel.id": channel_id},
                 )
                 return
             if player is None and self._exit_voice_session is not None:
@@ -601,9 +597,8 @@ class MusicPlayerManager:
         async with lock:
             if not self._generation_matches(guild_id, generation):
                 log.info(
-                    "voice-death for guild %s ignored: generation %r is not the "
-                    "live one (a delayed event from before an exit/rejoin)",
-                    guild_id, generation,
+                    "voice-death ignored for stale generation %r (delayed event)",
+                    generation, extra={"discord.guild.id": guild_id},
                 )
                 return
             if self._drop_voice_session is not None:
@@ -695,9 +690,8 @@ class MusicPlayerManager:
             adopted_live = isinstance(live_playback, str) and bool(live_playback)
             if adopted_live:
                 log.info(
-                    "boot resume for guild %s: the controller is already playing "
-                    "(playback %s) — adopting the persisted track without replaying",
-                    session.guild_id, live_playback,
+                    "boot resume: adopting live playback %s without restarting the track",
+                    live_playback, extra={"discord.guild.id": session.guild_id},
                 )
                 if (
                     session.now_playing_source is not None
@@ -806,21 +800,20 @@ class MusicPlayerManager:
         now_playing = status.now_playing
         if now_playing is None:
             log.info(
-                "notify_now_playing: nothing playing for guild %s — no notification",
-                guild_id,
+                "notify_now_playing: nothing playing — no notification",
+                extra={"discord.guild.id": guild_id},
             )
             return
         notify = self._notify.get(guild_id)
         if notify is None:
             log.warning(
-                "notify_now_playing: no notify closure registered for guild %s — "
-                "auto-advance notification will NOT be sent (track: %s)",
-                guild_id, now_playing.title,
+                "notify_now_playing: no handler registered for auto-advance (track: %s)",
+                now_playing.title, extra={"discord.guild.id": guild_id},
             )
             return
         log.info(
-            "notify_now_playing: sending notification for guild %s (track: %s)",
-            guild_id, now_playing.title,
+            "notify_now_playing: sending notification (track: %s)",
+            now_playing.title, extra={"discord.guild.id": guild_id},
         )
         # Tells apart a track someone actually queued from one autoplay
         # picked (`AUTOPLAY_PERSON_ID`)
@@ -940,7 +933,7 @@ class MusicPlayerManager:
             playing = 1.0 if verdict in (PlaybackVerdict.OK, PlaybackVerdict.PAUSED) else 0.0
             _MUSIC_CONTROLLER_PLAYING.set(playing, {"guild_id": guild_id})
         except Exception:  # telemetry must never break playback
-            log.exception("music liveness metrics failed for guild %s", guild_id)
+            log.exception("music liveness metrics failed", extra={"discord.guild.id": guild_id})
 
     async def _act_on_verdict(
         self,
@@ -955,17 +948,16 @@ class MusicPlayerManager:
             # Loud but inert. "I could not check" is not evidence of silence,
             # and acting on it would tear down live audio over a blip.
             log.warning(
-                "music liveness for guild %s: UNKNOWN — the controller could not be "
-                "read (reachable=%s status=%s); belief left untouched",
-                guild_id, current.reachable, current.status,
+                "music liveness UNKNOWN: controller unreadable (reachable=%s status=%s)",
+                current.reachable, current.status, extra={"discord.guild.id": guild_id},
             )
             return
         log.warning(
-            "music liveness for guild %s: %s — controller status=%s position_ms=%s "
-            "(was %s) autopaused=%s subscribers=%s; treating it as a failed stream",
-            guild_id, verdict.value.upper(), current.status, current.position_ms,
+            "music liveness: %s — controller status=%s position_ms=%s (was %s) "
+            "autopaused=%s subscribers=%s; treating it as a failed stream",
+            verdict.value.upper(), current.status, current.position_ms,
             previous.position_ms if previous is not None else None,
-            current.autopaused, current.subscribers,
+            current.autopaused, current.subscribers, extra={"discord.guild.id": guild_id},
         )
         # Both ENDED and WEDGED route through the SAME handler the controller's
         # own `stream-failed` uses, so a missed event and a wedge are repaired
@@ -1031,7 +1023,8 @@ class MusicPlayerManager:
             await notify(m.connection_lost_line())
         except Exception:
             log.warning(
-                "could not announce music teardown for guild %s", guild_id, exc_info=True,
+                "could not announce music teardown",
+                extra={"discord.guild.id": guild_id}, exc_info=True,
             )
 
     async def _end_music(self, guild_id: str) -> None:

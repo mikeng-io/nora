@@ -1314,17 +1314,17 @@ class FirePath:
             # because a block missing for the life of a deployment with
             # nothing saying so is the `nora_peer_card_empty_total` lesson.
             log.exception(
-                "policy conversation read failed for %s/%s — the note "
-                "tier cannot be scoped to a unit; continuing without it",
-                occasion.platform, occasion.conversation_id,
+                "policy conversation read failed for %s; omitting the unscoped note tier",
+                occasion.platform,
+                extra={GEN_AI_CONVERSATION_ID: occasion.conversation_id},
             )
             STAGE_UNAVAILABLE.add(1, {"stage": 'fire_unit', "platform": occasion.platform})
             return None
         if convo is None:
             log.warning(
-                "no policy conversation for %s/%s — the note tier cannot "
-                "be scoped to a unit; continuing without it",
-                occasion.platform, occasion.conversation_id,
+                "no policy conversation for %s; omitting the unscoped note tier",
+                occasion.platform,
+                extra={GEN_AI_CONVERSATION_ID: occasion.conversation_id},
             )
             STAGE_UNAVAILABLE.add(1, {"stage": 'fire_unit', "platform": occasion.platform})
             return None
@@ -1607,8 +1607,8 @@ class FirePath:
                 # disclosure failure, so the view is `unavailable` — which on
                 # a proactive occasion withholds the act in `speak`.
                 log.exception(
-                    "fire shared-state permit build failed for %s",
-                    occasion.conversation_id,
+                    "fire shared-state permit build failed",
+                    extra={GEN_AI_CONVERSATION_ID: occasion.conversation_id},
                 )
                 return SharedView(
                     unit=unit, status="unavailable",
@@ -1760,9 +1760,9 @@ class FirePath:
                 missing_required = set(_REQUIRED_ACTION_SOURCES)
             if missing_required:
                 log.warning(
-                    "proactive turn withheld: required shared-state checks "
-                    "unreadable (%s) in %s",
-                    sorted(missing_required), occasion.conversation_id,
+                    "proactive turn withheld: required shared-state checks unreadable (%s)",
+                    sorted(missing_required),
+                    extra={GEN_AI_CONVERSATION_ID: occasion.conversation_id},
                 )
                 STAGE_UNAVAILABLE.add(1, {"stage": 'shared_state', "platform": occasion.platform})
                 return "failed_error"
@@ -1941,10 +1941,9 @@ class FirePath:
 
             doctrine = self._doctrine_store.get(applies_to=audience)
             log.info(
-                "fire turn start (tag_id=%s kind=%s conversation_id=%s "
-                "person_id=%s doctrine_sha256=%s)",
-                ctx.tag_id, occasion.kind, occasion.conversation_id,
-                occasion.person_id or "-", doctrine.sha256,
+                "fire turn start (tag_id=%s kind=%s person_id=%s doctrine_sha256=%s)",
+                ctx.tag_id, occasion.kind, occasion.person_id or "-", doctrine.sha256,
+                extra={GEN_AI_CONVERSATION_ID: occasion.conversation_id},
             )
 
             handle = deliver.build(
@@ -2706,15 +2705,15 @@ class FirePath:
                 # do too (a refusal moves `nora_silent_failures_total`, a wire
                 # failure moves `nora_replies_total{status="failed"}`).
                 log.error(
-                    "relevance gate shadow post not delivered: %s (%s/%s) — "
-                    "the review channel is missing this GO",
-                    handle.deliverer.last_outcome or "unknown",
-                    platform, conversation_id,
+                    "relevance gate shadow post not delivered: %s (%s); review channel missing GO",
+                    handle.deliverer.last_outcome or "unknown", platform,
+                    extra={GEN_AI_CONVERSATION_ID: conversation_id},
                 )
                 STAGE_UNAVAILABLE.add(1, {"stage": 'relevance_gate_shadow', "platform": platform})
         except Exception:
             log.exception(
-                "relevance gate shadow post failed (%s/%s)", platform, conversation_id,
+                "relevance gate shadow post failed (%s)",
+                platform, extra={GEN_AI_CONVERSATION_ID: conversation_id},
             )
             STAGE_UNAVAILABLE.add(1, {"stage": 'relevance_gate_shadow', "platform": platform})
 

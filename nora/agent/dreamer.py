@@ -992,9 +992,9 @@ class RegistryToolSource:
                 self._home_room_reported.add(seen)
                 if unit is None:
                     log.error(
-                        "dream adaptor %r is granted a home room but scope %r "
+                        "dream adaptor %r is granted a home room but its scope "
                         "is not a conversation in policy.toml; building "
-                        "without a room", adaptor, key,
+                        "without a room", adaptor, extra={"nora.dreamer.key": key},
                     )
                 else:
                     log.error(
@@ -1207,9 +1207,9 @@ class DreamerRuntime:
                     raise
                 _DREAM_STORE_TIMEOUT.add(1, {"adaptor": adaptor.name, "phase": phase})
                 log.error(
-                    "dream %s timed out after %.0fs (adaptor=%s key=%s) — a store "
+                    "dream %s timed out after %.0fs (adaptor=%s) — a store "
                     "call did not return; the unit is released rather than held",
-                    phase, bound, adaptor.name, key,
+                    phase, bound, adaptor.name, extra={"nora.dreamer.key": key},
                 )
                 raise
 
@@ -1305,7 +1305,7 @@ class DreamerRuntime:
             raise
         except Exception:
             log.exception(
-                "dream session failed (adaptor=%s key=%s)", adaptor.name, key,
+                "dream session failed (adaptor=%s)", adaptor.name, extra={"nora.dreamer.key": key},
             )
             _dream_sample(adaptor.name, "unavailable")
             return self._finish(adaptor, "unavailable", 0, sha, None)
@@ -1505,7 +1505,7 @@ class DreamerRuntime:
             tools = [*tools, *own]
         except Exception:
             log.exception(
-                "dream run failed (adaptor=%s key=%s)", adaptor.name, key,
+                "dream run failed (adaptor=%s)", adaptor.name, extra={"nora.dreamer.key": key},
             )
             return self._finish(adaptor, "unavailable", 0, sha, None)
 
@@ -1557,8 +1557,8 @@ class DreamerRuntime:
                 # everything it found».
                 dropped = len(items) - max_items
                 log.warning(
-                    "dream run returned %d items, keeping %d (adaptor=%s key=%s)",
-                    len(items), max_items, adaptor.name, key,
+                    "dream run returned %d items, keeping %d (adaptor=%s)",
+                    len(items), max_items, adaptor.name, extra={"nora.dreamer.key": key},
                 )
                 # ONE increment carrying the count, not one call per item: the envelope
                 # cap is 200k characters, so a pathological response can hold tens of
@@ -1639,8 +1639,8 @@ class DreamerRuntime:
                 # so a model that keeps failing to settle is not read as a fault in the
                 # code.
                 log.warning(
-                    "dream session unsettled; holding the batch (adaptor=%s key=%s): %s",
-                    adaptor.name, key, unsettled,
+                    "dream session unsettled; holding the batch (adaptor=%s): %s",
+                    adaptor.name, unsettled, extra={"nora.dreamer.key": key},
                 )
                 dream_span.set_attribute("nora.outcome", "unavailable")
                 return self._finish(
@@ -1655,8 +1655,8 @@ class DreamerRuntime:
                 # `unavailable` and the watermark is HELD, which is the point of
                 # catching here at all.
                 log.exception(
-                    "dream accept/commit failed (adaptor=%s key=%s)",
-                    adaptor.name, key,
+                    "dream accept/commit failed (adaptor=%s)",
+                    adaptor.name, extra={"nora.dreamer.key": key},
                 )
                 dream_span.set_attribute("nora.outcome", "unavailable")
                 return self._finish(
@@ -1716,22 +1716,22 @@ class DreamerRuntime:
                 system_prompt=instructions_text, prompt=prompt, tools=tools,
                 guard=guard, budget=budget,
                 trace_attributes={
-                    "dreamer.adaptor": adaptor.name,
-                    "dreamer.key": key,
-                    "dreamer.objective": adaptor.objective,
-                    "dreamer.instruction_sha256": sha,
+                    "nora.dreamer.adaptor": adaptor.name,
+                    "nora.dreamer.key": key,
+                    "nora.dreamer.objective": adaptor.objective,
+                    "nora.dreamer.instruction_sha256": sha,
                 },
                 agent_name=adaptor.name,
             )
         except TimeoutError:
             log.error(
-                "dream run timed out after %.0fs (adaptor=%s key=%s)",
-                budget.timeout_seconds, adaptor.name, key,
+                "dream run timed out after %.0fs (adaptor=%s)",
+                budget.timeout_seconds, adaptor.name, extra={"nora.dreamer.key": key},
             )
             return None, "timeout"
         except Exception:
             log.exception(
-                "dream run failed (adaptor=%s key=%s)", adaptor.name, key,
+                "dream run failed (adaptor=%s)", adaptor.name, extra={"nora.dreamer.key": key},
             )
             return None, None
         stop_reason = getattr(result, "stop_reason", None)
@@ -1748,8 +1748,8 @@ class DreamerRuntime:
         items = parse_envelope(raw, key=adaptor.envelope_key)
         if items is None:
             log.warning(
-                "dream run produced no readable envelope (adaptor=%s key=%s, "
-                "%d chars)", adaptor.name, key, len(raw),
+                "dream run produced no readable envelope (adaptor=%s, %d chars)",
+                adaptor.name, len(raw), extra={"nora.dreamer.key": key},
             )
             return None, stop_reason
         return items, stop_reason

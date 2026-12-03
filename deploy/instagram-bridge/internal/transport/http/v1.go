@@ -24,6 +24,7 @@ import (
 	"instagram-bridge/internal/app"
 	"instagram-bridge/internal/bridge"
 	"instagram-bridge/internal/domain"
+	"instagram-bridge/internal/observability"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/metric"
@@ -544,7 +545,7 @@ func (v *V1) handleV1Reads(w http.ResponseWriter, r *http.Request) {
 		}
 		thread, err := v.App.Members(r.Context(), room)
 		if err != nil {
-			failEnvelope(r.Context(), w, "reads_roster", err, "conversation_id", conv)
+			failEnvelope(r.Context(), w, "reads_roster", err, observability.ConversationID(room.String()))
 			return
 		}
 		members := make([]map[string]any, 0, len(thread.Members))

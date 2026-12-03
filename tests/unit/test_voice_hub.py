@@ -263,10 +263,9 @@ async def test_adopting_a_status_with_an_event_seq_gap_warns(aiohttp_client, cap
         session = await hub.join("guild-1", "cortez-1")
 
     assert session.generation == "gen-boot"
-    assert any(
-        "event gap" in record.message and "guild-1" in record.message
-        for record in caplog.records
-    ), caplog.records
+    gap, = [record for record in caplog.records if "event gap" in record.message]
+    assert getattr(gap, "discord.guild.id") == "guild-1"
+    assert "guild-1" not in gap.message
 
 
 async def test_adoption_without_a_seq_gap_does_not_warn(aiohttp_client, caplog):

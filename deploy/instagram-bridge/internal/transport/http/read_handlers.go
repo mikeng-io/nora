@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"instagram-bridge/internal/domain"
+	"instagram-bridge/internal/observability"
 )
 
 // Every path id is parsed HERE, at the edge, before the use case runs, so a
@@ -57,7 +58,7 @@ func (s *Server) handleRoster(w http.ResponseWriter, r *http.Request) {
 	}
 	thread, err := s.app.Members(r.Context(), room)
 	if err != nil {
-		failEnvelope(r.Context(), w, "roster", err, "thread_fbid", room.String())
+		failEnvelope(r.Context(), w, "roster", err, observability.ConversationID(room.String()))
 		return
 	}
 	writeJSON(w, http.StatusOK, rosterOf(room.String(), thread))
@@ -76,7 +77,7 @@ func (s *Server) handleProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	read, err := s.app.ReadAccount(r.Context(), igid)
 	if err != nil {
-		failEnvelope(r.Context(), w, "profile", err, "igid", igid.String())
+		failEnvelope(r.Context(), w, "profile", err, observability.UserID(igid.String()))
 		return
 	}
 	writeJSON(w, http.StatusOK, profileOf(read.Account, read.Social))
@@ -90,7 +91,7 @@ func (s *Server) handleStory(w http.ResponseWriter, r *http.Request) {
 	}
 	story, err := s.app.ReadStory(r.Context(), igid)
 	if err != nil {
-		failEnvelope(r.Context(), w, "story", err, "igid", igid.String())
+		failEnvelope(r.Context(), w, "story", err, observability.UserID(igid.String()))
 		return
 	}
 	writeJSON(w, http.StatusOK, storyOf(story))
@@ -129,7 +130,7 @@ func (s *Server) handleItems(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := s.app.ReadItems(r.Context(), igid, username, after)
 	if err != nil {
-		failEnvelope(r.Context(), w, "items", err, "igid", igid.String())
+		failEnvelope(r.Context(), w, "items", err, observability.UserID(igid.String()))
 		return
 	}
 	writeJSON(w, http.StatusOK, itemsOf(page))

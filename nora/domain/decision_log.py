@@ -522,11 +522,6 @@ class DecisionLogRecorder:
             # same reason: «a block missing for the life of a deployment with
             # nothing saying so» is how `nora_peer_card_empty_total`'s lesson
             # was bought.
-            log.warning(
-                "decision log: no policy unit for %s/%s — the row is "
-                "written but no reader will ever see it",
-                platform, conversation_id,
-            )
             self._count("decision_log_unit", platform)
         return unit
 

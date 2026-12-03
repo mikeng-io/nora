@@ -67,6 +67,8 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
+
 from nora.domain.models import NormalizedMessage
 from nora.domain.participation import ParticipationCursor
 from nora.engagement.slots import ConversationSlots
@@ -348,8 +350,8 @@ class ParticipationTrigger:
             # queued, never waited on.
             if not self._slots.try_acquire(key):
                 log.debug(
-                    "participation window skipped: slot held (%s/%s)",
-                    platform, conversation_id,
+                    "participation window skipped: slot held (%s)",
+                    platform, extra={GEN_AI_CONVERSATION_ID: conversation_id},
                 )
                 continue
             try:

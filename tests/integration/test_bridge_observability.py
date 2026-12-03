@@ -17,13 +17,6 @@ PLATFORM = "signal"
 STREAM = "nq:in:signal:synthetic-obs-test"
 
 # ---------------------------------------------------------------------------
-# The disposable collector fixture + an OTLP provider under the REAL sampler
-# ---------------------------------------------------------------------------
-
-def _trace_id_of(span) -> str:
-    return f"{span.get_span_context().trace_id:032x}"
-
-# ---------------------------------------------------------------------------
 # A minimal RESP client — the redis-py SHAPES on the real wire
 # ---------------------------------------------------------------------------
 

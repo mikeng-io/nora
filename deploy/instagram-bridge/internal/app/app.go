@@ -218,7 +218,7 @@ func (s *Service) Unsend(ctx context.Context, room domain.ThreadFBID, messageID 
 	confirmed, err := s.messaging.Unsend(ctx, thread, messageID.String())
 	if err == nil && !confirmed {
 		slog.WarnContext(ctx, "unsend returned direct_unsend_message=false; "+
-			"the message may still be in the thread", "room", room.String())
+			"the message may still be in the thread", "gen_ai.conversation.id", room.String())
 	}
 	return confirmed, err
 }

@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
+
 from nora.agent.dream_screen import text_offence
 from nora.agent.registry import ToolRegistry
 from nora.app.composition_helpers import _otp_secrets
@@ -184,6 +186,15 @@ class DecisionLogWiring:
 
 
 def build_decision_log(allowlist: Any, clock: Any, engine: Any)-> DecisionLogWiring:
+    def unit_of(platform: str, conversation_id: str) -> str | None:
+        convo = allowlist.conversation(platform, conversation_id)
+        unit = convo.unit if convo is not None else None
+        if not unit:
+            log.warning(
+                "decision log: no policy unit for %s; the row will be unreadable",
+                platform, extra={GEN_AI_CONVERSATION_ID: conversation_id},
+            )
+        return unit
 
     # The shared decision log. Built unconditionally beside `standing_store` for its reason
     # — it costs one attribute where nothing reads it — and there is a second reason here:
@@ -191,11 +202,7 @@ def build_decision_log(allowlist: Any, clock: Any, engine: Any)-> DecisionLogWir
     decision_log = DecisionLogRecorder(observer=report_stage_unavailable,
         store=SqlDecisionLogStore(engine),
         clock=clock,
-        unit_of=lambda platform, conversation_id: (
-            convo.unit
-            if (convo := allowlist.conversation(platform, conversation_id)) is not None
-            else None
-        ),
+        unit_of=unit_of,
     )
     return DecisionLogWiring(decision_log=decision_log)
 

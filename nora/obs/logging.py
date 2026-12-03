@@ -23,12 +23,13 @@ from __future__ import annotations
 import logging
 import re
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, MutableMapping
 from typing import Any, TextIO
 
 import structlog
 from opentelemetry import trace as otel_trace
 from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 _meter = get_meter(__name__)
 STAGE_UNAVAILABLE = _meter.create_counter("nora.stage.unavailable")
@@ -260,6 +261,19 @@ def drop_http_client_url_queries() -> None:
         target.addFilter(_DropUrlQueries())
 
 
+def _omit_platform_identifiers(
+    _logger: Any, _method: str, event: MutableMapping[str, Any],
+) -> MutableMapping[str, Any]:
+    # Keep identifiers on the LogRecord for OTLP and omit them from stdout.
+    for key in (
+        GEN_AI_CONVERSATION_ID, "messaging.message.id", "user.id", "user.name", "account.id",
+        "discord.guild.id", "discord.channel.id", "discord.channel.fallback.id",
+        "nora.dreamer.key",
+    ):
+        event.pop(key, None)
+    return event
+
+
 def setup_logging(*, level: str, secrets: list[str], stream: TextIO | None = None) -> None:
     shared = _shared_processors()
     structlog.configure(
@@ -271,6 +285,7 @@ def setup_logging(*, level: str, secrets: list[str], stream: TextIO | None = Non
     formatter = structlog.stdlib.ProcessorFormatter(
         processors=[
             structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+            _omit_platform_identifiers,
             structlog.processors.EventRenamer("message"),
             structlog.processors.JSONRenderer(),
         ],

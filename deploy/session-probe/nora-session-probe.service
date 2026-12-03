@@ -4,6 +4,10 @@ After=nora-social-chrome.service
 
 [Service]
 Type=oneshot
+Environment=OTEL_SERVICE_NAME=nora-session-probe
+Environment=OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:14318
+Environment=OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+Environment=OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental,gen_ai_span_attributes_only,database
 # Same rationale as nora-social-bridge.service: the systemd USER environment
 # has no interactive PATH, so opencli must be named explicitly and node must be
 # resolvable on PATH.
@@ -16,5 +20,4 @@ Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/u
 # `systemctl --user --failed` shows an unmeasured probe.
 SuccessExitStatus=1
 TimeoutStartSec=600
-SyslogIdentifier=nora-session-probe
 ExecStart=%h/.local/bin/uv run --project %h/workspace/nora python %h/workspace/nora/deploy/session-probe/entry.py

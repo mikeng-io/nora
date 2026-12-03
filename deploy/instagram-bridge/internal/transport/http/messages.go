@@ -40,6 +40,7 @@ import (
 	"net/http"
 
 	"instagram-bridge/internal/domain"
+	"instagram-bridge/internal/observability"
 )
 
 const (
@@ -155,7 +156,7 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		sent, err = s.app.SendText(r.Context(), room, req.Text, mentions, replyTo)
 	}
 	if err != nil {
-		failEnvelope(r.Context(), w, "send_message", err, "thread_fbid", room.String())
+		failEnvelope(r.Context(), w, "send_message", err, observability.ConversationID(room.String()))
 		return
 	}
 	writeJSON(w, http.StatusOK, sentBody{ID: sent.ID, TimestampMS: sent.TimestampMS})
@@ -227,7 +228,7 @@ func (s *Server) handleUnsend(w http.ResponseWriter, r *http.Request) {
 	}
 	confirmed, err := s.app.Unsend(r.Context(), room, msg)
 	if err != nil {
-		failEnvelope(r.Context(), w, "unsend", err, "thread_fbid", room.String())
+		failEnvelope(r.Context(), w, "unsend", err, observability.ConversationID(room.String()))
 		return
 	}
 	writeJSON(w, http.StatusOK, confirmedBody{Confirmed: confirmed})
@@ -265,7 +266,7 @@ func (s *Server) handleReaction(w http.ResponseWriter, r *http.Request) {
 	}
 	confirmed, err := s.app.React(r.Context(), room, msg, req.Emoji, req.Remove)
 	if err != nil {
-		failEnvelope(r.Context(), w, "reaction", err, "thread_fbid", room.String())
+		failEnvelope(r.Context(), w, "reaction", err, observability.ConversationID(room.String()))
 		return
 	}
 	writeJSON(w, http.StatusOK, confirmedBody{Confirmed: confirmed})
@@ -300,7 +301,7 @@ func (s *Server) handleTyping(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.app.Typing(r.Context(), room, *req.Typing); err != nil {
-		failEnvelope(r.Context(), w, "typing", err, "thread_fbid", room.String())
+		failEnvelope(r.Context(), w, "typing", err, observability.ConversationID(room.String()))
 		return
 	}
 	writeJSON(w, http.StatusOK, typingBody{Typing: *req.Typing})

@@ -18,8 +18,8 @@ and the speech at DEBUG, as two events with fixed shapes rather than one event
 whose fields come and go with the log level. This keeps group speech out of the
 default log.
 
-**No `nora.*` imports.** This module reads dataclasses it defines and the
-standard library, nothing else, so it can be lifted out whole;
+**No `nora.*` imports.** The log renderers use the OpenTelemetry conversation
+key and the types defined here. The module can be lifted out whole.
 `test_the_module_imports_nothing_from_nora` checks it. For that reason it
 renders no window of its own: `render_mirror` takes the window already
 rendered (`nora.app.fire._mirror_window` builds it through the shared
@@ -36,6 +36,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from typing import Any, Literal
+
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 #: How many transcript rows the window tail carries, and how much of each.
 #: Both sinks render ONE value, so the log and the mirror truncate identically.
@@ -153,7 +155,7 @@ def as_shape(d: Determination) -> dict[str, Any]:
     return {
         "occasion": d.occasion,
         "platform": d.platform,
-        "conversation_id": d.conversation_id,
+        GEN_AI_CONVERSATION_ID: d.conversation_id,
         "verdict": d.verdict,
         "disposition": d.disposition,
         "text_count": len(d.texts),
@@ -166,13 +168,13 @@ def as_shape(d: Determination) -> dict[str, Any]:
 def as_content(d: Determination) -> dict[str, Any]:
     """The speech the shape left out — the DEBUG record.
 
-    Carries the same `occasion`/`conversation_id` pair as `as_shape` so the
+    Carries the same `occasion`/`gen_ai.conversation.id` pair as `as_shape` so the
     two events join, and then the two things only a determination has: what
     she would have said, and the tail of what she read before deciding not to.
     """
     return {
         "occasion": d.occasion,
-        "conversation_id": d.conversation_id,
+        GEN_AI_CONVERSATION_ID: d.conversation_id,
         "disposition": d.disposition,
         "texts": list(d.texts),
         "window": [

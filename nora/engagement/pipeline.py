@@ -697,11 +697,11 @@ class EngagementPipeline:
                 content_checks=self._tool_registry.content_checks).rehydrate(ctx)
             doctrine = self._doctrine_store.get(applies_to="tag")
             log.info(
-                "tag start (tag_id=%s conversation_id=%s sender_id=%s person_id=%s "
-                "doctrine_sha256=%s doctrine_versions=%s)",
-                request.tag_id, msg.conversation_id, msg.sender_id,
+                "tag start (tag_id=%s person_id=%s doctrine_sha256=%s doctrine_versions=%s)",
+                request.tag_id,
                 ctx.tagger.person_id if ctx.tagger else None,
                 doctrine.sha256, doctrine.versions(),
+                extra={GEN_AI_CONVERSATION_ID: msg.conversation_id, "user.id": msg.sender_id},
             )
 
             # `convo is not None` is defensive, not load-bearing: by this

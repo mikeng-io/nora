@@ -26,7 +26,18 @@ func Setup(ctx context.Context, verbose bool) (func(context.Context) error, erro
 	if verbose {
 		level = slog.LevelDebug
 	}
-	stdout := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})
+	stdout := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: level,
+		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+			// The collector hashes these on the OTLP path. Omit them from stdout.
+			switch attr.Key {
+			case ConversationIDKey, MessagingFBIDKey, UserIDKey, UserNameKey:
+				return slog.Attr{}
+			default:
+				return attr
+			}
+		},
+	})
 	slog.SetDefault(slog.New(stdout))
 	if strings.EqualFold(os.Getenv("OTEL_SDK_DISABLED"), "true") {
 		return func(context.Context) error { return nil }, nil

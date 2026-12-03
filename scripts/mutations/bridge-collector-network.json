@@ -1,0 +1,23 @@
+[
+  {
+    "name": "signal bridge joins the collector network",
+    "file": "docker-compose.yml",
+    "old": "    image: signal-bridge:1\n    container_name: signal-bridge\n    restart: unless-stopped\n    networks: [nora, signoz]",
+    "new": "    image: signal-bridge:1\n    container_name: signal-bridge\n    restart: unless-stopped\n    networks: [nora]",
+    "target": "tests/unit/test_compose_otel.py::test_every_service_has_the_otel_block"
+  },
+  {
+    "name": "discord bridge joins the collector network",
+    "file": "docker-compose.yml",
+    "old": "    image: discord-bridge:1\n    container_name: discord-bridge\n    restart: unless-stopped\n    networks: [nora, signoz]",
+    "new": "    image: discord-bridge:1\n    container_name: discord-bridge\n    restart: unless-stopped\n    networks: [nora]",
+    "target": "tests/unit/test_compose_otel.py::test_every_service_has_the_otel_block"
+  },
+  {
+    "name": "whatsapp bridge joins the collector network",
+    "file": "docker-compose.yml",
+    "old": "    image: whatsapp-bridge:0.1.0\n    container_name: whatsapp-bridge\n    restart: unless-stopped\n    networks: [nora, signoz]",
+    "new": "    image: whatsapp-bridge:0.1.0\n    container_name: whatsapp-bridge\n    restart: unless-stopped\n    networks: [nora]",
+    "target": "tests/unit/test_compose_otel.py::test_every_service_has_the_otel_block"
+  }
+]

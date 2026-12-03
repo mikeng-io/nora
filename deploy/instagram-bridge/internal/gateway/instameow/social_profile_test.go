@@ -333,8 +333,8 @@ func TestATypedCallClassifiesAChallengeOnTheSpanAndTheError(t *testing.T) {
 	if v, _ := attrOf(s, "error.type"); s.Status().Code != codes.Error || v.AsString() != "needs_human" {
 		t.Errorf("span status=%v error.type=%q", s.Status().Code, v.AsString())
 	}
-	if v, _ := attrOf(s, "instagram.igid"); v.AsString() != "246967358" {
-		t.Errorf("instagram.igid = %q", v.AsString())
+	if v, _ := attrOf(s, "user.id"); v.AsString() != "246967358" {
+		t.Errorf("user.id = %q", v.AsString())
 	}
 }
 

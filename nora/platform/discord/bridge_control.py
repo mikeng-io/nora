@@ -44,6 +44,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Any
 
 import aiohttp
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.domain.actions import ActionOwner
 from nora.domain.identity import PlatformIdentity
@@ -460,8 +461,8 @@ class BridgeDiscordAdapter(DegradeLatch):
             # of an ordinary room — an answer the room can read beats an
             # answer nobody gets.
             log.info(
-                "voice reply for %s could not be spoken — sending it as text",
-                target.conversation_id,
+                "voice reply could not be spoken — sending it as text",
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
             )
         return await self._delegate.send_via_bridge(
             target, text, mentions=mentions, styles=styles,
@@ -472,15 +473,15 @@ class BridgeDiscordAdapter(DegradeLatch):
     ) -> SendResult:
         if self._speaker is None:
             log.warning(
-                "voice-channel send to %s but no speaker wired — voice "
-                "replies stay silent (config [speech.tts])",
-                target.conversation_id,
+                "voice-channel send but no speaker wired — voice replies stay silent (config "
+                "[speech.tts])",
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
             )
             return SendResult(ok=False)
         if not speakable(text):
             log.info(
-                "voice-channel send refused: not speakable (target=%s)",
-                target.conversation_id,
+                "voice-channel send refused: not speakable",
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
             )
             return SendResult(ok=False)
         # REFUSE BEFORE PAYING — `DiscordAdapter._send_voice`'s own rule:
@@ -491,10 +492,12 @@ class BridgeDiscordAdapter(DegradeLatch):
         state = await self._control.voice_state(guild_id)
         if state is None or not state.get("session"):
             log.info(
-                "voice reply for %s not synthesized: no live voice session "
-                "for guild %s (bridge %s)",
-                target.conversation_id, guild_id,
-                "unreachable" if state is None else "has none",
+                "voice reply not synthesized: no live voice session (bridge %s)",
+                'unreachable' if state is None else 'has none',
+                extra={
+                    GEN_AI_CONVERSATION_ID: target.conversation_id,
+                    "discord.guild.id": guild_id,
+                },
             )
             return SendResult(ok=False)
         result = await self._speaker.speak(text=text)

@@ -19,6 +19,7 @@ from typing import Any, cast
 
 import aiohttp
 from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.domain.models import strip_mention_placeholders
 from nora.domain.ports import MemoryHealth, MessageHits, Recollection
@@ -471,9 +472,8 @@ class HonchoClient:
             route = self._router.unrouted()
         if route is None:
             log.warning(
-                "honcho call has no route (unit=%r, conversation=%r): policy.toml "
-                "names no workspace for it, so it is refused, not widened",
-                unit, conversation_id,
+                "honcho call refused (unit=%r): policy.toml assigns no workspace",
+                unit, extra={GEN_AI_CONVERSATION_ID: conversation_id},
             )
             return None
         return route if await self._owned(route.workspace, claim=claim) else None

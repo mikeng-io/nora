@@ -68,6 +68,7 @@ import (
 
 	"instagram-bridge/internal/app"
 	"instagram-bridge/internal/domain"
+	"instagram-bridge/internal/observability"
 )
 
 // errorBody is the ONE failure shape every route answers: `code` from the
@@ -201,7 +202,7 @@ func errorCode(err error) string {
 }
 
 // failEnvelope writes a use case's error in the envelope, and logs the
-// STATUS and CODE (plus whatever ids the caller passes in `logAttrs`), never
+// STATUS and CODE (plus the caller's typed identifier fields), never
 // `err.Error()`. By the time an error reaches here its text is either fixed
 // (the gateway replaces an upstream message that could echo a query, a
 // caption or message text before it reaches a span), a session state, or
@@ -224,15 +225,19 @@ func errorCode(err error) string {
 //     about the room was learned.
 //
 // `route` names the log line.
-func failEnvelope(ctx context.Context, w http.ResponseWriter, route string, err error, logAttrs ...any) {
+func failEnvelope(ctx context.Context, w http.ResponseWriter, route string, err error, ids ...observability.Identifier) {
+	attrs := make([]slog.Attr, 0, len(ids)+3)
+	for _, id := range ids {
+		attrs = append(attrs, id.LogAttr())
+	}
 	var notReady *app.NotReadyError
 	if errors.As(err, &notReady) {
 		msg := string(notReady.State)
 		if notReady.Detail != "" {
 			msg = msg + ": " + notReady.Detail
 		}
-		slog.WarnContext(ctx, route+" failed",
-			append([]any{"status", http.StatusConflict, "code", "needs_human"}, logAttrs...)...)
+		slog.LogAttrs(ctx, slog.LevelWarn, route+" failed",
+			append(attrs, slog.Int("status", http.StatusConflict), slog.String("code", "needs_human"))...)
 		writeErrorEnvelope(w, http.StatusConflict, "needs_human", msg)
 		return
 	}
@@ -242,8 +247,8 @@ func failEnvelope(ctx context.Context, w http.ResponseWriter, route string, err 
 	if errors.As(err, &lookup) && !errors.Is(err, domain.ErrUnavailable) {
 		body.Stage = stageThreadLookup
 	}
-	slog.WarnContext(ctx, route+" failed",
-		append([]any{"status", status, "code", code, "stage", body.Stage}, logAttrs...)...)
+	slog.LogAttrs(ctx, slog.LevelWarn, route+" failed",
+		append(attrs, slog.Int("status", status), slog.String("code", code), slog.String("stage", body.Stage))...)
 	writeJSON(w, status, errorEnvelope{Error: body})
 }
 

@@ -144,8 +144,8 @@ class VoiceControllerHub:
         status = await self._client_for(guild_id).status(guild_id)
         if status.get("voice") == "connected" and status.get("channel_id") == channel_id:
             log.info(
-                "voice join for guild %s: adopting the controller's existing "
-                "connection (channel %s)", guild_id, channel_id,
+                "voice join: adopting the controller's existing connection",
+                extra={"discord.guild.id": guild_id, "discord.channel.id": channel_id},
             )
             self._warn_on_event_seq_gap(guild_id, status)
             return status
@@ -175,10 +175,12 @@ class VoiceControllerHub:
         ):
             return
         log.warning(
-            "voice event gap for guild %s: controller last_event_seq=%d but nora "
-            "last consumed %d — %d event(s) were emitted while nora was not "
-            "consuming; music state may be stale until the outbox re-delivers",
-            guild_id, controller_seq, consumed, controller_seq - consumed,
+            "voice event gap: controller last_event_seq=%d, last consumed=%d; "
+            "%d event(s) pending outbox redelivery, so music state may be stale",
+            controller_seq,
+            consumed,
+            controller_seq - consumed,
+            extra={"discord.guild.id": guild_id},
         )
 
     def _build_session(self, guild_id: str, state: dict[str, Any]) -> HttpVoiceSession:
@@ -208,7 +210,7 @@ class VoiceControllerHub:
         try:
             await session.disconnect()
         except VoiceControllerError as exc:
-            log.warning("voice exit for guild %s failed: %s", guild_id, exc)
+            log.warning("voice exit failed: %s", exc, extra={"discord.guild.id": guild_id})
             return False
         return True
 
@@ -237,7 +239,7 @@ class VoiceControllerHub:
         no longer recognises it, so nothing may stream through it again."""
         session = self._sessions.get(guild_id)
         if session is None:
-            log.info("speech for guild %s dropped: no voice session", guild_id)
+            log.info("speech dropped: no voice session", extra={"discord.guild.id": guild_id})
             return False
         try:
             await self._client_for(guild_id).stream(
@@ -246,13 +248,14 @@ class VoiceControllerHub:
             )
         except GenerationConflict as exc:
             log.warning(
-                "speech for guild %s dropped: %s — dropping the stale session",
-                guild_id, exc,
+                "speech dropped: %s — dropping the stale session",
+                exc,
+                extra={"discord.guild.id": guild_id},
             )
             self.drop(guild_id)
             return False
         except VoiceControllerError as exc:
-            log.warning("speech for guild %s failed: %s", guild_id, exc)
+            log.warning("speech failed: %s", exc, extra={"discord.guild.id": guild_id})
             return False
         return True
 
@@ -340,9 +343,9 @@ class VoiceControllerHub:
                 channel_id = status.get("channel_id")
                 if not isinstance(channel_id, str) or not channel_id:
                     log.warning(
-                        "boot voice adoption for guild %s: controller reports "
-                        "connected with no channel_id — nothing to adopt",
-                        guild_id,
+                        "boot voice adoption for guild: controller reports connected with no "
+                        "channel_id — nothing to adopt",
+                        extra={"discord.guild.id": guild_id},
                     )
                     continue
                 await self.join(guild_id, channel_id)
@@ -356,13 +359,15 @@ class VoiceControllerHub:
                 # learn to scroll past, and then the boot where adoption really
                 # did fail looks like the twenty before it.
                 log.info(
-                    "boot voice adoption for guild %s: the controller holds no "
-                    "connection for it — nothing to adopt", guild_id,
+                    "boot voice adoption for guild: the controller holds no connection for it — "
+                    "nothing to adopt",
+                    extra={"discord.guild.id": guild_id},
                 )
             except VoiceControllerError as exc:
                 log.warning(
-                    "boot voice adoption for guild %s failed: %s — will retry "
-                    "on the next join/send", guild_id, exc,
+                    "boot voice adoption failed: %s — will retry on the next join/send",
+                    exc,
+                    extra={"discord.guild.id": guild_id},
                 )
 
     def consume_event_id(self, event_id: str) -> bool:

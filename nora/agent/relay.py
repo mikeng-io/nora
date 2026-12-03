@@ -68,6 +68,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from ..domain.managed import Verdict
 from ..domain.models import PersonRef
@@ -205,8 +206,8 @@ class Relay:
             # Ingest admitted this turn from this room, so this is a wiring
             # fault; with no source there is no unit to compare, so refuse.
             log.error(
-                "relay refused: source %s/%s is not in policy",
-                from_platform, from_conversation_id,
+                "relay refused: source %s is not in policy",
+                from_platform, extra={GEN_AI_CONVERSATION_ID: from_conversation_id},
             )
             return self._refuse(
                 "unknown_source", "I can't tell which room I'm in well enough to do that."

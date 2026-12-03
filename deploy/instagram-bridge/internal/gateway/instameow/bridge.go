@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"instagram-bridge/internal/domain"
+	"instagram-bridge/internal/observability"
 	"instagram-bridge/internal/session"
 
 	"github.com/rs/zerolog"
@@ -467,7 +468,7 @@ func (b *Bridge) ensureSession(ctx context.Context, libLog zerolog.Logger) error
 	b.setState(domain.StateAuthenticated, "", false)
 	b.flushCookies()
 	self := b.selfSnapshot()
-	slog.InfoContext(ctx, "authenticated", "username", self.Username, "fbid", self.FBID, "igid", self.IGID)
+	slog.InfoContext(ctx, "authenticated", observability.UserNameKey, self.Username, observability.MessagingFBIDKey, self.FBID, observability.UserIDKey, self.IGID)
 	return nil
 }
 
@@ -844,7 +845,7 @@ func (b *Bridge) recordSelf(fbid int64, igid, username string) {
 	cached := b.selfSnapshot()
 	slog.Error("GetOwnFBID() returned 0: KEEPING the cached identity and NOT overwriting "+
 		"self.json. from_me, self-tag detection and the /react read-back all bind on this value.",
-		"username", username, "cached_fbid", cached.FBID)
+		observability.UserNameKey, username, observability.MessagingFBIDKey, cached.FBID)
 	if cached.FBID == "" {
 		// Nothing to protect. Record what LoadIndex did give us so /health can
 		// report the username, but leave the file alone: an identity with no

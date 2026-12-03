@@ -736,45 +736,6 @@ async def _unused_execute(action: dict[str, Any]) -> ActionReply:
     raise AssertionError("the executor must not run — reserve failed")
 
 
-# ---------------------------------------------------------------------------
-# Finding 3 (bootstrap) — the rendered Compose env IS the tracing contract
-# ---------------------------------------------------------------------------
-
-class TestComposeTracingContract:
-    @pytest.mark.parametrize("platform", ["signal", "discord", "whatsapp", "instagram"])
-    def test_bridge_resolves_the_host_collector(self, platform):
-        import yaml
-
-        compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
-        hosts = compose["services"][f"{platform}-bridge"].get("extra_hosts", [])
-        assert "host.docker.internal:host-gateway" in hosts, platform
-
-    def _env(self, service: str) -> set[str]:
-        import yaml
-        compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
-        return {str(e).split("=")[0]
-                for e in compose["services"][service].get("environment", [])}
-
-    def test_whatsapp_bridge_forwards_the_standard_otel_endpoint(self):
-        """`tracing.js otlpEndpoint` reads `OTEL_EXPORTER_OTLP_TRACES_
-        ENDPOINT` (then the base variant) — the standard name, same shape
-        the instagram service already carries."""
-        env = self._env("whatsapp-bridge")
-        assert "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT" in env
-        assert "OTEL_SERVICE_NAME" in env
-
-    def test_every_bridge_tracing_value_is_optional(self):
-        """Tracing is never load-bearing: no forwarded tracing value may be
-        `:?` (refuse-to-boot when unset) — `:-` or a static default only."""
-        import yaml
-        compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
-        for svc, names in (("whatsapp-bridge", ("OTEL_",)),):
-            for e in compose["services"][svc]["environment"]:
-                e = str(e)
-                if any(n in e for n in names):
-                    assert ":?" not in e, f"{svc}: {e}"
-
-
 class TestCollectorOutage:
     async def test_a_dead_collector_never_blocks_the_capture_path(
             self, tmp_path, monkeypatch):

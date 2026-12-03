@@ -370,8 +370,8 @@ class MusicPlayer:
         resolved = await self._source.resolve(query_or_url=track.url)
         if not resolved:
             log.warning(
-                "stale-stream retry for guild %s: %s (%s) no longer resolves — advancing",
-                self._guild_id, track.title, track.url,
+                "stale-stream retry: %s (%s) no longer resolves — advancing",
+                track.title, track.url, extra={"discord.guild.id": self._guild_id},
             )
             return None
         return _PendingPlay(
@@ -477,9 +477,8 @@ class MusicPlayer:
             # `_after_transition` evicts it and the persisted row gets
             # re-scanned next boot instead of blocking a fresh join.
             log.exception(
-                "voice connection dead for guild %s during persisted-session resume; "
-                "tearing down",
-                self._guild_id,
+                "voice connection dead during persisted-session resume; tearing down",
+                extra={"discord.guild.id": self._guild_id},
             )
             self._now_playing = None
             self._session_dead = True
@@ -642,8 +641,9 @@ class MusicPlayer:
                 # nothing distinguishing WHY: disabled, no seed, or a pick
                 # attempt that came back empty.
                 log.info(
-                    "autoplay check for guild %s: enabled=%s has_seed=%s",
-                    self._guild_id, self._autoplay_enabled, previous is not None,
+                    "autoplay check: enabled=%s has_seed=%s",
+                    self._autoplay_enabled, previous is not None,
+                    extra={"discord.guild.id": self._guild_id},
                 )
                 if (
                     self._autoplay_enabled and previous is not None
@@ -723,8 +723,8 @@ class MusicPlayer:
                 # fresh connection; `finish_pending` ends the session the
                 # way a stop does and a human `/music play` joins anew.
                 log.exception(
-                    "voice connection dead for guild %s; tearing down the session",
-                    self._guild_id,
+                    "voice connection dead; tearing down the session",
+                    extra={"discord.guild.id": self._guild_id},
                 )
                 return False, None, teardown_count
         return True, getattr(self._voice, "playback_id", None), teardown_count
@@ -777,10 +777,8 @@ class MusicPlayer:
                 and self._teardown_count != teardown_count_before
             ):
                 log.info(
-                    "guild %s: a stale play failure landed after an explicit "
-                    "stop/leave already ran — skipping its redundant (and "
-                    "possibly guild-row-destroying) cleanup",
-                    self._guild_id,
+                    "skipping stale play failure cleanup after an explicit stop/leave",
+                    extra={"discord.guild.id": self._guild_id},
                 )
                 return
             self._cancel_prewarm()
@@ -817,8 +815,9 @@ class MusicPlayer:
                     await self._voice.stop()
                 except Exception:
                     log.warning(
-                        "could not kill superseded playback for guild %s",
-                        self._guild_id, exc_info=True,
+                        "could not kill superseded playback",
+                        extra={"discord.guild.id": self._guild_id},
+                        exc_info=True,
                     )
             return
         await self._persist_session()

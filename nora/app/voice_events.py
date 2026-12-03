@@ -86,9 +86,10 @@ class VoiceEventConsumer:
         # about, which is a fail-OPEN.
         if guild_id not in self._hub.guild_ids:
             log.warning(
-                "voice event %s (%s) names guild %s, which has no configured "
-                "audio-controller ([speech.tts] sidecars) — refused",
-                event_id, event_type, guild_id,
+                "voice event %s (%s) refused: the guild has no audio-controller",
+                event_id,
+                event_type,
+                extra={"discord.guild.id": guild_id},
             )
             return 400, {"error": "unknown guild"}
         if self._hub.seen_event(event_id):
@@ -98,9 +99,12 @@ class VoiceEventConsumer:
             last = self._hub.last_event_seq(guild_id)
             if last is not None and event_seq > last + 1:
                 log.warning(
-                    "voice event seq gap for guild %s: last consumed %d, arrived "
-                    "%d — %d event(s) may have been lost while nora was down",
-                    guild_id, last, event_seq, event_seq - last - 1,
+                    "voice event seq gap for guild: last consumed %d, arrived %d — %d event(s) may "
+                    "have been lost while nora was down",
+                    last,
+                    event_seq,
+                    event_seq - last - 1,
+                    extra={"discord.guild.id": guild_id},
                 )
 
         try:
@@ -112,8 +116,10 @@ class VoiceEventConsumer:
             # attempt instead of a `duplicate` acknowledgement of work
             # that never happened.
             log.exception(
-                "voice event %s (%s) for guild %s failed — left unconsumed for retry",
-                event_id, event_type, guild_id,
+                "voice event %s (%s) failed — left unconsumed for retry",
+                event_id,
+                event_type,
+                extra={"discord.guild.id": guild_id},
             )
             return 500, {"error": "event processing failed; left unconsumed for retry"}
         # Commit the dedupe ONLY on success — and only now bookmark the

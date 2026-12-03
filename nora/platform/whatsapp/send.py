@@ -43,6 +43,7 @@ import logging
 from collections.abc import Awaitable, Callable, Set
 
 import aiohttp
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from ...domain.media import parse_media_type
 from ...domain.models import ConversationTarget
@@ -147,20 +148,32 @@ class WhatsAppSender:
                         platform_message_id=_sent_message_id(body))
                 if resp.status == 429:
                     retry_after = _retry_after_seconds(resp.headers.get("Retry-After"))
-                    log.error("send rate-limited: HTTP 429 (conversation=%s)", conversation_id)
+                    log.error(
+                        "send rate-limited: HTTP 429",
+                        extra={GEN_AI_CONVERSATION_ID: conversation_id},
+                    )
                     return SendResult(ok=False, retryable=True, retry_after=retry_after)
                 if resp.status == 503:
                     # The WhatsApp socket is down. Transient by definition —
                     # the bridge reconnects on its own, so the caller may
                     # back off and retry rather than latch a failure.
-                    log.error("send failed: bridge not connected (conversation=%s)",
-                              conversation_id)
+                    log.error(
+                        "send failed: bridge not connected",
+                        extra={GEN_AI_CONVERSATION_ID: conversation_id},
+                    )
                     return SendResult(ok=False, retryable=True)
-                log.error("send failed: HTTP %s (conversation=%s)",
-                          resp.status, conversation_id)
+                log.error(
+                    "send failed: HTTP %s",
+                    resp.status,
+                    extra={GEN_AI_CONVERSATION_ID: conversation_id},
+                )
                 return SendResult(ok=False)
         except Exception as exc:               # noqa: BLE001 — a send failure is never fatal
-            log.error("send failed: %s (conversation=%s)", type(exc).__name__, conversation_id)
+            log.error(
+                "send failed: %s",
+                type(exc).__name__,
+                extra={GEN_AI_CONVERSATION_ID: conversation_id},
+            )
             return SendResult(ok=False)
 
     async def send(
@@ -174,11 +187,9 @@ class WhatsAppSender:
         attachments: tuple[OutboundAttachment, ...] = (),
         request_id: str = "",
     ) -> SendResult:
-        # Logs name a 1:1 chat "dm", never its JID: a phone number in a log
-        # line is an identifier at rest in a file the operator greps.
-        where = target.conversation_id
+        conversation_id = target.conversation_id
+        log_fields = {GEN_AI_CONVERSATION_ID: conversation_id}
         if target.conversation_type == "dm":
-            where = "dm"
             if self._dm_gate is not None:
                 if not await self._dm_gate(target.conversation_id):
                     log.error("refusing a direct message to a JID "
@@ -207,7 +218,7 @@ class WhatsAppSender:
                 if i == 0 and text:
                     payload["caption"] = text
                 result = await self._post(
-                    "/send-media", payload, conversation_id=where,
+                    "/send-media", payload, conversation_id=conversation_id,
                 )
                 if not result.ok:
                     # Earlier pieces DID land: `ok=False` alone would invite
@@ -218,8 +229,8 @@ class WhatsAppSender:
                     return SendResult(ok=False, uncertain=True) if i > 0 else result
                 if result.platform_message_id:
                     ids.append(result.platform_message_id)
-            log.info("sent %d attachment(s) to %s (id=%s)",
-                     len(attachments), where, request_id)
+            log.info("sent %d attachment(s) (id=%s)",
+                     len(attachments), request_id, extra=log_fields)
             return SendResult(
                 ok=True, timestamp=result.timestamp,
                 platform_message_id=ids[-1] if ids else None,
@@ -227,11 +238,10 @@ class WhatsAppSender:
 
         result = await self._post(
             "/send", {"jid": target.conversation_id, "text": text},
-            conversation_id=where,
+            conversation_id=conversation_id,
         )
         if result.ok:
-            log.info("sent %d chars to %s (id=%s)",
-                     len(text), where, request_id)
+            log.info("sent %d chars (id=%s)", len(text), request_id, extra=log_fields)
             if result.platform_message_id:
                 return SendResult(
                     ok=True, timestamp=result.timestamp,

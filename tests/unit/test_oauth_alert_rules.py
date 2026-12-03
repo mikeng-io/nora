@@ -19,20 +19,19 @@ def test_the_rules_read_series_the_keeper_declares_and_sets():
 
     source = Path(oauth_keepalive.__file__).read_text()
     for name in ('OAuthRefreshStale', 'OAuthRefreshRefused', 'OAuthAccessTokenExpired'):
-        for metric in re.findall(r'nora_[a-z_]+', _rules()[name]['query']):
-            instrument = metric.removesuffix("_seconds").replace("_", ".")
-            assert f'"{instrument}"' in source
+        instruments = re.findall(r'\{"(nora\.[a-z.]+)"\}', _rules()[name]['query'])
+        assert instruments and all(f'"{instrument}"' in source for instrument in instruments)
 
 
 def test_the_oauth_comparison_boundaries_are_preserved():
     rules = _rules()
     assert rules['OAuthRefreshStale']['query'] == (
-        '(time() - nora_oauth_last_refresh_timestamp_seconds) '
-        '> bool (2 * nora_oauth_refresh_interval_seconds)')
+        '(time() - {"nora.oauth.last.refresh.timestamp"}) '
+        '> bool (2 * {"nora.oauth.refresh.interval"})')
     assert rules['OAuthAccessTokenExpired']['query'] == (
-        '(nora_oauth_access_expiry_timestamp_seconds > bool 0) '
-        '* (nora_oauth_access_expiry_timestamp_seconds < bool time())')
-    assert rules['OAuthRefreshRefused']['query'] == 'nora_oauth_refresh_refused'
+        '({"nora.oauth.access.expiry.timestamp"} > bool 0) '
+        '* ({"nora.oauth.access.expiry.timestamp"} < bool time())')
+    assert rules['OAuthRefreshRefused']['query'] == '{"nora.oauth.refresh.refused"}'
     assert rules['OAuthRefreshRefused']['op'] == 'equal'
     assert rules['OAuthRefreshRefused']['target'] == 1
     for name, window in (('OAuthRefreshStale', '15m'), ('OAuthAccessTokenExpired', '30m')):

@@ -848,8 +848,8 @@ async def seed_watermarks(
             )
             seeded += 1
             log.info(
-                "seeded dream watermark: adaptor=%s scope=%s from %s at %d",
-                adaptor.name, key, origin, inherited,
+                "seeded dream watermark: adaptor=%s from %s at %d",
+                adaptor.name, origin, inherited, extra={"nora.dreamer.key": key},
             )
     return seeded
 
@@ -1040,8 +1040,8 @@ async def _dream_adaptor_once(
         _DREAM_BATCH_SHRUNK.add(1, {"adaptor": adaptor.name})
         log.warning(
             "dream batch shrunk after %d consecutive failures: adaptor=%s "
-            "scope=%s limit=%d (from %d)",
-            failure_count, adaptor.name, key, limit, base_limit,
+            "limit=%d (from %d)",
+            failure_count, adaptor.name, limit, base_limit, extra={"nora.dreamer.key": key},
         )
     batch = await record.since(
         conversation_id=key, after_id=watermark, limit=limit)
@@ -1373,11 +1373,11 @@ async def dream_loop(
                 # that is not ours is an ORDINARY failure, not a wedge.
                 _DREAM_UNIT_TIMEOUT.add(1, {"adaptor": adaptor.name})
                 log.error(
-                    "dream unit timed out after %.0fs (adaptor=%s key=%s) — "
+                    "dream unit timed out after %.0fs (adaptor=%s) — "
                     "[dreamer] max_unit_hold_seconds fired and the whole "
                     "cycle did not return; the unit is released rather than "
                     "held forever (issue #191)",
-                    max_unit_hold_seconds, adaptor.name, key,
+                    max_unit_hold_seconds, adaptor.name, extra={"nora.dreamer.key": key},
                 )
                 # DELIBERATELY NOT `_count_failure(unit)`. The exponential
                 # backoff exists for a provider outage, where retrying at

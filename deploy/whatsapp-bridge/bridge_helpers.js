@@ -859,22 +859,6 @@ export function buildMediaPayload({ mediaType, buffer, filename, caption, mimety
   }
 }
 
-// -- Logging -----------------------------------------------------------------
-
-/**
- * Redact a JID to its last 4 user digits + domain: enough to correlate
- * log lines, never enough to reconstruct a number. Message text is never
- * logged anywhere in the bridge.
- */
-export function redactJid(value) {
-  const raw = String(value || '').trim();
-  if (!raw) return '';
-  const domain = jidDomain(raw);
-  const digits = jidUserDigits(raw);
-  const suffix = digits ? digits.slice(-4) : raw.slice(0, 4);
-  return `…${suffix}${domain ? `@${domain}` : ''}`;
-}
-
 export function ensureDir(dir) {
   mkdirSync(dir, { recursive: true });
 }

@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import logging
 
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
+
 from nora.domain.ports import Roster
 
 from . import directory
@@ -67,13 +69,18 @@ class SignalRoster:
                 base_url=self._base_url, account=self._account, timeout=self._timeout,
             )
         except directory.DirectoryError as exc:
-            log.warning("roster unavailable for %s: %s", conversation_id, exc)
+            log.warning(
+                "roster unavailable: %s",
+                exc,
+                extra={GEN_AI_CONVERSATION_ID: conversation_id},
+            )
             return Roster(available=False)
         for group in groups:
             if group.id == conversation_id:
                 return Roster(available=True, members=group.members)
         log.warning(
-            "roster unavailable: signal-cli did not list conversation %s at all "
-            "(stale group state? see CLAUDE.md constraint 3)", conversation_id,
+            "roster unavailable: signal-cli did not list this conversation (stale group "
+            "state? see CLAUDE.md constraint 3)",
+            extra={GEN_AI_CONVERSATION_ID: conversation_id},
         )
         return Roster(available=False)

@@ -36,11 +36,11 @@ _R90_PERSONS = Persons(
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-
 RULE_TESTS = {
     "A5": "test_one_provider_per_signal_from_env_only",
     "A6": "test_log_record_carries_active_span",
     "A8": "test_silent_failure_matrix",
+    "DEC-0": "test_identifiers_hashed_and_coordinates_removed",
     "DEC-5": "test_trace_attributes_carry_the_provenance_fields",
     "DEC-26": "test_the_agent_is_named_so_a_trace_can_be_found",
     "DEC-141": "test_capture_to_delivery_is_one_trace",

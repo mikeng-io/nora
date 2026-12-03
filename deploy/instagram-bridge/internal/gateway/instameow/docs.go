@@ -234,7 +234,7 @@ func docAnswer(span trace.Span, label string, d webDoc, raw []byte, errs []graph
 		e := all[0]
 		if present && d.partialOK {
 			slog.Warn("graphql document answered with its data and errors; the data is read",
-				"document", d.friendlyName, "errors", len(all), "code", e.Code, "summary", e.Summary)
+				"document", d.friendlyName, "errors", len(all), "code", e.Code)
 			return http.StatusOK, raw, nil
 		}
 		span.SetAttributes(

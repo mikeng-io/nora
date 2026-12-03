@@ -116,9 +116,6 @@ def _requester_voice_channel(interaction: discord.Interaction) -> discord.VoiceC
     return channel if isinstance(channel, discord.VoiceChannel) else None
 
 
-def _who(interaction: discord.Interaction) -> str:
-    return f"{interaction.user}({interaction.user.id})"
-
 
 def _reply_for(outcome: PlayOutcome) -> str:
     """Thin dispatch over the canonical message table — the table owns the
@@ -233,8 +230,9 @@ class MusicCommands(app_commands.Group):
             return
         guild_id = str(interaction.guild_id)
         log.info(
-            "music command: /music play guild=%s user=%s query=%r",
-            guild_id, _who(interaction), query,
+            "music command: /music play query=%r",
+            query,
+            extra={"discord.guild.id": guild_id, "user.id": interaction.user.id},
         )
         channel = _requester_voice_channel(interaction)
         # The auto-join gate: a FRESH session
@@ -256,7 +254,9 @@ class MusicCommands(app_commands.Group):
                 else m.not_in_allowed_guild_line()
             )
             log.info(
-                "music command: /music play guild=%s -> rejected (%s)", guild_id, decision,
+                "music command: /music play -> rejected (%s)",
+                decision,
+                extra={"discord.guild.id": guild_id},
             )
             await interaction.response.send_message(line, ephemeral=True)
             return
@@ -288,21 +288,25 @@ class MusicCommands(app_commands.Group):
             # Without this, the already-deferred interaction is left
             # unresolved and Discord shows "The application did not respond"
             # with nothing in the logs to explain why.
-            log.exception("music play failed for guild %s", guild_id)
+            log.exception("music play failed", extra={"discord.guild.id": guild_id})
             await interaction.followup.send(
                 m.join_failed_line(), ephemeral=True, silent=True,
             )
             return
         if outcome is None:
             log.info(
-                "music command: /music play guild=%s -> rejected (not in a voice channel)",
-                guild_id,
+                "music command: /music play -> rejected (not in a voice channel)",
+                extra={"discord.guild.id": guild_id},
             )
             await interaction.followup.send(
                 m.join_voice_channel_line(), ephemeral=True, silent=True,
             )
             return
-        log.info("music command: /music play guild=%s -> %s", guild_id, outcome.status)
+        log.info(
+            "music command: /music play -> %s",
+            outcome.status,
+            extra={"discord.guild.id": guild_id},
+        )
         if outcome.status == "nothing_found":
             await interaction.followup.send(_reply_for(outcome), silent=True)
             return
@@ -315,7 +319,10 @@ class MusicCommands(app_commands.Group):
         if interaction.guild_id is None:
             return
         guild_id = str(interaction.guild_id)
-        log.info("music command: /music skip guild=%s user=%s", guild_id, _who(interaction))
+        log.info(
+            "music command: /music skip",
+            extra={"discord.guild.id": guild_id, "user.id": interaction.user.id},
+        )
         await interaction.response.defer()
         try:
             skipped = await self._manager.skip(guild_id)
@@ -324,7 +331,7 @@ class MusicCommands(app_commands.Group):
             # interaction unresolved ("The application did not respond") —
             # the manager's own `commit_pending` errors are already logged
             # there, so this is just the reply.
-            log.exception("music skip failed for guild %s", guild_id)
+            log.exception("music skip failed", extra={"discord.guild.id": guild_id})
             await interaction.followup.send(m.controller_unavailable_line(), silent=True)
             return
         if skipped is None:
@@ -343,8 +350,9 @@ class MusicCommands(app_commands.Group):
             return
         guild_id = str(interaction.guild_id)
         log.info(
-            "music command: /music top guild=%s user=%s position=%s",
-            guild_id, _who(interaction), position,
+            "music command: /music top position=%s",
+            position,
+            extra={"discord.guild.id": guild_id, "user.id": interaction.user.id},
         )
         await interaction.response.defer()
         moved = await self._manager.top(guild_id, position)
@@ -378,7 +386,10 @@ class MusicCommands(app_commands.Group):
         if interaction.guild_id is None:
             return
         guild_id = str(interaction.guild_id)
-        log.info("music command: /music pause guild=%s user=%s", guild_id, _who(interaction))
+        log.info(
+            "music command: /music pause",
+            extra={"discord.guild.id": guild_id, "user.id": interaction.user.id},
+        )
         await interaction.response.defer()
         try:
             ok = await self._manager.pause(guild_id)
@@ -388,7 +399,7 @@ class MusicCommands(app_commands.Group):
             await interaction.followup.send(m.cannot_pause_now_line(), silent=True)
             return
         except VoiceControllerError:
-            log.exception("music pause failed for guild %s", guild_id)
+            log.exception("music pause failed", extra={"discord.guild.id": guild_id})
             await interaction.followup.send(m.controller_unavailable_line(), silent=True)
             return
         await interaction.followup.send(
@@ -400,7 +411,10 @@ class MusicCommands(app_commands.Group):
         if interaction.guild_id is None:
             return
         guild_id = str(interaction.guild_id)
-        log.info("music command: /music resume guild=%s user=%s", guild_id, _who(interaction))
+        log.info(
+            "music command: /music resume",
+            extra={"discord.guild.id": guild_id, "user.id": interaction.user.id},
+        )
         await interaction.response.defer()
         try:
             ok = await self._manager.resume(guild_id)
@@ -408,7 +422,7 @@ class MusicCommands(app_commands.Group):
             await interaction.followup.send(m.cannot_pause_now_line(), silent=True)
             return
         except VoiceControllerError:
-            log.exception("music resume failed for guild %s", guild_id)
+            log.exception("music resume failed", extra={"discord.guild.id": guild_id})
             await interaction.followup.send(m.controller_unavailable_line(), silent=True)
             return
         await interaction.followup.send(
@@ -420,7 +434,10 @@ class MusicCommands(app_commands.Group):
         if interaction.guild_id is None:
             return
         guild_id = str(interaction.guild_id)
-        log.info("music command: /music stop guild=%s user=%s", guild_id, _who(interaction))
+        log.info(
+            "music command: /music stop",
+            extra={"discord.guild.id": guild_id, "user.id": interaction.user.id},
+        )
         await interaction.response.defer()
         try:
             await self._manager.stop(guild_id)
@@ -428,7 +445,7 @@ class MusicCommands(app_commands.Group):
             # `MusicPlayer.stop` deletes the persisted row before
             # this can be raised (a controller outage), so the session is
             # already gone even though the reply below reports the outage.
-            log.exception("music stop failed for guild %s", guild_id)
+            log.exception("music stop failed", extra={"discord.guild.id": guild_id})
             await interaction.followup.send(m.controller_unavailable_line(), silent=True)
             return
         await interaction.followup.send(m.stopped_line(), silent=True)
@@ -442,8 +459,9 @@ class MusicCommands(app_commands.Group):
             return
         guild_id = str(interaction.guild_id)
         log.info(
-            "music command: /music volume guild=%s user=%s percent=%s",
-            guild_id, _who(interaction), percent,
+            "music command: /music volume percent=%s",
+            percent,
+            extra={"discord.guild.id": guild_id, "user.id": interaction.user.id},
         )
         await interaction.response.defer()
         # Discord's own UI already enforces 0-200 via Range above; the
@@ -453,7 +471,7 @@ class MusicCommands(app_commands.Group):
         try:
             result = await self._manager.set_volume(guild_id, percent / 100.0)
         except VoiceControllerError:
-            log.exception("music volume failed for guild %s", guild_id)
+            log.exception("music volume failed", extra={"discord.guild.id": guild_id})
             await interaction.followup.send(m.controller_unavailable_line(), silent=True)
             return
         if result is None:
@@ -543,8 +561,8 @@ async def resume_persisted_sessions(
             not member.bot for member in channel.members
         ):
             log.info(
-                "not resuming music session for guild %s (channel gone or empty)",
-                session.guild_id,
+                "not resuming music session (channel gone or empty)",
+                extra={"discord.guild.id": session.guild_id},
             )
             await manager.discard_persisted_session(session.guild_id)
             continue
@@ -568,4 +586,7 @@ async def resume_persisted_sessions(
                 ),
             )
         except Exception:
-            log.exception("failed to resume music session for guild %s", session.guild_id)
+            log.exception(
+                "failed to resume music session",
+                extra={"discord.guild.id": session.guild_id},
+            )

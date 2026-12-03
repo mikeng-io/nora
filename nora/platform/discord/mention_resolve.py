@@ -101,18 +101,20 @@ async def fetch_named_members(
         ):
             if resp.status != 200:
                 log.warning(
-                    "member read for guild %s returned HTTP %s; mentions unresolved",
-                    guild_id, resp.status,
+                    "member read returned HTTP %s; mentions unresolved",
+                    resp.status,
+                    extra={"discord.guild.id": guild_id},
                 )
                 return {}
             body = await resp.json()
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 — the route degrades to unavailable
         log.warning(
-            "member read for guild %s failed; mentions unresolved", guild_id, exc_info=True,
+            "member read failed; mentions unresolved",
+            extra={"discord.guild.id": guild_id, "error.type": type(exc).__name__},
         )
         return {}
     if not isinstance(body, list):
-        log.warning("member read for guild %s returned a non-list body", guild_id)
+        log.warning("member read returned a non-list body", extra={"discord.guild.id": guild_id})
         return {}
 
     by_name: dict[str, list[str]] = {}

@@ -38,6 +38,7 @@ from __future__ import annotations
 import logging
 
 from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.access import IdentityAccess
 from nora.domain.models import NormalizedMessage
@@ -71,12 +72,11 @@ async def run(
     _DENIED_CONVERSATIONS.add(1, {"platform": message.platform})
     # A 1:1 chat's id is the person's number, so it is named "dm" here: the
     # operator admits a known person's DM by the id identity.toml already holds.
-    where = "dm" if message.conversation_type == "dm" else message.conversation_id
+    visible_conversation_id = "dm" if message.conversation_type == "dm" else message.conversation_id
     log.warning(
-        "message from a conversation that is not in policy.toml "
-        "(platform=%s conversation_id=%s) — not recorded, not answered. "
-        "Run `nora groups` to see its name beside this id.",
+        "message from a conversation that is not in policy.toml (platform=%s ) — not recorded, not "
+        "answered. Run `nora groups` to see its name beside this id.",
         message.platform,
-        where,
+        extra={GEN_AI_CONVERSATION_ID: visible_conversation_id},
     )
     return False

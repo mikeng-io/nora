@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Provision SigNoz alert channels and rules from deploy/signoz/alerts/rules.yaml.
 
-The 19 Prometheus rules port 1:1 as declarative entries; this script is the
-minimal applier, not a framework — read the YAML, upsert the notification
-channel, upsert every rule, print what it changed. The API contract is the
-one the pinned backend actually serves (verified against signoz:v0.148.1):
+Read the declared rules, upsert their notification channel and rules, and
+report API status. The pinned backend (signoz:v0.148.1) serves these shapes:
 
 * channels: `GET/POST/PUT /api/v1/channels`, Alertmanager receiver shape
   (`webhook_configs` — a URL, send_resolved). Rules reference channels by
@@ -22,7 +20,7 @@ one the pinned backend actually serves (verified against signoz:v0.148.1):
   `a - b or a`) — a filtered series would fire on one bad point and linger
   after recovery. There is no seconds-granularity `absentFor` — the API
   field exists but the backend multiplies it by MINUTES, so this script
-  refuses to write it; absence is `absent()` in the query itself.
+  refuses to write it; absence uses `absent_over_time()` in the query itself.
 
 Access is a SigNoz API key from the environment or the runtime secret store
 (`SIGNOZ_API_KEY` / `NORA_SIGNOZ_API_KEY`; secret.toml-style, a name never a
@@ -311,14 +309,15 @@ def main() -> int:
     # create a second copy of every rule under a new id. A failed list is a
     # stop, never a "no rules exist" assumption (the R-27 shape).
     code, rules_resp = _req(args.api, key, "GET", "/api/v2/rules")
-    if code != 200:
-        print(f"list rules: HTTP {code}", file=sys.stderr)
+    data = rules_resp.get("data")
+    rows = data.get("rules") if isinstance(data, dict) else data
+    if code != 200 or not isinstance(rows, list):
+        print(f"list rules: HTTP {code} or invalid response", file=sys.stderr)
         return 2
-    existing_rules: dict[str, str] = {}
-    rows = rules_resp.get("data") or {}
-    for r in (rows.get("rules") if isinstance(rows, dict) else rows) or []:
-        if isinstance(r, dict) and r.get("alert") and r.get("id"):
-            existing_rules[r["alert"]] = r["id"]
+    if any(not isinstance(row, dict) or not row.get("alert") or not row.get("id") for row in rows):
+        print("list rules: incomplete rule record", file=sys.stderr)
+        return 2
+    existing_rules = {row["alert"]: row["id"] for row in rows}
     ok, failed = 0, []
     for r in rules:
         payload = _rule_payload(r["name"], r, defaults, channel)

@@ -102,5 +102,5 @@ export async function exerciseInstrumentation(t) {
     if (probe.child.kill('SIGTERM')) assert.deepEqual(await probe.result, [143, null], probe.output());
   }
 
-  return { sink, mediaRequests, mediaPort };
+  return { sink, mediaRequests, mediaPort, output: probe.output() };
 }

@@ -1,5 +1,21 @@
 import pino from 'pino';
 
+export const logIdentifier = Object.freeze({
+  conversation: 'gen_ai.conversation.id',
+  message: 'messaging.message.id',
+  user: 'user.id',
+});
+
+// Pino's OTLP instrumentation receives the original record. Keep platform
+// identifiers out of the separate container log.
+const stdout = {
+  write(line) {
+    const record = JSON.parse(line);
+    for (const key of Object.values(logIdentifier)) delete record[key];
+    process.stdout.write(JSON.stringify(record) + '\n');
+  },
+};
+
 export const logger = pino({
   // Baileys warnings can carry raw stanzas, key material and exception text.
   // Keep the warning's message and bounded diagnostics at the source.
@@ -14,7 +30,7 @@ export const logger = pino({
     ],
     remove: true,
   },
-});
+}, stdout);
 
 export function jlog(event, fields = {}) {
   const level = event === 'capture.halt' || event === 'capture.drain_error' ? 'warn' : 'info';

@@ -81,8 +81,9 @@ instead of adopting the standard and letting the backend consume it.
 - One collector and one backend are a single failure domain. An external
   dead-man check remains outside this design.
 - A trace can stay open for as long as a message waits in the queue. Tail
-  sampling must wait long enough, or late spans are decided apart from their
-  trace.
+  sampling must wait long enough: a span arriving after the decision follows
+  it, so a late error on a dropped routine trace is kept only as its log
+  record and metric.
 - Redaction moves to the collector. An identifier now reaches the collector's
   memory before it is removed; the boundary is the host, which already holds
   the record.

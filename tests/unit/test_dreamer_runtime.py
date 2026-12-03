@@ -1043,8 +1043,8 @@ def test_a_scope_keyed_grant_for_an_unknown_room_falls_back_closed_and_says_so(
     assert recorded_metrics.get(
         'nora.dream.home.room.missing', adaptor="culture", unit="",
     ) == 1
-    said = [r.getMessage() for r in caplog.records]
-    assert any("'g-unknown'" in m and "scope" in m for m in said), said
+    said = [(r.getMessage(), getattr(r, "nora.dreamer.key", None)) for r in caplog.records]
+    assert [k for m, k in said if "scope" in m and "g-unknown" not in m] == ["g-unknown"], said
 
 
 def test_two_broken_scopes_are_logged_SEPARATELY_not_collapsed_onto_one():
@@ -1064,9 +1064,9 @@ def test_two_broken_scopes_are_logged_SEPARATELY_not_collapsed_onto_one():
                 adaptor="culture", grant=AdaptorGrant(home_room=True),
             )
 
-    said = [r.getMessage() for r in records]
+    said = [getattr(r, "nora.dreamer.key", None) for r in records]
     assert len(said) == 2, said
-    assert any("'g1'" in m for m in said) and any("'g2'" in m for m in said)
+    assert sorted(said) == ["g1", "g2"]
 
 
 @contextlib.contextmanager

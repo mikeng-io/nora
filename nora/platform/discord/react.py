@@ -123,10 +123,13 @@ class DiscordReactor:
                     if code == _UNKNOWN_EMOJI:
                         return ReactionResult(ok=True, supported=True)
                     log.warning(
-                        "reaction DELETE 404 with code %s (channel=%s, message=%s) "
-                        "— the message or channel could not be addressed, which is "
-                        "not the same as the reaction already being gone",
-                        code, channel_id, message_id,
+                        "reaction DELETE 404 with code %s — the message or channel could not be "
+                        "addressed, which is not the same as the reaction already being gone",
+                        code,
+                        extra={
+                            "discord.channel.id": channel_id,
+                            "messaging.message.id": message_id,
+                        },
                     )
                     return ReactionResult(ok=False, supported=True)
                 # 429 is reported as an ordinary failure, NOT retried:
@@ -134,13 +137,22 @@ class DiscordReactor:
                 # reaction is decoration whose moment has passed by the time a
                 # backoff would elapse. `indicate` counts it and moves on.
                 if resp.status == 429:
-                    log.warning("reaction rate-limited: HTTP 429 (channel=%s)", channel_id)
+                    log.warning(
+                        "reaction rate-limited: HTTP 429",
+                        extra={"discord.channel.id": channel_id},
+                    )
                     return ReactionResult(ok=False, supported=True)
                 log.warning(
-                    "reaction %s returned HTTP %s (channel=%s)", method, resp.status, channel_id
+                    "reaction %s returned HTTP %s",
+                    method,
+                    resp.status,
+                    extra={"discord.channel.id": channel_id},
                 )
                 return ReactionResult(ok=False, supported=True)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 — the route degrades to unavailable
             # Never raises, for the reason in the module docstring.
-            log.warning("discord reaction failed (channel=%s)", channel_id, exc_info=True)
+            log.warning(
+                "discord reaction failed",
+                extra={"discord.channel.id": channel_id, "error.type": type(exc).__name__},
+            )
             return ReactionResult(ok=False, supported=True)

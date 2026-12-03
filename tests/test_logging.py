@@ -100,15 +100,16 @@ def test_formatter_includes_the_tagging_path_fields(tmp_path):
     logging.getLogger("nora.test").info(
         "tag start",
         extra={
-            "tag_id": "t1", "conversation_id": "g1", "sender_id": "+1",
+            "tag_id": "t1", "gen_ai.conversation.id": "g1", "user.id": "synthetic-sender",
             "person_id": "miles", "doctrine_sha256": "abc", "stage": "invoke",
             "latency_ms": 42, "trace_id": "tr1",
         },
     )
     record = _last_line(path)
-    for key in ("tag_id", "conversation_id", "sender_id", "person_id",
-                "doctrine_sha256", "stage", "latency_ms", "trace_id"):
+    for key in ("tag_id", "person_id", "doctrine_sha256", "stage", "latency_ms", "trace_id"):
         assert key in record
+    assert {"gen_ai.conversation.id", "user.id"}.isdisjoint(record)
+    assert "synthetic-sender" not in path.read_text()
 
 
 def test_secret_never_logged_in_the_message(tmp_path):

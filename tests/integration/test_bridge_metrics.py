@@ -84,7 +84,7 @@ def rendered_service_bearers(tmp_path, api_override):
     values = {
         **_DOTENV, "NORA_BRIDGE_TOKEN": LEGACY_TOKEN,
         "SIGNOZ_CLICKHOUSE_PASSWORD": "11" * 32,
-        "SIGNOZ_POSTGRES_PASSWORD": "22" * 32, "SIGNOZ_JOURNAL_GID": "0",
+        "SIGNOZ_POSTGRES_PASSWORD": "22" * 32,
         "NORA_DEPLOYMENT_ENVIRONMENT": "generated-test",
     }
     if api_override is not None:
@@ -142,7 +142,7 @@ async def test_durable_capture_records_an_event_with_the_configured_service_bear
 @pytest.mark.parametrize("deployment_environment", [None, "", "generated-test"])
 def test_backend_rejects_unknown_deployment_environment(tmp_path, deployment_environment):
     values = {"SIGNOZ_CLICKHOUSE_PASSWORD": "generated-clickhouse",
-              "SIGNOZ_POSTGRES_PASSWORD": "generated-postgres", "SIGNOZ_JOURNAL_GID": "0"}
+              "SIGNOZ_POSTGRES_PASSWORD": "generated-postgres"}
     if deployment_environment is not None:
         values["NORA_DEPLOYMENT_ENVIRONMENT"] = deployment_environment
     envfile = tmp_path / "generated.env"

@@ -76,7 +76,10 @@ class DiscordCommands(app_commands.Group):
             )
             await interaction.response.send_message(line, ephemeral=True)
             return
-        log.info("discord command: /discord join guild=%s channel=%s", guild_id, channel_id)
+        log.info(
+            "discord command: /discord join",
+            extra={"discord.guild.id": guild_id, "discord.channel.id": channel_id},
+        )
         await interaction.response.defer(ephemeral=True)
         if self._hub is None:
             await interaction.followup.send(m.join_failed_line(), ephemeral=True)
@@ -87,7 +90,7 @@ class DiscordCommands(app_commands.Group):
         try:
             await self._hub.join(guild_id, channel_id)
         except VoiceControllerError:
-            log.exception("voice join failed for guild %s", guild_id)
+            log.exception("voice join failed", extra={"discord.guild.id": guild_id})
             await interaction.followup.send(m.join_failed_line(), ephemeral=True)
             return
         await interaction.followup.send(m.joined_voice_line())
@@ -119,7 +122,7 @@ class DiscordCommands(app_commands.Group):
             )
             await interaction.response.send_message(line, ephemeral=True)
             return
-        log.info("discord command: /discord exit guild=%s", guild_id)
+        log.info("discord command: /discord exit", extra={"discord.guild.id": guild_id})
         await interaction.response.defer(ephemeral=True)
         try:
             if self._manager is not None:
@@ -128,7 +131,7 @@ class DiscordCommands(app_commands.Group):
         except VoiceControllerError:
             # A controller outage mid-exit must still resolve the deferred
             # interaction.
-            log.exception("discord exit failed for guild %s", guild_id)
+            log.exception("discord exit failed", extra={"discord.guild.id": guild_id})
             await interaction.followup.send(m.controller_unavailable_line(), ephemeral=True)
             return
         await interaction.followup.send(

@@ -59,6 +59,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from opentelemetry.metrics import CallbackOptions, Observation, get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.app.proactive_screen import PROACTIVE_KIND, ProactiveScreen
 from nora.domain.reminders import (
@@ -188,9 +189,10 @@ class HeartbeatLoop:
                 # same batch still gets its tick, and the batch's tail is not
                 # silently skipped until the fault clears.
                 log.exception(
-                    "heartbeat: %d reminder(s) for %s in %s failed; "
+                    "heartbeat: %d reminder(s) for %s failed; "
                     "the rest of the tick continues",
-                    len(rows), rows[0].requester_person_id, turn_key[1],
+                    len(rows), rows[0].requester_person_id,
+                    extra={GEN_AI_CONVERSATION_ID: turn_key[1]},
                 )
                 STAGE_UNAVAILABLE.add(1, {"stage": 'heartbeat'})
         # Only a tick that got here counts as a tick. A pass that raised leaves
@@ -244,8 +246,8 @@ class HeartbeatLoop:
             # under continuous tag load could starve its own reminders
             # indefinitely. The series counts TURNS per tick rather than
             # distinct reminders.
-            log.info("heartbeat deferred %d reminder(s) in %s: slot held",
-                     len(allowed), slot[1])
+            log.info("heartbeat deferred %d reminder(s): slot held",
+                     len(allowed), extra={GEN_AI_CONVERSATION_ID: slot[1]})
             _HEARTBEAT_DEFERRALS.add(1)
             return
         try:
@@ -307,8 +309,10 @@ class HeartbeatLoop:
                 allowed.append(row)
                 continue
             log.warning(
-                "reminder %s not fired: %s is no longer allowed in %s",
-                row.id, row.requester_person_id, row.conversation_id,
+                "reminder %s not fired: %s is no longer allowed",
+                row.id,
+                row.requester_person_id,
+                extra={GEN_AI_CONVERSATION_ID: row.conversation_id},
             )
             await self._resolve_all(
                 [row], ReminderState.FAILED, outcome="failed_policy", now=now,
@@ -395,7 +399,10 @@ class HeartbeatLoop:
         try:
             outcome = await self._fire(firing)
         except Exception:
-            log.exception("fire turn failed in %s", firing[0].conversation_id)
+            log.exception(
+                "fire turn failed",
+                extra={GEN_AI_CONVERSATION_ID: firing[0].conversation_id},
+            )
             await self._resolve_all(
                 firing, ReminderState.FAILED, outcome="failed_error", now=now,
             )

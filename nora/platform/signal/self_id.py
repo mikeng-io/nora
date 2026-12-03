@@ -173,8 +173,9 @@ async def derive_identifiers(
     except Exception as exc:  # noqa: BLE001 -- enrichment is never fatal; it is counted instead
         log.warning(
             "could not derive Nora's own id forms from the signal-cli daemon "
-            "at %s: %s — R-12 falls back to equality against %s",
-            base_url, exc, primary,
+            "at %s — R-12 falls back to the configured account",
+            base_url,
+            extra={"account.id": primary, "error.type": type(exc).__name__},
         )
         _degraded("unreachable")
         return _publish()
@@ -183,7 +184,7 @@ async def derive_identifiers(
 
     row = _self_row(results.get(_CONTACTS_ID), primary)
     if row is None:
-        log.warning("listContacts returned no row for Nora's own account %s", primary)
+        log.warning("listContacts omitted Nora's account", extra={"account.id": primary})
         _degraded("no_self_contact_row")
     else:
         for field_name, kind in _CONTACT_FIELDS:
@@ -193,7 +194,9 @@ async def derive_identifiers(
 
     pni = _phone_number_identity(results.get(_STATUS_ID), primary)
     if pni is None:
-        log.warning("getUserStatus returned no phone-number identity for %s", primary)
+        log.warning(
+            "getUserStatus returned no phone-number identity", extra={"account.id": primary},
+        )
         _degraded("no_phone_number_identity")
     else:
         # A PNI is a uuid-kind value in `id_kinds("signal")`, distinct from the

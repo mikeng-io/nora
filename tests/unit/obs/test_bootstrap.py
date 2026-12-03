@@ -214,7 +214,10 @@ def _log_case(case: str) -> None:
         else:
             with trace.get_tracer(__name__).start_as_current_span("generated") as span:
                 context = span.get_span_context()
-                logging.getLogger("nora.test").warning("inside a span")
+                logging.getLogger("nora.test").warning(
+                    "inside a span",
+                    extra={"gen_ai.conversation.id": "synthetic-room", "user.id": "synthetic-user"},
+                )
         get_logger_provider().force_flush()
         records = [log.log_record for log in exporter.get_finished_logs()]
         if case == "scrub":
@@ -232,6 +235,8 @@ def _log_case(case: str) -> None:
         else:
             (emitted,) = [record for record in records if record.body == "inside a span"]
             assert emitted.span_id == context.span_id and emitted.trace_id == context.trace_id
+            assert emitted.attributes["gen_ai.conversation.id"] == "synthetic-room"
+            assert emitted.attributes["user.id"] == "synthetic-user"
 
 
 def _isolated(*args: str) -> None:

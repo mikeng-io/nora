@@ -34,6 +34,7 @@ from __future__ import annotations
 import logging
 
 import aiohttp
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from ...domain.models import ConversationTarget
 from ...domain.ports import ReactionResult
@@ -68,8 +69,11 @@ class SignalReactor:
                       target.conversation_type)
             return ReactionResult(ok=False)
         if not to_author or not to_timestamp:
-            log.error("refusing to react without a target author and timestamp "
-                      "(conversation=%s, id=%s)", target.conversation_id, request_id)
+            log.error(
+                "refusing to react without a target author and timestamp (id=%s)",
+                request_id,
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
+            )
             return ReactionResult(ok=False)
         payload = {
             "jsonrpc": "2.0",
@@ -98,16 +102,27 @@ class SignalReactor:
                 session.post(f"{self._base_url}/api/v1/rpc", json=payload) as resp,
             ):
                 if resp.status != 200:
-                    log.warning("reaction failed: HTTP %s (conversation=%s, id=%s)",
-                                resp.status, conversation_id, request_id)
+                    log.warning(
+                        "reaction failed: HTTP %s (id=%s)",
+                        resp.status,
+                        request_id,
+                        extra={GEN_AI_CONVERSATION_ID: conversation_id},
+                    )
                     return ReactionResult(ok=False)
                 body = await resp.json()
         except Exception as exc:            # noqa: BLE001 — a reaction is decoration
-            log.warning("reaction failed: %s (conversation=%s, id=%s)",
-                        type(exc).__name__, conversation_id, request_id)
+            log.warning(
+                "reaction failed: %s (id=%s)",
+                type(exc).__name__,
+                request_id,
+                extra={GEN_AI_CONVERSATION_ID: conversation_id},
+            )
             return ReactionResult(ok=False)
         if isinstance(body, dict) and body.get("error"):
-            log.warning("reaction rejected by signal-cli (conversation=%s, id=%s)",
-                        conversation_id, request_id)
+            log.warning(
+                "reaction rejected by signal-cli (id=%s)",
+                request_id,
+                extra={GEN_AI_CONVERSATION_ID: conversation_id},
+            )
             return ReactionResult(ok=False)
         return ReactionResult(ok=True)

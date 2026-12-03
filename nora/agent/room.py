@@ -41,6 +41,8 @@ from collections.abc import Sequence, Set
 from dataclasses import dataclass
 from typing import Any
 
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
+
 from ..domain.managed import room_scope_id
 from ..domain.management import Scope, ScopeKind
 from ..domain.models import PersonRef, TranscriptRow
@@ -334,7 +336,10 @@ class Room:
             # `RosterSource.roster` is documented never to raise. A tool inside
             # a live turn must degrade, never propagate; the failure is logged
             # loudly because an implementation that raises violates its port.
-            log.exception("roster source raised for %s", self._conversation_id)
+            log.exception(
+                "roster source raised",
+                extra={GEN_AI_CONVERSATION_ID: self._conversation_id},
+            )
             return Roster(available=False)
 
     async def _resolve_account(self, value: str) -> PersonRef | None:

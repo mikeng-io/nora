@@ -14,11 +14,15 @@ collector owns whole-trace retention and redaction, and exports to SigNoz.
 
 ## Deploy
 
-Set each service's OTLP endpoint and protocol through its `OTEL_*` environment.
-Use `OTEL_SERVICE_NAME` for the service identity. Image builds set the namespace
-and release version. The collector adds the environment and host metadata.
-Enable the documented GenAI and database semantic conventions on Python
-processes. Leave the collector reachable through the private service network.
+Bring up the [SigNoz stack](../../deploy/signoz/deployment/compose.yaml) before
+deploying the application release. The stack creates `signoz-network` and
+publishes the `signoz-ingester` alias. The application manifest sends all
+three signals over that network. The host's session-probe unit uses the
+ingester's loopback OTLP/HTTP listener on port 14318.
+
+Image builds set the namespace and release version. The collector inserts
+`deployment.environment.name`. The application manifest supplies
+`OTEL_SERVICE_NAME` and the Python services' GenAI and database opt-ins.
 
 Every Python process starts one SDK at its composition root. The SDK flushes
 traces, logs and metrics when the process shuts down. Log verbosity lives in
