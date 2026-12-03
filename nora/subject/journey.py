@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import time
 from dataclasses import replace
@@ -41,8 +42,11 @@ from nora.platform.bridge.queue import StreamProducer
 from nora.platform.bridge.rehydrate import message_from_dict, message_to_dict
 from nora.subject.effects import graph_wake_passes, prepare_effect_reads
 from nora.subject.eval_evidence import EvidenceError
+from nora.subject.wake_census import wake_wait_diagnostic
 
 log = logging.getLogger(__name__)
+# Bound on the census read that explains a claim-wait timeout; it must not hang the timeout.
+_DIAGNOSTIC_SECONDS = 5.0
 
 #: The typed `outcome` a declared input's event carries when admission itself
 #: declined it (`bridge_event.state == "intentional_skip"`).
@@ -473,19 +477,39 @@ class JourneyDriver:
                 MESSAGES.c.platform == platform,
                 MESSAGES.c.conversation_id == conversation_id,
                 message_identity)
-        async with asyncio.timeout(seconds):
-            while True:
-                self._require_running()
-                async with self.engine.connect() as conn:
-                    rows = [dict(row) for row in
-                            (await conn.execute(stmt)).mappings().all()]
-                if any(row["state"] in {"parked", "released"} for row in rows):
-                    raise EvidenceError(
-                        f"the expected graph wake claim released or parked: {rows!r}")
-                closed = [row for row in rows if row["state"] == "closed"]
-                if closed:
-                    return closed[0]
-                await asyncio.sleep(0.05)
+        deadline = asyncio.timeout(seconds)
+        try:
+            async with deadline:
+                while True:
+                    self._require_running()
+                    async with self.engine.connect() as conn:
+                        rows = [dict(row) for row in
+                                (await conn.execute(stmt)).mappings().all()]
+                    if any(row["state"] in {"parked", "released"} for row in rows):
+                        raise EvidenceError(
+                            f"the expected graph wake claim released or parked: {rows!r}")
+                    closed = [row for row in rows if row["state"] == "closed"]
+                    if closed:
+                        return closed[0]
+                    await asyncio.sleep(0.05)
+        except TimeoutError as exc:
+            if not deadline.expired():
+                raise  # a read's own timeout, not this wait's deadline
+            raise TimeoutError(await self._claim_wait_timeout(
+                unit=unit, platform_message_id=platform_message_id, sent_ms=sent_ms,
+                seconds=seconds)) from exc
+
+    async def _claim_wait_timeout(self, *, unit: str, platform_message_id: str | None,
+                                  sent_ms: int, seconds: float) -> str:
+        expected = {"platform_message_id": platform_message_id, "sent_ms": sent_ms}
+        try:
+            census = await asyncio.wait_for(
+                wake_wait_diagnostic(self.engine, unit), _DIAGNOSTIC_SECONDS)
+        except Exception as exc:  # noqa: BLE001 -- the read that explains a timeout never hides it
+            census = {"unit": unit, "census": f"unavailable: {type(exc).__name__}"}
+        diagnostic = {"expected": expected, **census}
+        return (f"the expected graph wake claim did not close within {seconds:g}s; "
+                f"wake diagnostic {json.dumps(diagnostic, sort_keys=True, separators=(',', ':'))}")
 
     async def wait_delivery(self, *, seconds: float = 30) -> None:
         """Every queued bridge action confirmed and every reminder `done`."""
