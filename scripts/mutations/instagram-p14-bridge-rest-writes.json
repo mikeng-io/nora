@@ -16,8 +16,8 @@
   {
     "name": "an old verb path still registered (POST /send)",
     "file": "deploy/instagram-bridge/internal/transport/http/server.go",
-    "old": "\tmux.HandleFunc(\"GET /accounts\", observability.Route(\"GET /accounts\", s.handleAccountsSearch))",
-    "new": "\tmux.HandleFunc(\"POST /send\", observability.Route(\"POST /send\", s.handleSendMessage))\n\tmux.HandleFunc(\"GET /accounts\", observability.Route(\"GET /accounts\", s.handleAccountsSearch))",
+    "old": "\tmux.HandleFunc(\"GET /accounts\", route(\"GET /accounts\", s.handleAccountsSearch))",
+    "new": "\tmux.HandleFunc(\"POST /send\", route(\"POST /send\", s.handleSendMessage))\n\tmux.HandleFunc(\"GET /accounts\", route(\"GET /accounts\", s.handleAccountsSearch))",
     "target": "go:deploy/instagram-bridge ./... -run TestTheOldVerbPathsAreGone|TestTheOldVerbPathsAnswer404"
   },
   {

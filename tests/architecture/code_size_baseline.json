@@ -2953,7 +2953,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_bridge_capture_review.py": {
-  "file_lines": 856,
+  "file_lines": 817,
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_identity_startup_wait.py": {
