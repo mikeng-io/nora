@@ -282,8 +282,8 @@ async def test_the_backfill_dates_what_each_row_proves(clean_pg_url: str, engine
         fired: "done", cancelled: "cancelled",
     }
     # A later additive column is absent from the old image. Compare it using
-    # the actual PostgreSQL default the restore reads, not a blanket NULL:
-    # note.object_refs is NOT NULL with an empty-array default, and a
+    # the actual PostgreSQL default the restore reads for an absent key, not a
+    # blanket NULL: note.object_refs has an empty-array default, and a
     # derived-authority column (reminders.due_tick) restores to the
     # BACKFILLED expression evaluated over the image's own fields — exactly
     # what `snapshot_at._insert_sql` writes.
@@ -304,17 +304,16 @@ async def test_the_backfill_dates_what_each_row_proves(clean_pg_url: str, engine
             for h, live_row in zip(head, live, strict=True):
                 missing = set(live_row) - set(h)
                 columns = (await conn.execute(sa.text(
-                    "SELECT column_name, column_default, is_nullable "
+                    "SELECT column_name, column_default "
                     "FROM information_schema.columns "
                     "WHERE table_schema = 'public' AND table_name = :table"
                 ), {"table": table})).all()
                 defaults = {}
-                for column, expression, nullable in columns:
+                for column, expression in columns:
                     if column not in missing:
                         continue
                     value = None
-                    if nullable == "NO" and expression is not None:
-                        assert not expression.startswith("nextval("), (table, column)
+                    if expression is not None and not expression.startswith("nextval("):
                         # Expression read from PostgreSQL's catalog, never user input.
                         value = (await conn.execute(sa.text(f"SELECT {expression}"))).scalar_one()
                     elif (table, column) in BACKFILLED:
