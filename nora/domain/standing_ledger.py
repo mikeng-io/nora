@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from nora.domain.models import TranscriptRow
 
 from nora.domain.lineage import Lineage, RenderRoom
+from nora.domain.media import TranscriptKind
 from nora.domain.note_body import Shown
 from nora.domain.standing_revise import Refusal
 
@@ -102,7 +103,7 @@ class StandingLedger(Protocol):
         *,
         limit: int,
         before_ts: int | None = None,
-        as_of_ms: int | None = None,
+        as_of_ms: int | None = None, kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]: ...
 
     async def history(self, *, unit: str, kind: LedgerKind, id: str) -> tuple[LedgerEntry, ...]: ...

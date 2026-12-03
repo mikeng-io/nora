@@ -11,7 +11,8 @@ a short handle, a URL and a missing store all stay refused.
 Exercised through `build_tool_specs`, the same wiring the tag path uses, with a
 generator fake that calls the resolver the way the real adapter does
 (`nora.infra.image_gen.xai_adapter`: every reference must resolve or the whole
-edit is `nothing_found`, and the provider is never reached).
+edit is `nothing_found`, and the provider is never reached). Invalid references
+must be refused before the tool calls even the generator adapter.
 """
 
 from __future__ import annotations
@@ -166,7 +167,7 @@ async def test_a_role_other_than_exactly_self_never_gets_the_exemption(persons, 
     world["media"].objs[other] = _self_row(sha=other, provenance=provenance)
     result = await _call(persons, world)(prompt="edit", reference_images=[other])
     assert result["status"] == "nothing_found"
-    assert world["gen"].resolved == [None]
+    assert world["gen"].sizes == []
     assert world["gen"].provider_calls == 0
 
 
@@ -176,7 +177,8 @@ async def test_a_short_handle_of_the_canonical_self_never_reaches_it(persons, wo
     and this conversation holds nothing, so it resolves to nothing."""
     result = await _call(persons, world)(prompt="you", reference_images=[SELF_SHA[:cut]])
     assert result["status"] == "nothing_found"
-    assert world["gen"].resolved == [None]
+    assert world["gen"].sizes == []
+    assert world["gen"].provider_calls == 0
 
 
 async def test_a_conversation_blob_sharing_the_short_handle_wins_over_the_canonical(
@@ -201,7 +203,8 @@ async def test_an_ambiguous_conversation_handle_resolves_to_nothing(persons, wor
         await _post(world["store"], HERE, MediaBlob(sha256=sha, media_type="image/png", size=1))
     result = await _call(persons, world)(prompt="edit", reference_images=[SELF_SHA[:6]])
     assert result["status"] == "nothing_found"
-    assert world["gen"].resolved == [None]
+    assert world["gen"].sizes == []
+    assert world["gen"].provider_calls == 0
 
 
 async def test_the_full_self_sha_still_resolves_beside_a_short_handle_collision(
@@ -238,6 +241,7 @@ async def test_without_a_media_store_the_canonical_self_resolves_to_nothing(pers
                  blob_store=world["blobs"], generator=world["gen"])
     result = await tool(prompt="you", reference_images=[SELF_SHA])
     assert result["status"] == "nothing_found"
+    assert world["gen"].sizes == []
 
 
 async def test_a_self_row_whose_bytes_are_missing_resolves_to_nothing(persons, world):
@@ -245,6 +249,7 @@ async def test_a_self_row_whose_bytes_are_missing_resolves_to_nothing(persons, w
     del world["blobs"].blobs[SELF_SHA]
     result = await _call(persons, world)(prompt="you", reference_images=[SELF_SHA])
     assert result["status"] == "nothing_found"
+    assert world["gen"].sizes == []
 
 
 async def test_the_skills_embedded_handle_resolves_to_the_ingested_asset(persons):
