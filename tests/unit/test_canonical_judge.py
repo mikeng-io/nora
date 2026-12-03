@@ -129,6 +129,23 @@ async def test_parse_input_budget_and_transport_failures_are_errors():
     assert result.error == "transport_failure"
 
 
+@pytest.mark.parametrize("budgeted", [False, True])
+async def test_a_supplied_client_default_timeout_does_not_bound_the_judge(budgeted):
+    # The calibration and live-run clients carry httpx's 5 s default; a
+    # slower judge reply must still be read under the judge's own timeout.
+    budget = RunBudget(max_requests=2)
+    token = active_run_budget.set(budget) if budgeted else None
+    try:
+        result, requests = await run_judge(completion(json.dumps(answer())), bounded=budgeted)
+        assert result.verdict == "met"
+        assert requests[0].extensions["timeout"] == httpx.Timeout(60.0).as_dict()
+        _, requests = await run_judge(completion(json.dumps(answer())), bounded=budgeted, timeout=7.5)
+        assert requests[0].extensions["timeout"] == httpx.Timeout(7.5).as_dict()
+        assert budget.requests == (2 if budgeted else 0)
+    finally:
+        if token is not None:
+            active_run_budget.reset(token)
+
 async def test_byte_budget_boundary_counts_the_bytes_actually_sent():
     requests = []
     def record(request):
