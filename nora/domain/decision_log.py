@@ -110,8 +110,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol, get_args
 
-from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
-
 from nora.domain.blocks import ContextBlock
 from nora.domain.composed import compose_body
 from nora.domain.prompt import age as _age
@@ -524,12 +522,6 @@ class DecisionLogRecorder:
             # same reason: «a block missing for the life of a deployment with
             # nothing saying so» is how `nora_peer_card_empty_total`'s lesson
             # was bought.
-            log.warning(
-                "decision log: no policy unit for %s — the row is written but no reader will ever "
-                "see it",
-                platform,
-                extra={GEN_AI_CONVERSATION_ID: conversation_id},
-            )
             self._count("decision_log_unit", platform)
         return unit
 
