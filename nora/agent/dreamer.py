@@ -1716,10 +1716,10 @@ class DreamerRuntime:
                 system_prompt=instructions_text, prompt=prompt, tools=tools,
                 guard=guard, budget=budget,
                 trace_attributes={
-                    "dreamer.adaptor": adaptor.name,
-                    "dreamer.key": key,
-                    "dreamer.objective": adaptor.objective,
-                    "dreamer.instruction_sha256": sha,
+                    "nora.dreamer.adaptor": adaptor.name,
+                    "nora.dreamer.key": key,
+                    "nora.dreamer.objective": adaptor.objective,
+                    "nora.dreamer.instruction_sha256": sha,
                 },
                 agent_name=adaptor.name,
             )
