@@ -960,7 +960,7 @@ def _spans(exporter) -> dict[str, object]:
 
 async def test_the_fold_hands_its_trace_attributes_to_the_client(exported_spans):
     """`_complete` does not trace the call itself; it must hand the client
-    enough to trace it — `nora.tag_id`, `nora.conversation_id`, and
+    enough to trace it — `nora.tag_id`, `gen_ai.conversation.id`, and
     `nora.debrief.call` (the per-call label, since fold/consolidate share one
     Strands `agent_name`).
 
@@ -971,7 +971,7 @@ async def test_the_fold_hands_its_trace_attributes_to_the_client(exported_spans)
     await _run(client=client)
 
     assert client.trace_attributes == [{
-        "nora.tag_id": "tag-1", "nora.conversation_id": "g1",
+        "nora.tag_id": "tag-1", "gen_ai.conversation.id": "g1",
         "nora.debrief.call": "fold",
     }]
 

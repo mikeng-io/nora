@@ -408,15 +408,11 @@ class Bridge:
         if not _admitted(proj, conversation_id, sender_id,
                          conversation_type):
             return  # denied room: no body, no attachment bytes, no capture
-        # A message and its first observation ride ONE envelope/obligation;
-        # any further observations are observation-only envelopes on their
-        # own upstream keys (a dataMessage carrying two previews).
+        # The first observation shares the message envelope. Others use their own keys.
         kind = ("message" if msg.edit_of is None and msg.touch is None
                 else ("edit" if msg.edit_of else msg.touch.kind)
                 ) if msg is not None else observations[0].object_kind
-        # The ONE short producer root for this capture — its context is
-        # frozen onto the envelope BEFORE the journal append inside
-        # `_sink.capture` (docs/design/platform/README.md).
+        # Freeze the producer context before the journal append.
         destination = self.producer.stream
         with otel_trace.get_tracer(__name__).start_as_current_span(
             f"send {destination}", kind=SpanKind.PRODUCER,
@@ -424,79 +420,91 @@ class Bridge:
                         "messaging.destination.name": destination, "nora.platform": PLATFORM,
                         "nora.bridge.kind": kind},
             record_exception=False, set_status_on_exception=False,
-        ):
-            carrier: dict[str, str] = {}
-            propagate.inject(carrier)
-            carrier = {key: carrier[key] for key in ("traceparent", "tracestate") if key in carrier}
-            if msg is not None and msg.media:
-                with otel_trace.get_tracer(__name__).start_as_current_span(
-                        "bridge.custody", record_exception=False, set_status_on_exception=False,
-                ):
-                    msg, attachments = await self._custody(msg)
-            else:
-                attachments = []
-            now = int(time.time() * 1000)
-            sent_ms = (msg.timestamp if msg is not None
-                       else parsed.timestamp) or None
-            base = (msg.message_id or f"{msg.sender_id}:{msg.timestamp}"
-                    if msg is not None
-                    else f"{parsed.sender_id}:{parsed.timestamp}")
-            sk = canonical_source_key(
-                PLATFORM, self.cfg.account_key, conversation_id, kind, base)
-            env = Envelope(
-                platform=PLATFORM, account_key=self.cfg.account_key,
-                kind=kind,
-                source_key=sk,
-                event_id=event_id(sk, key=self.cfg.correlation_key,
-                                  key_version=self.cfg.key_version),
-                conversation_id=conversation_id,
-                conversation_type=conversation_type,
-                sender_id=sender_id,
-                sender_name=(msg.sender_name if msg is not None
-                             else parsed.sender_name), sent_ms=sent_ms,
-                received_ms=now,
-                queued_ms=now,
-                time_quality="upstream" if sent_ms else "bridge_local",
-                message=(message_to_dict(msg) if msg is not None else None),
-                observation=(observation_to_dict(replace(
-                    observations[0], received_ms=now))
-                    if observations else None),
-                attachments=tuple(attachments),
-                trace=dict(carrier),
-                admission_rev=int(proj.get("revision") or 0),
-            )
-            # Journal FIRST — the durable spool precedes any queue call. The
-            # sink freezes the receipt INTENT into the envelope at capture
-            # (never re-derived on replay), appends the record, and wakes
-            # the publisher loop — the ONE writer to Redis, so a recovered
-            # head can never be outrun by a new event.
-            await self._sink.capture(env)
-            for i, obs in enumerate(observations[1:], start=1):
-                okind = obs.object_kind
-                osk = canonical_source_key(
-                    PLATFORM, self.cfg.account_key, conversation_id, okind,
-                    f"{base}:obs:{i}")
-                oenv = Envelope(
+        ) as capture_span:
+            try:
+                carrier: dict[str, str] = {}
+                propagate.inject(carrier)
+                carrier = {
+                    key: carrier[key] for key in ("traceparent", "tracestate") if key in carrier
+                }
+                if msg is not None and msg.media:
+                    with otel_trace.get_tracer(__name__).start_as_current_span(
+                            "bridge.custody", record_exception=False, set_status_on_exception=False,
+                    ) as custody_span:
+                        try:
+                            msg, attachments = await self._custody(msg)
+                        except BaseException as exc:
+                            custody_span.set_attribute("error.type", type(exc).__qualname__)
+                            custody_span.set_status(otel_trace.StatusCode.ERROR)
+                            raise
+                else:
+                    attachments = []
+                now = int(time.time() * 1000)
+                sent_ms = (msg.timestamp if msg is not None
+                           else parsed.timestamp) or None
+                base = (msg.message_id or f"{msg.sender_id}:{msg.timestamp}"
+                        if msg is not None
+                        else f"{parsed.sender_id}:{parsed.timestamp}")
+                sk = canonical_source_key(
+                    PLATFORM, self.cfg.account_key, conversation_id, kind, base)
+                env = Envelope(
                     platform=PLATFORM, account_key=self.cfg.account_key,
-                    kind=okind,
-                    source_key=osk,
-                    event_id=event_id(osk, key=self.cfg.correlation_key,
+                    kind=kind,
+                    source_key=sk,
+                    event_id=event_id(sk, key=self.cfg.correlation_key,
                                       key_version=self.cfg.key_version),
                     conversation_id=conversation_id,
                     conversation_type=conversation_type,
-                    sender_id=obs.actor_id or sender_id,
-                    sender_name=None, sent_ms=sent_ms,
+                    sender_id=sender_id,
+                    sender_name=(msg.sender_name if msg is not None
+                                 else parsed.sender_name), sent_ms=sent_ms,
                     received_ms=now,
                     queued_ms=now,
                     time_quality="upstream" if sent_ms else "bridge_local",
-                    message=None,
-                    observation=observation_to_dict(
-                        replace(obs, received_ms=now)),
-                    attachments=(),
+                    message=(message_to_dict(msg) if msg is not None else None),
+                    observation=(observation_to_dict(replace(
+                        observations[0], received_ms=now))
+                        if observations else None),
+                    attachments=tuple(attachments),
                     trace=dict(carrier),
                     admission_rev=int(proj.get("revision") or 0),
                 )
-                await self._sink.capture(oenv)
+                # Journal FIRST — the durable spool precedes any queue call. The
+                # sink freezes the receipt INTENT into the envelope at capture
+                # (never re-derived on replay), appends the record, and wakes
+                # the publisher loop — the ONE writer to Redis, so a recovered
+                # head can never be outrun by a new event.
+                await self._sink.capture(env)
+                for i, obs in enumerate(observations[1:], start=1):
+                    okind = obs.object_kind
+                    osk = canonical_source_key(
+                        PLATFORM, self.cfg.account_key, conversation_id, okind,
+                        f"{base}:obs:{i}")
+                    oenv = Envelope(
+                        platform=PLATFORM, account_key=self.cfg.account_key,
+                        kind=okind,
+                        source_key=osk,
+                        event_id=event_id(osk, key=self.cfg.correlation_key,
+                                          key_version=self.cfg.key_version),
+                        conversation_id=conversation_id,
+                        conversation_type=conversation_type,
+                        sender_id=obs.actor_id or sender_id,
+                        sender_name=None, sent_ms=sent_ms,
+                        received_ms=now,
+                        queued_ms=now,
+                        time_quality="upstream" if sent_ms else "bridge_local",
+                        message=None,
+                        observation=observation_to_dict(
+                            replace(obs, received_ms=now)),
+                        attachments=(),
+                        trace=dict(carrier),
+                        admission_rev=int(proj.get("revision") or 0),
+                    )
+                    await self._sink.capture(oenv)
+            except BaseException as exc:
+                capture_span.set_attribute("error.type", type(exc).__qualname__)
+                capture_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
         self._received.set()
 
     def _capture_intent(self, env: Envelope) -> dict[str, str] | None:
@@ -519,17 +527,11 @@ class Bridge:
         return {"emoji": str(proj["receipt_emoji"])}
 
     async def _custody(self, msg: Any) -> tuple[Any, list[dict[str, Any]]]:
-        """Download each attachment into custody AND rebind the serialized
-        `MediaRef.platform_id` to the custody key — the app's
-        `BridgeMediaSource` fetches `GET /v1/attachments/{platform_id}`, so
-        the rehydrated reference must name the key bytes answer to, never
-        the upstream handle that no byte answers to (same binding the
-        WhatsApp bridge makes: `ref.platform_id = key`).
+        """Rebind each downloaded attachment to its bridge custody key.
 
-        Index-stable: `refs[i]` is the custody-bound twin of `msg.media[i]`,
-        so a failed one keeps its upstream handle (custody absent — the
-        app's fetch is an honest `unavailable`, not a key that never
-        existed) and a custody-free ref passes through untouched."""
+        Keep the upstream reference when custody is unavailable and preserve
+        order so the app can still match each reference to its attachment.
+        """
         out: list[dict[str, Any]] = []
         refs = []
         for ref in msg.media:

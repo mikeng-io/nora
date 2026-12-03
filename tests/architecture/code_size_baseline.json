@@ -165,7 +165,7 @@
  },
  "nora/agent/dreamer.py": {
   "comment_blocks": 54,
-  "file_lines": 2155,
+  "file_lines": 2154,
   "functions": {
    "DreamerRuntime._run_body": 298
   },
@@ -371,7 +371,7 @@
   "internal_docstrings": 1
  },
  "nora/app/bridge_queue.py": {
-  "comment_blocks": 24,
+  "comment_blocks": 23,
   "file_lines": 1683,
   "functions": {
    "WorkRunner._run_ingest": 218
@@ -585,7 +585,7 @@
   "internal_docstrings": 4
  },
  "nora/config.py": {
-  "comment_blocks": 103,
+  "comment_blocks": 102,
   "file_lines": 4631,
   "internal_docstrings": 23
  },
@@ -870,7 +870,7 @@
  },
  "nora/engagement/pipeline.py": {
   "comment_blocks": 45,
-  "file_lines": 1336,
+  "file_lines": 1333,
   "functions": {
    "EngagementPipeline._run_turn": 700
   },
@@ -881,7 +881,7 @@
  },
  "nora/engagement/stages/debrief.py": {
   "comment_blocks": 18,
-  "file_lines": 1265,
+  "file_lines": 1264,
   "functions": {
    "_working_set": 122,
    "fold_unit": 165,
@@ -1467,17 +1467,17 @@
   "internal_docstrings": 1
  },
  "nora/ingest/comprehension.py": {
-  "comment_blocks": 13,
+  "comment_blocks": 12,
   "functions": {
-   "MediaComprehension._comprehend": 130
+   "MediaComprehension._comprehend": 121
   },
-  "internal_docstrings": 6
+  "internal_docstrings": 5
  },
  "nora/ingest/exif.py": {
   "comment_blocks": 1
  },
  "nora/ingest/pipeline.py": {
-  "comment_blocks": 4,
+  "comment_blocks": 3,
   "functions": {
    "IngestPipeline._run": 144
   },
@@ -1488,7 +1488,7 @@
  },
  "nora/ingest/relevance_gate.py": {
   "comment_blocks": 22,
-  "file_lines": 881,
+  "file_lines": 872,
   "internal_docstrings": 7
  },
  "nora/ingest/stages/edit_media.py": {
@@ -1499,9 +1499,9 @@
   "internal_docstrings": 2
  },
  "nora/ingest/stages/media.py": {
-  "comment_blocks": 14,
+  "comment_blocks": 13,
   "functions": {
-   "run": 248
+   "run": 243
   },
   "internal_docstrings": 1
  },
@@ -1678,7 +1678,7 @@
   "functions": {
    "DiscordBridge._observation_events": 217
   },
-  "internal_docstrings": 23
+  "internal_docstrings": 22
  },
  "nora/platform/discord/bridge_control.py": {
   "comment_blocks": 2
@@ -3113,7 +3113,7 @@
  },
  "tests/unit/test_engagement_pipeline.py": {
   "comment_blocks": 20,
-  "file_lines": 3160,
+  "file_lines": 3157,
   "internal_docstrings": 6
  },
  "tests/unit/test_eval_backbone.py": {

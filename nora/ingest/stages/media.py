@@ -204,13 +204,8 @@ async def run(
                 # the way re-reading the store could, so a voice note that
                 # was JUST written always reaches the transcriber.
                 blob, plaintext = taken
-                # NO SPAN HERE, by decision (`docs/operations/observability.md`, "what
-                # counts as a generation"). The STT service is a local ASR on
-                # Nora's own private network, not an LLM, and SigNoz is an
-                # LLM-observability tool (R-76). Its outcome ships on
-                # `nora_speech_transcriptions_total` with R-27's three states.
-                # The WORDS still reach a trace: the summary pass over this
-                # transcript is a real model call and runs under `comprehend`.
+                # The transcription counter records ASR availability. Media
+                # comprehension can summarize the transcript within this trace.
                 stt_outcome = await transcriber.transcribe(
                     data=plaintext, media_type=blob.media_type, language=language,
                 )

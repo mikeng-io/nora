@@ -14,6 +14,7 @@ assertion.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 
 from opentelemetry import trace as otel_trace
@@ -512,45 +513,32 @@ async def test_a_videos_chunk_record_travels_with_its_result():
     assert store.objs[SHA].provenance == {"video_capped": True}
 
 
-# --- the trace root ---------------------------------------------------------
+async def test_spawned_comprehension_continues_the_ingest_trace(exported_spans):
+    tasks = []
 
+    def spawn(coro):
+        tasks.append(asyncio.create_task(coro))
 
-async def test_the_read_is_its_own_trace_and_reaches_the_collector(
-    exported_spans,
-):
-    """DETACHING AND DROPPING ARE TWO DECISIONS.
-
-    `asyncio.create_task` COPIES the caller's contextvars
-    through OpenTelemetry, so a span opened inside a spawned job is a CHILD of
-    whatever was current when `schedule` was called — here `ingest.media`, which
-    would hold the ingest trace open for as long as a chunked video read takes.
-    `attached(None)` detaches first.
-
-    """
-    job, spawn = _job()
-
+    job, _ = _job(spawn=spawn)
     with otel_trace.get_tracer(__name__).start_as_current_span("ingest.media"):
         _schedule(job, _subject())
-        await spawn.drain()
+    # The parent has ended before the child completes.
+    await asyncio.gather(*tasks)
 
-    spans = {s.name: s for s in exported_spans.get_finished_spans()}
-    # CONTROL — the exporter was capturing at all. Without it every assertion
-    # below is also true of a run in which nothing was traced.
-    assert "ingest.media" in spans, "the exporter captured nothing"
+    spans = {span.name: span for span in exported_spans.get_finished_spans()}
+    ingest, comprehend = spans["ingest.media"], spans["comprehend"]
+    assert comprehend.context.trace_id == ingest.context.trace_id
+    assert comprehend.parent.span_id == ingest.context.span_id
+    assert comprehend.attributes["gen_ai.conversation.id"] == "g1"
 
-    assert "comprehend" in spans, (
-        "the comprehension span never reached the collector — it is either "
-        "declaring `plumbing` again (the sampler drops such a root) or no "
-        "longer opened at all"
-    )
-    assert (
-        spans["comprehend"].context.trace_id != spans["ingest.media"].context.trace_id
-    ), (
-        "the comprehension span is in the SAME trace as the ingest span, so it "
-        "is a CHILD of it: `attached(None)` is missing and the ingest trace is "
-        "held open for as long as a video read takes"
-    )
-    assert spans["comprehend"].parent is None, "the comprehension span is not a root"
+
+async def test_comprehension_without_active_context_starts_a_root(exported_spans):
+    job, _ = _job()
+    perceived = await job.perceive(subject=_subject(), platform="instagram")
+    assert perceived.status == "ok"
+    (comprehend,) = exported_spans.get_finished_spans()
+    assert comprehend.name == "comprehend"
+    assert comprehend.parent is None
 
 
 async def test_the_caveat_reaches_memory_with_the_reading():

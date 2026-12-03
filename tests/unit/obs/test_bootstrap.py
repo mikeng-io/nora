@@ -1,6 +1,7 @@
 """Exercise process instrumentation with fresh SDK globals in each case."""
 
 import asyncio
+import json
 import logging
 import os
 import subprocess
@@ -76,10 +77,17 @@ def _test_disabled() -> None:
 
 
 async def _http_case(allowed: bool, via: str) -> None:
+    from nora.config import Config, PlatformsConfig, PresenceConfig, SignalPlatformConfig
     from nora.obs.bootstrap import bootstrap
 
+    cfg = Config.model_construct(
+        platforms=PlatformsConfig(signal=SignalPlatformConfig(
+            base_url="http://generated-signal", account="generated", enabled=False,
+        )),
+        presence=PresenceConfig(refresh_url="http://127.0.0.1"),
+    )
     request_headers = []
-    with collector(), bootstrap("generated-nora", internal_urls=("http://127.0.0.1",)):
+    with collector(), bootstrap("generated-nora", internal_urls=cfg.internal_http_urls()):
         async def receiver(request):
             request_headers.append(request.headers.get("traceparent"))
             return web.Response(text="arrived")
@@ -186,7 +194,10 @@ def _log_case(case: str) -> None:
 
     exporter = InMemoryLogRecordExporter()
     secret = "GENERATED_TEST_SECRET"  # noqa: S105
-    setup_logging(level="INFO", secrets=[secret])
+    setup_logging(level="INFO", secrets=[])
+    # The SDK handler must scrub both the message and its structured fields.
+    for handler in logging.getLogger().handlers:
+        handler.setLevel(logging.CRITICAL + 1)
     with (
         collector(),
         patch("nora.obs.bootstrap.HttpLogs", return_value=exporter),
@@ -213,8 +224,9 @@ def _log_case(case: str) -> None:
             scrubbed = [record for record in records if "message " in record.body]
             assert len(scrubbed) == 2
             for record in scrubbed:
-                assert secret not in str(record)
-                assert "***REDACTED***" in record.body
+                assert secret not in str(record.body)
+                assert secret not in json.dumps(dict(record.attributes or {}), default=str)
+                assert record.body == "message ***REDACTED***: ***REDACTED***"
                 assert record.attributes["extra"] == "***REDACTED***"
                 assert "***REDACTED***" in record.attributes["exception"]
         else:

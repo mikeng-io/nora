@@ -22,6 +22,7 @@ import time
 from datetime import UTC, datetime
 
 import pytest
+from opentelemetry.trace import StatusCode
 
 import nora.engagement.pipeline as pipeline_module
 from nora.access import IdentityAccess
@@ -2692,6 +2693,28 @@ async def test_one_tagged_message_produces_exactly_one_trace(exported_spans):
     assert [s.name for s in finished if s.parent is None] == ["engagement"]
 
 
+@pytest.mark.parametrize("entry", ["run", "run_durable"])
+async def test_a_failure_after_admission_marks_the_engagement_span(
+    entry, exported_spans, monkeypatch,
+):
+    pipeline, _, _, _, background = _build_pipeline()
+
+    async def fail(*_args, **_kwargs):
+        raise RuntimeError("generated turn detail")
+
+    monkeypatch.setattr(pipeline, "_run_admitted", fail)
+    with pytest.raises(RuntimeError, match="generated turn detail"):
+        await getattr(pipeline, entry)(_request())
+    await _drain(background)
+    spans = _by_name(exported_spans)
+    (engagement,) = spans["engagement"]
+    (admission,) = spans["engagement.admission"]
+    assert engagement.status.status_code is StatusCode.ERROR
+    assert engagement.attributes["error.type"] == "RuntimeError"
+    assert engagement.status.description is None and not engagement.events
+    assert admission.status.status_code is StatusCode.UNSET
+
+
 async def test_every_stage_span_hangs_under_the_tag_root(exported_spans):
     """Not just «one trace» — the right SHAPE. `admission` and `turn` are
     children of the root and `invoke` is a child of `turn`, so a turn that ends
@@ -2765,21 +2788,7 @@ async def test_a_rejected_tag_leaves_a_trace_that_says_it_was_rejected(exported_
 
 
 async def test_a_tag_turn_still_reaches_the_collector(exported_spans):
-    """R-76's OTHER DIRECTION, and the one a fix aimed at trace volume is most
-    likely to break. Ingest is not exported because it has no generation
-    in it; a tag turn is the thing the collector exists for, and it must come
-    through whole — root, stages, and the invoke span the model call hangs
-    under — with the same trace id.
-
-    `exported_spans` runs production's sampler (see `tests/conftest.py`), so
-    this is a measurement of the deployed rule and not of an unfiltered
-    provider.
-
-    PROBE: declare the `engagement` root `plumbing` instead of `generation`, or
-    drop the declaration and invert the sampler's default, and this goes to
-    zero while the ingest tests stay green — which is the pair that pins the
-    rule to roots that CAN contain a generation rather than to trace volume.
-    """
+    """The span exporter sees the tagged turn, its admission and its invoke."""
     pipeline, _metrics, _audit, _memory, background = _build_pipeline()
 
     await pipeline.run(_request())
@@ -2795,19 +2804,7 @@ async def test_a_tag_turn_still_reaches_the_collector(exported_spans):
 
 
 async def test_a_tag_refused_at_admission_still_reaches_the_collector(exported_spans):
-    """THE CASE THAT DECIDES THE RULE'S SHAPE. A self-tag is dropped at
-    admission and never reaches the model, so this trace contains no generation
-    at all — and it must still be exported.
-
-    That is why the declaration is on the ENTRY POINT («work that CAN contain a
-    generation») and not on the run that happened to reach one, which a sampler
-    could not know at root-start time anyway. A refused tag is still a tag: the
-    operator asked, and DEC-141 exists so the answer is a trace that SAYS it was
-    refused rather than an unexplained stub.
-
-    PROBE: move the `generation` declaration off `run`'s root onto the invoke
-    span and this reddens while the ordinary turn above stays green.
-    """
+    """A refused tag exports its decision without running the model."""
     pipeline, _metrics, _audit, _memory, background = _build_pipeline(
         adapter=_FakeAdapter(account="+852111"),
     )
@@ -2829,9 +2826,9 @@ async def test_a_queued_tag_lands_in_the_trace_that_admitted_it(exported_spans):
     previous tag's span: tag 2's turn is filed under tag 1's trace, asserting a
     causal relation between two people's messages that does not exist.
 
-    PROBE, and the two halves fail differently: delete `with attached(carrier)`
+    PROBE, and the two halves fail differently: delete `with attach_evidence(carrier)`
     in `_run_queued` and tag 2's turn joins tag 1's trace — the second assertion
-    reddens. Enqueue without `capture_context()` and tag 2's turn is orphaned
+    reddens. Enqueue without `get_current()` and tag 2's turn is orphaned
     from its own admission — the first reddens.
     """
     adapter = _FakeAdapter()
@@ -2865,11 +2862,11 @@ async def test_a_queued_tag_lands_in_the_trace_that_admitted_it(exported_spans):
 async def test_a_queued_tag_with_no_carried_context_starts_its_own_trace(exported_spans):
     """The fail-closed direction, driven through the real dispatch path.
 
-    `_run_queued`'s `carrier` defaults to `None` and `attached(None)` attaches an EMPTY
+    `_run_queued`'s `carrier` defaults to `None` and `attach_evidence(None)` attaches an empty
     context. So the worst case of a lost capture is a turn that traces on its
     own, never one silently adopted by whatever task happened to spawn it.
 
-    PROBE: make `attached` fall through without attaching when `carrier is None`
+    PROBE: make `attach_evidence` fall through without attaching when `carrier is None`
     and this turn is parented to the in-flight tag's span instead.
     """
     adapter = _FakeAdapter()

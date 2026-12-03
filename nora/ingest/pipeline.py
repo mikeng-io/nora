@@ -73,20 +73,8 @@ _INGEST_OUTCOMES = _meter.create_counter("nora.ingest.outcomes")
 
 log = logging.getLogger("nora.ingest.pipeline")
 
-#: EVERY way an ingest can end, as a CLOSED set. It is a `Literal` rather than a
-#: loose string so the vocabulary is DERIVED from the code — the test that says
-#: "every exit stamps an outcome" reads `get_args` off this and never
-#: hand-copies a list that could drift from the call sites. It is also the label
-#: vocabulary of `nora_ingest_outcomes_total`, which is where an operator
-#: READS these (R-76): the ingest trace is plumbing and is not exported, so the
-#: counter is the live instrument and the span attribute is latent.
-#:
-#: The ambient path has five endings: the two refusals stop early, and the
-#: third `return` covers the three dispositions a message that got all the way
-#: through can have. An exception is not an ending here on purpose:
-#: the OpenTelemetry API already stamps `nora.outcome` with the exception's
-#: type name and sets the span status to ERROR, and a name this module also
-#: owned would let a crash be reported as one of these.
+#: The admission vocabulary is shared by the live counter and the trace.
+#: `test_every_declared_outcome_is_reachable` checks it against actual exits.
 IngestOutcome = Literal[
     "scope_refused",        # the room is not allowlisted; nothing was recorded
     "audit_refused",        # the audit write failed; the message was dropped

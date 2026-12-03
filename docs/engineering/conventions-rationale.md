@@ -595,7 +595,7 @@ by accident is not the same as propagating one on purpose.
 
 As of 2026-08-27 (`d673a7a`): ten spans on master — seven in ingest, three in
 engagement — of which exactly ONE, the ingest root, passed attributes of its
-own (`nora.platform`, `nora.conversation_id`); `_outcome` added a second on the
+own (`nora.platform`, the conversation id); `_outcome` added a second on the
 early returns. Every other span carried a name and nothing else, and the
 operator's report was that the traces were empty. (The roots and their
 attributes landed the next day; the count is the war-story, not the tree.)

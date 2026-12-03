@@ -1,7 +1,11 @@
 """Redis carries one trace through durable work and the bridge action."""
 
 import asyncio
+import json
 from contextlib import suppress
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from aiohttp import ClientSession, web
@@ -11,19 +15,40 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.bridge_queue import DbSpeakingLocks, StreamReader, WorkRunner
+from nora.domain.actions import ActionOwner
 from nora.domain.media import MediaRef
+from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stages.stimulus import Wiring
-from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
+from nora.platform.bridge import service
+from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeMediaSource
 from nora.platform.bridge.envelope import Envelope
-from nora.platform.bridge.queue import CONSUMER_GROUP, ensure_group
+from nora.platform.bridge.queue import CONSUMER_GROUP, ensure_group, stream_name
 from nora.platform.bridge.service import ActionReply
+from nora.platform.discord.bridge_app import DiscordBridge
 from nora.platform.instagram.media import InstagramMediaSource
-from nora.testing import ScriptedTurn
+from nora.platform.registry import MediaSourceRegistry
+from nora.testing import (
+    FakeBlobStore,
+    FakeMediaInterpreter,
+    FakeMediaObjectStore,
+    FakeMediaSource,
+    ScriptedTurn,
+)
 from nora.testing.stimuli import InMemoryStimulusStore
-from tests.integration.test_signal_bridge_routes import sig_event, wrapper
+from tests.integration.test_signal_bridge_routes import _envelope, sig_event, wrapper
 
 pytestmark = pytest.mark.integration
+
+
+def _signal_message(body, *, with_media=False):
+    event = sig_event("+852111", body, 2001, group="g1")
+    if with_media:
+        event["envelope"]["dataMessage"]["attachments"] = [
+            {"id": "generated-image", "contentType": "image/png", "filename": "image.png"},
+        ]
+    return event
 
 
 class MessagePath:
@@ -37,8 +62,8 @@ class MessagePath:
         self.deliveries = deliveries
         self.stimuli = stimuli
 
-    async def capture(self, body):
-        await self.bridge._handle(sig_event("+852111", body, 2001, group="g1"))
+    async def capture(self, body, *, with_media=False):
+        await self.bridge._handle(_signal_message(body, with_media=with_media))
         (entry,) = self.bridge.journal.recover()
         envelope = Envelope.from_fields(entry["envelope"])
         async with asyncio.timeout(5):
@@ -101,7 +126,9 @@ async def message_path(
         assert method == "getUserStatus" and params == {}
         return {"registered": True}
 
+    cfg.attach_dir.mkdir()
     bridge = wrapper.Bridge(cfg, store=store, redis_client=redis_client, rpc_client=rpc)
+    bridge._media_source = FakeMediaSource({"generated-image": b"\x89PNG generated pixels"})
     bridge.load_projection = lambda: {"enabled": True, "rooms": ["g1"], "revision": 1}
     deliveries = []
 
@@ -114,12 +141,20 @@ async def message_path(
 
     bridge._actions._execute = execute
     server = await aiohttp_server(bridge.routes())
-    adapter = BridgeAdapter(
-        "signal", BridgeEndpoint(str(server.make_url("")).rstrip("/"), cfg.token),
-    )
+    endpoint = BridgeEndpoint(str(server.make_url("")).rstrip("/"), cfg.token)
+    adapter = BridgeAdapter("signal", endpoint)
     await ensure_group(redis_client, cfg.stream)
     publisher = asyncio.create_task(bridge.replay_journal())
     ingest = h.handler._dispatcher._ingest
+    blobs = FakeBlobStore()
+    media_objects = FakeMediaObjectStore()
+    ingest._media_sources = MediaSourceRegistry([BridgeMediaSource("signal", endpoint)])
+    ingest._blobs = blobs
+    ingest._media_store = media_objects
+    ingest._comprehension = MediaComprehension(
+        blobs=blobs, store=media_objects, interpreter=FakeMediaInterpreter(), memory=h.honcho,
+        spawn=ingest._spawn,
+    )
     stimuli = InMemoryStimulusStore()
     runner = WorkRunner(
         store=store, redis=redis_client, ingest=ingest, engagement=h._engagement,
@@ -148,10 +183,13 @@ def _ancestor(span, ancestor, spans):
     return False
 
 
-@pytest.mark.parametrize("tagged", [True, False], ids=["tagged", "participation"])
-async def test_capture_to_delivery_is_one_trace(message_path, exported_spans, tagged):
+@pytest.mark.parametrize(
+    ("tagged", "with_media"), [(True, False), (False, False), (True, True)],
+    ids=["tagged", "participation", "tagged-media"],
+)
+async def test_capture_to_delivery_is_one_trace(message_path, exported_spans, tagged, with_media):
     body = "nora.000 generated question" if tagged else "generated candidacy"
-    await message_path.capture(body)
+    await message_path.capture(body, with_media=with_media)
     kinds = await message_path.drain()
     assert kinds == {"ingest", "stimulus", "memory_feed", "turn" if tagged else "participation"}
     assert message_path.deliveries == (["generated reply"] if tagged else [])
@@ -169,6 +207,10 @@ async def test_capture_to_delivery_is_one_trace(message_path, exported_spans, ta
         assert _ancestor(attempts[kind], attempts["ingest"], spans)
     assert any(span.name.startswith("ingest") and _ancestor(span, attempts["ingest"], spans)
                for span in spans)
+    if with_media:
+        (ingest_media,) = [span for span in spans if span.name == "ingest.media"]
+        (comprehend,) = [span for span in spans if span.name == "comprehend"]
+        assert comprehend.parent.span_id == ingest_media.context.span_id
     if tagged:
         (turn,) = [span for span in spans if span.name == "engagement.turn"]
         assert _ancestor(turn, attempts["turn"], spans)
@@ -179,6 +221,84 @@ async def test_capture_to_delivery_is_one_trace(message_path, exported_spans, ta
         server = next(span for span in spans if span.context.span_id == delivery.parent.span_id)
         assert server.kind == trace.SpanKind.SERVER
         assert _ancestor(server, turn, spans)
+
+
+@pytest.mark.parametrize(
+    "boundary", ["register", "settle", "journal", "http-deliver", "receipt", "signal", "discord"],
+)
+async def test_bridge_failure_spans_have_safe_error_status(
+    boundary, message_path, exported_spans, monkeypatch, tmp_path,
+):
+    failure = RuntimeError("generated private detail")
+    bridge = message_path.bridge
+    envelope = replace(_envelope("generated-span-probe", None), account_key=bridge.cfg.account_key)
+    send = f"send {message_path.stream}"
+
+    with pytest.raises(RuntimeError, match="generated private detail"):
+        if boundary in {"register", "settle"}:
+            reader = StreamReader(
+                platform="signal", account_key=bridge.cfg.account_key, redis=message_path.redis,
+                store=message_path.store,
+            )
+            expected = {"bridge.register"}
+            if boundary == "register":
+                monkeypatch.setattr(
+                    message_path.store, "register_event", AsyncMock(side_effect=failure),
+                )
+            else:
+                monkeypatch.setattr(
+                    message_path.store, "event_open_work", AsyncMock(return_value=False),
+                )
+                monkeypatch.setattr(message_path.redis, "xack", AsyncMock(side_effect=failure))
+                expected.add(f"settle {message_path.stream}")
+            await reader._register("1-0", {"e": json.dumps(envelope.to_fields())})
+        elif boundary == "journal":
+            expected = {send}
+            monkeypatch.setattr(bridge._sink, "_append", Mock(side_effect=failure))
+            await bridge._sink.capture(envelope)
+        elif boundary in {"http-deliver", "receipt"}:
+            expected = {"bridge.deliver"}
+            actions = bridge._actions
+            monkeypatch.setattr(actions, "_execute", AsyncMock(side_effect=failure))
+            monkeypatch.setattr(
+                message_path.store, "reserve_action", AsyncMock(return_value=("execute", None)),
+            )
+            request = {"target": {"id": "g1"}}
+            if boundary == "http-deliver":
+                owner = ActionOwner("work", "generated", 1)
+                authorized = SimpleNamespace(ok=True, message_id=None)
+                monkeypatch.setattr(service, "validate_owner", AsyncMock(return_value=authorized))
+                await actions.run({"action_id": "generated", "owner": owner.to_dict(),
+                                   "op": "send", "request": request})
+            else:
+                await actions.run_owned(
+                    action_id="generated", owner=ActionOwner("event_receipt", "generated"),
+                    op="react", request=request,
+                )
+        elif boundary == "signal":
+            expected = {send, "bridge.custody"}
+            monkeypatch.setattr(bridge, "_custody", AsyncMock(side_effect=failure))
+            await bridge._handle(_signal_message("generated", with_media=True))
+        else:
+            expected = {f"send {stream_name('discord', 'generated')}", "bridge.custody"}
+            discord = DiscordBridge(
+                api_token="generated", account_key="generated", client=object(),  # noqa: S106
+                capture=AsyncMock(), custody_dir=tmp_path,  # no Discord connection
+                projection=lambda: {"enabled": True, "rooms": ["g1"]},
+            )
+            monkeypatch.setattr(discord, "_capture_attachments", AsyncMock(side_effect=failure))
+            await discord._journal_and_enqueue(NormalizedMessage(
+                platform="discord", conversation_id="g1", conversation_type="group",
+                sender_id="generated", sender_name=None, timestamp=1, body="generated", raw={},
+            ), None)
+
+    finished = {span.name: span for span in exported_spans.get_finished_spans()}
+    assert expected <= finished.keys()
+    for name in expected:
+        span = finished[name]
+        assert span.status.status_code is trace.StatusCode.ERROR
+        assert span.attributes["error.type"] == "RuntimeError"
+        assert span.status.description is None and not span.events
 
 
 async def test_a_reclaim_links_its_previous_attempt(message_path, exported_spans, monkeypatch):

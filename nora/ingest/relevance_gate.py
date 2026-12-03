@@ -558,15 +558,6 @@ class RelevanceGate:
     def _emit(self, verdict: GateVerdict, platform: str, conversation_id: str) -> None:
         """Write ONE verdict to the wire on every path — model and
         fail-closed alike.
-        `conversation_id` is carried here only to reach `_count`: the span
-        already has it as `nora.conversation_id`, set at span start. It is a
-        REQUIRED positional rather than a defaulted keyword because
-        `Metrics.inc` fills a missing declared label with `""` instead of
-        raising (`_full_labels`), so a forgotten call site would emit a series
-        that looks attributable and is not — the exact failure the label
-        exists to remove. A signature that cannot be called without it is the
-        only part of this that a test cannot be written around.
-
         The verdict JSON is the gate's OWN output, safe for the wire (no room
         content), and WITHOUT it the span renders in SigNoz as a bare
         rectangle — usage and latency, no readable payload. The early returns

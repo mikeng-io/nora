@@ -358,19 +358,20 @@ class EngagementPipeline:
             "engagement",
             attributes={"nora.tag_id": request.tag_id, "nora.platform": message.platform,
                GEN_AI_CONVERSATION_ID: message.conversation_id},
+            record_exception=False, set_status_on_exception=False,
         ) as otel_span:
             try:
                 with otel_trace.get_tracer(__name__).start_as_current_span(
-                    "engagement.admission"
-                ) as otel_span:
+                    "engagement.admission", record_exception=False, set_status_on_exception=False,
+                ) as admission_span:
                     try:
                         verdict = admission.run(
                             message=message, identity=identity, debounce=self._debounce,
                             slots=self._slots,
                         )
                     except BaseException as exc:
-                        otel_span.set_attribute("error.type", type(exc).__qualname__)
-                        otel_span.set_status(otel_trace.StatusCode.ERROR)
+                        admission_span.set_attribute("error.type", type(exc).__qualname__)
+                        admission_span.set_status(otel_trace.StatusCode.ERROR)
                         raise
                 otel_trace.get_current_span().set_attributes({"nora.admission": verdict.name})
                 if verdict is Admission.REJECTED or verdict is Admission.QUEUE_FULL:
@@ -422,20 +423,22 @@ class EngagementPipeline:
             "engagement",
             attributes={"nora.tag_id": request.tag_id, "nora.platform": message.platform,
                         GEN_AI_CONVERSATION_ID: message.conversation_id},
+            record_exception=False, set_status_on_exception=False,
         ) as otel_span:
             try:
                 if persisted_admission is None:
                     with otel_trace.get_tracer(__name__).start_as_current_span(
-                        "engagement.admission"
-                    ) as otel_span:
+                        "engagement.admission",
+                        record_exception=False, set_status_on_exception=False,
+                    ) as admission_span:
                         try:
                             verdict = admission.run(
                                 message=message, identity=identity,
                                 debounce=self._debounce, slots=self._slots,
                             )
                         except BaseException as exc:
-                            otel_span.set_attribute("error.type", type(exc).__qualname__)
-                            otel_span.set_status(otel_trace.StatusCode.ERROR)
+                            admission_span.set_attribute("error.type", type(exc).__qualname__)
+                            admission_span.set_status(otel_trace.StatusCode.ERROR)
                             raise
                     otel_trace.get_current_span().set_attributes({"nora.admission": verdict.name})
                     if admission_sink is not None:
@@ -490,14 +493,8 @@ class EngagementPipeline:
         serialises a conversation (see `nora.engagement.queue`). Identity is
         re-resolved here (memoized) rather than carried through the queue.
 
-        `carrier` is this tag's TRACE context, captured at its own admission and
-        re-attached here so its spans join the trace that admitted it. It is the
-        one thing that IS carried through the queue, and the module docstring
-        says why the alternative — inheriting whatever the dispatching task had
-        current — files this turn under the previous person's tag.
-
-        Defaulted to `None`; `attached(None)` starts a fresh trace, which is the
-        fail-closed answer rather than a borrowed parent.
+        `carrier` restores this tag's admission context. Without it, a turn
+        starts a fresh trace instead of joining the dispatching task's trace.
         """
         with attach_evidence(carrier):
             identity = await self._adapter_for(

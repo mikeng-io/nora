@@ -4047,10 +4047,6 @@ class Config(BaseModel):
     # Optional and defaulted — see `WeatherConfig`. Keyless (HK Observatory), so
     # safe to enable; ships off in the example (DEC-70).
     weather: WeatherConfig = WeatherConfig()
-    # Optional and defaulted — see `SpeechConfig`. Ships INERT (`enabled =
-    # false`); off, Nora neither transcribes voice notes at ingest nor speaks
-    # outbound. On, `[speech.stt]` calls the local STT endpoint (`stt:8000`)
-    # during the voice-note custody stage.
     speech: SpeechConfig = SpeechConfig()
     # Optional and defaulted — see `HeartbeatConfig`/`RemindersConfig`. The tick
     # ships INERT (`enabled = false`); the caps apply the moment a reminder can
@@ -4162,11 +4158,15 @@ class Config(BaseModel):
     def internal_http_urls(self) -> tuple[str, ...]:
         """Configured destinations for Nora-owned HTTP services."""
         platforms = self.platforms
-        urls = [platforms.signal.base_url, platforms.whatsapp.base_url,
-                platforms.instagram.base_url, self.social.instagram.base_url]
-        if platforms.discord.mode == "bridge":
-            urls.append(platforms.discord.base_url)
-        return tuple(urls)
+        urls = (
+            platforms.signal.base_url, platforms.whatsapp.base_url,
+            platforms.instagram.base_url, self.social.instagram.base_url,
+            platforms.discord.base_url if platforms.discord.mode == "bridge" else "",
+            self.presence.refresh_url, self.social.bridge_url if self.social.enabled else "",
+            self.computer.base_url if self.computer.enabled else "",
+            self.speech.stt.endpoint if self.speech.stt.enabled else "",
+        )
+        return tuple(filter(None, urls))
 
     def dreamer_model(self) -> str:
         """`[dreamer].model`, falling back to `[llm].model` when empty.

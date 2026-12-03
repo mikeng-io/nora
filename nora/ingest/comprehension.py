@@ -33,14 +33,9 @@ modality" and "the blob is gone". A wiring gap counted as `nothing_found` would
 say «there is nothing in this image», which is a claim, and this module is not
 entitled to make it.
 
-**The spawned work does not inherit the ingest span.** `create_task` copies the
-context of the task that CALLS it, so a job scheduled here would otherwise
-attach to the ingest root and hold that trace open for as long as a video read
-takes. It opens its own root instead, declared `generation` (R-76): every call
-under it is a model call — a describer for a photo or a clip, a summarizer for
-a voice note's transcript — which is the condition R-76 keeps a trace FOR, and
-the volume is one root per attachment. DETACHING AND DROPPING ARE TWO
-DECISIONS: the detach keeps the ingest trace short; the trace itself is kept.
+**Spawned work continues the message trace.** `create_task` copies the
+context of the task that schedules the job. The ingest span can end while
+media comprehension continues as its child.
 
 **`perceive` is the same read, awaited.** The social stream's perception pass
 (`nora.app.social_perception`) needs each item's answer before it raises the
@@ -60,6 +55,7 @@ from typing import Any
 
 from opentelemetry import trace as otel_trace
 from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.agent.egress import scan_identifiers
 from nora.domain.media import (
@@ -78,7 +74,6 @@ from nora.domain.ports import (
     MemoryStore,
 )
 from nora.infra.honcho.client import FEED_OUTCOMES
-from nora.obs.eval_context import attach_evidence
 from nora.obs.logging import EGRESS_BLOCKS
 
 _meter = get_meter(__name__)
@@ -260,26 +255,13 @@ class MediaComprehension:
         self, *, subject: Subject, platform: str, conversation_id: str,
         person: PersonRef | None, timestamp: int, context: str = "",
     ) -> Perceived:
-        """One job, inside the concurrency slot and under its own trace root.
-        Answers its R-27 state."""
+        """Run one job inside the concurrency slot and report its outcome."""
         try:
-            # `attached(None)` DETACHES first, and that is the whole of it:
-            # `asyncio.create_task` copies the caller's contextvars, so without it
-            # this span would be a CHILD of `ingest.media` and hold the ingest trace
-            # open for as long as a chunked video read takes. The same one-liner
-            # `nora/engagement/pipeline.py` uses for spawned work.
-            #
-            # DETACHING AND DROPPING ARE TWO DECISIONS. R-76 keeps the traces whose
-            # work CAN contain a generation, and every branch below this line is a
-            # model call — `MediaInterpreter.describe` for a photo or a clip,
-            # `.summarize` for a voice note's transcript — so the span is declared
-            # `generation`, not `plumbing`. `attached(None)` keeps it its OWN trace: it
-            # does not hold `ingest.media` open.
-            with attach_evidence(None), otel_trace.get_tracer(__name__).start_as_current_span(
-                "comprehend",
+            with otel_trace.get_tracer(__name__).start_as_current_span(
+                "comprehend", record_exception=False, set_status_on_exception=False,
                 attributes={
                     "nora.platform": platform,
-                    "nora.conversation_id": conversation_id,
+                    GEN_AI_CONVERSATION_ID: conversation_id,
                     "nora.media_label": subject.label,
                     "nora.media_handle": subject.blob.handle,
                 },
@@ -390,15 +372,6 @@ class MediaComprehension:
         # ABOUT somebody's photo, and the row plus `nora.media_handle` already
         # re-derives it — the same reasoning `nora/ingest/relevance_gate.py`
         # gives for keeping a room's own words off its span.
-        # Plain `annotate()`: this span is the R-76 root a model call can happen
-        # under, not a GenAI-dialect generation span.
-        # There is no child span for the describe call itself: neither
-        # this module (`nora.ingest`) nor `nora.infra.vision.client` may
-        # import `nora.agent` for one (the layered-import contract has
-        # `nora.agent` above both), and threading a span handle through
-        # `MediaInterpreter.describe`'s return would widen a port for a
-        # value only the collector reads — the same argument this file makes for
-        # keeping usage off `MediaDescription`.
         otel_trace.get_current_span().set_attributes({"nora.media_describe_model": model})
         stored = await self._store.comprehend(
             sha256=blob.sha256, title=result.title, description=result.text,

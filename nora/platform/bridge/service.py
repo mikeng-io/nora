@@ -377,12 +377,17 @@ class JournalCaptureSink:
                             "messaging.destination.name": destination,
                             "nora.platform": envelope.platform, "nora.bridge.kind": envelope.kind},
                 record_exception=False, set_status_on_exception=False,
-            ):
-                carrier: dict[str, str] = {}
-                propagate.inject(carrier)
-                self._append(replace(envelope, trace={
-                    key: carrier[key] for key in ("traceparent", "tracestate") if key in carrier
-                }), transition)
+            ) as capture_span:
+                try:
+                    carrier: dict[str, str] = {}
+                    propagate.inject(carrier)
+                    self._append(replace(envelope, trace={
+                        key: carrier[key] for key in ("traceparent", "tracestate") if key in carrier
+                    }), transition)
+                except BaseException as exc:
+                    capture_span.set_attribute("error.type", type(exc).__qualname__)
+                    capture_span.set_status(otel_trace.StatusCode.ERROR)
+                    raise
         else:
             self._append(envelope, transition)
         return True
@@ -488,24 +493,27 @@ class DurableActionService:
         if verdict == "conflict":
             return ActionReply(
                 "conflict", kind="id_reused", message="action id spent")
-        # The outbound effect is its own bounded root — never a child of an
-        # ambient span (docs/design/platform/README.md): it links to the producer
-        # context only when the caller carries one (the receipt lane).
+        # The outbound effect continues the HTTP request trace.
         with otel_trace.get_tracer(__name__).start_as_current_span(
             "bridge.deliver", attributes={"nora.platform": self._platform,
                                           "nora.bridge.action_id": aid},
             record_exception=False, set_status_on_exception=False,
         ) as sp:
-            bt.lifecycle("delivery_started",
-                         platform=self._platform, action_id=aid, trace=bt.span_ref(sp))
-            reply = await self._execute(action)
-            final = await self._terminal(
-                aid, reply.state, platform_ref=reply.platform_ref,
-                platform_refs=reply.platform_refs,
-                platform_ms=reply.platform_ms,
-                error=({"kind": reply.kind, "message": reply.message}
-                       if reply.kind else None))
-            sp.set_attribute("nora.outcome", final or "unavailable")
+            try:
+                bt.lifecycle("delivery_started",
+                             platform=self._platform, action_id=aid, trace=bt.span_ref(sp))
+                reply = await self._execute(action)
+                final = await self._terminal(
+                    aid, reply.state, platform_ref=reply.platform_ref,
+                    platform_refs=reply.platform_refs,
+                    platform_ms=reply.platform_ms,
+                    error=({"kind": reply.kind, "message": reply.message}
+                           if reply.kind else None))
+                sp.set_attribute("nora.outcome", final or "unavailable")
+            except BaseException as exc:
+                sp.set_attribute("error.type", type(exc).__qualname__)
+                sp.set_status(otel_trace.StatusCode.ERROR)
+                raise
         self._delivery_outcome(aid, op, final, trace=bt.span_ref(sp))
         if final is None:
             # The effect ran but the outcome was NOT persisted — report the
@@ -558,19 +566,24 @@ class DurableActionService:
                 attributes={"nora.platform": self._platform, "nora.bridge.action_id": action_id},
                 record_exception=False, set_status_on_exception=False,
             ) as sp:
-                bt.lifecycle("delivery_started",
-                             platform=self._platform, action_id=action_id,
-                             trace=bt.span_ref(sp))
-                reply = await self._execute({
-                    "action_id": action_id, "op": op, "request": request,
-                    "owner": {"kind": owner.kind, "id": owner.id,
-                              "generation": owner.generation}})
-                final = await self._terminal(
-                    action_id, reply.state, platform_ref=reply.platform_ref,
-                    platform_ms=reply.platform_ms,
-                    error=({"kind": reply.kind, "message": reply.message}
-                           if reply.kind else None))
-                sp.set_attribute("nora.outcome", final or "unavailable")
+                try:
+                    bt.lifecycle("delivery_started",
+                                 platform=self._platform, action_id=action_id,
+                                 trace=bt.span_ref(sp))
+                    reply = await self._execute({
+                        "action_id": action_id, "op": op, "request": request,
+                        "owner": {"kind": owner.kind, "id": owner.id,
+                                  "generation": owner.generation}})
+                    final = await self._terminal(
+                        action_id, reply.state, platform_ref=reply.platform_ref,
+                        platform_ms=reply.platform_ms,
+                        error=({"kind": reply.kind, "message": reply.message}
+                               if reply.kind else None))
+                    sp.set_attribute("nora.outcome", final or "unavailable")
+                except BaseException as exc:
+                    sp.set_attribute("error.type", type(exc).__qualname__)
+                    sp.set_status(otel_trace.StatusCode.ERROR)
+                    raise
             self._delivery_outcome(action_id, op, final, trace=bt.span_ref(sp))
             return final or "unavailable"
         if verdict == "replay" and prior is not None:

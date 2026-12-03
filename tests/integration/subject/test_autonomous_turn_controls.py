@@ -287,30 +287,28 @@ def _span(name: str, trace_id: str, **attrs: Any) -> dict[str, Any]:
 
 
 def test_bound_turn_events_correlate_the_occasions_own_traces():
-    """The queue journal spans and the turn's own generation root stamp
-    `nora.bridge.event_id`; everything on those traces — the model call
-    the separate `engagement` trace carried — belongs to this occasion."""
+    """The event marker binds its message trace and excludes a foreign event."""
     window = _ordered([
-        _span("queue.claim", "t-claim",
+        _span("bridge.register", "t-message",
               **{"nora.bridge.event_id": "generated-journey-2"}),
-        _span("queue.attempt", "t-attempt",
+        _span("process nora:in:signal:generated", "t-message",
               **{"nora.bridge.event_id": "generated-journey-2"}),
-        _span("engagement", "t-generation",
+        _span("engagement", "t-message",
               **{"nora.bridge.event_id": "generated-journey-2",
                  "nora.bridge.attempt_id": "w-43:0"}),
-        {"kind": "call_started", "trace_id": "t-generation",
+        {"kind": "call_started", "trace_id": "t-message",
          "invocation_id": "inv-1"},
-        _span("queue.attempt", "t-foreign",
+        _span("process nora:in:signal:generated", "t-foreign",
               **{"nora.bridge.event_id": "generated-journey-1"}),
         {"kind": "call_started", "trace_id": "t-foreign",
          "invocation_id": "inv-2"},
-        {"kind": "log", "trace_id": "t-generation",
+        {"kind": "log", "trace_id": "t-message",
          "message": "generated"},
         {"kind": "log", "message": "no trace"},
     ])
     bound, traces = bound_turn_events(
         window, event_id="generated-journey-2", session_id=None)
-    assert set(traces) == {"t-claim", "t-attempt", "t-generation"}
+    assert set(traces) == {"t-message"}
     assert [e for e in bound if e.get("invocation_id") == "inv-1"]
     assert not [e for e in bound if e.get("trace_id") == "t-foreign"]
     assert not [e for e in bound if e.get("invocation_id") == "inv-2"]
@@ -320,9 +318,9 @@ def test_bound_turn_events_never_binds_the_unstamped_window():
     """A turn with no canonical identity binds nothing — the unmarked
     rows around it are provenance, never its acts."""
     window = _ordered([
-        _span("queue.attempt", "t-attempt"),
+        _span("process nora:in:signal:generated", "t-message"),
         {"kind": "call_started", "trace_id": "t-attempt"},
-        _span("queue.attempt", "t-foreign",
+        _span("process nora:in:signal:generated", "t-foreign",
               **{"nora.bridge.event_id": "generated-journey-1"}),
         {"kind": "call_started", "trace_id": "t-foreign"},
     ])

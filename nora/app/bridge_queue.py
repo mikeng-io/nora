@@ -324,55 +324,55 @@ class StreamReader:
             attributes={"nora.bridge.event_id": envelope.event_id},
             record_exception=False, set_status_on_exception=False,
         ) as claim:
-            async with self._store._engine.begin() as conn:
-                event_id, is_new = await self._store.register_event(
-                    conn, event_id=envelope.event_id,
-                    platform=envelope.platform,
-                    account_key=envelope.account_key,
-                    source_key=envelope.source_key,
-                    source_digest=canonical_digest(envelope.source_key),
-                    kind=envelope.kind, stream=self.stream, stream_id=sid,
-                    conversation_id=envelope.conversation_id,
-                    conversation_type=envelope.conversation_type,
-                    sender_id=envelope.sender_id,
-                    received_ms=envelope.received_ms,
-                    queued_ms=envelope.queued_ms,
-                    time_quality=envelope.time_quality,
-                    payload={"envelope": envelope.to_fields()},
-                    admission_rev=envelope.admission_rev)
-                if is_new:
-                    await self._store.enqueue_work(
-                        conn, event_id=event_id, kind="ingest", ordinal=0,
+            try:
+                async with self._store._engine.begin() as conn:
+                    event_id, is_new = await self._store.register_event(
+                        conn, event_id=envelope.event_id,
                         platform=envelope.platform,
                         account_key=envelope.account_key,
+                        source_key=envelope.source_key,
+                        source_digest=canonical_digest(envelope.source_key),
+                        kind=envelope.kind, stream=self.stream, stream_id=sid,
                         conversation_id=envelope.conversation_id,
-                        payload={"envelope": envelope.to_fields(),
-                                 "stream": self.stream, "stream_id": sid})
-                # The entry is only ACKable once its event's work is durably
-                # owned — re-check EVERY registration, not only is_new=False:
-                # `register_event` answers "new EVENT?", and a redelivered
-                # entry for the same event is still new to it. A redelivery
-                # after a lost ACK (or a rotated-alias replay) whose
-                # obligations all committed would otherwise pend forever.
-                open_work = await self._store.event_open_work(conn, event_id)
-                if not open_work:
-                    with otel_trace.get_tracer(__name__).start_as_current_span(
-                        f"settle {self.stream}",
-                        kind=SpanKind.CLIENT,
-                        attributes={
-                            "messaging.system": "redis",
-                            "messaging.operation.type": "settle",
-                            "messaging.destination.name": self.stream,
-                        },
-                        record_exception=False,
-                        set_status_on_exception=False,
-                    ) as ack:
-                        await self._redis.xack(
-                            self.stream, CONSUMER_GROUP, sid)
-                    bt.lifecycle("acked",
-                                 platform=self._platform,
-                                 event_id=event_id, stream_id=sid,
-                                 stream=self.stream, trace=bt.span_ref(ack))
+                        conversation_type=envelope.conversation_type,
+                        sender_id=envelope.sender_id,
+                        received_ms=envelope.received_ms,
+                        queued_ms=envelope.queued_ms,
+                        time_quality=envelope.time_quality,
+                        payload={"envelope": envelope.to_fields()},
+                        admission_rev=envelope.admission_rev)
+                    if is_new:
+                        await self._store.enqueue_work(
+                            conn, event_id=event_id, kind="ingest", ordinal=0,
+                            platform=envelope.platform,
+                            account_key=envelope.account_key,
+                            conversation_id=envelope.conversation_id,
+                            payload={"envelope": envelope.to_fields(),
+                                     "stream": self.stream, "stream_id": sid})
+                    # Recheck durable work on every registration, including replays.
+                    open_work = await self._store.event_open_work(conn, event_id)
+                    if not open_work:
+                        with otel_trace.get_tracer(__name__).start_as_current_span(
+                            f"settle {self.stream}",
+                            kind=SpanKind.CLIENT,
+                            attributes={
+                                "messaging.system": "redis", "messaging.operation.type": "settle",
+                                "messaging.destination.name": self.stream,
+                            },
+                            record_exception=False, set_status_on_exception=False,
+                        ) as ack:
+                            try:
+                                await self._redis.xack(self.stream, CONSUMER_GROUP, sid)
+                            except BaseException as exc:
+                                ack.set_attribute("error.type", type(exc).__qualname__)
+                                ack.set_status(otel_trace.StatusCode.ERROR)
+                                raise
+                        bt.lifecycle("acked", platform=self._platform, event_id=event_id,
+                                     stream_id=sid, stream=self.stream, trace=bt.span_ref(ack))
+            except BaseException as exc:
+                claim.set_attribute("error.type", type(exc).__qualname__)
+                claim.set_status(otel_trace.StatusCode.ERROR)
+                raise
         duplicate = (not is_new) or not open_work
         bt.lifecycle(
             "duplicate_suppressed" if duplicate

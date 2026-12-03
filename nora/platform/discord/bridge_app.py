@@ -913,12 +913,7 @@ class DiscordBridge:
     async def _journal_and_enqueue(
         self, msg: Any, raw: Any, carried: Iterable[Any] = (),
     ) -> None:
-        """Admission → custody → the injected `CaptureSink`. The room gate
-        is the projection's (`enabled` + `rooms`) — denied rooms produce
-        no bytes anywhere. With NO sink wired the admitted event is
-        dropped: a journal/stream write outside the collaborator is
-        exactly the unsupervised side-effect the fence exists to refuse,
-        and `available=false`-style silence beats a half-held event."""
+        """Capture only events admitted by the projection and with a wired sink."""
         proj = self._projection()
         if not proj.get("enabled"):
             return
@@ -931,7 +926,6 @@ class DiscordBridge:
             else ("edit" if msg.edit_of is not None else msg.touch.kind)
         )
         carried = list(carried)
-        # Freeze the producer context before appending to the journal.
         destination = stream_name(PLATFORM, self._account_key)
         with otel_trace.get_tracer(__name__).start_as_current_span(
             f"send {destination}", kind=SpanKind.PRODUCER,
@@ -939,61 +933,67 @@ class DiscordBridge:
                         "messaging.destination.name": destination, "nora.platform": PLATFORM,
                         "nora.bridge.kind": kind},
             record_exception=False, set_status_on_exception=False,
-        ):
-            carrier: dict[str, str] = {}
-            propagate.inject(carrier)
-            carrier = {
-                key: carrier[key] for key in ("traceparent", "tracestate") if key in carrier
-            }
-            if self._custody_dir is not None:
-                with otel_trace.get_tracer(__name__).start_as_current_span(
-                        "bridge.custody", record_exception=False, set_status_on_exception=False,
-                ):
-                    await self._capture_attachments(msg, raw)
-            upstream, transition = self._upstream_identity(kind, msg, raw)
-            if upstream is None:
-                note = getattr(self._capture_sink, "note_ambiguous", None)
-                if note is not None:
-                    note(transition or {})
-                else:
-                    log.warning(
-                        "capture sink cannot retain an ambiguous event"
-                        " (kind=%s)", kind)
-                return
-            now = int(time.time() * 1000)
-            sk = canonical_source_key(
-                PLATFORM, self._account_key, msg.conversation_id, kind,
-                upstream)
-            env = Envelope(
-                platform=PLATFORM, account_key=self._account_key, kind=kind,
-                source_key=sk,
-                event_id=event_id(
-                    sk, key=self._correlation_key,
-                    key_version=self._key_version),
-                conversation_id=msg.conversation_id,
-                conversation_type=msg.conversation_type,
-                sender_id=msg.sender_id,
-                sender_name=msg.sender_name,
-                sent_ms=msg.timestamp or None,
-                received_ms=now, queued_ms=now,
-                time_quality="upstream" if msg.timestamp else "bridge_local",
-                message=message_to_dict(msg), attachments=(),
-                observation=(observation_to_dict(
-                    dataclasses.replace(carried[0], received_ms=now))
-                    if carried else None),
-                trace=dict(carrier),
-                admission_rev=_admission_rev(proj))
-            # The transition ledger step commits ON this event's record.
-            ok = (await self._capture_sink.capture(
-                env, transition=transition) if transition is not None
-                else await self._capture_sink.capture(env))
-            # The envelope's message slot is taken — further observations
-            # this ONE source event produced travel obs-only under
-            # deterministic sub-keys of the event's proven identity.
-            for i, obs in enumerate(carried[1:], start=1):
-                await self._emit_observation(
-                    obs, upstream=f"{upstream}:obs:{i}",
-                    trace=dict(carrier), proj=proj)
+        ) as capture_span:
+            try:
+                carrier: dict[str, str] = {}
+                propagate.inject(carrier)
+                carrier = {
+                    key: carrier[key] for key in ("traceparent", "tracestate") if key in carrier
+                }
+                if self._custody_dir is not None:
+                    with otel_trace.get_tracer(__name__).start_as_current_span(
+                            "bridge.custody", record_exception=False, set_status_on_exception=False,
+                    ) as custody_span:
+                        try:
+                            await self._capture_attachments(msg, raw)
+                        except BaseException as exc:
+                            custody_span.set_attribute("error.type", type(exc).__qualname__)
+                            custody_span.set_status(otel_trace.StatusCode.ERROR)
+                            raise
+                upstream, transition = self._upstream_identity(kind, msg, raw)
+                if upstream is None:
+                    note = getattr(self._capture_sink, "note_ambiguous", None)
+                    if note is not None:
+                        note(transition or {})
+                    else:
+                        log.warning(
+                            "capture sink cannot retain an ambiguous event"
+                            " (kind=%s)", kind)
+                    return
+                now = int(time.time() * 1000)
+                sk = canonical_source_key(
+                    PLATFORM, self._account_key, msg.conversation_id, kind,
+                    upstream)
+                env = Envelope(
+                    platform=PLATFORM, account_key=self._account_key, kind=kind,
+                    source_key=sk,
+                    event_id=event_id(sk, key=self._correlation_key, key_version=self._key_version),
+                    conversation_id=msg.conversation_id,
+                    conversation_type=msg.conversation_type,
+                    sender_id=msg.sender_id,
+                    sender_name=msg.sender_name,
+                    sent_ms=msg.timestamp or None,
+                    received_ms=now, queued_ms=now,
+                    time_quality="upstream" if msg.timestamp else "bridge_local",
+                    message=message_to_dict(msg), attachments=(),
+                    observation=(observation_to_dict(
+                        dataclasses.replace(carried[0], received_ms=now))
+                        if carried else None),
+                    trace=dict(carrier),
+                    admission_rev=_admission_rev(proj))
+                # The transition ledger step commits ON this event's record.
+                ok = (await self._capture_sink.capture(
+                    env, transition=transition) if transition is not None
+                    else await self._capture_sink.capture(env))
+                # Remaining observations use deterministic keys of their own.
+                for i, obs in enumerate(carried[1:], start=1):
+                    await self._emit_observation(
+                        obs, upstream=f"{upstream}:obs:{i}",
+                        trace=dict(carrier), proj=proj)
+            except BaseException as exc:
+                capture_span.set_attribute("error.type", type(exc).__qualname__)
+                capture_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
         if not ok:
             log.warning("capture sink refused an admitted event (kind=%s)", kind)
 

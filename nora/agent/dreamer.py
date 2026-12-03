@@ -944,8 +944,7 @@ class RegistryToolSource:
         # (adaptor, unit) pairs already reported for the missing-home-room branch
         # below. The condition is a CONFIG state, true on every pass until
         # policy.toml changes, so an error per pass is a stream of identical lines
-        # (and one Sentry issue per dream). The COUNTER carries the ongoing
-        # reading; the log carries the news.
+        # The counter tracks repeated failures while the log reports the first.
         self._home_room_reported: set[tuple[str, str]] = set()
 
     def read_only(self) -> frozenset[str]:

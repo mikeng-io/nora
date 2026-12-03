@@ -114,6 +114,7 @@ from typing import Any, Protocol
 
 from opentelemetry import trace as otel_trace
 from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 from opentelemetry.util.types import AttributeValue
 
 from nora.agent.dream_screen import screen
@@ -250,17 +251,15 @@ async def _complete(
     agent loop relies on. A second span of our own would nest a redundant
     parent around it.
 
-    `tag_id`/`conversation_id`/`call` ride as `trace_attributes` —
-    `ask_text`'s own parameter, which the SDK's event loop copies onto the
-    agent span AND the model-invoke span underneath it. `call` distinguishes
-    fold/consolidate as a filterable attribute rather than a span name.
+    Strands copies `trace_attributes` to its agent and model spans. The
+    `call` attribute distinguishes folds from consolidations.
     """
     system, user = prompt
     return await client.complete(
         system=system, prompt=user,
         trace_attributes={
             "nora.tag_id": tag_id,
-            "nora.conversation_id": conversation_id,
+            GEN_AI_CONVERSATION_ID: conversation_id,
             "nora.debrief.call": call,
         },
     )
