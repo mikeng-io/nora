@@ -94,3 +94,32 @@ async def wake_census_read(
             "stimuli": stimuli,
         }
     return ledger, projections
+
+
+async def wake_wait_diagnostic(engine: Any, unit: str) -> dict[str, Any]:
+    """One unit's wake passes and its stimuli no wake has claimed, body-free."""
+    _, projections = await wake_census_read(engine)
+    stimulus = GRAPH_STIMULUS.alias("stimulus")
+    claim = GRAPH_STIMULUS_CLAIM.alias("claim")
+    claimed = sa.and_(claim.c.claimant == "wake",
+                      *(stimulus.c[name] == claim.c[name] for name in _STIMULUS_KEY))
+    stmt = (sa.select(stimulus.c.kind, stimulus.c.graph_id, stimulus.c.occurrence,
+                      stimulus.c.source, stimulus.c.eligible_at, stimulus.c.recorded_at)
+            .select_from(stimulus.outerjoin(claim, claimed))
+            .where(stimulus.c.unit == unit, claim.c.pass_id.is_(None))
+            .order_by(stimulus.c.eligible_at, stimulus.c.kind, stimulus.c.graph_id,
+                      stimulus.c.occurrence))
+    async with engine.connect() as conn:
+        rows = (await conn.execute(stmt)).mappings().all()
+    return {
+        "unit": unit,
+        "passes": [projection for (owner, _), projection in projections.items()
+                   if owner == unit],
+        "unclaimed_stimuli": [{
+            "kind": row["kind"],
+            "key": {"graph_id": row["graph_id"], "occurrence": row["occurrence"]},
+            "source": row["source"],
+            "eligible_at": _iso(row["eligible_at"]),
+            "recorded_at": _iso(row["recorded_at"]),
+        } for row in rows],
+    }

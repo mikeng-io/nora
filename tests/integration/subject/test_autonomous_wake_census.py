@@ -369,6 +369,48 @@ async def test_wake_count_error_projects_origin_without_message_bodies(
     sdk_evidence.record("run_finished")
 
 
+async def test_claim_wait_timeout_names_the_units_passes_and_unclaimed_stimuli(
+        clean_pg_url, tmp_path, monkeypatch):
+    """A claim wait that times out says which of slow, never claimed or never
+    closed it was: the unit's passes with claim states and times, the stimuli
+    no wake has claimed with their eligibility, the expected input, and no
+    message body. Another unit's pass is not this unit's census."""
+    async with _world(clean_pg_url, tmp_path, monkeypatch) as subject:
+        driver = _Driver(subject)
+        try:
+            await _claim_rows(driver.engine, wake_id=1, state="claimed")
+            await _claim_rows(driver.engine, wake_id=2, unit="generated-other-unit")
+            eligible = AT + timedelta(seconds=3)
+            async with driver.engine.begin() as conn:
+                await conn.execute(sa.insert(REGISTRY).values(
+                    id="item-3", unit=UNIT, kind="item"))
+                await conn.execute(sa.insert(GRAPH_STIMULUS).values(
+                    unit=UNIT, kind="new_item", graph_id="item-3", occurrence="",
+                    eligible_at=eligible, recorded_at=eligible, source="generated",
+                    room="signal:g1"))
+            with pytest.raises(TimeoutError) as raised:
+                await driver.wait_graph_claim_closed(
+                    unit=UNIT, platform="signal", conversation_id="g1",
+                    platform_message_id="1201", sent_ms=1201, seconds=0.3)
+        finally:
+            await driver.engine.dispose()
+    message = str(raised.value)
+    prefix = "the expected graph wake claim did not close within 0.3s; wake diagnostic "
+    assert message.startswith(prefix)
+    diagnostic = json.loads(message.removeprefix(prefix))
+    assert diagnostic["expected"] == {"platform_message_id": "1201", "sent_ms": 1201}
+    assert diagnostic["unit"] == UNIT
+    (open_pass,) = diagnostic["passes"]
+    assert (open_pass["pass_id"], open_pass["claim_states"]) == ("wake-1", ["claimed"])
+    assert (open_pass["claimed"], open_pass["settled"]) == ("2020-01-01T00:00:01+00:00", None)
+    assert diagnostic["unclaimed_stimuli"] == [{
+        "kind": "new_item", "key": {"graph_id": "item-3", "occurrence": ""},
+        "source": "generated", "eligible_at": "2020-01-01T00:00:03+00:00",
+        "recorded_at": "2020-01-01T00:00:03+00:00",
+    }]
+    assert "generated-body" not in message
+
+
 async def test_extra_wake_during_finalization_fails_the_census(
         clean_pg_url, tmp_path, monkeypatch, evaluation_config, sdk_evidence):
     """A wake SQL writes while the first wake's judges run — after the
