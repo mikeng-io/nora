@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.agent.egress import scan_identifiers
 from nora.agent.telemetry import RawSpanRecorder
 from nora.agent.video_desk import VideoDesk
@@ -17,6 +19,7 @@ from nora.app.composition_media import (
 )
 from nora.app.composition_readers import fetch_provider, search_provider
 from nora.domain.media_join import MediaJoin
+from nora.domain.outcomes import Outcome
 from nora.domain.video import VIDEO_KIND
 from nora.infra.sql.media_descriptions import SqlMediaDescriptionStore
 from nora.infra.sql.media_objects import SqlMediaObjectStore
@@ -24,6 +27,7 @@ from nora.infra.vision import MediaComprehender, VisionClient
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stickers import StickerReader
 from nora.media.adapters.tools import build as _build
+from nora.obs.logging import EGRESS_BLOCKS
 
 """Compose this area's tool adapters from shared dependencies."""
 
@@ -46,11 +50,11 @@ class StoresWiring:
     media_objects: Any
 
 
-def stores(engine, metrics) -> StoresWiring:
+def stores(engine) -> StoresWiring:
     # The unified media index (DEC-138), built HERE rather than beside the vision client
     # below because THREE readers now hold it and the earliest is the context assembler:
     # ingest writes the custody row, the comprehension job writes the read, the assembler…
-    media_objects = SqlMediaObjectStore(engine, metrics=metrics)
+    media_objects = SqlMediaObjectStore(engine)
     return StoresWiring(media_objects=media_objects)
 
 
@@ -59,7 +63,7 @@ class JoinWiring:
     media_join: Any
 
 
-def join(cfg, media_objects, metrics) -> JoinWiring:
+def join(cfg, media_objects) -> JoinWiring:
     # ONE media join for the whole process, handed to every transcript builder there is: the
     # tag assembler, the fire path, the tag-path debrief, the Cognition session and lazy
     # adoption, so none renders bare handles where another renders the comprehension.…
@@ -67,7 +71,7 @@ def join(cfg, media_objects, metrics) -> JoinWiring:
     media_join = MediaJoin(
         store=media_objects,
         screen=functools.partial(scan_identifiers, content_checks=content_checks),
-        metrics=metrics,
+        observer=MediaJoinMeasurements(),
         render_chars=cfg.media.comprehension_render_chars,
         # The per-QUERY timeout, on every path. The two slot-held callers wrap `enrich` in their
         # own `wait_for` as well; this is what bounds the store read for the six that do not,
@@ -107,7 +111,6 @@ def describers(
     extra_model_clients,
     media_objects,
     memory,
-    metrics,
     model_client_for,
     route_model,
     tier,
@@ -115,7 +118,7 @@ def describers(
     # `media_fetch` (DEC-56) reads a stored blob back through MiMo. Its two collaborators
     # are wired together: the blob store (already built above, `None` while `[media]
     # enabled=false` or unkeyed) and a `VisionClient` over the process-wide OmniRoute…
-    media_descriptions = SqlMediaDescriptionStore(engine, metrics=metrics)
+    media_descriptions = SqlMediaDescriptionStore(engine)
     # The per-modality DIRECT lanes (DEC-197): a describer configured with a direct provider
     # travels through its own client, NOT the process-wide OmniRoute client — OmniRoute
     # drops `video_url` content blocks, so a video described through it would reach the…
@@ -149,7 +152,6 @@ def describers(
         sticker_reader = StickerReader(
             blobs=blobs,
             descriptions=media_descriptions,
-            metrics=metrics,
         )
     # THE COMPREHENSION JOB — one model pass per medium into title/description/content,
     # spawned off the ingest path. Wired only when custody is on AND `[media] comprehension`
@@ -173,7 +175,6 @@ def describers(
                 max_chunks=cfg.media.describe.video.chunk_max,
             ),
             memory=memory,
-            metrics=metrics,
             spawn=_spawn,
             stickers_enabled=cfg.media.sticker_descriptions,
             max_concurrent=cfg.media.comprehension_max_concurrent,
@@ -226,7 +227,7 @@ class ImagesWiring:
     preview_source: Any
 
 
-def images(cfg, metrics) -> ImagesWiring:
+def images(cfg) -> ImagesWiring:
     # Image generation ([image_gen], DEC-137): enabled AND refresh token present → build the
     # lane (the same keyless-`enabled` gate `route` uses). Off (or tokenless) leaves the
     # `generate_image` tool answering `unavailable` — never a crash, never `nothing_found`…
@@ -235,7 +236,6 @@ def images(cfg, metrics) -> ImagesWiring:
     # OWN blob_store (rustfs) and sent as platform attachments.
     image_generator, oauth_keepalive = _image_gen_wiring(
         cfg,
-        metrics,
         cfg.credentials,
         state_dir=Path(cfg.image_gen.state_dir),
     )
@@ -265,7 +265,7 @@ class VideoWiring:
     video_desk: Any
 
 
-def video(cfg, clock, compute_backends, compute_jobs, metrics) -> VideoWiring:
+def video(cfg, clock, compute_backends, compute_jobs) -> VideoWiring:
     # Video generation ([video_gen]): enabled AND the key named by `[video_gen.minimax_cn]
     # api_key_env` present builds the MiniMax CN backend, registered under `VIDEO_KIND` for
     # the poller, and the desk `video_create` calls. The config refuses `enabled` without…
@@ -282,7 +282,6 @@ def video(cfg, clock, compute_backends, compute_jobs, metrics) -> VideoWiring:
                 resolution=cfg.video_gen.resolution,
                 duration_seconds=cfg.video_gen.duration_seconds,
                 ratio=cfg.video_gen.ratio,
-                metrics=metrics,
                 host=video_cfg.host,
                 timeout_seconds=video_cfg.timeout_seconds,
                 reference_seconds=cfg.video_gen.reference_seconds,
@@ -301,3 +300,27 @@ def video(cfg, clock, compute_backends, compute_jobs, metrics) -> VideoWiring:
                 "video_create is withheld",
             )
     return VideoWiring(video_desk=video_desk)
+
+
+_meter = get_meter(__name__)
+_JOIN_OUTCOMES = _meter.create_counter("nora.media.join.outcomes")
+_JOIN_LATENCY = _meter.create_histogram(
+    "nora.media.join.latency", unit="s",
+    explicit_bucket_boundaries_advisory=(0.005, 0.025, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30),
+)
+_JOIN_BLOBS = _meter.create_histogram(
+    "nora.media.join.blobs",
+    explicit_bucket_boundaries_advisory=(1, 3, 8, 21, 50, 100, 200, 500),
+)
+
+
+class MediaJoinMeasurements:
+    def outcome(self, path: str, status: Outcome, reason: str) -> None:
+        _JOIN_OUTCOMES.add(1, {"path": path, "outcome": status, "reason": reason})
+
+    def cost(self, path: str, elapsed_seconds: float, blobs: int) -> None:
+        _JOIN_LATENCY.record(elapsed_seconds, {"path": path})
+        _JOIN_BLOBS.record(blobs, {"path": path})
+
+    def blocked(self, kind: str) -> None:
+        EGRESS_BLOCKS.add(1, {"kind": kind})

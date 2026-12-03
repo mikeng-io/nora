@@ -74,7 +74,9 @@ async def test_two_batched_calls_share_one_turns_four_slots(world):
     assert world.vision.peak == 4
 
 
-async def test_a_story_frame_the_model_opens_itself_is_not_persisted_either(world):
+async def test_a_story_frame_the_model_opens_itself_is_not_persisted_either(
+    recorded_metrics, world
+):
     """The story result points her at `media_fetch(url=...)` on a frame. That
     call is the MODEL's own (`caller=model`), and it must not persist the
     frame either: this turn's story links are remembered and read without
@@ -88,7 +90,7 @@ async def test_a_story_frame_the_model_opens_itself_is_not_persisted_either(worl
     out = await tools["media_fetch"](url=frame)
     assert out["status"] == "ok"
     assert world.descriptions.remembered == []
-    assert world.metrics.get("nora_media_fetch_total", caller="model") == 1
+    assert recorded_metrics.get('nora.media.fetch', caller="model") == 1
 
     await tools["media_fetch"](url="https://scontent.cdninstagram.com/v/t51/elsewhere.jpg")
     assert len(world.descriptions.remembered) == 1

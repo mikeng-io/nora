@@ -57,7 +57,7 @@ class _RelevanceGateModelClient:
     silently truncated body that can still parse as JSON into something shorter
     and wrong; and a usage annotation, because Strands emits `gen_ai.usage.*`
     itself and a raw call emits nothing, so without it the call exports to
-    Langfuse costing zero.
+    SigNoz costing zero.
 
     It PINS `reasoning_effort` rather than leaving it to the route: a setting
     left to the route is a setting nobody chose. `max_tokens` and

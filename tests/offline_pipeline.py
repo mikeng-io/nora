@@ -46,9 +46,9 @@ from nora.engagement.slots import ConversationSlots
 from nora.ingest.pipeline import IngestPipeline
 from nora.ingest.policy import CompositePolicy, RelevanceGatePolicy, TriggerTextPolicy
 from nora.ingest.relevance_gate import RelevanceGate
-from nora.obs.metrics import Metrics
 from nora.policy import permissive_policy
 from nora.tag import Debounce
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 
 def build_offline_pipeline(
@@ -60,7 +60,7 @@ def build_offline_pipeline(
     access: IdentityAccess,
     doctrine_store: DoctrineStore,
     runner: Any,
-    metrics: Metrics | None = None,
+    metrics: RecordedMetrics | None = None,
     roster_source: RosterSource | None = None,
     tool_registry: ToolRegistry | None = None,
     tag_trace_store: Any = None,
@@ -91,7 +91,7 @@ def build_offline_pipeline(
         raise ValueError(f"extra_adapters may not replace the {adapter.platform!r} adapter")
     adapters = {adapter.platform: adapter, **(extra_adapters or {})}
     persons = access.persons_view()
-    metrics = metrics or Metrics()
+    metrics = metrics or metric_readback()
     background = BackgroundTasks()
     debounce = Debounce(cfg.engagement.trigger.min_interval_seconds)
     # `extra_engage_policies` is the participation occasion's test seam: an integration
@@ -135,7 +135,7 @@ def build_offline_pipeline(
         if standing is not None or ledger is not None else None
     )
     assembler = build_assembler(
-        cfg, audit=audit, memory=memory, persons=persons, access=access, metrics=metrics,
+        cfg, audit=audit, memory=memory, persons=persons, access=access,
         policy=harness_policy,
         notes=notes,
         shared=shared,
@@ -191,7 +191,7 @@ def build_offline_pipeline(
 
     ingest = IngestPipeline(
         audit=audit, memory=memory, access=access,
-        policy=policy, allowlist=permissive_policy(), metrics=metrics, spawn=_spawn,
+        policy=policy, allowlist=permissive_policy(), spawn=_spawn,
     )
 
     tier = cfg.llm
@@ -232,7 +232,7 @@ def build_offline_pipeline(
         ai_peer=cfg.honcho.ai_peer,
         context_window=cfg.store.context_window, timeout_seconds=tier.timeout_seconds,
         limits=limits, defer_tools=cfg.llm.defer_tools,
-        metrics=metrics, spawn=background.spawn, llm_state=None,
+        spawn=background.spawn, llm_state=None,
         # Defaults to None: an offline harness has no signal-cli to ask, and
         # `nora.agent.room.Room` reports an absent source as UNAVAILABLE rather
         # than as an empty room — so the three room-scoped tools degrade
@@ -282,7 +282,7 @@ def build_offline_pipeline(
             # `<memos>`: `None`, the assembler's reason above.
             memos=None,
             quote_window=quote_window,
-            doctrine_store=doctrine_store, metrics=metrics,
+            doctrine_store=doctrine_store,
             runner=runner, adapters=adapters,
             registry=tool_registry,
             canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,

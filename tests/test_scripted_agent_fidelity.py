@@ -33,7 +33,6 @@ from nora.agent.ports import ToolSpec, adapt
 from nora.app.agent_runner import LiveAgentRunner
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import NormalizedMessage, TagContext
-from nora.obs.metrics import Metrics
 from nora.testing import FakeAgentRunner, ScriptedTurn
 from tests.fakes import FixedModelSource
 
@@ -67,7 +66,7 @@ class _Recording(ReplyGuard):
 
 def _guard() -> _Recording:
     return _Recording(conversation_id="g1", budgets=BUDGETS,
-                      terminal=frozenset(), metrics=Metrics())
+                      terminal=frozenset())
 
 
 async def _now() -> str:
@@ -239,8 +238,7 @@ async def test_the_double_relaxes_tool_choice_after_a_terminal_verb_runs():
     `agent` from `_BeforeModelCall` (or stop passing a model) and this goes red
     while every other scripted scenario stays green.
     """
-    guard = ReplyGuard(conversation_id="g1", budgets={"now": 2}, terminal={"now"},
-                       metrics=Metrics())
+    guard = ReplyGuard(conversation_id="g1", budgets={"now": 2}, terminal={"now"})
     runner = FakeAgentRunner([
         ScriptedTurn(tool_calls=[("now", {})]),
         ScriptedTurn(tool_calls=[("now", {})]),
@@ -259,9 +257,9 @@ async def test_each_invocation_gets_its_own_scripted_model():
     tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
                           budget=2, terminal=True))
     guard_kwargs = {"conversation_id": "g1", "budgets": {"now": 2}, "terminal": {"now"}}
-    await runner.invoke(tools=[tool], guard=ReplyGuard(metrics=Metrics(), **guard_kwargs),
+    await runner.invoke(tools=[tool], guard=ReplyGuard(**guard_kwargs),
                         limits=None)
-    await runner.invoke(tools=[tool], guard=ReplyGuard(metrics=Metrics(), **guard_kwargs),
+    await runner.invoke(tools=[tool], guard=ReplyGuard(**guard_kwargs),
                         limits=None)
     assert len(runner.models) == 2
     assert runner.models[0] is not runner.models[1]

@@ -28,8 +28,9 @@ from nora.domain.decision_log import (
     DecisionRow,
     render_decisions,
 )
-from nora.obs.metrics import Metrics
+from nora.obs.logging import report_stage_unavailable
 from nora.testing import InMemoryDecisionLogStore
+from nora.testing.metrics import metric_readback
 
 NOW = datetime(2026, 9, 11, 12, 0, tzinfo=UTC)
 NOW_MS = int(NOW.timestamp() * 1000)
@@ -48,9 +49,8 @@ def _text(block) -> str:
     return block.render() if block is not None else ""
 
 def _recorder(store=None, *, metrics=None, **kw):
-    return DecisionLogRecorder(
+    return DecisionLogRecorder(observer=report_stage_unavailable,
         store=store if store is not None else InMemoryDecisionLogStore(),
-        metrics=metrics if metrics is not None else Metrics(),
         clock=lambda: NOW,
         **kw,
     )
@@ -83,7 +83,7 @@ class _Broken:
         raise RuntimeError("decision log down")
 
 
-async def test_a_failing_write_is_swallowed_counted_and_returns_none():
+async def test_a_failing_write_is_swallowed_counted_and_returns_none(recorded_metrics):
     """**The rule the recorder exists for.** Four writers sit inside a reply
     slot, a fire turn and a Dreamer pass; a store that stops answering must
     cost a thinner prompt on the NEXT decision, never a dropped reply now. So
@@ -93,30 +93,30 @@ async def test_a_failing_write_is_swallowed_counted_and_returns_none():
 
     Falsification: remove the `try`/`except` around the `append` in `record`.
     """
-    metrics = Metrics()
+    metrics = metric_readback()
     recorder = _recorder(_Broken(), metrics=metrics)
     assert await recorder.record(
         writer="participation", platform="signal", conversation_id="g1",
         verdict="spoke",
     ) is None
-    assert metrics.get(
-        "nora_errors_total", stage="decision_log_write", platform="signal",
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="decision_log_write", platform="signal",
     ) == 1
 
 
-async def test_a_failing_read_answers_no_rows_and_is_counted_separately():
+async def test_a_failing_read_answers_no_rows_and_is_counted_separately(recorded_metrics):
     """A different `stage` from the write, because they are different
     operational facts: a log nobody can WRITE loses the record, a log nobody
     can READ renders an empty block that looks exactly like a quiet room. One
     label for both would make them indistinguishable in the one dashboard that
     would tell them apart."""
-    metrics = Metrics()
+    metrics = metric_readback()
     recorder = _recorder(_Broken(), metrics=metrics)
     assert await recorder.read_unit(
         platform="signal", unit="friends",
     ) == ()
-    assert metrics.get(
-        "nora_errors_total", stage="decision_log_read", platform="signal",
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="decision_log_read", platform="signal",
     ) == 1
 
 
@@ -208,12 +208,12 @@ async def test_the_unit_comes_from_policy_and_is_never_guessed():
     assert (await store.recent(conversation_id="g1", since_ms=0))[0].unit == "friends"
 
 
-async def test_an_unknown_or_unreadable_room_leaves_the_unit_empty():
+async def test_an_unknown_or_unreadable_room_leaves_the_unit_empty(recorded_metrics):
     """A room with no policy entry is a WIRING GAP, and guessing a unit
     would put one social unit's decisions in another's prompt —
     `FirePath._unit_for`'s refusal, one layer down. A lookup that RAISES
     is the same answer plus a counter."""
-    metrics = Metrics()
+    metrics = metric_readback()
     store = InMemoryDecisionLogStore()
 
     def _boom(platform, conversation_id):
@@ -223,15 +223,18 @@ async def test_an_unknown_or_unreadable_room_leaves_the_unit_empty():
         writer="participation", platform="signal", conversation_id="g1",
         verdict="spoke",
     )
+    assert recorded_metrics.get(
+        "nora.stage.unavailable", stage="decision_log_unit", platform="signal",
+    ) == 1
     await _recorder(store, metrics=metrics, unit_of=_boom).record(
         writer="participation", platform="signal", conversation_id="g2",
         verdict="spoke",
     )
     assert (await store.recent(conversation_id="g1", since_ms=0))[0].unit == ""
     assert (await store.recent(conversation_id="g2", since_ms=0))[0].unit == ""
-    assert metrics.get(
-        "nora_errors_total", stage="decision_log_unit", platform="signal",
-    ) == 1
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="decision_log_unit", platform="signal",
+    ) == 2
 
 
 async def test_the_read_window_is_24_hours_and_the_recorder_applies_it():

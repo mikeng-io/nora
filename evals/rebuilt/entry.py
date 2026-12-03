@@ -38,7 +38,7 @@ from nora.subject import (
     last_row_id,
     owe,
     settle,
-    silent_failures,
+    turn_failures,
     watch,
 )
 from nora.subject.standing_fold import fold, read_fold_turn
@@ -60,10 +60,10 @@ async def public_summons(subject: Subject, case: Case, *, now_ms: int) -> Outcom
     context = SummonsContext('generated-circle-public', now, case.input, 'generated_speaker',
         now, 'generated_author', 'Generated public food discussion.', None, (), 0,
         (ThreadRow('generated_speaker', case.input, now, True),), 0)
-    prior_failures = silent_failures(subject)
-    said, failure = await turn(subject, context)
+    with turn_failures() as failures:
+        said, failure = await turn(subject, context)
     failed = failure in ('failed', 'timed_out') or silently_failed(
-        silent_failures(subject) - prior_failures, said=said,
+        len(failures), said=said,
     )
     return Outcome(admitted=None, said=said, shown=render_summons(context),
         error=f'public turn failed: {failure or "invocation failure"}' if failed else None,
@@ -164,7 +164,7 @@ async def participation(subject: Subject, case: Case, *, now_ms: int) -> Outcome
 def silently_failed(counted: float, *, said: tuple[str, ...]) -> bool:
     """Did the turn fail silently — as opposed to replying, or declining?
 
-    `nora_silent_failures_total` answers *"she did not speak and it was not a
+    `nora.silent.failures` answers *"she did not speak and it was not a
     choice"*, so it only says that when she did not speak. A turn that DID
     reply and then had a SECOND delivery refused by a guard moves the counter
     too, and reading that as a failed turn makes a real reply an ERROR — the
@@ -213,34 +213,16 @@ async def tag(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
     # appends the inbound row itself, so pre-writing it would put the message in
     # the transcript twice.
     watermark = await last_row_id(subject)
-    failures_before = silent_failures(subject)
-    # BEFORE the line arrives: what this case fired is every task spawned from
-    # here on, never what the graph already carried (the compute poller, a
-    # pre-flight still reading).
-    spawned = watch(subject)
-    await deliver(subject, body, now_ms=now_ms, person=case.person, mention=case.mention)
-    if not await settle(subject, spawned=spawned):
-        return Outcome(
-            admitted=None,
-            source="fail_closed",
-            error="the turn never settled within the timeout",
-        )
-
-    # THE FAIL-CLOSED RULE, and this path has no other signal for it.
-    #
-    # `Dispatcher.on_message` returns `None` and hands the turn to a background
-    # task, so unlike the gate (`source`) and the turn (`speak`'s token) there
-    # is nothing here to read. With no provider reachable it would return
-    # `error=None, admitted=False, said=()` — a verdict from a run that reached
-    # no model. Every corpus that lands here expects a REPLY, so that would
-    # fail (or, with an expectation flipped, pass) every case for a reason no
-    # number shows.
-    #
-    # `nora_silent_failures_total` is production's own counter for "she did not
-    # speak and it was not a choice". Reading the deployment's instrumentation
-    # rather than inventing a signal is the point: the thing that tells an
-    # operator the turn broke is the thing that tells the suite.
-    failed = silent_failures(subject) - failures_before
+    with turn_failures() as failures:
+        spawned = watch(subject)
+        await deliver(subject, body, now_ms=now_ms, person=case.person, mention=case.mention)
+        if not await settle(subject, spawned=spawned):
+            return Outcome(
+                admitted=None,
+                source="fail_closed",
+                error="the turn never settled within the timeout",
+            )
+    failed = len(failures)
     hers = await heard(subject, after_id=watermark)
     if silently_failed(failed, said=tuple(b for b, _ in hers)):
         return Outcome(

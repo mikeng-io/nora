@@ -21,8 +21,7 @@ feed_honcho is deliberately NOT a tool: the handler owns the single post-reply f
 
 `conversation_type` and `context_window` are injected but unread. They stay on the
 builder because `ToolRegistry` passes the same set to every tool it will ever
-register, not because anything here uses them. `metrics` is injected too, and is read
-by EVERY tool, because the counter cannot live anywhere else: Honcho answers
+register. Each tool counts its own outcome. Honcho answers
 200-with-an-empty-string for a peer it has never heard of, so "asked and nothing
 known" and "could not ask" are indistinguishable at the transport and only the call
 site knows which it got. See `_log_call` for the other half of the same argument —
@@ -243,7 +242,6 @@ def build_tool_specs(
     persons,
     honcho,
     deliverer,
-    metrics,
     room: Room,
     transit_source,
     route_source=None,
@@ -473,7 +471,6 @@ def build_tool_specs(
         persons=persons,
         honcho=honcho,
         deliverer=deliverer,
-        metrics=metrics,
         room=room,
         transit_source=transit_source,
         route_source=route_source,
@@ -602,7 +599,6 @@ def build_tool_specs(
                 everything=deps.all_memory_surfaces,
             )
         ),
-        metrics=deps.metrics,
         unwired=deps.unwired_owners,
     )
 
@@ -615,7 +611,6 @@ def build_tools(
     persons,
     honcho,
     deliverer,
-    metrics,
     room: Room,
     transit_source,
     route_source=None,
@@ -707,7 +702,7 @@ def build_tools(
     """Adapt native specs to Strands, deriving missing descriptions/schemas from callables."""
     specs = build_tool_specs(
         store=store, conversation_id=conversation_id, conversation_type=conversation_type,
-        persons=persons, honcho=honcho, deliverer=deliverer, metrics=metrics, room=room,
+        persons=persons, honcho=honcho, deliverer=deliverer, room=room,
         transit_source=transit_source, route_source=route_source, vision_source=vision_source,
         blob_store=blob_store, vision_cache=vision_cache, video_readings=video_readings,
         describe_models=describe_models, describe_providers=describe_providers,

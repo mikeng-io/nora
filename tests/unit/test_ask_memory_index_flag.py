@@ -17,10 +17,10 @@ from nora.agent.room import Room
 from nora.agent.tools import build_tools
 from nora.domain.lineage import RoomFacts
 from nora.domain.memory_index import IndexedNode
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeMemoryStore, FakeRosterSource
 from nora.testing.memory_index import FakeMemoryIndex, FakeQueryEmbedder
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.fakes import SinkSender
 from tests.test_room_tools import (
     _UNREACHABLE_TRANSIT,
@@ -56,7 +56,7 @@ def _tools(persons: Any, honcho: FakeMemoryStore, search: MemorySearch | None) -
 
 def _build_with(
     persons: Any, honcho: FakeMemoryStore, search: MemorySearch | None,
-    metrics: Metrics | None = None,
+    metrics: RecordedMetrics | None = None,
 ) -> Any:
     room = Room(
         platform="signal", conversation_id=GROUP,
@@ -66,17 +66,16 @@ def _build_with(
     built = build_tools(
         store=_NullStore(), conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=honcho, deliverer=SinkSender(),
-        metrics=metrics or Metrics(),
         room=room, transit_source=_UNREACHABLE_TRANSIT, question="佢鍾唔鍾意踢波",
         context_window=40, lineage=_LINEAGE, memory_retrieval=search,
     )
     return {t.tool_name: t for t in built}
 
 
-def _dense(index: FakeMemoryIndex, metrics: Metrics) -> MemorySearch:
+def _dense(index: FakeMemoryIndex, metrics: RecordedMetrics) -> MemorySearch:
     """The search as `[memory.index] embed` builds it (65 V2): dense seeds
     over the fake's vectors of model `m`, the question embedded by a fake."""
-    return MemorySearch(index, metrics, embedder=FakeQueryEmbedder(), model="m")
+    return MemorySearch(index, embedder=FakeQueryEmbedder(), model="m")
 
 
 def _index(**kw: Any) -> FakeMemoryIndex:
@@ -106,5 +105,5 @@ async def test_flag_on_ask_memory_is_not_built(persons: Any) -> None:
     `ask_memory` is not offered at all (the index answers through `memory_search`,
     tests/unit/test_memory_search_tool.py). The whole-surface pins are
     tests/unit/test_memory_surfaces.py."""
-    tools = _build_with(persons, FakeMemoryStore(), _dense(_index(), Metrics()))
+    tools = _build_with(persons, FakeMemoryStore(), _dense(_index(), metric_readback()))
     assert "ask_memory" not in tools and "memory_search" in tools

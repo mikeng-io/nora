@@ -21,7 +21,6 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.ingest.pipeline import IngestPipeline
 from nora.ingest.policy import TriggerTextPolicy
-from nora.obs.metrics import Metrics
 from nora.people.app.managed_authority import AuthorityService
 from nora.policy import Conversation, Policy
 from nora.testing import FakeMemoryStore
@@ -87,7 +86,7 @@ async def _pipeline(engine):
     pipeline = IngestPipeline(
         audit=SqlRecordStore(engine), memory=FakeMemoryStore(),
         policy=TriggerTextPolicy("nora.000"),
-        allowlist=policy, access=access, metrics=Metrics(), spawn=lambda task: task.close(),
+        allowlist=policy, access=access, spawn=lambda task: task.close(),
     )
     return pipeline, backend
 

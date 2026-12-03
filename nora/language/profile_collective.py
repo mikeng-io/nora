@@ -72,7 +72,6 @@ from nora.language.profile import (
     _Run,
     _said,
 )
-from nora.obs.metrics import Metrics
 
 __all__ = [
     "PROFILE_COLLECTIVE_ADAPTOR_NAMES",
@@ -294,7 +293,6 @@ class ProfileCollectiveAdaptor(ProfilePersonAdaptor):
         keys: Mapping[str, CollectiveKey],
         name_of: Callable[[str | None], str],
         clock_ms: Callable[[], int],
-        metrics: Metrics | None = None,
         clock: Callable[[], datetime] | None = None,
         render: bool = False,
         media_join: Any = None,
@@ -310,7 +308,6 @@ class ProfileCollectiveAdaptor(ProfilePersonAdaptor):
             keys={},
             name_of=name_of,
             clock_ms=clock_ms,
-            metrics=metrics,
             clock=clock,
             render=render, media_join=media_join, screen=screen,
             coordinate_screen=coordinate_screen,
@@ -409,7 +406,7 @@ class ProfileCollectiveAdaptor(ProfilePersonAdaptor):
             _Shown(item=r.social, caption=_caption(r.social.caption, person=r.subject or "",
                 owners=self._handle_owners), counts=r.counts,
                 shows=_shows(r.social, screen=self._screen, render_chars=4000,
-                    metrics=self._metrics, person=r.subject or "", owners=self._handle_owners)
+                    person=r.subject or "", owners=self._handle_owners)
                 if self._screen is not None else None)
             for r in social if r.social is not None], self._clock())
         shown_ids = {(x.item.network, x.item.item_id) for x in shown}

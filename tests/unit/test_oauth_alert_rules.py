@@ -4,7 +4,6 @@ from pathlib import Path
 import yaml
 
 from nora.app import oauth_keepalive
-from nora.obs.metrics import DECLARED_NAMES
 from scripts.signoz_provision import _rule_payload
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,8 +20,8 @@ def test_the_rules_read_series_the_keeper_declares_and_sets():
     source = Path(oauth_keepalive.__file__).read_text()
     for name in ('OAuthRefreshStale', 'OAuthRefreshRefused', 'OAuthAccessTokenExpired'):
         for metric in re.findall(r'nora_[a-z_]+', _rules()[name]['query']):
-            assert metric in DECLARED_NAMES
-            assert f'"{metric}"' in source
+            instrument = metric.removesuffix("_seconds").replace("_", ".")
+            assert f'"{instrument}"' in source
 
 
 def test_the_oauth_comparison_boundaries_are_preserved():

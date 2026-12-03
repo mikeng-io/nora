@@ -106,7 +106,9 @@ async def test_the_tagging_message_itself_is_rehydrated(harness_factory):
     assert PLACEHOLDER not in tag_message
 
 
-async def test_an_unmapped_mention_leaks_no_identifier_and_is_counted(harness_factory):
+async def test_an_unmapped_mention_leaks_no_identifier_and_is_counted(
+    recorded_metrics, harness_factory
+):
     """The second probe. An account Nora cannot name must render an anonymous
     handle — not the number, not the ACI, and not `name`, which IS the number.
 
@@ -127,7 +129,7 @@ async def test_an_unmapped_mention_leaks_no_identifier_and_is_counted(harness_fa
     assert PLACEHOLDER not in transcript
     assert stranger not in transcript
     assert stranger_uuid not in transcript
-    assert h.metrics.get("nora_unmapped_mentions_total", platform="signal") == 1
+    assert recorded_metrics.get('nora.unmapped.mentions', platform="signal") == 1
 
 
 async def test_two_mentions_in_one_line_both_land_on_their_own_names(harness_factory):

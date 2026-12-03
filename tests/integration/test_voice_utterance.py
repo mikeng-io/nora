@@ -26,10 +26,10 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.ingest.pipeline import IngestPipeline
 from nora.ingest.policy import TriggerTextPolicy
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.testing import FakeAgentRunner, FakeMemoryStore
+from nora.testing.metrics import metric_readback
 from nora.web.voice import register_voice
 from tests.builders import load_example_config, override_config
 from tests.conftest import build_test_doctrine_store
@@ -108,7 +108,7 @@ async def client(tmp_path, monkeypatch, clean_pg_url, aiohttp_client):
             persons=load_persons(persons_path), policy=load_policy(policy_path)),
         doctrine_store=build_test_doctrine_store(),
         runner=FakeAgentRunner([]),
-        metrics=Metrics(),
+        metrics=metric_readback(),
     )
     app = web.Application()
     allowlist = load_policy(policy_path)
@@ -204,7 +204,7 @@ async def test_an_utterance_from_an_unmarked_guild_records_nothing(
             load_persons(persons_path), load_policy(policy_path)),
         policy=TriggerTextPolicy(cfg.engagement.trigger.text),
         allowlist=load_policy(policy_path),
-        metrics=Metrics(), spawn=background.spawn,
+        spawn=background.spawn,
     )
 
     async def sink(message):

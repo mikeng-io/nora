@@ -40,7 +40,7 @@ def _configure(tmp_path):
     cfg = make_logging_config()
     stack = ExitStack()
     stack.enter_context(patch("sys.stdout", out.buffer))
-    setup_logging(level=cfg.level, format=cfg.format, secrets=["sk-live-x"])
+    setup_logging(level=cfg.level, secrets=["sk-live-x"])
     stack.close()
     return out
 
@@ -155,7 +155,7 @@ def test_an_empty_secret_list_is_a_no_op(tmp_path):
     out = _Stdout()
     cfg = make_logging_config()
     with patch("sys.stdout", out.buffer):
-        setup_logging(level=cfg.level, format=cfg.format, secrets=[])
+        setup_logging(level=cfg.level, secrets=[])
     logging.getLogger("nora.test").info("nothing secret")
     assert "nothing secret" in out.read_text()
 
@@ -286,68 +286,6 @@ def test_a_line_with_no_exception_gains_no_exception_fields(tmp_path):
 # --- the two highest-volume log sources ------------------------------------
 
 
-class _Counters:
-    """A metrics stand-in whose two numbers the test moves deliberately."""
-
-    def __init__(self) -> None:
-        self.values = {"nora_messages_total": 0.0, "nora_tags_total": 0.0}
-
-    def get(self, name: str) -> float:
-        return self.values[name]
-
-
-async def test_the_heartbeat_drops_to_debug_when_nothing_moved(tmp_path):
-    """A heartbeat saying at INFO that two counters had not changed since the
-    previous minute would dominate the log; it drops to DEBUG when nothing moved.
-
-    Three beats: the FIRST is INFO whatever it says — it records where the
-    counters started, which is what makes every later delta readable. The
-    second moves them and is INFO. The third does not and is DEBUG.
-
-    Read back off the FILE at the configured level rather than off a caplog
-    record, because "does not appear in the log" is the property that matters
-    and a captured-but-filtered record would satisfy a level assertion while
-    still costing the line.
-    """
-    import asyncio
-    import contextlib
-
-    from nora.obs.logging import heartbeat
-
-    path = _configure(tmp_path)
-    counters = _Counters()
-    task = asyncio.create_task(heartbeat(counters, interval=0.01))
-    await asyncio.sleep(0.03)          # beat 1 — the baseline
-    counters.values["nora_messages_total"] = 3.0
-    await asyncio.sleep(0.03)          # beat 2 — moved
-    await asyncio.sleep(0.03)          # beat 3 — idle
-    task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await task
-    logging.shutdown()
-
-    beats = [
-        json.loads(line) for line in path.read_text().splitlines()
-        if json.loads(line)["logger"] == "nora.heartbeat"
-    ]
-    assert beats, "the heartbeat wrote nothing at all — the loop did not run"
-    # CONTROL: a beat that MOVED is still INFO. Without this, a build that
-    # silenced the heartbeat entirely would pass the assertion below.
-    assert any(b["level"] == "INFO" for b in beats), (
-        "no heartbeat reached INFO — a heartbeat that is never visible is not "
-        "a quieter heartbeat, it is a deleted one"
-    )
-    assert all(b["messages_total"] is not None for b in beats)
-    # And the idle beats did not reach the file at the configured INFO level.
-    assert all(b["level"] == "INFO" for b in beats), (
-        "a DEBUG heartbeat was written at the configured level"
-    )
-    assert len(beats) <= 2, (
-        f"{len(beats)} INFO heartbeats for two distinct counter values — the "
-        "idle beat is still being logged at INFO"
-    )
-
-
 async def test_the_health_server_writes_no_per_request_access_line(tmp_path):
     """53% of the deployment's log (108,441 lines of 205,099 over 37 days) was
     `aiohttp.access` at INFO for a server that routes two paths, polled by a
@@ -402,7 +340,7 @@ def test_the_split_runs_after_the_traceback_is_formatted(tmp_path):
     # `ExceptionRenderer` instance, so a name-based lookup finds neither the
     # stage nor its absence and the test reports "chain changed" for a chain
     # that is fine.
-    chain = mod._shared_processors([])
+    chain = mod._shared_processors()
     formatter = next(
         (i for i, p in enumerate(chain) if p is structlog.processors.format_exc_info),
         None,

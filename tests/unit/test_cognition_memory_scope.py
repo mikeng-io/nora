@@ -21,7 +21,6 @@ from nora.app.memory_routing import build_workspace_router
 from nora.domain.cognition_session import Room
 from nora.domain.models import PersonRef
 from nora.infra.honcho import HonchoClient
-from nora.obs.metrics import Metrics
 from nora.policy import load_policy
 from nora.testing import FakeRecordStore
 from tests.fakes import FakeHoncho
@@ -80,7 +79,7 @@ async def test_cognition_workspace_search_obeys_the_configured_unit_boundary(
         persons = SimpleNamespace(by_person={"speaker": PersonRef("speaker", "Speaker", "speaker")})
         source = RegistryToolSource(
             registry=ToolRegistry(unit_for=lambda p, c: policy.conversation(p, c).unit),
-            store=FakeRecordStore(), persons=persons, honcho=client, metrics=Metrics(),
+            store=FakeRecordStore(), persons=persons, honcho=client,
             scope_rooms=scope_home_rooms(policy),
         )
         name = "search_memory_workspace"

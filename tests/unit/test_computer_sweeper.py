@@ -13,8 +13,8 @@ import pytest
 from nora.app.computer_sweeper import ComputerSessionSweeper, SweepRules
 from nora.app.runtime import computer_sweep_loop
 from nora.domain.computer_leases import ComputerLeases, lease_key
-from nora.obs.metrics import Metrics
 from nora.testing import FakeComputerEventStore, FakeComputerSessionStore, FakeSandboxRuntime
+from nora.testing.metrics import metric_readback
 
 T0 = datetime(2026, 9, 30, 12, tzinfo=UTC)
 SCOPE = "ab" * 16
@@ -29,16 +29,16 @@ class Clock:
 
 
 @pytest.fixture
-def world():
+def world(recorded_metrics):
     clock = Clock()
     runtime = FakeSandboxRuntime(clock=clock)
-    sessions, events, leases, metrics = (FakeComputerSessionStore(), FakeComputerEventStore(),
-                                         ComputerLeases(), Metrics())
+    sessions, events = FakeComputerSessionStore(), FakeComputerEventStore()
+    leases = ComputerLeases()
     sweeper = ComputerSessionSweeper(
         sessions=sessions, events=events, runtime=runtime, leases=leases,
-        rules=SweepRules(), clock=clock, metrics=metrics,
+        rules=SweepRules(), clock=clock,
     )
-    return clock, runtime, sessions, events, leases, metrics, sweeper
+    return clock, runtime, sessions, events, leases, recorded_metrics, sweeper
 
 
 async def _open(sessions, at=T0):
@@ -62,7 +62,7 @@ async def test_an_idle_session_expires_after_the_idle_window_and_not_before(worl
     assert (row.actor, row.tool, row.status, row.session_id) == (
         "sweeper", "computer_session", "expired", s.id)
     assert row.result["reason"] == "idle"
-    assert metrics.get("nora_computer_session_expiries_total", reason="idle") == 1
+    assert metrics.get("nora.computer.session.expiries", reason="idle") == 1
 
 
 async def test_the_sweeper_never_deletes_anything(world):
@@ -97,7 +97,7 @@ async def test_a_running_tmux_job_keeps_it_open_then_is_flagged_never_killed(wor
     assert set(runtime.tmux_by_scope[SCOPE]) == {"scrape", "shell"}
     [row] = events.events
     assert row.result["flagged_running_tmux"] == ["scrape"]
-    assert metrics.get("nora_computer_session_expiries_total",
+    assert metrics.get("nora.computer.session.expiries",
                        reason="running_past_limit") == 1
 
 
@@ -155,7 +155,7 @@ async def test_a_call_holding_the_lease_defers_the_sweep(world):
     assert await sweeper.sweep_once() == 1
 
 
-async def test_the_loop_survives_a_failing_sweep_and_counts_it():
+async def test_the_loop_survives_a_failing_sweep_and_counts_it(recorded_metrics):
     calls = 0
     thrice = asyncio.Event()
 
@@ -167,13 +167,13 @@ async def test_the_loop_survives_a_failing_sweep_and_counts_it():
                 thrice.set()
             raise RuntimeError("down")
 
-    metrics = Metrics()
-    task = asyncio.create_task(computer_sweep_loop(Boom(), metrics, interval_seconds=0.001))
+    metric_readback()
+    task = asyncio.create_task(computer_sweep_loop(Boom(), interval_seconds=0.001))
     await asyncio.wait_for(thrice.wait(), 5)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert metrics.get("nora_errors_total", stage="computer_sweep") >= 2
+    assert recorded_metrics.get('nora.stage.unavailable', stage="computer_sweep") >= 2
 
 
 # -- processes outside tmux ---------------------------------------------------

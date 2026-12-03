@@ -58,6 +58,7 @@ def _asks_and_answers(*, which: str | None = None, reply: str) -> list[ScriptedT
 
 
 async def test_asked_which_version_she_answers_from_the_baked_stamp(
+    recorded_metrics,
     harness_factory, tmp_path,
 ):
     h = await harness_factory(
@@ -71,8 +72,8 @@ async def test_asked_which_version_she_answers_from_the_baked_stamp(
     assert h.sink.texts == ["而家 V3，可以問返我自己版本"]
     # The list read the stamped history; without this the assertion above
     # would pass on a scripted reply the guard had vetoed the tool for (R-7).
-    assert h.metrics.get("nora_tool_calls_total", tool="version_list", status="ok") == 1
-    assert h.metrics.get("nora_guard_vetoes_total", rule="R-7") == 0
+    assert recorded_metrics.get('nora.tool.calls', tool="version_list", status="ok") == 1
+    assert recorded_metrics.get('nora.guard.vetoes', rule="R-7") == 0
     nora_rows = [r for r in await h.store.recent(conversation_id="g1", limit=10)
                  if r.is_nora]
     assert len(nora_rows) == 1
@@ -80,6 +81,7 @@ async def test_asked_which_version_she_answers_from_the_baked_stamp(
 
 
 async def test_asked_what_was_in_an_earlier_version_she_reads_that_one(
+    recorded_metrics,
     harness_factory, tmp_path,
 ):
     h = await harness_factory(
@@ -91,10 +93,11 @@ async def test_asked_what_was_in_an_earlier_version_she_reads_that_one(
     await h.drain()
 
     assert h.sink.texts == ["V2 嗰陣加咗提醒"]
-    assert h.metrics.get("nora_tool_calls_total", tool="version_read", status="ok") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="version_read", status="ok") == 1
 
 
 async def test_an_unstamped_build_reaches_her_as_unavailable_not_as_nothing(
+    recorded_metrics,
     harness_factory, tmp_path,
 ):
     """The R-27 half, end to end. The registry is the one the offline pipeline
@@ -109,13 +112,14 @@ async def test_an_unstamped_build_reaches_her_as_unavailable_not_as_nothing(
     await h.drain()
 
     assert h.sink.texts == ["唔肯定自己而家咩version"]
-    assert h.metrics.get(
-        "nora_tool_calls_total", tool="version_list", status="unavailable") == 1
-    assert h.metrics.get(
-        "nora_tool_calls_total", tool="version_list", status="nothing_found") == 0
+    assert recorded_metrics.get(
+        'nora.tool.calls', tool="version_list", status="unavailable") == 1
+    assert recorded_metrics.get(
+        'nora.tool.calls', tool="version_list", status="nothing_found") == 0
 
 
 async def test_an_unrecorded_version_is_nothing_found_end_to_end(
+    recorded_metrics,
     harness_factory, tmp_path,
 ):
     """The other side of the same distinction, so the pair cannot both be
@@ -128,7 +132,7 @@ async def test_an_unrecorded_version_is_nothing_found_end_to_end(
     await h.handler.on_event(group_event(body="nora.000 V9 有咩?"))
     await h.drain()
 
-    assert h.metrics.get(
-        "nora_tool_calls_total", tool="version_read", status="nothing_found") == 1
-    assert h.metrics.get(
-        "nora_tool_calls_total", tool="version_read", status="unavailable") == 0
+    assert recorded_metrics.get(
+        'nora.tool.calls', tool="version_read", status="nothing_found") == 1
+    assert recorded_metrics.get(
+        'nora.tool.calls', tool="version_read", status="unavailable") == 0

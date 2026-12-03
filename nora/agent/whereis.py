@@ -48,10 +48,22 @@ from datetime import datetime
 from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo
 
+from opentelemetry.metrics import get_meter
+
 from ..domain.models import PersonRef
 from ..domain.ports import ReverseGeocoder
 from ..domain.presence import PresenceFix, SavedPlace, haversine_distance_m
 from .room import Room, RoomView, find_by_name
+
+PRESENCE_DISCLOSURE_REFUSALS = get_meter(__name__).create_counter(
+    "nora.presence.disclosure.refusals"
+)
+PRESENCE_DISCLOSURE_WAIVED = get_meter(__name__).create_counter("nora.presence.disclosure.waived")
+
+
+_meter = get_meter(__name__)
+_PRESENCE_CIRCLE_SUBSET_OK = _meter.create_gauge("nora.presence.circle.subset.ok")
+
 
 log = logging.getLogger("nora.agent.whereis")
 
@@ -306,7 +318,6 @@ def check_disclosure_invariant(
     *,
     circle: Circle,
     group_person_ids: frozenset[str],
-    metrics: Any = None,
     platform: str = "",
     conversation: str = "",
 ) -> bool:
@@ -327,11 +338,10 @@ def check_disclosure_invariant(
     (counted, never silent) in a location-trusted one (DEC-79), so a green check
     does not imply the room is fully mapped."""
     ok = bool(group_person_ids) and group_person_ids <= circle.person_ids
-    if metrics is not None:
-        metrics.gauge(
-            "nora_presence_circle_subset_ok", 1.0 if ok else 0.0,
-            circle=circle.circle_id, platform=platform, conversation=conversation,
-        )
+    _PRESENCE_CIRCLE_SUBSET_OK.set(
+        1.0 if ok else 0.0,
+        {"circle": circle.circle_id, "platform": platform, "conversation": conversation},
+    )
     if not ok:
         outside = sorted(group_person_ids - circle.person_ids)
         log.error(
@@ -384,7 +394,6 @@ class Whereis:
         refresher: LocationRefresher | None = None,
         geocoder: ReverseGeocoder | None = None,
         location_trusted: bool = False,
-        metrics: Any = None,
         content_checks: bool = True,
     ) -> None:
         self._content_checks = content_checks
@@ -408,7 +417,6 @@ class Whereis:
         # read at all (an R-27 `unavailable`, never a PASS no matter who trusts
         # the room).
         self._location_trusted = location_trusted
-        self._metrics = metrics
 
     async def locate(self, person: str, *, now_ms: int | None = None) -> dict[str, Any]:
         """Where `person` was last recorded, or why Nora cannot say. NEVER raises.
@@ -473,10 +481,7 @@ class Whereis:
         # that truth, and the metric keeps `reason="degraded"` so the refusal
         # stays diagnosable.
         if view.degraded:
-            if self._metrics is not None:
-                self._metrics.inc(
-                    "nora_presence_disclosure_refusals_total", reason="degraded"
-                )
+            PRESENCE_DISCLOSURE_REFUSALS.add(1, {"reason": 'degraded'})
             log.warning(
                 "whereis could not verify the room (degraded): circle=%s "
                 "location_trusted=%s", self._circle.circle_id, self._location_trusted,
@@ -490,10 +495,7 @@ class Whereis:
             # WHICH condition fired, so a refusal is diagnosable from the
             # trace/metric.
             reason = "unnamed" if unnamed_blocks else "not_subset"
-            if self._metrics is not None:
-                self._metrics.inc(
-                    "nora_presence_disclosure_refusals_total", reason=reason
-                )
+            PRESENCE_DISCLOSURE_REFUSALS.add(1, {"reason": reason})
             log.warning(
                 "whereis refused (%s): circle=%s unnamed=%d subset_ok=%s "
                 "location_trusted=%s",
@@ -514,10 +516,7 @@ class Whereis:
         # a LABEL VALUE, not a count, so the cardinality stays fixed; the count
         # goes in the log line beside it.
         if self._content_checks and view.unnamed > 0 and self._location_trusted:
-            if self._metrics is not None:
-                self._metrics.inc(
-                    "nora_presence_disclosure_waived_total", reason="unnamed"
-                )
+            PRESENCE_DISCLOSURE_WAIVED.add(1, {"reason": 'unnamed'})
             log.warning(
                 "whereis disclosed into a location-trusted room holding %d unmapped "
                 "account(s) (DEC-79 waiver): circle=%s — `nora persons pending` "

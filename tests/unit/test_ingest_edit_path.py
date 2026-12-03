@@ -17,10 +17,10 @@ from nora.domain.models import EditTarget, NormalizedMessage, PersonRef, Quote
 from nora.domain.ports import EngageDecision, MemoryHealth
 from nora.ingest.pipeline import IngestPipeline
 from nora.ingest.policy import CompositePolicy, MentionPolicy, TriggerTextPolicy
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import permissive_policy
 from nora.testing import FakeRecordStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 NORA = "+852999"
 TRIGGER = "nora.000"
@@ -89,7 +89,7 @@ def _edit(body: str, *, sender: str = "+852111", ts: int = 5,
 
 
 def _pipeline(store: FakeRecordStore, *, memory: RecordingMemory | None = None,
-              policy: Any = None, metrics: Metrics | None = None,
+              policy: Any = None, metrics: RecordedMetrics | None = None,
               spawned: list | None = None, **kwargs: Any) -> IngestPipeline:
     def _spawn(coro):
         # Kept for `_drain` when a test asks to observe the feed; closed
@@ -107,7 +107,6 @@ def _pipeline(store: FakeRecordStore, *, memory: RecordingMemory | None = None,
             MentionPolicy(frozenset({NORA})), TriggerTextPolicy(TRIGGER),
         ]),
         allowlist=permissive_policy(),
-        metrics=metrics or Metrics(),
         spawn=_spawn,
         **kwargs,
     )
@@ -134,7 +133,9 @@ async def test_an_edit_is_recorded_beside_its_original_not_as_a_new_message():
     assert result.decision is not None and not result.decision.engage
 
 
-async def test_an_unchanged_edit_opens_no_turn_and_feeds_nothing_but_keeps_the_chain():
+async def test_an_unchanged_edit_opens_no_turn_and_feeds_nothing_but_keeps_the_chain(
+    recorded_metrics,
+):
     """Same text and mentions (a style-only Signal edit): no correction for
     Honcho, no turn — but the row IS written when it is newer, because the
     sender's next edit names THIS edit's timestamp, and leaving it unrecorded
@@ -142,7 +143,7 @@ async def test_an_unchanged_edit_opens_no_turn_and_feeds_nothing_but_keeps_the_c
     store = FakeRecordStore()
     memory = RecordingMemory()
     spawned: list = []
-    metrics = Metrics()
+    metrics = metric_readback()
     await store.append(
         message=_msg("@nora hi", mentions=frozenset({NORA})), person_id="miles",
     )
@@ -152,7 +153,7 @@ async def test_an_unchanged_edit_opens_no_turn_and_feeds_nothing_but_keeps_the_c
     assert style_only.decision is None
     assert memory.fed == []
     assert [e["ts"] for e in store.edits] == [5]
-    assert metrics.get("nora_ingest_outcomes_total", outcome="edit_unchanged") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_unchanged") == 1
 
     # ...so the NEXT edit, naming that revision, still finds the message.
     await pipe.run(message=_edit(
@@ -161,17 +162,17 @@ async def test_an_unchanged_edit_opens_no_turn_and_feeds_nothing_but_keeps_the_c
     assert [e["body"] for e in store.edits] == ["@nora hi", "@nora hi there"]
 
 
-async def test_an_exact_redelivery_writes_nothing():
+async def test_an_exact_redelivery_writes_nothing(recorded_metrics):
     """The same time and the same text as the version on record — a bridge
     reconnect, a Discord pin of an edited message."""
     store = FakeRecordStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     await store.append(message=_msg("dinner at 7"), person_id="miles")
     pipe = _pipeline(store, metrics=metrics)
     await pipe.run(message=_edit("dinner at 8", ts=5))
     await pipe.run(message=_edit("dinner at 8", ts=5))
     assert [e["body"] for e in store.edits] == ["dinner at 8"]
-    assert metrics.get("nora_ingest_outcomes_total", outcome="edit_stale") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_stale") == 1
 
 
 async def test_a_mention_only_change_is_a_change():
@@ -189,12 +190,12 @@ async def test_a_mention_only_change_is_a_change():
     assert result.decision is not None and result.decision.engage
 
 
-async def test_an_edit_whose_timestamp_is_on_record_is_a_redelivery():
+async def test_an_edit_whose_timestamp_is_on_record_is_a_redelivery(recorded_metrics):
     """On Signal an edit's timestamp IS its identity; on every network a
     repeated one is a redelivery. Recording it again would flip the fold back to
     older text."""
     store = FakeRecordStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     await store.append(message=_msg("v0", message_id="m1"), person_id="miles")
     pipe = _pipeline(store, metrics=metrics)
     await pipe.run(message=_edit("v1", ts=5000, target=EditTarget(message_id="m1")))
@@ -202,7 +203,7 @@ async def test_an_edit_whose_timestamp_is_on_record_is_a_redelivery():
     await pipe.run(message=_edit("v1", ts=5000, target=EditTarget(message_id="m1")))
     rows = await store.recent(conversation_id="g1", limit=5)
     assert rows[0].body == "v2"
-    assert metrics.get("nora_ingest_outcomes_total", outcome="edit_stale") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_stale") == 1
 
 
 async def test_a_skewed_clock_edit_cannot_let_a_redelivery_bring_back_old_text():
@@ -294,37 +295,37 @@ async def test_a_reply_quoting_an_edits_timestamp_points_at_the_message():
     assert store.rows[-1]["quoted_ts"] == 1
 
 
-async def test_an_orphan_is_dropped_even_when_the_platform_names_its_sender():
+async def test_an_orphan_is_dropped_even_when_the_platform_names_its_sender(recorded_metrics):
     """An edit of something never recorded — pruned, from before Nora joined,
     or a Discord update racing its own message. Ingesting it would put an old
     message at the bottom of the transcript as if said now, and a tag in it
     would open a turn on something long settled."""
     store = FakeRecordStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     result = await _pipeline(store, metrics=metrics).run(
         message=_edit(f"{TRIGGER} dinner at 8"),
     )
     assert store.rows == [] and store.edits == []
     assert result.message is None and result.decision is None
-    assert metrics.get("nora_ingest_outcomes_total", outcome="edit_orphaned") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_orphaned") == 1
 
 
-async def test_an_unattributed_orphan_is_dropped():
+async def test_an_unattributed_orphan_is_dropped(recorded_metrics):
     store = FakeRecordStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     result = await _pipeline(store, metrics=metrics).run(message=_edit("x", sender=""))
     assert store.rows == [] and store.edits == []
     assert result.message is None
-    assert metrics.get("nora_ingest_outcomes_total", outcome="edit_orphaned") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_orphaned") == 1
 
 
-async def test_a_redelivered_or_out_of_order_edit_is_stale():
+async def test_a_redelivered_or_out_of_order_edit_is_stale(recorded_metrics):
     """The transcript already shows the later text; recording the older one
     would feed Honcho a stale version as the latest correction."""
     store = FakeRecordStore()
     memory = RecordingMemory()
     spawned: list = []
-    metrics = Metrics()
+    metrics = metric_readback()
     await store.append(message=_msg("dinner at 7"), person_id="miles")
     pipe = _pipeline(store, memory=memory, spawned=spawned, metrics=metrics)
     await pipe.run(message=_edit("dinner at 9", ts=9))
@@ -332,7 +333,7 @@ async def test_a_redelivered_or_out_of_order_edit_is_stale():
     await _drain(spawned)
     assert [e["body"] for e in store.edits] == ["dinner at 9"]
     assert len(memory.fed) == 1
-    assert metrics.get("nora_ingest_outcomes_total", outcome="edit_stale") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_stale") == 1
 
 
 # ── whose words ──────────────────────────────────────────────────────────────
@@ -353,18 +354,18 @@ async def test_an_edit_naming_no_sender_takes_the_originals():
     assert [f["peer_id"] for f in memory.fed] == ["miles"]
 
 
-async def test_somebody_elses_edit_by_handle_is_refused():
+async def test_somebody_elses_edit_by_handle_is_refused(recorded_metrics):
     """A handle names a message regardless of who sent it, so the author has
     to be checked: an edit is not a way to put words under someone else's
     row."""
     store = FakeRecordStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     await store.append(message=_msg("dinner at 7", message_id="h1"), person_id="miles")
     await _pipeline(store, metrics=metrics).run(
         message=_edit("x", sender="+852000", target=EditTarget(message_id="h1")),
     )
     assert store.edits == []
-    assert metrics.get("nora_ingest_outcomes_total", outcome="edit_refused") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_refused") == 1
 
 
 async def test_on_signal_somebody_elses_edit_cannot_reach_the_row_at_all():
@@ -392,15 +393,15 @@ async def test_the_same_person_under_their_other_account_form_may_edit():
     assert [e["body"] for e in store.edits] == ["dinner at 8"]
 
 
-async def test_an_edit_of_noras_own_message_is_refused():
+async def test_an_edit_of_noras_own_message_is_refused(recorded_metrics):
     store = FakeRecordStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     await store.append(message=_msg("hello", message_id="h1"), is_nora=True)
     await _pipeline(store, metrics=metrics).run(
         message=_edit("x", sender="", target=EditTarget(message_id="h1")),
     )
     assert store.edits == []
-    assert metrics.get("nora_ingest_outcomes_total", outcome="edit_refused") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_refused") == 1
 
 
 # ── what Honcho hears ────────────────────────────────────────────────────────
@@ -425,15 +426,15 @@ async def test_honcho_is_fed_a_correction_naming_what_it_first_said():
 # ── whether it opens a turn ──────────────────────────────────────────────────
 
 
-async def test_an_edit_that_adds_a_mention_of_nora_opens_a_turn():
+async def test_an_edit_that_adds_a_mention_of_nora_opens_a_turn(recorded_metrics):
     store = FakeRecordStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     await store.append(message=_msg("dinner?"), person_id="miles")
     result = await _pipeline(store, metrics=metrics).run(
         message=_edit("@nora dinner?", mentions=frozenset({NORA})),
     )
     assert result.decision is not None and result.decision.engage
-    assert metrics.get("nora_ingest_outcomes_total", outcome="edit_engaged") == 1
+    assert recorded_metrics.get('nora.ingest.outcomes', admission="edit_engaged") == 1
 
 
 async def test_an_edit_that_adds_the_trigger_text_opens_a_turn():

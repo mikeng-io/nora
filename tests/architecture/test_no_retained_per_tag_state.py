@@ -38,11 +38,11 @@ from nora.domain.tag_trace import TagTrace
 from nora.engagement.context import TranscriptInjection
 from nora.engagement.pipeline import EngagementPipeline
 from nora.engagement.slots import ConversationSlots
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import permissive_policy
 from nora.tag import Debounce
 from nora.testing import FakeRecordStore
+from nora.testing.metrics import metric_readback
 
 
 class _FakeAdapter:
@@ -120,11 +120,11 @@ class _ReplyingRunner:
 def _build_pipeline() -> tuple[EngagementPipeline, BackgroundTasks]:
     audit = FakeRecordStore()
     memory = _FakeMemory()
-    metrics = Metrics()
+    metric_readback()
     background = BackgroundTasks()
     persons = Persons(by_person={}, index={})
     assembler = TranscriptInjection(
-        audit=audit, memory=memory, persons=persons, context_window=10, metrics=metrics,
+        audit=audit, memory=memory, persons=persons, context_window=10,
     )
     pipeline = EngagementPipeline(
         adapters={"signal": _FakeAdapter()},
@@ -136,7 +136,7 @@ def _build_pipeline() -> tuple[EngagementPipeline, BackgroundTasks]:
         debounce=Debounce(0.0), canary="CANARY-XYZ",
         display_name="Nora", ai_peer="nora", context_window=10,
         timeout_seconds=5.0, limits={"turns": 4, "output_tokens": 400, "total_tokens": 24000},
-        metrics=metrics, spawn=background.spawn,
+        spawn=background.spawn,
         slots=ConversationSlots(maxlen=16, spawn=background.spawn),
     )
     return pipeline, background

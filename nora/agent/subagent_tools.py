@@ -35,7 +35,6 @@ from collections.abc import Mapping, Set
 from typing import Any
 
 from nora.domain.models import PersonRef
-from nora.obs.metrics import Metrics
 
 from .registry import ToolRegistry
 from .room import Room
@@ -100,7 +99,7 @@ class SubagentToolSource:
 
     def __init__(
         self, *, registry: ToolRegistry, store: Any, persons: Any, honcho: Any,
-        metrics: Metrics, rosters: Mapping[str, Any] | None = None,
+        rosters: Mapping[str, Any] | None = None,
         self_ids: Set[str] = frozenset(), access: Any = None,
     ) -> None:
         self._registry = registry
@@ -111,7 +110,6 @@ class SubagentToolSource:
         # backend's view — absent under managed, never a stale file answer.
         self._view = access.persons_view() if access is not None else persons
         self._honcho = honcho
-        self._metrics = metrics
         self._rosters = dict(rosters or {})
         self._self_ids = self_ids  # the live view, never a copy
 
@@ -151,7 +149,7 @@ class SubagentToolSource:
         specs = self._registry.specs(
             store=self._store, conversation_id=conversation_id,
             conversation_type=conversation_type, persons=self._view, honcho=self._honcho,
-            deliverer=None, metrics=self._metrics, room=room, subagent_job=job_id,
+            deliverer=None, room=room, subagent_job=job_id,
         )
         spec = next(s for s in specs if s.name == "computer_run")
         return await spec.call(command=command)
@@ -172,7 +170,7 @@ class SubagentToolSource:
             conversation_type=conversation_type, persons=self._view,
             honcho=self._honcho,
             # No deliverer, ever: nothing the worker holds speaks to anybody.
-            deliverer=None, metrics=self._metrics, room=room,
+            deliverer=None, room=room,
             subagent_job=job_id, checkpoint_sink=checkpoint_sink,
         )
         names = {getattr(t, "tool_name", "") for t in surface.tools}

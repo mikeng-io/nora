@@ -66,7 +66,6 @@ def _make_video_create(deps):
             reference_3=reference_3,
             first_frame=first_frame,
             conversation_type=deps.conversation_type,
-            metrics=deps.metrics,
             room=deps.room,
             video=deps.video,
             video_ref_kinds=deps.video_ref_kinds,
@@ -88,7 +87,7 @@ def _make_video_create(deps):
 async def _video_create__prepare(c):
     c.tool = "video_create"
     if c.video is None:
-        _record(c.metrics, c.tool, "unavailable", reason="not_wired")
+        _record(c.tool, "unavailable", reason="not_wired")
         return (
             True,
             None,
@@ -99,7 +98,7 @@ async def _video_create__prepare(c):
         )
     c.tagger = getattr(c.room, "tagger", None) if c.room is not None else None
     if not c.video_on_tag or c.tagger is None:
-        _record(c.metrics, c.tool, "unavailable", reason="no_requester")
+        _record(c.tool, "unavailable", reason="no_requester")
         return (
             True,
             None,
@@ -113,7 +112,7 @@ async def _video_create__prepare(c):
         )
     c.wanted = [r for r in (c.reference, c.reference_2, c.reference_3) if r is not None]
     if (c.wanted or c.first_frame is not None) and (not c.video_ref_kinds):
-        _record(c.metrics, c.tool, "unavailable", reason="references_off")
+        _record(c.tool, "unavailable", reason="references_off")
         return (
             True,
             None,
@@ -128,7 +127,7 @@ async def _video_create__prepare(c):
             },
         )
     if c.first_frame is not None and c.wanted:
-        _record(c.metrics, c.tool, "unavailable", reason="first_frame_with_reference")
+        _record(c.tool, "unavailable", reason="first_frame_with_reference")
         return (
             True,
             None,
@@ -153,7 +152,7 @@ async def _video_create__resolve_references(c):
     for _w1 in enumerate(c.codes):
         c.index, c.code = _w1
         if _is_external_reference(c.code):
-            _record(c.metrics, c.tool, "nothing_found", reason="external_reference")
+            _record(c.tool, "nothing_found", reason="external_reference")
             return (
                 True,
                 None,
@@ -170,7 +169,7 @@ async def _video_create__resolve_references(c):
         c.marker = _handle_hex(c.code)
         c.held = await c._held_media(c.marker, c.tool) if len(c.marker) >= HANDLE_CHARS else None
         if c.held is None:
-            _record(c.metrics, c.tool, "nothing_found", reason="reference_not_held")
+            _record(c.tool, "nothing_found", reason="reference_not_held")
             return (
                 True,
                 None,
@@ -186,7 +185,7 @@ async def _video_create__resolve_references(c):
             )
         c.kind = _VIDEO_REF_KINDS.get(c.held[3].partition("/")[0].strip().lower())
         if c.kind is None:
-            _record(c.metrics, c.tool, "nothing_found", reason="reference_not_media")
+            _record(c.tool, "nothing_found", reason="reference_not_media")
             return (
                 True,
                 None,
@@ -200,7 +199,7 @@ async def _video_create__resolve_references(c):
                 },
             )
         if c.index >= len(c.wanted) and c.kind != "image":
-            _record(c.metrics, c.tool, "unavailable", reason="first_frame_not_photo")
+            _record(c.tool, "unavailable", reason="first_frame_not_photo")
             return (
                 True,
                 None,
@@ -214,7 +213,7 @@ async def _video_create__resolve_references(c):
                 },
             )
         if c.kind not in c.video_ref_kinds:
-            _record(c.metrics, c.tool, "unavailable", reason=f"{c.kind}_references_off")
+            _record(c.tool, "unavailable", reason=f"{c.kind}_references_off")
             return (
                 True,
                 None,
@@ -249,7 +248,7 @@ async def _video_create__resolve_references(c):
         ),
     )
     if c.out.status == "at_cap":
-        _record(c.metrics, c.tool, "refused", reason="daily_cap", used=c.out.used, cap=c.out.cap)
+        _record(c.tool, "refused", reason="daily_cap", used=c.out.used, cap=c.out.cap)
         return (
             True,
             None,
@@ -268,7 +267,7 @@ async def _video_create__resolve_references(c):
 
 async def _video_create__started(c):
     if c.out.status != "started" and c.out.reason in ("uncertain", "row_not_written"):
-        _record(c.metrics, c.tool, "unavailable", reason=c.out.reason)
+        _record(c.tool, "unavailable", reason=c.out.reason)
         return (
             True,
             None,
@@ -283,7 +282,7 @@ async def _video_create__started(c):
             },
         )
     if c.out.status == "refused" and c.out.reason:
-        _record(c.metrics, c.tool, "unavailable", reason="refused")
+        _record(c.tool, "unavailable", reason="refused")
         return (
             True,
             None,
@@ -297,7 +296,7 @@ async def _video_create__started(c):
             },
         )
     if c.out.status != "started":
-        _record(c.metrics, c.tool, "unavailable", reason=c.out.reason or c.out.status)
+        _record(c.tool, "unavailable", reason=c.out.reason or c.out.status)
         return (
             True,
             None,
@@ -310,7 +309,7 @@ async def _video_create__started(c):
             },
         )
     if c.out.repeated:
-        _record(c.metrics, c.tool, "started", reason="repeated_in_turn")
+        _record(c.tool, "started", reason="repeated_in_turn")
         return (
             True,
             None,
@@ -323,7 +322,7 @@ async def _video_create__started(c):
                 ),
             },
         )
-    _record(c.metrics, c.tool, "started", used=c.out.used, cap=c.out.cap)
+    _record(c.tool, "started", used=c.out.used, cap=c.out.cap)
     return (
         True,
         None,

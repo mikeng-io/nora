@@ -56,13 +56,6 @@
     "target": "tests/unit/test_people_in_window.py -k port_that_never_answers_is_bounded"
   },
   {
-    "name": "#210 — every new stage label is declared in metric_specs",
-    "file": "nora/obs/metric_specs.py",
-    "old": "        \"stage=\\\"fire_people_in_window\\\" \"",
-    "new": "        \"\"",
-    "target": "tests/unit/test_metric_specs_stages.py -k every_ambient_memory_stage_is_declared"
-  },
-  {
     "name": "#210 — the retrieval key filters her own rows BEFORE it slices",
     "file": "nora/app/fire.py",
     "old": "    bodies = [\n        render_file_links(row.body).strip() for row in transcript\n        if not row.is_nora and row.body and row.body.strip()\n    ]\n    return \"\\n\".join(bodies[-_QUERY_ROWS:])[:_QUERY_CHARS]",

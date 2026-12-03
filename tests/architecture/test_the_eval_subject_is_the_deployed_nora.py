@@ -142,9 +142,10 @@ enabled = true
 mode = "bridge"
 account = "generated-signal-account"
 base_url = "http://signal-bridge.generated:18090"
-[obs.tracing]
-endpoint = "http://collector.internal:4317"
-exporter = "otlp_http"
+[logging]
+level = "DEBUG"
+[http]
+port = 19100
 [analytics]
 enabled = true
 [social]
@@ -275,31 +276,11 @@ async def test_an_enabled_adapter_stays_enabled_and_its_endpoints_bind_to_the_ca
         assert bound.platforms.signal.account == "generated-signal-account-2"
 
 
-def test_a_skipped_prefix_is_not_taken_from_the_deployment():
-    """Measurement sinks (`obs.`, `evals.langfuse.`, `store.data_dir`) are not
-    adopted — a run writes its own private sinks, never beside real traffic.
-
-    A declared deploy-network ENDPOINT is different: it is functional config,
-    adopted verbatim, and `bind_config` is what keeps it undialed (proved in
-    the binding test above). The fixture uses NON-BOOLEAN `obs.` keys, which
-    only `SKIP_PREFIX` can exclude: a boolean `obs.` key would be forced False
-    by `FORCE_OFF` independently, so removing `"obs."` from `SKIP_PREFIX` —
-    the exact thing the test is named for — would still pass.
-    """
-    from evals.subject_config import adopted
-
-    taken = adopted(_DEPLOYMENT_FIXTURE)
-    for key in ("obs.tracing.endpoint", "obs.tracing.exporter"):
-        assert key not in taken, (
-            f"{key} is a measurement sink; adopting it writes a run beside "
-            "the deployment's real telemetry"
-        )
-    assert taken["social.bridge_url"] == "http://bridge.internal:9000", (
-        "a declared endpoint is deployment config: parity keeps it, and the "
-        "environment rebinds it to the case-owned service at composition"
-    )
-    # And the generated config must not carry the deployment's value either.
-    assert _eval_config().get("obs.tracing.endpoint") != "http://collector.internal:4317"
+def test_application_http_and_logging_settings_are_adopted():
+    values = _eval_config()
+    assert values["http.port"] == 19100
+    assert values["logging.level"] == "DEBUG"
+    assert values["social.bridge_url"] == "http://bridge.internal:9000"
 
 
 def test_the_generated_config_matches_the_deployment_or_is_refused():

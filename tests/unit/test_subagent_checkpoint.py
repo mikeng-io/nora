@@ -136,7 +136,7 @@ async def test_the_checkpoint_is_persisted_on_the_row_and_in_memory(tmp_path):
         ("text", "Done: all of it."),
     ])
     backend = SubagentBackend(
-        runner=rig.runner(model), metrics=rig.metrics, clock=lambda: NOW,
+        runner=rig.runner(model), clock=lambda: NOW,
         requester_name=lambda _p: "Miles", jobs=store,
     )
     job = await backend.launch(request=_request())
@@ -327,10 +327,9 @@ class _Worker:
 
 async def _block_body(store, worker=None) -> str:
     from nora.engagement.subagents_context import SubagentsContextReader
-    from nora.obs.metrics import Metrics
 
     reader = SubagentsContextReader(
-        jobs=store, clock=lambda: NOW + timedelta(minutes=2), metrics=Metrics(),
+        jobs=store, clock=lambda: NOW + timedelta(minutes=2),
     )
     if worker is not None:
         reader.attach(worker)
@@ -476,7 +475,6 @@ async def test_without_a_checkpoint_the_trimmed_worker_is_anchored_on_outputs_al
 
 async def _deliver(result: JobResult, row: ComputeJob):
     from nora.engagement.slots import ConversationSlots
-    from nora.obs.metrics import Metrics
 
     spoken: list[Any] = []
 
@@ -493,7 +491,7 @@ async def _deliver(result: JobResult, row: ComputeJob):
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={SUBAGENT_KIND: _Backend()}, speak=speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=Metrics(),
+        slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
         tick_seconds=1.0, clock=lambda: NOW,
     )
     await poller.tick()
@@ -536,12 +534,14 @@ def test_the_constants_the_doctrine_leans_on_are_the_ones_the_tool_enforces():
 # -- the terminal write, the pinned message on the wire, the lead ----------------
 
 
-async def test_a_checkpoint_written_before_the_row_exists_is_on_the_row_after_delivery(tmp_path):
+async def test_a_checkpoint_written_before_the_row_exists_is_on_the_row_after_delivery(
+    recorded_metrics, tmp_path
+):
     rig = _Rig(tmp_path)
     store = FakeComputeJobStore()
     backend = SubagentBackend(
         runner=rig.runner(_Script([("tool", "checkpoint_update", LISTS), ("text", "Done.")])),
-        metrics=rig.metrics, clock=lambda: NOW, requester_name=lambda _p: "Miles", jobs=store,
+        clock=lambda: NOW, requester_name=lambda _p: "Miles", jobs=store,
     )
     job = await backend.launch(request=_request())
     # let the worker run to the end BEFORE the row is written: its only update finds no row
@@ -549,7 +549,7 @@ async def test_a_checkpoint_written_before_the_row_exists_is_on_the_row_after_de
     row = _row(uuid4(), job)
     await store.create(row)
     assert (await store.get(row.id)).checkpoint is None
-    assert rig.metrics.get("nora_subagent_checkpoint_unwritten_total") == 1
+    assert recorded_metrics.get('nora.subagent.checkpoint.unwritten') == 1
     from nora.engagement.slots import ConversationSlots
 
     async def speak(_event):
@@ -558,7 +558,7 @@ async def test_a_checkpoint_written_before_the_row_exists_is_on_the_row_after_de
     poller = ComputeJobPoller(
         policy=permissive_policy(),
         store=store, backends={SUBAGENT_KIND: backend}, speak=speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=rig.metrics,
+        slots=ConversationSlots(maxlen=16, spawn=lambda c: None),
         tick_seconds=1.0, clock=lambda: NOW,
     )
     await poller.tick()

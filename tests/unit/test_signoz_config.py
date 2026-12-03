@@ -313,10 +313,7 @@ def test_bridge_cutover_overlay_uses_existing_services_and_reachable_otlp():
         service = OVERLAY["services"][name]
         assert "signoz" in service["networks"]
         env = dict(entry.split("=", 1) for entry in service.get("environment", []))
-        if name == "signal-bridge":
-            assert env["NORA_TRACING_ENABLED"] == "true"
-            assert env["NORA_TRACING_ENDPOINT"] == endpoint
-        elif name != "discord-bridge":
+        if name in {"whatsapp-bridge", "instagram-bridge"}:
             assert env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] == endpoint
 
 

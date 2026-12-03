@@ -12,7 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.domain.live import LiveMapping
 from nora.domain.memory_graph import Key
 from nora.infra.sql import memory_index
-from nora.infra.sql.graph_projection import CODE_RELATIONS, ProjectionContext, project_rollups
+from nora.infra.sql.graph_projection import (
+    CODE_RELATIONS,
+    ProjectionContext,
+    ProjectionReport,
+    project_rollups,
+)
 from nora.infra.sql.schema import (
     LEDGER_COMMITMENT,
     LEDGER_DECISION,
@@ -22,7 +27,6 @@ from nora.infra.sql.schema import (
     RELATION,
     REMINDERS,
 )
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -32,7 +36,6 @@ def projection_context(
     persons: Persons,
     *,
     nora_name: str,
-    metrics: Any = None,
     produce: bool = True,
 ) -> ProjectionContext:
     """One authored identity/room-name mapping for live writes and backfill."""
@@ -68,7 +71,6 @@ def projection_context(
         members=LiveMapping(members),
         names=LiveMapping(names),
         produce=produce,
-        metrics=metrics,
     )
 
 
@@ -81,9 +83,8 @@ async def graph_project(
 ) -> dict[str, Any]:
     if rows_per_second <= 0:
         raise ValueError("positive rate required")
-    metrics = scope.metrics if scope.metrics is not None else Metrics()
-    excluded_before = metrics.get("nora_memory_graph_projection_total", outcome="excluded")
-    engine = engine.execution_options(memory_graph=replace(scope, produce=False, metrics=metrics))
+    report = ProjectionReport()
+    engine = engine.execution_options(memory_graph=replace(scope, produce=False, report=report))
     counts: dict[str, int] = {}
     sources = [
         *memory_index._sources(),
@@ -152,9 +153,7 @@ async def graph_project(
         "applied": apply,
         "sources": counts,
         "unprojected": unprojected,
-        "excluded": int(
-            metrics.get("nora_memory_graph_projection_total", outcome="excluded") - excluded_before
-        ),
+        "excluded": report.excluded,
         "relations": {
             r: {
                 "graph": graph.get(r, 0),

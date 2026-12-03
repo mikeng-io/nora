@@ -2,8 +2,8 @@
   {
     "name": "dreamer run: a session-shaped adaptor is no longer dispatched",
     "file": "nora/agent/dreamer.py",
-    "old": "            if isinstance(adaptor, SessionAdaptor):",
-    "new": "            if False:",
+    "old": "        if isinstance(adaptor, SessionAdaptor):\n",
+    "new": "        if False:\n",
     "target": "tests/unit/test_subconscious_executor.py"
   },
   {

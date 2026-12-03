@@ -53,11 +53,18 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.external_files import render_file_links
 from nora.domain.media_join import MediaJoin
 from nora.domain.ports import MemoryStore, RecordStore
-from nora.obs.metrics import Metrics
+from nora.obs.logging import STAGE_UNAVAILABLE
 from nora.persons import Persons
+
+_meter = get_meter(__name__)
+_ADOPTION_FAILURES = _meter.create_counter("nora.adoption.failures")
+_LAZY_ADOPTIONS = _meter.create_counter("nora.lazy.adoptions")
+
 
 log = logging.getLogger("nora.app.adoption")
 
@@ -91,7 +98,6 @@ async def backfill(
     audit: RecordStore,
     memory: MemoryStore,
     persons: Persons,
-    metrics: Metrics,
     access: Any = None,
     media_join: MediaJoin | None = None,
     limit: int = DEFAULT_SCAN_LIMIT,
@@ -130,13 +136,13 @@ async def backfill(
                 if not await _feed(memory=memory, peer_id=person.honcho_peer_id,
                                    text=text, conversation_id=row.conversation_id):
                     failed += 1
-                    metrics.inc("nora_adoption_failures_total", platform=row.platform)
+                    _ADOPTION_FAILURES.add(1, {"platform": row.platform})
                     continue
                 fed += 1
 
             await audit.set_person_id(row_id=row.id, person_id=person.person_id)
             marked += 1
-            metrics.inc("nora_lazy_adoptions_total", platform=row.platform)
+            _LAZY_ADOPTIONS.add(1, {"platform": row.platform})
     except asyncio.CancelledError:
         raise
     except Exception:
@@ -144,7 +150,7 @@ async def backfill(
         # never fatal to the process it was spawned from. Whatever was already
         # fed and marked stays adopted; the rest is retried on the next start.
         log.exception("lazy-adoption backfill failed after %d adopted row(s)", marked)
-        metrics.inc("nora_errors_total", stage="adoption")
+        STAGE_UNAVAILABLE.add(1, {"stage": 'adoption'})
 
     counts = AdoptionCounts(
         scanned=scanned, resolved=resolved, fed=fed, marked=marked, failed=failed,

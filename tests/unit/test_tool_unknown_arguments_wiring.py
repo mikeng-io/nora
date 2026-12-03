@@ -58,7 +58,9 @@ _UNKNOWN_ARGUMENT_SCRIPT = [ScriptedTurn(
 )]
 
 
-async def test_the_tag_path_refuses_media_fetch_called_with_file_and_never_runs_it():
+async def test_the_tag_path_refuses_media_fetch_called_with_file_and_never_runs_it(
+    recorded_metrics,
+):
     """THE TAG PATH, through the real `EngagementPipeline`
     (`nora.engagement.pipeline`). Guarded by
     `scripts/mutations/tool-unknown-arguments-wiring.json`: deleting the ONE
@@ -74,12 +76,14 @@ async def test_the_tag_path_refuses_media_fetch_called_with_file_and_never_runs_
     trajectory = await run_case(case, script=_UNKNOWN_ARGUMENT_SCRIPT)
 
     assert trajectory.metrics is not None
-    assert trajectory.metrics.get("nora_guard_vetoes_total", rule="R-99") == 1
-    assert trajectory.metrics.get("nora_tool_calls_total", tool="media_fetch") == 0
+    assert recorded_metrics.get('nora.guard.vetoes', rule="R-99") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="media_fetch") == 0
     assert trajectory.sent == ["ok"]
 
 
-async def test_the_participation_path_refuses_media_fetch_called_with_file_and_never_runs_it():
+async def test_the_participation_path_refuses_media_fetch_called_with_file_and_never_runs_it(
+    recorded_metrics,
+):
     """THE PARTICIPATION PATH, through the real `FirePath.speak`
     (`nora.app.fire`). Falsified by deleting the `param_names=` line in the
     FIRST `deliver.build(...)` call in that module — the one the ordinary
@@ -104,6 +108,6 @@ async def test_the_participation_path_refuses_media_fetch_called_with_file_and_n
     trajectory = await run_case(case, script=_UNKNOWN_ARGUMENT_SCRIPT)
 
     assert trajectory.metrics is not None
-    assert trajectory.metrics.get("nora_guard_vetoes_total", rule="R-99") == 1
-    assert trajectory.metrics.get("nora_tool_calls_total", tool="media_fetch") == 0
+    assert recorded_metrics.get('nora.guard.vetoes', rule="R-99") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="media_fetch") == 0
     assert trajectory.sent == ["ok"]

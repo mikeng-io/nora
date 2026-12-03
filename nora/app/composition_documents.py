@@ -21,7 +21,7 @@ class ServiceWiring:
 def service(
     allowlist: Any, audit: Any, cfg: Any, clock: Any,
     cognition_context_screen: Any, cognition_shared_document_room: Any, content_checks: Any,
-    documents_store: Any, media_objects: Any, metrics: Any, persons: Any,
+    documents_store: Any, media_objects: Any, persons: Any,
     route_client: Any, access: Any = None,
 ) -> ServiceWiring:
 
@@ -58,7 +58,6 @@ def service(
             store=documents_store,
             room_ids=_room_ids_of(allowlist),
             clock=clock,
-            metrics=metrics,
             rooms_of=functools.partial(rooms_named, allowlist),
             shared_room=cognition_shared_document_room,
             autonomous_screen=cognition_context_screen,

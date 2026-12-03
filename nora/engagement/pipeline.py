@@ -68,7 +68,7 @@ attaches an empty context — a trace of its own, never someone else's.
 rather than the tracer's: `release_and_dispatch` runs in a `finally` PAST the
 outer `except BaseException`, so an exception from an observation would skip the
 lock release and wedge the conversation forever with no error anywhere.
-`nora.obs.tracing`'s `span`, `annotate`, `capture_context` and `attached` are
+the OpenTelemetry API's `span`, `annotate`, `capture_context` and `attached` are
 each guarded on acquisition AND on exit for exactly this call site.
 """
 
@@ -82,8 +82,14 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from datetime import datetime
 from typing import Any
 
+from opentelemetry import context as otel_context
+from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
+
 from nora.access import IdentityAccess
 from nora.agent.catalog.model import turn_occasion
+from nora.agent.guards import record_silent_failure
 from nora.agent.intent_router import route_intent
 from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import (
@@ -106,18 +112,9 @@ from nora.domain.ports import (
 from nora.domain.profile import ProfileView
 from nora.domain.tag_trace import VALID_OUTCOMES, TagTrace
 from nora.domain.tool_call_log import ToolCallLogStore
+from nora.obs.eval_context import attach_evidence
 from nora.obs.logging import bind_tag_id, clear_tag_id
-from nora.obs.tracing import (
-    TRACE_KIND,
-    TraceCarrier,
-    annotate,
-    attached,
-    capture_context,
-    root_span,
-    span,
-)
 from nora.persons import Persons, sanitize_unmapped
-from nora.platform.bridge import telemetry as _bridge_telemetry
 from nora.policy import Policy
 from nora.tag import Debounce
 
@@ -127,6 +124,27 @@ from .stages import admission, command, debrief, deliver, feedback, indicate, in
 from .stages.admission import Admission
 from .stages.indicate import Indicator
 from .stages.invoke import AgentRunner
+
+PARTIAL_REPLIES = get_meter(__name__).create_counter("nora.partial.replies")
+RECOVERED_REPLIES = get_meter(__name__).create_counter("nora.recovered.replies")
+
+
+_meter = get_meter(__name__)
+_BUDGET_DRAFTS_DELIVERED = _meter.create_counter("nora.budget.drafts.delivered")
+_ENGAGEMENT_OUTCOMES = _meter.create_counter("nora.engagement.outcomes")
+_LOOP_EXHAUSTED_FALLBACKS = _meter.create_counter("nora.loop.exhausted.fallbacks")
+_MESSAGES_PER_TAG = _meter.create_histogram(
+    "nora.messages.per.tag",
+    explicit_bucket_boundaries_advisory=(0, 1, 2, 3, 4, 5, 10),
+)
+_SALVAGED_REPLIES = _meter.create_counter("nora.salvaged.replies")
+_TAG_LATENCY = _meter.create_histogram(
+    "nora.tag.latency",
+    unit="s",
+    explicit_bucket_boundaries_advisory=(0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30),
+)
+_TAGTRACE_WRITES = _meter.create_counter("nora.tagtrace.writes")
+
 
 log = logging.getLogger("nora.engagement.pipeline")
 
@@ -171,7 +189,6 @@ def _outcome_label(trace: TagTrace | None) -> str:
     return label
 
 
-
 def _nothing_answered(handle: Any) -> bool:
     """Nothing reached the room, OR only a heads-up did and its answer is still
     owed (`ReplyGuard.reply_still_owed`, DEC-294).
@@ -207,7 +224,6 @@ class EngagementPipeline:
         timeout_seconds: float,
         limits: dict[str, Any],
         defer_tools: bool = False,
-        metrics: Any,
         spawn: Callable[[Coroutine[Any, Any, None]], Any],
         slots: ConversationSlots,
         llm_state: Any = None,
@@ -251,7 +267,6 @@ class EngagementPipeline:
         self._clock = clock
         self._timeout_seconds, self._limits = timeout_seconds, limits
         self._defer_tools = defer_tools
-        self._metrics = metrics
         self._spawn = spawn
         self._reactions = reactions
         self._llm_state = llm_state
@@ -339,72 +354,52 @@ class EngagementPipeline:
         message = request.message
         identity = await self._adapter_for(message.platform).resolve_identity()
         key = (message.platform, message.conversation_id)
-        # THE ROOT. Everything this tag opens hangs under it, so one
-        # tagged message is one Langfuse trace instead of three — see this
-        # module's docstring for why the queued half needs a captured context
-        # rather than just a wider `with`. It carries the three facts that make
-        # the trace findable without opening a child; a REJECTED tag then leaves
-        # a trace that SAYS it was rejected rather than an unexplained stub.
-        # `generation` (R-76) — the declaration that keeps this trace. A tag
-        # turn is what Langfuse is FOR: `engagement.invoke` wraps the model call
-        # and Strands' own generation spans hang under it. It is declared on the
-        # ENTRY POINT, not on the run that happened to reach the model: a tag
-        # refused at admission never gets there, and its trace is exactly the one
-        # DEC-141 exists to preserve — «it SAYS it was rejected» rather than
-        # leaving an unexplained stub. Children never re-decide (the sampler is
-        # `ParentBased`), so `engagement.admission` and the debrief's generations
-        # inherit this and nothing else has to know the rule.
-        with span(
+        with otel_trace.get_tracer(__name__).start_as_current_span(
             "engagement",
-            **{TRACE_KIND: "generation",
-               "nora.tag_id": request.tag_id, "nora.platform": message.platform,
-               "nora.conversation_id": message.conversation_id},
-        ):
-            with span("engagement.admission"):
-                verdict = admission.run(
-                    message=message, identity=identity, debounce=self._debounce,
-                    slots=self._slots, metrics=self._metrics,
-                )
-            annotate(**{"nora.admission": verdict.name})
-            if verdict is Admission.REJECTED or verdict is Admission.QUEUE_FULL:
-                return
-            indicator = self._begin_indicator(request)
-            if verdict is Admission.QUEUED:
-                # No await between admission's QUEUED verdict and this enqueue,
-                # so the depth admission checked cannot change underneath it and
-                # FIFO order is exactly arrival order. `identity` is not stored:
-                # it is re-resolved (memoized, in-process) when the tag is
-                # dequeued.
-                #
-                # A zero-argument FACTORY, not a coroutine and not a callback:
-                # the closure keeps this tag's request and 👀 handle here, in the
-                # pipeline, so `ConversationSlots` needs no reference back into
-                # it (see that module's docstring). Nothing is created until the
-                # slot actually frees, so a queued tag holds no coroutine object
-                # either.
-                #
-                # The trace context rides in that closure alongside them, for
-                # the reason the module docstring gives: the factory is invoked
-                # from the PREVIOUS turn's `finally`, so the context it would
-                # otherwise inherit belongs to a different person's tag.
-                carrier = capture_context()
-                self._slots.enqueue(
-                    key, lambda: self._run_queued(request, indicator, carrier),
-                )
-                return
-            # RUN_NOW. `identity` is threaded on rather than re-resolved: the
-            # room-scoped tools need Nora's own id forms to leave herself out of
-            # the group's member list, and `PlatformIdentity.aliases` is the
-            # same flattened set R-12 tests membership in — the
-            # one set that survives a member arriving as a phone number here and
-            # an ACI there.
-            await self._run_admitted(request, identity, indicator)
+            attributes={"nora.tag_id": request.tag_id, "nora.platform": message.platform,
+               GEN_AI_CONVERSATION_ID: message.conversation_id},
+            record_exception=False, set_status_on_exception=False,
+        ) as otel_span:
+            try:
+                with otel_trace.get_tracer(__name__).start_as_current_span(
+                    "engagement.admission", record_exception=False, set_status_on_exception=False,
+                ) as admission_span:
+                    try:
+                        verdict = admission.run(
+                            message=message, identity=identity, debounce=self._debounce,
+                            slots=self._slots,
+                        )
+                    except BaseException as exc:
+                        admission_span.set_attribute("error.type", type(exc).__qualname__)
+                        admission_span.set_status(otel_trace.StatusCode.ERROR)
+                        raise
+                otel_trace.get_current_span().set_attributes({"nora.admission": verdict.name})
+                if verdict is Admission.REJECTED or verdict is Admission.QUEUE_FULL:
+                    return
+                indicator = self._begin_indicator(request)
+                if verdict is Admission.QUEUED:
+                    # Resume queued work in the context of its own admission.
+                    carrier = otel_context.get_current()
+                    self._slots.enqueue(
+                        key, lambda: self._run_queued(request, indicator, carrier),
+                    )
+                    return
+                # RUN_NOW. `identity` is threaded on rather than re-resolved: the
+                # room-scoped tools need Nora's own id forms to leave herself out of
+                # the group's member list, and `PlatformIdentity.aliases` is the
+                # same flattened set R-12 tests membership in — the
+                # one set that survives a member arriving as a phone number here and
+                # an ACI there.
+                await self._run_admitted(request, identity, indicator)
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
 
     async def run_durable(
         self, request: EngagementRequest, *, bound_adapter: Any = None,
         persisted_admission: dict[str, Any] | None = None,
         admission_sink: Callable[[str], Awaitable[None]] | None = None,
-        queue_link: dict[str, Any] | None = None,
     ) -> str:
         """The bridge-work path (docs/design/platform/README.md).
 
@@ -418,55 +413,57 @@ class EngagementPipeline:
         AWAITED before any effect or spawn: a verdict that is not durable yet
         must not be acted on by a turn a crash could force to re-run.
 
-        `queue_link` is the queue attempt's persisted telemetry record —
-        `{attempt, event_id, attempt_id, queue_wait_ms}` — carried as plain
-        call metadata rather than on `EngagementRequest` (the domain type
-        stays queue-agnostic). The generation root opens as a SEPARATE
-        empty-parent trace linked to that attempt
-        (docs/design/platform/README.md: not a child of a queue trace).
-
         Returns the turn's disposition for the work claim ("rejected",
         "queue_full", or the turn outcome), never None.
         """
         message = request.message
         adapter = bound_adapter or self._adapter_for(message.platform)
         identity = await adapter.resolve_identity()
-        link_fields = (
-            _bridge_telemetry.generation_link_fields(**queue_link)
-            if queue_link else {"links": [], "attributes": {}})
-        with root_span(
+        with otel_trace.get_tracer(__name__).start_as_current_span(
             "engagement",
-            links=link_fields["links"],
-            **{TRACE_KIND: "generation",
-               "nora.tag_id": request.tag_id, "nora.platform": message.platform,
-               "nora.conversation_id": message.conversation_id,
-               **link_fields["attributes"]},
-        ):
-            if persisted_admission is None:
-                with span("engagement.admission"):
-                    verdict = admission.run(
-                        message=message, identity=identity,
-                        debounce=self._debounce, slots=self._slots,
-                        metrics=self._metrics,
+            attributes={"nora.tag_id": request.tag_id, "nora.platform": message.platform,
+                        GEN_AI_CONVERSATION_ID: message.conversation_id},
+            record_exception=False, set_status_on_exception=False,
+        ) as otel_span:
+            try:
+                if persisted_admission is None:
+                    with otel_trace.get_tracer(__name__).start_as_current_span(
+                        "engagement.admission",
+                        record_exception=False, set_status_on_exception=False,
+                    ) as admission_span:
+                        try:
+                            verdict = admission.run(
+                                message=message, identity=identity,
+                                debounce=self._debounce, slots=self._slots,
+                            )
+                        except BaseException as exc:
+                            admission_span.set_attribute("error.type", type(exc).__qualname__)
+                            admission_span.set_status(otel_trace.StatusCode.ERROR)
+                            raise
+                    otel_trace.get_current_span().set_attributes({"nora.admission": verdict.name})
+                    if admission_sink is not None:
+                        await admission_sink(verdict.name)
+                else:
+                    verdict = Admission[persisted_admission["verdict"]]
+                    otel_trace.get_current_span().set_attributes(
+                        {"nora.admission": f"{verdict.name} (persisted)"}
                     )
-                annotate(**{"nora.admission": verdict.name})
-                if admission_sink is not None:
-                    await admission_sink(verdict.name)
-            else:
-                verdict = Admission[persisted_admission["verdict"]]
-                annotate(**{"nora.admission": f"{verdict.name} (persisted)"})
-            if verdict is Admission.REJECTED:
-                return "rejected"
-            if verdict is Admission.QUEUE_FULL:
-                return "queue_full"
-            indicator = self._begin_indicator(request, adapter=adapter)
-            # Under the DB slot the caller already holds the room: QUEUED and
-            # RUN_NOW both run now — a bridge work row left "queued" has no
-            # dispatcher to free it.
-            disposition: dict[str, str] = {}
-            await self._run_admitted(request, identity, indicator,
-                                     adapter=adapter, disposition=disposition)
-            return disposition.get("value", "handler_error")
+                if verdict is Admission.REJECTED:
+                    return "rejected"
+                if verdict is Admission.QUEUE_FULL:
+                    return "queue_full"
+                indicator = self._begin_indicator(request, adapter=adapter)
+                # Under the DB slot the caller already holds the room: QUEUED and
+                # RUN_NOW both run now — a bridge work row left "queued" has no
+                # dispatcher to free it.
+                disposition: dict[str, str] = {}
+                await self._run_admitted(request, identity, indicator,
+                                         adapter=adapter, disposition=disposition)
+                return disposition.get("value", "handler_error")
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
 
     def _begin_indicator(self, request: EngagementRequest,
                          adapter: Any = None) -> Indicator | None:
@@ -483,12 +480,12 @@ class EngagementPipeline:
         return indicate.begin(
             adapter=adapter or self._adapter_for(request.message.platform),
             message=request.message, tag_id=request.tag_id,
-            metrics=self._metrics, spawn=self._spawn,
+            spawn=self._spawn,
         )
 
     async def _run_queued(
         self, request: EngagementRequest, indicator: Indicator | None,
-        carrier: TraceCarrier | None = None,
+        carrier: otel_context.Context | None = None,
     ) -> None:
         """Run a tag that waited in the FIFO queue. Its context is assembled
         fresh inside `_run_admitted`, at THIS point — so it sees the replies of
@@ -496,16 +493,10 @@ class EngagementPipeline:
         serialises a conversation (see `nora.engagement.queue`). Identity is
         re-resolved here (memoized) rather than carried through the queue.
 
-        `carrier` is this tag's TRACE context, captured at its own admission and
-        re-attached here so its spans join the trace that admitted it. It is the
-        one thing that IS carried through the queue, and the module docstring
-        says why the alternative — inheriting whatever the dispatching task had
-        current — files this turn under the previous person's tag.
-
-        Defaulted to `None`; `attached(None)` starts a fresh trace, which is the
-        fail-closed answer rather than a borrowed parent.
+        `carrier` restores this tag's admission context. Without it, a turn
+        starts a fresh trace instead of joining the dispatching task's trace.
         """
-        with attached(carrier):
+        with attach_evidence(carrier):
             identity = await self._adapter_for(
                 request.message.platform).resolve_identity()
             await self._run_admitted(request, identity, indicator)
@@ -551,42 +542,38 @@ class EngagementPipeline:
         wiring = self._debrief_wiring
         if wiring is None or trace is None:
             return
-        # The fold is otherwise untraced: Strands instruments the agent loop, and
-        # the debrief's own model call is not in it. Standing
-        # writes a row injected into every later turn with no record of the
-        # prompt that produced it — counters say a fold took 3s, nothing says
-        # what it saw or wrote. Inside the guarded region by construction: this
-        # never wraps `release_and_dispatch`, and `span` cannot raise on entry
-        # or exit, which matters because this block runs in the `finally` AFTER
-        # the outer `except BaseException` has already run.
-        with span(
+        with otel_trace.get_tracer(__name__).start_as_current_span(
             "engagement.debrief",
-            **{"nora.tag_id": trace.tag_id,
-               "nora.conversation_id": trace.conversation_id,
+            attributes={"nora.tag_id": trace.tag_id,
+               GEN_AI_CONVERSATION_ID: trace.conversation_id,
                "nora.outcome_reviewed": trace.outcome},
-        ):
-            await debrief.run(
-                trace=trace,
-                platform=platform,
-                store=wiring.store,
-                client=wiring.client,
-                objective=wiring.objective,
-                metrics=self._metrics,
-                display_name=self._display_name,
-                record_store=wiring.record_store,
-                media_join=wiring.media_join,
-                max_chars=wiring.max_chars,
-                fold_batch=wiring.fold_batch,
-                timeout_seconds=wiring.timeout_seconds,
-                store_timeout_seconds=wiring.store_timeout_seconds,
-                working_set_max_items=wiring.working_set_max_items,
-                working_set_max_chars=wiring.working_set_max_chars,
-                content_checks=wiring.content_checks,
-                now_ms=int(time.time() * 1000),
-                culture=culture,
-                profile_room=profile_room,
-                profile_name_of=self._profile_name_of,
-            )
+        ) as otel_span:
+            try:
+                await debrief.run(
+                    trace=trace,
+                    platform=platform,
+                    store=wiring.store,
+                    client=wiring.client,
+                    objective=wiring.objective,
+                    display_name=self._display_name,
+                    record_store=wiring.record_store,
+                    media_join=wiring.media_join,
+                    max_chars=wiring.max_chars,
+                    fold_batch=wiring.fold_batch,
+                    timeout_seconds=wiring.timeout_seconds,
+                    store_timeout_seconds=wiring.store_timeout_seconds,
+                    working_set_max_items=wiring.working_set_max_items,
+                    working_set_max_chars=wiring.working_set_max_chars,
+                    content_checks=wiring.content_checks,
+                    now_ms=int(time.time() * 1000),
+                    culture=culture,
+                    profile_room=profile_room,
+                    profile_name_of=self._profile_name_of,
+                )
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
 
     async def _run_admitted(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
@@ -603,23 +590,28 @@ class EngagementPipeline:
         `finally` need a span that is still open, and this is it. Opening it
         here rather than widening the root also makes the two admission paths
         render identically: a RUN_NOW turn and a QUEUED turn have the same span
-        shape, so the only difference between them in Langfuse is the gap before
+        shape, so the only difference between them in SigNoz is the gap before
         `engagement.turn` starts — which is exactly the queue wait.
         """
-        with span(
+        with otel_trace.get_tracer(__name__).start_as_current_span(
             "engagement.turn",
-            **{"nora.tag_id": request.tag_id,
+            attributes={"nora.tag_id": request.tag_id,
                "nora.platform": request.message.platform,
                "nora.occasion": request.occasion,
-               "nora.conversation_id": request.message.conversation_id},
-        ):
-            if request.occasion == "room_command":
-                await self._run_room_command(request, identity, indicator,
-                                             adapter=adapter,
-                                             disposition=disposition)
-            else:
-                await self._run_turn(request, identity, indicator, adapter=adapter,
-                                     disposition=disposition)
+               GEN_AI_CONVERSATION_ID: request.message.conversation_id},
+        ) as otel_span:
+            try:
+                if request.occasion == "room_command":
+                    await self._run_room_command(request, identity, indicator,
+                                                 adapter=adapter,
+                                                 disposition=disposition)
+                else:
+                    await self._run_turn(request, identity, indicator, adapter=adapter,
+                                         disposition=disposition)
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
 
     async def _run_room_command(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
@@ -632,7 +624,7 @@ class EngagementPipeline:
             commands=self._room_commands, policy=self._policy,
             audit=self._audit, adapter_for=self._adapter_for,
             doctrine_store=self._doctrine_store, canary=self._canary,
-            tool_registry=self._tool_registry, metrics=self._metrics,
+            tool_registry=self._tool_registry,
             access=self._access, rosters=self._rosters,
             preview_source=self._preview_source, spawn=self._spawn,
             reasoning_strip_store=self._reasoning_strip_store,
@@ -702,7 +694,6 @@ class EngagementPipeline:
             ctx = await MentionRenderer(
                 display_name=self._display_name, access=self._access,
                 self_ids=frozenset(getattr(identity, "aliases", ())),
-                metrics=self._metrics,
                 content_checks=self._tool_registry.content_checks).rehydrate(ctx)
             doctrine = self._doctrine_store.get(applies_to="tag")
             log.info(
@@ -750,7 +741,7 @@ class EngagementPipeline:
                 nora_sender_id=identity.primary,
                 conversation_id=msg.conversation_id,
                 budgets=self._tool_registry.budgets(allowed_mcp=allowed_mcp),
-                terminal=self._tool_registry.terminal_tools(), metrics=self._metrics,
+                terminal=self._tool_registry.terminal_tools(),
                 param_names=self._tool_registry.tool_param_names(),
                 audience=audience_names.TAG,
                 cacheable_tools=self._tool_registry.cacheable_tools(),
@@ -763,7 +754,7 @@ class EngagementPipeline:
                 # and at most once, rather than against the whole address book.
                 composer=OutboundComposer(
                     platform=msg.platform, conversation_id=msg.conversation_id,
-                    metrics=self._metrics, access=self._access,
+                    access=self._access,
                     roster_source=self._rosters.get(msg.platform),
                     preview_source=self._preview_source,
                     content_checks=self._tool_registry.content_checks,
@@ -815,18 +806,7 @@ class EngagementPipeline:
                 persons=self._access.persons_view(),
                 honcho=self._memory, deliverer=handle.deliverer,
                 room=room, question=render_file_links(msg.body), message=msg,
-                context_window=self._context_window, metrics=self._metrics,
-                # DEC-146: the SAME tuple `build_prefill` below renders
-                # `<group_transcript>` from. `who_said` answers out of the window
-                # the model is looking at, so it is passed rather than re-read —
-                # a second store call here would be a second interpretation of
-                # the same messages, and the two would drift the first time one
-                # side's limit or naming pass changed.
-                # `transcript` is the SHOWN rows: `send_reply(reply_to=n)` and
-                # note `[#n]` citations index them. `lookup_window` is the
-                # deeper read, for `who_said` ONLY: a lookup must not shrink
-                # with the prompt, or «nobody said it» turns into «not in the
-                # 20 you were shown».
+                context_window=self._context_window,
                 transcript=ctx.transcript,
                 lookup_window=ctx.lookup_transcript or None,
                 allowed_mcp=allowed_mcp, location_trusted=location_trusted,
@@ -856,38 +836,36 @@ class EngagementPipeline:
             )
 
             # `invoke.run` hands back a `TagTrace` with a PROVISIONAL
-            # `outcome` — `LiveAgentRunner`'s own docstring calls it out as a
-            # placeholder on the `ok=True` path. Bound to the method-level
-            # `trace` (not a local `_trace`) so the `finally` can save it on
-            # every exit this `try` takes from here on, including the
-            # `not ok` early return two lines down — on THAT path the trace
-            # already carries the real outcome (`"timeout"`/`"llm_error"`,
-            # `invoke.run`'s own `_blank_trace`), so there is nothing to
-            # correct.
-            with span(
+            with otel_trace.get_tracer(__name__).start_as_current_span(
                 "engagement.invoke",
-                **{"nora.tag_id": request.tag_id,
+                attributes={"nora.tag_id": request.tag_id,
                    "nora.doctrine_sha256": doctrine.sha256,
                    "nora.note_index_entries": len(ctx.notes)},
-            ):
-                ok, llm_elapsed, stop_reason, final_text, trace = await invoke.run(
-                    runner=self._runner, doctrine=doctrine, tools=surface.tools, pre_fill=pre_fill,
-                    guard=handle.guard, tool_call_log=handle.tool_call_log,
-                    reasoning_watch=handle.reasoning_watch,
-                    tool_hooks=surface.hooks,
-                    tag_message=tag_message, limits=surface.limits(self._limits), ctx=ctx,
-                    timeout_seconds=self._timeout_seconds, metrics=self._metrics,
-                    # This pipeline IS the tag path; the NAME stays explicit at
-                    # the call site, and as `nora.domain.audience.TAG` rather
-                    # than a literal, because `reasoning_strip_log.path` reads it.
-                    audience=audience_names.TAG,
-                    force_send_reply=request.occasion == "tag",
-                )
-                # Inside the `with`, so it lands on the invoke span rather than
-                # on the turn: `ok` and `stop_reason` are what this stage
-                # decided, and the turn's own copy is annotated separately in
-                # the `finally` below from the corrected trace.
-                annotate(**{"nora.invoke_ok": ok, "nora.stop_reason": stop_reason or ""})
+            ) as otel_span:
+                try:
+                    ok, llm_elapsed, stop_reason, final_text, trace = await invoke.run(
+                        runner=self._runner,
+                        doctrine=doctrine,
+                        tools=surface.tools,
+                        pre_fill=pre_fill,
+                        guard=handle.guard,
+                        tool_call_log=handle.tool_call_log,
+                        reasoning_watch=handle.reasoning_watch,
+                        tool_hooks=surface.hooks,
+                        tag_message=tag_message,
+                        limits=surface.limits(self._limits),
+                        ctx=ctx,
+                        timeout_seconds=self._timeout_seconds,
+                        audience=audience_names.TAG,
+                        force_send_reply=request.occasion == "tag",
+                    )
+                    otel_trace.get_current_span().set_attributes(
+                        {"nora.invoke_ok": ok, "nora.stop_reason": stop_reason or ""}
+                    )
+                except BaseException as exc:
+                    otel_span.set_attribute("error.type", type(exc).__qualname__)
+                    otel_span.set_status(otel_trace.StatusCode.ERROR)
+                    raise
             if not ok:
                 # A timeout or an `llm_error`. Messages may ALREADY have gone
                 # out — under multi-message that is the common shape, not an
@@ -929,9 +907,7 @@ class EngagementPipeline:
                 )
                 if salvable:
                     if await handle.deliverer.deliver(final_text, source="salvaged"):
-                        self._metrics.inc(
-                            "nora_salvaged_replies_total", platform=msg.platform,
-                        )
+                        _SALVAGED_REPLIES.add(1, {"platform": msg.platform})
                         log.warning(
                             "salvaged a partial reply cut off at max_tokens "
                             "(tag=%s, %d chars)", request.tag_id, len(final_text),
@@ -1013,9 +989,7 @@ class EngagementPipeline:
                 if drafted and await handle.deliverer.deliver(
                     drafted, source="drafted"
                 ):
-                    self._metrics.inc(
-                        "nora_budget_drafts_delivered_total", reason=stop_reason,
-                    )
+                    _BUDGET_DRAFTS_DELIVERED.add(1, {"reason": stop_reason})
                     log.warning(
                         "delivered a draft from an exhausted loop "
                         "(tag=%s, reason=%s, %d chars)",
@@ -1024,9 +998,7 @@ class EngagementPipeline:
                 elif await handle.deliverer.deliver(
                     _EXHAUSTED_FALLBACK, source="fallback"
                 ):
-                    self._metrics.inc(
-                        "nora_loop_exhausted_fallbacks_total", reason=stop_reason,
-                    )
+                    _LOOP_EXHAUSTED_FALLBACKS.add(1, {"reason": stop_reason})
 
             # DEC-93: she WROTE a reply and did not put it through the tool.
             #
@@ -1075,7 +1047,7 @@ class EngagementPipeline:
                 and await handle.deliverer.deliver(final_text, source="recovered")
             ):
                 recovered_delivered = True
-                self._metrics.inc("nora_recovered_replies_total", platform=msg.platform)
+                RECOVERED_REPLIES.add(1, {"platform": msg.platform})
                 log.warning(
                     "recovered a reply the model wrote WITHOUT calling send_reply "
                     "(tag=%s, %d chars, after_heads_up=%s) — without a heads-up "
@@ -1090,9 +1062,7 @@ class EngagementPipeline:
             # as `no_send_call`.
             delivered = deliver.check_outcome(
                 deliverer=handle.deliverer, tag_id=request.tag_id, platform=msg.platform,
-                stop_reason=stop_reason, llm_state=self._llm_state, metrics=self._metrics,
-                # Literal at the call site, like `invoke.run`'s above: this
-                # pipeline IS the tag path (the A8 filter reads this label).
+                stop_reason=stop_reason, llm_state=self._llm_state,
                 audience="tag",
             )
             # Correct `trace`'s placeholder `outcome` now that the
@@ -1173,7 +1143,7 @@ class EngagementPipeline:
             if sent and ctx.tagger is not None:
                 self._spawn(feedback.run(
                     memory=self._memory, ai_peer=self._ai_peer, sent_texts=sent,
-                    conversation_id=msg.conversation_id, metrics=self._metrics,
+                    conversation_id=msg.conversation_id,
                 ))
             completed = True
         except BaseException:
@@ -1185,10 +1155,7 @@ class EngagementPipeline:
             # the nine sites — this is R-5's last-resort signal, and A8 filters
             # on `audience="tag"`, so an unlabelled increment would be excluded
             # from the one alarm that is meant to catch a total handler fault.
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="handler_error",
-                platform=msg.platform, audience="tag",
-            )
+            record_silent_failure(reason='handler_error', platform=msg.platform, audience='tag')
             # The shared decision log, and THIS branch is the failure the log exists
             # to make visible: a tag turn that re-derived an answer participation
             # had just sent and died doing it. Without a row here the log says
@@ -1243,51 +1210,6 @@ class EngagementPipeline:
             # has its own series, `nora_debrief_seconds`, and the two answer
             # two different questions.
             total = time.perf_counter() - started
-            # THE DEBRIEF. Four things about this
-            # placement are load-bearing and none of them is obvious:
-            # 1. **It is in the `finally`, not at the end of the `try`.** It
-            #    runs on EVERY completed turn, and three of them — `not ok`
-            #    (timeout/llm_error), `not delivered` (an R-5 silence or a
-            #    guard veto), and the outer `except` — leave the `try`
-            #    before `completed = True` is ever reached. A debrief hung off
-            #    the happy path would review only the turns that already work,
-            #    and R-5 silence is the decision most likely to be wrong in a
-            #    way nobody complains about.
-            #
-            # 2. **It is BEFORE `release_and_dispatch`, so it holds the
-            #    slot** — deliberately. That is what makes it a stage rather
-            #    than a background job, and it is why its cost lands on the
-            #    SECOND person queued behind a busy conversation rather than
-            #    on the person it is reviewing, who already has their reply.
-            #    The worst-case hold is asserted at STARTUP by
-            #    `Config._the_standing_slot_hold_fits_its_budget`, and this
-            #    comment deliberately does NOT restate the arithmetic. The
-            #    validator and `STANDING_STORE_CALLS_PER_FOLD` are the single
-            #    place that number lives.
-            #
-            # 3. **`completed` is already final by the time this runs**, which
-            #    is the same requirement as «mark the turn completed BEFORE
-            #    awaiting the debrief» expressed by placement instead of
-            #    by ordering two statements. An escape here must not be able to
-            #    leave `completed` False, because `deliver.truncation_reason`
-            #    reads it and would report a partial reply — and a false
-            #    `nora_partial_replies_total` — on a turn that sent a complete
-            #    one.
-            #
-            # 4. **`debrief.run` never raises**, by construction: its whole
-            #    body is inside one `try` whose `except` is `BaseException`
-            #    (a cancellation is not an `Exception`). The `try/except/
-            #    finally` around the call here is therefore belt-and-braces,
-            #    and it stays anyway because what it protects is
-            #    unrecoverable. An exception raised inside a `finally` skips
-            #    the REST of that `finally` — and the statement immediately
-            #    below is the one that releases R-10's per-conversation lock
-            #    and dispatches R-30's queue, so a wedged conversation would
-            #    answer nobody, forever, with no error anywhere. The `except`
-            #    is the second half: this block is inside the `finally`, so a
-            #    fault here is past the outer handler and would propagate
-            #    straight out of `run` — an outage far wider than one tag,
-            #    caused by a stage reviewing a turn that already finished.
             try:
                 await self._debrief(
                     trace=trace, platform=msg.platform, culture=culture,
@@ -1335,8 +1257,7 @@ class EngagementPipeline:
                             bound_rooms=(source,),
                             sent_message_ids=handle.deliverer.sent_message_ids if handle else (),
                         )
-                        self._metrics.inc(
-                            "nora_tagtrace_writes_total", outcome=trace.outcome)
+                        _TAGTRACE_WRITES.add(1, {"turn_state": trace.outcome})
                         try:
                             await asyncio.wait_for(
                                 self._tag_trace_store.save(trace), timeout=10,
@@ -1350,13 +1271,12 @@ class EngagementPipeline:
                     if disposition is None:
                         self._slots.release_and_dispatch(key)
             # Both latency histograms use the same pre-debrief total.
-            self._metrics.observe("nora_tag_latency_seconds", total)
-            self._metrics.observe("nora_overhead_seconds", max(0.0, total - llm_elapsed))
+            _TAG_LATENCY.record(total)
             # One observation per ADMITTED tag, silent turns included as 0 —
-            # see `nora.obs.metric_specs`. The `send_reply` budget caps it, so
+            # see `the instrument declaration`. The `send_reply` budget caps it, so
             # while that budget is 1 the series is flat by construction.
             messages = handle.deliverer.delivered_count if handle is not None else 0
-            self._metrics.observe("nora_messages_per_tag", float(messages))
+            _MESSAGES_PER_TAG.record(float(messages))
             # THE TURN'S DISPOSITION, on the turn's own span. Every
             # one of these already exists as a metric, and a metric cannot
             # answer «what happened on THIS tag» — the series say what share of turns
@@ -1385,10 +1305,8 @@ class EngagementPipeline:
             # `audience` is in the label set because a participation
             # outcome landing here unlabelled would be indistinguishable from
             # a tag's. This pipeline passes the literal — it IS the tag path.
-            self._metrics.inc(
-                "nora_engagement_outcomes_total", outcome=outcome_label, audience="tag",
-            )
-            annotate(**{
+            _ENGAGEMENT_OUTCOMES.add(1, {"turn_state": outcome_label, "audience": 'tag'})
+            otel_trace.get_current_span().set_attributes({
                 "nora.outcome": outcome_label,
                 "nora.delivered": delivered,
                 "nora.stop_reason": stop_reason or "",
@@ -1411,7 +1329,5 @@ class EngagementPipeline:
                         "partial_reply: %d message(s) sent, then %s (tag=%s)",
                         messages, reason, request.tag_id,
                     )
-                    self._metrics.inc(
-                        "nora_partial_replies_total", reason=reason, platform=msg.platform,
-                    )
+                    PARTIAL_REPLIES.add(1, {"reason": reason, "platform": msg.platform})
             clear_tag_id()

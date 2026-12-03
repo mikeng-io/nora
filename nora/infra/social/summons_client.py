@@ -42,7 +42,7 @@ import aiohttp
 
 from ...domain.instagram_links import SHORTCODE_RE, is_handle
 from ...domain.summons import Comment, PostItem, SummonsPost
-from ..trace_propagation import propagation_headers
+from ..service_auth import service_auth_headers
 
 log = logging.getLogger("nora.infra.social.summons")
 
@@ -166,7 +166,7 @@ class InstagramSummonsClient:
                 aiohttp.ClientSession(timeout=timeout) as session,
                 session.request(
                     method, f"{self._base_url}{path}", json=payload,
-                    headers=propagation_headers(),
+                    headers=service_auth_headers(),
                 ) as response,
             ):
                 status = response.status

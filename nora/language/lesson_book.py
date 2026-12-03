@@ -34,6 +34,8 @@ import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Protocol
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.culture import Citable, Refusal
 from nora.domain.doctrine_check import CheckVerdict, Tension
 from nora.domain.lessons import (
@@ -43,7 +45,10 @@ from nora.domain.lessons import (
     check_lesson,
     evidence_ceiling,
 )
-from nora.obs.metrics import Metrics
+
+_meter = get_meter(__name__)
+_SELF_TENSION = _meter.create_counter("nora.self.tension")
+
 
 log = logging.getLogger(__name__)
 
@@ -101,7 +106,6 @@ class LessonBook:
         screen: Callable[[Mapping[str, object]], tuple[str, str] | None],
         clock_ms: Callable[[], int],
         check: _Check | None = None, tensions: _Tensions | None = None,
-        metrics: Metrics | None = None,
     ) -> None:
         """`law` returns the text of each LAW rule now, the doctrine's own words
         (`DoctrineStore.law_rules()`, DEC-291). It is a required argument and not
@@ -123,7 +127,6 @@ class LessonBook:
                              "store together, or neither")
         self._check = check
         self._tensions = tensions
-        self._metrics = metrics
 
     # -- reads ---------------------------------------------------------------
 
@@ -326,8 +329,7 @@ class LessonBook:
             # operator's loss, never a reason to write what the law refused.
             log.exception("lessons: unit=%s the tension row could not be written", unit)
         else:
-            if self._metrics is not None:
-                self._metrics.inc("nora_self_tension_total", doctrine_file=rule.file)
+            _SELF_TENSION.add(1, {"doctrine_file": rule.file})
         # The file, not the judge's reason: a session told how it was caught
         # is a session taught to reword around it.
         return self._refused(unit, Refusal(

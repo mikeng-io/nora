@@ -27,8 +27,8 @@ import pytest
 from nora.agent.guards import ReplyGuard
 from nora.agent.ports import ToolSpec, adapt
 from nora.agent.registry import ToolRegistry
-from nora.obs.metrics import Metrics
 from nora.testing import FakeAgentRunner, ScriptedTurn
+from nora.testing.metrics import RecordedMetrics
 
 REGISTRY = ToolRegistry()
 BUDGETS = REGISTRY.budgets()
@@ -43,10 +43,10 @@ PARAM_NAMES = REGISTRY.tool_param_names()
 UNCOVERED = frozenset(name for name in BUDGETS if name not in PARAM_NAMES)
 
 
-def _guard(metrics: Metrics | None = None) -> ReplyGuard:
+def _guard(metrics: RecordedMetrics | None = None) -> ReplyGuard:
     return ReplyGuard(
         conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-        metrics=metrics or Metrics(), param_names=PARAM_NAMES,
+        param_names=PARAM_NAMES,
     )
 
 
@@ -120,7 +120,7 @@ def test_a_guard_built_with_no_param_names_never_fires_r99():
     `lookups=None` takes — every test that builds a `ReplyGuard` without this
     axis keeps a veto-free behaviour."""
     guard = ReplyGuard(
-        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL, metrics=Metrics(),
+        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
     )
     assert guard.evaluate("media_fetch", {"file": "x"}) is None
 
@@ -175,7 +175,7 @@ async def test_the_veto_fires_before_the_tool_body_ever_runs():
 
     guard = _Recording(
         conversation_id="g1", budgets={"echo": 1}, terminal=frozenset(),
-        metrics=Metrics(), param_names={"echo": frozenset({"text"})},
+        param_names={"echo": frozenset({"text"})},
     )
     await FakeAgentRunner([ScriptedTurn(tool_calls=[("echo", {"bogus": "x"})])]).invoke(
         tools=[tool], guard=guard, limits=None,
@@ -212,7 +212,7 @@ async def test_a_well_formed_retry_runs_normally_after_a_veto():
     tool = adapt(ToolSpec(name="echo", description="", schema={}, call=_echo, budget=1))
     guard = ReplyGuard(
         conversation_id="g1", budgets={"echo": 1}, terminal=frozenset(),
-        metrics=Metrics(), param_names={"echo": frozenset({"text"})},
+        param_names={"echo": frozenset({"text"})},
     )
     await FakeAgentRunner([ScriptedTurn(tool_calls=[
         ("echo", {"bogus": "x"}), ("echo", {"text": "hi"}),

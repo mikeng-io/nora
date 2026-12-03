@@ -73,10 +73,21 @@ import functools
 import json
 import logging
 import time
+import uuid
 from collections.abc import Callable, Coroutine, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol, TypeVar, get_args
+
+from opentelemetry import context as otel_context
+from opentelemetry import trace as otel_trace
+from opentelemetry.context import _SUPPRESS_INSTRUMENTATION_KEY
+from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
+
+from nora.agent.dream_screen import DREAM_SCREENED
+from nora.domain.outcomes import Outcome
+from nora.obs.eval_context import record_eval_event
 
 from ..domain.errors import AccountNotRecordableError
 from ..domain.models import TranscriptRow
@@ -89,8 +100,7 @@ from ..domain.ports import (
 )
 from ..domain.reasoning_strip import dreamer_path
 from ..domain.turn_deadline import turn_deadline
-from ..obs.metrics import Metrics
-from ..obs.tracing import TRACE_KIND, annotate, span
+from ..obs.eval_context import attach_evidence
 from . import factory
 from .dream_guard import DreamGuard
 from .dream_screen import offence, screen
@@ -102,6 +112,23 @@ from .surface import DREAMER_LOOP_TOOLS
 from .tag_trace_extract import extract_tag_trace
 from .token_reservation import TokenReservation
 from .turn_recording import TurnRecording
+
+_meter = get_meter(__name__)
+_DREAM_EMPTY_AFTER_SCREEN = _meter.create_counter("nora.dream.empty.after.screen")
+_DREAM_HOME_ROOM_MISSING = _meter.create_counter("nora.dream.home.room.missing")
+_DREAM_RUN = _meter.create_counter("nora.dream.run.outcomes")
+_DREAM_SAMPLE = _meter.create_counter("nora.dream.sample")
+_DREAM_STOP_REASON = _meter.create_counter("nora.dream.stop.reason")
+_DREAM_STORE_TIMEOUT = _meter.create_counter("nora.dream.store.timeout")
+_DREAM_WRITTEN = _meter.create_counter("nora.dream.written")
+
+
+def _dream_sample(adaptor: str, outcome: Outcome) -> None:
+    attributes = {"adaptor": adaptor, "outcome": outcome}
+    _DREAM_SAMPLE.add(1, attributes)
+    record_eval_event("nora.dream.sample", attributes)
+
+
 
 log = logging.getLogger("nora.dreamer")
 
@@ -186,7 +213,7 @@ MEMORY_TOOLS: frozenset[str] = frozenset({
     "memory_search", "memory_read",
 })
 
-DreamStatus = Literal["ok", "nothing_found", "unavailable"]
+DreamStatus = Outcome
 
 
 @dataclass(frozen=True)
@@ -885,7 +912,7 @@ class RegistryToolSource:
 
     def __init__(
         self, *, registry: ToolRegistry, store: Any, persons: Any, honcho: Any,
-        metrics: Metrics, ai_peer: str = "nora", access: Any = None,
+        ai_peer: str = "nora", access: Any = None,
         home_rooms: Mapping[str, HomeRoom] | None = None,
         scope_rooms: Mapping[str, HomeRoom] | None = None,
         rosters: Mapping[str, RosterSource] | None = None,
@@ -896,7 +923,6 @@ class RegistryToolSource:
         self._access = access
         self._persons = access.persons_view() if access is not None else persons
         self._honcho = honcho
-        self._metrics = metrics
         self._ai_peer = ai_peer
         # Unit -> home room from `Policy.home_rooms()`; empty when none is declared.
         self._home_rooms = home_rooms if home_rooms is not None else {}
@@ -918,8 +944,7 @@ class RegistryToolSource:
         # (adaptor, unit) pairs already reported for the missing-home-room branch
         # below. The condition is a CONFIG state, true on every pass until
         # policy.toml changes, so an error per pass is a stream of identical lines
-        # (and one Sentry issue per dream). The COUNTER carries the ongoing
-        # reading; the log carries the news.
+        # The counter tracks repeated failures while the log reports the first.
         self._home_room_reported: set[tuple[str, str]] = set()
 
     def read_only(self) -> frozenset[str]:
@@ -954,10 +979,7 @@ class RegistryToolSource:
             # resolved. Building the room-scoped tools against a synthetic room
             # would answer «nobody is here» (`available=False`), which is why the
             # room is withheld, not faked.
-            self._metrics.inc(
-                "nora_dream_home_room_missing_total",
-                adaptor=adaptor, unit=unit or "",
-            )
+            _DREAM_HOME_ROOM_MISSING.add(1, {"adaptor": adaptor, "unit": unit or ''})
             # Once per (adaptor, room-or-unit), not once per pass: the counter
             # above is the continuous reading, and repeating an unchanging config
             # fault at `error` on every dream buries the passes that DID change
@@ -1017,7 +1039,6 @@ class RegistryToolSource:
             # the filter below cannot admit a tool that would; the absence is
             # stated here too so a `None` is not replaced by a deliverer.
             deliverer=None,
-            metrics=self._metrics,
             room=room,
             # DEC-74's flag, threaded from the home room exactly as a tag threads
             # it from `Conversation.location`. `False` (the strict gate) for every
@@ -1067,7 +1088,6 @@ class DreamerRuntime:
         budgets: Mapping[str, AdaptorBudget],
         default_budget: AdaptorBudget,
         retry: factory.RetryPolicy,
-        metrics: Metrics,
         model_name: str,
         schedules: Mapping[str, AdaptorSchedule] | None = None,
         tool_budget_overrides: Mapping[str, int] | None = None,
@@ -1083,7 +1103,6 @@ class DreamerRuntime:
         self._budgets = dict(budgets)
         self._default_budget = default_budget
         self._retry = retry
-        self._metrics = metrics
         self._model_name = model_name
         # `| None` rather than `= {}`: a mutable default shared across instances is
         # a trap (ruff B006), and this mapping is only ever READ, so coalescing
@@ -1186,10 +1205,7 @@ class DreamerRuntime:
                     # The COLLABORATOR's own clock, not ours. Untouched, uncounted
                     # on this series, and `unavailable` by the ordinary path.
                     raise
-                self._metrics.inc(
-                    "nora_dream_store_timeout_total",
-                    adaptor=adaptor.name, phase=phase,
-                )
+                _DREAM_STORE_TIMEOUT.add(1, {"adaptor": adaptor.name, "phase": phase})
                 log.error(
                     "dream %s timed out after %.0fs (adaptor=%s key=%s) — a store "
                     "call did not return; the unit is released rather than held",
@@ -1247,30 +1263,12 @@ class DreamerRuntime:
         self, *, adaptor: DreamAdaptor | SessionAdaptor, key: str,
         batch: Sequence[TranscriptRow],
     ) -> DreamOutcome:
-        """One adaptor, one key, one bounded read-only loop, traced.
-
-        The root span names the adaptor and annotates the outcome (`_run_body`
-        holds the body; see it for all the reasons a failure returns `unavailable`
-        rather than raising), so a pass's decision (remind / decline /
-        nothing_found) is readable without expanding the model call.
-        """
-        with span(
-            f"dream:{adaptor.name}",
-            **{TRACE_KIND: "generation",
-               "nora.dreamer.adaptor": adaptor.name,
-               "nora.dreamer.key": key,
-               "nora.dreamer.objective": adaptor.objective},
-        ):
-            if isinstance(adaptor, SessionAdaptor):
-                outcome = await self._run_session_body(
-                    adaptor=adaptor, key=key, session_run=adaptor.session_run,
-                )
-            else:
-                outcome = await self._run_body(
-                    adaptor=adaptor, key=key, batch=batch,
-                )
-            annotate(**{"nora.outcome": outcome.status})
-            return outcome
+        """Run one Dreamer adaptor over an admitted batch."""
+        if isinstance(adaptor, SessionAdaptor):
+            return await self._run_session_body(
+                adaptor=adaptor, key=key, session_run=adaptor.session_run,
+            )
+        return await self._run_body(adaptor=adaptor, key=key, batch=batch)
 
     async def _run_session_body(
         self, *, adaptor: SessionAdaptor, key: str, session_run: Any,
@@ -1290,7 +1288,6 @@ class DreamerRuntime:
         recorded on the session's own row, and must not degrade to
         `unavailable` — `run()`'s caller tracks the task and reports it.
         """
-        started = time.perf_counter()
         sha = ""
         try:
             instructions = self._instructions.for_objective(adaptor.objective)
@@ -1301,24 +1298,21 @@ class DreamerRuntime:
                 adaptor.name,
             )
         try:
-            result = await session_run(key=key)
+            active = otel_context.set_value(_SUPPRESS_INSTRUMENTATION_KEY, False)
+            with attach_evidence(active):
+                result = await session_run(key=key)
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception(
                 "dream session failed (adaptor=%s key=%s)", adaptor.name, key,
             )
-            self._metrics.inc(
-                "nora_dream_sample_total", adaptor=adaptor.name,
-                status="unavailable",
-            )
-            return self._finish(adaptor, "unavailable", 0, sha, None, started)
-        self._metrics.inc(
-            "nora_dream_sample_total", adaptor=adaptor.name, status="ok",
-        )
+            _dream_sample(adaptor.name, "unavailable")
+            return self._finish(adaptor, "unavailable", 0, sha, None)
+        _dream_sample(adaptor.name, "ok")
         return self._finish(
             adaptor, "ok", 0, sha,
-            getattr(result, "stop_reason", None), started,
+            getattr(result, "stop_reason", None),
         )
 
     # -- the session lane (node 18): admission, occupancy, cancellation -----
@@ -1393,12 +1387,9 @@ class DreamerRuntime:
         exception is the tool-ceiling re-check, which is a wiring fault rather
         than a runtime one and is loud.
         """
-        started = time.perf_counter()
         budget = self.budget_for(adaptor.name)
         sha = ""
         try:
-            # PER RUN, and read before anything else so a mid-run reload cannot
-            # split one batch's rows across two digests (DEC-128).
             instructions = self._instructions.for_objective(adaptor.objective)
             sha = instructions.sha256
 
@@ -1415,7 +1406,7 @@ class DreamerRuntime:
                 for fault in faults:
                     log.error("dream run refused: %s", fault)
                 return self._finish(
-                    adaptor, "unavailable", 0, sha, None, started,
+                    adaptor, "unavailable", 0, sha, None,
                 )
 
             # `inputs` BEFORE `build`: a blank prompt is the fire condition, and
@@ -1425,10 +1416,6 @@ class DreamerRuntime:
             # Nothing below the blank check reads `tools`, and nothing in `inputs`
             # does either: an adaptor's inputs are its stores, never its tools.
             #
-            # BOUNDED: `inputs` is a read against this adaptor's own stores and the
-            # engine sets no `command_timeout`, so an unbounded read on a
-            # connection hanging mid-query would leave `dream_loop` holding
-            # `<adaptor>:<key>` in `running` forever.
             prompt = await self._bounded_store_call(
                 adaptor=adaptor, key=key, phase="inputs",
                 call=lambda: adaptor.inputs(key=key, batch=batch),
@@ -1459,12 +1446,9 @@ class DreamerRuntime:
                     ),
                 )
                 return self._finish(
-                    adaptor, "nothing_found", written, sha, None, started,
+                    adaptor, "nothing_found", written, sha, None,
                 )
-            # WHAT THE PASS LOADED: the transcript rows its tools returned, across
-            # every sample, handed to the adaptor before `accept` so a citation of
-            # a loaded row is a citation of a row the pass SAW. Optional on the
-            # protocol: an adaptor with no `saw` grounds on its prompt alone.
+            # Retain the loaded rows so the adaptor can ground its result.
             saw = getattr(adaptor, "saw", None)
             loaded: list[TranscriptRow] = []
             # WHICH ROOM the read tools resolve through. A scope-keyed adaptor's key
@@ -1506,12 +1490,7 @@ class DreamerRuntime:
                  for v in self._bind_verbs(adaptor, key, verbs)]
                 if verbs is not None else []
             )
-            # The BUDGETS, not the guard. A `DreamGuard` owns a `CallLedger`, and a
-            # ledger is SPENT STATE: built once per run, the second sample would
-            # start with the first's tool calls already counted against it, so an
-            # adaptor with N samples would get a fraction of its declared budget
-            # per sample. The guard is built inside `_sample` for that reason.
-            # Inert for an adaptor that holds no tools.
+            # Allocate limits per sample because each gets its own ledger.
             tool_budgets = _tool_budgets(
                 tools, adaptor, self._tool_budget_overrides,
                 # This adaptor's own delta, last and narrowest. It rides on `budget`
@@ -1528,169 +1507,172 @@ class DreamerRuntime:
             log.exception(
                 "dream run failed (adaptor=%s key=%s)", adaptor.name, key,
             )
-            return self._finish(adaptor, "unavailable", 0, sha, None, started)
+            return self._finish(adaptor, "unavailable", 0, sha, None)
 
-        # THE MODEL CALL(S): `samples` of them, unioned (`AdaptorSchedule.samples`).
-        # Each sample is its own agent, its own timeout and its own envelope parse;
-        # one unreadable sample is counted and skipped, and the run is
-        # `unavailable` only when none was readable, because «nobody read this
-        # batch» is what holds the watermark and one good read is a read.
-        # `stop_reason` reported is the last readable sample's.
-        samples = self.samples_for(adaptor.name)
-        union: list[Mapping[str, object]] = []
-        readable = 0
-        stop_reason: str | None = None
-        for _ in range(samples):
-            sample_items, sample_stop = await self._sample(
-                adaptor=adaptor, key=key, instructions_text=instructions.text,
-                sha=sha, tools=tools, tool_budgets=tool_budgets,
-                prompt=prompt, budget=budget,
-            )
-            if sample_items is None:
-                self._metrics.inc(
-                    "nora_dream_sample_total", adaptor=adaptor.name,
-                    status="unavailable",
+        active = otel_context.set_value(_SUPPRESS_INSTRUMENTATION_KEY, False)
+        with (
+            attach_evidence(active),
+            otel_trace.get_tracer(__name__).start_as_current_span(
+                "dreamer",
+                attributes={
+                    "nora.dreamer.adaptor": adaptor.name,
+                    "nora.dreamer.key": key,
+                    "nora.dreamer.objective": adaptor.objective,
+                    GEN_AI_CONVERSATION_ID: uuid.uuid4().hex,
+                },
+            ) as dream_span,
+        ):
+            samples = self.samples_for(adaptor.name)
+            union: list[Mapping[str, object]] = []
+            readable = 0
+            stop_reason: str | None = None
+            for _ in range(samples):
+                sample_items, sample_stop = await self._sample(
+                    adaptor=adaptor, key=key, instructions_text=instructions.text,
+                    sha=sha, tools=tools, tool_budgets=tool_budgets,
+                    prompt=prompt, budget=budget,
                 )
-                if stop_reason is None:
-                    stop_reason = sample_stop
-                continue
-            self._metrics.inc(
-                "nora_dream_sample_total", adaptor=adaptor.name, status="ok",
-            )
-            readable += 1
-            stop_reason = sample_stop
-            union.extend(sample_items)
-        if readable == 0:
-            return self._finish(
-                adaptor, "unavailable", 0, sha, stop_reason, started,
-            )
-        items = _dedupe_items(union)
-        # THE CAP IS PER RUN, and with sampling that is per UNION rather than per
-        # model answer. Identical items collapse first (above), so N samples that
-        # agree cost one slot; N samples that each invent something different are
-        # exactly the case a cap is for.
-        max_items = self.max_items_for(adaptor.name)
-        if len(items) > max_items:
-            # Capped, never silently: a cap nobody counts reads as «we wrote
-            # everything it found».
-            dropped = len(items) - max_items
-            log.warning(
-                "dream run returned %d items, keeping %d (adaptor=%s key=%s)",
-                len(items), max_items, adaptor.name, key,
-            )
-            # ONE increment carrying the count, not one call per item: the envelope
-            # cap is 200k characters, so a pathological response can hold tens of
-            # thousands of items and a per-item loop would spend the tick inside
-            # prometheus rather than on the drop it is reporting.
-            self._metrics.inc(
-                "nora_dream_screened_total", float(dropped),
-                adaptor=adaptor.name, reason="cap",
-            )
-            items = items[:max_items]
-
-        kept, _rejected = screen(
-            adaptor=adaptor.name, items=items, metrics=self._metrics,
-            content_checks=self._content_checks,
-        )
-        if items and not kept:
-            # **TOTAL REJECTION, named rather than inferred.** An objective that asks
-            # the model to echo a row id back gets every item dropped by
-            # `dream_screen` (`_UUID` matches any hyphenated uuid), so the tick
-            # spends a model call, `accept` receives `()`, `commit` writes nothing,
-            # and the run reports `ok`. The per-item `nora_dream_screened_total`
-            # fires, but a run's item count is not on that series, so «was that ALL
-            # of them» cannot be asked of it.
-            #
-            # The STATUS deliberately does not move. `ok` here is R-27 read
-            # correctly: `nothing_found` is the claim «there was nothing», and a
-            # run whose model returned items is not entitled to make it (the same
-            # rule that stops a bus catalogue's empty answer becoming 「冇呢條線」).
-            # Collapsing the two would also make a WORKING screen indistinguishable
-            # from a silent model, which is the reading an operator needs most on
-            # the day an adaptor starts echoing an identifier. So the distinction is
-            # a counter, structurally zero while every adaptor keeps identifiers out
-            # of its envelope.
-            self._metrics.inc(
-                "nora_dream_empty_after_screen_total", adaptor=adaptor.name,
-            )
-
-        try:
-            if saw is not None and loaded:
-                saw(key=key, rows=tuple(loaded))
-            payloads = await adaptor.accept(key=key, items=kept)
-            now_ms = int(time.time() * 1000)
-            proposals = tuple(
-                Proposal(
-                    payload=payload,
-                    instruction_sha256=sha,
-                    model=self._model_name,
-                    # The run that produced it: the handle a later `supersede` names
-                    # when it retires this row. Derived from the tick rather than
-                    # minted at random so a row can be tied back to a trace without
-                    # a lookup table.
-                    established_by=f"dream:{adaptor.name}:{key}:{now_ms}",
+                if sample_items is None:
+                    _dream_sample(adaptor.name, "unavailable")
+                    if stop_reason is None:
+                        stop_reason = sample_stop
+                    continue
+                _dream_sample(adaptor.name, "ok")
+                readable += 1
+                stop_reason = sample_stop
+                union.extend(sample_items)
+            if readable == 0:
+                dream_span.set_attribute("nora.outcome", "unavailable")
+                return self._finish(
+                    adaptor, "unavailable", 0, sha, stop_reason,
                 )
-                for payload in payloads
-            )
-            # Called even when `proposals` is empty: an empty `commit` is R-27's
-            # `nothing_found` and the sink may act on it (a sink may record its
-            # wakes on one, because decay is time-driven). Skipping the call would
-            # drop decay silently.
-            # BOUNDED, and the cancellation this can deliver is a DELIBERATE trade:
-            # a `commit` cut off mid-sequence leaves the tier's own live state (a
-            # PENDING candidate row, a note retired but not yet woken) which the
-            # next tick re-selects, because a store fault is `unavailable` and never
-            # a verdict. A commit that never returns leaves the UNIT dead instead,
-            # and nothing re-selects that.
-            #
-            # **The trade holds only where the tier ORDERED its writes for it, and
-            # that is a property of each adaptor rather than of this line.** An
-            # adaptor that stamps its daily clock FIRST would record the day as done
-            # with nothing written after a cancelled commit, so the stamp goes last.
-            # An adaptor has to answer the same question rather than inherit an
-            # answer.
-            written = await self._bounded_store_call(
-                adaptor=adaptor, key=key, phase="commit",
-                call=lambda: adaptor.commit(
-                    key=key, proposals=proposals, now_ms=now_ms,
-                ),
-            )
-        except AccountNotRecordableError as unsettled:
-            # A Character session that settled nothing: expected, the adaptor has
-            # already said so and counted it, and the status is the same
-            # `unavailable` with the watermark HELD. A WARNING and no stack trace,
-            # so a model that keeps failing to settle is not read as a fault in the
-            # code.
-            log.warning(
-                "dream session unsettled; holding the batch (adaptor=%s key=%s): %s",
-                adaptor.name, key, unsettled,
-            )
-            return self._finish(
-                adaptor, "unavailable", 0, sha, stop_reason, started,
-            )
-        except Exception:
-            # ACCEPT OR COMMIT: the try spans both, and either can fault (a fault in
-            # `accept` is the adaptor refusing its own model's result,
-            # `DreamAdaptor.accept`'s narrow raise). Either way the status below is
-            # `unavailable` and the watermark is HELD, which is the point of
-            # catching here at all.
-            log.exception(
-                "dream accept/commit failed (adaptor=%s key=%s)",
-                adaptor.name, key,
-            )
-            return self._finish(
-                adaptor, "unavailable", 0, sha, stop_reason, started,
-            )
+            items = _dedupe_items(union)
+            # THE CAP IS PER RUN, and with sampling that is per UNION rather than per
+            # model answer. Identical items collapse first (above), so N samples that
+            # agree cost one slot; N samples that each invent something different are
+            # exactly the case a cap is for.
+            max_items = self.max_items_for(adaptor.name)
+            if len(items) > max_items:
+                # Capped, never silently: a cap nobody counts reads as «we wrote
+                # everything it found».
+                dropped = len(items) - max_items
+                log.warning(
+                    "dream run returned %d items, keeping %d (adaptor=%s key=%s)",
+                    len(items), max_items, adaptor.name, key,
+                )
+                # ONE increment carrying the count, not one call per item: the envelope
+                # cap is 200k characters, so a pathological response can hold tens of
+                # thousands of items and a per-item loop would spend the tick inside
+                # prometheus rather than on the drop it is reporting.
+                DREAM_SCREENED.add(float(dropped), {"adaptor": adaptor.name, "reason": 'cap'})
+                items = items[:max_items]
 
-        # `ok` vs `nothing_found` is about what the MODEL returned, not about how
-        # many rows survived: a batch whose every item was screened out, or whose
-        # every verdict was `not_covered`, was still a batch that was read.
-        # Collapsing them would make a working screen look like a silent model. A
-        # verb adaptor returns no items; what it staged is its answer, and a verb
-        # that WRITES when called (Lessons) answers through what its `commit` says
-        # landed.
-        status: DreamStatus = "ok" if items or proposals or written else "nothing_found"
-        return self._finish(adaptor, status, written, sha, stop_reason, started)
+            kept, _rejected = screen(
+                adaptor=adaptor.name, items=items,
+                content_checks=self._content_checks,
+            )
+            if items and not kept:
+                # **TOTAL REJECTION, named rather than inferred.** An objective that asks
+                # the model to echo a row id back gets every item dropped by
+                # `dream_screen` (`_UUID` matches any hyphenated uuid), so the tick
+                # spends a model call, `accept` receives `()`, `commit` writes nothing,
+                # and the run reports `ok`. The per-item `nora_dream_screened_total`
+                # fires, but a run's item count is not on that series, so «was that ALL
+                # of them» cannot be asked of it.
+                #
+                # The STATUS deliberately does not move. `ok` here is R-27 read
+                # correctly: `nothing_found` is the claim «there was nothing», and a
+                # run whose model returned items is not entitled to make it (the same
+                # rule that stops a bus catalogue's empty answer becoming 「冇呢條線」).
+                # Collapsing the two would also make a WORKING screen indistinguishable
+                # from a silent model, which is the reading an operator needs most on
+                # the day an adaptor starts echoing an identifier. So the distinction is
+                # a counter, structurally zero while every adaptor keeps identifiers out
+                # of its envelope.
+                _DREAM_EMPTY_AFTER_SCREEN.add(1, {"adaptor": adaptor.name})
+
+            try:
+                if saw is not None and loaded:
+                    saw(key=key, rows=tuple(loaded))
+                payloads = await adaptor.accept(key=key, items=kept)
+                now_ms = int(time.time() * 1000)
+                proposals = tuple(
+                    Proposal(
+                        payload=payload,
+                        instruction_sha256=sha,
+                        model=self._model_name,
+                        # The run that produced it: the handle a later `supersede` names
+                        # when it retires this row. Derived from the tick rather than
+                        # minted at random so a row can be tied back to a trace without
+                        # a lookup table.
+                        established_by=f"dream:{adaptor.name}:{key}:{now_ms}",
+                    )
+                    for payload in payloads
+                )
+                # Called even when `proposals` is empty: an empty `commit` is R-27's
+                # `nothing_found` and the sink may act on it (a sink may record its
+                # wakes on one, because decay is time-driven). Skipping the call would
+                # drop decay silently.
+                # BOUNDED, and the cancellation this can deliver is a DELIBERATE trade:
+                # a `commit` cut off mid-sequence leaves the tier's own live state (a
+                # PENDING candidate row, a note retired but not yet woken) which the
+                # next tick re-selects, because a store fault is `unavailable` and never
+                # a verdict. A commit that never returns leaves the UNIT dead instead,
+                # and nothing re-selects that.
+                #
+                # **The trade holds only where the tier ORDERED its writes for it, and
+                # that is a property of each adaptor rather than of this line.** An
+                # adaptor that stamps its daily clock FIRST would record the day as done
+                # with nothing written after a cancelled commit, so the stamp goes last.
+                # An adaptor has to answer the same question rather than inherit an
+                # answer.
+                written = await self._bounded_store_call(
+                    adaptor=adaptor, key=key, phase="commit",
+                    call=lambda: adaptor.commit(
+                        key=key, proposals=proposals, now_ms=now_ms,
+                    ),
+                )
+            except AccountNotRecordableError as unsettled:
+                # A Character session that settled nothing: expected, the adaptor has
+                # already said so and counted it, and the status is the same
+                # `unavailable` with the watermark HELD. A WARNING and no stack trace,
+                # so a model that keeps failing to settle is not read as a fault in the
+                # code.
+                log.warning(
+                    "dream session unsettled; holding the batch (adaptor=%s key=%s): %s",
+                    adaptor.name, key, unsettled,
+                )
+                dream_span.set_attribute("nora.outcome", "unavailable")
+                return self._finish(
+                    adaptor, "unavailable", 0, sha, stop_reason,
+                )
+            except Exception as exc:
+                dream_span.set_attribute("error.type", type(exc).__qualname__)
+                dream_span.set_status(otel_trace.StatusCode.ERROR)
+                # ACCEPT OR COMMIT: the try spans both, and either can fault (a fault in
+                # `accept` is the adaptor refusing its own model's result,
+                # `DreamAdaptor.accept`'s narrow raise). Either way the status below is
+                # `unavailable` and the watermark is HELD, which is the point of
+                # catching here at all.
+                log.exception(
+                    "dream accept/commit failed (adaptor=%s key=%s)",
+                    adaptor.name, key,
+                )
+                dream_span.set_attribute("nora.outcome", "unavailable")
+                return self._finish(
+                    adaptor, "unavailable", 0, sha, stop_reason,
+                )
+
+            # `ok` vs `nothing_found` is about what the MODEL returned, not about how
+            # many rows survived: a batch whose every item was screened out, or whose
+            # every verdict was `not_covered`, was still a batch that was read.
+            # Collapsing them would make a working screen look like a silent model. A
+            # verb adaptor returns no items; what it staged is its answer, and a verb
+            # that WRITES when called (Lessons) answers through what its `commit` says
+            # landed.
+            status: DreamStatus = "ok" if items or proposals or written else "nothing_found"
+            dream_span.set_attribute("nora.outcome", status)
+            return self._finish(adaptor, status, written, sha, stop_reason)
 
     async def _sample(
         self, *, adaptor: DreamAdaptor, key: str, instructions_text: str,
@@ -1714,7 +1696,6 @@ class DreamerRuntime:
         guard = DreamGuard(
             adaptor=adaptor.name,
             budgets=dict(tool_budgets),
-            metrics=self._metrics,
             result_caps=_TOOL_RESULT_CAPS,
             memory_tools=MEMORY_TOOLS,
             memory_budget=budget.max_memory_calls,
@@ -1755,10 +1736,7 @@ class DreamerRuntime:
             return None, None
         stop_reason = getattr(result, "stop_reason", None)
         if stop_reason is not None:
-            self._metrics.inc(
-                "nora_dream_stop_reason_total",
-                adaptor=adaptor.name, reason=str(stop_reason),
-            )
+            _DREAM_STOP_REASON.add(1, {"adaptor": adaptor.name, "reason": str(stop_reason)})
         if getattr(adaptor, "verbs", None) is not None:
             # A VERB ADAPTOR'S ANSWER IS ITS CALLS, not an envelope: its writes were
             # validated and staged as they were made, and `accept` reads what was
@@ -1798,9 +1776,7 @@ class DreamerRuntime:
             found = offence(kwargs, content_checks=self._content_checks)
             if found is not None:
                 reason, path = found
-                self._metrics.inc(
-                    "nora_dream_screened_total", adaptor=adaptor, reason=reason,
-                )
+                DREAM_SCREENED.add(1, {"adaptor": adaptor, "reason": reason})
                 log.warning(
                     "dream_screened: adaptor=%s verb=%s reason=%s path=%s",
                     adaptor, verb.__name__, reason, path,
@@ -1816,20 +1792,12 @@ class DreamerRuntime:
         return screened
 
     def _finish(
-        self, adaptor: DreamAdaptor | SessionAdaptor, status: DreamStatus,
-        written: int, sha: str, stop_reason: str | None, started: float,
+        self, adaptor: DreamAdaptor | SessionAdaptor, status: Outcome,
+        written: int, sha: str, stop_reason: str | None,
     ) -> DreamOutcome:
-        self._metrics.inc(
-            "nora_dream_run_total", adaptor=adaptor.name, status=status,
-        )
+        _DREAM_RUN.add(1, {"adaptor": adaptor.name, "outcome": status})
         if written:
-            self._metrics.inc(
-                "nora_dream_written_total", adaptor=adaptor.name,
-            )
-        self._metrics.observe(
-            "nora_dream_run_seconds", time.perf_counter() - started,
-            adaptor=adaptor.name,
-        )
+            _DREAM_WRITTEN.add(1, {"adaptor": adaptor.name})
         return DreamOutcome(
             status=status, written=written, instruction_sha256=sha,
             stop_reason=stop_reason,
@@ -1873,7 +1841,7 @@ class DreamerRuntime:
                  ))),
                 0,
             ),
-            metrics=self._metrics, result_caps=_TOOL_RESULT_CAPS,
+            result_caps=_TOOL_RESULT_CAPS,
             param_names=self._tools.tool_param_names(), per_tool_ceilings=False,
         )
         attributes = dict(trace_attributes or {})
@@ -1920,10 +1888,7 @@ class DreamerRuntime:
                 else getattr(result, "stop_reason", None)
             )
             if stop_reason is not None:
-                self._metrics.inc(
-                    "nora_dream_stop_reason_total",
-                    adaptor=agent_name, reason=str(stop_reason),
-                )
+                _DREAM_STOP_REASON.add(1, {"adaptor": agent_name, "reason": str(stop_reason)})
         finally:
             # The trace and the spend, on EVERY exit: a failed, timed-out or
             # cancelled loop is the costliest kind and its usage lives in the
@@ -1941,7 +1906,7 @@ class DreamerRuntime:
                     agent, baseline=baseline,
                     tag_id=str(trace_attributes.get("cognition.session_id", "")),
                     conversation_id="", transcript=(), outcome="silent",
-                    max_chars=max_trace_chars, metrics=self._metrics,
+                    max_chars=max_trace_chars,
                 )
                 if agent is not None else None
             )
@@ -1989,7 +1954,6 @@ class DreamerRuntime:
         """
         watch = ReasoningStripWatch(
             path=dreamer_path(agent_name), store=self._reasoning_strip_store,
-            metrics=self._metrics,
         )
         agent = factory.create_dream_agent(
             model=self._models.create(), system_prompt=system_prompt,

@@ -51,7 +51,7 @@ def test_the_three_limit_reasons_are_the_three_strands_names():
 
 @pytest.mark.parametrize("reason", LIMIT_STOP_REASONS)
 @pytest.mark.parametrize("with_memory", [False, True])
-async def test_a_bounded_session_leaves_stimuli_pending(reason, with_memory):
+async def test_a_bounded_session_leaves_stimuli_pending(recorded_metrics, reason, with_memory):
     rig = _rig(agent=ScriptedAgent(script=[_stops_at(reason)]))
     if with_memory:
         from tests.unit.test_cognition_session_runner import wake_memory
@@ -69,9 +69,9 @@ async def test_a_bounded_session_leaves_stimuli_pending(reason, with_memory):
     assert [s.id for s in view.pending] == [1, 2, 3]
     assert dict(view.carry) == {}
     assert view.mark is not None and view.mark.through_stimulus_id == 0
-    assert rig.metrics.get("nora_cognition_session_limit_total", limit=reason) == 1
-    assert rig.metrics.get("nora_cognition_session_ended_total", outcome="failed") == 1
-    assert rig.metrics.get("nora_cognition_session_ended_total", outcome="closed") == 0
+    assert recorded_metrics.get('nora.cognition.session.limit', limit=reason) == 1
+    assert recorded_metrics.get('nora.cognition.session.ended', settlement="failed") == 1
+    assert recorded_metrics.get('nora.cognition.session.ended', settlement="closed") == 0
 
 
 @pytest.mark.parametrize("reason", LIMIT_STOP_REASONS)
@@ -101,14 +101,14 @@ async def test_a_limit_stop_backs_the_unit_off_and_repeated_ones_grow_it(reason)
     assert _causes(rig) == ["infra", "infra"]
 
 
-async def test_a_session_that_ends_normally_still_closes_and_resets_the_streak():
+async def test_a_session_that_ends_normally_still_closes_and_resets_the_streak(recorded_metrics):
     rig = _rig(agent=ScriptedAgent(script=[_stops_at("limit_turns"), ok]))
     await rig.say()
     await _wake(rig)
     assert rig.ends() == ["failed"]
     await _wake(rig, advance=400)
     assert rig.ends() == ["failed", "closed"]
-    assert rig.metrics.get("nora_cognition_session_limit_total", limit="limit_turns") == 1
+    assert recorded_metrics.get('nora.cognition.session.limit', limit="limit_turns") == 1
     view = await rig.stimuli.view(unit="u1", mode="live", now_ms=rig.clock.ms, limit=100)
     assert list(view.pending) == []
     assert view.failures == 0

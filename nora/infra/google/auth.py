@@ -41,11 +41,16 @@ import logging
 import time
 import zlib
 from collections.abc import Callable
-from typing import NoReturn, Protocol
+from typing import NoReturn
 
 import httpx
+from opentelemetry.metrics import get_meter
 
 from .scopes import undeclared_write_scopes
+
+_meter = get_meter(__name__)
+_GOOGLE_INVALID_GRANT = _meter.create_counter("nora.google.invalid.grant")
+
 
 log = logging.getLogger("nora.google")
 
@@ -56,13 +61,6 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 - an endpoint, n
 _EXPIRY_MARGIN = 60.0
 #: The most of a token answer read; a real one is under 2 KB.
 _MAX_TOKEN_BODY = 64 * 1024
-
-
-class Counter(Protocol):
-    """`nora.obs.metrics.Metrics` as this module uses it; injected, since
-    `nora.infra` sits below `nora.obs` in the layers contract."""
-
-    def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
 
 
 async def _capped_body(resp: httpx.Response, max_bytes: int) -> bytes:
@@ -107,14 +105,13 @@ class GoogleCredentials:
 
     def __init__(
         self, *, client_id: str, client_secret: str, refresh_token: str,
-        metrics: Counter, timeout_seconds: float = 20.0,
+        timeout_seconds: float = 20.0,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.__client_id = client_id
         self.__client_secret = client_secret
         self.__refresh_token = refresh_token
-        self._metrics = metrics
         self._timeout = httpx.Timeout(timeout_seconds)
         self._transport = transport
         self._clock = clock
@@ -213,7 +210,7 @@ class GoogleCredentials:
             return payload
         error = str(payload.get("error", ""))
         if error == "invalid_grant":
-            self._metrics.inc("nora_google_invalid_grant_total")
+            _GOOGLE_INVALID_GRANT.add(1)
             log.error(
                 "Google refused the refresh token (invalid_grant: %s). The sign-in is "
                 "revoked or expired; run scripts/google_auth.py and replace the "

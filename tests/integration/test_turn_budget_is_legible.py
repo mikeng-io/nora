@@ -40,6 +40,13 @@ _OVER_BUDGET = 1_200_000
 _PER_CYCLE = 1_024_000 // 20
 
 
+def _stop_reasons(exporter):
+    return [
+        span.attributes.get("nora.stop_reason") for span in exporter.get_finished_spans()
+        if span.name == "engagement.turn"
+    ]
+
+
 def _spent_the_budget_without_replying():
     """A cycle that burns the whole token budget on tool calls and never
     reaches `send_reply`.
@@ -63,7 +70,9 @@ def _chose_not_to_reply():
     return [ScriptedTurn(final_text="")]
 
 
-async def test_a_budget_stop_is_distinguishable_from_a_silent_model(harness_factory):
+async def test_a_budget_stop_is_distinguishable_from_a_silent_model(
+    recorded_metrics, harness_factory, exported_spans
+):
     """R-23. The named test for the rule, under the never-silent fallback.
 
     The two turns are still DISTINGUISHABLE, which is the whole rule: a budget
@@ -78,24 +87,23 @@ async def test_a_budget_stop_is_distinguishable_from_a_silent_model(harness_fact
     await over.drain()
 
     assert len(over.sink.sent) == 1        # recovered with the fallback, not silent
-    assert over.metrics.get(
-        "nora_loop_exhausted_fallbacks_total", reason="limit_total_tokens") == 1
+    assert recorded_metrics.get(
+        'nora.loop.exhausted.fallbacks', reason="limit_total_tokens") == 1
     # recovered → NOT a silent failure of any reason
-    assert over.metrics.get(
-        "nora_silent_failures_total", reason="limit_total_tokens") == 0
-    assert over.metrics.get("nora_silent_failures_total", reason="no_send_call") == 0
+    assert recorded_metrics.get(
+        'nora.silent.failures', reason="limit_total_tokens") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 0
     # the stop cap is still counted for legibility (unchanged, unconditional)
-    assert over.metrics.get(
-        "nora_llm_stop_reason_total", reason="limit_total_tokens") == 1
+    assert _stop_reasons(exported_spans).count("limit_total_tokens") == 1
 
     quiet = await harness_factory(script=_chose_not_to_reply())
     await quiet.handler.on_event(group_event(body="nora.000 ?"))
     await quiet.drain()
 
     assert quiet.sink.sent == []           # a chosen silence stays silent
-    assert quiet.metrics.get("nora_silent_failures_total", reason="no_send_call") == 1
-    assert quiet.metrics.get("nora_loop_exhausted_fallbacks_total") == 0
-    assert quiet.metrics.get("nora_llm_stop_reason_total", reason="end_turn") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 1
+    assert quiet.metrics.get('nora.loop.exhausted.fallbacks') == 0
+    assert _stop_reasons(exported_spans).count("end_turn") == 1
 
 
 async def test_the_budget_fallback_says_nothing_diagnostic_to_the_group(harness_factory):
@@ -113,7 +121,9 @@ async def test_the_budget_fallback_says_nothing_diagnostic_to_the_group(harness_
         assert diagnostic not in line.lower()
 
 
-async def test_a_reply_delivered_before_the_cap_is_still_a_success(harness_factory):
+async def test_a_reply_delivered_before_the_cap_is_still_a_success(
+    recorded_metrics, harness_factory, exported_spans
+):
     """A turn can hit the cap AFTER speaking — the loop is over budget, but
     the group got its answer. That is not a silent failure of any kind, and
     relabelling must not turn a delivered reply into one."""
@@ -125,13 +135,15 @@ async def test_a_reply_delivered_before_the_cap_is_still_a_success(harness_facto
     await h.drain()
 
     assert len(h.sink.sent) == 1
-    assert h.metrics.get("nora_silent_failures_total", reason="limit_total_tokens") == 0
-    assert h.metrics.get("nora_silent_failures_total", reason="no_send_call") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="limit_total_tokens") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 0
     # The loop still ran out of budget, and that is still worth counting.
-    assert h.metrics.get("nora_llm_stop_reason_total", reason="limit_total_tokens") == 1
+    assert _stop_reasons(exported_spans).count("limit_total_tokens") == 1
 
 
-async def test_the_cap_that_binds_is_the_one_that_gets_the_blame(harness_factory):
+async def test_the_cap_that_binds_is_the_one_that_gets_the_blame(
+    recorded_metrics, harness_factory, exported_spans
+):
     """Strands checks `turns` BEFORE `total_tokens`, so a turn that crosses
     both on the same cycle must be reported as `limit_turns`. A reason label
     that names the wrong cap is DEC-25's mistake again: it aims the next
@@ -156,10 +168,10 @@ async def test_the_cap_that_binds_is_the_one_that_gets_the_blame(harness_factory
     # The blame rides the fallback's reason label (and the stop-reason
     # counter), both naming `limit_turns`, not `limit_total_tokens` (never a
     # silent failure — recovered). The precedence is what's under test.
-    assert h.metrics.get("nora_loop_exhausted_fallbacks_total", reason="limit_turns") == 1
-    assert h.metrics.get(
-        "nora_loop_exhausted_fallbacks_total", reason="limit_total_tokens") == 0
-    assert h.metrics.get("nora_llm_stop_reason_total", reason="limit_turns") == 1
+    assert recorded_metrics.get('nora.loop.exhausted.fallbacks', reason="limit_turns") == 1
+    assert recorded_metrics.get(
+        'nora.loop.exhausted.fallbacks', reason="limit_total_tokens") == 0
+    assert _stop_reasons(exported_spans).count("limit_turns") == 1
 
 
 # ── her own words beat the canned line ───────────────────────────────────────
@@ -184,7 +196,9 @@ def _spent_the_budget_but_drafted_an_answer():
     ]
 
 
-async def test_a_cut_off_turn_says_what_it_found_instead_of_apologising(harness_factory):
+async def test_a_cut_off_turn_says_what_it_found_instead_of_apologising(
+    recorded_metrics, harness_factory, exported_spans
+):
     """A cut-off turn should use its current information to draft the reply,
     not answer 'Sorry, I cannot handle this' like a bot instead of a friend.
 
@@ -198,20 +212,21 @@ async def test_a_cut_off_turn_says_what_it_found_instead_of_apologising(harness_
 
     assert h.sink.texts == ["Monza, lap 31 of 53. Verstappen leads."]
     assert _EXHAUSTED_FALLBACK not in h.sink.texts
-    assert h.metrics.get(
-        "nora_budget_drafts_delivered_total", reason="limit_total_tokens") == 1
+    assert recorded_metrics.get(
+        'nora.budget.drafts.delivered', reason="limit_total_tokens") == 1
     # The fallback series must stay FLAT — the two are read against each other,
     # and a turn counted on both would make that reading meaningless.
-    assert h.metrics.get(
-        "nora_loop_exhausted_fallbacks_total", reason="limit_total_tokens") == 0
+    assert recorded_metrics.get(
+        'nora.loop.exhausted.fallbacks', reason="limit_total_tokens") == 0
     # Unchanged and unconditional: the operator must still see that the cap
     # bound, whatever got delivered.
-    assert h.metrics.get(
-        "nora_llm_stop_reason_total", reason="limit_total_tokens") == 1
-    assert h.metrics.get("nora_silent_failures_total", reason="no_send_call") == 0
+    assert _stop_reasons(exported_spans).count("limit_total_tokens") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 0
 
 
-async def test_the_canned_line_survives_for_a_turn_with_genuinely_nothing(harness_factory):
+async def test_the_canned_line_survives_for_a_turn_with_genuinely_nothing(
+    recorded_metrics, harness_factory, exported_spans
+):
     """The fallback-of-the-fallback, and the reason `_EXHAUSTED_FALLBACK`
     cannot just be deleted. A cap that binds with no words anywhere — the
     drafting call timed out, raised, or returned nothing — still owes the room
@@ -222,9 +237,9 @@ async def test_the_canned_line_survives_for_a_turn_with_genuinely_nothing(harnes
     await h.drain()
 
     assert h.sink.texts == [_EXHAUSTED_FALLBACK]
-    assert h.metrics.get(
-        "nora_loop_exhausted_fallbacks_total", reason="limit_total_tokens") == 1
-    assert h.metrics.get("nora_budget_drafts_delivered_total") == 0
+    assert recorded_metrics.get(
+        'nora.loop.exhausted.fallbacks', reason="limit_total_tokens") == 1
+    assert recorded_metrics.get('nora.budget.drafts.delivered') == 0
 
 
 async def test_a_drafted_answer_never_leaks_why_the_turn_was_cut_off(harness_factory):

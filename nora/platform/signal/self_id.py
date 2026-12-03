@@ -40,22 +40,25 @@ runs, so failing here must not stop Nora starting. A best-effort path that only 
 increments `nora_identity_enrichment_degraded_total{platform,reason}`, and the
 `nora_identity_aliases{platform}` gauge is published on EVERY path including
 total failure, so a silent regression is visible as `== 1` rather than as an
-absent series. See `nora/obs/metric_specs.py` for why both are needed.
+absent series. See `the instrument declaration` for why both are needed.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any, Protocol
+from typing import Any
 
 import aiohttp
+from opentelemetry.metrics import get_meter
 
 from ...domain.identity import Identifier
 
-log = logging.getLogger("nora.signal.self_id")
+_meter = get_meter(__name__)
+_IDENTITY_ALIASES = _meter.create_gauge("nora.identity.aliases")
+_IDENTITY_ENRICHMENT_DEGRADED = _meter.create_counter("nora.identity.enrichment.degraded")
 
-DEGRADED_METRIC = "nora_identity_enrichment_degraded_total"
-ALIASES_METRIC = "nora_identity_aliases"
+
+log = logging.getLogger("nora.signal.self_id")
 
 _CONTACTS_ID = "nora-self-contacts"
 _STATUS_ID = "nora-self-status"
@@ -70,20 +73,6 @@ _CONTACT_FIELDS: tuple[tuple[str, str], ...] = (
     # platform (see `nora.domain.identity._ID_KINDS`), and building an
     # `Identifier` for it would raise `UnmatchableIdentifierError`.
 )
-
-
-class MetricsSink(Protocol):
-    """The two-method slice of `nora.obs.metrics.Metrics` this module needs.
-
-    Structural, like `nora.platform.registry._PlatformsConfig`, so `nora.platform`
-    states its dependency without importing `nora.obs`. It is deliberately NOT
-    optional and has no null default: a caller who forgets to pass metrics gets
-    a `TypeError`, not a silently uncounted degradation — which is the whole
-    point of R-17.
-    """
-
-    def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
-    def gauge(self, name: str, value: float, **labels: object) -> None: ...
 
 
 async def _rpc_batch(
@@ -159,7 +148,6 @@ async def derive_identifiers(
     base_url: str,
     primary: str,
     *,
-    metrics: MetricsSink,
     platform: str = "signal",
     timeout: float = 5.0,  # noqa: ASYNC109 -- caller budget; asyncio.timeout is Phase 6
 ) -> frozenset[Identifier]:
@@ -173,11 +161,11 @@ async def derive_identifiers(
     identifiers: set[Identifier] = set()
 
     def _degraded(reason: str) -> None:
-        metrics.inc(DEGRADED_METRIC, platform=platform, reason=reason)
+        _IDENTITY_ENRICHMENT_DEGRADED.add(1, {"platform": platform, "reason": reason})
 
     def _publish() -> frozenset[Identifier]:
         values = {i.value for i in identifiers} | {primary}
-        metrics.gauge(ALIASES_METRIC, float(len(values)), platform=platform)
+        _IDENTITY_ALIASES.set(float(len(values)), {"platform": platform})
         return frozenset(identifiers)
 
     try:

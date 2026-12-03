@@ -158,7 +158,7 @@ def _relay(policy: Policy, fire=None, slots=None, metrics=None, reader=None):
     relay = Relay(
         policy=policy, speak=fire.speak, slots=slots,
         access=_access(policy),
-        occasion_for=_occasion_for, metrics=metrics, transport=reader.state,
+        occasion_for=_occasion_for, transport=reader.state,
     )
     return relay, fire, slots
 
@@ -394,7 +394,7 @@ async def test_empty_text_sends_nothing():
     ],
     ids=["degraded", "disconnected", "health_raises", "health_hangs", "no_adapter"],
 )
-async def test_a_destination_that_is_not_up_is_never_tried(script, says, heals):
+async def test_a_destination_that_is_not_up_is_never_tried(recorded_metrics, script, says, heals):
     """She must not call `send_to` into a network `<presence>` says is down. The
     guard is mechanical: the destination's transport is read through the SAME
     reader and mapping the block renders from, and anything but `up` answers
@@ -403,9 +403,9 @@ async def test_a_destination_that_is_not_up_is_never_tried(script, says, heals):
 
     A health read that raises or hangs is «could not be checked», and that
     refuses too: fail-closed, never read as `up`."""
-    from nora.obs.metrics import Metrics
+    from nora.testing.metrics import metric_readback
 
-    metrics = Metrics()
+    metrics = metric_readback()
     policy = _policy()
     signal = None if script is None else _Health("signal", *script)
     relay, fire, slots = _relay(
@@ -423,7 +423,7 @@ async def test_a_destination_that_is_not_up_is_never_tried(script, says, heals):
     assert ("comes back by itself" in out["note"]) is heals, out["note"]
     assert fire.spoken == [], "a network that is not up must never be spoken into"
     assert slots.acquired == [], "nor its room's slot taken"
-    assert metrics.get("nora_relay_total", outcome="transport_down") == 1.0
+    assert recorded_metrics.get('nora.agent.relay', state="transport_down") == 1.0
 
 
 async def test_the_refusal_leaks_no_id_and_no_adapter_detail():
@@ -489,18 +489,18 @@ async def test_the_policy_gates_are_decided_before_the_network_is_read():
         ({}, "ok"),
     ],
 )
-async def test_every_outcome_is_counted_by_name(kwargs, outcome):
+async def test_every_outcome_is_counted_by_name(recorded_metrics, kwargs, outcome):
     """`nora_relay_total{outcome}` is how an operator sees somebody trying to
     speak past a trust boundary. A refusal that is not counted is a refusal
     nobody learns about."""
-    from nora.obs.metrics import Metrics
+    from nora.testing.metrics import metric_readback
 
-    metrics = Metrics()
+    metrics = metric_readback()
     relay, _f, _ = _relay(_policy(), metrics=metrics)
 
     await _send(relay, **kwargs)
 
-    assert metrics.get("nora_relay_total", outcome=outcome) == 1.0
+    assert recorded_metrics.get('nora.agent.relay', state=outcome) == 1.0
 
 
 # ---------------------------------------------------------------------------

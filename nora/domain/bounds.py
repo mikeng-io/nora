@@ -113,19 +113,8 @@ BoundSite = Literal[
 
 BOUND_SITES: frozenset[str] = frozenset(get_args(BoundSite))
 
-# The one counter. Declared in `nora.obs.metric_specs`, whose help text points
-# HERE for the vocabulary rather than restating it — a hand-copied vocabulary
-# is exactly what drifts, and `nora_ingest_outcomes_total` already sets that
-# precedent verbatim.
-TRUNCATED_METRIC = "nora_bound_truncated_total"
-
-
-class _Counter(Protocol):
-    """`nora.obs.metrics.Metrics`' recording surface, as much of it as this
-    module uses. Declared structurally because `nora.domain` is framework-free
-    and may import nothing above itself (`lint-imports`' first contract)."""
-
-    def inc(self, name: str, value: float = ..., **labels: object) -> None: ...
+class BoundsObserver(Protocol):
+    def __call__(self, site: BoundSite, /) -> None: ...
 
 
 def over_fetch(limit: int) -> int:
@@ -144,7 +133,7 @@ def cut(
     *,
     limit: int,
     site: BoundSite,
-    metrics: _Counter | None = None,
+    observer: BoundsObserver | None = None,
 ) -> tuple[T, ...]:
     """Trim an over-fetched read back to `limit`, counting when it truncated.
 
@@ -179,6 +168,6 @@ def cut(
             "BoundSite or fix the caller; counting it anyway", site,
         )
     kept = tuple(rows[:limit])
-    if metrics is not None and len(rows) > limit:
-        metrics.inc(TRUNCATED_METRIC, site=site)
+    if observer is not None and len(rows) > limit:
+        observer(site)
     return kept

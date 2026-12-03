@@ -111,7 +111,6 @@ async def test_an_identical_call_replays_its_committed_result(store) -> None:
         persons_by_unit={UNIT: {PERSON}})
     memory = WakeMemory(
         graph=SimpleNamespace(), records=records,
-        metrics=SimpleNamespace(inc=lambda *a, **k: None),
         profile=profile, listed_rooms=lambda u, p: (ROOM,))
     fetched = GraphFetched()
     for key in (("message", "41"), ("message", "42"), ("message", "43")):

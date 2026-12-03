@@ -26,9 +26,9 @@ from nora.agent.security import (
 )
 from nora.agent.tools import build_tool_specs
 from nora.agent.whereis import Circle
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeRosterSource
+from nora.testing.metrics import metric_readback
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
 NORA = frozenset({"+85290000100"})
@@ -219,7 +219,6 @@ def _where_been(
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=None, deliverer=None,
-        metrics=metrics if metrics is not None else Metrics(),
         room=_room(persons, members=members, fail=fail, tagger=tagger),
         transit_source=None,
         presence_circles=(_circle(persons, with_pat=with_pat),),
@@ -231,7 +230,7 @@ def _where_been(
 
 
 def _labelled(metrics, name, label_key, label_value):
-    """`Metrics.snapshot()` keys samples `(name, sorted label pairs)`; this
+    """`RecordedMetrics.snapshot()` keys samples `(name, sorted label pairs)`; this
     says whether one sample of `name` carries the given label value."""
     return any(
         n == name and (label_key, label_value) in labels
@@ -246,10 +245,10 @@ async def test_where_been_refuses_a_room_not_subset_of_the_circle(persons):
     """R-31: a stranger in the room is outside the circle — REFUSED, never a
     silent omission and never a read. Identical to `where_is`'s own refusal."""
     mobility = _FakeMobility(places=[dict(MILES_PLACE)])
-    metrics = Metrics()
+    metrics = metric_readback()
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=metrics,
+        persons=persons, honcho=None, deliverer=None,
         room=_room(persons, members=(MILES, GRANT, STRANGER)),
         transit_source=None, presence_circles=(_circle(persons),),
         mobility=mobility,
@@ -261,7 +260,7 @@ async def test_where_been_refuses_a_room_not_subset_of_the_circle(persons):
     assert "note" in out
     # The guard runs BEFORE any store read — the refusal is not data-shaped.
     assert mobility.calls == []
-    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "not_subset")
+    assert _labelled(metrics, "nora.presence.disclosure.refusals", "reason", "not_subset")
 
 
 async def test_where_been_refuses_an_unnamed_account(persons):
@@ -271,7 +270,7 @@ async def test_where_been_refuses_an_unnamed_account(persons):
     mobility = _FakeMobility()
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None,
         room=_room(persons, members=(MILES, UNNAMED)),
         transit_source=None, presence_circles=(_circle(persons),), mobility=mobility,
         clock=lambda: datetime.fromtimestamp(NOW_MS / 1000, tz=UTC),
@@ -292,7 +291,7 @@ async def test_where_been_degraded_room_is_unavailable_not_refused(persons):
     different branch (`I can't work out who is in this group`).
     """
     mobility = _FakeMobility()
-    metrics = Metrics()
+    metrics = metric_readback()
     tagger = persons.resolve("signal", "+85290000101")
     tool = _where_been(
         persons, mobility, members=(MILES,), fail=True,
@@ -302,14 +301,14 @@ async def test_where_been_degraded_room_is_unavailable_not_refused(persons):
     assert out["status"] == "unavailable"          # not "refused"
     assert "circle" not in out["note"]             # no false claim about the room
     assert mobility.calls == []
-    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "degraded")
+    assert _labelled(metrics, "nora.presence.disclosure.refusals", "reason", "degraded")
 
 
 async def test_where_been_counts_the_location_trusted_waiver(persons):
     """DEC-79: a location-trusted room waives the unnamed refusal — and the
     waiver is COUNTED, never silent, the exact rule `Whereis.locate` runs."""
     mobility = _FakeMobility(places=[dict(MILES_PLACE)])
-    metrics = Metrics()
+    metrics = metric_readback()
     tool = _where_been(
         persons, mobility, members=(MILES, UNNAMED),
         location_trusted=True, metrics=metrics,
@@ -317,7 +316,7 @@ async def test_where_been_counts_the_location_trusted_waiver(persons):
     out = await tool("places", name="Miles")
     assert out["status"] == "ok"
     # A WAIVED guard is counted, not silent — the DEC-79 instrument.
-    assert _labelled(metrics, "nora_presence_disclosure_waived_total", "reason", "unnamed")
+    assert _labelled(metrics, "nora.presence.disclosure.waived", "reason", "unnamed")
     assert ("places", "miles_novak") in mobility.calls
 
 

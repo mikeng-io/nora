@@ -93,8 +93,8 @@
   {
     "name": "a withheld graph block keeps no correction catalogue",
     "file": "nora/app/cognition_memory.py",
-    "old": "            state.graph_text = \"\"\n            shown_keys.clear()\n            shown_relations.clear()\n            self.metrics.inc(\"nora_errors_total\", stage=\"wake_prefetch\")",
-    "new": "            state.graph_text = \"\"\n            self.metrics.inc(\"nora_errors_total\", stage=\"wake_prefetch\")",
+    "old": "            state.graph_text = \"\"\n            shown_keys.clear()\n            shown_relations.clear()\n            STAGE_UNAVAILABLE.add(1, {\"stage\": 'wake_prefetch'})",
+    "new": "            state.graph_text = \"\"\n            STAGE_UNAVAILABLE.add(1, {\"stage\": 'wake_prefetch'})",
     "target": "tests/unit/test_cognition_source_rows.py::test_a_withheld_graph_keeps_no_correction_authority"
   },
   {

@@ -25,7 +25,7 @@ from nora.domain.culture import Citable
 from nora.domain.doctrine_check import CheckVerdict, LawRule, Tension, parse_verdict
 from nora.language.doctrine_check import DoctrineCheck, render_check_input
 from nora.language.lesson_book import LessonBook
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.unit.test_cognition_lessons import _Clock, _Store
 
 RULES = (
@@ -107,11 +107,11 @@ ALL_LAW = (
 )
 
 
-def _check(answer: object, metrics: Metrics | None = None,
+def _check(answer: object, metrics: RecordedMetrics | None = None,
            instruction: str = "judge it") -> tuple[DoctrineCheck, _Client]:
     client = _Client(answer)
     return DoctrineCheck(client=client, law=lambda: ALL_LAW, instruction=lambda: instruction,
-                         timeout_seconds=0.05, metrics=metrics), client
+                         timeout_seconds=0.05), client
 
 
 async def test_the_check_reads_only_the_law_that_reaches_a_units_turns():
@@ -122,14 +122,14 @@ async def test_the_check_reads_only_the_law_that_reaches_a_units_turns():
     assert "public/" not in prompt and "instruments/" not in prompt
 
 
-async def test_a_failed_slow_or_unread_check_is_an_error_and_counted():
-    m = Metrics()
+async def test_a_failed_slow_or_unread_check_is_an_error_and_counted(recorded_metrics):
+    m = metric_readback()
     for answer in (RuntimeError("down"), "hang", "not json"):
         check, _ = _check(answer, metrics=m)
         assert (await check.judge(LESSON)).outcome == "error"
     empty, _ = _check('{"verdict": "consistent"}', metrics=m, instruction="  ")
     assert (await empty.judge(LESSON)).outcome == "error"
-    assert m.get("nora_doctrine_check_total", outcome="error") == 4
+    assert recorded_metrics.get('nora.doctrine.check', verdict="error") == 4
 
 
 class _FakeCheck:
@@ -153,10 +153,10 @@ class _Tensions:
         return "t1"
 
 
-def _book(verdict: CheckVerdict, metrics: Metrics | None = None):
+def _book(verdict: CheckVerdict, metrics: RecordedMetrics | None = None):
     store, check, tensions = _Store(), _FakeCheck(verdict), _Tensions()
     book = LessonBook(store=store, law=lambda: [], screen=offence, clock_ms=_Clock(),
-                      check=check, tensions=tensions, metrics=metrics)
+                      check=check, tensions=tensions)
     return book, store, check, tensions
 
 
@@ -166,8 +166,8 @@ async def _learn(book: LessonBook, body: str = LESSON, citations=CITES):
                             instruction_sha256="s" * 64, model="writer")
 
 
-async def test_a_conflict_refuses_the_lesson_and_records_one_tension_row():
-    m = Metrics()
+async def test_a_conflict_refuses_the_lesson_and_records_one_tension_row(recorded_metrics):
+    m = metric_readback()
     book, store, _, tensions = _book(
         CheckVerdict("conflict", rule=RULES[0], why="It shares where a member is."), m)
     out = await _learn(book)
@@ -179,7 +179,7 @@ async def test_a_conflict_refuses_the_lesson_and_records_one_tension_row():
         UNIT, "lesson", "core/constraints.md", 10)
     assert row.doctrine_text == RULES[0].text and row.would_have_said == LESSON
     assert row.citations == CITES and row.check_model == "judge" and row.model == "writer"
-    assert m.get("nora_self_tension_total", doctrine_file="core/constraints.md") == 1
+    assert recorded_metrics.get('nora.self.tension', doctrine_file="core/constraints.md") == 1
 
 
 async def test_an_error_refuses_the_lesson_and_records_nothing():

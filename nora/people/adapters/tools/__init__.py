@@ -7,7 +7,7 @@ from typing import Literal
 
 from nora.agent.room import find_by_name
 from nora.agent.security import scan_identifiers
-from nora.agent.toolkit.results import _memory_result, _record, _record_room
+from nora.agent.toolkit.results import AGENT_RECALL, _memory_result, _record, _record_room
 from nora.agent.toolkit.rooms import _about_ok_note, _asked_about, _miss
 from nora.agent.toolkit.spec import _spec
 from nora.agent.whereis import (
@@ -32,7 +32,6 @@ log = logging.getLogger("nora.tools")
 
 
 def _make_group_members(deps):
-    metrics = deps.metrics
     room = deps.room
 
     async def group_members() -> dict:
@@ -47,14 +46,13 @@ def _make_group_members(deps):
         Returns `status`: ok (`members`, `scope`) or unavailable (`note`)."""
         view = await room.members()
         if not view.available:
-            _record_room(metrics, "group_members", "unavailable")
+            _record_room("group_members", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't check who is in this group right now. Say so, "
                 "and do not guess from the conversation.",
             }
         _record_room(
-            metrics,
             "group_members",
             "ok",
             members=len(view.people),
@@ -81,7 +79,6 @@ def _make_group_members(deps):
 
 def _make_lookup_person(deps):
     content_checks = deps.content_checks
-    metrics = deps.metrics
     room = deps.room
 
     async def lookup_person(name: str) -> dict:
@@ -102,7 +99,7 @@ def _make_lookup_person(deps):
         """
         view = await room.scope()
         if not view.available:
-            _record_room(metrics, "lookup_person", "unavailable")
+            _record_room("lookup_person", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't check who is in this group right now, so I can't "
@@ -114,10 +111,10 @@ def _make_lookup_person(deps):
         # phone numbers in it.
         if not matches:
             miss = _miss(name, view, content_checks=content_checks)
-            _record_room(metrics, "lookup_person", miss["status"], candidates=0)
+            _record_room("lookup_person", miss["status"], candidates=0)
             return miss
         if len(matches) > 1:
-            _record_room(metrics, "lookup_person", "ambiguous", candidates=len(matches))
+            _record_room("lookup_person", "ambiguous", candidates=len(matches))
             return {
                 "status": "ambiguous",
                 **_asked_about(name, content_checks=content_checks),
@@ -125,7 +122,7 @@ def _make_lookup_person(deps):
                 "note": "More than one person here goes by that. Ask which one.",
             }
         person = matches[0]
-        _record_room(metrics, "lookup_person", "ok", candidates=1)
+        _record_room("lookup_person", "ok", candidates=1)
         return {
             "status": "ok",
             **_asked_about(name, content_checks=content_checks),
@@ -164,7 +161,6 @@ def _make_about(deps):
             ai_peer=deps.ai_peer,
             content_checks=deps.content_checks,
             honcho=deps.honcho,
-            metrics=deps.metrics,
             question=deps.question,
             room=deps.room,
             _memory_route=deps._memory_route,
@@ -204,7 +200,6 @@ def _make_online_now(deps):
         c = SimpleNamespace(
             what=what,
             names=names,
-            metrics=deps.metrics,
             online_source=deps.online_source,
             persons=deps.persons,
             presence=deps.presence,
@@ -242,7 +237,7 @@ def _make_online_now(deps):
 async def _about__scope(c):
     c.view = await c.room.scope()
     if not c.view.available:
-        _record_room(c.metrics, "about", "unavailable")
+        _record_room("about", "unavailable")
         return (
             True,
             None,
@@ -257,10 +252,10 @@ async def _about__scope(c):
     c.matches = c.view.find(c.person)
     if not c.matches:
         c.miss = _miss(c.person, c.view, content_checks=c.content_checks)
-        _record_room(c.metrics, "about", c.miss["status"], candidates=0)
+        _record_room("about", c.miss["status"], candidates=0)
         return (True, None, c.miss)
     if len(c.matches) > 1:
-        _record_room(c.metrics, "about", "ambiguous", candidates=len(c.matches))
+        _record_room("about", "ambiguous", candidates=len(c.matches))
         return (
             True,
             None,
@@ -277,7 +272,7 @@ async def _about__scope(c):
         and c.room.tagger is not None
         and (c.ref.person_id == c.room.tagger.person_id)
     ):
-        _record_room(c.metrics, "about", "already_present", candidates=1)
+        _record_room("about", "already_present", candidates=1)
         return (
             True,
             None,
@@ -316,8 +311,8 @@ async def _about__scope(c):
         log.exception("about failed for %s", c.ref.person_id)
         c.card, c.memory = ((), Recollection(reachable=False))
     if not c.memory.reachable:
-        c.metrics.inc("nora_recall_total", status="unavailable")
-        _record_room(c.metrics, "about", "unavailable")
+        AGENT_RECALL.add(1, {"outcome": 'unavailable'})
+        _record_room("about", "unavailable")
         return (
             True,
             None,
@@ -345,8 +340,8 @@ async def _about__conclusions(c):
     )
     c.withheld = len(c.memory.conclusions) - len(c.kept) + (len(c.card) - len(c.kept_card))
     if not c.kept and (not c.kept_card):
-        c.metrics.inc("nora_recall_total", status="empty")
-        _record_room(c.metrics, "about", "ok", conclusions=0, withheld=c.withheld)
+        AGENT_RECALL.add(1, {"outcome": "nothing_found"})
+        _record_room("about", "ok", conclusions=0, withheld=c.withheld)
         return (
             True,
             None,
@@ -360,8 +355,8 @@ async def _about__conclusions(c):
                 "not knowing who they are.",
             },
         )
-    c.metrics.inc("nora_recall_total", status="ok")
-    _record_room(c.metrics, "about", "ok", conclusions=len(c.kept), withheld=c.withheld)
+    AGENT_RECALL.add(1, {"outcome": 'ok'})
+    _record_room("about", "ok", conclusions=len(c.kept), withheld=c.withheld)
     c.result: dict = {
         "status": "ok",
         "person": c.ref.name,
@@ -379,7 +374,7 @@ async def _about__conclusions(c):
 
 async def _online_now__check_what(c):
     if str(c.what) not in c._online_arms:
-        _record(c.metrics, "online_now", "unavailable", reason="what")
+        _record("online_now", "unavailable", reason="what")
         return (
             True,
             None,
@@ -401,7 +396,7 @@ async def _online_now__check_what(c):
         or (c.what == "voice" and (not c.voice_wired))
         or (c.what == ("online") and (not (c.steam_wired or c.presence_wired or c.voice_wired)))
     ):
-        _record(c.metrics, "online_now", "unavailable")
+        _record("online_now", "unavailable")
         return (
             True,
             None,
@@ -416,7 +411,7 @@ async def _online_now__check_what(c):
         )
     c.view = await c.room.scope()
     if not c.view.available or c.view.degraded:
-        _record(c.metrics, "online_now", "unavailable", reason="room")
+        _record("online_now", "unavailable", reason="room")
         return (
             True,
             None,
@@ -440,7 +435,7 @@ async def _online_now__check_what(c):
                 c.picked.extend(find_by_name(c.refs, c.wanted))
         c.refs = _dedupe(tuple(c.picked))
     if not c.refs:
-        _record(c.metrics, "online_now", "nothing_found", what=c.what)
+        _record("online_now", "nothing_found", what=c.what)
         return (
             True,
             None,
@@ -467,7 +462,7 @@ async def _online_now__fetch_states(c):
         c.all_steam_ids = frozenset().union(*c.steam_ids_by_person.values())
         c.players = await c.online_source.summaries(steam_ids=c.all_steam_ids)
         if c.players is None:
-            _record(c.metrics, "online_now", "unavailable", what=c.what)
+            _record("online_now", "unavailable", what=c.what)
             return (
                 True,
                 None,
@@ -487,7 +482,7 @@ async def _online_now__fetch_states(c):
         c.all_member_ids = frozenset().union(*c.discord_ids_by_person.values())
         c.channels = await c.voice_source.in_voice(member_ids=c.all_member_ids)
         if c.channels is None and c.what == "voice":
-            _record(c.metrics, "online_now", "unavailable", what=c.what)
+            _record("online_now", "unavailable", what=c.what)
             return (
                 True,
                 None,
@@ -705,7 +700,7 @@ async def _online_now__resolve_states(c):
 
 async def _online_now__result(c):
     if c.readable == 0:
-        _record(c.metrics, "online_now", "nothing_found", what=c.what)
+        _record("online_now", "nothing_found", what=c.what)
         return (
             True,
             None,
@@ -727,7 +722,7 @@ async def _online_now__result(c):
     if c.what == "online":
         c.out["discord_wired"] = c.presence_checked
     c.out["note"] = c._online_ok_note(c.out)
-    _record(c.metrics, "online_now", "ok", what=c.what, people=len(c.people))
+    _record("online_now", "ok", what=c.what, people=len(c.people))
     return (True, None, c.out)
     return (False, None, None)
 

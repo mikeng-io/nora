@@ -12,10 +12,15 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from ..domain.models import TranscriptRow
 from ..domain.tag_trace import TagTrace
-from ..obs.metrics import Metrics
 from .tag_trace_sanitize import cap_messages, strip_synthetic_artifacts
+
+_meter = get_meter(__name__)
+_TAGTRACE_TRUNCATIONS = _meter.create_counter("nora.tagtrace.truncations")
+
 
 log = logging.getLogger("nora.agent.tag_trace")
 
@@ -29,7 +34,6 @@ def extract_tag_trace(
     transcript: tuple[TranscriptRow, ...],
     outcome: str,
     max_chars: int,
-    metrics: Metrics,
 ) -> TagTrace:
     try:
         raw = list(agent.messages)[baseline:]
@@ -42,10 +46,7 @@ def extract_tag_trace(
     sanitized = strip_synthetic_artifacts(raw)
     capped, truncated = cap_messages(sanitized, max_chars=max_chars)
     if truncated:
-        metrics.inc(
-            "nora_tagtrace_truncations_total", value=truncated,
-            what="assistant_narration",
-        )
+        _TAGTRACE_TRUNCATIONS.add(truncated, {"what": 'assistant_narration'})
     return TagTrace(
         tag_id=tag_id, conversation_id=conversation_id,
         messages=tuple(capped), transcript=transcript, outcome=outcome,

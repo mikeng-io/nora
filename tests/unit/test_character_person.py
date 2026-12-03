@@ -25,8 +25,8 @@ from nora.language.character import (
     PersonKey,
 )
 from nora.language.character_session import AccountNotRecordableError
-from nora.obs.metrics import Metrics
 from nora.testing import InMemoryCharacterEvidence, InMemoryCultureStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 T0 = 1_790_000_000_000
 NOW = datetime.fromtimestamp((T0 + 86_400_000) / 1000, tz=UTC)
@@ -47,12 +47,12 @@ def _msg(rid: int, room: str, body: str) -> RoomMessage:
 
 
 def _adaptor(
-    store: InMemoryCultureStore | None = None, metrics: Metrics | None = None,
+    store: InMemoryCultureStore | None = None, metrics: RecordedMetrics | None = None,
 ) -> CharacterPersonAdaptor:
     return CharacterPersonAdaptor(
         culture=store or InMemoryCultureStore(),
         evidence=PersonEvidence(store=InMemoryCharacterEvidence(), keys={KEY: PK}),
-        keys={KEY: PK}, metrics=metrics, clock=lambda: NOW,
+        keys={KEY: PK}, clock=lambda: NOW,
         screen=scan_identifiers, render_chars=240,
     )
 
@@ -108,14 +108,14 @@ async def test_a_cited_account_is_written_under_the_persons_unit_key():
     assert await store.head(key=character_key("room-a", "ada")) is None
 
 
-async def test_a_citation_the_session_was_not_handed_is_refused():
-    m = Metrics()
+async def test_a_citation_the_session_was_not_handed_is_refused(recorded_metrics):
+    m = metric_readback()
     adaptor = _adaptor(metrics=m)
     await adaptor.inputs(key=KEY, batch=BATCH)
     revise, _keep = adaptor.verbs(key=KEY)
     answer = await revise(entity="Ada", body="x", citations=["41", "40"])
     assert (answer["status"], answer["reason"]) == ("refused", "unresolved_citation")
-    assert m.get("nora_character_session_total", kind="person", outcome="refused") == 1
+    assert recorded_metrics.get('nora.character.session', kind="person", state="refused") == 1
 
 
 async def test_another_persons_name_is_not_an_entity_of_this_session():
@@ -126,8 +126,8 @@ async def test_another_persons_name_is_not_an_entity_of_this_session():
     assert answer["reason"] == "unknown_entity"
 
 
-async def test_an_unsettled_session_holds_and_a_kept_one_spends_the_batch():
-    m = Metrics()
+async def test_an_unsettled_session_holds_and_a_kept_one_spends_the_batch(recorded_metrics):
+    m = metric_readback()
     adaptor = _adaptor(metrics=m)
     await adaptor.inputs(key=KEY, batch=BATCH)
     try:
@@ -139,7 +139,7 @@ async def test_an_unsettled_session_holds_and_a_kept_one_spends_the_batch():
     _revise, keep = adaptor.verbs(key=KEY)
     assert await keep(entity="ada", why="nothing new") == {"status": "ok"}
     assert await adaptor.accept(key=KEY, items=()) == ()
-    assert m.get("nora_character_session_total", kind="person", outcome="kept") == 1
+    assert recorded_metrics.get('nora.character.session', kind="person", state="kept") == 1
 
 
 def test_memory_is_a_tool_the_session_may_call_never_a_prefetch():

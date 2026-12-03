@@ -22,7 +22,6 @@ from nora.ingest.policy import (
     VoiceNotePolicy,
     VoiceWakePolicy,
 )
-from nora.obs.metrics import Metrics
 from nora.persons import DIRECT_PLATFORMS, Persons
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeRoster
 from nora.platform.discord.adapter import DiscordAdapter
@@ -42,7 +41,7 @@ from nora.policy import Policy
 
 async def _presence_preflight(
     allowlist: Policy, rosters: Mapping[str, RosterSource], persons: Persons,
-    circles: Sequence[Circle], metrics: Metrics, self_ids: Set[str] = frozenset(),
+    circles: Sequence[Circle], self_ids: Set[str] = frozenset(),
     access: Any = None,
 ) -> None:
     """The R-21/R-31 disclosure pre-flight: for every policy"""
@@ -105,10 +104,6 @@ async def _presence_preflight(
                 check_disclosure_invariant(
                     circle=circle,
                     group_person_ids=group_person_ids,
-                    metrics=metrics,
-                    # WHICH room, so the gauge is per-conversation: circle alone would be last-wr…
-                    # across every allowlisted room, and a failing room could be overwritten by a…
-                    # one and the alarm lost.
                     platform=conv.platform,
                     conversation=conv.primary_id or "",
                 )
@@ -209,7 +204,7 @@ class AdaptersWiring:
 
 
 async def adapters(
-    cfg: Any, discord_box: Any, discord_token: Any, metrics: Any,
+    cfg: Any, discord_box: Any, discord_token: Any,
     music_manager: Any, persons: Any, resolve_music_channel: Any, speaker: Any,
     summons_inbox: Any, voice_guild_ids: Any, voice_hub: Any, owner: Any = None,
     signal_consent: Any = None,
@@ -235,7 +230,6 @@ async def adapters(
     try:
         registry = await AdapterRegistry.from_config(
             cfg.platforms,
-            metrics=metrics,
             discord_token=discord_token,
             music_manager=music_manager,
             discord_speaker=speaker,
@@ -381,7 +375,7 @@ class PresencePreflightWiring:
 
 
 def presence_preflight(
-    allowlist: Any, background: Any, content_checks: Any, metrics: Any,
+    allowlist: Any, background: Any, content_checks: Any,
     persons: Any, presence_circles: Any, presence_store: Any, registry: Any,
     rosters: Any, access: Any = None,
 ) -> PresencePreflightWiring:
@@ -395,7 +389,6 @@ def presence_preflight(
                 rosters=rosters,
                 persons=persons,
                 circles=presence_circles,
-                metrics=metrics,
                 access=access,
                 # Without her aliases Nora HERSELF is the «1 unmapped account»: her own membership
                 # resolves to nobody in identity.toml, exactly the stranger-shape the warning exists

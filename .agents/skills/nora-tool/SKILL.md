@@ -157,7 +157,7 @@ manually rebuild after merge. When acceptance requires live evidence, follow
 `nora-deploy` to read back the automatic deployment, then:
 1. Confirm the running process has it:
    `ssh nora-host 'cd ~/workspace/nora && python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T nora /app/.venv/bin/python -c "from nora.agent.catalog.entries import NATIVE_TOOLS; print(NATIVE_TOOLS[\"<name>\"].level)"'`
-2. Find a real call in Langfuse (`nora-readback`) and read its input and result.
+2. Find a real call in SigNoz (`nora-readback`) and read its input and result.
    Check: the live result has the status and shape your eval cases assumed. If
    it differs, the eval number does not stand; say so on the PR.
 

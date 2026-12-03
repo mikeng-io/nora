@@ -34,7 +34,6 @@ from nora.infra.life360 import Life360Client
 from nora.infra.sql import create_sql_engine, run_migrations
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
-from nora.obs.metrics import Metrics
 from nora.people import ManagedPresenceAccounts
 from nora.persons import Persons, PersonsError, load_persons
 from nora.policy import load_policy
@@ -83,13 +82,12 @@ class PresenceDependencies:
 
     collector: PresenceCollector | None
     store: PresenceStore | None
-    metrics: Metrics
     metrics_port: int
     identity_reload: FileReload[Persons] | None = None
 
 
 def _file_circles(
-    cfg: Config, metrics: Metrics,
+    cfg: Config,
 ) -> tuple[Sequence[CircleSpec], FileReload[Persons]]:
     try:
         persons = LivePersons(load_persons(cfg.identity_file))
@@ -106,7 +104,7 @@ def _file_circles(
 
     validate_persons(persons)
     identity_reload = FileReload(
-        cfg.identity_file, persons, load_persons, validate_persons, metrics,
+        cfg.identity_file, persons, load_persons, validate_persons,
     )
     circles = LiveSequence(lambda: _circles_from_identity(persons))
 
@@ -119,12 +117,11 @@ def build_collector(
 ) -> PresenceDependencies:
     """Build the collector object graph from `cfg`, or an inert one when
     presence is disabled."""
-    metrics = Metrics()
     presence = cfg.presence
     if not presence.enabled:
         log.info("presence is disabled (presence.enabled = false) — collector inert")
         return PresenceDependencies(
-            collector=None, store=None, metrics=metrics, metrics_port=presence.metrics_port
+            collector=None, store=None, metrics_port=presence.metrics_port
         )
 
     identity_reload = None
@@ -133,7 +130,7 @@ def build_collector(
             raise PresenceStartupError("managed presence authority is unavailable")
         circles: Sequence[CircleSpec] = _managed_circles(cfg)
     else:
-        circles, identity_reload = _file_circles(cfg, metrics)
+        circles, identity_reload = _file_circles(cfg)
 
     credentials = cfg.credentials
     credential = credentials.get(presence.client_credential_env, "")
@@ -172,13 +169,11 @@ def build_collector(
     store = PresenceStore(
         engine,
         retention_days=presence.retention_days,
-        metrics=metrics,
     )
     client = Life360Client(
         client_credential=credential,
         username=username,
         password=password,
-        metrics=metrics,
         access_token=access_token or None,
     )
     if access_token:
@@ -191,9 +186,6 @@ def build_collector(
         cadence_seconds=presence.cadence_seconds,
         cadence_moving_seconds=presence.cadence_moving_seconds,
         cadence_still_seconds=presence.cadence_still_seconds,
-        metrics=metrics,
-        # Every poll's outcome, as Record: what
-        # lets a later step prove «the collector was healthy for the span».
         health_log=SqlSourceHealthLog(engine),
         managed_accounts=managed_accounts,
     )
@@ -207,7 +199,6 @@ def build_collector(
     return PresenceDependencies(
         collector=collector,
         store=store,
-        metrics=metrics,
         metrics_port=presence.metrics_port, identity_reload=identity_reload,
     )
 

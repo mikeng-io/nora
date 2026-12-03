@@ -32,9 +32,9 @@ from nora.doctrine.loader import DoctrineStore
 from nora.domain.models import ConversationTarget, DeliveryStatus, TranscriptRow
 from nora.infra.transit import TransitClient
 from nora.obs.logging import bind_tag_id, clear_tag_id, setup_logging
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeMemoryStore, FakeRosterSource
+from nora.testing.metrics import metric_readback
 from tests.builders import make_logging_config
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
@@ -132,7 +132,7 @@ def wiring(tmp_path, restore_logging):
     # in place before it runs — and only for that call, since the handler holds
     # the stream afterwards.
     with patch("sys.stdout", log.buffer):
-        setup_logging(level=cfg.level, format=cfg.format, secrets=[])
+        setup_logging(level=cfg.level, secrets=[])
 
     identity = tmp_path / "identity.toml"
     identity.write_text(IDENTITY)
@@ -141,15 +141,15 @@ def wiring(tmp_path, restore_logging):
     pdir = tmp_path / "doctrine"
     pdir.mkdir()
     write(pdir, "identity.md", name="soul", order=10, body="You are Nora.")
-    doctrine = DoctrineStore(pdir, canary="C", metrics=Metrics()).get()
+    doctrine = DoctrineStore(pdir, canary="C").get()
 
-    metrics = Metrics()
+    metrics = metric_readback()
     sink = SinkSender()
     deliverer = Deliverer(
         store=_FakeAudit(), adapter=sink,
         target=ConversationTarget("signal", GROUP, "group"), doctrine=doctrine,
         canary="C", tag_id="t1", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag", metrics=Metrics(),
+        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
     )
     room = Room(
         platform="signal", conversation_id=GROUP,
@@ -162,7 +162,7 @@ def wiring(tmp_path, restore_logging):
             "Miles is from Ridgeline"
         ]},
                                            cards={"miles_novak": ["likes espresso"]}),
-        deliverer=deliverer, metrics=metrics, room=room, question="邊個係阿豹",
+        deliverer=deliverer, room=room, question="邊個係阿豹",
         transit_source=_UNREACHABLE_TRANSIT, context_window=40,
     )
     return {"tools": {t.tool_name: t for t in tools}, "log": log, "metrics": metrics,

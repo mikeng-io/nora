@@ -45,8 +45,7 @@ scheduled delivery can all produce replies; each has its own health signals.
 To tell "quiet" from "broken":
 
 1. Check the silent failure rate:
-   `nora_silent_failures_total{audience="tag"} / nora_tags_total`, scraped
-   from `GET /metrics`. **Target < 1%** (spec E.6) — this is the escape hatch for
+   `nora.silent.failures{audience="tag"} / nora.engagement.tags` in SigNoz. **Target < 1%** (spec E.6) — this is the escape hatch for
    "invisible when broken": failures stay invisible to the group but must stay *visible*
    to the operator. A sustained rise above 1% means tags are failing, not that nobody
    tagged her.
@@ -57,18 +56,18 @@ To tell "quiet" from "broken":
    only tags, so a broken heartbeat reads as a broken conversation path and a
    handful of failed reminders can blow an alarm nobody can then diagnose. The
    heartbeat's own health is a separate expression —
-   `nora_silent_failures_total{audience="heartbeat"}` alongside
-   `nora_reminders_fired_total{outcome}` and `nora_heartbeat_last_tick_age_seconds`.
+   `nora.silent.failures{audience="heartbeat"}` alongside
+   `nora.reminders.fired{delivery}` and `nora.heartbeat.last.tick.age`.
 
    The participation occasion (docs/design/cognition/loop.md, once enabled) is the
    third audience on this series, and it changes what "silent" MEANS: a
    participation turn that says nothing is the HEALTHY outcome, so it never lands
-   here — it counts on `nora_participation_silence_total`, and a spoke turn on
-   `nora_participation_spoke_total` (their ratio is how often the occasion finds
+   here — it counts on `nora.participation.silence`, and a spoke turn on
+   `nora.participation.spoke` (their ratio is how often the occasion finds
    grounded value). What lands here under `audience="participation"` is only a
    malfunction of the ordinary kind — a budget-cut turn or a delivery failure —
    so participation's own budget expression is
-   `nora_silent_failures_total{audience="participation"} / (nora_participation_silence_total + nora_participation_spoke_total)`,
+   `nora.silent.failures{audience="participation"} / (nora.participation.silence + nora.participation.spoke)`,
    NOT a share of the tag budget.
 
    The proactive occasion (docs/design/cognition/loop.md, DEC-162; since
@@ -76,45 +75,38 @@ To tell "quiet" from "broken":
    session's `remind`, and the fire path's act turn below is unchanged) is the fourth audience and has
    participation's exact shape: a `kind="proactive"` row's act turn that
    says nothing is the healthy outcome and counts on
-   `nora_proactive_silence_total` (the row is DONE with `outcome="silent"`),
-   a spoke turn on `nora_proactive_spoke_total`, and only a malfunction lands
+   `nora.proactive.silence` (the row is DONE with `outcome="silent"`),
+   a spoke turn on `nora.proactive.spoke`, and only a malfunction lands
    here under `audience="proactive"`. Its budget expression is the same
    ratio over its own two series. The heartbeat's own fired counter gains
    three outcomes for this kind — `silent`, and the fire-time screen's
    `cancelled_note_retired` / `cancelled_note_moved`. The decide pass and its
-   `nora_proactive_decisions_total` / `nora_dream_run_total{adaptor="proactive"}`
+   `nora_proactive_decisions_total` / `nora.dream.run.outcomes{adaptor="proactive"}`
    are gone (DEC-277); read the deciding side in the `cognition_wake_outcome` table.
 
    **A reminder can also be hours late with all three of those reading healthy.**
    A tick that finds the conversation's slot held by a tag leaves the rows
    `pending` and moves on: nothing fired, nothing failed, and the tick itself
    completed, so the fired counter is flat and the tick-age gauge drops back to
-   zero. `nora_heartbeat_deferrals_total` is the only signal — a sustained rate
+   zero. `nora.heartbeat.deferrals` is the only signal — a sustained rate
    means a busy group is starving its own reminders. It counts deferred *turns
    per tick*, so the same rows re-count each tick; `nora reminders list` is
    where you find out which rows, and marks them `OVERDUE`.
 
-   ```bash
-   curl -s http://127.0.0.1:9100/metrics | grep nora_heartbeat_deferrals_total
-   ```
+   Read `nora.heartbeat.deferrals` in SigNoz.
 
    **Those two can disagree, and the disagreement is a reading, not a bug.** A
    reminder that delivered message 1 of 3 and then timed out increments
-   `nora_silent_failures_total{audience="heartbeat",reason="invocation_timeout"}`
-   *and* resolves `nora_reminders_fired_total{outcome="sent"}` — because both are
+   `nora.silent.failures{audience="heartbeat",reason="invocation_timeout"}`
+   *and* resolves `nora.reminders.fired{delivery="sent"}` — because both are
    true: the invocation was abandoned, and the group did hear something.
-   `nora_partial_replies_total{reason="invocation_failed"}` is the series that
+   `nora.partial.replies{reason="invocation_failed"}` is the series that
    says which one it was. Every increment there is a message the group was meant
    to receive, so read it whenever the two above do not agree:
 
-   ```bash
-   curl -s http://127.0.0.1:9100/metrics | grep nora_partial_replies_total
-   ```
+   Read `nora.partial.replies` in SigNoz.
 
-   ```bash
-   curl -s http://127.0.0.1:9100/metrics \
-     | grep -E 'nora_silent_failures_total\{audience="tag"|nora_tags_total'
-   ```
+   Read `nora.silent.failures`, `nora.engagement.tags` in SigNoz.
 
 2. Check `GET /health` — `503` means a required health check failed;
    `200` can still include a degraded platform:
@@ -132,7 +124,7 @@ To tell "quiet" from "broken":
    it is kept top-level because `/health` is additive-only — removing a key is a
    breaking change for anything reading it. (Until 2026-09-09 the stated reason was
    that `deploy/watchdog.sh` parsed it; that script is deleted, and the
-   additive-only rule is the one that still holds. `nora_last_event_age_seconds`
+   additive-only rule is the one that still holds. `nora.last.event.age`
    stays unlabelled and Signal's for the same reason — DEC-102.) `platforms` has one entry per ENABLED platform, and a disconnected, non-degraded
    platform makes health fail. A degraded adapter is reported in `degraded` and
    `detail` without making HTTP status fail, so inspect those fields even on 200. A platform that is not enabled is ABSENT from
@@ -140,7 +132,7 @@ To tell "quiet" from "broken":
    with `connected: false`. Those are different facts and the block distinguishes them.
 
    **`platforms.<name>.state`** is the platform's liveness (`live`, `degraded`,
-   `disabled`; also `nora_platform_state{platform,state}`). A platform whose
+   `disabled`; also `nora.platform.state{platform,state}`). A platform whose
    identity could not be resolved (a logged-out or still-starting bridge) is
    `degraded` ALONE: it hears and sends nothing, the other platforms serve, and
    Nora re-resolves it in the background (every 5 s, backing off to 5 min)
@@ -159,11 +151,9 @@ To tell "quiet" from "broken":
 
    **Per-platform liveness, from the metrics endpoint:**
 
-   ```bash
-   curl -s http://127.0.0.1:9100/metrics | grep nora_adapter_last_event_age_seconds
-   ```
+   Read `nora.adapter.last.event.age` in SigNoz.
 
-   `nora_adapter_last_event_age_seconds{platform="…"}` is seconds since that
+   `nora.adapter.last.event.age{platform="…"}` is seconds since that
    platform last showed a sign of life — a delivered message, or the gateway
    connecting/resuming. One series per enabled adapter.
 
@@ -171,7 +161,7 @@ To tell "quiet" from "broken":
    prometheus label-child is created on first write, so a platform that has
    never once been alive publishes nothing at all — and `grep` returning
    nothing reads as "no problem" when it means "no instrument". Use
-   `absent(nora_adapter_last_event_age_seconds{platform="discord"})` alongside
+   `absent(nora.adapter.last.event.age{platform="discord"})` alongside
    any staleness threshold.
 
    The two platforms' ages do NOT mean the same thing. Signal's ticks on every
@@ -180,7 +170,7 @@ To tell "quiet" from "broken":
    large age can simply mean nobody talked — pair it with
    `platforms.discord.connected` from `/health` before concluding anything.
 
-   The older `nora_last_event_age_seconds` (unlabelled) still exists and is
+   The older `nora.last.event.age` (unlabelled) still exists and is
    still **Signal's alone**. It was deliberately not relabelled: `/health`'s
    `sse` block and this series are the pair a Signal-era dashboard already
    watches, and adding a label changes a series' identity. Read the labelled one
@@ -213,53 +203,40 @@ To tell "quiet" from "broken":
 
 3. Check whether she is **refusing on purpose**. Deny-by-default means a correct,
    healthy Nora can be completely silent because `policy.toml` does not list the room or
-   the person. Both refusals are counted, so this is one command:
+   the person. Both refusals are counted.
 
-   ```bash
-   curl -s http://127.0.0.1:9100/metrics | grep -E 'nora_denied_(conversations|senders)_total'
-   ```
+   Read `nora.denied.conversations and nora.denied.senders` in SigNoz.
 
-   - `nora_denied_conversations_total` rising → the conversation is not in `policy.toml`,
+   - `nora.denied.conversations` rising → the conversation is not in `policy.toml`,
      or a direct message came from somebody who is not in `identity.toml` (R-101; the log
      line says which, and never carries the number).
      Nothing from it is recorded either (the room gate runs before the audit write), so
      the audit DB will show no trace of it at all. Run `nora groups` to see the group's
      name beside the id you need to add.
 
-     **Do not go looking in Langfuse for any of this.** An ingest contains no model
-     call, so its trace is plumbing and is never exported (R-76). Every ambient
-     message reports its ending on `nora_ingest_outcomes_total`, labelled by platform,
-     conversation type and outcome — that counter is where «what happened to the
-     messages» is answered, and it is the one that distinguishes an ordinary recorded
-     message from a tag, a refusal, or a dropped audit write:
+     In SigNoz, read `nora.ingest.outcomes` by platform, conversation type
+     and `admission`. The trace shows the instance when it was retained.
 
-     ```bash
-     curl -s http://127.0.0.1:9100/metrics | grep '^nora_ingest_outcomes_total'
-     ```
-   - `nora_denied_senders_total` rising → the room is allowed but the sender is not in
+   - `nora.denied.senders` rising → the room is allowed but the sender is not in
      that entry's `persons` list. The message **is** audited, so it is visible in
      `messages`; it just was not answered.
 
 4. Check whether she is answering but **remembering nothing**:
 
-   ```bash
-   curl -s http://127.0.0.1:9100/metrics | grep nora_unmapped_senders_total
-   ```
+   Read `nora.unmapped.senders` in SigNoz.
 
    A rising count means senders are resolving to no person in `identity.toml`. This one
    is deceptive: Nora still replies and still addresses them by their Signal profile
    name, so she looks completely normal while writing nothing to Honcho. If you have
-   edited `identity.toml`, check `nora_config_reloads_total{file="identity.toml"}`.
+   edited `identity.toml`, check `nora.config.reloads{file="identity.toml"}`.
    A valid edit applies within three seconds; `refused` keeps the last good version.
 
 5. Check whether she still knows **who she is**. This one does not make her silent — it
    makes her answer *herself*, which is worse:
 
-   ```bash
-   curl -s http://127.0.0.1:9100/metrics | grep -E 'nora_identity_aliases|nora_identity_enrichment_degraded_total'
-   ```
+   Read `nora.identity.aliases`, `nora.identity.enrichment.degraded` in SigNoz.
 
-   `nora_identity_aliases{platform="signal"}` is the number of id forms Nora recognises
+   `nora.identity.aliases{platform="signal"}` is the number of id forms Nora recognises
    as her own. **Alert on `== 1`.** One means enrichment produced nothing beyond the
    phone number in `platforms.signal.account`, so R-12 ("never treat my own message as a
    tag") has collapsed from a set-membership test to a plain string equality — and a
@@ -280,7 +257,7 @@ To tell "quiet" from "broken":
    above exist so that state can never be invisible again.
 
 If the silent-failure rate is low, `/health` is `200`, neither denial counter is moving,
-and `nora_identity_aliases` is above 1, the tag path shows no failure. Check the
+and `nora.identity.aliases` is above 1, the tag path shows no failure. Check the
 enabled participation, proactive and scheduled paths before concluding she is quiet.
 
 ## 2. "A doctrine edit broke her"
@@ -298,9 +275,7 @@ frontmatter, missing required key, unparseable YAML) fails to parse.
 
 1. Check the reload-failure counter:
 
-   ```bash
-   curl -s http://127.0.0.1:9100/metrics | grep nora_doctrine_reload_failures_total
-   ```
+   Read `nora.doctrine.reload.failures` in SigNoz.
 
 2. Confirm it in the logs:
 
@@ -628,7 +603,7 @@ collector to **token mode**:
 
 In token mode the password is never POSTed. When Life360 stops accepting the
 token, the log reads `access token rejected — replace LIFE360_AUTH_TOKEN` and
-`nora_presence_auth_alarms_total{reason="token_rejected"}` climbs. The collector
+`nora.presence.auth.alarms{reason="token_rejected"}` climbs. The collector
 backs off rather than falling back to the password, so repeat steps 1–4. Unset
 the variable to go back to password mode.
 
@@ -641,7 +616,7 @@ Nora has ONE Google identity (`[google]` in `config.toml`, three variables in
 are separate and live with their feature.
 
 - **Every Google service answers `unavailable`** and
-  `nora_google_invalid_grant_total` is rising (or the log says `invalid_grant`):
+  `nora.google.invalid.grant` is rising (or the log says `invalid_grant`):
   the refresh token is revoked or expired. A consent screen left in Testing
   expires it after 7 days; set it to In production.
 - **One service answers `unavailable` and the others work**: the log says the
@@ -657,7 +632,7 @@ are separate and live with their feature.
 
 There is no health command and no cognition alert (removed 2026-10-03). Read the rows: `cognition_wake_outcome` (outcome,
 cause, detail per wake), `cognition_session`, and `stimulus` for what waits. The gauge
-`nora_stimulus_pending_age_seconds{unit}` is the oldest stimulus that could wake a unit.
+`nora.stimulus.pending.age{unit}` is the oldest stimulus that could wake a unit.
 Use `/app/.venv/bin/python`, not `uv run`, in the container: `uv run` installs the dev
 extras over the live venv.
 
@@ -673,7 +648,7 @@ to pending; the model client and the store close. Compose gives the `nora` servi
 `stop_grace_period: 75s` for that. A **second** signal ends the process at once. If
 the process was killed anyway (SIGKILL after the grace, the host rebooting), the next
 process **reclaims at boot**: every wake with no outcome that was recorded before it
-started is recorded `cancelled` / `restart` (`nora_cognition_wake_reclaimed_total`).
+started is recorded `cancelled` / `restart` (`nora.cognition.wake.reclaimed`).
 A `cancelled` outcome neither counts toward the failure backoff nor strikes a
 stimulus, so a restart never penalises a unit. Read the cause in
 `cognition_wake_outcome`: `outcome = 'cancelled' AND detail LIKE 'restart%'`. **Not
@@ -730,7 +705,7 @@ any platform is stale (unloaded config/policy, refused reload, unreachable
 `/v1/self`, unavailable guild directory, failed write, env/config leg
 mismatch). A stale `/health` with a live `/live` is information, not a
 restart candidate — the last-good or deny file is what bridges act on.
-`/metrics` on the same port exposes the shared registry.
+Projection measurements go to SigNoz over OTLP.
 
 ```bash
 docker compose exec nora curl -fsS http://bridge-projection:8091/health | jq .
@@ -782,46 +757,14 @@ silently stop matching — update them:
   `"db append failed"` to `"audit append failed"` (`nora/ingest/stages/audit.py:24`).
   Update any saved query matching the old string.
 
-Metrics are unaffected by this — `nora_errors_total{stage="ambient"}` and every other
+Metrics are unaffected by this — `nora.stage.unavailable{stage="ambient"}` and every other
 series kept both their names and their label values; this note is about log-text
 alerting specifically.
 
-## 6. Langfuse tracing
+## 6. OpenTelemetry
 
-**Status as of 2026-08-05: ENABLED and verified end-to-end** — against Langfuse
-directly. **Superseded 2026-09-04:** the container now exports to an
-OpenTelemetry collector (`http://host.docker.internal:4318/v1/traces`), which
-fans out to Langfuse (`:3100`) and Jaeger (`:16686`); `docs/operations/observability.md`
-«How a span reaches a collector» carries the live read-back and the two
-filters on that path. `headers_env = "LANGFUSE_OTLP_HEADERS"` still names the
-credential, which lives in the gitignored `.env` and is passed to the container
-by `docker-compose.yml`. The verification steps below are the 2026-08-05 ones
-and still work against Langfuse's own endpoint.
-
-**How it was verified** (do the same after any change here — do not assume):
-1. `POST /api/public/otel/v1/traces` with the auth header → **200** (it is **401** without).
-2. A span emitted through Nora's own `setup_tracing()` appeared in Langfuse as
-   `nora-phase6-smoke`. Traces are listable via
-   `GET /api/public/traces?limit=5` with the same Basic header.
-
-**Design points worth not breaking:**
-- The exporter is **HTTP/protobuf**, not gRPC. Langfuse does not speak the gRPC OTLP
-  protocol, and the gRPC exporter package is not installed.
-- `headers_env` names an environment **variable**, never the value (DEC-8). There is no
-  `${VAR}` interpolation in this config system.
-- Compose passes `LANGFUSE_OTLP_HEADERS` with `:-` (optional), not `:?` (required),
-  because **tracing is never load-bearing**: an unset credential must degrade to
-  no-auth, not refuse to boot. `test_otlp_http_setup_does_not_crash_on_an_unreachable_endpoint`
-  pins the same property for a dead collector.
-- `trace_attributes` emits **provenance only, never message content** — there is a
-  dedicated test. `doctrine_sha256` on every span is DEC-5's trace-to-prompt linkage.
-
-**If traces stop appearing:** check the container log first. A 401 or a connection
-refusal is logged there and nowhere else, precisely because tracing failures are
-non-fatal — so the symptom is silence, not an error.
-
-**Rollback:** set `exporter = "file"` in `config.toml` and restart. No data migration,
-no schema change.
+Use [Observability](observability.md) to verify the service resource, inspect
+the full trace and recover from collector or export failures.
 
 ## 6b. "Is the ambient path actually working?" — `nora measure participation`
 
@@ -901,7 +844,7 @@ deploy of that change a `dreamer:*` row at `low` reads `strips = 0` with
 after it is a block the carry could not place (a reasoning-only or redacted
 block), and is news.
 
-**Read the table, not the counter.** `nora_reasoning_strip_total` exists and is
+**Read the table, not the counter.** `nora.reasoning.strip` exists and is
 useful inside one uptime window, but it resets on every deploy, and an absent
 series there means "nothing since the last restart" — never "never happened".
 The durable answer is in Postgres.
@@ -941,7 +884,7 @@ room; the second is a background research pass that holds no act verb.
   reading (see above).
 - **No rows for a path is not a zero.** A row is written only for a turn that
   went MULTI-TURN, so a path with no rows had no tool-using turns in the
-  window — check `nora_tool_call_log_writes_total` or the tool log before
+  window — check `nora.tool.call.log.writes` or the tool log before
   concluding anything.
 - **`model` is the OmniRoute ALIAS and cannot see a combo repoint.** It is
   `[llm] model`, copied into the provider at startup, so when the combo behind
@@ -995,7 +938,7 @@ source clone and backing services and can spend model calls. Use the
 [eval SOP](eval-sop.md#bind-the-selected-measurement) for the independently reviewed
 contract, setup and the results/trace readback procedure.
 The runner prints measurements; retain its output and exit code with the source
-revision. Langfuse traces are separate evidence, not a substitute for the runner's
+revision. SigNoz traces are separate evidence, not a substitute for the runner's
 verdict. A timeout or error is never a pass.
 
 ## 8. "Who is this, and which group is that?" — the control plane
@@ -1211,19 +1154,14 @@ outbox when their backends are enabled. `ComputeJobPoller` polls those backends
 and delivers completed work through the fire path in the originating room.
 Inspect both the job row and delivery counter when a promised result is missing.
 
-```bash
-curl -s localhost:9100/metrics | grep nora_compute_jobs_delivered_total
-python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T db psql -U nora -d nora -c \
-  'select id, state, created_at, completed_at, error from compute_jobs
-   order by created_at desc limit 10;'
-```
+Read `nora.compute.jobs.delivered` in SigNoz.
 
-| outcome | what happened | what to do |
+| `delivery` | what happened | what to do |
 |---|---|---|
 | `sent` | she delivered it | nothing |
 | `deferred` | a tag held the conversation on that tick | nothing — the row is still `PENDING` and the next tick retries. Climbing without ever reaching `sent` means the slot is never freeing; look at the tag path, not at compute |
 | `failed_error` | the turn raised, **or** boot recovery resolved the row. `error` on the row says which: `process crashed mid-delivery` (`FIRING`) or `lost track of this job across a restart` (`PENDING`) | a `PENDING` row is swept at every boot, because a backend's job registry is in-memory. Nothing retries; the request has to be made again |
-| `failed_policy` / `failed_timeout` | the fire turn itself was refused or cut off | same reading as `nora_reminders_fired_total`'s own — §8.1's outcomes, not compute-specific |
+| `failed_policy` / `failed_timeout` | the fire turn itself was refused or cut off | same reading as `nora.reminders.fired`'s own — §8.1's outcomes, not compute-specific |
 
 **Nothing here is retried.** One job, one delivery, ever — the same
 at-most-once rule reminders hold.
@@ -1269,7 +1207,7 @@ gitignored and bind-mounted read-only into the container.
 **Valid identity and policy edits hot-reload within three seconds.** Each reader
 validates with its startup loaders and cross-checks, then swaps one holder. Invalid,
 missing or allow-nothing policy edits keep the last good version and log WARNING.
-`nora_config_reloads_total{file,outcome}` distinguishes `applied`, `refused` and
+`nora.config.reloads{file,outcome}` distinguishes `applied`, `refused` and
 `restart_required`; `/health` reports a file stale while disk differs from the
 last applied content. Changes to policy unit/workspace declarations or identity
 Honcho workspace bindings refuse the whole reload and require recreation.
@@ -1389,7 +1327,7 @@ approval; this section does not authorize host actions.
 
 - **`--receive-mode=on-start` is mandatory.** Without it signal-cli serves every
   JSON-RPC call correctly and never opens its websocket to Signal. It ran that
-  way on the host for 61 days: `/health` green, `nora_messages_total` at `0.0`,
+  way on the host for 61 days: `/health` green, `nora.ingest.messages` at `0.0`,
   not one message delivered. Under R-5 that is indistinguishable from a quiet
   group.
 - **Java 25 is required** (class file version 69). Temurin 21 dies at class load.
@@ -1420,7 +1358,7 @@ approval; this section does not authorize host actions.
     `nora/platform/signal/self_id.py` batches both calls into one POST and keeps both.
 - **Cross-check identity metrics against your private configuration.** Phone,
   ACI and PNI are three matchable identity forms, so a configured single-account
-  installation normally reports `nora_identity_aliases` as 3. Signal usernames
+  installation normally reports `nora.identity.aliases` as 3. Signal usernames
   are not collected as matchable identities.
 - **Group state can go stale on a linked device.** If `listGroups` returns `[]`
   for a group you know exists, call `sendSyncRequest` over `/api/v1/rpc`.
@@ -1712,11 +1650,11 @@ default. `--format card` explicitly prints private card prose on the operator's
 machine. `--judge` spends calls on `[evals] judge_model`, refuses the writer's
 configured model, and reports pattern/event/unsupported/unavailable separately.
 This classification never writes a hypothesis verdict or promotes a claim.
-Usage and refusal counts come from recorded Langfuse observations; absent or
-inaccessible receipts are null, never zero. `--sessions /private/observations.json`
-can instead read an exported observation list (or its `data` envelope). Keep
-source text, cards and trace exports on owner hardware. No public receipt contains
-private rows. Migration downgrade refuses dimension rows rather than rewriting
+Use `--sessions /private/sessions.json` with normalized SigNoz receipts.
+Each receipt carries `key`, `at_ms` and `generation`. Add `person_day`,
+`tokens`, `cost` and `refusals` when measured. Missing values stay null.
+Keep source text, cards and trace exports on owner hardware.
+Migration downgrade refuses dimension rows rather than rewriting
 append-only history; preserve a database backup for schema rollback.
 
 `nora memory profile-history` prints per-account source boundary/progress,

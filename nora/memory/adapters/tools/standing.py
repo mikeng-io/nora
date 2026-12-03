@@ -90,7 +90,6 @@ def _make_rollup_read(deps):
             kind=kind,
             subject=subject,
             interval=interval,
-            metrics=deps.metrics,
             persons=deps.persons,
             rollup=deps.rollup,
             _been_everyone=deps._been_everyone,
@@ -111,7 +110,6 @@ def _make_rollup_read(deps):
 
 def _make_standing_read(deps):
     ledger = deps.ledger
-    metrics = deps.metrics
     room = deps.room
     standing_head = deps.standing_head
     _lineage_target = deps._lineage_target
@@ -125,7 +123,7 @@ def _make_standing_read(deps):
         entries, each with its revision and history. Statuses: ok, nothing_found, unavailable.
         """
         if standing_head is None:
-            _record(metrics, "standing_read", "unavailable", reason="unwired")
+            _record("standing_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": _STANDING_OFF}
         bound = await _lineage_target("standing_read")
         if bound is None:
@@ -138,7 +136,7 @@ def _make_standing_read(deps):
             )
         except Exception:
             log.exception("standing_read failed")
-            _record(metrics, "standing_read", "unavailable")
+            _record("standing_read", "unavailable")
             return {"status": "unavailable", "note": _STANDING_OFF}
         shown, withheld = (None, 0) if head is None else render_standing(head, target)
         shown = shown or {}
@@ -201,16 +199,15 @@ def _make_standing_read(deps):
                     ]
             except Exception:
                 log.exception("standing ledger read failed")
-                _record(metrics, "standing_read", "unavailable")
+                _record("standing_read", "unavailable")
                 return {"status": "unavailable", "note": _STANDING_OFF}
         if not shown:
-            _record(metrics, "standing_read", "nothing_found", withheld=withheld)
+            _record("standing_read", "nothing_found", withheld=withheld)
             return {
                 "status": "nothing_found",
                 "note": _STANDING_WITHHELD if withheld else _STANDING_NONE,
             }
         _record(
-            metrics,
             "standing_read",
             "ok",
             withheld=withheld,
@@ -244,7 +241,6 @@ def _make_character_read(deps):
             content_checks=deps.content_checks,
             culture=deps.culture,
             lineage=deps.lineage,
-            metrics=deps.metrics,
             persons=deps.persons,
             profile_read=deps.profile_read,
             room=deps.room,
@@ -267,36 +263,36 @@ def _make_character_read(deps):
 
 async def _rollup_read__fetch(c):
     if c.rollup is None:
-        _record(c.metrics, "rollup_read", "unavailable", reason="unwired")
+        _record("rollup_read", "unavailable", reason="unwired")
         return (True, None, {"status": "unavailable", "note": _ROLLUP_OFF})
     try:
         c.start_ms, c.end_ms = parse_interval(c.interval)
     except (ValueError, OverflowError):
-        _record(c.metrics, "rollup_read", "unavailable", reason="time")
+        _record("rollup_read", "unavailable", reason="time")
         return (True, None, {"status": "unavailable", "note": _ROLLUP_TIME})
     if c.kind not in ROLLUP_READ_KINDS:
-        _record(c.metrics, "rollup_read", "unavailable", reason="kind")
+        _record("rollup_read", "unavailable", reason="kind")
         return (True, None, {"status": "unavailable", "note": _ROLLUP_KIND})
     c.bound = await c._lineage_target("rollup_read")
     if c.bound is None:
         return (True, None, {"status": "unavailable", "note": _ROLLUP_OFF})
     c.target, c.here, c.view = c.bound
     if not c.view.available:
-        _record(c.metrics, "rollup_read", "unavailable", reason="roster")
+        _record("rollup_read", "unavailable", reason="roster")
         return (True, None, {"status": "unavailable", "note": _ROLLUP_OFF})
     c.names = [n.strip() for n in str(c.subject).split(",") if n.strip()]
     c.everyone = any(n.casefold() in c._been_everyone for n in c.names)
     if not c.names or (c.kind in ("stay", "trip", "daybook") and len(c.names) > 1):
-        _record(c.metrics, "rollup_read", "unavailable", reason="subject")
+        _record("rollup_read", "unavailable", reason="subject")
         return (True, None, {"status": "unavailable", "note": _ROLLUP_SUBJECT})
     if c.everyone and len(c.names) > 1:
-        _record(c.metrics, "rollup_read", "unavailable", reason="subject")
+        _record("rollup_read", "unavailable", reason="subject")
         return (True, None, {"status": "unavailable", "note": _ROLLUP_EVERYONE})
     c.people: list[PersonRef] = []
     if c.everyone:
         c.people = list(c.view.people)
         if not c.people:
-            _record(c.metrics, "rollup_read", "nothing_found", reason="subject")
+            _record("rollup_read", "nothing_found", reason="subject")
             return (True, None, {"status": "nothing_found", "note": _ROLLUP_NO_PERSON})
     for _w1 in [] if c.everyone else c.names:
         c.name = _w1
@@ -304,10 +300,10 @@ async def _rollup_read__fetch(c):
             p for p in c.view.people if c.by_id and p.person_id == c.name
         )
         if not c.matches:
-            _record(c.metrics, "rollup_read", "nothing_found", reason="subject")
+            _record("rollup_read", "nothing_found", reason="subject")
             return (True, None, {"status": "nothing_found", "note": _ROLLUP_NO_PERSON})
         if len(c.matches) > 1:
-            _record(c.metrics, "rollup_read", "ambiguous")
+            _record("rollup_read", "ambiguous")
             return (True, None, _ambiguous_person(c.matches, c.view.people, by_id=c.by_id))
         c.people.append(c.matches[0])
     c.subjects = tuple(dict.fromkeys(c.persons.subject_id_for(p.person_id) for p in c.people))
@@ -324,10 +320,10 @@ async def _rollup_read__fetch(c):
         )
     except Exception:
         log.exception("rollup_read failed")
-        _record(c.metrics, "rollup_read", "unavailable")
+        _record("rollup_read", "unavailable")
         return (True, None, {"status": "unavailable", "note": _ROLLUP_OFF})
     if c.got.build_id is None or c.got.through_ms is None:
-        _record(c.metrics, "rollup_read", "unavailable", reason="build")
+        _record("rollup_read", "unavailable", reason="build")
         return (True, None, {"status": "unavailable", "note": _ROLLUP_NO_BUILD})
     c.shown, c.withheld = visible_rows(c.got.rows, c.target)
     for _w2 in c.shown:
@@ -337,7 +333,6 @@ async def _rollup_read__fetch(c):
     c.notes: list[str] = []
     if not c.shown:
         _record(
-            c.metrics,
             "rollup_read",
             "nothing_found",
             kind=c.kind,
@@ -367,7 +362,6 @@ async def _rollup_read__fetch(c):
     if any("unlabelled" in str(r.get("place", "")) for r in c.out):
         c.notes.append(_ROLLUP_UNLABELLED)
     _record(
-        c.metrics,
         "rollup_read",
         "ok",
         kind=c.kind,
@@ -388,16 +382,16 @@ async def _rollup_read__finish(c):
 
 async def _character_read__wired(c):
     if c.profile_read is None and c.culture is None:
-        _record(c.metrics, "character_read", "unavailable", reason="unwired")
+        _record("character_read", "unavailable", reason="unwired")
         return (True, None, {"status": "unavailable", "note": _CHARACTER_OFF})
     if c.lineage is None:
-        _record(c.metrics, "character_read", "unavailable", reason="unwired")
+        _record("character_read", "unavailable", reason="unwired")
         return (True, None, {"status": "unavailable", "note": _CHARACTER_OFF})
     c.here = c.lineage.render_room(
         platform=c.room.platform, conversation_id=c.bound_conversation_id
     ).room
     if c.here is None:
-        _record(c.metrics, "character_read", "unavailable", reason="room")
+        _record("character_read", "unavailable", reason="room")
         return (True, None, {"status": "unavailable", "note": _CHARACTER_OFF})
     c.unit_rooms = tuple(r for r in c.lineage.rooms if r.unit == c.here.unit)
     c.wanted: list[tuple[RoomFacts, str | None]] = []
@@ -412,7 +406,7 @@ async def _character_read__wired(c):
         c.listing = rooms_listing(c.unit_rooms, c.person_id) if c.person_id is not None else ()
         c.wanted = [(c.listing[0], c.person_id)] if c.listing else []
     else:
-        _record(c.metrics, "character_read", "unavailable", reason="entity")
+        _record("character_read", "unavailable", reason="entity")
         return (True, None, {"status": "unavailable", "note": _CHARACTER_OFF})
     c.keyed = [
         (r, pid, c.key)
@@ -430,7 +424,7 @@ async def _character_read__heads(c):
             )
         except Exception:
             log.exception("character_read (profile) failed")
-            _record(c.metrics, "character_read", "unavailable", reason="store")
+            _record("character_read", "unavailable", reason="store")
             return (True, None, {"status": "unavailable", "note": _CHARACTER_OFF})
         c.target = c.lineage.render_room(
             platform=c.room.platform, conversation_id=c.bound_conversation_id
@@ -488,10 +482,10 @@ async def _character_read__heads(c):
                 c.entry["as_of"] = rollup_iso(c.written)
             c.profile_accounts.append(c.entry)
         if not c.profile_accounts:
-            _record(c.metrics, "character_read", "nothing_found", entity=c.entity)
+            _record("character_read", "nothing_found", entity=c.entity)
             return (True, None, {"status": "nothing_found", "note": _CHARACTER_NONE})
         _record(
-            c.metrics, "character_read", "ok", entity=c.entity, accounts=len(c.profile_accounts)
+            "character_read", "ok", entity=c.entity, accounts=len(c.profile_accounts)
         )
         return (
             True,
@@ -504,13 +498,13 @@ async def _character_read__heads(c):
             },
         )
     if c.culture is None:
-        _record(c.metrics, "character_read", "unavailable", reason="unwired")
+        _record("character_read", "unavailable", reason="unwired")
         return (True, None, {"status": "unavailable", "note": _CHARACTER_OFF})
     try:
         c.heads = await asyncio.gather(*(c.culture.head(key=key) for _, _, key in c.keyed))
     except Exception:
         log.exception("character_read failed")
-        _record(c.metrics, "character_read", "unavailable", reason="store")
+        _record("character_read", "unavailable", reason="store")
         return (True, None, {"status": "unavailable", "note": _CHARACTER_OFF})
     c.held = [
         (r, head)
@@ -543,16 +537,16 @@ async def _character_read__record(c):
             )
     c.withheld = len(c.held) - len(c.accounts)
     if not c.accounts and c.withheld:
-        _record(c.metrics, "character_read", "nothing_found", entity=c.entity, withheld=c.withheld)
+        _record("character_read", "nothing_found", entity=c.entity, withheld=c.withheld)
         return (
             True,
             None,
             {"status": "nothing_found", "withheld": c.withheld, "note": _CHARACTER_WITHHELD},
         )
     if not c.accounts:
-        _record(c.metrics, "character_read", "nothing_found", entity=c.entity)
+        _record("character_read", "nothing_found", entity=c.entity)
         return (True, None, {"status": "nothing_found", "note": _CHARACTER_NONE})
-    _record(c.metrics, "character_read", "ok", entity=c.entity, accounts=len(c.accounts))
+    _record("character_read", "ok", entity=c.entity, accounts=len(c.accounts))
     c.result: dict = {
         "status": "ok",
         "entity": c.entity,

@@ -11,7 +11,6 @@ record with it. A failed delivery is returned as False and logged.
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import dataclass
 from typing import Protocol
@@ -35,8 +34,8 @@ class LogSink:
 
     def send(self, message: AlertMessage) -> bool:
         log.warning(
-            json.dumps({"alert": message.reason, "network": message.network,
-                        "summary": message.summary})
+            "upstream session alert",
+            extra={"alert": message.reason, "network": message.network, "summary": message.summary},
         )
         return True
 

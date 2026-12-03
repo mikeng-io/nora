@@ -26,7 +26,6 @@ from nora.access import IdentityAccess
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.notes import Note, NoteRevision
 from nora.domain.standing import Standing
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import permissive_policy
 from nora.testing import (
@@ -39,6 +38,7 @@ from nora.testing import (
     ScriptedTurn,
     group_event,
 )
+from nora.testing.metrics import metric_readback
 from tests.offline_eval_support import TOOL_NAMES
 from tests.offline_pipeline import build_offline_pipeline
 
@@ -79,12 +79,12 @@ async def test_seeded_notes_and_standing_render_in_the_assembled_prompt(
     identity_path = tmp_path / "identity.toml"
     identity_path.write_text(_IDENTITY_TOML)
     persons = load_persons(identity_path)
-    metrics = Metrics()
+    metrics = metric_readback()
     doctrine_store = DoctrineStore(
         DOCTRINE_DIR, strict=cfg.doctrine.strict, reload=cfg.doctrine.reload,
         canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
         trigger=cfg.engagement.trigger.text, language_hint=cfg.doctrine.language_hint,
-        tool_names=TOOL_NAMES, metrics=metrics,
+        tool_names=TOOL_NAMES,
     )
 
     notes_store = InMemoryNoteStore()

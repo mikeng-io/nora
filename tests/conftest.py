@@ -36,7 +36,7 @@ from nora.agent.registry import ToolRegistry
 from nora.config import Config
 from nora.config import load as load_config
 from nora.doctrine.loader import DoctrineStore
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, capture_metric_readback, metric_reader
 from tests.builders import copy_example_config
 from tests.infra.pg_baseline import PgBaseline
 
@@ -87,7 +87,6 @@ def build_test_doctrine_store() -> DoctrineStore:
         canary=DOCTRINE_CANARY, display_name=DOCTRINE_DISPLAY_NAME,
         trigger=DOCTRINE_TRIGGER, language_hint="zh-HK",
         tool_names=ToolRegistry().tool_names(),
-        metrics=Metrics(),
     )
 
 
@@ -126,23 +125,29 @@ def anyio_backend():
     return "asyncio"
 
 
+
+@pytest.fixture(scope="session")
+def _metric_reader():
+    with metric_reader() as reader:
+        yield reader
+
+
+@pytest.fixture(autouse=True)
+def recorded_metrics(_metric_reader) -> Iterator[RecordedMetrics]:
+    with capture_metric_readback(_metric_reader) as recording:
+        yield recording
+
+
 @pytest.fixture
 def exported_spans(monkeypatch) -> Iterator[Any]:
-    """Every span `nora.obs.tracing.span` opens during this test, as EXPORTED
+    """Every span `OpenTelemetry start_as_current_span` opens during this test, as EXPORTED
     spans — names, attributes, parents and TRACE IDS.
 
     Trace ids are the point. A rootless span IS a trace, so «is this one trace
     or three» is a question only the exported ids can answer; asserting that a
     helper was called cannot see the defect at all.
 
-    **It is built with `build_sampler()` — production's own rule.** A test
-    provider that sampled everything would export spans the deployment drops,
-    so every assertion about «what reaches the collector» would be reading a
-    provider no deployment has: the silent-match failure, inside the instrument
-    that exists to find silent matches. R-76's ingest half is invisible without
-    this, and so is the proof that the tag turn survives it.
-
-    **It patches `get_tracer` rather than installing a global
+    **It patches the tracer and provider lookups rather than installing a global
     `TracerProvider`**, and that is not a style preference.
     `trace.set_tracer_provider` is ONE-SHOT per process — a second call is
     ignored with a warning — so a provider-based fixture silently hands every
@@ -151,22 +156,42 @@ def exported_spans(monkeypatch) -> Iterator[Any]:
     lookup keeps the capture local to one test and leaves the global provider
     untouched.
     """
+    from opentelemetry import trace as otel_trace
     from opentelemetry.sdk.trace import TracerProvider as _TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
         InMemorySpanExporter,
     )
-
-    from nora.obs import tracing as _tracing
-
     exporter = InMemorySpanExporter()
-    provider = _TracerProvider(sampler=_tracing.build_sampler())
+    provider = _TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
-    monkeypatch.setattr(_tracing.trace, "get_tracer", provider.get_tracer)
+    monkeypatch.setattr(otel_trace, "get_tracer", provider.get_tracer)
+    monkeypatch.setattr(otel_trace, "get_tracer_provider", lambda: provider)
     try:
         yield exporter
     finally:
         provider.shutdown()
+
+
+@pytest.fixture
+def instrumented_http():
+    """Install the production HTTP propagation policy for a local test."""
+    from contextlib import ExitStack
+
+    from opentelemetry.instrumentation.aiohttp_client import AioHttpClientInstrumentor
+    from opentelemetry.instrumentation.aiohttp_server import AioHttpServerInstrumentor
+    from opentelemetry.instrumentation.requests import RequestsInstrumentor
+
+    from nora.obs.bootstrap import _instrument_http
+
+    with ExitStack() as cleanup:
+        def install(*urls: str) -> None:
+            _instrument_http(urls, cleanup)
+            cleanup.callback(AioHttpClientInstrumentor().uninstrument)
+            cleanup.callback(AioHttpServerInstrumentor().uninstrument)
+            cleanup.callback(RequestsInstrumentor().uninstrument)
+
+        yield install
 
 
 @dataclass(frozen=True)
@@ -363,9 +388,9 @@ def clean_pg_url(request, pg_admin: _PgAdmin, monkeypatch, _pg_engine_scope) -> 
     url = request.getfixturevalue("pg_module_url")
     baseline = request.getfixturevalue("_pg_baseline")
     monkeypatch.setenv("DATABASE_URL", url)
-    from nora.infra.sql import engine as engine_module
+    from sqlalchemy.ext import asyncio as sqlalchemy_asyncio
 
-    create = engine_module.create_async_engine
+    create = sqlalchemy_asyncio.create_async_engine
     owned = []
 
     def create_owned(*args, **kwargs):
@@ -384,7 +409,7 @@ def clean_pg_url(request, pg_admin: _PgAdmin, monkeypatch, _pg_engine_scope) -> 
         return engine
 
     # Keep real engines/commits, but own even partially constructed graphs.
-    monkeypatch.setattr(engine_module, "create_async_engine", create_owned)
+    monkeypatch.setattr(sqlalchemy_asyncio, "create_async_engine", create_owned)
     try:
         yield url
     finally:

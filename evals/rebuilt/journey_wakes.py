@@ -30,7 +30,7 @@ from scripts.cognition_loop.accounting import _canonical_outcome
 from scripts.cognition_loop.availability import availability
 from scripts.cognition_loop.cases import Expectation
 from scripts.cognition_loop.judges import evidence_gap, judge_expectation
-from scripts.cognition_loop.trajectory import session_events, wake_trajectory
+from scripts.cognition_loop.trajectory import session_events, session_tokens, wake_trajectory
 from scripts.cognition_loop.verdicts import ERROR, ExpectationVerdict
 
 
@@ -149,9 +149,7 @@ async def _finalize(index: int, ctx: dict[str, Any], *, subject: Any,
     events = read_events(evidence_path)
     subset = (session_events(events, session_id=session_id)
               if session_id is not None else [])
-    before_tokens = ctx.get("tokens")
-    tokens = (subject.deps.metrics.get("nora_cognition_unit_tokens_total")
-              - before_tokens) if before_tokens is not None else None
+    tokens = session_tokens(events, session_id)
     trajectory = wake_trajectory(
         subset, wake_id=int(wake["id"]), session_id=session_id,
         tokens=tokens or None)
@@ -168,8 +166,7 @@ async def _finalize(index: int, ctx: dict[str, Any], *, subject: Any,
             rooms=scope.rooms, profile_keys=scope.profile_keys, events=subset)
         after = await state_mod.snapshot(
             cast(AsyncEngine, reads), unit=scope.unit, rooms=scope.rooms,
-            profile_keys=scope.profile_keys, now_ms=_now_ms(),
-            metrics=subject.deps.metrics)
+            profile_keys=scope.profile_keys, now_ms=_now_ms())
     diff = state_mod.diff(before, after)
     causes = _evidence_causes(
         ctx, subset, trajectory, scope=scope, session_id=session_id,

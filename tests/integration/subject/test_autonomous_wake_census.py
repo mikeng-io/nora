@@ -188,7 +188,6 @@ async def _world(clean_pg_url: str, tmp_path: Path, monkeypatch):
             environment=env,
             deps=SimpleNamespace(
                 bridge_runtime=SimpleNamespace(),
-                metrics=SimpleNamespace(get=lambda *args, **kwargs: None),
                 config_reload=SimpleNamespace(
                     policy=load_policy(spec.workdir / "policy.toml")),
                 persons=SimpleNamespace(by_person={})))

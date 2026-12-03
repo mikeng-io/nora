@@ -354,9 +354,9 @@ def test_the_facet_lists_are_not_silently_empty() -> None:
 )
 def test_a_raw_call_records_its_token_usage(rel: str) -> None:
     """Strands emits `gen_ai.usage.*` on its own; a raw call emits nothing, and
-    a generation reporting zero tokens is what Langfuse then shows forever."""
+    a generation reporting zero tokens is what SigNoz then shows forever."""
     for fn in _enclosing_functions_with_raw_calls()[rel]:
         assert _on_the_call_path(rel, fn, "usage"), (
             f"{rel}::{fn.name} never reads `response.usage`, so this call "
-            f"exports to Langfuse costing nothing"
+            f"exports to SigNoz costing nothing"
         )

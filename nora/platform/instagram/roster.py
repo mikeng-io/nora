@@ -90,7 +90,7 @@ import urllib.parse
 import aiohttp
 
 from ...domain.ports import Roster
-from ...infra.trace_propagation import propagation_headers
+from ...infra.service_auth import service_auth_headers
 from .ids import fbid_form
 
 log = logging.getLogger("nora.instagram.roster")
@@ -153,7 +153,7 @@ class InstagramRoster:
                 aiohttp.ClientSession(timeout=self._timeout) as session,
                 session.get(
                     f"{self._base_url}/threads/{urllib.parse.quote(room_id, safe='')}/members",
-                    headers=propagation_headers(),
+                    headers=service_auth_headers(),
                 ) as resp,
             ):
                 if resp.status == 409:

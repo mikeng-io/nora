@@ -30,11 +30,21 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Protocol
 
+from opentelemetry.metrics import get_meter
+
 from nora.infra.sql.history import HISTORY_TABLES
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.version import DEFAULT_MANIFEST_PATH
 from nora.instructions import Loaded
-from nora.obs.metrics import Metrics
+
+_meter = get_meter(__name__)
+_REVISION_RECORD_FAILURES = _meter.create_counter("nora.revision.record.failures")
+_ROW_HISTORY = _meter.create_gauge(
+    "nora.row.history",
+    unit="By",
+)
+_ROW_HISTORY_ROWS = _meter.create_gauge("nora.row.history.rows")
+
 
 log = logging.getLogger("nora.app.revisions")
 
@@ -50,7 +60,7 @@ WATCH_INTERVAL_SECONDS = 30.0
 MEASURE_EVERY_TICKS = 120
 
 #: The `kind` label of `nora_revision_record_failures_total`, derived here
-#: and declared from here (`nora.obs.metric_specs` help text names them).
+#: and declared from here (`the instrument declaration` help text names them).
 RecordKind = Literal["deploy", "config", "doctrine", "dreamer", "history_size"]
 
 
@@ -103,7 +113,7 @@ class RevisionRecorder:
 
     def __init__(
         self, *, store: SqlRevisionStore, doctrine: _Doctrine, dreamer: _Corpus,
-        config_files: Sequence[tuple[str, Path]], metrics: Metrics,
+        config_files: Sequence[tuple[str, Path]],
         manifest_path: Path = DEFAULT_MANIFEST_PATH, hostname: str | None = None,
         environ: Mapping[str, str] | None = None,
     ) -> None:
@@ -111,7 +121,6 @@ class RevisionRecorder:
         self._doctrine = doctrine
         self._dreamer = dreamer
         self._config_files = tuple(config_files)
-        self._metrics = metrics
         self._manifest_path = manifest_path
         self._hostname = hostname if hostname is not None else socket.gethostname()
         self._environ = os.environ if environ is None else environ
@@ -159,8 +168,8 @@ class RevisionRecorder:
             return
         for table in HISTORY_TABLES:
             rows, size = sizes.get(table, (0, 0))
-            self._metrics.gauge("nora_row_history_rows", rows, table=table)
-            self._metrics.gauge("nora_row_history_bytes", size, table=table)
+            _ROW_HISTORY_ROWS.set(rows, {"table": table})
+            _ROW_HISTORY.set(size, {"table": table})
 
     def _deploy_identity(self) -> dict[str, str | None]:
         """The manifest when the image was stamped; otherwise the commit and
@@ -232,4 +241,4 @@ class RevisionRecorder:
 
     def _failed(self, kind: RecordKind) -> None:
         log.exception("revision_record_failed kind=%s", kind)
-        self._metrics.inc("nora_revision_record_failures_total", kind=kind)
+        _REVISION_RECORD_FAILURES.add(1, {"kind": kind})

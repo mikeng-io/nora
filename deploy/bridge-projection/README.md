@@ -93,7 +93,8 @@ Config/policy/identity are mounted **read-only**; the publisher never opens
 |---|---|
 | `GET /live` | Process liveness — always 200 while the process is up. Docker's healthcheck uses this: a stale projection must never trigger a restart (the file already denies; restarting fixes nothing). |
 | `GET /health` | Authorization truth. Fleet mode: `{"ok": bool, "platforms": {p: status}}`, **200 only when every running publisher is fresh**. Single mode: that platform's status, 503 while stale. |
-| `GET /metrics` | Shared Prometheus registry. Each platform's failures degrade only its own projection. |
+
+Projection measurements go to SigNoz over OTLP.
 
 Staleness is honest: an invalid reload keeps the last valid file on disk and
 reports `stale`; a failed write marks write-staleness until a new truth is

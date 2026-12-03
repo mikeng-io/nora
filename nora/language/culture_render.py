@@ -37,13 +37,13 @@ from datetime import datetime
 from typing import Protocol
 
 from nora.domain.composed import compose_body
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 from ..domain.blocks import ContextBlock
 from ..domain.culture import CultureRevision, character_key
 from ..domain.models import PersonRef
 from ..domain.prompt import age as _age
 from ..domain.prompt import escape
-from ..obs.metrics import Metrics
 
 log = logging.getLogger(__name__)
 
@@ -58,7 +58,6 @@ async def read_culture(
     *,
     stage: str,
     platform: str,
-    metrics: Metrics | None,
     timeout_seconds: float = DEFAULT_CULTURE_READ_TIMEOUT_SECONDS,
 ) -> CultureRevision | None:
     """One room's account for a prompt, or `None` — every occasion's ONE read.
@@ -91,8 +90,7 @@ async def read_culture(
         found = await asyncio.wait_for(head, timeout=timeout_seconds)
     except Exception:
         log.exception("%s: culture read failed; continuing without it", stage)
-        if metrics is not None:
-            metrics.inc("nora_errors_total", stage=stage, platform=platform)
+        STAGE_UNAVAILABLE.add(1, {"stage": stage, "platform": platform})
         return None
     return found
 
@@ -193,7 +191,6 @@ async def read_character(
     members: Sequence[PersonRef],
     stage: str,
     platform: str,
-    metrics: Metrics | None,
     timeout_seconds: float = DEFAULT_CULTURE_READ_TIMEOUT_SECONDS,
 ) -> tuple[tuple[str, CultureRevision], ...]:
     """`(name, account)` for each listed person who has one, in roster order.
@@ -210,7 +207,7 @@ async def read_character(
     found = await asyncio.gather(*(
         read_culture(
             reader.head(key=character_key(unit, ref.person_id)),
-            stage=stage, platform=platform, metrics=metrics,
+            stage=stage, platform=platform,
             timeout_seconds=timeout_seconds,
         )
         for ref in members

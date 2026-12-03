@@ -20,8 +20,8 @@ from nora.agent.guards import ReplyGuard
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.domain.models import DeliveryStatus, PersonRef, TranscriptRow
-from nora.obs.metrics import Metrics
 from nora.testing import FakeMemoryStore, FakeRosterSource
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from nora.testing.note_store import InMemoryNoteStore
 from tests.fakes import SinkSender
 
@@ -54,7 +54,7 @@ def _room(*, tagger: PersonRef | None = MILES, conversation_id: str = GROUP) -> 
 
 def _tools(
     *, notes: InMemoryNoteStore | None, unit: str | None = UNIT,
-    metrics: Metrics | None = None, tagger: PersonRef | None = MILES,
+    metrics: RecordedMetrics | None = None, tagger: PersonRef | None = MILES,
     conversation_id: str = GROUP, rooms: dict[str, str] | None = None,
 ) -> dict:
     # `note_unit` RESOLVES a room to its unit rather than naming one.
@@ -72,7 +72,6 @@ def _tools(
         store=_NullStore(), conversation_id=conversation_id,
         conversation_type="group",
         persons=_FakePersons(MILES), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or Metrics(),
         room=_room(tagger=tagger, conversation_id=conversation_id),
         transcript=_WINDOW,
     )
@@ -446,9 +445,9 @@ async def test_a_read_that_found_nothing_licenses_no_revision_at_the_tool_layer(
 # latch is working» from «two writers are fighting».
 
 
-async def test_a_stale_head_is_counted_as_a_refusal_with_its_own_reason():
+async def test_a_stale_head_is_counted_as_a_refusal_with_its_own_reason(recorded_metrics):
     store = InMemoryNoteStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     note = await _seed(store, title="Dinner, 9 Sept", body="Nobody has booked.")
     tools = _tools(notes=store, metrics=metrics)
     await tools["note_read"](title="Dinner, 9 Sept")
@@ -461,20 +460,20 @@ async def test_a_stale_head_is_counted_as_a_refusal_with_its_own_reason():
     out = await tools["note_revise"](title="Dinner, 9 Sept", body=_b("Nobody has booked."))
 
     assert out["status"] == "unavailable"
-    assert metrics.get("nora_note_revise_refused_total", reason="stale_head") == 1
+    assert recorded_metrics.get('nora.note.revise.refused', reason="stale_head") == 1
     # Not filed under either of the other two: a CAS loss is a curator racing
     # the tag path, and reading it as a model that skipped its read would send
     # somebody to fix the wrong thing.
-    assert metrics.get("nora_note_revise_refused_total", reason="not_read") == 0
-    assert metrics.get("nora_note_revise_refused_total", reason="title_moved") == 0
+    assert recorded_metrics.get('nora.note.revise.refused', reason="not_read") == 0
+    assert recorded_metrics.get('nora.note.revise.refused', reason="title_moved") == 0
 
 
-async def test_a_title_that_resolved_to_another_note_is_counted_as_title_moved():
+async def test_a_title_that_resolved_to_another_note_is_counted_as_title_moved(recorded_metrics):
     """The tool-layer backstop, which the guard cannot see: the guard's latch is
     keyed on the TITLE and this one on the resolved note ID, so what reaches
     here is a title that now answers to a different note than the one read."""
     store = InMemoryNoteStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     await _seed(store, title="Dinner, 9 Sept", body="Nobody has booked.")
     tools = _tools(notes=store, metrics=metrics)
     assert (await tools["note_read"](title="Grant's wedding"))["status"] == "nothing_found"
@@ -482,13 +481,13 @@ async def test_a_title_that_resolved_to_another_note_is_counted_as_title_moved()
     out = await tools["note_revise"](title="Dinner, 9 Sept", body=_b("Ada says 8pm."))
 
     assert out["status"] == "refused"
-    assert metrics.get("nora_note_revise_refused_total", reason="title_moved") == 1
-    assert metrics.get("nora_note_revise_refused_total", reason="stale_head") == 0
+    assert recorded_metrics.get('nora.note.revise.refused', reason="title_moved") == 1
+    assert recorded_metrics.get('nora.note.revise.refused', reason="stale_head") == 0
 
 
-async def test_an_update_that_lands_counts_no_refusal():
+async def test_an_update_that_lands_counts_no_refusal(recorded_metrics):
     store = InMemoryNoteStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     await _seed(store, title="Dinner, 9 Sept", body="Nobody has booked.")
     tools = _tools(notes=store, metrics=metrics)
     await tools["note_read"](title="Dinner, 9 Sept")
@@ -496,7 +495,7 @@ async def test_an_update_that_lands_counts_no_refusal():
     out = await tools["note_revise"](title="Dinner, 9 Sept", body=_b("Ada says 8pm."))
 
     assert out["status"] == "ok"
-    assert metrics.get("nora_note_revise_refused_total") == 0
+    assert recorded_metrics.get('nora.note.revise.refused') == 0
 
 
 # ── R-55: the latch, measured through the veto ───────────────────────────────
@@ -510,9 +509,8 @@ BUDGETS = ToolRegistry().budgets()
 TERMINAL = ToolRegistry().terminal_tools()
 
 
-def _guard(metrics: Metrics | None = None) -> ReplyGuard:
-    return ReplyGuard(conversation_id=GROUP, budgets=BUDGETS, terminal=TERMINAL,
-                      metrics=metrics or Metrics())
+def _guard(metrics: RecordedMetrics | None = None) -> ReplyGuard:
+    return ReplyGuard(conversation_id=GROUP, budgets=BUDGETS, terminal=TERMINAL)
 
 
 class _AfterEvent:
@@ -548,28 +546,28 @@ def test_r55_a_revision_is_allowed_once_the_read_succeeded():
     assert guard.evaluate("note_revise", {"title": "Dinner, 9 Sept", "body": "x"}) is None
 
 
-def test_r55_the_veto_is_counted_under_its_own_reason_as_well_as_its_rule():
+def test_r55_the_veto_is_counted_under_its_own_reason_as_well_as_its_rule(recorded_metrics):
     """Two series, two questions. `nora_guard_vetoes_total{rule}` answers «which
     rule fired» across every guard; `nora_note_revise_refused_total{reason}`
     answers «why did a note_revise not land», and its other two reasons live in
     the tool and never reach a veto at all."""
-    metrics = Metrics()
+    metrics = metric_readback()
     guard = _guard(metrics)
 
     assert guard.evaluate("note_revise", {"title": "Dinner, 9 Sept", "body": "x"})
 
-    assert metrics.get("nora_note_revise_refused_total", reason="not_read") == 1
-    assert metrics.get("nora_guard_vetoes_total", rule="R-55") == 1
+    assert recorded_metrics.get('nora.note.revise.refused', reason="not_read") == 1
+    assert recorded_metrics.get('nora.guard.vetoes', rule="R-55") == 1
 
 
-def test_r55_an_allowed_revision_counts_no_refusal():
-    metrics = Metrics()
+def test_r55_an_allowed_revision_counts_no_refusal(recorded_metrics):
+    metrics = metric_readback()
     guard = _guard(metrics)
     _read_happened(guard, "Dinner, 9 Sept")
 
     assert guard.evaluate("note_revise", {"title": "Dinner, 9 Sept", "body": "x"}) is None
 
-    assert metrics.get("nora_note_revise_refused_total") == 0
+    assert recorded_metrics.get('nora.note.revise.refused') == 0
 
 
 def test_r55_reading_one_note_does_not_license_revising_another():

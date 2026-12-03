@@ -207,7 +207,7 @@ async def test_frozen_sdk_judge_uses_case_recording(
 
             from opentelemetry import baggage, context
 
-            from nora.obs.tracing import attached
+            from nora.obs.eval_context import attach_evidence
 
             async def coverage():
                 if method != "detached-coverage":
@@ -215,7 +215,7 @@ async def test_frozen_sdk_judge_uses_case_recording(
                 token = context.attach(baggage.set_baggage("unrelated-parent", "generated"))
                 parent = trace.get_current_span().get_span_context()
                 try:
-                    with attached(None):
+                    with attach_evidence(None):
                         assert baggage.get_baggage("unrelated-parent") is None
                         assert not trace.get_current_span().get_span_context().is_valid
                         return await judge.coverage_batch("Generated coverage protocol input")

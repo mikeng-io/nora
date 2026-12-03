@@ -38,6 +38,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.agent import factory, tool_choice
 from nora.agent.guards import ReplyGuard
 from nora.agent.tag_trace_extract import extract_tag_trace
@@ -47,7 +49,10 @@ from nora.domain.models import TagContext
 from nora.domain.tag_trace import TagTrace
 from nora.domain.turn_deadline import seconds_left
 from nora.domain.turn_record import retain_exchange
-from nora.obs.metrics import Metrics
+
+_meter = get_meter(__name__)
+_BUDGET_DRAFTS = _meter.create_counter("nora.budget.drafts")
+
 
 log = logging.getLogger(__name__)
 
@@ -152,12 +157,11 @@ class LiveAgentRunner:
         skills_dir: Path | None = None,
         agent_name: str = factory.DEFAULT_AGENT_NAME,
         max_trace_chars: int = DEFAULT_MAX_TRACE_CHARS,
-        metrics: Metrics | None = None,
         draft_timeout_seconds: float = DEFAULT_DRAFT_TIMEOUT_SECONDS,
     ) -> None:
         self._models = models
         # The agent's machine name (cfg.agent.name) — its Strands agent_id and
-        # Langfuse trace span. Held per-runner so a cloned agent traces under its
+        # SigNoz trace span. Held per-runner so a cloned agent traces under its
         # own name.
         self._agent_name = agent_name
         # Resolved once, from the tier's invocation timeout, and reused for
@@ -170,15 +174,8 @@ class LiveAgentRunner:
         # over this operator directory. Held as the resolved path so the
         # per-tag construction stays a pure hand-off.
         self._skills_dir = skills_dir
-        # `TagTrace` extraction — cap and metrics sink for
-        # `nora.agent.tag_trace_extract.extract_tag_trace`.
+        # Cap for `nora.agent.tag_trace_extract.extract_tag_trace`.
         self._max_trace_chars = max_trace_chars
-        # Falls back to a private registry when the caller has none to share.
-        # Every production caller (the composition root) passes the process
-        # metrics so `nora_tagtrace_truncations_total` lands where `/metrics`
-        # actually reads it; a fallback instance is only ever read by tests
-        # and evals that do not assert on that counter.
-        self._metrics = metrics if metrics is not None else Metrics()
         # See DEFAULT_DRAFT_TIMEOUT_SECONDS. Injected through __init__ like
         # every other collaborator (no `*_fn` hooks, no `_for_test` params), so
         # a test can drive the timeout without a clock.
@@ -306,17 +303,15 @@ class LiveAgentRunner:
                     limits=DEFAULT_DRAFT_LIMITS,
                 )
                 drafted = bool(text.strip())
-                self._metrics.inc(
-                    "nora_budget_drafts_total",
-                    outcome="drafted" if drafted else "empty",
-                    reason=stop_reason,
+                _BUDGET_DRAFTS.add(
+                    1,
+                    {"state": 'drafted' if drafted else 'empty', "reason": stop_reason},
                 )
         finally:
             trace = extract_tag_trace(
                 agent, baseline=baseline, tag_id=ctx.tag_id,
                 conversation_id=ctx.message.conversation_id, transcript=(),
                 outcome="send_reply", max_chars=self._max_trace_chars,
-                metrics=self._metrics,
             )
             # `TagTrace` is frozen (`nora/domain/tag_trace.py`) — `dataclasses.
             # replace` produces a corrected instance. Stamped here because this is

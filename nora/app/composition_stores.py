@@ -36,6 +36,7 @@ from nora.instructions.dreamer import DreamerInstructions
 from nora.instructions.frontmatter import InstructionError
 from nora.language.lesson_render import ActiveLessons
 from nora.language.profile_render import ProfileHeads
+from nora.obs.logging import report_stage_unavailable
 from nora.persons import PersonsError
 from nora.policy import PolicyError
 
@@ -52,7 +53,7 @@ class IdentityWiring:
     reload_files: Any
 
 
-def identity(cfg: Any, channel_directory: Any, metrics: Any)-> IdentityWiring:
+def identity(cfg: Any, channel_directory: Any)-> IdentityWiring:
 
     try:
         reload_files = ReloadFiles(
@@ -60,7 +61,6 @@ def identity(cfg: Any, channel_directory: Any, metrics: Any)-> IdentityWiring:
             identity_path=cfg.identity_file,
             ai_peer=cfg.honcho.ai_peer,
             default_workspace=cfg.honcho.workspace_id,
-            metrics=metrics,
             policy_channels=channel_directory,
         )
     except (PersonsError, PolicyError, ValueError, MemoryRoutingError) as exc:
@@ -80,7 +80,7 @@ class DatabaseWiring:
     engine: Any
 
 
-def database(allowlist: Any, cfg: Any, metrics: Any, persons: Any)-> DatabaseWiring:
+def database(allowlist: Any, cfg: Any, persons: Any)-> DatabaseWiring:
 
 
     database_url = cfg.credentials.get(cfg.store.database_url_env, "")
@@ -107,7 +107,6 @@ def database(allowlist: Any, cfg: Any, metrics: Any, persons: Any)-> DatabaseWir
                 allowlist,
                 persons,
                 nora_name=cfg.doctrine.display_name,
-                metrics=metrics,
                 produce=False,
             )
         )
@@ -119,12 +118,11 @@ class AuditWiring:
     audit: Any
 
 
-def build_audit(cfg: Any, engine: Any, metrics: Any)-> AuditWiring:
+def build_audit(cfg: Any, engine: Any)-> AuditWiring:
 
     audit = SqlRecordStore(
         engine,
         max_per_conversation=cfg.store.max_per_conversation,
-        metrics=metrics,
     )
     return AuditWiring(audit=audit)
 
@@ -185,14 +183,13 @@ class DecisionLogWiring:
     decision_log: Any
 
 
-def build_decision_log(allowlist: Any, clock: Any, engine: Any, metrics: Any)-> DecisionLogWiring:
+def build_decision_log(allowlist: Any, clock: Any, engine: Any)-> DecisionLogWiring:
 
     # The shared decision log. Built unconditionally beside `standing_store` for its reason
     # — it costs one attribute where nothing reads it — and there is a second reason here:
     # the log has FOUR writers on three different paths, so a flag gating it would be four…
-    decision_log = DecisionLogRecorder(
+    decision_log = DecisionLogRecorder(observer=report_stage_unavailable,
         store=SqlDecisionLogStore(engine),
-        metrics=metrics,
         clock=clock,
         unit_of=lambda platform, conversation_id: (
             convo.unit
@@ -208,13 +205,13 @@ class LanguageStoreWiring:
     language_store: Any
 
 
-def build_language_store(cfg: Any, engine: Any, metrics: Any)-> LanguageStoreWiring:
+def build_language_store(cfg: Any, engine: Any)-> LanguageStoreWiring:
 
     # The Dreamer's CURSOR, REUSING `engine` for the same reason
     # `reminders`/`compute_jobs`/`tool_call_log_store` do above. UNLIKE those, this one IS
     # gated on the feature flag: `SqlLanguageStore` owns `consolidation_watermark` —…
     language_store: SqlLanguageStore | None = (
-        SqlLanguageStore(engine, metrics=metrics) if cfg.dreamer.enabled else None
+        SqlLanguageStore(engine) if cfg.dreamer.enabled else None
     )
     return LanguageStoreWiring(language_store=language_store)
 
@@ -225,7 +222,7 @@ class DoctrineWiring:
     doctrine_store: Any
 
 
-def build_doctrine(cfg: Any, content_checks: Any, metrics: Any)-> DoctrineWiring:
+def build_doctrine(cfg: Any, content_checks: Any)-> DoctrineWiring:
 
     # `[speech.tts]`'s speaker: wired ONLY when enabled AND a provider is named AND that
     # provider's key is present — the same inert-ship rule as the transcriber above, plus
@@ -240,7 +237,6 @@ def build_doctrine(cfg: Any, content_checks: Any, metrics: Any)-> DoctrineWiring
             trigger=cfg.engagement.trigger.text,
             language_hint=cfg.doctrine.language_hint,
             tool_names=ToolRegistry(content_checks=content_checks).tool_names(),
-            metrics=metrics,
         )
         doctrine = doctrine_store.get(applies_to="tag")
     except DoctrineError as exc:
@@ -253,7 +249,7 @@ class InstructionsWiring:
     dreamer_instructions: Any
 
 
-def instructions(cfg: Any, metrics: Any)-> InstructionsWiring:
+def instructions(cfg: Any)-> InstructionsWiring:
 
 
     # The Dreamer's own instruction corpus — its doctrine plus one objective per adaptor.
@@ -263,7 +259,6 @@ def instructions(cfg: Any, metrics: Any)-> InstructionsWiring:
         cfg.dreamer.dir,
         reload=cfg.dreamer.reload,
         strict=cfg.dreamer.strict,
-        metrics=metrics,
     )
     try:
         dreamer_instructions.objective_names()
@@ -354,7 +349,7 @@ class OtpWiring:
 
 def build_otp(
     audit: Any, cfg: Any, doctrine_store: Any, engine: Any,
-    metrics: Any, persons: Any, registry: Any, identity_services: Any = None,
+    persons: Any, registry: Any, identity_services: Any = None,
 ) -> OtpWiring:
 
 
@@ -371,7 +366,6 @@ def build_otp(
             records=audit,
             doctrine_store=doctrine_store,
             canary=cfg.doctrine.canary,
-            metrics=metrics,
             secret=otp_secret,
             ttl=timedelta(seconds=cfg.otp.ttl_seconds),
             max_attempts=cfg.otp.max_attempts,
@@ -401,7 +395,7 @@ class IdentityBackendWiring:
 
 
 async def identity_backend(
-    allowlist: Any, cfg: Any, metrics: Any, persons: Any, owner: Any = None,
+    allowlist: Any, cfg: Any, persons: Any, owner: Any = None,
 ) -> IdentityBackendWiring:
     """Select one authority, building its database before identity services.
 
@@ -410,7 +404,7 @@ async def identity_backend(
     """
     from nora.access import EmptyPersons
     stores_database = database(
-        allowlist=allowlist, cfg=cfg, metrics=metrics,
+        allowlist=allowlist, cfg=cfg,
         persons=persons if cfg.identity.backend == "file" else EmptyPersons(),
     )
     managed = await managed_identity(

@@ -2,18 +2,14 @@
 
 * unknown usage on a raw model span stays UNKNOWN (no fabricated zeros);
 * the served model / provider attributes land on the span;
-* the Cognition session identity stamps a conversation id;
 * the vision client's injected recorder produces a model span per call;
 * structured log lines carry the live span's trace_id/span_id.
 """
 
 from __future__ import annotations
 
-from typing import ClassVar
-
 from nora.agent.telemetry import (
     RawSpanRecorder,
-    TraceIdentityProcessor,
     end_raw_model_span,
     start_raw_model_span,
 )
@@ -22,7 +18,7 @@ from nora.agent.telemetry import (
 def _strands_provider(monkeypatch):
     """An in-memory provider behind Strands' own tracer lookup.
 
-    `exported_spans` patches `nora.obs.tracing`'s `trace.get_tracer`; Strands'
+    `exported_spans` patches `OpenTelemetry`'s `trace.get_tracer`; Strands'
     `Tracer` resolves the provider through `trace_api.get_tracer_provider` and
     caches it in `_tracer_instance`, so it needs its own seam — the same one
     the issue's synthetic probe used.
@@ -80,27 +76,6 @@ def test_served_model_and_provider_are_distinguishable(monkeypatch):
     assert attrs["gen_ai.usage.input_tokens"] == 3
 
 
-def test_cognition_session_stamps_conversation_identity():
-    """Finding 3: cognition roots carried `nora.cognition.session_id` and got
-    no `gen_ai.conversation.id`. The processor now translates it — a session
-    is its own identity, never borrowed from a room."""
-    proc = TraceIdentityProcessor()
-
-    class _Fake:
-        attributes: ClassVar[dict] = {"nora.cognition.session_id": "cog-42"}
-
-        def __init__(self):
-            self.stamped: dict = {}
-
-        def set_attribute(self, k, v):
-            self.stamped[k] = v
-
-    span = _Fake()
-    proc.on_start(span, parent_context=None)
-    assert span.stamped["gen_ai.conversation.id"] == "cog-42"
-    assert span.stamped["session.id"] == "cog-42"
-
-
 def test_vision_recorder_produces_a_span_per_call():
     """The injected seam: `RawSpanRecorder.start/finish` are the same
     `start_raw_model_span`/`end_raw_model_span` pair the relevance gate uses —
@@ -122,10 +97,10 @@ def test_log_lines_carry_trace_ids_only_inside_a_span(exported_spans):
     """Finding 4: JSON lines had tag_id/severity but no trace correlation.
     `_trace_ids` stamps the live span's ids; a line outside one gets none —
     absent means "no recording span", never an invented id."""
-    from nora.obs.logging import _trace_ids
-    from nora.obs.tracing import span as traced
+    from opentelemetry import trace as otel_trace
 
-    with traced("the.test.span"):
+    from nora.obs.logging import _trace_ids
+    with otel_trace.get_tracer(__name__).start_as_current_span("the.test.span"):
         inside = _trace_ids(None, "", {})
         assert inside.get("trace_id") and inside.get("span_id")
     assert _trace_ids(None, "", {}) == {}

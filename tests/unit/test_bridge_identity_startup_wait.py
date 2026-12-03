@@ -25,7 +25,6 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from nora.obs.metrics import Metrics
 from nora.platform import registry as reg
 from nora.platform.registry import AdapterRegistry
 
@@ -174,7 +173,7 @@ async def test_a_still_starting_bridge_is_waited_for_until_its_identity_resolves
     async with _serve(state) as base_url:
         with caplog.at_level(logging.INFO, logger="nora.platform.registry"):
             registry = await AdapterRegistry.from_config(
-                _bridge_cfg(platform, base_url), metrics=Metrics(),
+                _bridge_cfg(platform, base_url),
                 bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
 
     assert registry.identity_for(platform).primary == PRIMARY
@@ -197,7 +196,7 @@ async def test_a_bridge_that_stays_not_ready_degrades_at_the_bound(
     async with _serve(state) as base_url:
         with caplog.at_level(logging.WARNING, logger="nora.platform.registry"):
             registry = await AdapterRegistry.from_config(
-                _bridge_cfg("discord", base_url), metrics=Metrics(),
+                _bridge_cfg("discord", base_url),
                 bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
     assert registry.state_of("discord") == "degraded"
 
@@ -227,7 +226,7 @@ async def test_a_bridge_failure_that_is_not_still_starting_degrades_immediately(
     state["clock"] = clock
     async with _serve(state) as base_url:
         registry = await AdapterRegistry.from_config(
-            _bridge_cfg("discord", base_url), metrics=Metrics(),
+            _bridge_cfg("discord", base_url),
             bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
         assert registry.state_of("discord") == "degraded"
 
@@ -242,7 +241,7 @@ async def test_a_refused_connection_is_waited_out_to_the_same_bound():
     clock = _FakeTime()
     cfg = _bridge_cfg("discord", "http://127.0.0.1:1")
     registry = await AdapterRegistry.from_config(
-        cfg, metrics=Metrics(), bridge_token=TOKEN,
+        cfg, bridge_token=TOKEN,
         sleep=clock.sleep, clock=clock)
     assert registry.state_of("discord") == "degraded"
 
@@ -265,7 +264,7 @@ async def test_a_bridge_that_stays_not_ready_when_answers_take_time():
     state["clock"] = clock
     async with _serve(state) as base_url:
         registry = await AdapterRegistry.from_config(
-            _bridge_cfg("discord", base_url), metrics=Metrics(),
+            _bridge_cfg("discord", base_url),
             bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
         assert registry.state_of("discord") == "degraded"
 
@@ -283,7 +282,7 @@ async def test_a_not_ready_answer_after_the_bound_stops_without_sleeping():
     state["clock"] = clock
     async with _serve(state) as base_url:
         registry = await AdapterRegistry.from_config(
-            _bridge_cfg("discord", base_url), metrics=Metrics(),
+            _bridge_cfg("discord", base_url),
             bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
         assert registry.state_of("discord") == "degraded"
 
@@ -303,7 +302,7 @@ async def test_an_identity_that_resolves_after_the_bound_is_refused():
     state["clock"] = clock
     async with _serve(state) as base_url:
         registry = await AdapterRegistry.from_config(
-            _bridge_cfg("discord", base_url), metrics=Metrics(),
+            _bridge_cfg("discord", base_url),
             bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
         assert registry.state_of("discord") == "degraded"
 
@@ -321,7 +320,7 @@ async def test_a_request_in_flight_at_the_bound_is_not_accepted():
     state["clock"] = clock
     async with _serve(state) as base_url:
         registry = await AdapterRegistry.from_config(
-            _bridge_cfg("discord", base_url), metrics=Metrics(),
+            _bridge_cfg("discord", base_url),
             bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
         assert registry.state_of("discord") == "degraded"
 
@@ -344,7 +343,7 @@ async def test_the_bound_is_wall_time(monkeypatch: pytest.MonkeyPatch):
     async with _serve(state) as base_url:
         started = time.monotonic()
         registry = await AdapterRegistry.from_config(
-            _bridge_cfg("discord", base_url), metrics=Metrics(),
+            _bridge_cfg("discord", base_url),
             bridge_token=TOKEN)
         assert registry.state_of("discord") == "degraded"
         elapsed = time.monotonic() - started

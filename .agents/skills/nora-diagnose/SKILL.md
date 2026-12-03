@@ -1,6 +1,6 @@
 ---
 name: nora-diagnose
-description: Investigates a Nora failure to its root cause and the long-term fix, for an incident, a Sentry or SigNoz error, a failing CI or eval run, a wrong reply, or an architecture verdict. Load when a task says investigate, diagnose, root cause, why did it fail, or what is the real problem. Not for reading back that a fix landed (nora-readback) or proving a fix is guarded (nora-prove-fix).
+description: Investigates a Nora failure to its root cause and the long-term fix, for an incident, a SigNoz error, a failing CI or eval run, a wrong reply, or an architecture verdict. Load when a task says investigate, diagnose, root cause, why did it fail, or what is the real problem. Not for reading back that a fix landed (nora-readback) or proving a fix is guarded (nora-prove-fix).
 ---
 
 # nora-diagnose
@@ -11,7 +11,7 @@ unknowns, or a patch for the one value that failed (`AGENTS.md` «A special
 case is a missing requirement»).
 
 1. **State the symptom once.** What happened, where, when, and how often:
-   the trace id, the Sentry issue, the CI run, the eval case. Do not repeat back
+   the trace id, the CI run, the eval case. Do not repeat back
    what Mike already said; start from it.
    Check: the symptom names one observable a reader can find.
 2. **Reproduce or locate.** Reproduce it offline, or find the exact failing
@@ -19,7 +19,7 @@ case is a missing requirement»).
    reproduced, say what would reproduce it and get that.
    Check: you hold the failing input, not a description of it.
 3. **Collect evidence across layers.** Read what each layer actually saw:
-   Sentry and SigNoz for errors and traces, container logs, Postgres rows, the
+   SigNoz for logs, errors and traces, Postgres rows, the
    model's rendered input and output (`nora-readback`), CI logs, the config
    that was live. Read the input before blaming the instruction.
    Check: each layer on the path is read, or named as unavailable with the

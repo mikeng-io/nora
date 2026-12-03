@@ -70,17 +70,10 @@
     "target": "tests/unit/test_cognition_wiring.py -k says_what_time_it_is"
   },
   {
-    "name": "agent runner: the root span keeps the trace in Langfuse",
-    "file": "nora/app/cognition_agent_runner.py",
-    "old": "**{TRACE_KIND: \"generation\",",
-    "new": "**{TRACE_KIND: \"plumbing\",",
-    "target": "tests/unit/test_cognition_wiring.py -k one_root_span"
-  },
-  {
     "name": "agent runner: a failed session names its outcome",
     "file": "nora/app/cognition_agent_runner.py",
-    "old": "                annotate(**{\"nora.outcome\": \"failed\"})\n                self._metrics.inc(\"nora_errors_total\", stage=\"cognition_session\")",
-    "new": "                self._metrics.inc(\"nora_errors_total\", stage=\"cognition_session\")",
+    "old": "                    \"nora.outcome\": \"failed\", \"error.type\": type(exc).__qualname__,\n",
+    "new": "                    \"error.type\": type(exc).__qualname__,\n",
     "target": "tests/unit/test_cognition_wiring.py -k failed_or_timed_out_session"
   },
   {

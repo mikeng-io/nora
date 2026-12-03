@@ -20,7 +20,6 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.memory_index import IndexedNode
-from nora.obs.metrics import Metrics
 from nora.people.app.managed_authority import AuthorityService
 from nora.testing.managed import (
     FakeAuthorityBackend,
@@ -126,7 +125,7 @@ async def test_memory_search_reads_its_unit_and_refuses_matching_sibling_unit_co
         IndexedNode("message", "generated-foreign", "generated apples", NOW,
                     origin_room="signal:generated-room-b"),
     ])
-    search = MemorySearch(index, Metrics(), access=access)
+    search = MemorySearch(index, access=access)
     result = await search.search(query="apples", person_id=None, target=TARGET,
                                  now_ms=NOW, social_off=())
     assert result.status in {"ok", "partial"}
@@ -167,7 +166,7 @@ async def test_memory_search_refuses_content_bound_to_a_sibling_unit_member():
                     NOW, persons=(sibling,),
                     origin_room="signal:generated-room-a"),
     ])
-    search = MemorySearch(index, Metrics(), access=access)
+    search = MemorySearch(index, access=access)
     result = await search.search(query="apples", person_id=None, target=TARGET,
                                  now_ms=NOW, social_off=())
     assert result.status in {"ok", "partial"}
@@ -181,7 +180,7 @@ async def test_memory_store_outage_is_unavailable_and_recovery_restores_the_posi
         IndexedNode("message", "generated-visible", "generated apples", NOW,
                     origin_room="signal:generated-room-a"),
     ])
-    search = MemorySearch(index, Metrics(), access=access)
+    search = MemorySearch(index, access=access)
 
     async def read():
         return await search.search(query="apples", person_id=None, target=TARGET,
@@ -225,7 +224,7 @@ async def test_a_social_opt_out_excludes_social_items_but_keeps_enabled_and_non_
     ])
     social_off = await access.social_off_ids(target.room.persons or ())
     assert social_off == {PERSON}
-    search = MemorySearch(index, Metrics(), access=access)
+    search = MemorySearch(index, access=access)
     result = await search.search(
         query="generated picnic", person_id=None, target=target,
         now_ms=NOW, social_off=social_off)
@@ -254,7 +253,7 @@ def _graph_composition(persons, access, cfg):
     })
     return wire_graph(
         allowlist=allowlist, cfg=cfg, content_checks=False, engine=object(),
-        media_join=SimpleNamespace(), metrics=Metrics(), persons=persons,
+        media_join=SimpleNamespace(), persons=persons,
         presence_circles=(), profile_index=False,
         registry=SimpleNamespace(self_aliases=lambda: frozenset()),
         rosters={}, route_model=lambda occasion, model: "generated-model",
@@ -291,7 +290,7 @@ async def test_managed_source_names_are_screened_live_before_external_reads(
     memory = _graph_composition(access.persons_view(), access, example_config).cognition_memory
     records = ManagedRecords(memory.records.access)
     state = LookupState(
-        GraphFetched(), HERE.unit, 1, records, Metrics(), memory.private_names,
+        GraphFetched(), HERE.unit, 1, records, memory.private_names,
         persons=(PERSON,),
     )
     calls = []
@@ -356,7 +355,7 @@ async def _screened_lookup(example_config, access, *, provider="web_search",
     memory = _graph_composition(access.persons_view(), access, example_config).cognition_memory
     state = LookupState(
         GraphFetched(), HERE.unit, 1, ManagedRecords(memory.records.access),
-        Metrics(), memory.private_names, persons=persons, scopes=scopes,
+        memory.private_names, persons=persons, scopes=scopes,
     )
     calls: list[str] = []
 
@@ -575,7 +574,7 @@ async def test_an_opted_out_retired_identity_still_excludes_the_survivors_social
         IndexedNode("social", "generated-enabled", "generated picnic post", NOW,
                     persons=(FOREIGN,)),
     ])
-    search = MemorySearch(index, Metrics(), access=access)
+    search = MemorySearch(index, access=access)
     result = await search.search(
         query="generated picnic", person_id=None, target=target,
         now_ms=NOW, social_off=await access.social_off_ids(target.room.persons or ()))
@@ -644,7 +643,7 @@ async def test_memory_walk_checks_managed_opt_out_after_replacing_stale_file_ros
         IndexedNode("message", "generated-opt-out-chat", "generated picnic chat", NOW,
                     persons=(PERSON,), origin_room="signal:generated-room-a"),
     ])
-    result = await MemorySearch(index, Metrics(), access=access).search(
+    result = await MemorySearch(index, access=access).search(
         query="generated picnic", person_id=None, target=TARGET,
         now_ms=NOW, social_off=caller_opt_out)
     assert result.status in {"ok", "partial"}

@@ -146,24 +146,23 @@ def _lineage(subject_id: str) -> list[list[str | None]]:
 
 class SqlMobilityStore:
     def __init__(
-        self, engine: AsyncEngine, *, metrics: Any = None, build_id: int | None = None,
+        self, engine: AsyncEngine, *, build_id: int | None = None,
     ) -> None:
         """`metrics` is INJECTED, never imported — see `PresenceStore`'s
         docstring: `nora.infra` sits below `nora.obs` in the import-linter
-        layers, so importing `nora.obs.metrics` here would break that
+        layers, so importing `OpenTelemetry metrics` here would break that
         boundary. `None` means this store does not count. `build_id` binds
         the instance to one build; None reads the current one."""
         self._engine = engine
-        self._metrics = metrics
         self._build_id = build_id
 
     def scoped(self, build_id: int) -> SqlMobilityStore:
         """The same store bound to one build, for the fold that writes it."""
-        return SqlMobilityStore(self._engine, metrics=self._metrics, build_id=build_id)
+        return SqlMobilityStore(self._engine, build_id=build_id)
 
     def unbound(self) -> SqlMobilityStore:
         """The readers' view: every read resolves the current build."""
-        return SqlMobilityStore(self._engine, metrics=self._metrics)
+        return SqlMobilityStore(self._engine)
 
     @property
     def build_id(self) -> int | None:
@@ -728,7 +727,6 @@ class SqlMobilityStore:
                 await memory_index.project_episodes(
                     conn, build, kind,
                     [episode_key(x.subject_id, x.started_ts, x.ended_ts) for x in spans],
-                    metrics=self._metrics,
                 )
 
     async def _save_state(

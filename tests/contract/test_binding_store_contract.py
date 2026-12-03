@@ -62,7 +62,6 @@ ACCT = Identifier(platform="signal", kind="uuid", value="85290000101")
 ACCT_2 = Identifier(platform="signal", kind="uuid", value="85290000102")
 PHONE = Identifier(platform="signal", kind="phone", value="85290000101")
 
-
 class _Store(Protocol):
     """The surface both implementations offer — the suite type-checks the
     SHAPE, not whichever class the fixture yielded."""

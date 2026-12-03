@@ -427,18 +427,18 @@ def _tool_wiring(route_source):
     from nora.agent.room import Room
     from nora.agent.tools import build_tools
     from nora.domain.models import PersonRef
-    from nora.obs.metrics import Metrics
     from nora.persons import Persons
+    from nora.testing.metrics import metric_readback
 
     tyler = PersonRef(
         person_id="p_tyler", name="Tyler", honcho_peer_id="p_tyler",
         first_name="Tyler", aliases=("陳生", "阿豹"),
     )
     persons = Persons(by_person={"p_tyler": tyler}, index={})
-    metrics = Metrics()
+    metrics = metric_readback()
     tools = build_tools(
         store=None, conversation_id="g1", conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=metrics,
+        persons=persons, honcho=None, deliverer=None,
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
         transit_source=None, route_source=route_source,
@@ -544,7 +544,7 @@ async def test_the_tool_forwards_the_transit_preferences_to_the_client():
     }
 
 
-async def test_the_tool_counts_the_states_apart(google):
+async def test_the_tool_counts_the_states_apart(recorded_metrics, google):
     wiring = _tool_wiring(google.client)
 
     async def _status(**kw):
@@ -557,8 +557,8 @@ async def test_the_tool_counts_the_states_apart(google):
     google.no_route = False
     assert await _status(origin="天水圍站", destination="Yoho Mall") == "unavailable"
     for status in ("ok", "no_route", "unavailable"):
-        assert wiring["metrics"].get(
-            "nora_tool_calls_total", tool="route", status=status,
+        assert recorded_metrics.get(
+            'nora.tool.calls', tool="route", status=status,
         ) == 1, status
 
 

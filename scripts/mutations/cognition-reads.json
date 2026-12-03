@@ -128,7 +128,7 @@
   {
     "name": "standing_read: a failing store reads as no position (nothing_found, not unavailable)",
     "file": "nora/memory/adapters/tools/standing.py",
-    "old": "            log.exception(\"standing_read failed\")\n            _record(metrics, \"standing_read\", \"unavailable\")\n            return {\"status\": \"unavailable\", \"note\": _STANDING_OFF}\n",
+    "old": "            log.exception(\"standing_read failed\")\n            _record(\"standing_read\", \"unavailable\")\n            return {\"status\": \"unavailable\", \"note\": _STANDING_OFF}\n",
     "new": "            log.exception(\"standing_read failed\")\n            return {\"status\": \"nothing_found\", \"note\": _STANDING_NONE}\n",
     "target": "tests/infra/test_standing_read.py::test_a_failing_store_is_unavailable_not_nothing_found"
   },

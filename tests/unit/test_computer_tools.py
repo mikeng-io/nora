@@ -33,7 +33,6 @@ from nora.domain.computer import (
 )
 from nora.domain.models import PersonRef
 from nora.obs.logging import bind_tag_id, clear_tag_id
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import (
     FakeBlobStore,
@@ -41,6 +40,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from nora.testing.metrics import metric_readback
 
 GROUP = "g-computer"
 OTHER_GROUP = "g-elsewhere"
@@ -74,7 +74,6 @@ def _tools(persons, *, computer=None, events=None, settings=None, metrics=None,
         unit_for=lambda platform, cid: cid,
         store=None, conversation_id=conversation_id, conversation_type="group",
         persons=persons, honcho=None, deliverer=None,
-        metrics=metrics if metrics is not None else Metrics(),
         room=room, transit_source=None, blob_store=blobs,
         fire_turn=fire_turn, dream_adaptor=dream_adaptor,
         computer=computer, computer_events=events, computer_settings=settings,
@@ -92,8 +91,8 @@ def _calls(tools):
     )
 
 
-def _failures(metrics: Metrics, tool: str, stage: str) -> float:
-    return metrics.get("nora_computer_audit_failures_total", tool=tool, stage=stage)
+def _failures(metrics, tool: str, stage: str) -> float:
+    return metrics.get("nora.computer.audit.failures", tool=tool, stage=stage)
 
 
 # -- scope -----------------------------------------------------------------
@@ -362,11 +361,11 @@ async def test_a_write_and_an_edit_record_the_full_input_and_before_and_after(pe
     )
 
 
-async def test_a_call_whose_started_row_fails_is_refused_and_never_runs(persons):
+async def test_a_call_whose_started_row_fails_is_refused_and_never_runs(persons, recorded_metrics):
     runtime = FakeSandboxRuntime()
     events = FakeComputerEventStore()
     events.fail = {"started"}
-    metrics = Metrics()
+    metrics = metric_readback()
     tools = _tools(persons, computer=runtime, events=events, metrics=metrics)
     for call, kwargs in _calls(tools):
         out = await call(**kwargs)
@@ -374,7 +373,7 @@ async def test_a_call_whose_started_row_fails_is_refused_and_never_runs(persons)
         assert out["note"].strip()
     assert runtime.run_calls == []
     assert runtime.files_by_scope == {}
-    assert _failures(metrics, "computer_run", "row") == 1
+    assert _failures(recorded_metrics, "computer_run", "row") == 1
 
 
 async def test_a_write_whose_input_cannot_be_kept_is_refused(persons):
@@ -388,30 +387,34 @@ async def test_a_write_whose_input_cannot_be_kept_is_refused(persons):
     assert events.events == []
 
 
-async def test_a_failed_finished_row_still_returns_the_result_and_is_counted(persons):
+async def test_a_failed_finished_row_still_returns_the_result_and_is_counted(
+    persons, recorded_metrics,
+):
     runtime = FakeSandboxRuntime()
     runtime.script("echo hi", RunResult(SandboxStatus.OK, exit_code=0, stdout="hi\n"))
     events = FakeComputerEventStore()
     events.fail = {"finished"}
-    metrics = Metrics()
+    metrics = metric_readback()
     tools = _tools(persons, computer=runtime, events=events, metrics=metrics)
     out = await tools["computer_run"](command="echo hi")
     assert out["status"] == "ok"
     assert out["stdout"] == "hi\n"
-    assert _failures(metrics, "computer_run", "row") == 1
+    assert _failures(recorded_metrics, "computer_run", "row") == 1
 
 
-async def test_a_failed_blob_put_still_returns_the_result_and_the_row_says_so(persons):
+async def test_a_failed_blob_put_still_returns_the_result_and_the_row_says_so(
+    persons, recorded_metrics,
+):
     runtime = FakeSandboxRuntime()
     runtime.script("echo hi", RunResult(SandboxStatus.OK, exit_code=0, stdout="hi\n"))
     events = FakeComputerEventStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     tools = _tools(persons, computer=runtime, events=events, metrics=metrics,
                    blobs=FakeBlobStore(fail_on_put=True))
     out = await tools["computer_run"](command="echo hi")
     assert out["status"] == "ok"
     assert out["stdout"] == "hi\n"
-    assert _failures(metrics, "computer_run", "blob") == 1
+    assert _failures(recorded_metrics, "computer_run", "blob") == 1
     [row] = events.finished()
     assert row.output_ref["stdout"]["stored"] is False
     assert row.output_ref["stdout"]["sha256"] == hashlib.sha256(b"hi\n").hexdigest()

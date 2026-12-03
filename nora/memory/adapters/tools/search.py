@@ -8,6 +8,7 @@ from nora.agent.memory_search import MemorySearch, room_label, scope_for_async
 from nora.agent.room import RoomView
 from nora.agent.security import scan_identifiers
 from nora.agent.toolkit.results import (
+    AGENT_RECALL,
     _memory_day,
     _memory_hits_result,
     _memory_result,
@@ -55,7 +56,6 @@ def _make__memory_search_index(deps):
     content_checks = deps.content_checks
     dream_adaptor = deps.dream_adaptor
     lineage = deps.lineage
-    metrics = deps.metrics
     persons = deps.persons
     room = deps.room
     bound_conversation_id = deps.bound_conversation_id
@@ -76,7 +76,7 @@ def _make__memory_search_index(deps):
         """`memory_search` while `[memory.index] read`: the one retrieval"""
         asked: dict = {"person": ref.name} if ref is not None else {}
         if lineage is None:
-            _record_room(metrics, "memory_search", "unavailable", reason="unwired")
+            _record_room("memory_search", "unavailable", reason="unwired")
             return {"status": "unavailable", **asked, "note": _INDEX_UNAVAILABLE}
         # Fail closed (R-27): anything that raises on the way, the policy's
         # render of this room, the search, or the packet, is a counted
@@ -109,7 +109,7 @@ def _make__memory_search_index(deps):
                 # The live roster resolved them, but they are not a member of
                 # this room: the index's person filter would read false
                 # everywhere and answer
-                _record_room(metrics, "memory_search", "unavailable", reason="unlisted")
+                _record_room("memory_search", "unavailable", reason="unlisted")
                 return {**_MEMORY_UNLISTED, **asked}
             now = now_fn()
             result = await search.read(
@@ -131,7 +131,7 @@ def _make__memory_search_index(deps):
         except Exception as exc:  # noqa: BLE001
             log.warning("memory graph tool failed (%s)", type(exc).__name__)
             result = {"status": "unavailable", "note": _INDEX_UNAVAILABLE}
-        _record_room(metrics, "memory_read" if seed else "memory_search", result["status"])
+        _record_room("memory_read" if seed else "memory_search", result["status"])
         return _memory_result(result) if result["status"] in {"ok", "partial"} else result
 
     return _memory_search_index
@@ -142,7 +142,6 @@ def _make_memory_read(deps):
     dream_adaptor = deps.dream_adaptor
     lineage = deps.lineage
     memory_retrieval = deps.memory_retrieval
-    metrics = deps.metrics
     persons = deps.persons
     room = deps.room
     bound_conversation_id = deps.bound_conversation_id
@@ -168,10 +167,10 @@ def _make_memory_read(deps):
             depth: Hops from this node, zero to four.
         """
         if memory_retrieval is None:
-            _record_room(metrics, "memory_read", "unavailable", reason="unwired")
+            _record_room("memory_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": "The graph could not be read."}
         if lineage is None:
-            _record_room(metrics, "memory_read", "unavailable", reason="unwired")
+            _record_room("memory_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": "The read scope is unavailable."}
         try:
             view = await room.scope()
@@ -196,13 +195,13 @@ def _make_memory_read(deps):
                 cache=graph_reads,
                 content_checks=content_checks,
             )
-            _record_room(metrics, "memory_read", result["status"])
+            _record_room("memory_read", result["status"])
             if result["status"] in {"ok", "partial"}:
                 result.update(_memory_result(result))
             return _with_note(result, _GRAPH_READ_NOTES)
         except Exception as exc:  # noqa: BLE001
             log.warning("memory_read failed (%s)", type(exc).__name__)
-            _record_room(metrics, "memory_read", "unavailable", reason="error")
+            _record_room("memory_read", "unavailable", reason="error")
             return {"status": "unavailable", "note": "The graph could not be read."}
 
     return memory_read
@@ -211,7 +210,6 @@ def _make_memory_read(deps):
 def _make_memory_search(deps):
     content_checks = deps.content_checks
     memory_retrieval = deps.memory_retrieval
-    metrics = deps.metrics
     question = deps.question
     room = deps.room
     _memory_search_index = _make__memory_search_index(deps)
@@ -257,14 +255,14 @@ def _make_memory_search(deps):
         if (since and since.strip() and since_at is None) or (
             until and until.strip() and until_at is None
         ):
-            _record_room(metrics, "memory_search", "unavailable", reason="bad_date")
+            _record_room("memory_search", "unavailable", reason="bad_date")
             return dict(_MEMORY_BAD_DATE)
         if since_at is not None and until_at is not None and until_at < since_at:
-            _record_room(metrics, "memory_search", "unavailable", reason="bad_span")
+            _record_room("memory_search", "unavailable", reason="bad_span")
             return dict(_MEMORY_BAD_SPAN)
         wanted = tuple(dict.fromkeys(kinds or ()))
         if any(k not in KINDS_BY_CATEGORY for k in wanted):
-            _record_room(metrics, "memory_search", "unavailable", reason="bad_kind")
+            _record_room("memory_search", "unavailable", reason="bad_kind")
             return dict(_MEMORY_BAD_KIND)
         node_kinds = tuple(n for k in wanted for n in KINDS_BY_CATEGORY[k])
         # An empty `query` falls back to the tag message (`question`), as `ask_memory`
@@ -276,7 +274,7 @@ def _make_memory_search(deps):
         if person is not None and person.strip():
             view = await room.scope()
             if not view.available:
-                _record_room(metrics, "memory_search", "unavailable")
+                _record_room("memory_search", "unavailable")
                 return {
                     "status": "unavailable",
                     "note": "I can't work out who that is right now. Say you can't "
@@ -285,10 +283,10 @@ def _make_memory_search(deps):
             matches = view.find(person)
             if not matches:
                 miss = _miss(person, view, content_checks=content_checks)
-                _record_room(metrics, "memory_search", miss["status"], candidates=0)
+                _record_room("memory_search", miss["status"], candidates=0)
                 return miss
             if len(matches) > 1:
-                _record_room(metrics, "memory_search", "ambiguous", candidates=len(matches))
+                _record_room("memory_search", "ambiguous", candidates=len(matches))
                 return {
                     "status": "ambiguous",
                     **_asked_about(person, content_checks=content_checks),
@@ -301,7 +299,7 @@ def _make_memory_search(deps):
             # Not reachable through `build_tool_specs`, which offers this verb
             # only with the index wired (`GRAPH_MEMORY_TOOLS`). Said, not raised,
             # if a caller builds it some other way: there is no Honcho behind it
-            _record_room(metrics, "memory_search", "unavailable", reason="unwired")
+            _record_room("memory_search", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": _INDEX_UNAVAILABLE}
         return await _memory_search_index(
             memory_retrieval,
@@ -321,7 +319,6 @@ def _make_ask_memory(deps):
     ai_peer = deps.ai_peer
     content_checks = deps.content_checks
     honcho = deps.honcho
-    metrics = deps.metrics
     question = deps.question
     room = deps.room
     _memory_route = deps._memory_route
@@ -355,7 +352,7 @@ def _make_ask_memory(deps):
         level = depth if depth in _REASONING_LEVELS else "low"
         view = await room.scope()
         if not view.available:
-            _record_room(metrics, "ask_memory", "unavailable")
+            _record_room("ask_memory", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't work out who that is right now. Say you can't "
@@ -364,10 +361,10 @@ def _make_ask_memory(deps):
         matches = view.find(person)
         if not matches:
             miss = _miss(person, view, content_checks=content_checks)
-            _record_room(metrics, "ask_memory", miss["status"], candidates=0)
+            _record_room("ask_memory", miss["status"], candidates=0)
             return miss
         if len(matches) > 1:
-            _record_room(metrics, "ask_memory", "ambiguous", candidates=len(matches))
+            _record_room("ask_memory", "ambiguous", candidates=len(matches))
             return {
                 "status": "ambiguous",
                 **_asked_about(person, content_checks=content_checks),
@@ -392,8 +389,8 @@ def _make_ask_memory(deps):
         if answer is None:
             # chat returns None for both unreachable and nothing-to-say; neither
             # is a licence to claim ignorance of the PERSON. Report unavailable.
-            metrics.inc("nora_recall_total", status="unavailable")
-            _record_room(metrics, "ask_memory", "unavailable")
+            AGENT_RECALL.add(1, {"outcome": 'unavailable'})
+            _record_room("ask_memory", "unavailable")
             return {
                 "status": "unavailable",
                 "person": ref.name,
@@ -408,8 +405,8 @@ def _make_ask_memory(deps):
             # `status="empty"` to match `about`'s all-withheld path (nothing usable
             # surfaced), not a new label value: the recall metric keeps its
             # ok/empty/unavailable cardinality.
-            metrics.inc("nora_recall_total", status="empty")
-            _record_room(metrics, "ask_memory", "ok", withheld=1)
+            AGENT_RECALL.add(1, {"outcome": "nothing_found"})
+            _record_room("ask_memory", "ok", withheld=1)
             return {
                 "status": "nothing_known",
                 "person": ref.name,
@@ -417,8 +414,8 @@ def _make_ask_memory(deps):
                 "note": "I worked something out but can't repeat it here. Answer "
                 "from what you already know, or say you're not sure.",
             }
-        metrics.inc("nora_recall_total", status="ok")
-        _record_room(metrics, "ask_memory", "ok", depth=level)
+        AGENT_RECALL.add(1, {"outcome": 'ok'})
+        _record_room("ask_memory", "ok", depth=level)
         return _memory_result(
             {
                 "status": "ok",
@@ -434,7 +431,6 @@ def _make_ask_memory(deps):
 def _make_search_memory(deps):
     content_checks = deps.content_checks
     honcho = deps.honcho
-    metrics = deps.metrics
     room = deps.room
     bound_conversation_id = deps.bound_conversation_id
 
@@ -454,7 +450,7 @@ def _make_search_memory(deps):
         """
         view = await room.scope()
         if not view.available:
-            _record_room(metrics, "search_memory", "unavailable")
+            _record_room("search_memory", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't work out who is here, so I can't look back through "
@@ -477,7 +473,7 @@ def _make_search_memory(deps):
             found = MessageHits(reachable=False)
         hits = found.hits
         if not found.reachable:
-            _record_room(metrics, "search_memory", "unavailable")
+            _record_room("search_memory", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't look back through what was said. Say you "
@@ -489,7 +485,7 @@ def _make_search_memory(deps):
         return _memory_hits_result(
             hits=hits,
             roster=roster,
-            record=lambda s, **kw: _record_room(metrics, "search_memory", s, **kw),
+            record=lambda s, **kw: _record_room("search_memory", s, **kw),
             partial_view=view.degraded,
             content_checks=content_checks,
         )

@@ -20,7 +20,6 @@ from nora.app.composition import (
     build_dependencies,
 )
 from nora.app.fire import FirePath
-from nora.app.heartbeat import HEARTBEAT_NOT_RUNNING
 from nora.app.startup import StartupError
 from nora.config import load
 from nora.domain.models import DeliveryStatus, NormalizedMessage, TranscriptRow
@@ -124,7 +123,6 @@ async def test_build_dependencies_returns_the_wired_graph(cfg, tmp_path):
     assert deps.audit is not None
     assert deps.memory is not None
     assert deps.persons is not None
-    assert deps.metrics is not None
     assert deps.policy is not None
     assert deps.assembler is not None
     assert deps.ingest is not None
@@ -177,10 +175,6 @@ async def test_dependencies_exposes_the_reminders_store(cfg):
 
     deps = await build_dependencies(cfg)
     assert isinstance(deps.reminders, SqlReminderStore)
-
-
-
-
 
 
 async def test_dependencies_speaker_is_none_when_tts_is_disabled(cfg, monkeypatch):
@@ -669,7 +663,6 @@ async def test_remind_writes_a_real_row_through_the_registry_the_root_builds(cfg
         specs = registry.specs(
             store=deps.audit, conversation_id="g1", conversation_type="group",
             persons=deps.persons, honcho=deps.memory, deliverer=None,
-            metrics=deps.metrics,
             room=Room(platform="signal", conversation_id="g1", roster_source=None,
                       persons=deps.persons, tagger=miles),
         )
@@ -692,7 +685,7 @@ async def test_remind_writes_a_real_row_through_the_registry_the_root_builds(cfg
         await check.aclose()
 
 
-async def test_boot_recovery_counts_the_rows_it_swept(cfg, clean_pg_url):
+async def test_boot_recovery_counts_the_rows_it_swept(recorded_metrics, cfg, clean_pg_url):
     """The sweep is the only path that resolves reminders with no tick running, and
     `nora_reminders_fired_total`'s spec says a reminder that vanishes must never vanish
     from the metrics too. A sweep that only logs a count and increments nothing leaves a
@@ -716,27 +709,16 @@ async def test_boot_recovery_counts_the_rows_it_swept(cfg, clean_pg_url):
     ))
     await store.aclose()
 
-    deps = await build_dependencies(cfg)
+    await build_dependencies(cfg)
 
-    assert deps.metrics.get(
-        "nora_reminders_fired_total", outcome="failed_error",
+    assert recorded_metrics.get(
+        'nora.reminders.fired', delivery="failed_error",
     ) == 1
 
 
-async def test_the_liveness_gauge_is_seeded_even_with_the_heartbeat_off(cfg):
-    """`[heartbeat] enabled = false` SHIPS, so the gauge must also be seeded outside
-    `HeartbeatLoop.__init__`; bound only inside it, on every default deployment the
-    series exports `0.0` forever, which reads exactly like "ticked a moment ago". The one
-    reading an operator must be able to trust is the one it could not give.
-    """
-    deps = await build_dependencies(cfg)
-    assert cfg.heartbeat.enabled is False
-    assert deps.metrics.get(
-        "nora_heartbeat_last_tick_age_seconds",
-    ) == HEARTBEAT_NOT_RUNNING
-
-
-async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(cfg, clean_pg_url):
+async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(
+    recorded_metrics, cfg, clean_pg_url
+):
     """Mirrors `test_boot_recovery_counts_the_rows_it_swept`: a `FIRING` `ComputeJob` (a
     crash mid-delivery) must resolve to `FAILED` at boot whether or not `[compute]
     enabled` is true. That is the point of the unconditional `compute_poller_recover` call
@@ -764,10 +746,10 @@ async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(cf
     ))
     await store.aclose()
 
-    deps = await build_dependencies(cfg)
+    await build_dependencies(cfg)
 
-    assert deps.metrics.get(
-        "nora_compute_jobs_delivered_total", outcome="failed_error",
+    assert recorded_metrics.get(
+        'nora.compute.jobs.delivered', delivery="failed_error",
     ) == 1
 
 
@@ -1009,12 +991,6 @@ async def test_the_dreamer_runs_on_a_model_that_can_stop(cfg):
     assert model.config["params"]["tool_choice"] == "auto"
 
 
-
-
-
-
-
-
 async def test_unit_scopes_are_the_allowlists_units_deduplicated(cfg):
     """Two rooms of one unit are ONE unit of work, not two — which is the
     whole reason a unit-keyed adaptor could not ride the per-scope
@@ -1036,8 +1012,6 @@ async def test_unit_scopes_are_the_allowlists_units_deduplicated(cfg):
     # exists for would be untestable here: DEC-105 defaults every conversation
     # to one unit, so several rooms collapse to one key.
     assert len(units) <= len(deps.language_scopes())
-
-
 
 
 # --- Standing / the debrief stage ---------------------------------------
@@ -1154,30 +1128,6 @@ async def test_an_unusable_reasoning_effort_refuses_to_start(cfg):
         }))
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_the_dreamer_model_is_built_with_the_dreamers_own_effort(cfg):
     """**A config key nothing reads is the phantom-metric rule again.** Config tests that
     assert only the VALUE stay green when the line in composition that uses it is removed.
@@ -1289,19 +1239,7 @@ async def test_a_valid_inherited_effort_still_starts(cfg):
     assert deps.dreamer_runtime._models._spec.reasoning_effort == "medium"
 
 
-
-
-
-
-
-
-
-
 # --- the proactive adaptor (DEC-162) ------------------------------------
-
-
-
-
 
 
 async def test_the_culture_adaptor_is_wired_with_its_grant_and_its_OWN_room(
@@ -1392,8 +1330,6 @@ async def test_the_granted_verbs_are_actually_BUILT_for_a_culture_key(cfg, tmp_p
     assert captured["supplied_unit"] is None
 
 
-
-
 async def test_the_heartbeat_screens_proactive_rows_and_the_fire_path_can_stay_silent(
     cfg, tmp_path,
 ):
@@ -1420,7 +1356,6 @@ async def test_the_heartbeat_screens_proactive_rows_and_the_fire_path_can_stay_s
         assert path._participation_runner is None
     finally:
         await deps.background.cancel_all()
-
 
 
 async def test_the_proactive_runner_thinks_at_its_own_effort(cfg, tmp_path):
@@ -1605,8 +1540,6 @@ async def test_cognition_off_builds_no_stimulus_stage_and_no_evaluator(cfg):
     assert deps.health_recorder is not None
 
 
-
-
 # --- the Cognition session (DEC-244) ------------------------------------------
 
 _SESSION_ON = {
@@ -1628,8 +1561,6 @@ async def test_cognition_off_imports_no_model_machinery(cfg, tmp_path, monkeypat
     assert deps.wake_evaluator is None
     assert deps.cognition_runner is None and deps.cognition_shutdown is None
     assert "nora.app.cognition_agent_runner" not in sys.modules
-
-
 
 
 async def test_cognition_on_builds_one_runner_and_hands_its_hook_to_the_evaluator(
@@ -1862,11 +1793,13 @@ async def test_shadow_sessions_with_no_unit_that_can_run_them_refuse_to_boot(cfg
         await build_dependencies(override_config(cfg, _SESSION_ON))
 
 
-async def test_units_without_a_home_room_are_gauged_and_never_woken(cfg, tmp_path):
+async def test_units_without_a_home_room_are_gauged_and_never_woken(
+    recorded_metrics, cfg, tmp_path
+):
     (tmp_path / "policy.toml").write_text(_HOME_POLICY)
     deps = await build_dependencies(override_config(cfg, _SESSION_ON))
-    assert deps.metrics.get("nora_cognition_session_units", state="runnable") == 1
-    assert deps.metrics.get("nora_cognition_session_units", state="no_home_room") == 1
+    assert recorded_metrics.get('nora.cognition.session.units', state="runnable") == 1
+    assert recorded_metrics.get('nora.cognition.session.units', state="no_home_room") == 1
     assert "wedding" not in list(deps.wake_evaluator._units())
 
 
@@ -1902,13 +1835,16 @@ async def test_the_documents_block_reaches_both_turn_paths_only_while_documents_
         await deps.background.cancel_all()
 
 
-async def test_computer_sweeper_and_block_exist_only_while_on(cfg, monkeypatch):
+async def test_computer_sweeper_and_block_exist_only_while_on(cfg, monkeypatch, recorded_metrics):
     """Composition builds the session sweeper (and `__main__` spawns its loop) only under
     `[computer] enabled`."""
     off = await build_dependencies(cfg)
     assert off.computer_sweeper is None
     # `<computer>` likewise: no reader, so no room renders the block.
     assert off.assembler._computer_reader is None
+    assert off.computer_probe is None
+    computer_names = {"nora.computer.up", "nora.computer.calls"}
+    assert not computer_names & {name for name, _ in recorded_metrics.snapshot()}
     monkeypatch.setenv(cfg.computer.token_env, "t")
     on = override_config(cfg, {
         "computer.enabled": True, "heartbeat.enabled": False,
@@ -1918,16 +1854,10 @@ async def test_computer_sweeper_and_block_exist_only_while_on(cfg, monkeypatch):
     assert deps.computer_sweeper is not None
     assert deps.computer_sweep_seconds == 42.0
     assert deps.assembler._computer_reader is not None
-    # DEC-261: the probe of computerd exists only while on, and "off" leaves no
-    # `nora_computer_up` sample (not applicable), where "on" has primed series
-    # at zero and still no `up` until the first probe has run.
-    assert off.computer_probe is None
-    assert not [ln for ln in off.metrics.render().splitlines()
-                if ln.startswith(("nora_computer_up", "nora_computer_calls_total"))]
     assert deps.computer_probe is not None
-    on_lines = deps.metrics.render().splitlines()
-    assert any(ln.startswith("nora_computer_calls_total{") for ln in on_lines)
-    assert not [ln for ln in on_lines if ln.startswith("nora_computer_up")]
+    points = recorded_metrics.snapshot()
+    assert {name for name, _ in points} & computer_names == {"nora.computer.calls"}
+    assert recorded_metrics.get("nora.computer.calls") == 0
 
 
 @pytest.mark.parametrize(
@@ -2192,7 +2122,7 @@ async def test_markdown_identity_reaches_live_tools_and_cognition_writers(cfg, t
                         delivery_status=DeliveryStatus.SENT, raw_json=None)
     tools = {t.name: t.call for t in registry.specs(
         store=deps.audit, conversation_id="g1", conversation_type="group",
-        persons=deps.persons, honcho=None, deliverer=None, metrics=deps.metrics,
+        persons=deps.persons, honcho=None, deliverer=None,
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=deps.persons), transcript=(own,),
     )}

@@ -9,8 +9,8 @@
   {
     "name": "run_nightly: fail and error are folded onto the same metric, losing the distinction",
     "file": "nora/app/assess_run.py",
-    "old": "            if r.status == \"fail\":\n                metrics.inc(\"nora_dq_failures_total\", check=r.check)  # type: ignore[attr-defined]\n            elif r.status == \"error\":\n                metrics.inc(\"nora_dq_errors_total\", check=r.check)  # type: ignore[attr-defined]",
-    "new": "            if r.status in (\"fail\", \"error\"):\n                metrics.inc(\"nora_dq_failures_total\", check=r.check)  # type: ignore[attr-defined]",
+    "old": "        if r.status == \"fail\":\n            _DQ_FAILURES.add(1, {\"check\": r.check})\n        elif r.status == \"error\":\n            _DQ_ERRORS.add(1, {\"check\": r.check})\n",
+    "new": "        if r.status in (\"fail\", \"error\"):\n            _DQ_FAILURES.add(1, {\"check\": r.check})\n",
     "target": "tests/unit/test_assess_run.py::test_run_nightly_counts_fail_and_error_on_separate_metrics"
   },
   {

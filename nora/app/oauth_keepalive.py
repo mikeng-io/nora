@@ -42,7 +42,25 @@ from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from ..obs.metrics import Metrics
+from opentelemetry.metrics import get_meter
+
+_meter = get_meter(__name__)
+_OAUTH_ACCESS_EXPIRY_TIMESTAMP = _meter.create_gauge(
+    "nora.oauth.access.expiry.timestamp",
+    unit="s",
+)
+_OAUTH_KEEPALIVE_RESTARTS = _meter.create_counter("nora.oauth.keepalive.restarts")
+_OAUTH_LAST_REFRESH_TIMESTAMP = _meter.create_gauge(
+    "nora.oauth.last.refresh.timestamp",
+    unit="s",
+)
+_OAUTH_REFRESH_FAILURES = _meter.create_counter("nora.oauth.refresh.failures")
+_OAUTH_REFRESH_INTERVAL = _meter.create_gauge(
+    "nora.oauth.refresh.interval",
+    unit="s",
+)
+_OAUTH_REFRESH_REFUSED = _meter.create_gauge("nora.oauth.refresh.refused")
+
 
 log = logging.getLogger("nora.app.oauth_keepalive")
 
@@ -123,13 +141,10 @@ class OAuthKeepalive:
 
     def __init__(
         self,
-        metrics: Metrics,
-        *,
-        clock: Callable[[], float] = time.time,
+        *, clock: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         rand: Callable[[], float] = random.random,
     ) -> None:
-        self._metrics = metrics
         self._clock = clock
         self._sleep = sleep
         self._rand = rand
@@ -142,9 +157,7 @@ class OAuthKeepalive:
         lane.set_observer(self._observe)
         self._lanes.append((lane, timing))
         name = lane.lane
-        self._metrics.gauge(
-            "nora_oauth_refresh_interval_seconds", timing.interval_seconds, lane=name,
-        )
+        _OAUTH_REFRESH_INTERVAL.set(timing.interval_seconds, {"lane": name})
         # `nora_oauth_refresh_refused` is NOT reset here: it is published by
         # the first outcome, so a restart neither clears a refusal a live call
         # saw nor resolves-and-refires the alert on every boot.
@@ -152,13 +165,13 @@ class OAuthKeepalive:
         # 0 when the lane has never refreshed under this login: the alert
         # reads that as "too long ago", which is right if the first refresh
         # (due immediately) then fails.
-        self._metrics.gauge(
-            "nora_oauth_last_refresh_timestamp_seconds",
-            link.refreshed_at if link is not None else 0.0, lane=name,
+        _OAUTH_LAST_REFRESH_TIMESTAMP.set(
+            link.refreshed_at if link is not None else 0.0,
+            {"lane": name},
         )
-        self._metrics.gauge(
-            "nora_oauth_access_expiry_timestamp_seconds",
-            link.expires_at if link is not None else 0.0, lane=name,
+        _OAUTH_ACCESS_EXPIRY_TIMESTAMP.set(
+            link.expires_at if link is not None else 0.0,
+            {"lane": name},
         )
         log.info(
             "oauth keepalive: lane %s registered, interval %.0fs", name, timing.interval_seconds,
@@ -177,17 +190,16 @@ class OAuthKeepalive:
     def _observe(self, event: LaneOutcome) -> None:
         name = event.lane
         if event.ok:
-            gauge = self._metrics.gauge
-            gauge("nora_oauth_last_refresh_timestamp_seconds", event.refreshed_at, lane=name)
-            gauge("nora_oauth_access_expiry_timestamp_seconds", event.expires_at, lane=name)
-            self._metrics.gauge("nora_oauth_refresh_refused", 0, lane=name)
+            _OAUTH_LAST_REFRESH_TIMESTAMP.set(event.refreshed_at, {"lane": name})
+            _OAUTH_ACCESS_EXPIRY_TIMESTAMP.set(event.expires_at, {"lane": name})
+            _OAUTH_REFRESH_REFUSED.set(0, {"lane": name})
             return
-        self._metrics.inc("nora_oauth_refresh_failures_total", lane=name, reason=event.reason)
+        _OAUTH_REFRESH_FAILURES.add(1, {"lane": name, "reason": event.reason})
         terminal = next(
             (t.terminal_reasons for t, _ in self._lanes if t.lane == name), frozenset(),
         )
         if event.reason in terminal:
-            self._metrics.gauge("nora_oauth_refresh_refused", 1, lane=name)
+            _OAUTH_REFRESH_REFUSED.set(1, {"lane": name})
 
     # -- the loop -------------------------------------------------------------
 
@@ -260,6 +272,6 @@ class OAuthKeepalive:
                     "oauth keepalive: lane %s loop crashed; restarting in %.0fs",
                     lane.lane, delay,
                 )
-                self._metrics.inc("nora_oauth_keepalive_restarts_total", lane=lane.lane)
+                _OAUTH_KEEPALIVE_RESTARTS.add(1, {"lane": lane.lane})
                 await self._sleep(delay)
                 delay = min(delay * 2, timing.restart_cap_seconds)

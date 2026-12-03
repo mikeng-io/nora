@@ -27,9 +27,9 @@ regression shows up on the dashboard rather than hiding.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any
 
 from nora.domain.ports import MemoryStore
+from nora.infra.honcho.client import FEED_OUTCOMES
 
 
 async def run(
@@ -38,7 +38,6 @@ async def run(
     ai_peer: str,
     sent_texts: Iterable[str],
     conversation_id: str,
-    metrics: Any,
 ) -> None:
     """Feed each of Nora's sent messages under the Nora aiPeer into the
     conversation's session. Best-effort; each feed counts on the shared series."""
@@ -47,4 +46,4 @@ async def run(
         ok = await memory.feed(
             peer_id=ai_peer, text=text, conversation_id=conversation_id,
         )
-        metrics.inc("honcho_feed_success" if ok else "honcho_feed_failure")
+        FEED_OUTCOMES.add(1, {"outcome": "ok" if ok else "unavailable"})

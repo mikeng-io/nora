@@ -31,7 +31,6 @@ from nora.domain.computer import (
 )
 from nora.domain.computer_leases import ComputerLeases
 from nora.domain.computer_tasks import ComputerTask
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import (
     FakeBlobStore,
@@ -96,7 +95,7 @@ class _Rig:
         return {
             "store": None, "conversation_id": conversation_id,
             "conversation_type": conversation_type, "persons": persons,
-            "honcho": None, "deliverer": None, "metrics": Metrics(),
+            "honcho": None, "deliverer": None,
             "room": room}
 
 

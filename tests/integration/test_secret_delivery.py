@@ -66,9 +66,6 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
             config.write('[identity]\nbackend="managed"\n'
                          '[identity.authentication.portal]\nkey_env="CUSTOM_PORTAL"\n')
     if signoz:
-        with (tmp_path / "config.toml").open("a") as config:
-            config.write('[obs.tracing]\nenabled=true\n'
-                         'endpoint="http://signoz-ingester:4318/v1/traces"\n')
         overlay = tmp_path / "deploy/signoz/docker-compose.signoz.yaml"
         overlay.parent.mkdir(parents=True)
         shutil.copyfile(root / "deploy/signoz/docker-compose.signoz.yaml", overlay)
@@ -96,7 +93,8 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
     control = tmp_path / "control"
     control.mkdir()
     options = {"output_directory": control / ".secret-delivery"} if external_output else {}
-    arguments = prepare(tmp_path, {}, **options)
+    otel = {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://signoz-ingester:4318"} if signoz else {}
+    arguments = prepare(tmp_path, otel, **options)
     result = subprocess.run(  # noqa: S603 -- fixed synthetic local Compose validation
         ["docker", "compose", "-f", str(root / "docker-compose.yml"), *arguments,
          "config", "--format", "json"], capture_output=True, check=True,

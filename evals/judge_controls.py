@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import os
 import time
 import uuid
 from pathlib import Path
@@ -161,7 +162,7 @@ async def execute(job: dict, controls: list, oracle: dict, contracts: dict,
     from evals.backbone import _prefill_capture
 
     with eval_host_lock() as lock_fd:
-        export = evaluation_export_for(config)
+        export = evaluation_export_for(os.environ.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", ""))
         _prefill_capture()
         output = spike.private_directory(output)
         evidence = RunEvidence(run_id=f"judge-controls-{uuid.uuid4().hex}",

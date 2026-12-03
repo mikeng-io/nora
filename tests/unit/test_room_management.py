@@ -39,7 +39,6 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import EditTarget, NormalizedMessage, Quote, Touch
-from nora.obs.metrics import Metrics
 from nora.people import (
     Clarify,
     RoomManagement,
@@ -60,6 +59,7 @@ from nora.testing.managed import (
     FakeTopologySource,
     unavailable_outcome,
 )
+from nora.testing.metrics import metric_readback
 
 WS_ID = "ws-main"
 UNIT_ID = "unit-a"
@@ -919,7 +919,7 @@ async def test_a_down_backend_is_unavailable_never_denied():
 
 def _tool_deps(management, message) -> SimpleNamespace:
     return SimpleNamespace(
-        metrics=Metrics(), room_management=management, message=message
+        metrics=metric_readback(), room_management=management, message=message
     )
 
 
@@ -973,7 +973,7 @@ async def test_the_tool_maps_refusal_clarify_and_unavailable():
 async def test_an_unwired_tool_answers_unavailable_with_no_invocation():
     message = _message("@nora add them", mentions=frozenset({TARGET_ID}))
     for deps in (
-        SimpleNamespace(metrics=Metrics(), room_management=None, message=message),
+        SimpleNamespace(metrics=metric_readback(), room_management=None, message=message),
         _tool_deps(None, None),
     ):
         result = await _tool(deps, action="add")

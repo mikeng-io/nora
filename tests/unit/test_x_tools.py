@@ -20,7 +20,6 @@ from nora.agent.dreamer import UNIT_SAFE_TOOLS
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.domain.models import PersonRef
-from nora.obs.metrics import Metrics
 from nora.testing import FakeMemoryStore, FakeSocialProvider
 from tests.fakes import SinkSender
 
@@ -57,7 +56,7 @@ def _specs(social) -> tuple:
     return ToolRegistry(social=social).specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
         persons=_Persons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room,
+        room=room,
     )
 
 

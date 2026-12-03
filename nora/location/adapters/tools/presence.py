@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo
 
 from nora.agent.room import find_by_name
 from nora.agent.whereis import (
+    PRESENCE_DISCLOSURE_REFUSALS,
+    PRESENCE_DISCLOSURE_WAIVED,
     Whereis,
     _dedupe,
     presence_audience,
@@ -21,7 +23,6 @@ def _make_where_is(deps):
     content_checks = deps.content_checks
     geocoder = deps.geocoder
     location_trusted = deps.location_trusted
-    metrics = deps.metrics
     presence_source = deps.presence_source
     refresher = deps.refresher
     room = deps.room
@@ -44,7 +45,7 @@ def _make_where_is(deps):
             # Presence not wired (offline/eval compositions, or `[presence]`
             # disabled / identity.toml carrying no circle). `unavailable`, never a
             # silent empty — a wiring gap must look like «I could not check», not
-            _record(metrics, "where_is", "unavailable")
+            _record("where_is", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't check where people are right now. Say you have no "
@@ -62,13 +63,12 @@ def _make_where_is(deps):
                 refresher=refresher,
                 geocoder=geocoder,
                 location_trusted=location_trusted,
-                metrics=metrics,
                 content_checks=content_checks,
             ).locate(
                 person,
             )
             if str(out.get("status", "")) == "ok":
-                _record(metrics, "where_is", "ok", age_seconds=out.get("age_seconds"))
+                _record("where_is", "ok", age_seconds=out.get("age_seconds"))
                 # `where_is` carries NO address (position + saved place +
                 # lat/lng only), so the disclosed-live-address set (R-57) is
                 # filled by `reverse_geocode`: the tool that resolves a
@@ -78,7 +78,7 @@ def _make_where_is(deps):
             (r for r in results if r.get("status") != "refused"),
             results[0],
         )
-        _record(metrics, "where_is", str(answer.get("status", "unavailable")))
+        _record("where_is", str(answer.get("status", "unavailable")))
         return answer
 
     return where_is
@@ -159,7 +159,6 @@ def _make__resolve_bound_place(deps):
 def _make__presence_audience(deps):
     content_checks = deps.content_checks
     location_trusted = deps.location_trusted
-    metrics = deps.metrics
     room = deps.room
     _been_everyone = deps._been_everyone
 
@@ -187,11 +186,7 @@ def _make__presence_audience(deps):
         subset_ok = audience != "not_subset"
         unnamed_blocks = audience == "unnamed"
         if view.degraded:
-            if metrics is not None:
-                metrics.inc(
-                    "nora_presence_disclosure_refusals_total",
-                    reason="degraded",
-                )
+            PRESENCE_DISCLOSURE_REFUSALS.add(1, {"reason": 'degraded'})
             log.warning(
                 "%s could not verify the room (degraded): circle=%s location_trusted=%s",
                 tool,
@@ -206,11 +201,7 @@ def _make__presence_audience(deps):
             }
         if unnamed_blocks or not subset_ok:
             reason = "unnamed" if unnamed_blocks else "not_subset"
-            if metrics is not None:
-                metrics.inc(
-                    "nora_presence_disclosure_refusals_total",
-                    reason=reason,
-                )
+            PRESENCE_DISCLOSURE_REFUSALS.add(1, {"reason": reason})
             log.warning(
                 "%s refused (%s): circle=%s unnamed=%d subset_ok=%s location_trusted=%s",
                 tool,
@@ -230,11 +221,7 @@ def _make__presence_audience(deps):
         # A WAIVED guard is counted, not silent — the same DEC-79 rule
         # `Whereis.locate` runs one branch below its own guard.
         if content_checks and view.unnamed > 0 and location_trusted:
-            if metrics is not None:
-                metrics.inc(
-                    "nora_presence_disclosure_waived_total",
-                    reason="unnamed",
-                )
+            PRESENCE_DISCLOSURE_WAIVED.add(1, {"reason": 'unnamed'})
             log.warning(
                 "%s disclosed into a location-trusted room holding %d "
                 "unmapped account(s) (DEC-79 waiver): circle=%s",

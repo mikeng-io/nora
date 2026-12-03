@@ -37,6 +37,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from opentelemetry import trace as otel_trace
+
 from nora.agent import factory
 from nora.agent.dream_guard import DreamGuard
 from nora.agent.reasoning_strip import ReasoningStripWatch
@@ -59,8 +61,6 @@ from nora.domain.turn_deadline import turn_deadline
 from nora.instructions.frontmatter import parse_document
 from nora.language.subagent_render import render_brief
 from nora.obs.logging import bind_tag_id
-from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, span
 
 log = logging.getLogger("nora.app.subagent_runner")
 
@@ -109,14 +109,13 @@ def load_system_prompt(doctrine: Path, constraints: Path) -> str:
 
 class SubagentRunner:
     def __init__(
-        self, *, models: Any, retry: factory.RetryPolicy, metrics: Metrics,
+        self, *, models: Any, retry: factory.RetryPolicy,
         tools: SubagentToolSource, system_prompt: str, skills_dir: Path,
         budget: AdaptorBudget, clock: Callable[[], datetime], tz: str,
         result_caps: Mapping[str, int] | None = None,
     ) -> None:
         self._models = models
         self._retry = retry
-        self._metrics = metrics
         self._tools = tools
         self._system_prompt = system_prompt
         self._skills_dir = skills_dir
@@ -139,16 +138,26 @@ class SubagentRunner:
             "nora.subagent.id": job_id, "nora.subagent.kind": SUBAGENT_KIND,
             "nora.tag_id": request.tag_id or "",
         }
-        with span(
-            "subagent", **{TRACE_KIND: "generation", "nora.dreamer.adaptor": "subagent", **trace},
-        ):
-            progress.trace_id = current_trace_id()
-            outcome = await self._run(
-                job_id=job_id, request=request, brief=brief, requester_name=requester_name,
-                progress=progress, trace=trace,
-            )
-            annotate(**{"nora.outcome": outcome.failure_reason or "done"})
-            return outcome
+        with otel_trace.get_tracer(__name__).start_as_current_span(
+            "subagent", attributes={"nora.dreamer.adaptor": "subagent", **trace},
+        ) as otel_span:
+            try:
+                span_context = otel_trace.get_current_span().get_span_context()
+                progress.trace_id = (
+                    f"{span_context.trace_id:032x}" if span_context.is_valid else None
+                )
+                outcome = await self._run(
+                    job_id=job_id, request=request, brief=brief, requester_name=requester_name,
+                    progress=progress, trace=trace,
+                )
+                otel_trace.get_current_span().set_attributes(
+                    {"nora.outcome": outcome.failure_reason or "done"}
+                )
+                return outcome
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
 
     async def _run(
         self, *, job_id: str, request: LaunchRequest, brief: SubagentBrief,
@@ -244,7 +253,6 @@ class SubagentRunner:
         return DreamGuard(
             adaptor="subagent",
             budgets=dict.fromkeys(names, 0),
-            metrics=self._metrics,
             result_caps=self._result_caps,
             param_names=self._param_names(names),
             per_tool_ceilings=False,
@@ -262,7 +270,7 @@ class SubagentRunner:
             model=self._models.create(), system_prompt=self._system_prompt, tools=tools,
             guard=guard, progress=progress, skills_dir=self._skills_dir,
             reasoning_watch=ReasoningStripWatch(
-                path=dreamer_path("subagent"), metrics=self._metrics,
+                path=dreamer_path("subagent"),
             ),
             trace_attributes=dict(trace), retry=self._retry,
         )

@@ -172,7 +172,7 @@ async def test_composed_analytics_social_reads_obey_current_opt_out(
 
 
 async def test_daemon_refresh_refusal_keeps_watermark_and_health_honest(
-    social, example_config, clean_pg_url, tmp_path, monkeypatch, aiohttp_client,
+    social, example_config, clean_pg_url, tmp_path, monkeypatch, aiohttp_client, recorded_metrics,
 ):
     from nora.analytics import __main__ as daemon
     from nora.infra.sql.rollups import SqlRollupStore
@@ -189,7 +189,7 @@ async def test_daemon_refresh_refusal_keeps_watermark_and_health_honest(
     assert set(last) == set(env.case.people)
     before = await SqlRollupStore(engine).current_build()
     assert before is not None
-    client = await aiohttp_client(daemon._metrics_app(deps))
+    client = await aiohttp_client(daemon._health_app(deps))
     good = await client.get("/health")
     assert good.status == 200 and (await good.json())["subjects"] == 3
     env.case.registry.down = True
@@ -197,7 +197,7 @@ async def test_daemon_refresh_refusal_keeps_watermark_and_health_honest(
     await daemon._tick(deps, last, first)
     assert await SqlRollupStore(engine).current_build() == before
     assert all(value == first[person] for person, value in last.items())
-    assert deps.metrics.get("nora_analytics_rollup_age_seconds", subject=env.case.people[0]) == 30
+    assert recorded_metrics.get("nora.analytics.rollup.age", subject=env.case.people[0]) == 30
     refused = await client.get("/health")
     assert refused.status == 503
     assert (await refused.json())["subjects"] is None

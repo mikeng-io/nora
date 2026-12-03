@@ -137,7 +137,7 @@ async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url,
     cfg["dreamer"]["dir"] = str(ROOT / "nora" / "dreamer")
     cfg["identity_file"] = str(tmp_path / "identity.toml")
     cfg["policy_file"] = str(tmp_path / "policy.toml")
-    cfg["obs"]["metrics"]["port"] = 0
+    cfg["http"]["port"] = 0
     (tmp_path / "identity.toml").write_text(
         "[persons.miles]\nname = \"Miles\"\n[[persons.miles.signal]]\nphone = \"+852111\"\n"
     )
@@ -153,28 +153,26 @@ async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url,
     return path
 
 
-async def test_bridge_mode_builds_the_runtime_and_only_proxies(env):
+async def test_bridge_mode_builds_the_runtime_and_only_proxies(recorded_metrics, env):
     app = await build_app(env)
     try:
         deps = app.deps
         # The runtime is real and complete: elected readers named by the
-        # actual account keys, the inspector on the SAME redis+engine+metrics,
-        # the metrics primed as real series.
+        # actual account keys, the inspector, and the metrics primed as real series.
         rt = deps.bridge_runtime
         assert isinstance(rt, BridgeRuntime)
         assert isinstance(rt.inspector, QueueInspector)
         assert {r.stream for r in rt.readers} == {
             stream_name("signal", "sig-1"), stream_name("discord", "dc-1")}
-        assert all(r._metrics is deps.metrics for r in rt.readers)
         # `get` answers 0 only because prime CREATED the series — an
         # unprimed counter is absent entirely.
-        assert deps.metrics.get(
-            "nora_bridge_queue_events_total",
+        assert recorded_metrics.get(
+            'nora.bridge.queue.events',
             platform="signal", event="claimed") == 0
         assert any(
-            name == "nora_bridge_queue_events_total"
+            name == "nora.bridge.queue.events"
             and ("event", "claimed") in labels
-            for (name, labels) in deps.metrics.snapshot())
+            for (name, labels) in recorded_metrics.snapshot())
         # Queue-only adapters — no SDK listener, no second voice/music owner.
         assert isinstance(deps.registry.adapters["signal"], BridgeAdapter)
         assert not isinstance(deps.registry.adapters["signal"], SignalAdapter)

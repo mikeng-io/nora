@@ -15,6 +15,8 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
+from opentelemetry import trace as otel_trace
+
 from nora.domain.composed import Composed, compose_body, legacy_composed
 
 from ..domain.blocks import (
@@ -59,7 +61,6 @@ from ..language.presence_render import render_presence
 from ..language.profile_render import render_profile, render_profile_people
 from ..language.shared_render import render_shared_state
 from ..language.subagents_render import render_subagents
-from ..obs.tracing import annotate, span
 from .clock import local_now, state_time
 from .lineage import DerivedView, derived_view, memo_permits
 
@@ -1145,109 +1146,105 @@ def build_prefill(
     the same question from THIS conversation's own membership list, and only
     when it is asked.
     """
-    # ONE root per prefill, so which blocks were built, from which reads, at
-    # what size is traced, and a turn that times out or errors INSIDE this
-    # assembly (a block that raises, a slow `_peer_history_block` read) leaves
-    # evidence it started.
-    # Un-rooted deliberately: `build_prefill` is called from both the tag path
-    # (under `engagement`'s root) and the fire path (under its own
-    # `occasion.kind` root, `nora.app.fire`) and from a few offline callers
-    # with no root open at all (`announce`). `span` with no declared
-    # `nora.trace_kind` nests under whichever root is current and, for the
-    # callers with none, is exported as a root of its own (R-76's fail-open
-    # default), never silently dropped.
-    with span("agent.prefill", **{"nora.tag_id": ctx.tag_id}):
-        # ONE read of the clock for the whole prefill, so the time she is told
-        # it is and the time the transcript's ages are measured against come
-        # from the same read: everything below computes on one fixed model of
-        # now.
-        clock = now or local_now()
-        # Lineage, decided ONCE for the whole prefill: the four blocks it
-        # gates (notes, culture, standing) all read this
-        # one view; `<unit_culture>` and `<character>` read none (`_lineage`).
-        view = _lineage(ctx)
-        # RENDER first, DECLARE second, ASSEMBLE third. The order the blocks
-        # reach her comes from `_BLOCKS`, so a block cannot be served without
-        # an entry, and an entry cannot survive a block that stopped rendering.
-        # THE SWITCH (45 §5): with `ctx.profiles` filled, the seven blocks it
-        # replaces are not rendered and their stubs leave the declared list —
-        # the profile blocks take their rows (`_profile_blocks`).
-        switched = bool(ctx.profiles)
-        declared = _declared([
-            # `ToolSurface.prompt_catalogue`: the SAME admitted set the turn's
-            # tools were built from, so it cannot name a tool this turn cannot
-            # load. A parameter rather than a `TagContext` field: it is a fact
-            # about the tools, which are built beside the prefill, not about
-            # what the context assembler read.
-            restamp(render_tool_catalogue(catalogue), _ROW) if catalogue else None,
-            _room_members_block(ctx),
-            None if switched else _restamp(render_self(ctx.self_account, now=clock)),
-            _restamp(render_lessons(ctx.lessons)),
-            _restamp(_presence_block(ctx)),
-            None if switched else _peer_card_block(ctx),
-            None if switched else _peer_history_block(ctx),
-            None if switched else _people_in_window_block(ctx),
-            _restamp(_notes_block(ctx, now=clock, view=view)),
-            _restamp(render_memos(tuple(m for m in ctx.memos
-                                       if memo_permits(m.head, ctx.lineage_room)),
-                                  tz=clock.tzinfo or UTC)),
-            _restamp(_decisions_block(ctx, now=clock)),
-            None if switched else _restamp(_culture_block(ctx, now=clock, view=view)),
-            None if switched else _restamp(render_unit_culture(ctx.unit_culture, now=clock)),
-            None if switched else _restamp(render_character(ctx.character, now=clock)),
-            _restamp(render_computer(ctx.computer)),
-            _restamp(render_documents(ctx.documents)),
-            _restamp(render_subagents(ctx.subagents)),
-            _restamp(_standing_block(ctx, view, now=clock)),
-            _transcript_block(ctx, display_name, clock, context_window),
-            _spoken_turn_block(ctx),
-            _recalled_block(ctx),
-        ])
-        if switched:
-            declared = [
-                b for b in declared if b.name not in _PROFILE_REPLACES
-            ] + _profile_blocks(ctx, now=clock)
-        # WHICH blocks were actually built (non-empty body, `assemble`'s own
-        # test; see `_declared`'s docstring for why a block with nothing to
-        # say is still DECLARED), and AT WHAT SIZE: each block's name already
-        # names its read (`peer_card` is the peer-card store, `notes` is the
-        # note tier, …), so the block name doubles as provenance for where the
-        # bytes came from. Sizes are the rendered body only; the wrapping tag
-        # is the assembler's cost, not the read's.
-        rendered = [b for b in declared if b.body]
-        # LINEAGE, on every mode but `off`: what the four derived blocks
-        # withheld from this room, or would have in `shadow`. The shadow
-        # reading that gates `on` is read from these two attributes.
-        if view is not None and ctx.lineage_room is not None:
-            annotate(**{
-                "nora.prefill.lineage_mode": ctx.lineage_room.mode,
-                "nora.prefill.lineage_withheld": ",".join(
-                    f"{name}:{n}" for name, n in view.withheld
+    with otel_trace.get_tracer(__name__).start_as_current_span(
+        "agent.prefill", attributes={"nora.tag_id": ctx.tag_id}
+    ) as otel_span:
+        try:
+            # ONE read of the clock for the whole prefill, so the time she is told
+            # it is and the time the transcript's ages are measured against come
+            # from the same read: everything below computes on one fixed model of
+            # now.
+            clock = now or local_now()
+            # Lineage, decided ONCE for the whole prefill: the four blocks it
+            # gates (notes, culture, standing) all read this
+            # one view; `<unit_culture>` and `<character>` read none (`_lineage`).
+            view = _lineage(ctx)
+            # RENDER first, DECLARE second, ASSEMBLE third. The order the blocks
+            # reach her comes from `_BLOCKS`, so a block cannot be served without
+            # an entry, and an entry cannot survive a block that stopped rendering.
+            # THE SWITCH (45 §5): with `ctx.profiles` filled, the seven blocks it
+            # replaces are not rendered and their stubs leave the declared list —
+            # the profile blocks take their rows (`_profile_blocks`).
+            switched = bool(ctx.profiles)
+            declared = _declared([
+                # `ToolSurface.prompt_catalogue`: the SAME admitted set the turn's
+                # tools were built from, so it cannot name a tool this turn cannot
+                # load. A parameter rather than a `TagContext` field: it is a fact
+                # about the tools, which are built beside the prefill, not about
+                # what the context assembler read.
+                restamp(render_tool_catalogue(catalogue), _ROW) if catalogue else None,
+                _room_members_block(ctx),
+                None if switched else _restamp(render_self(ctx.self_account, now=clock)),
+                _restamp(render_lessons(ctx.lessons)),
+                _restamp(_presence_block(ctx)),
+                None if switched else _peer_card_block(ctx),
+                None if switched else _peer_history_block(ctx),
+                None if switched else _people_in_window_block(ctx),
+                _restamp(_notes_block(ctx, now=clock, view=view)),
+                _restamp(render_memos(tuple(m for m in ctx.memos
+                                           if memo_permits(m.head, ctx.lineage_room)),
+                                      tz=clock.tzinfo or UTC)),
+                _restamp(_decisions_block(ctx, now=clock)),
+                None if switched else _restamp(_culture_block(ctx, now=clock, view=view)),
+                None if switched else _restamp(render_unit_culture(ctx.unit_culture, now=clock)),
+                None if switched else _restamp(render_character(ctx.character, now=clock)),
+                _restamp(render_computer(ctx.computer)),
+                _restamp(render_documents(ctx.documents)),
+                _restamp(render_subagents(ctx.subagents)),
+                _restamp(_standing_block(ctx, view, now=clock)),
+                _transcript_block(ctx, display_name, clock, context_window),
+                _spoken_turn_block(ctx),
+                _recalled_block(ctx),
+            ])
+            if switched:
+                declared = [
+                    b for b in declared if b.name not in _PROFILE_REPLACES
+                ] + _profile_blocks(ctx, now=clock)
+            # WHICH blocks were actually built (non-empty body, `assemble`'s own
+            # test; see `_declared`'s docstring for why a block with nothing to
+            # say is still DECLARED), and AT WHAT SIZE: each block's name already
+            # names its read (`peer_card` is the peer-card store, `notes` is the
+            # note tier, …), so the block name doubles as provenance for where the
+            # bytes came from. Sizes are the rendered body only; the wrapping tag
+            # is the assembler's cost, not the read's.
+            rendered = [b for b in declared if b.body]
+            # LINEAGE, on every mode but `off`: what the four derived blocks
+            # withheld from this room, or would have in `shadow`. The shadow
+            # reading that gates `on` is read from these two attributes.
+            if view is not None and ctx.lineage_room is not None:
+                otel_trace.get_current_span().set_attributes({
+                    "nora.prefill.lineage_mode": ctx.lineage_room.mode,
+                    "nora.prefill.lineage_withheld": ",".join(
+                        f"{name}:{n}" for name, n in view.withheld
+                    ),
+                })
+            otel_trace.get_current_span().set_attributes({
+                "nora.prefill.blocks_declared": len(declared),
+                "nora.prefill.blocks_rendered": ",".join(b.name for b in rendered),
+                "nora.prefill.blocks_empty": ",".join(
+                    b.name for b in declared if not b.body
                 ),
+                "nora.prefill.size_chars": sum(len(b.body.text) for b in rendered),
             })
-        annotate(**{
-            "nora.prefill.blocks_declared": len(declared),
-            "nora.prefill.blocks_rendered": ",".join(b.name for b in rendered),
-            "nora.prefill.blocks_empty": ",".join(
-                b.name for b in declared if not b.body
-            ),
-            "nora.prefill.size_chars": sum(len(b.body.text) for b in rendered),
-        })
-        return [
-            _message("user", _context_header(header)),
-            _message(
-                "user",
-                # The clock leads the VOLATILE block, not the header: see
-                # `_context_header`'s docstring for the cache reason. It is
-                # still the first thing after the static instructions.
-                #
-                # THE ORDER OF THE BLOCKS BELOW IS `_BLOCKS`, not this
-                # expression; the argument for the sequence is the `order`
-                # column and the comment above that table.
-                _now_line(clock) + assemble(declared),
-            ),
-            _message("assistant", CLOSING_LINE),
-        ]
+            return [
+                _message("user", _context_header(header)),
+                _message(
+                    "user",
+                    # The clock leads the VOLATILE block, not the header: see
+                    # `_context_header`'s docstring for the cache reason. It is
+                    # still the first thing after the static instructions.
+                    #
+                    # THE ORDER OF THE BLOCKS BELOW IS `_BLOCKS`, not this
+                    # expression; the argument for the sequence is the `order`
+                    # column and the comment above that table.
+                    _now_line(clock) + assemble(declared),
+                ),
+                _message("assistant", CLOSING_LINE),
+            ]
+        except BaseException as exc:
+            otel_span.set_attribute("error.type", type(exc).__qualname__)
+            otel_span.set_status(otel_trace.StatusCode.ERROR)
+            raise
 
 
 def _replying_to_block(ctx: TagContext, display_name: str) -> str:

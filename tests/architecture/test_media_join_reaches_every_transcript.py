@@ -128,7 +128,7 @@ _UNJOINED_BY_OWN_SQL = {
         "the point-in-time reconstruction reads `messages` directly and returns "
         "`body` as stored, so a row that had media shows the bare "
         "`[image a3f2c1]` handle rather than what the photo was. `MediaJoin` "
-        "needs a store, a screen and a metrics sink, all above `nora.infra`; "
+        "needs a store and a screen above `nora.infra`; "
         "reaching it from here would invert this module's own layering. The "
         "limitation is stated in the module docstring and is closed by building "
         "the reconstruction's transcript one layer up, not by importing the "

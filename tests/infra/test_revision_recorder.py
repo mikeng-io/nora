@@ -24,7 +24,7 @@ from nora.infra.sql import create_sql_engine
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.snapshot_at import in_force, materialise
 from nora.instructions import DreamerInstructions
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -47,6 +47,7 @@ async def _clock(_engine: Any) -> datetime:
 
 @pytest.mark.fresh_database
 async def test_each_load_is_recorded_and_in_force_answers_by_time(
+    recorded_metrics,
     engine: Any, tmp_path: Path,
 ) -> None:
     doctrine_dir = tmp_path / "doctrine"
@@ -57,13 +58,13 @@ async def test_each_load_is_recorded_and_in_force_answers_by_time(
     config.write_text("# a config\n", encoding="utf-8")
     policy = tmp_path / "policy.toml"
     policy.write_text("# a policy\n", encoding="utf-8")
-    metrics = Metrics()
-    doctrine = DoctrineStore(doctrine_dir, metrics=metrics)
-    dreamer = DreamerInstructions(dreamer_dir, metrics=metrics)
+    metric_readback()
+    doctrine = DoctrineStore(doctrine_dir)
+    dreamer = DreamerInstructions(dreamer_dir)
     recorder = RevisionRecorder(
         store=SqlRevisionStore(engine), doctrine=doctrine, dreamer=dreamer,
         config_files=(("config.toml", config), ("policy.toml", policy)),
-        metrics=metrics, manifest_path=tmp_path / "absent-version.json",
+        manifest_path=tmp_path / "absent-version.json",
         hostname="test-host", environ={"NORA_GIT_SHA": "0" * 40},
     )
 
@@ -72,7 +73,7 @@ async def test_each_load_is_recorded_and_in_force_answers_by_time(
     async with engine.begin() as conn:
         await conn.execute(sa.text("ALTER TABLE deploy_revision RENAME TO deploy_revision_away"))
     await recorder.record_start(started_at=await _clock(engine))
-    assert metrics.get("nora_revision_record_failures_total", kind="deploy") == 1
+    assert recorded_metrics.get('nora.revision.record.failures', kind="deploy") == 1
     async with engine.begin() as conn:
         await conn.execute(sa.text("ALTER TABLE deploy_revision_away RENAME TO deploy_revision"))
     await recorder.poll()  # the deploy retried; no corpus moved, so no second row
@@ -98,7 +99,7 @@ async def test_each_load_is_recorded_and_in_force_answers_by_time(
     assert then.config["identity.toml"] is None  # never recorded: unavailable, not guessed
     assert then.deploy is not None and then.deploy["manifest_status"] == "absent"
     assert then.deploy["git_sha"] == "0" * 40  # the baked sha, the manifest absent
-    assert metrics.get("nora_revision_record_failures_total") == 1  # the one retried
+    assert recorded_metrics.get('nora.revision.record.failures') == 1  # the one retried
 
     out = tmp_path / "restored"
     forced, _written = await materialise(engine, first, out)
@@ -115,7 +116,7 @@ async def test_each_load_is_recorded_and_in_force_answers_by_time(
 
 @pytest.mark.fresh_database
 async def test_instruction_history_cuts_do_not_depend_on_database_clock(
-    engine: Any, tmp_path: Path,
+    recorded_metrics, engine: Any, tmp_path: Path,
 ) -> None:
     def skew_clock(conn, cursor, statement, parameters, context, executemany):
         if statement == "SELECT clock_timestamp()":
@@ -127,7 +128,9 @@ async def test_instruction_history_cuts_do_not_depend_on_database_clock(
         async with engine.connect() as conn:
             database_now = (await conn.execute(sa.text("SELECT clock_timestamp()"))).scalar_one()
         assert database_now > datetime.now(UTC) + timedelta(seconds=4)
-        await test_each_load_is_recorded_and_in_force_answers_by_time(engine, tmp_path)
+        await test_each_load_is_recorded_and_in_force_answers_by_time(
+            recorded_metrics, engine, tmp_path,
+        )
     finally:
         sa.event.remove(engine.sync_engine, "before_cursor_execute", skew_clock)
 

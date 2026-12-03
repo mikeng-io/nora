@@ -32,7 +32,6 @@ quiescence trigger counts messages, and an edit is not one.
 from __future__ import annotations
 
 import dataclasses
-from typing import Any
 
 from nora.domain.models import EditedMessage, NormalizedMessage
 from nora.domain.ports import EngageDecision, EngagePolicy
@@ -42,9 +41,8 @@ from . import gate as gate_stage
 
 async def run(
     *, message: NormalizedMessage, previous: EditedMessage, policy: EngagePolicy,
-    metrics: Any,
 ) -> EngageDecision:
-    now = await gate_stage.run(message=message, policy=policy, metrics=metrics)
+    now = await gate_stage.run(message=message, policy=policy)
     if not now.engage:
         return dataclasses.replace(now, relevance_gate=False)
     if previous.replies_to_nora:
@@ -55,7 +53,7 @@ async def run(
         message=dataclasses.replace(
             message, body=previous.body or "", mentions=previous.mentions,
         ),
-        policy=policy, metrics=metrics,
+        policy=policy,
     )
     if before.engage:
         return EngageDecision(engage=False, reason="edit_already_addressed")

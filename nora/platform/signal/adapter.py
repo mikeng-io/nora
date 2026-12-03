@@ -21,7 +21,7 @@ from ...domain.ports import (
 from .listener import SignalListener
 from .parser import parse_event
 from .react import SignalReactor
-from .self_id import MetricsSink, derive_identifiers
+from .self_id import derive_identifiers
 from .send import SignalSender
 
 
@@ -29,16 +29,12 @@ class SignalAdapter(DegradeLatch):
     platform = "signal"
 
     def __init__(
-        self, base_url: str, account: str, *, metrics: MetricsSink,
+        self, base_url: str, account: str, *,
         dm_recipients: Set[str] = frozenset(),
         on_consent: Callable[[dict], Awaitable[bool]] | None = None,
         dm_gate: Callable[[str], Awaitable[bool]] | None = None,
     ) -> None:
-        """`metrics` is required, not optional with a null default: identity
-        enrichment degrading uncounted is R-17's entire subject, and an optional
-        collaborator is how it stayed uncounted before.
-
-        `dm_recipients` is every direct address in `identity.toml`; the sender
+        """`dm_recipients` is every direct address in `identity.toml`; the sender
         refuses a direct message to anything else.
 
         `on_consent` is the narrow link-consent seam (`account-linking.md`):
@@ -49,7 +45,6 @@ class SignalAdapter(DegradeLatch):
         consumed, so a consent attempt can never fall through into a room."""
         self._base_url = base_url
         self._account = account
-        self._metrics = metrics
         self._listener = SignalListener(base_url)
         self._sender = SignalSender(base_url, dm_recipients=dm_recipients, dm_gate=dm_gate)
         self._reactor = SignalReactor(base_url)
@@ -71,7 +66,7 @@ class SignalAdapter(DegradeLatch):
         """
         if self._identity is None:
             identifiers = await derive_identifiers(
-                self._base_url, self._account, metrics=self._metrics,
+                self._base_url, self._account,
                 platform=self.platform,
             )
             self._identity = PlatformIdentity(

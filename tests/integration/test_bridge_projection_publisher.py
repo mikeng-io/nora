@@ -187,6 +187,7 @@ def _launch(
     out_dir.mkdir()
     env = {
         **os.environ,
+        "OTEL_SDK_DISABLED": "true",
         "NORA_BRIDGE_ACCOUNT_KEY": account_key,
         "PYTHONUNBUFFERED": "1",
     }
@@ -321,6 +322,7 @@ def test_entry_refuses_without_account_key(tmp_path: Path):
     out_dir = tmp_path / "bridge-projection"
     out_dir.mkdir()
     env = {k: v for k, v in os.environ.items() if k != "NORA_BRIDGE_ACCOUNT_KEY"}
+    env["OTEL_SDK_DISABLED"] = "true"
     result = subprocess.run(  # noqa: S603 — fixed argv, synthetic local files
         [
             sys.executable,
@@ -375,6 +377,7 @@ def test_fleet_publishes_all_platforms_with_per_platform_legs(tmp_path: Path):
     out_dir.mkdir()
     env = {
         **os.environ,
+        "OTEL_SDK_DISABLED": "true",
         "SIGNAL_BRIDGE_ACCOUNT_KEY": ACCOUNT_KEY,
         "PYTHONUNBUFFERED": "1",
     }

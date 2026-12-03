@@ -39,7 +39,7 @@ from nora.domain.documents_context import (
     DocumentLine,
     DocumentsView,
 )
-from nora.obs.metrics import Metrics
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger("nora.documents.context")
 
@@ -51,7 +51,6 @@ class DocumentsContextReader:
         store: DocumentStore,
         room_ids: Callable[[str, str], frozenset[str]],
         clock: Callable[[], datetime],
-        metrics: Metrics,
         shown: int = DOCUMENTS_SHOWN,
         put_away: int = PUT_AWAY_SHOWN,
         timeout: float = 1.0,
@@ -65,7 +64,6 @@ class DocumentsContextReader:
         self._room_ids = room_ids
         self._rooms_of = rooms_of
         self._clock = clock
-        self._metrics = metrics
         self._shown = shown
         self._put_away = put_away
         self._timeout = timeout
@@ -129,7 +127,7 @@ class DocumentsContextReader:
             )
         except Exception:
             log.exception("documents context read failed")
-            self._metrics.inc("nora_errors_total", stage="documents_context", platform=platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'documents_context', "platform": platform})
             return DocumentsView(
                 lines=(), now=self._clock(), unavailable=True, room=f"{platform}:{conversation_id}"
             )

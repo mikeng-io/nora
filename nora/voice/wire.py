@@ -14,7 +14,6 @@ from nora.infra.sql.music_session import SqlMusicSessionStore
 from nora.infra.tts import TextFormatter as SpeechTextFormatter
 from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
-from nora.obs.metrics import Metrics
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_control import (
     BridgeDiscordPresence,
@@ -42,7 +41,7 @@ class SpeechWiring:
     voice_hub: Any
 
 
-def speech(_discord_bridge, allowlist, cfg, engine, metrics) -> SpeechWiring:
+def speech(_discord_bridge, allowlist, cfg, engine) -> SpeechWiring:
 
     # Resolved here, not inside AdapterRegistry — the same convention every other `*_env`
     # secret (the LLM key, the route key) follows: composition.py reads the environment once
@@ -79,7 +78,6 @@ def speech(_discord_bridge, allowlist, cfg, engine, metrics) -> SpeechWiring:
             # her life (boot, and after a version conflict) and otherwise believes a track is
             # playing until an event says otherwise — which a wedged controller never sends.
             read_playback=voice_hub.read_playback if voice_hub is not None else None,
-            metrics=metrics,
             generation_probe=voice_hub.generation_for if voice_hub is not None else None,
             drop_voice_session=voice_hub.drop if voice_hub is not None else None,
             exit_voice_session=voice_hub.exit if voice_hub is not None else None,
@@ -127,7 +125,7 @@ class SpeakerWiring:
     speaker: Any
 
 
-def speaker(cfg, doctrine_store, metrics) -> SpeakerWiring:
+def speaker(cfg, doctrine_store) -> SpeakerWiring:
 
     speaker: Speaker | None = None
     if cfg.speech.tts.enabled:
@@ -144,7 +142,7 @@ def speaker(cfg, doctrine_store, metrics) -> SpeakerWiring:
                 emotion=cfg.speech.tts.emotion or None,
                 text_normalization=cfg.speech.tts.text_normalization,
                 pronunciation=tuple(cfg.speech.tts.pronunciation),
-                formatter=_speech_formatter(cfg, doctrine_store, metrics),
+                formatter=_speech_formatter(cfg, doctrine_store),
             )
         else:
             log.warning(
@@ -286,7 +284,6 @@ def platforms(
 def _speech_formatter(
     cfg: Any,
     prompts: DoctrineStore,
-    metrics: Metrics,
 ) -> SpeechTextFormatter | None:
     """`[speech.tts.format]`'s formatter, or None."""
     fmt = cfg.speech.tts.format
@@ -313,7 +310,6 @@ def _speech_formatter(
             agent_name="speech-format",
         ),
         prompts=prompts,
-        metrics=metrics,
         timeout_seconds=fmt.timeout_seconds,
         min_chars=fmt.min_chars,
         max_chars=fmt.max_chars,

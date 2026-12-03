@@ -65,9 +65,9 @@ from pathlib import Path
 from typing import Any
 
 import aiohttp
+from aiohttp import web
 
 from nora.config_reload import POLL_SECONDS, ReloadFiles
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 
 __all__ = [
@@ -387,7 +387,6 @@ class ProjectionPublisher:
     def __init__(
         self, *, platform: str, config_path: Path, out_dir: Path,
         account_key: str, config_loader: Callable[[Path], Any], ack_emoji: str,
-        metrics: Metrics | None = None,
         self_url: str | None = None, self_token: str | None = None,
         reads_url: str | None = None,
     ) -> None:
@@ -404,7 +403,6 @@ class ProjectionPublisher:
         self.account_key = account_key
         self._config_loader = config_loader
         self._ack_emoji = ack_emoji
-        self.metrics = metrics if metrics is not None else Metrics()
         self.self_url = self_url
         self._reads_url = reads_url
         self._self_token = self_token
@@ -459,7 +457,6 @@ class ProjectionPublisher:
                     identity_path=self._cfg.identity_file,
                     ai_peer=self._cfg.honcho.ai_peer,
                     default_workspace=self._cfg.honcho.workspace_id,
-                    metrics=self.metrics,
                     policy_channels=self._directory,
                 )
             except Exception as exc:  # noqa: BLE001 — deny, keep running
@@ -644,7 +641,7 @@ class ProjectionPublisher:
 
     async def run(self, *, health_port: int = 0) -> None:
         """The long-running loop: tick on the existing reload cadence, forever,
-        whether or not the app process exists. Optional /health + /metrics."""
+        whether or not the app process exists. Optional /health and /live."""
         health = (
             asyncio.create_task(self._serve_health(health_port))
             if health_port else None
@@ -668,12 +665,9 @@ class ProjectionPublisher:
     # ---- observability -----------------------------------------------------
 
     async def _serve_health(self, port: int) -> None:
-        from aiohttp import web
-
         app = web.Application()
         app.router.add_get("/health", self._health)
         app.router.add_get("/live", _live)
-        app.router.add_get("/metrics", self._metrics)
         runner = web.AppRunner(app, access_log=None)
         await runner.setup()
         # All interfaces: this endpoint is read by a healthcheck from OUTSIDE
@@ -684,18 +678,11 @@ class ProjectionPublisher:
         await asyncio.Event().wait()
 
     async def _health(self, _request: Any) -> Any:
-        from aiohttp import web
-
         st = self.status()
         return web.json_response(
             {"ok": st["ok"], "detail": None if st["ok"] else "stale", **st},
             status=200 if st["ok"] else 503,
         )
-
-    async def _metrics(self, _request: Any) -> Any:
-        from aiohttp import web
-
-        return web.Response(text=self.metrics.render())
 
 
 async def _live(_request: Any) -> Any:
@@ -703,27 +690,23 @@ async def _live(_request: Any) -> Any:
     signal (503 while any grant may be stale); a container orchestrator that
     would restart or gate on staleness MUST probe this route instead, the
     same shape as the sibling bridges' healthy-but-degraded /health."""
-    from aiohttp import web
-
     return web.json_response({"live": True})
 
 
 async def run_fleet(
     publishers: Iterable[ProjectionPublisher], *, health_port: int = 0,
-    metrics: Metrics | None = None,
 ) -> None:
     """One process hosting every platform's publisher (`--all` mode).
 
     Each publisher keeps its own loop, file and staleness ledger; the shared
     surface aggregates their `status()` honestly — `/health` is 200 only when
     EVERY running publisher is fresh, `/live` answers while the process
-    serves, and `/metrics` renders the one shared registry the fleet was
-    built with. A platform's failure degrades its own grants, never a
+    serves. A platform's failure degrades its own grants, never a
     sibling's: one bridge down cannot starve another platform's file.
     """
     pubs = list(publishers)
     aggregate = (
-        asyncio.create_task(_serve_fleet_health(pubs, health_port, metrics))
+        asyncio.create_task(_serve_fleet_health(pubs, health_port))
         if health_port else None
     )
     try:
@@ -735,11 +718,7 @@ async def run_fleet(
                 await aggregate
 
 
-async def _serve_fleet_health(
-    pubs: list[ProjectionPublisher], port: int, metrics: Metrics | None,
-) -> None:
-    from aiohttp import web
-
+def _fleet_health_app(pubs: list[ProjectionPublisher]) -> web.Application:
     async def health(_request: Any) -> Any:
         platforms = {p.platform: p.status() for p in pubs}
         ok = all(st["ok"] for st in platforms.values())
@@ -749,9 +728,11 @@ async def _serve_fleet_health(
     app = web.Application()
     app.router.add_get("/health", health)
     app.router.add_get("/live", _live)
-    if metrics is not None:
-        app.router.add_get(
-            "/metrics", lambda _req: web.Response(text=metrics.render()))
+    return app
+
+
+async def _serve_fleet_health(pubs: list[ProjectionPublisher], port: int) -> None:
+    app = _fleet_health_app(pubs)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", port)  # noqa: S104

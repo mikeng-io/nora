@@ -253,7 +253,7 @@ computerd reads its bearer token when `nora-computer serve` starts it, and **nor
 reads `NORA_COMPUTER_TOKEN` from the environment when her container is created**
 (`docker-compose.yml` passes it through `environment:`). So restarting the unit
 alone, which this file used to say, leaves nora holding the old token: every
-computer call is a 401 and `nora_computer_up` goes to 0 (`ComputerDown` fires after
+computer call is a 401 and `nora.computer.up` goes to 0 (`ComputerDown` fires after
 5 minutes). `/v1/health` stays green throughout, which is why `nora-computer
 status` reads `computerd=up` and not `healthy` in that state.
 
@@ -297,9 +297,8 @@ step 4 recreates nora):
    curl -s -o /dev/null -w 'old token: %{http_code}\n' -H @/tmp/h.old -H 'Content-Type: application/json' -d "$B" $U   # 401
    curl -s -o /dev/null -w 'new token: %{http_code}\n' -H @/tmp/h.new -H 'Content-Type: application/json' -d "$B" $U   # 200
    rm -f /tmp/h.old /tmp/h.new
-   curl -s localhost:9100/metrics | grep '^nora_computer_up'  # ... 1.0, from nora's own side
    ```
-   Old token 401 and new token 200 means computerd took it; `nora_computer_up` 1.0
+   Old token 401 and new token 200 establish the rotation. In SigNoz, `nora.computer.up` at 1.0
    means **nora holds it** (the gauge reads 1 only after a call or the 30-second
    probe got an answer, so give it a minute).
 7. The rotation is an audit row: `token_rotation` with the two fingerprints (never a

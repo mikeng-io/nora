@@ -12,10 +12,11 @@ import time
 
 import pytest
 
+from nora.doctrine.loader import RELOAD_FAILURES_COUNTER
 from nora.instructions.reload import DirectoryWatcher
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
-COUNTER = "nora_doctrine_reload_failures_total"   # a name Metrics already declares
+COUNTER = "nora.doctrine.reload.failures"   # a name RecordedMetrics already declares
 
 
 class Boom(Exception):
@@ -31,8 +32,8 @@ def _touch_newer(path, text):
 
 def _watcher(d, scan, *, metrics=None, reload="mtime"):
     return DirectoryWatcher(
-        d, scan=scan, metrics=metrics or Metrics(), subject="doctrine",
-        failure_counter=COUNTER, error=Boom, log=logging.getLogger("test.reload"),
+        d, scan=scan, subject="doctrine",
+        failure_counter=RELOAD_FAILURES_COUNTER, error=Boom, log=logging.getLogger("test.reload"),
         reload=reload,
     )
 
@@ -117,7 +118,7 @@ def test_a_failing_rescan_keeps_the_last_good_value_and_counts_it(corpus, caplog
             raise Boom("a.md: broken")
         return "good"
 
-    metrics = Metrics()
+    metrics = metric_readback()
     watcher = _watcher(corpus, scan, metrics=metrics)
     assert watcher.current() == "good"
 
@@ -270,7 +271,7 @@ def test_a_file_vanishing_beside_a_good_scan_is_not_a_failure(corpus, monkeypatc
         return real(directory, glob)
 
     monkeypatch.setattr(reload_module, "texts_under", flaky)
-    metrics = Metrics()
+    metrics = metric_readback()
     watcher = _watcher(corpus, lambda: "ok", metrics=metrics)
     assert watcher.current() == "ok"
     assert watcher.failures == 0 and metrics.get(COUNTER) == 0

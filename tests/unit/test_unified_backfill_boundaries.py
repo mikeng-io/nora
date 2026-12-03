@@ -146,7 +146,7 @@ async def test_catch_up_preserves_reminder_unit_scope_and_selected_graph_anchors
         async def walk(self, seeds, query):
             walked.append((seeds, query))
             return Subgraph("ok")
-    memory = WakeMemory(graph=Graph(), records=None, metrics=None, content_checks=False)
+    memory = WakeMemory(graph=Graph(), records=None, content_checks=False)
     state = SimpleNamespace(unit="u1", now_ms=100, historical=False,
         items_by_index=dict(enumerate(agenda.items)), memory_items={},
         graph_fetched=GraphFetched(), shown_keys=set())
@@ -178,7 +178,7 @@ async def test_historical_proposal_result_uses_safe_graph_payload():
             return (Admission(relations=(relation,)), [],
                     {"report": {0: {"status": "saved", "kind": "relation"}},
                      "claims": {}})
-    memory = WakeMemory(records=Records(), graph=Graph(), metrics=None, content_checks=False)
+    memory = WakeMemory(records=Records(), graph=Graph(), content_checks=False)
     memory.admission = Admitter()
     state = SimpleNamespace(unit="u1", session_id=1, historical=True,
         memory_items={0: ComprehendItem(WorkItem("s", ("stimulus", "1"), "u1", "h", AT),
@@ -215,7 +215,7 @@ async def test_prepared_input_hash_ignores_source_and_person_iteration_order():
             WorkItem("read", ("social", "generated-read"), "u1", "", AT),
             tuple(sources), "signal", "room-1")
         memory = WakeMemory(graph=FakeMemoryGraph(), records=records,
-                            metrics=None, content_checks=False)
+                            content_checks=False)
         state = SimpleNamespace(unit="u1", session_id=1, historical=True,
             now_ms=int(AT.timestamp() * 1000), memory_items={},
             graph_fetched=GraphFetched(), shown_keys=set(),

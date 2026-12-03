@@ -18,8 +18,8 @@ from nora.language.character import (
     NoraEvidence,
     NoraKey,
 )
-from nora.obs.metrics import Metrics
 from nora.testing import InMemoryCharacterEvidence, InMemoryCultureStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 T0 = 1_790_000_000_000
 NOW = datetime.fromtimestamp((T0 + 86_400_000) / 1000, tz=UTC)
@@ -45,12 +45,12 @@ EPISODES = (
 
 
 def _adaptor(store: InMemoryCultureStore | None = None,
-             metrics: Metrics | None = None) -> CharacterNoraAdaptor:
+             metrics: RecordedMetrics | None = None) -> CharacterNoraAdaptor:
     return CharacterNoraAdaptor(
         culture=store or InMemoryCultureStore(),
         evidence=NoraEvidence(store=InMemoryCharacterEvidence(), keys={KEY: NK}),
         keys={KEY: NK}, name_of=lambda pid: {"ada": "Ada"}.get(pid or "", "someone"),
-        metrics=metrics, clock=lambda: NOW,
+        clock=lambda: NOW,
     )
 
 
@@ -69,15 +69,15 @@ async def test_each_episode_is_handed_as_her_send_paired_with_what_followed():
     assert "spoofed" not in out and "+852" not in out
 
 
-async def test_a_revision_citing_only_her_own_sends_is_refused_by_the_echo_rule():
+async def test_a_revision_citing_only_her_own_sends_is_refused_by_the_echo_rule(recorded_metrics):
     """THE ECHO RULE, enforced in the verb: citations that are all her own
     sends are refused with `echo`, and nothing is staged."""
-    m = Metrics()
+    m = metric_readback()
     adaptor = _adaptor(metrics=m)
     revise, _keep = await _verbs(adaptor)
     answer = await revise(entity="nora", body="I make plans", citations=["100", "110"])
     assert (answer["status"], answer["reason"]) == ("refused", "echo")
-    assert m.get("nora_character_session_total", kind="nora", outcome="refused") == 1
+    assert recorded_metrics.get('nora.character.session', kind="nora", state="refused") == 1
 
 
 async def test_an_episode_or_someone_elses_reply_grounds_a_revision():

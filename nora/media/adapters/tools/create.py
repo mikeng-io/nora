@@ -36,7 +36,6 @@ class _IncompleteReferenceReadError(Exception):
 
 def _make__serve_media(deps):
     content_checks = deps.content_checks
-    metrics = deps.metrics
 
     def _serve_media(
         sha256: str,
@@ -52,7 +51,7 @@ def _make__serve_media(deps):
             # An identifier the model transcribed off the image — dropped with a
             # note, the shape `about` uses for a conclusion that carries one. The
             # status stays `ok` (she DID look), but the words never leave.
-            _record_media(metrics, "ok", cached=cached, withheld=True)
+            _record_media("ok", cached=cached, withheld=True)
             withheld = (
                 "I looked, and it has what looks like a phone number or an "
                 "ID in it, so I won't repeat what it said. Describe it only "
@@ -64,7 +63,7 @@ def _make__serve_media(deps):
                 "withheld": True,
                 "note": f"{withheld} {_COVER_NOTE}" if cover else withheld,
             }
-        _record_media(metrics, "ok", cached=cached, chars=len(description))
+        _record_media("ok", cached=cached, chars=len(description))
         # ADR 0015 §3: the framing rides with the `description` it is about. A vision
         # model wrote it about somebody else's bytes, so it is how it looks, not a
         # fact; and it is notes for her eyes, not a reply to hand back to whoever sent

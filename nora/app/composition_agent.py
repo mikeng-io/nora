@@ -109,7 +109,7 @@ def build_registry(
     geocoder: Any, giphy_client: Any, image_generator: Any, image_refs_allowed: Any,
     ledger_store: Any, lineage: Any, mcp_tool_groups: Any, media_descriptions: Any,
     media_join: Any, media_objects: Any, memo_store: Any, memory_search: Any,
-    metrics: Any, mobility: Any, music_bridge: Any, note_store: Any,
+    mobility: Any, music_bridge: Any, note_store: Any,
     observation_store: Any, persons: Any, presence_circles: Any, presence_reader: Any,
     presence_store: Any, profile_index: Any, profile_reader: Any, reaction_picker: Any,
     refresher: Any, relay: Any, reminder_caps: Any, reminders: Any,
@@ -134,7 +134,7 @@ def build_registry(
         ledger_store=ledger_store, lineage=lineage, mcp_tool_groups=mcp_tool_groups,
         media_descriptions=media_descriptions, media_join=media_join,
         media_objects=media_objects, memo_store=memo_store, memory_search=memory_search,
-        metrics=metrics, mobility=mobility, music_bridge=music_bridge,
+        mobility=mobility, music_bridge=music_bridge,
         note_store=note_store, observation_store=observation_store, persons=persons,
         presence_circles=presence_circles, presence_reader=presence_reader,
         presence_store=presence_store, profile_index=profile_index,
@@ -155,7 +155,7 @@ def _build_tool_registry(
     reaction_picker: Any, steam_client: Any, cfg: Any, route_client: Any,
     computer_admission: Any, computer_sessions: Any, video_desk: Any, fetch_client: Any,
     persons: Any, computer_leases: Any, media_descriptions: Any, media_join: Any,
-    geocoder: Any, metrics: Any, note_store: Any, media_objects: Any,
+    geocoder: Any, note_store: Any, media_objects: Any,
     computer_dm_scope_for: Any, content_checks: Any, culture_reader: Any,
     subagent_desk: Any, giphy_client: Any, discord_presence: Any, computer: Any,
     presence_store: Any, mcp_tool_groups: Any, image_generator: Any, ledger_store: Any,
@@ -175,7 +175,7 @@ def _build_tool_registry(
         # `[external_files]` (ships off): the source a shared file link is
         # opened through; None answers the open `unavailable`.
         external_files=external_files_source(
-            cfg, google=google_credentials(cfg, metrics=metrics)
+            cfg, google=google_credentials(cfg)
         ),
         google_account=cfg.google.account,
         subagent=subagent_desk,
@@ -475,7 +475,7 @@ class SubagentBackendWiring:
 def backend(
     audit: Any, cfg: Any, clock: Any, compute_backends: Any,
     compute_jobs: Any, computer_admission: Any, computer_scope_for: Any, memory: Any,
-    metrics: Any, model_client_for: Any, persons: Any, registry: Any,
+    model_client_for: Any, persons: Any, registry: Any,
     rosters: Any, route_model: Any, subagent_desk: Any, subagents_context: Any,
     tier: Any, tool_registry: Any, access: Any = None,
 ) -> SubagentBackendWiring:
@@ -492,7 +492,6 @@ def backend(
             store=audit,
             persons=persons,
             honcho=memory,
-            metrics=metrics,
             rosters=rosters,
             self_ids=registry.self_aliases(),
             clock=clock,

@@ -8,7 +8,7 @@ Run it ON the deploy host, from a worktree at the source's migration head,
 against the eval clone (never production itself), after the clone was taken
 AFTER the turn:
 
-1. Pick a tag turn in Langfuse (nora-readback has the authenticated read)
+1. Pick a tag turn in SigNoz (nora-readback has the authenticated read)
    and note its trace's start time and its tag message. From its agent
    GENERATION's input, save the SECOND user message's text (the clock line,
    then the blocks) to a file, e.g. `/tmp/turn-prefill.txt`. The file holds

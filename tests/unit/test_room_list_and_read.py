@@ -28,7 +28,6 @@ from nora.domain.models import NormalizedMessage
 from nora.domain.ports import AdapterHealth
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.transit import TransitClient
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy, load_policy
 from nora.testing import (
@@ -173,7 +172,7 @@ def _tools(policy, persons, store, *, reader=..., adapters=None, rosters=None,
     tools = build_tools(
         store=store, conversation_id=conversation_id,
         conversation_type=conversation_type, persons=persons,
-        honcho=FakeMemoryStore(), deliverer=SinkSender(), metrics=metrics or Metrics(),
+        honcho=FakeMemoryStore(), deliverer=SinkSender(),
         room=room, transit_source=_UNREACHABLE_TRANSIT, rooms=reader,
         clock=lambda: NOW,
         culture=culture,

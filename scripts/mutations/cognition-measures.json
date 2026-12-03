@@ -2,9 +2,9 @@
   {
     "name": "5: a fired self-wake is not counted",
     "file": "nora/app/cognition_session.py",
-    "old": "                        self._inc(\"nora_self_wake_total\", outcome=\"fired\")",
-    "new": "                        pass",
-    "target": "tests/unit/test_cognition_session_lifecycle.py -k moved_self_wake_fires_once"
+    "old": "                        SELF_WAKE.add(1, {\"event\": 'fired'})\n",
+    "new": "                        pass\n",
+    "target": "tests/unit/test_cognition_session_lifecycle.py::test_a_moved_self_wake_fires_once_at_the_new_time_and_never_at_the_old"
   },
   {
     "name": "5: the live runner reads no usage",
@@ -12,13 +12,6 @@
     "old": "            total = (\n                reservation.spent if reservation is not None\n                else _total_tokens(result) if result is not None\n                else _usage(_agent_usage(agent)) if agent is not None\n                else None\n            )",
     "new": "            total = None",
     "target": "tests/unit/test_cognition_agent_runner.py -k tokens_the_loop_spent"
-  },
-  {
-    "name": "5: a metric the code records is not declared",
-    "file": "nora/obs/metric_specs.py",
-    "old": "        \"nora_self_wake_total\",\n        \"Self-wake calls",
-    "new": "        \"nora_self_wake_total_x\",\n        \"Self-wake calls",
-    "target": "tests/architecture/test_every_recorded_metric_is_declared.py"
   },
   {
     "name": "E2: a provider's zero usage is counted as a zero",
@@ -54,13 +47,6 @@
     "old": "        except Exception:\n            log.exception(\n                \"could not retract superseded self-wake %s; it may fire beside %s\",",
     "new": "        except ZeroDivisionError:\n            log.exception(\n                \"could not retract superseded self-wake %s; it may fire beside %s\",",
     "target": "tests/unit/test_cognition_session_failures.py -k superseding_wake_at_whose_retract_fails"
-  },
-  {
-    "name": "R3-1: a counter that fails turns a write into an error",
-    "file": "nora/app/cognition_session.py",
-    "old": "        except Exception:\n            log.exception(\"could not count %s\", name)",
-    "new": "        except ZeroDivisionError:\n            log.exception(\"could not count %s\", name)",
-    "target": "tests/unit/test_cognition_session_failures.py -k counter_that_raises_after_a_write"
   },
   {
     "name": "R3-2: standing_revise reads the overlay outside the lock",

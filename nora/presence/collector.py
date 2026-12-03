@@ -11,14 +11,44 @@ import logging
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+
+from opentelemetry.metrics import get_meter
 
 from nora.domain.ports import SourceHealthLog
 from nora.domain.presence import PresenceFix
 from nora.domain.presence_circles import CircleObservation, checked_observations
 from nora.infra.life360 import CircleRead, Life360Client, Member, ReadStatus
 from nora.infra.sql.presence import PresenceStore
+from nora.obs.logging import STAGE_UNAVAILABLE
 from nora.people import ManagedPresenceAccounts
+
+_meter = get_meter(__name__)
+_PRESENCE_CANARY = _meter.create_counter(
+    "nora.presence.canary",
+    description="Presence collector canary trips, by reason (non_json / empty_circle)",
+)
+_PRESENCE_FIXES = _meter.create_counter(
+    "nora.presence.fixes",
+    description="New location fixes written, by circle and wire state",
+)
+_PRESENCE_LAST_COLLECTION_AGE = _meter.create_gauge(
+    "nora.presence.last.collection.age",
+    description="Seconds since this circle's last SUCCESSFUL collection",
+    unit="s",
+)
+_PRESENCE_MEMBER_STATES = _meter.create_counter(
+    "nora.presence.member.states",
+    description="Presence members read, by wire state",
+)
+_PRESENCE_PLACE_READS = _meter.create_counter(
+    "nora.presence.place.reads",
+    description="Saved-place reads, by circle and outcome",
+)
+_PRESENCE_READS = _meter.create_counter(
+    "nora.presence.reads",
+    description="Circle reads, by circle and outcome",
+)
+
 
 log = logging.getLogger("nora.presence.collector")
 
@@ -69,7 +99,6 @@ class PresenceCollector:
         cadence_seconds: float,
         cadence_moving_seconds: float | None = None,
         cadence_still_seconds: float | None = None,
-        metrics: Any = None,
         health_log: SourceHealthLog | None = None,
         managed_accounts: ManagedPresenceAccounts | None = None,
     ) -> None:
@@ -92,7 +121,6 @@ class PresenceCollector:
         self._cadence_still_seconds = (
             cadence_still_seconds if cadence_still_seconds is not None else cadence_seconds
         )
-        self._metrics = metrics
         self._last_success_ms: dict[str, int] = {}
         # When each circle was FIRST attempted. The liveness age falls back to
         # this until a circle's first success, so a from-boot-broken collector
@@ -159,13 +187,17 @@ class PresenceCollector:
         """
         self._first_seen_ms.setdefault(circle.circle_id, now_ms)
         read = await self._client.read_circle(circle_id=circle.circle_id, now_ms=now_ms)
-        self._count("nora_presence_reads_total", circle=circle.circle_id, status=read.status.value)
+        _PRESENCE_READS.add(1, {
+            "circle": circle.circle_id,
+            "outcome": "ok" if read.status is ReadStatus.OK else "unavailable",
+            "reason": read.status.value,
+        })
 
         self._observe(circle, read, now_ms=now_ms)
         if read.status is ReadStatus.CHALLENGE:
             # The client already alarmed `nora_presence_auth_alarms_total`; the
             # canary is the collector's own view of the same breakage.
-            self._count("nora_presence_canary_total", reason="non_json")
+            _PRESENCE_CANARY.add(1, {"reason": 'non_json'})
         if read.status is not ReadStatus.OK:
             self._publish_liveness(circle.circle_id, now_ms)
             await self._record_poll(circle.circle_id, read.status.value, now_ms)
@@ -179,7 +211,7 @@ class PresenceCollector:
             # heartbeat reports age 0 (green) during the exact outage it exists to
             # expose. Publish liveness so the age keeps climbing from
             # the last real success, then stop before pretending a fix was written.
-            self._count("nora_presence_canary_total", reason="empty_circle")
+            _PRESENCE_CANARY.add(1, {"reason": 'empty_circle'})
             self._publish_liveness(circle.circle_id, now_ms)
             # Not `ok`: the read returned, and it is the breakage (the canary).
             await self._record_poll(circle.circle_id, "empty_circle", now_ms)
@@ -187,7 +219,7 @@ class PresenceCollector:
 
         moving = False
         for member in read.members:
-            self._count("nora_presence_member_states_total", wire_state=member.wire_state.value)
+            _PRESENCE_MEMBER_STATES.add(1, {"wire_state": member.wire_state.value})
             if member.is_driving:
                 moving = True
             try:
@@ -234,7 +266,7 @@ class PresenceCollector:
             log.exception("presence poll health row not written")
             ok = False
         if not ok:
-            self._count("nora_errors_total", stage="source_health")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'source_health'})
 
     async def _refresh_places(self, circle: CircleSpec, *, now_ms: int) -> None:
         """Fetch the circle's saved places if due. NEVER raises.
@@ -257,9 +289,11 @@ class PresenceCollector:
         if due_after is not None and now_ms < due_after:
             return
         read = await self._client.read_places(circle_id=cid, now_ms=now_ms)
-        self._count(
-            "nora_presence_place_reads_total", circle=cid, status=read.status.value,
-        )
+        _PRESENCE_PLACE_READS.add(1, {
+            "circle": cid,
+            "outcome": "ok" if read.status is ReadStatus.OK else "unavailable",
+            "reason": read.status.value,
+        })
         if read.status is not ReadStatus.OK:
             self._places_failures[cid] = failures = self._places_failures.get(cid, 0) + 1
             backoff = min(self._cadence_seconds * (2**failures), MAX_BACKOFF_SECONDS)
@@ -339,11 +373,10 @@ class PresenceCollector:
             log.exception("presence record failed for %s", person_id)
             return False
         if written:
-            self._count(
-                "nora_presence_fixes_total",
-                circle=circle.circle_id,
-                wire_state=member.wire_state.value,
-            )
+            _PRESENCE_FIXES.add(1, {
+                "circle": circle.circle_id,
+                "wire_state": member.wire_state.value,
+            })
         return written
 
     def _member_for(self, person_id: str) -> tuple[CircleSpec, str] | None:
@@ -472,14 +505,7 @@ class PresenceCollector:
         if baseline is None:
             return
         age = max(0.0, (now_ms - baseline) / 1000.0)
-        if self._metrics is not None:
-            self._metrics.gauge(
-                "nora_presence_last_collection_age_seconds", age, circle=circle_id
-            )
-
-    def _count(self, name: str, **labels: object) -> None:
-        if self._metrics is not None:
-            self._metrics.inc(name, **labels)
+        _PRESENCE_LAST_COLLECTION_AGE.set(age, {"circle": circle_id})
 
     # ── the infinite loops (thin; behaviour is in collect_once/prune) ─────────
 

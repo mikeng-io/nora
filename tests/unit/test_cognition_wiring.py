@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Sequence
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -42,9 +41,9 @@ from nora.config import DreamBudgetConfig
 from nora.domain.cognition_ground import Grounding
 from nora.domain.cognition_session import Room
 from nora.domain.stimuli import Stimulus, UnitView
-from nora.obs.metrics import Metrics
 from nora.testing.cognition_grounding import EmptyGrounder, StaticGrounder
 from nora.testing.cognition_store import InMemoryCognitionStore
+from nora.testing.metrics import metric_readback
 from nora.testing.stimuli import InMemoryStimulusStore
 from tests.fakes import dreamer_runtime_for
 from tests.unit.cognition_view import blocks, items, named
@@ -269,7 +268,7 @@ def _runner(
         open_note_titles=const, open_events=const, prior_standing=const,
         budget=AdaptorBudget(turns=4, total_tokens=1000, output_tokens=100, timeout_seconds=30),
         cooldown_seconds=300.0, units=("u",), session_timeout_seconds=900.0,
-        max_items=12, metrics=metrics, clock=lambda: NOW / 1000, **kw,
+        max_items=12, clock=lambda: NOW / 1000, **kw,
     )
     return runner, stimuli, ledger
 
@@ -375,12 +374,12 @@ async def test_probe_runs_one_hand_written_item_and_writes_no_outcome():
     assert len(ledger.sessions) == 1 and stimuli.outcomes == {}
 
 
-async def test_a_closed_session_is_counted_by_outcome():
-    metrics = Metrics()
+async def test_a_closed_session_is_counted_by_outcome(recorded_metrics):
+    metrics = metric_readback()
     runner, _s, _l = _runner(agent=_Agent(), metrics=metrics)
     await _wake(runner, (_stim(1, HOME),))
-    assert metrics.get("nora_cognition_session_ended_total", outcome="closed") == 1
-    assert metrics.get("nora_cognition_session_total", mode="live") == 1
+    assert recorded_metrics.get('nora.cognition.session.ended', settlement="closed") == 1
+    assert recorded_metrics.get('nora.cognition.session', mode="live") == 1
 
 
 # ---- the agent runner: the guard and the trace -------------------------------
@@ -397,30 +396,17 @@ class _Models:
         return object()
 
 
-def _patch_agent(monkeypatch: pytest.MonkeyPatch, invoke: Any) -> list[dict[str, Any]]:
-    spans: list[dict[str, Any]] = []
-
-    @contextmanager
-    def fake_span(name: str, **attrs: object):
-        spans.append({"name": name, **attrs})
-        yield
-
-    def fake_annotate(**attrs: object) -> None:
-        spans.append({"annotate": attrs})
-
+def _patch_agent(monkeypatch: pytest.MonkeyPatch, invoke: Any) -> None:
     _Guard.seen = []
     monkeypatch.setattr(agent_runner_module, "DreamGuard", _Guard)
-    monkeypatch.setattr(agent_runner_module, "span", fake_span)
-    monkeypatch.setattr(agent_runner_module, "annotate", fake_annotate)
     monkeypatch.setattr(factory, "create_dream_agent", lambda **kw: object())
     monkeypatch.setattr(factory, "invoke", invoke)
-    return spans
 
 
 def _live(**kw: Any) -> DreamerAgentRunner:
     return DreamerAgentRunner(
         runtime=dreamer_runtime_for(
-            models=_Models(), metrics=kw.pop("metrics", Metrics()),
+            models=_Models(), metrics=kw.pop("metrics", metric_readback()),
             retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
         ), **kw,
     )
@@ -437,35 +423,38 @@ async def _go(runner: DreamerAgentRunner) -> Any:
     )
 
 
-async def test_a_session_is_one_root_span_that_stays_in_langfuse_and_names_its_outcome(
-    monkeypatch,
+async def test_a_session_is_one_root_span_and_names_its_outcome(
+    monkeypatch, exported_spans,
 ):
     async def invoke(*a: Any, **k: Any) -> Any:
         return SimpleNamespace(stop_reason="end_turn")
 
-    spans = _patch_agent(monkeypatch, invoke)
+    _patch_agent(monkeypatch, invoke)
     result = await _go(_live())
     assert result.stop_reason == "end_turn"
-    root = spans[0]
-    assert root["name"] == "dream:cognition"
-    assert root["nora.trace_kind"] == "generation"          # the sampler keeps generations
-    assert root["nora.dreamer.adaptor"] == "cognition"
-    assert (root["nora.cognition.unit"], root["nora.cognition.session_id"]) == ("u", "7")
-    assert {"annotate": {"nora.outcome": "ok"}} in spans
+    (root,) = exported_spans.get_finished_spans()
+    assert root.parent is None
+    assert root.name == "dream:cognition"
+    assert root.attributes["nora.dreamer.adaptor"] == "cognition"
+    assert (root.attributes["nora.cognition.unit"],
+            root.attributes["nora.cognition.session_id"]) == ("u", "7")
+    assert root.attributes["nora.outcome"] == "ok"
 
 
 @pytest.mark.parametrize(("error", "outcome"), [(RuntimeError("x"), "failed"),
                                                   (TimeoutError(), "timeout")])
 async def test_a_failed_or_timed_out_session_names_its_outcome_and_still_raises(
-    monkeypatch, error, outcome,
+    monkeypatch, exported_spans, error, outcome,
 ):
     async def invoke(*a: Any, **k: Any) -> Any:
         raise error
 
-    spans = _patch_agent(monkeypatch, invoke)
+    _patch_agent(monkeypatch, invoke)
     with pytest.raises(type(error)):
         await _go(_live())
-    assert {"annotate": {"nora.outcome": outcome}} in spans
+    (root,) = exported_spans.get_finished_spans()
+    assert root.attributes["nora.outcome"] == outcome
+    assert root.attributes["error.type"] == type(error).__name__
 
 
 async def test_the_guard_holds_the_safety_checks_and_no_call_ceiling(monkeypatch):

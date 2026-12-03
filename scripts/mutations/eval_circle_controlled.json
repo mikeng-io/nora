@@ -107,7 +107,7 @@
   {
     "name": "public silence requires actual invocation health",
     "file": "evals/rebuilt/entry.py",
-    "old": "failed = failure in ('failed', 'timed_out') or silently_failed(\n        silent_failures(subject) - prior_failures, said=said,\n    )",
+    "old": "failed = failure in ('failed', 'timed_out') or silently_failed(\n        len(failures), said=said,\n    )",
     "new": "failed = failure in ('failed', 'timed_out')",
     "target": "tests/unit/test_eval_full_restore.py::test_public_silence_requires_a_healthy_invocation"
   },

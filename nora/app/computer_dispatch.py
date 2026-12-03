@@ -73,7 +73,7 @@ class ComputerToolDispatch:
 
     def __init__(
         self, *, registry: Any, store: Any, persons: Any, honcho: Any,
-        metrics: Any, rosters: Mapping[str, Any] | None = None,
+        rosters: Mapping[str, Any] | None = None,
         self_ids: Set[str] = frozenset(),
         policy: Any, scope_for: Any, access: Any = None,
     ) -> None:
@@ -82,7 +82,6 @@ class ComputerToolDispatch:
         self._persons = persons
         self._access = access
         self._honcho = honcho
-        self._metrics = metrics
         self._rosters = dict(rosters or {})
         self._self_ids = self_ids  # the live view, never a copy
         # The CURRENT policy and scope resolver: admission is re-decided at
@@ -197,7 +196,7 @@ class ComputerToolDispatch:
                 "persons": self._persons, "honcho": self._honcho,
                 # No deliverer, ever: a deferred segment speaks through its
                 # terminal row and the delivery path, never live.
-                "deliverer": None, "metrics": self._metrics,
+                "deliverer": None,
                 "room": await self._room(origin),
                 # The deferred call keeps the origin's own provenance: a
                 # Dreamer-launched segment audits as the Dreamer again,

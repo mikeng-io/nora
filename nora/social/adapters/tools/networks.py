@@ -71,7 +71,6 @@ def _make_x_read(deps):
             url=url,
             limit=limit,
             content_checks=deps.content_checks,
-            metrics=deps.metrics,
             social_source=deps.social_source,
             unwired_owners=deps.unwired_owners,
         )
@@ -88,7 +87,6 @@ def _make_x_read(deps):
 
 def _make_x_search(deps):
     content_checks = deps.content_checks
-    metrics = deps.metrics
     social_source = deps.social_source
 
     async def x_search(query: str, limit: int = 5) -> dict:
@@ -112,7 +110,7 @@ def _make_x_search(deps):
             # Refused HERE, so nothing is sent. `unavailable` («I couldn't
             # search that»), never `nothing_found`, which would claim nothing
             # matched. The query is not echoed back.
-            _record(metrics, "x_search", "unavailable", reason="query")
+            _record("x_search", "unavailable", reason="query")
             return {
                 "status": "unavailable",
                 "note": "I need a short search query in plain words. Ask what to search.",
@@ -124,7 +122,7 @@ def _make_x_search(deps):
         if scan_identifiers(decoded, content_checks=content_checks) is not None or (
             content_checks and _looks_like_coordinate(decoded)
         ):
-            _record(metrics, "x_search", "refused", reason="egress")
+            _record("x_search", "refused", reason="egress")
             return {
                 "status": "refused",
                 "note": "I won't put a phone number, ID or coordinate into a "
@@ -135,7 +133,7 @@ def _make_x_search(deps):
         except (TypeError, ValueError):
             limit = 5
         if social_source is None:
-            _record(metrics, "x_search", "unavailable")
+            _record("x_search", "unavailable")
             return dict(_X_OFF)
         try:
             out = await social_source.read(
@@ -148,7 +146,7 @@ def _make_x_search(deps):
             log.exception("x_search failed")
             out = dict(_X_OFF)
         # The query is on no log line here, like every search's.
-        _record(metrics, "x_search", out["status"])
+        _record("x_search", out["status"])
         return _with_note(out, _X_NOTES)
 
     return x_search
@@ -193,7 +191,6 @@ def _make_linkedin_read(deps):
             dream_adaptor=deps.dream_adaptor,
             fire_turn=deps.fire_turn,
             linkedin_source=deps.linkedin_source,
-            metrics=deps.metrics,
             unwired_owners=deps.unwired_owners,
         )
         k_, _, v_ = await _linkedin_read__guard_unasked(c)
@@ -215,7 +212,6 @@ def _make_linkedin_search(deps):
     dream_adaptor = deps.dream_adaptor
     fire_turn = deps.fire_turn
     linkedin_source = deps.linkedin_source
-    metrics = deps.metrics
 
     async def linkedin_search(query: str, limit: int = 5) -> dict:
         """Search LinkedIn for people by name or keywords. Call this when
@@ -233,13 +229,13 @@ def _make_linkedin_search(deps):
             limit: how many people to return (1 to 10, default 5).
         """
         if fire_turn or dream_adaptor:
-            _record(metrics, "linkedin_search", "refused", reason="unasked")
+            _record("linkedin_search", "refused", reason="unasked")
             return dict(_LINKEDIN_UNASKED)
         text = query.strip() if isinstance(query, str) else ""
         # A leading dash is refused as the bridge refuses it: the query is a
         # bare command-line word on the host, where it would read as a flag.
         if not text or len(text) > _SOCIAL_QUERY_MAX_CHARS or text.startswith("-"):
-            _record(metrics, "linkedin_search", "unavailable", reason="query")
+            _record("linkedin_search", "unavailable", reason="query")
             return {
                 "status": "unavailable",
                 "note": "I need a short name or keywords to search for. Ask who to search.",
@@ -250,7 +246,7 @@ def _make_linkedin_search(deps):
         if scan_identifiers(decoded, content_checks=content_checks) is not None or (
             content_checks and _looks_like_coordinate(decoded)
         ):
-            _record(metrics, "linkedin_search", "refused", reason="egress")
+            _record("linkedin_search", "refused", reason="egress")
             return {
                 "status": "refused",
                 "note": "I won't put a phone number, ID or coordinate into a "
@@ -261,7 +257,7 @@ def _make_linkedin_search(deps):
         except (TypeError, ValueError):
             limit = 5
         if linkedin_source is None:
-            _record(metrics, "linkedin_search", "unavailable")
+            _record("linkedin_search", "unavailable")
             return dict(_LINKEDIN_OFF)
         try:
             out = await linkedin_source.read(
@@ -273,14 +269,14 @@ def _make_linkedin_search(deps):
         except Exception:
             log.exception("linkedin_search failed")
             out = dict(_LINKEDIN_FAILED)
-        _record(metrics, "linkedin_search", out["status"])
+        _record("linkedin_search", out["status"])
         return _with_note(out, _LINKEDIN_SEARCH_NOTES)
 
     return linkedin_search
 
 
 async def _x_read__resolve_link(c):
-    c.link, c.differ = _resolve_url_alias("x_read", c.link, c.url, _parse_x_link, c.metrics)
+    c.link, c.differ = _resolve_url_alias("x_read", c.link, c.url, _parse_x_link)
     if c.differ:
         return (True, None, dict(_URL_AND_LINK_DIFFER))
     c.given = [
@@ -289,7 +285,7 @@ async def _x_read__resolve_link(c):
         if isinstance(value, str) and value.strip()
     ]
     if len(c.given) != 1:
-        _record(c.metrics, "x_read", "unavailable", reason="input")
+        _record("x_read", "unavailable", reason="input")
         return (
             True,
             None,
@@ -307,7 +303,6 @@ async def _x_read__resolve_link(c):
             if c.found is not None:
                 c.owner, c.claim = c.found
                 _record(
-                    c.metrics,
                     "x_read",
                     "nothing_found",
                     reason="link_owner",
@@ -315,7 +310,7 @@ async def _x_read__resolve_link(c):
                     kind=c.claim.kind,
                 )
                 return (True, None, _link_redirect(c.owner, c.claim, _OWNER_LINK_INPUT))
-            _record(c.metrics, "x_read", "unavailable", reason="link")
+            _record("x_read", "unavailable", reason="link")
             return (
                 True,
                 None,
@@ -331,7 +326,7 @@ async def _x_read__resolve_link(c):
         if c.parsed.kind == "profile" and c.what == "posts":
             c.read = "posts"
         elif c.what is not None and c.what != c.read:
-            _record(c.metrics, "x_read", "unavailable", reason="what")
+            _record("x_read", "unavailable", reason="what")
             return (
                 True,
                 None,
@@ -346,7 +341,7 @@ async def _x_read__resolve_link(c):
         c.target = c.parsed.key
     else:
         if c.what not in _X_READ_WHATS:
-            _record(c.metrics, "x_read", "unavailable", reason="what")
+            _record("x_read", "unavailable", reason="what")
             return (
                 True,
                 None,
@@ -362,7 +357,7 @@ async def _x_read__resolve_link(c):
         if c.name.startswith("@"):
             c.name = c.name[1:]
         if not _is_x_handle(c.name):
-            _record(c.metrics, "x_read", "unavailable", reason="handle")
+            _record("x_read", "unavailable", reason="handle")
             return (
                 True,
                 None,
@@ -383,7 +378,7 @@ async def _x_read__guard_egress(c):
     if scan_identifiers(c.target, content_checks=c.content_checks) is not None or (
         c.content_checks and _looks_like_coordinate(c.target)
     ):
-        _record(c.metrics, "x_read", "refused", reason="egress")
+        _record("x_read", "refused", reason="egress")
         return (
             True,
             None,
@@ -400,7 +395,7 @@ async def _x_read__guard_egress(c):
     except (TypeError, ValueError):
         c.limit = 5
     if c.social_source is None:
-        _record(c.metrics, "x_read", "unavailable")
+        _record("x_read", "unavailable")
         return (True, None, dict(_X_OFF))
     try:
         c.out = await c.social_source.read(
@@ -409,17 +404,17 @@ async def _x_read__guard_egress(c):
     except Exception:
         log.exception("x_read failed")
         c.out = dict(_X_OFF)
-    _record(c.metrics, "x_read", c.out["status"], what=c.read)
+    _record("x_read", c.out["status"], what=c.read)
     return (True, None, _with_note(c.out, _X_NOTES))
     return (False, None, None)
 
 
 async def _linkedin_read__guard_unasked(c):
     if c.fire_turn or c.dream_adaptor:
-        _record(c.metrics, "linkedin_read", "refused", reason="unasked")
+        _record("linkedin_read", "refused", reason="unasked")
         return (True, None, dict(_LINKEDIN_UNASKED))
     c.link, c.differ = _resolve_url_alias(
-        "linkedin_read", c.link, c.url, _parse_linkedin_link, c.metrics
+        "linkedin_read", c.link, c.url, _parse_linkedin_link
     )
     if c.differ:
         return (True, None, dict(_URL_AND_LINK_DIFFER))
@@ -429,7 +424,7 @@ async def _linkedin_read__guard_unasked(c):
         if isinstance(value, str) and value.strip()
     ]
     if len(c.given) != 1:
-        _record(c.metrics, "linkedin_read", "unavailable", reason="input")
+        _record("linkedin_read", "unavailable", reason="input")
         return (
             True,
             None,
@@ -451,7 +446,6 @@ async def _linkedin_read__resolve_target(c):
             if c.found is not None:
                 c.owner, c.claim = c.found
                 _record(
-                    c.metrics,
                     "linkedin_read",
                     "nothing_found",
                     reason="link_owner",
@@ -459,7 +453,7 @@ async def _linkedin_read__resolve_target(c):
                     kind=c.claim.kind,
                 )
                 return (True, None, _link_redirect(c.owner, c.claim, _OWNER_LINK_INPUT))
-            _record(c.metrics, "linkedin_read", "unavailable", reason="link")
+            _record("linkedin_read", "unavailable", reason="link")
             return (
                 True,
                 None,
@@ -472,7 +466,7 @@ async def _linkedin_read__resolve_target(c):
                 },
             )
         if c.parsed.kind == "post":
-            _record(c.metrics, "linkedin_read", "unavailable", reason="post")
+            _record("linkedin_read", "unavailable", reason="post")
             return (
                 True,
                 None,
@@ -488,7 +482,7 @@ async def _linkedin_read__resolve_target(c):
             )
         if c.parsed.kind == "company":
             if c.what not in (None, "company"):
-                _record(c.metrics, "linkedin_read", "unavailable", reason="what")
+                _record("linkedin_read", "unavailable", reason="what")
                 return (
                     True,
                     None,
@@ -503,7 +497,7 @@ async def _linkedin_read__resolve_target(c):
         else:
             c.read = c.what or "profile"
             if c.read not in _LINKEDIN_PERSON_READS:
-                _record(c.metrics, "linkedin_read", "unavailable", reason="what")
+                _record("linkedin_read", "unavailable", reason="what")
                 return (
                     True,
                     None,
@@ -517,7 +511,7 @@ async def _linkedin_read__resolve_target(c):
         c.target = c.parsed.key
     else:
         if c.what not in _LINKEDIN_PERSON_READS:
-            _record(c.metrics, "linkedin_read", "unavailable", reason="what")
+            _record("linkedin_read", "unavailable", reason="what")
             return (
                 True,
                 None,
@@ -531,7 +525,7 @@ async def _linkedin_read__resolve_target(c):
             )
         c.name = cast(str, c.handle).strip().removeprefix("@")
         if not _is_linkedin_handle(c.name):
-            _record(c.metrics, "linkedin_read", "unavailable", reason="handle")
+            _record("linkedin_read", "unavailable", reason="handle")
             return (
                 True,
                 None,
@@ -554,7 +548,7 @@ async def _linkedin_read__fetch(c):
     if scan_identifiers(c.target, content_checks=c.content_checks) is not None or (
         c.content_checks and _looks_like_coordinate(c.target)
     ):
-        _record(c.metrics, "linkedin_read", "refused", reason="egress")
+        _record("linkedin_read", "refused", reason="egress")
         return (
             True,
             None,
@@ -571,7 +565,7 @@ async def _linkedin_read__fetch(c):
     except (TypeError, ValueError):
         c.limit = 5
     if c.linkedin_source is None:
-        _record(c.metrics, "linkedin_read", "unavailable")
+        _record("linkedin_read", "unavailable")
         return (True, None, dict(_LINKEDIN_OFF))
     return (False, None, None)
 
@@ -584,6 +578,6 @@ async def _linkedin_read__read(c):
     except Exception:
         log.exception("linkedin_read failed")
         c.out = dict(_LINKEDIN_FAILED)
-    _record(c.metrics, "linkedin_read", c.out["status"], what=c.read)
+    _record("linkedin_read", c.out["status"], what=c.read)
     return (True, None, _with_note(c.out, _LINKEDIN_READ_NOTES))
     return (False, None, None)

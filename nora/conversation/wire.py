@@ -8,6 +8,7 @@ from nora.app.fire import relay_occasion
 from nora.app.raw_clients import _DebriefModelClient
 from nora.conversation.adapters.tools import build as _build
 from nora.domain.quote_window import QuoteWindow
+from nora.obs.logging import report_stage_unavailable
 
 """Compose this area's tool adapters from shared dependencies."""
 
@@ -24,13 +25,12 @@ class QuoteWiring:
     quote_window: Any
 
 
-def quote(audit, cfg, metrics) -> QuoteWiring:
+def quote(audit, cfg) -> QuoteWiring:
     # ONE quote-aware window resolver for the whole process (DEC-195), handed to every
     # transcript read that can grow past `context_window` to resolve a reply's quote: the
     # tag assembler AND the fire path's `build_context` — the same `MediaJoin` precedent…
-    quote_window = QuoteWindow(
+    quote_window = QuoteWindow(observer=report_stage_unavailable,
         audit=audit,
-        metrics=metrics,
         quote_margin=cfg.store.quote_margin,
         quote_window_multiplier=cfg.store.quote_window_multiplier,
     )
@@ -43,7 +43,7 @@ class ReactionsWiring:
     reaction_picker: Any
 
 
-def reactions(cfg, content_checks, doctrine_store, metrics) -> ReactionsWiring:
+def reactions(cfg, content_checks, doctrine_store) -> ReactionsWiring:
     giphy_client = None
     if giphy_key := cfg.credentials.get("GIPHY_API_KEY"):
         from nora.infra.giphy import GiphyClient
@@ -69,7 +69,6 @@ def reactions(cfg, content_checks, doctrine_store, metrics) -> ReactionsWiring:
             ),
             prompts=doctrine_store,
             gifs=giphy_client,
-            metrics=metrics,
             timeout_seconds=cfg.reaction.timeout_seconds,
             content_checks=content_checks,
         )
@@ -82,7 +81,7 @@ class RelayWiring:
 
 
 async def relay(
-    access, allowlist, content_checks, metrics, presence_reader, slots, fire_path
+    access, allowlist, content_checks, presence_reader, slots, fire_path
 ) -> RelayWiring:
     # DEC-105: the cross-room relay. It does NOT send — it occasions a fire turn into the
     # destination (DEC-99's ruling), so R-1b's three links hold and the relayed message is
@@ -103,10 +102,6 @@ async def relay(
         speak=_relay_speak,
         slots=slots,
         occasion_for=relay_occasion,
-        metrics=metrics,
-        # The SAME reader `<presence>` renders from,
-        # so «Discord is down» in the block and `send_to` refusing into Discord
-        # are one read of one mapping, never two opinions.
         transport=presence_reader.state,
         content_checks=content_checks,
     )

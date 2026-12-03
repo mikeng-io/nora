@@ -12,7 +12,6 @@ from nora.agent.toolkit.spec import _spec
 
 def _make_now(deps):
     clock = deps.clock
-    metrics = deps.metrics
 
     async def now() -> str:
         """The current date and time, in this deployment's time zone. Call this
@@ -30,7 +29,7 @@ def _make_now(deps):
         # The clock reading stays in the line: it is a fact about Nora's own host,
         # not about the group, and it tells an operator the container's timezone is
         # what they think it is.
-        _record(metrics, "now", "ok", at=moment.isoformat(timespec="seconds"))
+        _record("now", "ok", at=moment.isoformat(timespec="seconds"))
         return state_time(moment)
 
     return now
@@ -38,7 +37,6 @@ def _make_now(deps):
 
 def _make_calculate(deps):
     content_checks = deps.content_checks
-    metrics = deps.metrics
 
     async def calculate(expression: str) -> dict:
         """Work out a number exactly. Use this for ALL arithmetic, however easy
@@ -84,7 +82,6 @@ def _make_calculate(deps):
         # `data/nora.log` is a worse place for a model-supplied string than a tool
         # result, because nothing scans it on the way out. The expression still
         _record(
-            metrics,
             "calculate",
             out["status"],
             chars=len(expression or ""),

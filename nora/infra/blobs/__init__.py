@@ -8,9 +8,7 @@ the message recorded with an honest placeholder and no custody claim.
 
 May import: stdlib, `cryptography`, `botocore` (RustFS's error types only —
 the `boto3` client itself is built at the composition root and handed in),
-`nora.domain`. Not `nora.obs` (layers contract) — metrics are injected at the
-call site, not here; neither store counts anything and therefore needs
-nothing injected.
+`nora.domain`. The caller records the custody outcome.
 
 ONE KIND OF BLOB IS DELETED: a story frame's bytes, at its bound
 (`nora.app.social_expiry`), and only when no other row names them. Every

@@ -40,13 +40,13 @@ from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.vision import MediaComprehender, VisionCache, VisionResult
 from nora.infra.vision.comprehend import _SUMMARIZE_SOURCE
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import (
     FakeMediaDescriptionStore,
     FakeMediaObjectStore,
     FakeMemoryStore,
 )
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
 
@@ -114,12 +114,11 @@ async def wiring(tmp_path, record_pg_url):
     pdir = tmp_path / "doctrine"
     pdir.mkdir()
     write(pdir, "identity.md", name="soul", order=10, body="You are Nora.")
-    doctrine = DoctrineStore(pdir, canary="C", metrics=Metrics()).get()
+    doctrine = DoctrineStore(pdir, canary="C").get()
     deliverer = Deliverer(store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
                           canary="C", tag_id="t1", nora_sender_id="nora",
-                          message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
-                          metrics=Metrics())
-    metrics = Metrics()
+                          message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag")
+    metrics = metric_readback()
     persons = load_persons(persons_file)
     room = Room(platform="signal", conversation_id="g1", roster_source=None, persons=persons)
     vision = CountingVision()
@@ -138,7 +137,7 @@ async def wiring(tmp_path, record_pg_url):
         )
         tools = build_tools(
             store=store, conversation_id="g1", conversation_type="group",
-            persons=persons, honcho=FakeMemoryStore(), deliverer=deliverer, metrics=metrics,
+            persons=persons, honcho=FakeMemoryStore(), deliverer=deliverer,
             room=room, transit_source=None,
             vision_source=vision_source, blob_store=blob_store, vision_cache=vision_cache,
             describe_models=describe_models,
@@ -160,7 +159,6 @@ async def wiring(tmp_path, record_pg_url):
         tools = build_tools(
             store=store, conversation_id=cid, conversation_type="group",
             persons=persons, honcho=FakeMemoryStore(), deliverer=deliverer,
-            metrics=metrics,
             room=Room(platform="signal", conversation_id=cid, roster_source=None,
                       persons=persons),
             transit_source=None,
@@ -186,7 +184,6 @@ async def _call(tool, **kw):
 
 async def test_wiring_reuses_the_module_database(wiring, pg_module_url):
     assert wiring["store"]._engine.url.database == pg_module_url.rsplit('/', 1)[1]
-
 
 # ---- the ok path -------------------------------------------------------------
 
@@ -690,7 +687,7 @@ async def test_the_bracketed_marker_resolves_too(wiring):
 
 # ---- the cache: no second MiMo call for the same content hash ----------------
 
-async def test_a_second_fetch_of_the_same_hash_makes_no_mimo_call(wiring):
+async def test_a_second_fetch_of_the_same_hash_makes_no_mimo_call(recorded_metrics, wiring):
     """The cache is keyed by sha256, checked before any MiMo call. Reverting the
     cache lookup in `media_fetch` turns this red: the count becomes 2."""
     await _append_image(wiring["store"], conversation_id="g1", sha256=PNG_SHA)
@@ -699,8 +696,8 @@ async def test_a_second_fetch_of_the_same_hash_makes_no_mimo_call(wiring):
     second = await _call(tool, code=PNG_SHA[:6])
     assert first["description"] == second["description"] == "A red one-pixel square."
     assert wiring["vision"].calls == 1, "the second fetch called MiMo again"
-    assert wiring["metrics"].get("nora_media_fetch_total", status="ok", cached="true") == 1
-    assert wiring["metrics"].get("nora_media_fetch_total", status="ok", cached="false") == 1
+    assert recorded_metrics.get('nora.media.fetch', status="ok", cached="true") == 1
+    assert recorded_metrics.get('nora.media.fetch', status="ok", cached="false") == 1
 
 
 async def test_the_cache_survives_across_tags_not_just_within_one(wiring):
@@ -1293,12 +1290,12 @@ async def test_a_shared_items_thumbnail_is_looked_at_only_when_asked(wiring):
     spawned: list = []
     job = MediaComprehension(
         blobs=wiring["blobs"], store=index, interpreter=interpreter,
-        memory=FakeMemoryStore(), metrics=Metrics(), spawn=spawned.append,
+        memory=FakeMemoryStore(), spawn=spawned.append,
     )
 
     staged = await media_stage.run(
         message=message, sources=MediaSourceRegistry([source]),
-        blobs=wiring["blobs"], media_store=index, metrics=Metrics(),
+        blobs=wiring["blobs"], media_store=index,
         comprehension=job,
     )
     for coro in spawned:
@@ -1729,7 +1726,7 @@ async def test_load_transcript_renders_media_the_way_the_prefill_does(wiring):
     about the record."""
     await _append_image(wiring["store"], conversation_id="g1", sha256=PNG_SHA)
     index = FakeMediaObjectStore([_comprehended(PNG_SHA)])
-    join = MediaJoin(store=index, screen=scan_identifiers, metrics=Metrics())
+    join = MediaJoin(store=index, screen=scan_identifiers)
     tools = wiring["build_all"](media_join=join)
 
     out = await tools["load_transcript"]._tool_func(limit=10)
@@ -1757,6 +1754,7 @@ async def test_load_transcript_with_no_join_wired_renders_the_stored_body(
 
 
 async def test_a_question_carrying_an_identifier_never_reaches_the_provider(
+    recorded_metrics,
     wiring,
 ):
     """**Layer 2's question is an ARGUMENT to a third party.**
@@ -1787,7 +1785,7 @@ async def test_a_question_carrying_an_identifier_never_reaches_the_provider(
     assert "85290000101" not in repr(out), (
         "the refusal echoed the value back — the leak one surface over"
     )
-    assert wiring["metrics"].get("nora_egress_blocks_total", kind="phone") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="phone") == 1
 
 
 async def test_an_ordinary_question_still_reaches_the_provider_whole(wiring):

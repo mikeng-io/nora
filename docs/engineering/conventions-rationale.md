@@ -526,89 +526,12 @@ those layers returning a positive-looking answer without ever engaging.
 discipline a home for its own change. Neither is repeated here. This section
 carries the eight rules and the measurement behind each.
 
-### One root span per entry point
+### One trace per message
 
-`nora/ingest/pipeline.py` is the pattern. `run()` opens `span("ingest")` around
-`await self._run(...)`, and the stage spans — `ingest.scope`, `ingest.identity`,
-`ingest.media`, `ingest.audit`, `ingest.memory_feed`,
-`ingest.gate` — nest inside it (cited by name: the line numbers this paragraph
-once carried went stale within a week). Splitting the body out of `run` is
-what makes the root wrap EVERY exit including the early returns, which is why
-`_outcome()` can stamp `nora.outcome` on a refusal instead of leaving a trace
-that simply stops.
-
-`nora/engagement/pipeline.py` did the opposite until 2026-08-28:
-`engagement.admission`, `engagement.debrief` and `engagement.invoke` were three
-siblings with nothing above them, so one tagged message produced three separate
-traces plus the one from ingest. The operator's first reading of the new
-skeleton was «10+ separate trace but its empty», and both halves of that
-sentence are a different rule below. The root landed as
-`span("engagement", TRACE_KIND="generation", …)` in `EngagementPipeline.run`,
-with `engagement.turn` the second declared root for the queued-tag half.
-
-A rootless span is not a span with a missing parent. It IS a trace.
-
-### Langfuse gets the traces with a generation in them (R-76)
-
-One root per entry point says wrap everything. It does not say every entry point
-belongs in the collector, and for two weeks the codebase read it as if it did.
-
-`nora/ingest/pipeline.py` opens six spans and there is no model call under any
-of them — six deterministic stages, a row, a feed. It is also the
-highest-volume entry point in the system, so the operator's Langfuse was **97 of
-its last 100 traces from ingest** (measured 2026-08-28, across 12 rooms Nora
-does not serve). The obvious reading is a volume problem with a sampling answer,
-and DEC-142's reversal condition said exactly that. It was the wrong axis: even
-the three traces that were not refusals carried no generation, so no *fraction*
-of them belongs in an LLM-observability tool. Langfuse holds traces of model
-calls; «how many messages ended which way» is a Prometheus question and was
-always going to be answered badly by a trace.
-
-**The rule is about ROOTS, and that is the part worth getting right.**
-`engagement.admission` has no model call in it either — and it must keep being
-exported, because as a CHILD of a trace that has one it is how a turn that ended
-before the model ends visibly at a named stage. A per-span rule would leave
-every real trace with holes exactly where an early exit needs to be legible. So
-the sampler (`nora.obs.tracing.build_sampler`) is composed under `ParentBased`:
-the delegate decides roots, children inherit and never re-decide. That is also
-what keeps a QUEUED tag's turn — re-attached to a captured context whose root
-span has already ended — in the trace that admitted it.
-
-**It is «CAN contain a generation», declared on the entry point.** A sampler is
-called at root start and cannot know whether a model call will happen; and a tag
-refused at admission never reaches one, yet its trace is precisely what DEC-141
-exists to preserve («it SAYS it was rejected» rather than an unexplained stub).
-
-**Fail-open.** An undeclared root, and an unrecognised kind, are exported and
-logged. Getting it wrong towards export costs noise, which is visible and
-complains about itself; getting it wrong towards silence costs a missing trace
-for a model call — an invisible gap in exactly what the rule protects.
-
-**Nothing is lost, only moved.** `nora_ingest_outcomes_total{platform,
-conversation_type, outcome}` carries what the root carried, with `IngestOutcome`
-as its derived label vocabulary. Everything else was already counted and no
-duplicate was added: `person_known` is `nora_unmapped_senders_total` against
-`nora_messages_total`, attachments are `nora_media_custody_total`, the two
-refusals have their own counters, and `engage_reason`'s one load-bearing value —
-`policy_error`, the gate degrading closed under R-5 — is
-`nora_errors_total{stage="engage_gate"}`.
-
-**The trace is unexported, not deleted**, and that is deliberate twice over. It
-is what makes «the collector gets nothing» a measurement of the RULE rather than
-of an absence — a pipeline that opened no spans would satisfy that assertion for
-the wrong reason, and the test that reads the dropped trace with the sampler
-removed is the positive control. And it makes the reversal one attribute rather
-than a re-instrumentation.
-
-**The test provider runs production's sampler.** `tests/conftest.py`'s
-`exported_spans` is built with `build_sampler()`. A test provider that sampled
-everything would export spans the deployment drops, so every «what reaches the
-collector» assertion would be reading a provider no deployment has — the
-silent-match failure, inside the instrument that exists to find silent matches.
-
-**This holds unless** a plumbing entry point turns up whose trace an operator
-genuinely needs, which is one declaration on that root. The answer is never to
-widen it back to «export everything and sample».
+The capture span supplies the W3C context on the envelope. Ingest and a
+durable turn continue the same trace. Span duration and status measure each
+operation. The collector applies retention after the message's spans arrive.
+[Observability contract](../design/obs/contract.md)
 
 ### Spawned work does not inherit the caller's span
 
@@ -644,7 +567,7 @@ by accident is not the same as propagating one on purpose.
   instrumentation code at all; a raw `chat.completions.create` call
   instruments through `nora.agent.telemetry.start_raw_model_span`/
   `end_raw_model_span`. A call site never writes a `gen_ai.*` or
-  `langfuse.observation.*` literal by hand, and never wraps an
+  `SigNoz.observation.*` literal by hand, and never wraps an
   `ask_text`/`ask_structured` call in a span of its own — the Agent already
   opens one, and a second span around it is two overlapping traces for one
   call (the debrief/standing fold's own incident: `4448c737` moved them onto
@@ -672,7 +595,7 @@ by accident is not the same as propagating one on purpose.
 
 As of 2026-08-27 (`d673a7a`): ten spans on master — seven in ingest, three in
 engagement — of which exactly ONE, the ingest root, passed attributes of its
-own (`nora.platform`, `nora.conversation_id`); `_outcome` added a second on the
+own (`nora.platform`, the conversation id); `_outcome` added a second on the
 early returns. Every other span carried a name and nothing else, and the
 operator's report was that the traces were empty. (The roots and their
 attributes landed the next day; the count is the war-story, not the tree.)
@@ -748,27 +671,9 @@ series look plausible on their own.
 
 ### A declared metric with no call site is a lie
 
-An UNdeclared metric is a `KeyError` at the first increment. A declared one
-with no increment renders its `# HELP`/`# TYPE` header and nothing else, which
-on a dashboard is a series that is genuinely always zero: the reading «this
-never happens», not «this is not wired».
-
-Two on master then — `nora_fact_candidates_total` and
-`nora_fact_entity_unresolved_total` in `nora/obs/metric_specs.py`. *(Both went
-with the knowledge tier when it was deprecated and deleted on 2026-09-07, issue
-#115 — the instance stands as the war-story, and the rule it earned is
-unchanged.)* The second was named in the note tier's own block as «the exact
-defect this block was written to close» — the argument for shipping three note
-counters instead of the ten that tier's spec names — while it sat unwired
-itself. `nora_store_busy_total` scans the same way and is NOT an instance: its call site was deliberately deleted with the SQLite WAL
-apparatus (DEC-51), and the name is retained because names are append-only.
-
-The declared-metric gate exists:
-`tests/architecture/test_every_recorded_metric_is_declared.py` checks recorded
-names against declarations. A call site whose name it cannot read statically
-must be pinned there, never skipped. This checks increments have declarations;
-the reverse question, a declared name with no call site, still needs the scan
-over `nora/obs/metric_specs.py` and `metrics.inc(` (issue #56).
+Every instrument is declared and recorded by its owner.
+`tests/architecture/test_every_recorded_metric_is_declared.py` checks both
+directions against the OpenTelemetry instrument declarations and calls.
 
 ### Label vocabularies are derived, never hand-copied
 
@@ -978,7 +883,7 @@ Seven acquisition patterns collapsed to two. The war-story that named the rule:
 four files loaded the eval harness's config through `load_eval_config((real,
 example))`, which prefers the DEPLOYMENT's file, so unit tests of `_build_sink`
 asserted the operator's `config.toml` — and went red the day the operator
-enabled the Langfuse export. A false dependency, recorded in
+enabled the SigNoz export. A false dependency, recorded in
 that gate test's own docstring, which is now the fixture's. (That file was
 split on 2026-09-18: its evaluator assertions live in
 `tests/unit/test_the_deterministic_evaluators.py` and the rest went with the

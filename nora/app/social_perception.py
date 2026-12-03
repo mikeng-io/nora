@@ -56,6 +56,8 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime, timedelta, tzinfo
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.cues import cues_of
 from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.ports import MediaObjectStore, StimulusStore
@@ -73,7 +75,12 @@ from nora.domain.social_stream import (
 from nora.domain.stimuli import NewStimulus
 from nora.infra.sql.social_stream import SettledRead, SqlSocialStreamStore, Unperceived
 from nora.ingest.comprehension import MediaComprehension, Perceived, Subject
-from nora.obs.metrics import Metrics
+from nora.ingest.telemetry import INGEST_STIMULUS
+from nora.obs.logging import STAGE_UNAVAILABLE
+
+_meter = get_meter(__name__)
+_APP_PERCEPTION = _meter.create_counter("nora.app.perception")
+
 
 log = logging.getLogger("nora.app.social_perception")
 
@@ -102,7 +109,6 @@ class SocialPerception:
         chunk_seconds: int,
         chunk_max: int,
         tick_seconds: float,
-        metrics: Metrics,
         batch: int = 50,
         rooms: Mapping[tuple[str, str], tuple[str, str]] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -122,7 +128,6 @@ class SocialPerception:
         self._chunk_seconds = chunk_seconds
         self._chunk_max = chunk_max
         self._tick_seconds = tick_seconds
-        self._metrics = metrics
         self._batch = batch
         self._clock = clock
         self._sleep = sleep
@@ -135,7 +140,7 @@ class SocialPerception:
                 await self.tick()
             except Exception:
                 log.exception("social perception tick failed")
-                self._metrics.inc("nora_errors_total", stage="social_perception")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'social_perception'})
 
     async def tick(self) -> None:
         """Perceive what is due today, then announce every read whose items
@@ -271,7 +276,7 @@ class SocialPerception:
             network=item.network, item_id=item.item_id, person=item.person, units=units,
             origin=item.origin, outcome=outcome, calls=calls, at=now, reason=reason or None,
         )
-        self._metrics.inc("nora_perception_total", source="social", outcome=outcome)
+        _APP_PERCEPTION.add(1, {"source": 'social', "state": outcome})
 
     # -- the stimulus ----------------------------------------------------------
 
@@ -305,7 +310,7 @@ class SocialPerception:
                 )
                 if sid is not None:
                     for cue in cues or ("none",):
-                        self._metrics.inc("nora_stimulus_total", kind="social", cue=cue)
+                        INGEST_STIMULUS.add(1, {"kind": 'social', "cue": cue})
 
     async def _cues(self, read: SettledRead) -> tuple[str, ...] | None:
         """§3's cues over the read's captions and what perception wrote, or

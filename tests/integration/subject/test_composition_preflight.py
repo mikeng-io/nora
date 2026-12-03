@@ -77,14 +77,11 @@ def boundary_apps(cfg, received, payloads):
 
     s3.router.add_head(f"/{cfg.media.rustfs.bucket}", bucket)
     apps["media.rustfs.endpoint"] = s3
-    telemetry = web.Application()
-
     async def collect(request):
         payloads.append(ExportTraceServiceRequest.FromString(await request.read()))
         return web.Response()
 
-    telemetry.router.add_post("/v1/traces", collect)
-    apps["obs.tracing.endpoint"] = telemetry
+    model.router.add_post("/v1/traces", collect)
     return apps
 
 
@@ -213,7 +210,7 @@ async def assert_live_composition(subject, cfg, apps, env, spec, playback, recei
         assert (await connection.execute(text("select 1"))).scalar() == 1
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(OTLPSpanExporter(
-        endpoint=env.urls["obs.tracing.endpoint"] + "/v1/traces")))
+        endpoint=env.urls["llm.base_url"] + "/v1/traces")))
 
     def emit():
         tracer = provider.get_tracer("generated-preflight")
@@ -245,7 +242,6 @@ def preflight_spec(source, evaluation_config, clean_pg_url, tmp_path, exit_mode)
             "computer.enabled": True, "computer.scoped.enabled": True,
             "media.enabled": True, "media.rustfs.enabled": True,
             "media.encryption_key_env": "MEDIA_ENCRYPTION_KEY",
-            "obs.tracing.endpoint": "http://127.0.0.1:14318/v1/traces",
             "media.rustfs.endpoint": "http://rustfs.generated:9000",
             **{f"platforms.{name}.enabled": True for name in
                ("signal", "discord", "whatsapp", "instagram")},

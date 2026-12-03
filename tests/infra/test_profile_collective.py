@@ -35,7 +35,6 @@ from nora.language.profile_collective import (
     ProfileCollectiveAdaptor,
 )
 from nora.language.profile_verdict import DocketAccount, ProfileVerdictAdaptor
-from nora.obs.metrics import Metrics
 from nora.testing import InMemoryCharacterEvidence, InMemoryCultureStore
 
 DAY = 86_400_000
@@ -103,7 +102,7 @@ def _adaptor(engine: Any, kind: str, keys: dict[str, CollectiveKey], *,
         evidence=CollectiveEvidence(store=reads, keys=keys, kind=kind),  # type: ignore[arg-type]
         reads=reads, keys=keys,
         name_of=lambda pid: NAMES.get(pid or "", "someone"),
-        clock_ms=lambda: T0 + 5 * DAY, metrics=Metrics(), clock=lambda: NOW,
+        clock_ms=lambda: T0 + 5 * DAY, clock=lambda: NOW,
     )
 
 
@@ -394,7 +393,7 @@ async def test_a_collective_guess_joins_the_units_docket(env):
         store=store, reads=InMemoryCharacterEvidence(), rollup=None,  # type: ignore[arg-type]
         keys={ROOM: DocketAccount(about="Friends", rooms=(("signal", ROOM),))},
         name_of=lambda pid: NAMES.get(pid or "", "someone"),
-        clock_ms=lambda: T0 + 5 * DAY, metrics=Metrics(), clock=lambda: NOW)
+        clock_ms=lambda: T0 + 5 * DAY, clock=lambda: NOW)
     out = await judge.inputs(key=UNIT, batch=docket)
     assert 'about="Friends"' in out
     [verdict] = judge.verbs(key=UNIT)
@@ -470,7 +469,7 @@ async def test_unit_switch_and_rollback_keep_independent_durable_cursors(env):
         adaptor.evidence = CollectiveEvidence(store=reads, keys={key: UNIT_KEY},
                                               kind="unit", render=render)
         return await _dream_evidence_once(
-            adaptor=adaptor, runtime=runner, language=cursor, metrics=Metrics(),
+            adaptor=adaptor, runtime=runner, language=cursor,
             evidence=adaptor.evidence, key=key, sched=None, batch_limit=10,
             max_age_seconds=0,
         )

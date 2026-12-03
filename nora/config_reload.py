@@ -16,9 +16,11 @@ from dataclasses import fields
 from pathlib import Path
 from typing import Any, Generic, TypeVar
 
+from opentelemetry.metrics import get_meter
+
+from nora.domain.config_reload import RELOAD_OUTCOMES, ReloadOutcome
 from nora.domain.ports import ChannelDirectory
 from nora.memory_routing import build_workspace_router
-from nora.obs.metrics import Metrics
 from nora.persons import Persons, load_persons
 from nora.policy import Policy, load_policy
 
@@ -64,10 +66,10 @@ class RestartRequiredError(ValueError):
 class FileReload(Generic[T]):
     def __init__(
         self, path: Path, holder: _Live[T], loader: Callable[[Path], T],
-        validate: Callable[[T], None], metrics: Metrics,
+        validate: Callable[[T], None],
     ) -> None:
         self.path, self.holder, self.loader = path, holder, loader
-        self.validate, self.metrics = validate, metrics
+        self.validate = validate
         self._seen = self._fingerprint()
         self._applied = self._seen
 
@@ -75,7 +77,6 @@ class FileReload(Generic[T]):
         return (self.path.stat().st_mtime_ns, hashlib.sha256(self.path.read_bytes()).digest())
 
     def poll(self) -> None:
-        from nora.domain.config_reload import record_reload
 
         try:
             signature = self._fingerprint()
@@ -94,16 +95,16 @@ class FileReload(Generic[T]):
             self.validate(candidate)
         except RestartRequiredError as exc:
             log.warning("%s reload requires restart: %s", self.path.name, exc)
-            record_reload(self.metrics, self.path.name, "restart_required")
+            _record_reload(self.path.name, "restart_required")
         except Exception as exc:  # noqa: BLE001 — retain the last good state on any validation failure
             # Loader exceptions may quote private TOML values. Name the error
             # class, never serialize their input or a source path into logs.
             log.warning("%s reload refused: %s", self.path.name, type(exc).__name__)
-            record_reload(self.metrics, self.path.name, "refused")
+            _record_reload(self.path.name, "refused")
         else:
             self.holder.swap(candidate)
             self._applied = signature
-            record_reload(self.metrics, self.path.name, "applied")
+            _record_reload(self.path.name, "applied")
 
     def status(self) -> dict[str, object]:
         try:
@@ -129,7 +130,7 @@ def validate_pair(policy: Policy, persons: Persons, ai_peer: str, default_worksp
 class ReloadFiles:
     def __init__(
         self, *, policy_path: Path, identity_path: Path, ai_peer: str,
-        default_workspace: str, metrics: Metrics,
+        default_workspace: str,
         validate_persons: Callable[[Persons], object] = lambda _: None,
         policy_channels: ChannelDirectory | None = None,
     ) -> None:
@@ -160,8 +161,8 @@ class ReloadFiles:
                 raise RestartRequiredError("identity.workspaces Honcho binding")
 
         self.files = (
-            FileReload(policy_path, self.policy, policy_loader, check_policy, metrics),
-            FileReload(identity_path, self.persons, load_persons, check_persons, metrics),
+            FileReload(policy_path, self.policy, policy_loader, check_policy),
+            FileReload(identity_path, self.persons, load_persons, check_persons),
         )
 
     def poll(self) -> None:
@@ -175,3 +176,12 @@ class ReloadFiles:
         while True:
             await asyncio.sleep(POLL_SECONDS)
             self.poll()
+
+
+_RELOADS = get_meter(__name__).create_counter("nora.config.reloads")
+
+
+def _record_reload(file: str, outcome: ReloadOutcome) -> None:
+    if outcome not in RELOAD_OUTCOMES:
+        raise ValueError("unknown config reload outcome")
+    _RELOADS.add(1, {"file": file, "state": outcome})

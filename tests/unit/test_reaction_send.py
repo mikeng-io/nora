@@ -6,8 +6,8 @@ from nora.agent.registry import ToolRegistry
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget, DeliveryStatus, TranscriptRow
 from nora.engagement.stages import indicate
-from nora.obs.metrics import Metrics
 from nora.testing import FakeAdapter, FakeRecordStore
+from nora.testing.metrics import metric_readback
 
 TARGET = ConversationTarget('signal', 'room', 'group')
 ROW = TranscriptRow(1, 'sender', None, 1000, 'a message', False, DeliveryStatus.SENT, None)
@@ -15,16 +15,16 @@ ROW = TranscriptRow(1, 'sender', None, 1000, 'a message', False, DeliveryStatus.
 
 def rig(*, fails=False, permitted=True, observer=None, cap=3, metrics=None):
     adapter, store = FakeAdapter(react_fails=fails), FakeRecordStore()
-    metrics = metrics or Metrics()
+    metrics = metrics or metric_readback()
     doctrine = Doctrine(sections=(), text='', doctrine_text='', sha256='test',
                         runtime_context='', loaded_at=0.0)
     delivery = Deliverer(store=store, adapter=adapter, target=TARGET, doctrine=doctrine,
                          canary='CANARY', tag_id='tag', nora_sender_id='nora',
-                         message_cap=cap, audience='tag', metrics=metrics,
+                         message_cap=cap, audience='tag',
                          send_permitted=permitted, on_delivered=observer)
     specs = ToolRegistry().specs(store=store, conversation_id='room',
                                 conversation_type='group', persons=None, honcho=None,
-                                deliverer=delivery, metrics=metrics,
+                                deliverer=delivery,
                                 room=SimpleNamespace(platform='signal', conversation_id='room',
                                                      tagger=None), transcript=(ROW,))
     tool = next(s for s in specs if s.name == 'reaction_send')
@@ -65,9 +65,12 @@ async def test_reaction_retracts_progress_before_sending_and_keeps_authored_emoj
 
     tasks = []
     adapter = FakeAdapter()
-    indicator = indicate.begin(adapter=adapter,
-        message=NormalizedMessage('signal', 'room', 'group', 'sender', None, 1000, '', {}),
-        tag_id='tag', metrics=Metrics(), spawn=lambda c: tasks.append(asyncio.create_task(c)))
+    indicator = indicate.begin(
+        adapter=adapter,
+        message=NormalizedMessage("signal", "room", "group", "sender", None, 1000, "", {}),
+        tag_id="tag",
+        spawn=lambda c: tasks.append(asyncio.create_task(c)),
+    )
     observer = indicate.DeliverySettler(indicator=indicator,
                                       spawn=lambda c: tasks.append(asyncio.create_task(c)))
     await observer.prepare_reaction()
@@ -102,7 +105,7 @@ async def test_cancel_during_progress_handover_does_not_strand_the_indicator(mon
 
     adapter = FakeAdapter()
     indicator = indicate.Indicator(adapter=adapter, target=TARGET, author='sender',
-        timestamp=1000, tag_id='tag', metrics=Metrics())
+        timestamp=1000, tag_id='tag')
     indicator.placed.set()
     tasks = []
     observer = indicate.DeliverySettler(indicator=indicator,
@@ -137,7 +140,7 @@ async def test_a_suppressed_resolution_can_resume_after_reaction_failure():
 
     adapter = FakeAdapter()
     indicator = indicate.Indicator(adapter=adapter, target=TARGET, author='sender',
-        timestamp=1000, tag_id='tag', metrics=Metrics())
+        timestamp=1000, tag_id='tag')
     indicator.placed.set()
     tasks = []
     observer = indicate.DeliverySettler(indicator=indicator,
@@ -154,28 +157,30 @@ async def test_a_suppressed_resolution_can_resume_after_reaction_failure():
     assert adapter.reactions[-1][1] == '⚠️'
 
 
-async def test_a_reaction_and_a_text_reply_share_the_message_cap():
-    metrics = Metrics()
+async def test_a_reaction_and_a_text_reply_share_the_message_cap(recorded_metrics):
+    metrics = metric_readback()
     tool, delivery, adapter, _ = rig(cap=1, metrics=metrics)
     assert (await tool.call(emoji='👍', reply_to=1))['status'] == 'ok'
     assert not await delivery.deliver('another response')
     assert len(adapter.reactions) == 1 and not adapter.sent
-    assert metrics.get('nora_guard_vetoes_total', rule='R-2') == 1
+    assert recorded_metrics.get('nora.guard.vetoes', rule='R-2') == 1
 
 
-async def test_an_unsupported_reaction_is_counted_apart_from_a_failed_send(monkeypatch):
+async def test_an_unsupported_reaction_is_counted_apart_from_a_failed_send(
+    recorded_metrics, monkeypatch
+):
     from unittest.mock import AsyncMock
 
     from nora.domain.ports import ReactionResult
 
-    metrics = Metrics()
+    metrics = metric_readback()
     tool, delivery, adapter, store = rig(metrics=metrics)
     react = AsyncMock(return_value=ReactionResult(ok=False, supported=False))
     monkeypatch.setattr(adapter, 'react', react)
     assert (await tool.call(emoji='👍', reply_to=1))['status'] == 'unavailable'
     react.assert_awaited_once_with(target=TARGET, emoji='👍', to_author='sender',
                                   to_timestamp=1000, to_message_id='')
-    assert metrics.get('nora_reactions_total', phase='reply', status='unsupported',
+    assert recorded_metrics.get('nora.agent.reactions', phase='reply', delivery='unsupported',
                        platform='signal') == 1
-    assert metrics.get('nora_replies_total', status='failed', platform='signal') == 0
+    assert recorded_metrics.get('nora.agent.replies', delivery='failed', platform='signal') == 0
     assert not delivery.delivered and not store.reactions

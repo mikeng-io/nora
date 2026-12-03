@@ -2,22 +2,22 @@
  {
   "name": "x_read ignores url: a url-only call reads nothing",
   "file": "nora/social/adapters/tools/networks.py",
-  "old": "c.link, c.differ = _resolve_url_alias(\"x_read\", c.link, c.url, _parse_x_link, c.metrics)",
-  "new": "        c.differ = False\n",
+  "old": "c.link, c.differ = _resolve_url_alias(\"x_read\", c.link, c.url, _parse_x_link)",
+  "new": "c.differ = False",
   "target": "tests/unit/test_x_tools.py::test_url_reads_as_link"
  },
  {
   "name": "x_read reads a url that differs from link instead of refusing both",
   "file": "nora/social/adapters/tools/networks.py",
-  "old": "    c.link, c.differ = _resolve_url_alias(\"x_read\", c.link, c.url, _parse_x_link, c.metrics)\n    if c.differ:\n        return (True, None, dict(_URL_AND_LINK_DIFFER))\n    c.given = [\n        name\n        for name, value in ((\"handle\", c.handle), (\"link\", c.link))\n        if isinstance(value, str) and value.strip()\n    ]\n    if len(c.given) != 1:",
-  "new": "    c.link, c.differ = _resolve_url_alias(\"x_read\", c.link, c.url, _parse_x_link, c.metrics)\n    if False:\n        return (True, None, dict(_URL_AND_LINK_DIFFER))\n    c.given = [\n        name\n        for name, value in ((\"handle\", c.handle), (\"link\", c.link))\n        if isinstance(value, str) and value.strip()\n    ]\n    if len(c.given) != 1:",
+  "old": "    c.link, c.differ = _resolve_url_alias(\"x_read\", c.link, c.url, _parse_x_link)\n    if c.differ:\n        return (True, None, dict(_URL_AND_LINK_DIFFER))\n    c.given = [\n        name\n        for name, value in ((\"handle\", c.handle), (\"link\", c.link))\n        if isinstance(value, str) and value.strip()\n    ]\n    if len(c.given) != 1:",
+  "new": "    c.link, c.differ = _resolve_url_alias(\"x_read\", c.link, c.url, _parse_x_link)\n    if False:\n        return (True, None, dict(_URL_AND_LINK_DIFFER))\n    c.given = [\n        name\n        for name, value in ((\"handle\", c.handle), (\"link\", c.link))\n        if isinstance(value, str) and value.strip()\n    ]\n    if len(c.given) != 1:",
   "target": "tests/unit/test_x_tools.py::test_url_and_link_that_differ_read_nothing"
  },
  {
   "name": "linkedin_read ignores url: a url-only call reads nothing",
   "file": "nora/social/adapters/tools/networks.py",
-  "old": "c.link, c.differ = _resolve_url_alias(\n        \"linkedin_read\", c.link, c.url, _parse_linkedin_link, c.metrics\n    )",
-  "new": "        c.differ = False\n",
+  "old": "c.link, c.differ = _resolve_url_alias(\n        \"linkedin_read\", c.link, c.url, _parse_linkedin_link\n    )",
+  "new": "c.differ = False",
   "target": "tests/unit/test_linkedin_tools.py::test_url_reads_as_link"
  },
  {
@@ -30,15 +30,15 @@
  {
   "name": "linkedin_read reads a url that differs from link instead of refusing both",
   "file": "nora/social/adapters/tools/networks.py",
-  "old": "c.link, c.differ = _resolve_url_alias(\n        \"linkedin_read\", c.link, c.url, _parse_linkedin_link, c.metrics\n    )\n    if c.differ:",
-  "new": "        c.link, c.differ = _resolve_url_alias(\"linkedin_read\", c.link, c.url, _parse_linkedin_link, c.metrics)\n        if False:\n",
+  "old": "c.link, c.differ = _resolve_url_alias(\n        \"linkedin_read\", c.link, c.url, _parse_linkedin_link\n    )\n    if c.differ:",
+  "new": "c.link, c.differ = _resolve_url_alias(\n        \"linkedin_read\", c.link, c.url, _parse_linkedin_link\n    )\n    if False:",
   "target": "tests/unit/test_linkedin_tools.py::test_url_and_link_that_differ_read_nothing"
  },
  {
   "name": "linkedin_read judges the url alias before the unasked-turn refusal",
   "file": "nora/social/adapters/tools/networks.py",
-  "old": "if c.fire_turn or c.dream_adaptor:\n        _record(c.metrics, \"linkedin_read\", \"refused\", reason=\"unasked\")\n        return (True, None, dict(_LINKEDIN_UNASKED))\n    c.link, c.differ = _resolve_url_alias(\n        \"linkedin_read\", c.link, c.url, _parse_linkedin_link, c.metrics\n    )\n    if c.differ:\n        return (True, None, dict(_URL_AND_LINK_DIFFER))\n    ",
-  "new": "        c.link, c.differ = _resolve_url_alias(\"linkedin_read\", c.link, c.url, _parse_linkedin_link, c.metrics)\n        if c.differ:\n            return dict(_URL_AND_LINK_DIFFER)\n        if c.fire_turn or c.dream_adaptor:\n            # Before anything is parsed, looked at or sent.\n            _record(c.metrics, \"linkedin_read\", \"refused\", reason=\"unasked\")\n            return dict(_LINKEDIN_UNASKED)\n",
+  "old": "if c.fire_turn or c.dream_adaptor:\n        _record(\"linkedin_read\", \"refused\", reason=\"unasked\")\n        return (True, None, dict(_LINKEDIN_UNASKED))\n    c.link, c.differ = _resolve_url_alias(\n        \"linkedin_read\", c.link, c.url, _parse_linkedin_link\n    )\n    if c.differ:\n        return (True, None, dict(_URL_AND_LINK_DIFFER))\n    ",
+  "new": "c.link, c.differ = _resolve_url_alias(\n        \"linkedin_read\", c.link, c.url, _parse_linkedin_link\n    )\n    if c.differ:\n        return (True, None, dict(_URL_AND_LINK_DIFFER))\n    if c.fire_turn or c.dream_adaptor:\n        _record(\"linkedin_read\", \"refused\", reason=\"unasked\")\n        return (True, None, dict(_LINKEDIN_UNASKED))\n    ",
   "target": "tests/unit/test_linkedin_tools.py::test_a_turn_nobody_asked_for_is_refused_before_anything_is_sent"
  }
 ]

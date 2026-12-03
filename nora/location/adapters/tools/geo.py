@@ -18,7 +18,6 @@ log = logging.getLogger("nora.tools")
 def _make_reverse_geocode(deps):
     content_checks = deps.content_checks
     geocoder = deps.geocoder
-    metrics = deps.metrics
     _disclosed_live_addresses = deps._disclosed_live_addresses
 
     async def reverse_geocode(lat: float, lng: float) -> dict:
@@ -39,7 +38,7 @@ def _make_reverse_geocode(deps):
             # No geocoder wired (offline/eval compositions, or `[presence]`
             # with neither backend keyed). `unavailable`, never `not_found` —
             # a wiring gap must look like «I could not check» (R-5).
-            _record(metrics, "reverse_geocode", "unavailable")
+            _record("reverse_geocode", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't look up coordinates right now. Say you couldn't "
@@ -49,7 +48,7 @@ def _make_reverse_geocode(deps):
             lat_f = float(lat)
             lng_f = float(lng)
         except (TypeError, ValueError):
-            _record(metrics, "reverse_geocode", "unavailable", reason="args")
+            _record("reverse_geocode", "unavailable", reason="args")
             return {
                 "status": "unavailable",
                 "note": "Those aren't coordinates I can read. Ask the presence "
@@ -60,12 +59,12 @@ def _make_reverse_geocode(deps):
             # The port answers None on a real miss AND on a backend failure —
             # both are «no address found», never a crash (the port's own
             # contract). `not_found` is the honest shape for both.
-            _record(metrics, "reverse_geocode", "not_found")
+            _record("reverse_geocode", "not_found")
             return {
                 "status": "not_found",
                 "note": "I couldn't pin a place to that coordinate. Say so, and do not guess one.",
             }
-        _record(metrics, "reverse_geocode", "ok")
+        _record("reverse_geocode", "ok")
         # R-57: a street address resolved THIS turn is a STORED POSITION `route` must
         # screen for — an untrusted room cannot launder a live coordinate into a route
         # origin through this tool.
@@ -83,7 +82,6 @@ def _make_reverse_geocode(deps):
 
 
 def _make_weather(deps):
-    metrics = deps.metrics
     weather_source = deps.weather_source
 
     async def weather(place: str | None = None, forecast: bool = False) -> dict:
@@ -100,7 +98,7 @@ def _make_weather(deps):
             forecast: True to add the 9-day forecast; default False.
         """
         if weather_source is None:
-            _record(metrics, "weather", "unavailable")
+            _record("weather", "unavailable")
             return dict(_WEATHER_OFF)
         try:
             obs = await weather_source.current(place=place, forecast=forecast)
@@ -108,16 +106,15 @@ def _make_weather(deps):
             log.exception("weather failed")
             obs = None
         if obs is None:
-            _record(metrics, "weather", "unavailable")
+            _record("weather", "unavailable")
             return dict(_WEATHER_OFF)
-        _record(metrics, "weather", "ok", forecast=forecast, warned=bool(obs.warnings))
+        _record("weather", "ok", forecast=forecast, warned=bool(obs.warnings))
         return _weather_result(obs)
 
     return weather
 
 
 def _make_parking_status(deps):
-    metrics = deps.metrics
     parking_source = deps.parking_source
 
     async def parking_status(name: str) -> dict:
@@ -133,7 +130,7 @@ def _make_parking_status(deps):
             name: the venue or car park name, in the group's words.
         """
         if parking_source is None:
-            _record(metrics, "parking_status", "unavailable")
+            _record("parking_status", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "Parking isn't set up here. Say you couldn't check, "
@@ -148,7 +145,7 @@ def _make_parking_status(deps):
             # Distinguish "no such car park" from "couldn't check" — the port
             # collapses both to None, so the tool cannot tell them apart and must
             # NOT invent either; this is the honest `unavailable`, while
-            _record(metrics, "parking_status", "unavailable")
+            _record("parking_status", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't find that car park in the feed, or couldn't "
@@ -156,7 +153,7 @@ def _make_parking_status(deps):
                 "no spaces, and don't guess a number or a nearby car "
                 "park.",
             }
-        _record(metrics, "parking_status", "ok")
+        _record("parking_status", "ok")
         # ADR 0015 §3: how to report a count rides with it, per field present.
         note = []
         if data.get("lastupdate"):
@@ -219,7 +216,6 @@ def _make_find_parking(deps):
             place=place,
             content_checks=deps.content_checks,
             location_trusted=deps.location_trusted,
-            metrics=deps.metrics,
             parking_source=deps.parking_source,
             presence_circles=deps.presence_circles, circle_reader=circles,
             presence_source=deps.presence_source,
@@ -250,7 +246,7 @@ def _make_find_parking(deps):
 
 async def _find_parking__wired(c):
     if c.route_source is None:
-        _record(c.metrics, "find_parking", "unavailable")
+        _record("find_parking", "unavailable")
         return (
             True,
             None,
@@ -269,7 +265,7 @@ async def _find_parking__validate(c):
     if scan_identifiers(c.place, content_checks=c.content_checks) is not None or (
         c.content_checks and _looks_like_coordinate(c.place)
     ):
-        _record(c.metrics, "find_parking", "refused")
+        _record("find_parking", "refused")
         return (
             True,
             None,
@@ -284,7 +280,7 @@ async def _find_parking__validate(c):
     if c._route_person_names is not None and (
         c.content_checks and _names_a_person(c.place, c._route_person_names)
     ):
-        _record(c.metrics, "find_parking", "refused")
+        _record("find_parking", "refused")
         return (
             True,
             None,
@@ -301,7 +297,7 @@ async def _find_parking__validate(c):
         log.exception("find_parking resolve failed")
         c.resolved = None
     if c.resolved is None:
-        _record(c.metrics, "find_parking", "unavailable")
+        _record("find_parking", "unavailable")
         return (
             True,
             None,
@@ -311,7 +307,7 @@ async def _find_parking__validate(c):
             },
         )
     if c.resolved.status == "ambiguous":
-        _record(c.metrics, "find_parking", "ambiguous")
+        _record("find_parking", "ambiguous")
         return (
             True,
             None,
@@ -325,7 +321,7 @@ async def _find_parking__validate(c):
             },
         )
     if c.resolved.status != "ok" or c.resolved.place is None:
-        _record(c.metrics, "find_parking", "not_found")
+        _record("find_parking", "not_found")
         return (
             True,
             None,
@@ -341,7 +337,7 @@ async def _find_parking__validate(c):
 async def _find_parking__audience(c):
     c.presence_circles = await c.circle_reader.read()
     if c.presence_source is None or not c.presence_circles:
-        _record(c.metrics, "find_parking", "unavailable")
+        _record("find_parking", "unavailable")
         return (
             True,
             None,
@@ -355,7 +351,7 @@ async def _find_parking__audience(c):
         )
     c.view = await c.room.scope()
     if not c.view.available or c.view.degraded:
-        _record(c.metrics, "find_parking", "unavailable")
+        _record("find_parking", "unavailable")
         return (
             True,
             None,
@@ -399,7 +395,7 @@ async def _find_parking__audience(c):
         if c.pos:
             break
     if c.pos is None:
-        _record(c.metrics, "find_parking", "unavailable")
+        _record("find_parking", "unavailable")
         return (
             True,
             None,
@@ -422,7 +418,7 @@ async def _find_parking__search(c):
         log.exception("find_parking nearby search failed")
         c.parking = None
     if c.parking is None:
-        _record(c.metrics, "find_parking", "unavailable")
+        _record("find_parking", "unavailable")
         return (
             True,
             None,
@@ -435,7 +431,7 @@ async def _find_parking__search(c):
             },
         )
     if not c.parking:
-        _record(c.metrics, "find_parking", "nothing_found")
+        _record("find_parking", "nothing_found")
         return (
             True,
             None,
@@ -474,7 +470,7 @@ async def _find_parking__search(c):
                 "vacant_bays": c.street.vacant,
                 ("streets"): list(c.street.streets),
             }
-    _record(c.metrics, "find_parking", "ok", count=len(c.out))
+    _record("find_parking", "ok", count=len(c.out))
     c.result["note"] = c._find_parking_ok_note(c.out, street="street_parking" in c.result)
     return (True, None, c.result)
     return (False, None, None)

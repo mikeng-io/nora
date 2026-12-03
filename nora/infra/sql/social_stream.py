@@ -248,11 +248,9 @@ class SqlSocialStreamStore:
 
     def __init__(
         self, engine: AsyncEngine, *, opted_out: Set[str] = frozenset(),
-        metrics: Any = None,
     ) -> None:
         self._engine = engine
         self._opted_out = opted_out
-        self._metrics = metrics
 
     def _readable(self) -> list[Any]:
         """An item a reader may see: its person has not opted out, and it has
@@ -293,7 +291,6 @@ class SqlSocialStreamStore:
             if result.rowcount:
                 await memory_index.project(
                     conn, "social", social_source_id(item.network, item.item_id),
-                    metrics=self._metrics,
                 )
         return bool(result.rowcount)
 
@@ -327,7 +324,7 @@ class SqlSocialStreamStore:
                 network=network, item_id=item_id, state=state, reason=reason,
             ))
             await memory_index.project(
-                conn, "social", social_source_id(network, item_id), metrics=self._metrics,
+                conn, "social", social_source_id(network, item_id),
             )
 
     async def record_place(self, *, network: str, item_id: str, place: str | None) -> None:
@@ -339,7 +336,7 @@ class SqlSocialStreamStore:
                 network=network, item_id=item_id, state=PLACE_STATE, place=place,
             ))
             await memory_index.project(
-                conn, "social", social_source_id(network, item_id), metrics=self._metrics,
+                conn, "social", social_source_id(network, item_id),
             )
 
     async def current_places(
@@ -801,7 +798,7 @@ class SqlSocialStreamStore:
                 origin=origin, outcome=outcome, calls=calls, at=at, reason=reason,
             ))
             await memory_index.project(
-                conn, "social", social_source_id(network, item_id), metrics=self._metrics,
+                conn, "social", social_source_id(network, item_id),
             )
 
     async def settled_reads(
@@ -1136,7 +1133,7 @@ async def _latest_counts(
 
 
 def readable_social_store(
-    engine: AsyncEngine, persons: Any, *, metrics: Any = None,
+    engine: AsyncEngine, persons: Any,
 ) -> SqlSocialStreamStore:
     """The social stream's store for every reader: the poller's,
     `social_read`'s, a person's Character session's and the Rollup's. It
@@ -1144,4 +1141,4 @@ def readable_social_store(
     `social = false`, under their current id and every retired one
     (`Persons.social_off_ids`). The one store built without it is the story
     expiry's, which deletes every person's frames' bytes at their bound."""
-    return SqlSocialStreamStore(engine, opted_out=LiveSet(persons.social_off_ids), metrics=metrics)
+    return SqlSocialStreamStore(engine, opted_out=LiveSet(persons.social_off_ids))

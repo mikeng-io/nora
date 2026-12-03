@@ -23,8 +23,8 @@ from nora.domain.external_files import (
 from nora.infra.external_files.google_drive import GoogleDriveSource
 from nora.infra.external_files.text import pages
 from nora.infra.google.auth import GoogleCredentials
-from nora.obs.metrics import Metrics
 from nora.testing.google_drive import GDOC, GSHEET, GSLIDES, DriveFile, FakeDriveServer
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -41,14 +41,18 @@ def _ref(file_id: str, key: str | None = None) -> ExternalFileRef:
     return ref
 
 
-def _credentials(server: FakeDriveServer, metrics: Metrics | None = None) -> GoogleCredentials:
+def _credentials(
+    server: FakeDriveServer, metrics: RecordedMetrics | None = None
+) -> GoogleCredentials:
     return GoogleCredentials(
         client_id="cid", client_secret=SECRET, refresh_token=server.refresh_token,
-        metrics=metrics or Metrics(), transport=server.transport,
+        transport=server.transport,
     )
 
 
-def _source(server: FakeDriveServer, metrics: Metrics | None = None, **kw) -> GoogleDriveSource:
+def _source(
+    server: FakeDriveServer, metrics: RecordedMetrics | None = None, **kw
+) -> GoogleDriveSource:
     return GoogleDriveSource(
         credentials=_credentials(server, metrics), transport=server.transport, **kw,
     )
@@ -320,14 +324,16 @@ async def test_one_token_refresh_serves_many_calls_and_a_401_refreshes_once():
     assert len([r for r in server.requests if r.url.host == "oauth2.googleapis.com"]) == 3
 
 
-async def test_invalid_grant_is_unavailable_counted_and_logged_without_the_secret(caplog):
+async def test_invalid_grant_is_unavailable_counted_and_logged_without_the_secret(
+    recorded_metrics, caplog
+):
     server = _server()
     server.revoked = True
-    metrics = Metrics()
+    metrics = metric_readback()
     with caplog.at_level(logging.INFO), pytest.raises(ExternalFileError) as raised:
         await _source(server, metrics).describe(ref=_ref(IDS["doc"]))
     assert (raised.value.status, raised.value.reason) == ("unavailable", "invalid_grant")
-    assert metrics.get("nora_google_invalid_grant_total") == 1
+    assert recorded_metrics.get('nora.google.invalid.grant') == 1
     assert "google_auth.py" in caplog.text
     assert SECRET not in caplog.text and server.refresh_token not in caplog.text
     assert IDS["doc"] not in caplog.text

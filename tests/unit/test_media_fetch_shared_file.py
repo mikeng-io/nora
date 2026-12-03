@@ -32,7 +32,6 @@ from nora.domain.models import NormalizedMessage
 from nora.infra.external_files.google_drive import GoogleDriveSource
 from nora.infra.google.auth import GoogleCredentials
 from nora.infra.vision import VisionResult
-from nora.obs.metrics import Metrics
 from nora.testing import (
     FakeBlobStore,
     FakeComputerEventStore,
@@ -119,8 +118,10 @@ def _server() -> FakeDriveServer:
 def _drive(server: FakeDriveServer) -> GoogleDriveSource:
     return GoogleDriveSource(
         credentials=GoogleCredentials(
-            client_id="cid", client_secret="cs",  # noqa: S106 - a test value
-            refresh_token=server.refresh_token, metrics=Metrics(), transport=server.transport,
+            client_id="cid",
+            client_secret="cs",  # noqa: S106 - a test value
+            refresh_token=server.refresh_token,
+            transport=server.transport,
         ),
         transport=server.transport,
     )
@@ -153,7 +154,6 @@ class _World:
             unit_for=lambda platform, cid: cid,
             store=store or FakeRecordStore(), conversation_id=GROUP,
             conversation_type="group", persons=_NoPersons(), honcho=None, deliverer=None,
-            metrics=Metrics(),
             room=Room(platform="signal", conversation_id=GROUP, roster_source=None,
                       persons=_NoPersons()),
             transit_source=None, vision_source=self.vision, blob_store=self.blobs,

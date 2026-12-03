@@ -15,7 +15,7 @@ _ASSESS_MODULES = ("nora.infra.sql.assess", "nora.app.assess_dq", "nora.app.asse
 #: CLI command that runs it, and this repo's own tests.
 _ALLOWED = {
     "nora/app/cli.py", "nora/infra/sql/assess.py", "nora/app/assess_dq.py",
-    "nora/app/assess_run.py", "nora/obs/metric_specs.py",
+    "nora/app/assess_run.py",
 }
 
 

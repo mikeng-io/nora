@@ -42,7 +42,6 @@ from nora.engagement.self_presence import PresenceReader
 from nora.engagement.subagents_context import SubagentsContextReader
 from nora.language.lesson_render import ActiveLessons
 from nora.language.profile_render import ProfileHeads
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -63,7 +62,6 @@ def build_assembler(
     audit: RecordStore,
     memory: MemoryStore,
     persons: Persons,
-    metrics: Metrics,
     policy: Policy,
     notes: StandingNotesReader | None = None,
 
@@ -87,7 +85,7 @@ def build_assembler(
 ) -> TranscriptInjection:
     return TranscriptInjection(
         audit=audit, memory=memory, persons=persons,
-        context_window=cfg.store.context_window, metrics=metrics,
+        context_window=cfg.store.context_window,
         prompt_window=cfg.store.effective_prompt_window,
         # SHARED (DEC-195) with `nora.app.fire.FirePath`, not built here from
         # `cfg.store.quote_margin`/`.quote_window_multiplier` — those two

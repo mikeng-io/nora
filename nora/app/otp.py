@@ -37,6 +37,8 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.app.otp_identity import OtpIdentities
 from nora.domain.actions import ActionOwner
 from nora.domain.audience import ONE_TIME_CODE
@@ -46,6 +48,11 @@ from nora.domain.otp_account import VerifiedAccountCode
 from nora.engagement.stages import deliver
 from nora.infra.sql.otp import SqlOtpStore
 from nora.persons import DIRECT_PLATFORMS, Persons, direct_account_target
+
+_meter = get_meter(__name__)
+_OTP_CHECKS = _meter.create_counter("nora.otp.checks")
+_OTP_REQUESTS = _meter.create_counter("nora.otp.requests")
+
 
 log = logging.getLogger("nora.app.otp")
 
@@ -62,7 +69,7 @@ _MESSAGES = {
 class OtpService:
     def __init__(
         self, *, store: SqlOtpStore, persons: Persons, adapters: Mapping[str, Any],
-        records: Any, doctrine_store: Any, canary: str, metrics: Any, secret: bytes,
+        records: Any, doctrine_store: Any, canary: str, secret: bytes,
         ttl: timedelta, max_attempts: int, max_per_hour: int, max_per_day: int,
         clock: Callable[[], datetime],
         bindings: BindingStore | None = None, registry: IdentityRegistry | None = None,
@@ -74,7 +81,6 @@ class OtpService:
         self._records = records
         self._doctrine_store = doctrine_store
         self._canary = canary
-        self._metrics = metrics
         self._secret = secret
         self._ttl = ttl
         self._max_attempts = max_attempts
@@ -110,7 +116,7 @@ class OtpService:
         except Exception as error:  # noqa: BLE001 — public requests never disclose the roster
             log.error("OTP request unavailable: %s", type(error).__name__)
             outcome = "unavailable"
-        self._metrics.inc("nora_otp_requests_total", platform=platform, outcome=outcome)
+        _OTP_REQUESTS.add(1, {"platform": platform, "state": outcome})
         return str(challenge_id)
 
     async def _request(
@@ -170,7 +176,7 @@ class OtpService:
                 conversation_id=target.conversation_id,
                 # One message, no tools: nothing here is a model turn.
                 budgets={"send_reply": 1}, terminal=frozenset(),
-                metrics=self._metrics, audience=ONE_TIME_CODE, composer=None,
+                audience=ONE_TIME_CODE, composer=None,
             )
             sent = await handle.deliverer.deliver(
                 text, source=ONE_TIME_CODE,
@@ -199,16 +205,14 @@ class OtpService:
                 challenge_id=parsed, purpose=purpose, code_hash=self._hash(parsed, code),
                 now=self._clock(), max_attempts=self._max_attempts,
             )
-        self._metrics.inc(
-            "nora_otp_checks_total", outcome="ok" if person_id else "refused",
-        )
+        _OTP_CHECKS.add(1, {"state": 'ok' if person_id else 'refused'})
         return person_id
 
     async def verify_account(
         self, *, challenge_id: str, code: str, purpose: str,
     ) -> VerifiedAccountCode | None:
         if purpose != "sign_in":
-            self._metrics.inc("nora_otp_checks_total", outcome="refused")
+            _OTP_CHECKS.add(1, {"state": 'refused'})
             return None
         receipt = None
         try:
@@ -224,11 +228,11 @@ class OtpService:
             binding = proof.binding if proof is not None else None
             if (receipt is not None and proof is not None and binding is not None
                     and await self._identities.current(receipt)):
-                self._metrics.inc("nora_otp_checks_total", outcome="ok")
+                _OTP_CHECKS.add(1, {"state": 'ok'})
                 return VerifiedAccountCode(challenge_id, receipt.person_id, proof.account,
                                            binding, self._clock())
         except Exception as error:
-            self._metrics.inc("nora_otp_checks_total", outcome="unavailable")
+            _OTP_CHECKS.add(1, {"state": 'unavailable'})
             raise OtpUnavailableError("OTP identity verification unavailable") from error
-        self._metrics.inc("nora_otp_checks_total", outcome="refused")
+        _OTP_CHECKS.add(1, {"state": 'refused'})
         return None

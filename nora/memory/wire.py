@@ -57,8 +57,8 @@ class LedgerWiring:
     ledger_store: Any
 
 
-def ledger(engine, metrics) -> LedgerWiring:
-    ledger_store = SqlStandingLedger(engine, metrics=metrics)
+def ledger(engine) -> LedgerWiring:
+    ledger_store = SqlStandingLedger(engine)
     return LedgerWiring(ledger_store=ledger_store)
 
 
@@ -136,7 +136,7 @@ class SearchWiring:
     memory_search: Any
 
 
-def search(cfg, engine, metrics, access=None) -> SearchWiring:
+def search(cfg, engine, access=None) -> SearchWiring:
 
     # `[memory.index] read` (ships off): the one retrieval service, held by the tag path's
     # pre-fetch (`<recalled>`) and by the tool registry's `memory_search` below, one
@@ -145,8 +145,7 @@ def search(cfg, engine, metrics, access=None) -> SearchWiring:
     memory_search = (
         MemorySearch(
             memory_index_reader,
-            metrics,
-            graph=SqlMemoryGraph(engine, metrics=metrics),
+            graph=SqlMemoryGraph(engine),
             profile_render=cfg.memory.profile.write and cfg.memory.profile.read,
             # `[memory.index] embed`: dense and exact seeds, the
             # lexical seed only as the fallback; off, every answer is
@@ -200,7 +199,6 @@ def graph(
     content_checks,
     engine,
     media_join,
-    metrics,
     persons,
     presence_circles,
     profile_index,
@@ -215,7 +213,7 @@ def graph(
     if cfg.memory.graph.enabled and cfg.memory.graph.comprehend.enabled:
         from nora.infra.sql.memory_graph import SqlMemoryGraph
 
-        memory_graph = SqlMemoryGraph(engine, metrics=metrics)
+        memory_graph = SqlMemoryGraph(engine)
         from nora.app.cognition_memory import WakeMemory
         from nora.infra.sql.comprehend import SqlComprehendRecords
 
@@ -292,7 +290,6 @@ def graph(
         cognition_memory = WakeMemory(
             graph=memory_graph,
             records=graph_records,
-            metrics=metrics,
             content_checks=content_checks,
             profile=wake_profile_store,
             listed_rooms=(lambda u, p: wake_listed_rooms.get((u, p))),

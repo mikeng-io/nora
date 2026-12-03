@@ -50,6 +50,7 @@ from nora.domain.prompt import stamp
 from nora.domain.self_presence import KnownRoom, UnitRooms, platform_name
 from nora.domain.turn_record import DisclosureRequirement
 from nora.language.culture_render import DEFAULT_CULTURE_READ_TIMEOUT_SECONDS
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger("nora.tools")
 
@@ -89,7 +90,6 @@ def _make_room_list(deps):
             culture=deps.culture,
             ledger=deps.ledger,
             lineage=deps.lineage,
-            metrics=deps.metrics,
             room=deps.room,
             store=deps.store,
             _unit_rooms=_make__unit_rooms(deps),
@@ -142,7 +142,6 @@ def _make_room_read(deps):
             thread=thread,
             display_name=deps.display_name,
             media_join=deps.media_join,
-            metrics=deps.metrics,
             observations=deps.observations,
             on_rows=deps.on_rows,
             persons=deps.persons,
@@ -164,7 +163,6 @@ def _make_room_read(deps):
 
 
 def _make_poll_list(deps):
-    metrics = deps.metrics
     observations = deps.observations
     room = deps.room
     _obs_off = deps._obs_off
@@ -180,13 +178,13 @@ def _make_poll_list(deps):
         choices, recorded tallies and coverage.
         Statuses: ok, nothing_found, unavailable."""
         if observations is None:
-            _record(metrics, "poll_list", "unavailable", reason="unwired")
+            _record("poll_list", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": _obs_off}
         # The pinned bridge does not carry this platform's polls at all —
         # «cannot tell», never «none» (docs/design/platform/README.md's coverage
         # cells).
         if "poll" in UNSUPPORTED_KINDS.get(room.platform, frozenset()):
-            _record(metrics, "poll_list", "unavailable", reason="unsupported")
+            _record("poll_list", "unavailable", reason="unsupported")
             return {
                 "status": "unavailable",
                 "note": "This source cannot report polls — the platform "
@@ -234,19 +232,18 @@ def _make_poll_list(deps):
                 polls.append(entry)
         except Exception:
             log.exception("poll_list failed")
-            _record(metrics, "poll_list", "unavailable")
+            _record("poll_list", "unavailable")
             return {"status": "unavailable", "note": _obs_off}
         if not polls:
-            _record(metrics, "poll_list", "nothing_found")
+            _record("poll_list", "nothing_found")
             return {"status": "nothing_found", "note": "No polls are recorded for this room."}
-        _record(metrics, "poll_list", "ok", polls=len(polls))
+        _record("poll_list", "ok", polls=len(polls))
         return _memory_result({"status": "ok", "polls": polls, **({"more": True} if more else {})})
 
     return poll_list
 
 
 def _make_poll_read(deps):
-    metrics = deps.metrics
     observations = deps.observations
     room = deps.room
     from nora.conversation.adapters.tools.query import _make__head_target
@@ -267,17 +264,17 @@ def _make_poll_read(deps):
         Args:
             object: A poll handle returned by poll_list or the transcript."""
         if observations is None:
-            _record(metrics, "poll_read", "unavailable", reason="unwired")
+            _record("poll_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": _obs_off}
         if "poll" in UNSUPPORTED_KINDS.get(room.platform, frozenset()):
-            _record(metrics, "poll_read", "unavailable", reason="unsupported")
+            _record("poll_read", "unavailable", reason="unsupported")
             return {
                 "status": "unavailable",
                 "note": "This source cannot report polls — the platform "
                 "does not carry them to the bridge.",
             }
         if parse_handle(object)[0] != "poll":
-            _record(metrics, "poll_read", "unavailable", reason="handle_kind")
+            _record("poll_read", "unavailable", reason="handle_kind")
             return {
                 "status": "unavailable",
                 "note": "Use a recorded poll handle from poll_list or the transcript.",
@@ -288,24 +285,23 @@ def _make_poll_read(deps):
         try:
             head = await observations.head_for_handle(scope=scope, handle=object)
             if head is None:
-                _record(metrics, "poll_read", "nothing_found")
+                _record("poll_read", "nothing_found")
                 return {"status": "nothing_found", "note": "No recorded poll has that handle here."}
             detail = head_detail(head, name_of=lambda ref: _source_name_of(room.platform, ref))
             target = await _head_target(scope, head)
             if target is not None:
                 detail["target"] = target
-            _record(metrics, "poll_read", "ok")
+            _record("poll_read", "ok")
             return _memory_result({"status": "ok", "poll": detail})
         except Exception:
             log.exception("poll_read failed")
-            _record(metrics, "poll_read", "unavailable")
+            _record("poll_read", "unavailable")
             return {"status": "unavailable", "note": _obs_off}
 
     return poll_read
 
 
 def _make_room_state_read(deps):
-    metrics = deps.metrics
     observations = deps.observations
     room = deps.room
     from nora.conversation.adapters.tools.query import _make__head_target
@@ -323,7 +319,7 @@ def _make_room_state_read(deps):
         Returns scoped source state with times and coverage.
         Statuses: ok, nothing_found, unavailable."""
         if observations is None:
-            _record(metrics, "room_state_read", "unavailable", reason="unwired")
+            _record("room_state_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": _obs_off}
         scope = SourceScope(
             platform=room.platform, account_key="", conversation_id=bound_conversation_id
@@ -355,12 +351,12 @@ def _make_room_state_read(deps):
                     out.setdefault(kind + "s", []).append(entry)
         except Exception:
             log.exception("room_state_read failed")
-            _record(metrics, "room_state_read", "unavailable")
+            _record("room_state_read", "unavailable")
             return {"status": "unavailable", "note": _obs_off}
         if not out:
-            _record(metrics, "room_state_read", "nothing_found")
+            _record("room_state_read", "nothing_found")
             return {"status": "nothing_found", "note": "Nothing about the room itself is recorded."}
-        _record(metrics, "room_state_read", "ok")
+        _record("room_state_read", "ok")
         return _memory_result({"status": "ok", **out})
 
     return room_state_read
@@ -369,7 +365,7 @@ def _make_room_state_read(deps):
 async def _room_list__unit(c):
     c.unit = await c._unit_rooms()
     if c.unit is None or (c.unit.rooms is None and (not c.unit.direct)):
-        _record(c.metrics, "room_list", "unavailable")
+        _record("room_list", "unavailable")
         return (
             True,
             None,
@@ -386,7 +382,7 @@ async def _room_list__unit(c):
         else ("")
     )
     if c.unit.rooms is None:
-        _record(c.metrics, "room_list", "nothing_found")
+        _record("room_list", "nothing_found")
         return (
             True,
             None,
@@ -423,7 +419,7 @@ async def _room_list__unit(c):
             )
         except Exception:
             log.exception("room_list: culture read failed for a %s room", r.platform)
-            c.metrics.inc("nora_errors_total", stage="room_list_culture", platform=r.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'room_list_culture', "platform": r.platform})
             return {"culture": _UNCHECKED}
         return (
             {"culture": head.body.strip().splitlines()[0]}
@@ -525,7 +521,7 @@ async def _room_list__threads(c):
         )
     ]
     c.listed.sort(key=_by_activity)
-    _record(c.metrics, "room_list", "ok", rooms=len(c.listed))
+    _record("room_list", "ok", rooms=len(c.listed))
     c.result: dict[str, object] = {
         "status": "ok",
         "rooms": c.listed,
@@ -540,7 +536,7 @@ async def _room_list__threads(c):
 async def _room_read__unit(c):
     c.unit = await c._unit_rooms()
     if c.unit is None or (c.unit.rooms is None and (not c.unit.direct)):
-        _record(c.metrics, "room_read", "unavailable")
+        _record("room_read", "unavailable")
         return (
             True,
             None,
@@ -553,7 +549,7 @@ async def _room_read__unit(c):
         )
     c.target = _find_room(c.unit.rooms or (), c.room)
     if c.target is None:
-        _record(c.metrics, "room_read", "nothing_found")
+        _record("room_read", "nothing_found")
         return (
             True,
             None,
@@ -570,7 +566,7 @@ async def _room_read__unit(c):
     try:
         c.before_ts = _before_bound(c.before, c.now)
     except (ValueError, OverflowError):
-        _record(c.metrics, "room_read", "unavailable", reason="before")
+        _record("room_read", "unavailable", reason="before")
         return (True, None, {"status": "unavailable", "note": _BEFORE_UNREADABLE})
     c.asked = LOAD_TRANSCRIPT_DEFAULT
     try:
@@ -596,7 +592,7 @@ async def _room_read__unit(c):
                                   conversation_id=c.target.conversation_id)
     except Exception:
         log.exception("room_read failed")
-        _record(c.metrics, "room_read", "unavailable")
+        _record("room_read", "unavailable")
         return (
             True,
             None,
@@ -612,7 +608,6 @@ async def _room_read__build_transcript(c):
     c.name = _room_name(c.target)
     if not c.rows:
         _record(
-            c.metrics,
             "room_read",
             "nothing_found",
             limit=c.asked,
@@ -656,7 +651,6 @@ async def _room_read__build_transcript(c):
         on_rows=c.on_rows,
     )
     _record(
-        c.metrics,
         "room_read",
         "ok",
         limit=c.asked,

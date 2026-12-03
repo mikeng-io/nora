@@ -847,7 +847,7 @@ class ComputerQueueRunner:
 
     def __init__(
         self, *, tasks: ComputerTaskStore, redis: Any,
-        clock: Callable[[], datetime], metrics: Any = None,
+        clock: Callable[[], datetime],
         batch: int = 20, watch_seconds: float = 1.0,
         on_terminal: Callable[[ComputerTask], Awaitable[None]] | None = None,
         reconcile: Callable[[str], Awaitable[str]] | None = None,
@@ -860,7 +860,6 @@ class ComputerQueueRunner:
         self._tasks = tasks
         self._redis = redis
         self._clock = clock
-        self._metrics = metrics
         self._batch = batch
         self._on_terminal = on_terminal
         self._reconcile_scope = reconcile

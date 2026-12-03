@@ -26,7 +26,6 @@ log = logging.getLogger("nora.tools")
 
 def _make_event_search(deps):
     events = deps.events
-    metrics = deps.metrics
     room = deps.room
     _unit = deps._unit
     bound_conversation_id = deps.bound_conversation_id
@@ -49,14 +48,14 @@ def _make_event_search(deps):
             person: Optional. Only events this person created or RSVP'd to.
         """
         if events is None:
-            _record(metrics, "event_search", "unavailable")
+            _record("event_search", "unavailable")
             return dict(_EVENTS_OFF)
         parsed_status: GatheringStatus | None = None
         if status:
             try:
                 parsed_status = GatheringStatus(status)
             except ValueError:
-                _record(metrics, "event_search", "refused", reason="bad_status")
+                _record("event_search", "refused", reason="bad_status")
                 return {
                     "status": "refused",
                     "note": "That's not a status I know. Use proposed, confirmed "
@@ -82,13 +81,13 @@ def _make_event_search(deps):
                 )
         except Exception:
             log.exception("event_search failed")
-            _record(metrics, "event_search", "unavailable")
+            _record("event_search", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't check what's on. Say you couldn't check, and "
                 "don't guess what's planned.",
             }
-        _record(metrics, "event_search", "ok", count=len(out))
+        _record("event_search", "ok", count=len(out))
         return {
             "status": "ok",
             "events": [
@@ -108,7 +107,6 @@ def _make_event_search(deps):
 
 def _make_event_propose(deps):
     events = deps.events
-    metrics = deps.metrics
     room = deps.room
     _route_person_names = deps._route_person_names
     _unit = deps._unit
@@ -136,18 +134,18 @@ def _make_event_propose(deps):
             venue_text: Optional. The place, the way it was said.
         """
         if events is None:
-            _record(metrics, "event_propose", "unavailable")
+            _record("event_propose", "unavailable")
             return dict(_EVENTS_OFF)
         tagger = room.tagger
         if tagger is None:
-            _record(metrics, "event_propose", "refused", reason="no_tagger")
+            _record("event_propose", "refused", reason="no_tagger")
             return {
                 "status": "refused",
                 "note": "I couldn't tell who's asking, so nothing was created. Say so plainly.",
             }
         due_at = _parse_when(when) if when else None
         if when and due_at is None:
-            _record(metrics, "event_propose", "refused", reason="bad_when")
+            _record("event_propose", "refused", reason="bad_when")
             return {
                 "status": "refused",
                 "note": "I couldn't work out that time. Ask when they mean, or leave the time out.",
@@ -165,7 +163,7 @@ def _make_event_propose(deps):
                 message_ids=room.trigger_message_ids,
             )
         except AmbiguousOpenGatheringsError:
-            _record(metrics, "event_propose", "refused", reason="ambiguous")
+            _record("event_propose", "refused", reason="ambiguous")
             return {
                 "status": "refused",
                 "note": "There's more than one open event here already. Ask which "
@@ -173,13 +171,13 @@ def _make_event_propose(deps):
             }
         except Exception:
             log.exception("event_propose failed")
-            _record(metrics, "event_propose", "unavailable")
+            _record("event_propose", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't set that up. Say you're not sure it's on, "
                 "rather than saying it is.",
             }
-        _record(metrics, "event_propose", "ok")
+        _record("event_propose", "ok")
         return {"status": "ok", "id": str(ev.id), "head_revision_id": str(ev.head_revision_id)}
 
     return event_propose
@@ -187,7 +185,6 @@ def _make_event_propose(deps):
 
 def _make_event_revise(deps):
     events = deps.events
-    metrics = deps.metrics
     room = deps.room
     _route_person_names = deps._route_person_names
     _unit = deps._unit
@@ -214,11 +211,11 @@ def _make_event_revise(deps):
                 what changed since.
         """
         if events is None:
-            _record(metrics, "event_revise", "unavailable")
+            _record("event_revise", "unavailable")
             return dict(_EVENTS_OFF)
         due_at = _parse_when(when) if when else None
         if when and due_at is None:
-            _record(metrics, "event_revise", "refused", reason="bad_when")
+            _record("event_revise", "refused", reason="bad_when")
             return {
                 "status": "refused",
                 "note": "I couldn't work out that time. Ask when they mean, or leave the time out.",
@@ -236,17 +233,17 @@ def _make_event_revise(deps):
                 message_ids=room.trigger_message_ids,
             )
         except GatheringNotFoundError:
-            _record(metrics, "event_revise", "refused", reason="not_found")
+            _record("event_revise", "refused", reason="not_found")
             return dict(_NO_SUCH_EVENT)
         except GatheringCancelledError:
-            _record(metrics, "event_revise", "refused", reason="cancelled")
+            _record("event_revise", "refused", reason="cancelled")
             return {
                 "status": "refused",
                 "note": "That event has already been called off, so there's "
                 "nothing to update. Say so.",
             }
         except StaleEventRevisionError as exc:
-            _record(metrics, "event_revise", "refused", reason="stale_base")
+            _record("event_revise", "refused", reason="stale_base")
             return {
                 "status": "refused",
                 "note": "Someone else changed this event since you last read it "
@@ -254,17 +251,17 @@ def _make_event_revise(deps):
                 "Read it again before writing.",
             }
         except ValueError:
-            _record(metrics, "event_revise", "refused", reason="bad_id")
+            _record("event_revise", "refused", reason="bad_id")
             return dict(_NOT_AN_EVENT_ID)
         except Exception:
             log.exception("event_revise failed")
-            _record(metrics, "event_revise", "unavailable")
+            _record("event_revise", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't update it. Say you're not sure it changed, "
                 "rather than saying it did.",
             }
-        _record(metrics, "event_revise", "ok")
+        _record("event_revise", "ok")
         return {
             "status": "ok",
             "id": str(ev.id),
@@ -277,7 +274,6 @@ def _make_event_revise(deps):
 
 def _make_event_rsvp(deps):
     events = deps.events
-    metrics = deps.metrics
     room = deps.room
     _unit = deps._unit
     bound_conversation_id = deps.bound_conversation_id
@@ -297,11 +293,11 @@ def _make_event_rsvp(deps):
             response: Whether they are coming.
         """
         if events is None:
-            _record(metrics, "event_rsvp", "unavailable")
+            _record("event_rsvp", "unavailable")
             return dict(_EVENTS_OFF)
         tagger = room.tagger
         if tagger is None:
-            _record(metrics, "event_rsvp", "refused", reason="no_tagger")
+            _record("event_rsvp", "refused", reason="no_tagger")
             return {
                 "status": "refused",
                 "note": "I couldn't tell who's asking, so nothing was recorded. Say so plainly.",
@@ -316,17 +312,17 @@ def _make_event_rsvp(deps):
                 unit_id=_unit() or "",
             )
         except GatheringNotFoundError:
-            _record(metrics, "event_rsvp", "refused", reason="not_found")
+            _record("event_rsvp", "refused", reason="not_found")
             return dict(_NO_SUCH_EVENT)
         except GatheringCancelledError:
-            _record(metrics, "event_rsvp", "refused", reason="cancelled")
+            _record("event_rsvp", "refused", reason="cancelled")
             return {
                 "status": "refused",
                 "note": "That event has already been called off, so there's "
                 "nothing to answer. Say so.",
             }
         except ValueError:
-            _record(metrics, "event_rsvp", "refused", reason="bad_input")
+            _record("event_rsvp", "refused", reason="bad_input")
             return {
                 "status": "refused",
                 "note": "That isn't an event id from event_search, or the answer "
@@ -334,13 +330,13 @@ def _make_event_rsvp(deps):
             }
         except Exception:
             log.exception("event_rsvp failed")
-            _record(metrics, "event_rsvp", "unavailable")
+            _record("event_rsvp", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't record that. Say you're not sure it's saved, "
                 "rather than saying it is.",
             }
-        _record(metrics, "event_rsvp", "ok")
+        _record("event_rsvp", "ok")
         return {"status": "ok"}
 
     return event_rsvp
@@ -348,7 +344,6 @@ def _make_event_rsvp(deps):
 
 def _make_event_set_status(deps):
     events = deps.events
-    metrics = deps.metrics
     room = deps.room
     _unit = deps._unit
     bound_conversation_id = deps.bound_conversation_id
@@ -372,12 +367,12 @@ def _make_event_set_status(deps):
                 what changed since.
         """
         if events is None:
-            _record(metrics, "event_set_status", "unavailable")
+            _record("event_set_status", "unavailable")
             return dict(_EVENTS_OFF)
         try:
             parsed_status = GatheringStatus(status)
         except ValueError:
-            _record(metrics, "event_set_status", "refused", reason="bad_status")
+            _record("event_set_status", "refused", reason="bad_status")
             return {
                 "status": "refused",
                 "note": "That's not a status I can set from here. Use confirmed, "
@@ -394,16 +389,16 @@ def _make_event_set_status(deps):
                 message_ids=room.trigger_message_ids,
             )
         except GatheringNotFoundError:
-            _record(metrics, "event_set_status", "refused", reason="not_found")
+            _record("event_set_status", "refused", reason="not_found")
             return dict(_NO_SUCH_EVENT)
         except GatheringCancelledError:
-            _record(metrics, "event_set_status", "refused", reason="cancelled")
+            _record("event_set_status", "refused", reason="cancelled")
             return {
                 "status": "refused",
                 "note": "That event has already been called off. Say so.",
             }
         except StaleEventRevisionError as exc:
-            _record(metrics, "event_set_status", "refused", reason="stale_base")
+            _record("event_set_status", "refused", reason="stale_base")
             return {
                 "status": "refused",
                 "note": "Someone else changed this event since you last read it "
@@ -411,17 +406,17 @@ def _make_event_set_status(deps):
                 "Read it again before writing.",
             }
         except ValueError:
-            _record(metrics, "event_set_status", "refused", reason="bad_id")
+            _record("event_set_status", "refused", reason="bad_id")
             return dict(_NOT_AN_EVENT_ID)
         except Exception:
             log.exception("event_set_status failed")
-            _record(metrics, "event_set_status", "unavailable")
+            _record("event_set_status", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't change it. Say you're not sure it changed, "
                 "rather than saying it did.",
             }
-        _record(metrics, "event_set_status", "ok")
+        _record("event_set_status", "ok")
         return {
             "status": "ok",
             "id": str(ev.id),
@@ -433,7 +428,6 @@ def _make_event_set_status(deps):
 
 def _make_suggest_venue(deps):
     events = deps.events
-    metrics = deps.metrics
     room = deps.room
     _route_person_names = deps._route_person_names
     _unit = deps._unit
@@ -451,7 +445,7 @@ def _make_suggest_venue(deps):
             event_id: The event's id, from event_search.
         """
         if events is None:
-            _record(metrics, "suggest_venue", "unavailable")
+            _record("suggest_venue", "unavailable")
             return dict(_EVENTS_OFF)
         try:
             roster = await room.members()
@@ -462,7 +456,7 @@ def _make_suggest_venue(deps):
             log.exception("suggest_venue couldn't read the room")
             roster = None
         if roster is None or not roster.available:
-            _record(metrics, "suggest_venue", "unavailable", reason="roster")
+            _record("suggest_venue", "unavailable", reason="roster")
             return {
                 "status": "unavailable",
                 "note": "I couldn't read who's in this conversation right now. Say "
@@ -478,20 +472,20 @@ def _make_suggest_venue(deps):
                 unit_id=_unit() or "",
             )
         except GatheringNotFoundError:
-            _record(metrics, "suggest_venue", "refused", reason="not_found")
+            _record("suggest_venue", "refused", reason="not_found")
             return dict(_NO_SUCH_EVENT)
         except ValueError:
-            _record(metrics, "suggest_venue", "refused", reason="bad_id")
+            _record("suggest_venue", "refused", reason="bad_id")
             return dict(_NOT_AN_EVENT_ID)
         except Exception:
             log.exception("suggest_venue failed")
-            _record(metrics, "suggest_venue", "unavailable")
+            _record("suggest_venue", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't work out a suggestion. Say you couldn't "
                 "check, and don't guess a venue.",
             }
-        _record(metrics, "suggest_venue", out.status)
+        _record("suggest_venue", out.status)
         result: dict = {
             "status": out.status,
             "candidates": [

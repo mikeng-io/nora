@@ -36,15 +36,18 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
+from opentelemetry.metrics import get_meter
+
 from ..domain.prompt import escape_attr
 from ..domain.provenance import instruction_sha256
-from ..obs.metrics import Metrics
 from .frontmatter import InstructionError, ParsedDocument, parse_document
 from .reload import DirectoryWatcher, Loaded
 
 log = logging.getLogger("nora.instructions.dreamer")
 
-RELOAD_FAILURES_COUNTER = "nora_dreamer_instruction_reload_failures_total"
+RELOAD_FAILURES_COUNTER = get_meter(__name__).create_counter(
+    "nora.dreamer.instruction.reload.failures"
+)
 
 DOCTRINE_KIND = "dreamer-doctrine"
 OBJECTIVE_KIND = "objective"
@@ -185,14 +188,13 @@ class DreamerInstructions:
 
     def __init__(
         self, dir: Path, *, reload: str = "mtime", strict: bool = True,
-        metrics: Metrics,
     ) -> None:
         self._dir = Path(dir)
         self._strict = strict
         self._cache: dict[str, InstructionSet] = {}
         self._generation = 0
         self._watcher: DirectoryWatcher[_Corpus] = DirectoryWatcher(
-            self._dir, scan=self._scan, metrics=metrics, subject="dreamer_instructions",
+            self._dir, scan=self._scan, subject="dreamer_instructions",
             failure_counter=RELOAD_FAILURES_COUNTER, error=InstructionError,
             log=log, glob="*/*.md", reload=reload,
         )

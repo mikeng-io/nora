@@ -205,7 +205,7 @@ def test_wrong_measurement_cannot_silently_run(tmp_path, change, message):
 
 
 @pytest.mark.parametrize("changed", [
-    "nora/subject/eval_evidence.py", "nora/agent/telemetry.py", "nora/obs/tracing.py",
+    "nora/subject/eval_evidence.py", "nora/agent/telemetry.py", "nora/obs/eval_context.py",
     "nora/subject/raw_model.py", "nora/agent/replay_capture.py",
     "nora/language/cognition_render.py", "nora/agent/run_budget_transport.py",
     "nora/subject/run_budget_transport.py", "nora/subject/request_evidence.py",

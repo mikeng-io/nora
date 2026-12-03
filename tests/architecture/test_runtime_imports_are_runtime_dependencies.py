@@ -1,6 +1,6 @@
 """Every third-party module `nora/` imports is installed in the deployment image.
 
-The image runs `uv sync --no-dev --extra sentry`, so a module that only a
+The image runs `uv sync --no-dev`, so a module that only a
 dev-group package provides passes every test here and fails in production at
 import. `tiktoken` did exactly this: step one of Cognition and the
 standing ledger imported it, and it was dev-only.
@@ -18,7 +18,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE_EXTRAS = ("sentry",)
+IMAGE_EXTRAS: tuple[str, ...] = ()
 
 
 def _image_distributions() -> set[str]:
@@ -76,9 +76,7 @@ def _imported_modules() -> dict[str, str]:
 def test_every_runtime_import_is_installed_in_the_image() -> None:
     image = _image_distributions()
     providers = packages_distributions()
-    # ponytail: a module installed nowhere locally (the guarded `sentry_sdk` without
-    # its extra) has no provider to judge and is skipped; uv.lock's wheel lists would
-    # map it, if a guarded import of a package outside the image ever matters.
+    # ponytail: imports of packages absent locally have no wheel mapping here.
     missing = {
         module: where
         for module, where in _imported_modules().items()

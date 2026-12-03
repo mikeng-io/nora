@@ -72,10 +72,10 @@ from nora.infra.sql.rollup_read import SqlRollupRead
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.infra.sql.standing import SqlStandingStore
 from nora.infra.sql.tool_call_log import SqlToolCallLogStore
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.testing import FakeMemoryStore, FakeRosterSource
+from nora.testing.metrics import metric_readback
 
 NOW_MS = 1_790_000_000_000
 A = Room("signal", "ROOM-A")
@@ -191,7 +191,7 @@ class World:
         (tmp_path / "identity.toml").write_text(_IDENTITY)
         self.policy = load_policy(tmp_path / "policy.toml")
         self.persons = load_persons(tmp_path / "identity.toml")
-        self.metrics = Metrics()
+        self.metrics = metric_readback()
         self.memory = ReadOnlyMemory(
             cards={"p1": ["Ada plans the dinners"]},
             conclusions={"p1": ["Ada likes ramen"]},
@@ -201,7 +201,7 @@ class World:
         self.memos = SqlMemoStore(engine)
         self.memo_id = ""
         media_join = MediaJoin(
-            store=SqlMediaObjectStore(engine), screen=lambda text: None, metrics=self.metrics,
+            store=SqlMediaObjectStore(engine), screen=lambda text: None,
         )
         events = GatheringService(
             store=SqlGatheringStore(engine), route_source=None, honcho=self.memory,
@@ -234,7 +234,7 @@ class World:
             # The memory graph's surface (DEC-316): `memory_search` over the
             # real index read, and no Honcho memory verb.
             memory_search=(
-                MemorySearch(SqlMemoryIndex(engine), self.metrics, graph=SqlMemoryGraph(engine))
+                MemorySearch(SqlMemoryIndex(engine), graph=SqlMemoryGraph(engine))
                 if graph else None
             ),
             note_unit=lambda platform, cid: "u1", unit_for=lambda platform, cid: "u1",
@@ -254,7 +254,7 @@ class World:
         members = (frozenset({ADA}), frozenset({BEN}))
         self.source = RegistryToolSource(
             registry=registry, store=SqlRecordStore(engine), persons=self.persons,
-            honcho=self.memory, metrics=self.metrics, ai_peer="nora",
+            honcho=self.memory, ai_peer="nora",
             home_rooms={"u1": rooms["ROOM-A"]}, scope_rooms=rooms,
             rosters={
                 "signal": FakeRosterSource(groups={"ROOM-A": members}),

@@ -26,7 +26,6 @@ from nora.domain.external_files import NOT_ACCEPTED, ExternalFileError, recognis
 from nora.domain.ports import ExternalFilesSource
 from nora.infra.external_files.google_drive import GoogleDriveSource
 from nora.infra.google.auth import GoogleCredentials
-from nora.obs.metrics import Metrics
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
 from nora.testing.google_drive import GDOC, DriveFile, FakeDriveServer
 
@@ -65,10 +64,13 @@ def _google() -> World:
     })
     source = GoogleDriveSource(
         credentials=GoogleCredentials(
-            client_id="cid", client_secret="cs",  # noqa: S106 - a test value
-            refresh_token=server.refresh_token, metrics=Metrics(), transport=server.transport,
+            client_id="cid",
+            client_secret="cs",  # noqa: S106 - a test value
+            refresh_token=server.refresh_token,
+            transport=server.transport,
         ),
-        transport=server.transport, part_chars=3,
+        transport=server.transport,
+        part_chars=3,
     )
 
     def down() -> None:

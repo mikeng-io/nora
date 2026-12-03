@@ -1291,7 +1291,7 @@ COMPUTE_JOBS = sa.Table(
     sa.Column("tag_id", sa.Text, nullable=True),
     sa.Column("failure_reason", sa.Text, nullable=True),
     # The typed launch payload in full (a brief re-derivable beyond its hashes), what a finished
-    # result carried, and the worker's Langfuse trace when a backend knows it.
+    # result carried, and the worker's SigNoz trace when a backend knows it.
     sa.Column("payload", pg.JSONB, nullable=False),
     sa.Column("result_report", sa.Text, nullable=True),
     sa.Column("result_document_ids", pg.JSONB, nullable=True),
@@ -2319,7 +2319,7 @@ IDX_FACT_PREMISE_PREMISE_FACT_ID = sa.Index(
 # it has no surrogate id. A `uuid` column here could not hold half the rows.
 #
 # **A WORKING SET, not an audit trail.** Pruned on the recognition window; the
-# audit trail is the Langfuse trace and the `tag_trace` row.
+# audit trail is the SigNoz trace and the `tag_trace` row.
 RENDERED_CLAIM = sa.Table(
     "rendered_claim",
     METADATA,

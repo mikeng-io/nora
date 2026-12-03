@@ -64,6 +64,8 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Protocol
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.blocks import (
     BlockKey,
     ContextBlock,
@@ -87,7 +89,11 @@ from nora.domain.ports import Proposal
 from nora.domain.prompt import escape
 from nora.language.character_session import AccountNotRecordableError, EntitySessions
 from nora.language.note_render import render_notes
-from nora.obs.metrics import Metrics
+
+_meter = get_meter(__name__)
+_CULTURE_FOLD = _meter.create_counter("nora.culture.fold")
+_DREAM_NAME_RESOLUTION_FAILED = _meter.create_counter("nora.dream.name.resolution.failed")
+
 
 if TYPE_CHECKING:
     from nora.access import IdentityAccess
@@ -331,7 +337,6 @@ class CultureAdaptor(EntitySessions):
         # empty one. The difference from a store that RAISES is the whole of
         # R-27 and is handled in `inputs`.
         notes: _NoteStore | None = None,
-        metrics: Metrics | None = None,
         # The ROOM's zone, for the note index's distances — the
         # `[reminders] timezone`: «this Saturday» is a question about
         # the room's calendar, not the process's. UTC by default so a bare
@@ -358,7 +363,6 @@ class CultureAdaptor(EntitySessions):
         self._unit_for = unit_for
         self._label_for = label_for
         self._description_for = description_for
-        self._metrics = metrics
         self._tz = timezone
         self._platform_for = platform_for
         self._resolve_names = resolve_names
@@ -378,8 +382,7 @@ class CultureAdaptor(EntitySessions):
                 f"creates a new series rather than an error, and the old one "
                 f"silently goes flat"
             )
-        if self._metrics is not None:
-            self._metrics.inc("nora_culture_fold_total", outcome=outcome)
+        _CULTURE_FOLD.add(1, {"state": outcome})
 
     # -- inputs ---------------------------------------------------------
 
@@ -452,11 +455,7 @@ class CultureAdaptor(EntitySessions):
                         "pre-resolution speaker_name floor instead",
                         key, platform,
                     )
-                    if self._metrics is not None:
-                        self._metrics.inc(
-                            "nora_dream_name_resolution_failed_total",
-                            adaptor=self.name,
-                        )
+                    _DREAM_NAME_RESOLUTION_FAILED.add(1, {"adaptor": self.name})
         parts: list[ContextBlock] = [self._room_block(key)]
         # The fold's own prior account, so it can see what it wrote and supersede it.
         previous = await self._culture.head(key=key)

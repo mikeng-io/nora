@@ -239,7 +239,7 @@ def _as_text_styles(text: str, spans: tuple[_Span, ...]) -> tuple[TextStyle, ...
 
     Done once, at the end, against the string that goes on the wire — never
     against an intermediate one. Sorted by position so two renders of the same
-    reply produce byte-identical parameters, which is what makes a Langfuse
+    reply produce byte-identical parameters, which is what makes a SigNoz
     trace of one turn comparable to another.
     """
     return tuple(

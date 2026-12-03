@@ -9,7 +9,6 @@ from nora.domain.events import Event
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.tag_traces import SqlTagTraceStore
-from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeAdapter, FakeAgentRunner, FakeMemoryStore, ScriptedTurn
@@ -49,7 +48,7 @@ async def test_tag_and_fire_write_the_trace_and_link_their_sent_rows(
     else:
         path = FirePath(
             persons=Persons(by_person={}, index={}), records=audit, memory=FakeMemoryStore(),
-            doctrine_store=doctrine_store, metrics=Metrics(), runner=_agent(),
+            doctrine_store=doctrine_store, runner=_agent(),
             adapters={"signal": FakeAdapter(account="self")}, registry=ToolRegistry(),
             canary="test-canary", display_name="Nora", ai_peer="nora", context_window=10,
             limits={"turns": 4, "output_tokens": 400, "total_tokens": 24000},

@@ -17,8 +17,8 @@ from opentelemetry.sdk.trace import TracerProvider
 
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import OutboundAttachment
+from nora.infra.service_auth import service_auth_headers
 from nora.infra.social.instagram_client import InstagramSocialClient
-from nora.infra.trace_propagation import propagation_headers
 from nora.platform.instagram.react import InstagramReactor
 from nora.platform.instagram.roster import InstagramRoster
 from nora.platform.instagram.send import InstagramSender
@@ -32,7 +32,8 @@ _tracer = TracerProvider().get_tracer("test")
 
 
 @pytest.fixture
-async def bridge():
+async def bridge(instrumented_http):
+    instrumented_http("http://127.0.0.1")
     """`(base_url, seen)`: `seen` is `[(path, traceparent or None), …]`."""
     seen: list[tuple[str, str | None]] = []
 
@@ -64,22 +65,6 @@ async def bridge():
 
 def _trace_id(span) -> str:
     return format(span.get_span_context().trace_id, "032x")
-
-
-def test_no_current_span_propagates_nothing():
-    """Outside a span there is nothing to continue, and an empty dict is the
-    answer, never a header naming a trace that does not exist."""
-    assert "traceparent" not in propagation_headers()
-
-
-def test_the_header_names_the_current_span():
-    with _tracer.start_as_current_span("turn") as span:
-        header = propagation_headers()["traceparent"]
-    ctx = span.get_span_context()
-    version, trace_id, span_id, flags = header.split("-")
-    assert (version, trace_id, span_id) == ("00", f"{ctx.trace_id:032x}", f"{ctx.span_id:016x}")
-    # Sampled. The other bits (W3C level 2's "random trace id") are the SDK's.
-    assert int(flags, 16) & 0x01
 
 
 async def test_a_send_carries_the_turns_trace(bridge):
@@ -138,6 +123,6 @@ def test_the_bridge_token_rides_the_same_headers(monkeypatch: pytest.MonkeyPatch
     own-service call, and absent rather than empty when the deployment has not
     set it (the bridge then refuses to start)."""
     monkeypatch.setenv("NORA_BRIDGE_TOKEN", "tok-test")
-    assert propagation_headers()["Authorization"] == "Bearer tok-test"
+    assert service_auth_headers()["Authorization"] == "Bearer tok-test"
     monkeypatch.delenv("NORA_BRIDGE_TOKEN")
-    assert "Authorization" not in propagation_headers()
+    assert "Authorization" not in service_auth_headers()

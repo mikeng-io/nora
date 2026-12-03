@@ -18,9 +18,6 @@ from dataclasses import dataclass
 from typing import Any
 
 import aiohttp
-from opentelemetry.trace.propagation.tracecontext import (
-    TraceContextTextMapPropagator,
-)
 
 from nora.domain.actions import ActionOwner
 from nora.domain.identity import PlatformIdentity
@@ -127,20 +124,10 @@ class BridgeAdapter(DegradeLatch):
             await self._session.close()
 
     async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        # The ambient span's W3C context rides the POST headers — the
-        # bridge's deliver span links to it instead of opening an orphan
-        # root. Standard OTel propagation only: headers, never the body, so
-        # the request hash and idempotence never see it.
-        carrier: dict[str, str] = {}
-        try:
-            TraceContextTextMapPropagator().inject(carrier)
-        except Exception:  # noqa: BLE001 — tracing is never load-bearing
-            carrier = {}
         try:
             session = await self._client()
             async with session.post(
                     f"{self._endpoint.base_url}{path}", json=body,
-                    headers=carrier or None,
                     timeout=aiohttp.ClientTimeout(total=30)) as resp:
                 if resp.status != 200:
                     raise BridgeUnavailableError(

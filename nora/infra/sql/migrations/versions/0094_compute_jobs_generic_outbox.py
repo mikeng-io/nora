@@ -8,7 +8,7 @@ link) and `failure_reason` (why a job failed: lost, a limit stop, a timeout), an
 Also `payload` (JSONB NOT NULL, the typed launch payload in full, `{}` for existing rows, so a
 brief is re-derivable beyond its hashes), `result_report` and `result_document_ids` (what
 `mark` writes from the job's result, readable after delivery) and `trace_id` (the worker's
-Langfuse trace, written by a backend when known; nothing sets it yet).
+SigNoz trace, written by a backend when known; nothing sets it yet).
 
 `kind` has no server default after the backfill: a producer names its kind or the insert
 fails. System-time history needs nothing here: `nora_row_history` records `to_jsonb(x)`

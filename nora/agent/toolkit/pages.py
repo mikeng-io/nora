@@ -147,12 +147,11 @@ def _resolve_url_alias(
     link: str | None,
     url: str | None,
     parse: Callable[[str], object | None],
-    metrics,
 ) -> tuple[str | None, bool]:
     """`url` IS `link`, under the name a model reaches for first, for every"""
     if not (isinstance(url, str) and url.strip()):
         return link, False
     if isinstance(link, str) and link.strip() and not _same_link(link, url, parse):
-        _record(metrics, tool, "unavailable", reason="url_and_link")
+        _record(tool, "unavailable", reason="url_and_link")
         return None, True
     return url, False

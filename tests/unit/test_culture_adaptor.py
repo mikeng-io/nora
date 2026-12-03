@@ -39,8 +39,8 @@ from nora.language.culture import (
     AccountNotRecordableError,
     CultureAdaptor,
 )
-from nora.obs.metrics import Metrics
 from nora.testing import InMemoryCultureStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 T0 = 1_757_000_000_000
 KEY = "discord/g1"
@@ -100,7 +100,7 @@ def _note(title: str = "dinner on the 20th") -> Note:
 
 def _adaptor(
     store: _Store,
-    metrics: Metrics | None = None,
+    metrics: RecordedMetrics | None = None,
     *,
     notes: _Notes | None = None,
     label: str | None = "Zone 42",
@@ -110,7 +110,7 @@ def _adaptor(
     resolve_names=None,
 ) -> CultureAdaptor:
     return CultureAdaptor(
-        culture=store, notes=notes, metrics=metrics,
+        culture=store, notes=notes,
         unit_for=lambda _k: unit,
         label_for=lambda _k: label,
         description_for=lambda _k: description,
@@ -178,7 +178,7 @@ async def test_a_mapped_senders_batch_line_renders_the_canonical_name():
     assert "not-miles" not in out
 
 
-async def test_a_raising_resolver_still_renders_on_the_floor_and_the_pass_commits():
+async def test_a_raising_resolver_still_renders_on_the_floor_and_the_pass_commits(recorded_metrics):
     """A resolver fault must DEGRADE, never take the fold down with it.
     `resolve_names` is `Persons.name_transcript` in production — dict lookups
     only — but an injected callable can still raise, and letting that
@@ -200,7 +200,7 @@ async def test_a_raising_resolver_still_renders_on_the_floor_and_the_pass_commit
     def resolve_names(rows, platform):
         raise RuntimeError("the roster is unreachable")
 
-    metrics = Metrics()
+    metrics = metric_readback()
     store = _Store()
     adaptor = _adaptor(
         store, metrics,
@@ -209,8 +209,8 @@ async def test_a_raising_resolver_still_renders_on_the_floor_and_the_pass_commit
     out = await adaptor.inputs(key=KEY, batch=[row])
 
     assert 'from="spoofable-name"' in out, "the pre-resolution floor"
-    assert metrics.get(
-        "nora_dream_name_resolution_failed_total", adaptor="culture",
+    assert recorded_metrics.get(
+        'nora.dream.name.resolution.failed', adaptor="culture",
     ) == 1
 
     written = await adaptor.commit(
@@ -423,19 +423,19 @@ async def test_a_cited_revision_is_staged_and_returned_by_accept():
     assert got == (CultureProposal(body="an account", citations=("7",)),)
 
 
-async def test_a_citation_of_a_row_the_session_was_NOT_shown_is_refused():
+async def test_a_citation_of_a_row_the_session_was_NOT_shown_is_refused(recorded_metrics):
     """THE CHECK THIS VERB EXISTS FOR: every
     citation resolves to a row the session was handed, or the write is refused
     with a reason the model can act on, and nothing is staged. A citation
     nobody can resolve is a claim nobody can re-derive."""
-    m = Metrics()
+    m = metric_readback()
     adaptor = _adaptor(_Store(), m)
     revise, _keep = await _session(adaptor)
     answer = await revise(entity="room", body="an account", citations=["7", "999"])
     assert answer["status"] == "refused"
     assert answer["reason"] == "unresolved_citation"
     assert "999" in str(answer["detail"])
-    assert m.get("nora_culture_fold_total", outcome="refused") == 1
+    assert recorded_metrics.get('nora.culture.fold', state="refused") == 1
     with pytest.raises(AccountNotRecordableError):
         await adaptor.accept(key=KEY, items=())
 
@@ -476,15 +476,15 @@ async def test_an_entity_this_session_does_not_write_is_refused():
         assert "room" in str(answer["detail"])
 
 
-async def test_no_change_is_a_valid_close_and_writes_nothing():
+async def test_no_change_is_a_valid_close_and_writes_nothing(recorded_metrics):
     """«The messages add nothing» settles the room: the batch is spent and the
     previous account stands, which the objective says is usually right."""
-    m = Metrics()
+    m = metric_readback()
     adaptor = _adaptor(_Store(), m)
     _revise, keep = await _session(adaptor)
     assert await keep(entity="room", why="dinner talk, nothing new") == {"status": "ok"}
     assert await adaptor.accept(key=KEY, items=()) == ()
-    assert m.get("nora_culture_fold_total", outcome="kept") == 1
+    assert recorded_metrics.get('nora.culture.fold', state="kept") == 1
 
 
 async def test_a_later_revision_of_one_entity_replaces_the_earlier():
@@ -496,25 +496,25 @@ async def test_a_later_revision_of_one_entity_replaces_the_earlier():
     assert got.body == "second"
 
 
-async def test_a_session_that_never_settles_the_room_RAISES_and_HOLDS():
+async def test_a_session_that_never_settles_the_room_RAISES_and_HOLDS(recorded_metrics):
     """Ran out of turns, or stopped after a refusal: the room was neither
     revised nor kept, so the batch was not folded. Raising makes the run
     `unavailable`, which holds the watermark (`tests/unit/test_dreamer_runtime.
     py::test_an_accept_that_RAISES_is_unavailable_and_never_reaches_commit`)."""
-    m = Metrics()
+    m = metric_readback()
     adaptor = _adaptor(_Store(), m)
     await _session(adaptor)
     with pytest.raises(AccountNotRecordableError):
         await adaptor.accept(key=KEY, items=())
-    assert m.get("nora_culture_fold_total", outcome="unsettled") == 1
+    assert recorded_metrics.get('nora.culture.fold', state="unsettled") == 1
 
 
-async def test_the_third_unsettled_session_of_one_batch_in_a_row_advances_past_it():
+async def test_the_third_unsettled_session_of_one_batch_in_a_row_advances_past_it(recorded_metrics):
     """Each unsettled session holds the watermark, so a batch the model keeps
     failing would be re-read for ever. The third in a row of the SAME batch
     (named by its first row) returns `()` instead, counted `abandoned`; a
     different batch, or a settled session, starts the run again."""
-    m = Metrics()
+    m = metric_readback()
     adaptor = _adaptor(_Store(), m)
     for _ in range(2):
         await _session(adaptor)
@@ -522,7 +522,7 @@ async def test_the_third_unsettled_session_of_one_batch_in_a_row_advances_past_i
             await adaptor.accept(key=KEY, items=())
     await _session(adaptor)
     assert await adaptor.accept(key=KEY, items=()) == ()
-    assert m.get("nora_culture_fold_total", outcome="abandoned") == 1
+    assert recorded_metrics.get('nora.culture.fold', state="abandoned") == 1
     for rid in (7, 7, 8):
         await _session(adaptor, (_row("dinner?", rid=rid),))
         with pytest.raises(AccountNotRecordableError):
@@ -534,7 +534,7 @@ async def test_the_third_unsettled_session_of_one_batch_in_a_row_advances_past_i
         await _session(adaptor, (_row("dinner?", rid=8),))
         with pytest.raises(AccountNotRecordableError):
             await adaptor.accept(key=KEY, items=())
-    assert m.get("nora_culture_fold_total", outcome="abandoned") == 1
+    assert recorded_metrics.get('nora.culture.fold', state="abandoned") == 1
 
 
 async def test_a_verb_called_after_its_session_ended_writes_nothing():
@@ -566,17 +566,17 @@ async def test_commit_appends_with_the_RUNTIMES_provenance():
     assert call["citations"] == ("7",)
 
 
-async def test_a_BYTE_IDENTICAL_account_is_not_appended():
+async def test_a_BYTE_IDENTICAL_account_is_not_appended(recorded_metrics):
     """The chain's whole content is that each link differs from the one before.
     A link carrying no information makes the history longer without making it
     richer."""
-    m = Metrics()
+    m = metric_readback()
     store = _Store(_revision("the same account"))
     written = await _adaptor(store, m).commit(
         key=KEY, proposals=[_proposal("the same account")], now_ms=T0,
     )
     assert written == 0 and store.appended == []
-    assert m.get("nora_culture_fold_total", outcome="unchanged") == 1
+    assert recorded_metrics.get('nora.culture.fold', state="unchanged") == 1
 
 
 async def test_a_CHANGED_account_is_appended_over_an_existing_head():
@@ -617,7 +617,7 @@ async def test_a_foreign_payload_RAISES_rather_than_being_skipped():
 async def test_an_outcome_outside_the_vocabulary_raises():
     """A typo in a metric label creates a NEW series rather than an error, and
     the old one silently goes flat."""
-    a = _adaptor(_Store(), Metrics())
+    a = _adaptor(_Store(), metric_readback())
     with pytest.raises(ValueError, match="vocabulary"):
         a._inc("typo")
 

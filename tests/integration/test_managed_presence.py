@@ -319,10 +319,9 @@ async def test_managed_collection_config_rejects_ambiguous_selection(circles):
 async def test_managed_health_does_not_report_unknown_or_failed_collection_as_empty_success(case):
     from aiohttp.test_utils import TestClient
 
-    from nora.obs.metrics import Metrics
-    from nora.presence.__main__ import _metrics_app
+    from nora.presence.__main__ import _health_app
 
-    async with TestClient(TestServer(_metrics_app(Metrics(), case.collector))) as client:
+    async with TestClient(TestServer(_health_app(case.collector))) as client:
         response = await client.get("/health")
         assert response.status == 503
         assert (await response.json())["circles"] == [
@@ -372,9 +371,8 @@ async def location(case):
     from nora.infra.presence_circles import HttpCircleObservations
     from nora.location.adapters.selected_presence import SelectedPresenceStore
     from nora.location.adapters.tools import build
-    from nora.obs.metrics import Metrics
     from nora.people.app.managed import ManagedServices
-    from nora.presence.__main__ import _metrics_app
+    from nora.presence.__main__ import _health_app
     from nora.testing import FakeRosterSource
     from nora.testing.managed import FakeAuthorityBackend, FakeLinkRequests, FakeTopologySource
 
@@ -391,7 +389,7 @@ async def location(case):
     case.body = {"members": [_row(ts=now)]}
     await case.collector.collect_once(case.circle, now_ms=now)
     key = "generated-directory-key"
-    async with TestServer(_metrics_app(Metrics(), case.collector, directory_key=key)) as server:
+    async with TestServer(_health_app(case.collector, directory_key=key)) as server:
         observations = HttpCircleObservations(base_url=str(server.make_url("/")), key=key,
                                                circles=(CIRCLE,), ttl_ms=180_000)
         services = ManagedServices(case.bindings, FakeAuthorityBackend(), topology,
@@ -403,7 +401,7 @@ async def location(case):
         store = SelectedPresenceStore(case.engine, access=access)
         deps = ToolDeps(store=None, conversation_id="generated-location-room",
             conversation_type="group",
-            persons=access.persons_view(), honcho=None, deliverer=None, metrics=Metrics(),
+            persons=access.persons_view(), honcho=None, deliverer=None,
             room=room, transit_source=None, presence_source=store, presence_circles=(),
             content_checks=True, location_trusted=True)
         yield SimpleNamespace(access=access, deps=deps, room=room, server=server,
@@ -447,7 +445,9 @@ async def test_location_tool_uses_only_the_trusted_room_nickname(case, location)
     assert "lat" not in absent
 
 
-async def test_location_tool_rechecks_authority_after_the_sql_read(case, location, caplog):
+async def test_location_tool_rechecks_authority_after_the_sql_read(
+    case, location, caplog, recorded_metrics,
+):
     from dataclasses import replace
 
     from nora.location.adapters.selected_presence import SelectedPresenceStore
@@ -466,9 +466,8 @@ async def test_location_tool_rechecks_authority_after_the_sql_read(case, locatio
     out = await tool("Generated Global Presence")
     assert out["status"] == "unavailable"
     assert "lat" not in out and "Generated Global Presence" not in str(out)
-    outcomes = [line for line in location.deps.metrics.render().splitlines()
-                if line.startswith("nora_tool_calls_total{") and 'tool="where_is"' in line]
-    assert len(outcomes) == 1 and 'status="unavailable"' in outcomes[0]
+    assert recorded_metrics.get("nora.tool.calls", tool="where_is") == 1
+    assert recorded_metrics.get("nora.tool.calls", tool="where_is", status="unavailable") == 1
     logged = [record.getMessage() for record in caplog.records
               if record.getMessage().startswith("tool where_is status=")]
     assert len(logged) == 1 and "status=unavailable" in logged[0]
@@ -567,7 +566,6 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
     from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
     from nora.location.adapters.tools import build
     from nora.location.wire import presence
-    from nora.obs.metrics import Metrics
     from nora.policy import load_policy
     from nora.testing import FakeRosterSource
 
@@ -592,7 +590,7 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
         assert outcome.status.value == "complete" and remote
         await case.bindings.correlate_kratos(person_id=PERSON, kratos_identity_id=remote)
         access = wired.services.access
-        selected = presence(cfg, case.engine, Metrics(), None, access)
+        selected = presence(cfg, case.engine, None, access)
         room = Room(platform="signal", conversation_id="generated-location-room", access=access,
             roster_source=FakeRosterSource(groups={"generated-location-room": (
                 frozenset({"+85290000140"}),)}))

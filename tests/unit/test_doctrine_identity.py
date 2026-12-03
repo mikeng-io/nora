@@ -7,7 +7,6 @@ import pytest
 
 from nora.config import load
 from nora.doctrine.loader import DoctrineError, DoctrineStore, identity_name, parse_section
-from nora.obs.metrics import Metrics
 
 
 @pytest.mark.parametrize("name", ["AgentAlpha", "AgentBeta"])
@@ -24,7 +23,7 @@ def test_markdown_name_overrides_legacy_config_and_reaches_served_identity(
     cfg = load(example_config_path, require_secrets=False)
     assert cfg.doctrine.display_name == name
     assert "display_name" not in cfg.doctrine.model_dump()
-    store = DoctrineStore(cfg.doctrine.dir, display_name="OldLabel", metrics=Metrics())
+    store = DoctrineStore(cfg.doctrine.dir, display_name="OldLabel")
     served = store.get()
     assert f'display_name="{name}"' in served.doctrine_text
     assert f"display_name: {name}" in served.runtime_context
@@ -39,10 +38,10 @@ def test_name_and_public_repository_are_part_of_served_provenance(tmp_path: Path
     directory = tmp_path / "doctrine"
     shutil.copytree(original, directory, ignore=shutil.ignore_patterns("__pycache__", "*.py"))
     path = directory / "core/identity.md"
-    before = DoctrineStore(directory, metrics=Metrics()).get()
+    before = DoctrineStore(directory).get()
     before_section = parse_section(path)
     path.write_text(path.read_text().replace("display_name: Nora", "display_name: AgentAlpha"))
-    renamed = DoctrineStore(directory, metrics=Metrics()).get()
+    renamed = DoctrineStore(directory).get()
     assert identity_name(directory) == "AgentAlpha"
     assert renamed.sha256 != before.sha256
     assert parse_section(path).sha256 != before_section.sha256
@@ -52,7 +51,7 @@ def test_name_and_public_repository_are_part_of_served_provenance(tmp_path: Path
             "https://github.com/mikeng-io/nora", "https://example.invalid/source"
         )
     )
-    assert DoctrineStore(directory, metrics=Metrics()).get().sha256 != renamed.sha256
+    assert DoctrineStore(directory).get().sha256 != renamed.sha256
 
 
 def test_missing_or_multiline_name_is_not_guessed(example_config_path: Path):
@@ -107,7 +106,7 @@ def test_public_identity_is_shareable_without_disabling_private_leak_checks(
         .replace("display_name: Nora", f"display_name: {public_name}")
         .replace("https://github.com/mikeng-io/nora", public_repo)
     )
-    doctrine = DoctrineStore(directory, metrics=Metrics()).get()
+    doctrine = DoctrineStore(directory).get()
     guard = LeakGuard(doctrine, canary="generated-canary")
     assert guard.check(f"My name is {public_name}. Source: {public_repo}") is None
     private_body = next(s.body for s in doctrine.sections if s.name == "constraints")
@@ -126,7 +125,7 @@ def test_live_name_change_keeps_last_good_identity_until_restart(
     import time
 
     directory = example_config_path.parent / "nora/doctrine"
-    store = DoctrineStore(directory, reload="mtime", metrics=Metrics())
+    store = DoctrineStore(directory, reload="mtime")
     before = store.get()
     path = directory / "core/identity.md"
     path.write_text(path.read_text().replace("display_name: Nora", replacement))
@@ -139,7 +138,7 @@ def test_live_name_change_keeps_last_good_identity_until_restart(
     if replacement:
         assert (
             "display_name: AgentAlpha"
-            in DoctrineStore(directory, metrics=Metrics()).get().runtime_context
+            in DoctrineStore(directory).get().runtime_context
         )
 
 
@@ -198,7 +197,6 @@ async def test_canonical_name_reaches_transcript_tools_and_note_validation(
         "persons": persons,
         "honcho": None,
         "deliverer": None,
-        "metrics": Metrics(),
         "room": room,
         "transcript": window,
     }

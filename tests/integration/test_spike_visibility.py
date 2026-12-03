@@ -41,12 +41,8 @@ def otlp_wire(monkeypatch):
     return wire
 
 
-def configured_sink(template, target):
-    import tomlkit
-    document = tomlkit.parse(template.read_text())
-    document["obs"]["tracing"].update(
-        enabled=True, exporter="otlp_http", endpoint="http://127.0.0.1:14318/v1/traces")
-    target.write_text(tomlkit.dumps(document))
+def configure_eval_endpoint(monkeypatch):
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:14318/v1/traces")
 
 
 def exported_spans(wire):

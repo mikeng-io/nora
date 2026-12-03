@@ -47,7 +47,7 @@ async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url, example_confi
     cfg["dreamer"]["dir"] = str(ROOT / "nora" / "dreamer")
     cfg["identity_file"] = str(tmp_path / "identity.toml")
     cfg["policy_file"] = str(tmp_path / "policy.toml")
-    cfg["obs"]["metrics"]["port"] = 0
+    cfg["http"]["port"] = 0
     (tmp_path / "identity.toml").write_text(
         "[persons.miles]\nname = \"Miles\"\n[[persons.miles.signal]]\nphone = \"+852111\"\n"
     )
@@ -191,12 +191,12 @@ async def test_the_prune_sweep_actually_prunes(clean_pg_url, monkeypatch):
     from nora.app.runtime import prune_loop
     from nora.domain.models import NormalizedMessage
     from nora.infra.sql import SqlRecordStore, create_sql_engine, run_migrations
-    from nora.obs.metrics import Metrics
+    from nora.testing.metrics import metric_readback
 
     monkeypatch.setattr(main_module, "PRUNE_INTERVAL_SECONDS", 0.01)
     run_migrations(clean_pg_url)
     store = SqlRecordStore(create_sql_engine(clean_pg_url), max_per_conversation=3)
-    metrics = Metrics()
+    metric_readback()
     try:
         for i in range(10):
             await store.append(message=NormalizedMessage(
@@ -204,7 +204,7 @@ async def test_the_prune_sweep_actually_prunes(clean_pg_url, monkeypatch):
         assert len(await store.recent(conversation_id="g1", limit=1000)) == 10
 
         task = asyncio.create_task(
-            prune_loop(store, metrics, interval_seconds=main_module.PRUNE_INTERVAL_SECONDS)
+            prune_loop(store, interval_seconds=main_module.PRUNE_INTERVAL_SECONDS)
         )
         # Poll the CONDITION (the row count actually dropping), not the clock:
         # a fixed sleep is true on an idle loop and false on a loaded one.
@@ -569,9 +569,9 @@ async def test_app_run_starts_a_listener_for_every_adapter_not_just_signal(env, 
     started: list[str] = []
     real_start = runtime_module.start_adapters
 
-    def _capture(background, adapters, metrics):
+    def _capture(background, adapters):
         started.extend(a.platform for a in adapters)
-        return real_start(background, adapters, metrics)
+        return real_start(background, adapters)
 
     monkeypatch.setattr(runtime_module, "start_adapters", _capture)
 

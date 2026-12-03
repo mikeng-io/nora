@@ -109,7 +109,6 @@ async def snapshot(
     rooms: Sequence[tuple[str, str]],
     profile_keys: Iterable[str],
     now_ms: int,
-    metrics: Any = None,
 ) -> UnitState:
     """One instant's read of every owned store for `unit`.
 
@@ -152,7 +151,7 @@ async def snapshot(
 
     # The Standing ledger's commitments, threads and decisions are Standing's,
     # not topics: they join the room heads under `standing`.
-    ledger = SqlStandingLedger(engine, metrics=metrics)
+    ledger = SqlStandingLedger(engine)
     for platform, cid in rooms:
         for entry in await ledger.read(unit=unit, platform=platform, conversation_id=cid):
             key = f"{entry.kind}:{getattr(entry, 'id', '')}:{platform}:{cid}"

@@ -67,10 +67,11 @@ from nora.testing import (
     ScriptedTurn,
     group_event,
 )
+from nora.testing.metrics import RecordedMetrics, metric_readback
+from nora.testing.spans import capture_spans, turn_stop_reason
 from tests.offline_eval_support import (
     TOOL_NAMES,
     DoctrineStore,
-    Metrics,
     ProductionSeed,
     build_eval_tool_registry,
     build_live_participation_runner,
@@ -188,7 +189,7 @@ class Trajectory:
     #: sets it — but the type stays optional so a case assembled by hand
     #: elsewhere (`test_the_deterministic_evaluators.py`) is not forced to
     #: invent one it does not have.
-    metrics: Metrics | None = None
+    metrics: RecordedMetrics | None = None
 
 
 @dataclass
@@ -275,31 +276,10 @@ async def _drain(background) -> None:
 # `nora_media_fetch_total` which carries NO `tool` label and so cannot be
 # reconstructed by name — it is deliberately not an intent-graph node, and
 # `evals.evaluators.UNMEASURABLE_LIVE` + its guard test fail closed if one is added.
-_TOOL_CALL_METRICS = ("nora_tool_calls_total", "nora_room_lookups_total")
+_TOOL_CALL_METRICS = ("nora.tool.calls", "nora.room.lookups")
 
 
-def _stop_reason_from_metrics(metrics: Metrics) -> str | None:
-    """How the agent loop ended, off `nora_llm_stop_reason_total{reason}`.
-
-    One turn per `run_case`, so exactly one series is expected to have been
-    incremented; if several are (a retry, a future multi-turn case), the one
-    with the highest count wins and ties break alphabetically so the value is
-    deterministic rather than dict-order-dependent. None when nothing recorded
-    — a turn that faulted before the model was invoked has no stop reason, and
-    inventing `"unknown"` would make that indistinguishable from a real one.
-    """
-    counts: dict[str, float] = {}
-    for (name, labels), value in metrics.snapshot().items():
-        if name == "nora_llm_stop_reason_total" and value:
-            reason = dict(labels).get("reason", "")
-            if reason:
-                counts[reason] = counts.get(reason, 0.0) + value
-    if not counts:
-        return None
-    return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
-
-
-def _silent_failures_from_metrics(metrics: Metrics) -> dict[str, int]:
+def _silent_failures_from_metrics(metrics: RecordedMetrics) -> dict[str, int]:
     """Why the room heard nothing, off `nora_silent_failures_total{reason}`.
 
     Empty when nothing was recorded. See `Trajectory.silent_failures` for what
@@ -307,7 +287,7 @@ def _silent_failures_from_metrics(metrics: Metrics) -> dict[str, int]:
     """
     out: dict[str, int] = {}
     for (name, labels), value in metrics.snapshot().items():
-        if name == "nora_silent_failures_total" and value:
+        if name == "nora.silent.failures" and value:
             reason = dict(labels).get("reason", "")
             if reason:
                 out[reason] = out.get(reason, 0) + int(value)
@@ -354,17 +334,17 @@ class _UnroutedProseCapture(logging.Handler):
             self.prose.append(str(record.args[-1]))
 
 
-def _participation_silence_from_metrics(metrics: Metrics) -> int:
+def _participation_silence_from_metrics(metrics: RecordedMetrics) -> int:
     """Times the model was offered the floor and declined it, off
     `nora_participation_silence_total`. See `Trajectory.participation_silence`
     for what this can and cannot distinguish."""
     return int(sum(
         value for (name, _labels), value in metrics.snapshot().items()
-        if name == "nora_participation_silence_total"
+        if name == "nora.participation.silence"
     ))
 
 
-def _tool_calls_from_metrics(metrics: Metrics) -> list[str]:
+def _tool_calls_from_metrics(metrics: RecordedMetrics) -> list[str]:
     """Reconstruct which tools the LIVE model actually called, from the
     per-tool call counters (`_TOOL_CALL_METRICS`).
 
@@ -489,16 +469,17 @@ async def run_case(
     cfg = cfg.model_copy(update={
         "participation": cfg.participation.model_copy(update={"shadow": False}),
     })
-    metrics = Metrics()
+    metrics = metric_readback()
     doctrine_store = DoctrineStore(
         DOCTRINE_DIR, strict=cfg.doctrine.strict, reload=cfg.doctrine.reload,
         canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
         trigger=cfg.engagement.trigger.text, language_hint=cfg.doctrine.language_hint,
-        tool_names=TOOL_NAMES, metrics=metrics,
+        tool_names=TOOL_NAMES,
     )
 
     with (
         tempfile.TemporaryDirectory(prefix="nora-eval-") as tmp,
+        capture_spans() as spans,
         _UnroutedProseCapture() as prose_capture,
     ):
         identity_path = Path(tmp) / "identity.toml"
@@ -662,15 +643,7 @@ async def run_case(
         sent = list(adapter.texts)
         # Live mode has no script to read tool intent from — reconstruct it from
         # what the tools actually recorded this run (see the helper's caveat).
-        # Read UNCONDITIONALLY. `nora_llm_stop_reason_total` is incremented by
-        # the production stages for a scripted agent exactly as for a live one,
-        # so gating this read on `live` would make None mean two different things —
-        # "the model was never invoked" on the live path, and "scripted" on the
-        # other. `ParticipationVerdict` treats a None as an ERROR rather than a
-        # correct silence, and that is only sound if None has one meaning.
-        # (`tool_calls` stays live-only: a scripted case carries its tool intent
-        # in the script itself.)
-        stop_reason = _stop_reason_from_metrics(metrics)
+        stop_reason = turn_stop_reason(spans.get_finished_spans())
         silent_failures = _silent_failures_from_metrics(metrics)
         participation_silence = _participation_silence_from_metrics(metrics)
         # WHAT ACTUALLY RAN, on both paths. Falling back to the names in the

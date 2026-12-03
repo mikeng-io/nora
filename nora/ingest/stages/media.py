@@ -59,7 +59,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from typing import Any
+
+from opentelemetry.metrics import get_meter
 
 from nora.domain.media import (
     COVER_ROLE,
@@ -78,6 +79,13 @@ from nora.ingest.exif import strip_exif
 from nora.ingest.stickers import StickerReader
 from nora.platform.registry import MediaSourceRegistry
 
+_meter = get_meter(__name__)
+_MEDIA_ATTACHMENTS = _meter.create_counter("nora.media.attachments")
+_MEDIA_CUSTODY = _meter.create_counter("nora.media.custody")
+_SPEECH_TRANSCRIPTIONS = _meter.create_counter("nora.speech.transcriptions")
+_STICKER_DESCRIPTIONS = _meter.create_counter("nora.sticker.descriptions")
+
+
 log = logging.getLogger("nora.ingest.media")
 
 
@@ -87,7 +95,6 @@ async def run(
     sources: MediaSourceRegistry | None,
     blobs: BlobStore | None,
     media_store: MediaObjectStore | None = None,
-    metrics: Any,
     stickers: StickerReader | None = None,
     transcriber: Transcriber | None = None,
     comprehension: MediaComprehension | None = None,
@@ -134,18 +141,14 @@ async def run(
     if not message.media:
         return message
     for ref in message.media:
-        metrics.inc(
-            "nora_media_attachments_total",
-            platform=message.platform,
-            label=label_for(ref),
-        )
+        _MEDIA_ATTACHMENTS.add(1, {"platform": message.platform, "label": label_for(ref)})
     source = sources.for_platform(message.platform) if sources is not None else None
     if source is None or blobs is None:
         # `not_configured` when custody is off entirely; `not_supported` when
         # custody is on but THIS platform brought no fetcher. Two different
         # things to go fix, so two labels.
         status = "not_configured" if sources is None or blobs is None else "not_supported"
-        _count(metrics, platform=message.platform, status=status, n=len(message.media))
+        _count(platform=message.platform, status=status, n=len(message.media))
         return message
 
     held: list[MediaBlob] = []
@@ -162,7 +165,7 @@ async def run(
                 platform=message.platform, ref=ref, source=source
             )
             blob, raw = outcome.blob, ""
-            _count(metrics, platform=message.platform,
+            _count(platform=message.platform,
                    status="stored" if blob else (outcome.reason or "unavailable"))
             # `nora_sticker_descriptions_total` — the dedup ladder's hit rate
             # as an OBSERVATION, not a belief. `status` is about CUSTODY
@@ -171,15 +174,14 @@ async def run(
             # `level` is `StickerOutcome.level`'s own vocabulary
             # (identity/content/none), NOT `nora_media_fetch_total`'s
             # true/false `cached` — a separate label name on purpose.
-            metrics.inc(
-                "nora_sticker_descriptions_total",
-                platform=message.platform,
-                status="ok" if blob else (outcome.reason or "unavailable"),
-                level=outcome.level,
-            )
+            _STICKER_DESCRIPTIONS.add(1, {
+                "platform": message.platform,
+                "level": outcome.level,
+                "outcome": "ok" if blob else "unavailable",
+                "reason": outcome.reason or "",
+            })
         else:
-            taken = await _take(ref=ref, source=source, blobs=blobs, metrics=metrics,
-                                platform=message.platform)
+            taken = await _take(ref=ref, source=source, blobs=blobs, platform=message.platform)
             blob = taken[0] if taken is not None else None
             raw = ""
             # VOICE NOTES ONLY. A voice note is conversation CONTENT — the
@@ -202,28 +204,20 @@ async def run(
                 # the way re-reading the store could, so a voice note that
                 # was JUST written always reaches the transcriber.
                 blob, plaintext = taken
-                # NO SPAN HERE, by decision (`docs/operations/observability.md`, "what
-                # counts as a generation"). The STT service is a local ASR on
-                # Nora's own private network, not an LLM, and Langfuse is an
-                # LLM-observability tool (R-76). Its outcome ships on
-                # `nora_speech_transcriptions_total` with R-27's three states.
-                # The WORDS still reach a trace: the summary pass over this
-                # transcript is a real model call and runs under `comprehend`.
+                # The transcription counter records ASR availability. Media
+                # comprehension can summarize the transcript within this trace.
                 stt_outcome = await transcriber.transcribe(
                     data=plaintext, media_type=blob.media_type, language=language,
                 )
                 if stt_outcome.available:
                     raw = stt_outcome.text
-                    metrics.inc(
-                        "nora_speech_transcriptions_total",
-                        platform=message.platform, status="ok",
-                    )
+                    _SPEECH_TRANSCRIPTIONS.add(1, {"platform": message.platform, "outcome": 'ok'})
                 else:
-                    metrics.inc(
-                        "nora_speech_transcriptions_total",
-                        platform=message.platform,
-                        status=stt_outcome.reason or "unavailable",
-                    )
+                    _SPEECH_TRANSCRIPTIONS.add(1, {
+                        "platform": message.platform,
+                        "outcome": "unavailable",
+                        "reason": stt_outcome.reason or "",
+                    })
         # A shared item's still picture is RECORDED as one, not only rendered
         # as one (`[cover image …]`): `media_json` is all `media_fetch` has
         # when it serves the handle, and the ref's `on_demand` does not survive
@@ -345,7 +339,6 @@ async def _take(
     ref: MediaRef,
     source: MediaSource,
     blobs: BlobStore,
-    metrics: Any,
     platform: str,
 ) -> tuple[MediaBlob, bytes] | None:
     """One attachment, from the platform's store into Nora's. `None` on any
@@ -355,7 +348,7 @@ async def _take(
     function already holds."""
     fetched = await source.fetch(ref=ref)
     if not fetched.available:
-        _count(metrics, platform=platform, status=fetched.reason or "unavailable")
+        _count(platform=platform, status=fetched.reason or "unavailable")
         return None
     # The type as RESOLVED (declared, else inferred from the filename), decided
     # BEFORE the hash because it decides whether to strip: the stored row and
@@ -383,9 +376,9 @@ async def _take(
         # attachment and not the message — the row still records that something
         # arrived, and this counter is what says custody is broken.
         log.exception("blob store refused %d bytes; recording without custody", len(plaintext))
-        _count(metrics, platform=platform, status="store_failed")
+        _count(platform=platform, status="store_failed")
         return None
-    _count(metrics, platform=platform, status="stored")
+    _count(platform=platform, status="stored")
     blob = MediaBlob(
         sha256=key,
         media_type=media_type,
@@ -397,5 +390,5 @@ async def _take(
     return blob, plaintext
 
 
-def _count(metrics: Any, *, platform: str, status: str, n: int = 1) -> None:
-    metrics.inc("nora_media_custody_total", n, platform=platform, status=status)
+def _count(*, platform: str, status: str, n: int = 1) -> None:
+    _MEDIA_CUSTODY.add(n, {"platform": platform, "state": status})

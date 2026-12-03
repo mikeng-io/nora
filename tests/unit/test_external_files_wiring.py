@@ -13,7 +13,6 @@ from nora.app.composition_readers import external_files_source, google_credentia
 from nora.config import Config, ExternalFilesConfig
 from nora.infra.external_files.google_drive import GoogleDriveSource
 from nora.infra.google.auth import GoogleCredentials
-from nora.obs.metrics import Metrics
 
 ENV = ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_OAUTH_REFRESH_TOKEN")
 
@@ -33,7 +32,7 @@ def test_the_template_names_one_google_identity_and_ships_files_off(example_conf
 def test_off_builds_nothing(example_config, monkeypatch):
     for name in ENV:
         monkeypatch.setenv(name, "sekrit-9f2")
-    assert google_credentials(example_config, metrics=Metrics()) is None
+    assert google_credentials(example_config) is None
     assert external_files_source(example_config, google=None) is None
 
 
@@ -43,7 +42,7 @@ def test_on_with_every_value_builds_one_identity_and_the_drive_source(
     for name in ENV:
         monkeypatch.setenv(name, "sekrit-9f2")
     cfg = _cfg(example_config, enabled=True)
-    google = google_credentials(cfg, metrics=Metrics())
+    google = google_credentials(cfg)
     assert isinstance(google, GoogleCredentials)
     source = external_files_source(cfg, google=google)
     assert isinstance(source, GoogleDriveSource)
@@ -58,7 +57,7 @@ def test_a_value_missing_builds_nothing_and_says_which(
     monkeypatch.setenv(missing, "  ")
     cfg = _cfg(example_config, enabled=True)
     with caplog.at_level(logging.WARNING, logger="nora.app.composition"):
-        google = google_credentials(cfg, metrics=Metrics())
+        google = google_credentials(cfg)
     assert google is None and external_files_source(cfg, google=google) is None
     assert missing in caplog.text and "sekrit-9f2" not in caplog.text
 

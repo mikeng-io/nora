@@ -42,7 +42,6 @@ from PIL import Image
 
 from nora.domain.media import MediaBlob, MediaRef
 from nora.ingest.stickers import StickerReader
-from nora.obs.metrics import Metrics
 from nora.platform.signal.parser import parse_event
 from nora.testing import (
     FakeBlobStore,
@@ -64,7 +63,6 @@ def _source(payload: bytes | None = BYTES) -> FakeMediaSource:
 def _reader(store, blobs=None, metrics=None) -> StickerReader:
     return StickerReader(
         blobs=blobs or FakeBlobStore(), descriptions=store,
-        metrics=metrics if metrics is not None else Metrics(),
     )
 
 

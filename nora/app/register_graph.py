@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
+from nora.app.comprehend import COMPREHEND_REFUSED_PARTS
 from nora.domain.memory_graph import (
     Correction,
     Entity,
@@ -14,13 +15,11 @@ from nora.domain.memory_graph import (
     Relation,
     Walk,
 )
-from nora.obs.metrics import Metrics
 
 
 class RegisterGraphLinks:
-    def __init__(self, *, graph: MemoryGraph, records: Any, metrics: Any = None) -> None:
+    def __init__(self, *, graph: MemoryGraph, records: Any) -> None:
         self.graph, self.records = graph, records
-        self.metrics = metrics if metrics is not None else Metrics()
 
     async def project(
         self, item: Any, session_id: int, *, selected: tuple[Key, ...] | None = None
@@ -128,8 +127,6 @@ class RegisterGraphLinks:
         await self.records.graph_write(work, session_id, result)
         for refusal in result.refused:
             await self.records.record_refusal(session_id, refusal.kind, refusal.reason)
-            self.metrics.inc(
-                "nora_comprehend_refused_parts_total", part=refusal.kind, reason=refusal.reason
-            )
+            COMPREHEND_REFUSED_PARTS.add(1, {"part": refusal.kind, "reason": refusal.reason})
         if result.refused:
             raise ValueError("Register link projection refused")

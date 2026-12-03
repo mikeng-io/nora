@@ -128,7 +128,6 @@ async def test_the_fire_path_fills_room_members_through_build_context(tmp_path):
     from datetime import UTC, datetime
 
     from nora.app.fire import FirePath, reminder_occasion
-    from nora.obs.metrics import Metrics
     from nora.testing import FakeMemoryStore, FakeRecordStore
     from tests.unit.test_fire_path import _reminder
 
@@ -138,7 +137,7 @@ async def test_the_fire_path_fills_room_members_through_build_context(tmp_path):
         'label = "c"\npersons = ["miles_novak"]\nunit = "u"\n')
     path = FirePath(
         persons=persons, records=FakeRecordStore(), memory=FakeMemoryStore(),
-        doctrine_store=None, metrics=Metrics(),  # type: ignore[arg-type]
+        doctrine_store=None,
         runner=None, adapters={}, registry=None,  # type: ignore[arg-type]
         canary="c", display_name="Nora", ai_peer="nora", context_window=40,
         limits={}, timeout_seconds=120.0, clock=lambda: datetime(2026, 9, 28, tzinfo=UTC),

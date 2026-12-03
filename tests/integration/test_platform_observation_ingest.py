@@ -1009,7 +1009,7 @@ async def test_delayed_sidecar_obligation_survives_prior_consumption(
 
     evaluator = WakeEvaluator(
         store=stim_store, units=lambda: ["nora"], policy=WakePolicy(),
-        metrics=harness.metrics, on_wake=close,
+        on_wake=close,
         clock=lambda: now[0], settle_seconds=0.0)
     assert await evaluator.tick() != []
     await evaluator.drain()

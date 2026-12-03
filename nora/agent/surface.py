@@ -36,7 +36,7 @@ from typing import Any
 
 from opentelemetry import baggage
 
-from nora.obs.tracing import record_eval_event
+from nora.obs.eval_context import record_eval_event
 
 #: The music verbs. Discord-only by construction — their bodies gate on the
 #: platform too, but shipping them elsewhere costs prompt tokens for a tool

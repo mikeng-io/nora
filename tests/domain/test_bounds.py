@@ -8,7 +8,7 @@ distinction is the entire product; everything else here defends it.
 
 from __future__ import annotations
 
-from nora.domain.bounds import BOUND_SITES, TRUNCATED_METRIC, cut, over_fetch
+from nora.domain.bounds import BOUND_SITES, cut, over_fetch
 
 SITE = next(iter(sorted(BOUND_SITES)))
 
@@ -39,16 +39,16 @@ def test_a_full_page_with_nothing_behind_it_is_not_a_truncation() -> None:
     did not bite. A counter that fired here would be measuring "the page was
     full", which is true of almost every healthy read."""
     metrics = _Metrics()
-    kept = cut(list(range(8)), limit=8, site=SITE, metrics=metrics)
+    kept = cut(list(range(8)), limit=8, site=SITE, observer=metrics.calls.append)
     assert kept == tuple(range(8))
     assert metrics.calls == []
 
 
 def test_one_row_past_the_limit_counts_once_and_is_not_returned() -> None:
     metrics = _Metrics()
-    kept = cut(list(range(9)), limit=8, site=SITE, metrics=metrics)
+    kept = cut(list(range(9)), limit=8, site=SITE, observer=metrics.calls.append)
     assert kept == tuple(range(8)), "the over-fetched row must never escape"
-    assert metrics.calls == [(TRUNCATED_METRIC, (("site", SITE),), 1.0)]
+    assert metrics.calls == [SITE]
 
 
 def test_the_count_is_a_bit_not_a_magnitude() -> None:
@@ -56,13 +56,13 @@ def test_the_count_is_a_bit_not_a_magnitude() -> None:
     that emitted `len(rows) - limit` would be reporting «1 more» when the truth
     might be «500 more» — a number that looks like a depth and is not one."""
     metrics = _Metrics()
-    cut(list(range(9)), limit=8, site=SITE, metrics=metrics)
-    assert metrics.calls[0][2] == 1.0
+    cut(list(range(9)), limit=8, site=SITE, observer=metrics.calls.append)
+    assert metrics.calls == [SITE]
 
 
 def test_a_short_read_returns_everything_and_counts_nothing() -> None:
     metrics = _Metrics()
-    assert cut([1, 2], limit=8, site=SITE, metrics=metrics) == (1, 2)
+    assert cut([1, 2], limit=8, site=SITE, observer=metrics.calls.append) == (1, 2)
     assert metrics.calls == []
 
 
@@ -70,7 +70,7 @@ def test_no_metrics_collaborator_still_cuts() -> None:
     """The stores take `metrics` optionally, and a test or offline composition
     that passes none must still get the RIGHT ROWS — the trim is the contract,
     the counting is the instrument."""
-    assert cut(list(range(9)), limit=8, site=SITE, metrics=None) == tuple(range(8))
+    assert cut(list(range(9)), limit=8, site=SITE) == tuple(range(8))
 
 
 def test_an_undeclared_site_still_records_rather_than_raising(caplog) -> None:
@@ -80,9 +80,9 @@ def test_an_undeclared_site_still_records_rather_than_raising(caplog) -> None:
     where the right one would have, and the log line says which."""
     metrics = _Metrics()
     with caplog.at_level("WARNING"):
-        kept = cut(list(range(3)), limit=2, site="nope.nothere", metrics=metrics)
+        kept = cut(list(range(3)), limit=2, site="nope.nothere", observer=metrics.calls.append)
     assert kept == (0, 1)
-    assert metrics.calls == [(TRUNCATED_METRIC, (("site", "nope.nothere"),), 1.0)]
+    assert metrics.calls == ["nope.nothere"]
     assert "nope.nothere" in caplog.text
 
 
@@ -110,7 +110,7 @@ def test_a_non_positive_limit_returns_nothing_and_counts_nothing() -> None:
     produces the defect this module is about.
     """
     metrics = _Metrics()
-    assert cut([1, 2, 3], limit=0, site=SITE, metrics=metrics) == ()
-    assert cut([1, 2, 3], limit=-1, site=SITE, metrics=metrics) == ()
-    assert cut([], limit=-1, site=SITE, metrics=metrics) == ()
+    assert cut([1, 2, 3], limit=0, site=SITE, observer=metrics.calls.append) == ()
+    assert cut([1, 2, 3], limit=-1, site=SITE, observer=metrics.calls.append) == ()
+    assert cut([], limit=-1, site=SITE, observer=metrics.calls.append) == ()
     assert metrics.calls == [], "a bound that was never applied did not bite"

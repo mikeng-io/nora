@@ -37,9 +37,9 @@ from nora.agent.room import Room
 from nora.agent.tools import build_tools
 from nora.domain.models import TranscriptRow
 from nora.infra.transit import TransitClient
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeMemoryStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.fakes import SinkSender
 
 pytestmark = pytest.mark.anyio
@@ -143,14 +143,14 @@ def persons(tmp_path):
 
 
 def _build(persons, *, window=WINDOW, metrics=None, store=None, clock=None):
-    metrics = metrics or Metrics()
+    metrics = metrics or metric_readback()
     store = store if store is not None else _StoreWithOlderRows()
     room = Room(platform="signal", conversation_id=CONV, roster_source=None,
                 persons=persons)
     tools = build_tools(
         store=store, conversation_id=CONV, conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics, room=room, transit_source=_UNREACHABLE_TRANSIT,
+        room=room, transit_source=_UNREACHABLE_TRANSIT,
         display_name="Nora", question="邊個話收隊", context_window=40, transcript=window,
         clock=clock,
     )
@@ -161,9 +161,9 @@ async def _call(tool, **kwargs):
     return await tool._tool_func(**kwargs)
 
 
-def _statuses(metrics: Metrics) -> dict[str, float]:
+def _statuses(metrics: RecordedMetrics) -> dict[str, float]:
     return {
-        status: metrics.get("nora_tool_calls_total", tool="who_said", status=status)
+        status: metrics.get("nora.tool.calls", tool="who_said", status=status)
         for status in ("ok", "nothing_found", "unavailable")
     }
 
@@ -255,7 +255,7 @@ async def test_one_call_records_exactly_one_state(persons):
     fell through into a second `_record` shows up as a total of four rather than
     three.
     """
-    metrics = Metrics()
+    metrics = metric_readback()
     tools, _, _ = _build(persons, metrics=metrics)
     await _call(tools["who_said"], words="收隊")            # ok
     await _call(tools["who_said"], words="我請客")           # nothing_found

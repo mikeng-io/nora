@@ -43,6 +43,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+from opentelemetry.metrics import get_meter
 from strands.hooks import (
     AfterModelCallEvent,
     BeforeModelCallEvent,
@@ -51,8 +52,12 @@ from strands.hooks import (
 )
 
 from ..domain.reasoning_strip import ReasoningStripObservation
-from ..obs.metrics import Metrics
 from .punctuation import undash
+
+_meter = get_meter(__name__)
+_REASONING_STRIP = _meter.create_counter("nora.reasoning.strip")
+_REASONING_STRIP_WRITES = _meter.create_counter("nora.reasoning.strip.writes")
+
 
 log = logging.getLogger("nora.reasoning_strip")
 
@@ -238,14 +243,12 @@ class ReasoningStripWatch(HookProvider):
         self,
         *,
         path: str,
-        metrics: Metrics,
         tag_id: str | None = None,
         store: Any = None,
         clock: Callable[[], datetime] | None = None,
         write_timeout_seconds: float = DEFAULT_WRITE_TIMEOUT_SECONDS,
     ) -> None:
         self._path = path
-        self._metrics = metrics
         self._tag_id = tag_id
         self._store = store
         self._clock = clock
@@ -350,10 +353,9 @@ class ReasoningStripWatch(HookProvider):
                         "not the loop, is the source", self._path, blocks,
                     )
             if is_continuation:
-                self._metrics.inc(
-                    "nora_reasoning_strip_total",
-                    path=self._path,
-                    outcome="stripped" if blocks else "clean",
+                _REASONING_STRIP.add(
+                    1,
+                    {"path": self._path, "carry": 'stripped' if blocks else 'clean'},
                 )
         except Exception:
             log.exception("ReasoningStripWatch._after_model raised; ignoring")
@@ -445,9 +447,7 @@ class ReasoningStripWatch(HookProvider):
         finally:
             try:
                 if outcome is not None:
-                    self._metrics.inc(
-                        "nora_reasoning_strip_writes_total", outcome=outcome,
-                    )
+                    _REASONING_STRIP_WRITES.add(1, {"state": outcome})
             except Exception:
                 # The counter is the last thing that may take a turn down:
                 # `Metrics.inc` raises `KeyError` on an undeclared name, and this

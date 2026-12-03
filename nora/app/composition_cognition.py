@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
+from opentelemetry.metrics import get_meter
+
 from nora.agent import factory
 from nora.agent.dreamer import TOOL_RESULT_CAPS
 from nora.agent.room import Room
@@ -37,6 +39,10 @@ from nora.infra.sql.cognition_store import SqlCognitionStore
 from nora.infra.sql.record_query import SqlRecordQuery
 from nora.instructions.frontmatter import InstructionError
 from nora.language.cognition_render import RenderBudget
+
+_meter = get_meter(__name__)
+_COGNITION_SESSION_UNITS = _meter.create_gauge("nora.cognition.session.units")
+
 
 log = logging.getLogger("nora.app.composition")
 
@@ -71,7 +77,7 @@ async def cognition_session(
     dream_model: Any, dream_models: Any, dream_tools: Any, dreamer_instructions: Any,
     dreamer_runtime: Any, engine: Any, entry_store: Any, event_store: Any, events: Any,
     ledger_store: Any, lineage: Any, media_join: Any, memo_store: Any,
-    metrics: Any, mobility: Any, note_store: Any, observation_store: Any,
+    mobility: Any, note_store: Any, observation_store: Any,
     persons: Any, presence_circles: Any, presence_reader: Any, profile_reader: Any,
     registry: Any, reminder_caps: Any, reminders: Any, rosters: Any,
     session_guidance: Any, shared: Any, standing_fold: Any, standing_store: Any,
@@ -100,7 +106,7 @@ async def cognition_session(
         sorted(surface.withheld),
     )
     units = _session_units(
-        allowlist=allowlist, cfg=cfg, metrics=metrics,
+        allowlist=allowlist, cfg=cfg,
         note_store=note_store, unit_scopes=unit_scopes,
     )
     readers = _session_readers(
@@ -114,7 +120,7 @@ async def cognition_session(
         content_checks=content_checks, culture_reader=culture_reader,
         documents_context=documents_context, engine=engine, entry_store=entry_store,
         lineage=lineage,
-        media_join=media_join, memo_store=memo_store, metrics=metrics,
+        media_join=media_join, memo_store=memo_store,
         mobility=mobility, observation_store=observation_store,
         persons=persons, presence_circles=presence_circles,
         presence_reader=presence_reader, profile_reader=profile_reader,
@@ -130,7 +136,7 @@ async def cognition_session(
         dreamer_runtime=dreamer_runtime, engine=engine, events=events,
         entry_store=entry_store,
         grounder=grounder, ledger_store=ledger_store, memo_store=memo_store,
-        metrics=metrics, note_store=note_store,
+        note_store=note_store,
         observation_store=observation_store, persons=persons, readers=readers,
         registry=registry, reminder_caps=reminder_caps, reminders=reminders,
         rosters=rosters, session_guidance=session_guidance, shared=shared,
@@ -147,7 +153,7 @@ async def cognition_session(
 
 
 def _session_units(
-    allowlist: Any, cfg: Any, metrics: Any, note_store: Any,
+    allowlist: Any, cfg: Any, note_store: Any,
     unit_scopes: Any,
 ) -> SessionUnitsWiring:
 
@@ -161,16 +167,8 @@ def _session_units(
     # ponytail: boot-time snapshot; a live home_room edit moves
     # `cognition_session_units` but not this gauge until restart
     # (the apply path has no consumer hook to re-set it through).
-    metrics.gauge(
-        "nora_cognition_session_units",
-        float(len(cognition_wakeable)),
-        state="runnable",
-    )
-    metrics.gauge(
-        "nora_cognition_session_units",
-        float(len(cognition_skipped)),
-        state="no_home_room",
-    )
+    _COGNITION_SESSION_UNITS.set(float(len(cognition_wakeable)), {"state": 'runnable'})
+    _COGNITION_SESSION_UNITS.set(float(len(cognition_skipped)), {"state": 'no_home_room'})
     if cognition_skipped:
         log.error(
             "cognition sessions: unit(s) %s name no home room in policy.toml, so no "
@@ -266,7 +264,7 @@ def _session_grounder(
     allowlist: Any, audit: Any, cfg: Any, clock: Any,
     cognition_context_screen: Any, content_checks: Any, culture_reader: Any,
     documents_context: Any, engine: Any, entry_store: Any, lineage: Any, media_join: Any,
-    memo_store: Any, metrics: Any, mobility: Any, observation_store: Any,
+    memo_store: Any, mobility: Any, observation_store: Any,
     persons: Any, presence_circles: Any, presence_reader: Any, profile_reader: Any,
     readers: Any, registry: Any, reminders: Any, rosters: Any,
     unit_rooms: Any, access: Any = None,
@@ -358,9 +356,6 @@ def _session_grounder(
                 self_ids=registry.self_aliases(),
             ),
         ),
-        metrics=metrics,
-        # The agenda's observation stimuli and the Standing block's
-        # source objects read through the one store the bridge wrote.
         observations=observation_store,
     )
     return grounder
@@ -371,7 +366,7 @@ def _session_runner(
     cognition_memory: Any, document_service: Any, documents_context: Any, dream_model: Any,
     dream_models: Any, dream_tools: Any, dreamer_instructions: Any, dreamer_runtime: Any,
     engine: Any, entry_store: Any, events: Any, grounder: Any, ledger_store: Any,
-    memo_store: Any, metrics: Any, note_store: Any, observation_store: Any,
+    memo_store: Any, note_store: Any, observation_store: Any,
     persons: Any, readers: Any, registry: Any, reminder_caps: Any,
     reminders: Any, rosters: Any, session_guidance: Any, shared: Any,
     standing_fold: Any, standing_store: Any, stimulus_store: Any, surface: Any,
@@ -387,7 +382,6 @@ def _session_runner(
             cfg=cfg,
             models=dream_models,
             retry=factory.build_retry_policy(timeout_seconds=tier.timeout_seconds),
-            metrics=metrics,
             tools=dream_tools,
             instructions=dreamer_instructions,
             store=SqlCognitionStore(engine),

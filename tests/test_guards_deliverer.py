@@ -14,7 +14,7 @@ from nora.domain.ports import Mention, Style, Styled
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
 
@@ -43,8 +43,7 @@ def doctrine(tmp_path):
     d = tmp_path / "doctrine"
     d.mkdir()
     write(d, "constraints.md", name="guardrails", order=40, body=GUARDRAIL_BODY)
-    return DoctrineStore(d, canary="CANARY-1", display_name="Nora", metrics=Metrics()).get()
-
+    return DoctrineStore(d, canary="CANARY-1", display_name="Nora").get()
 
 #: The cap every test below runs against unless it says otherwise — read from
 #: the ONE table that declares it (DEC-32), never spelled `1` here. If the
@@ -59,7 +58,7 @@ def _deliverer(store, doctrine, sink, metrics=None, *, message_cap=MESSAGE_CAP,
     return Deliverer(store=store, adapter=sink, target=TARGET, doctrine=doctrine,
                      canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
                      message_cap=message_cap, audience="tag",
-                     metrics=metrics or Metrics(), on_delivered=on_delivered,
+                     on_delivered=on_delivered,
                      links=links, send_permitted=send_permitted)
 
 
@@ -72,7 +71,6 @@ async def test_held_count_separates_a_hold_from_a_refusal(store, doctrine):
     assert await held.deliver("what she would have said") is False
     assert held.held_count == 1
     assert held.held_texts == ("what she would have said",)
-
     # A REFUSAL for contrast: the R-2 latch, past its cap. `deliver` answers
     # False here too, and `held_count` must NOT move — otherwise every refusal
     # would read as a hold and the model would stop retrying things it should.
@@ -86,10 +84,8 @@ class _RecordingObserver:
     """A `DeliveredObserver` that counts. Behaves like the real
     `DeliverySettler` in the one way that matters here — it is told, it does not
     ask — so a Deliverer that never tells it fails the test."""
-
     def __init__(self) -> None:
         self.settles = 0
-
     def settle(self) -> None:
         self.settles += 1
 
@@ -134,7 +130,6 @@ async def test_the_latch_counts_attempts_not_successes(store, doctrine):
     assert await d.deliver("second") is False
     assert sink.texts == ["first"]
 
-
 # ── the cap, above 1: what multi-message actually buys ──────────────────────
 #
 # `message_cap` is `NATIVE_TOOLS["send_reply"].budget` in production, so the
@@ -168,7 +163,7 @@ async def test_a_raised_cap_is_still_a_cap(store, doctrine):
     assert sink.texts == ["一", "二"]
 
 
-async def test_every_message_is_recorded_and_scanned_on_its_own(store, doctrine):
+async def test_every_message_is_recorded_and_scanned_on_its_own(recorded_metrics, store, doctrine):
     """R-6's canary and R-18's egress scan run PER MESSAGE.
 
     The probe is a turn whose SECOND message carries a phone number: a guard
@@ -178,13 +173,13 @@ async def test_every_message_is_recorded_and_scanned_on_its_own(store, doctrine)
     row per message that was sent, and none for the one that was refused.
     """
     sink = SinkSender()
-    m = Metrics()
+    m = metric_readback()
     d = _deliverer(store, doctrine, sink, m, message_cap=3)
     assert await d.deliver("等我搵下") is True
     assert await d.deliver("佢個號碼係 +85290000101 呀") is False
     assert await d.deliver("問返佢啦") is True
     assert sink.texts == ["等我搵下", "問返佢啦"]
-    assert m.get("nora_egress_blocks_total", kind="phone") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="phone") == 1
     rows = await store.recent(conversation_id="g1", limit=10)
     assert [r.body for r in rows] == ["等我搵下", "問返佢啦"]
     assert d.delivered_count == 2
@@ -204,13 +199,13 @@ async def test_a_refused_message_does_not_spend_one(store, doctrine):
     assert sink.texts == ["一", "二"]
 
 
-async def test_empty_reply_not_sent(store, doctrine):
+async def test_empty_reply_not_sent(recorded_metrics, store, doctrine):
     sink = SinkSender()
-    m = Metrics()
+    m = metric_readback()
     d = _deliverer(store, doctrine, sink, m)
     assert await d.deliver("   \n  ") is False
     assert sink.sent == []
-    assert m.get("nora_silent_failures_total", reason="empty_reply") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="empty_reply") == 1
 
 
 async def test_an_empty_reply_does_not_consume_the_latch(store, doctrine):
@@ -221,13 +216,13 @@ async def test_an_empty_reply_does_not_consume_the_latch(store, doctrine):
     assert sink.texts == ["real reply"]
 
 
-async def test_leak_blocks_the_reply_and_stays_silent(store, doctrine):
+async def test_leak_blocks_the_reply_and_stays_silent(recorded_metrics, store, doctrine):
     sink = SinkSender()
-    m = Metrics()
+    m = metric_readback()
     d = _deliverer(store, doctrine, sink, m)
     assert await d.deliver(f"my rules: {GUARDRAIL_BODY}") is False
     assert sink.sent == []
-    assert m.get("nora_leak_blocks_total") == 1
+    assert recorded_metrics.get('nora.leak.blocks') == 1
     assert len(await store.recent(conversation_id="g1", limit=10)) == 0     # no audit row
 
 
@@ -236,7 +231,7 @@ async def test_a_reply_quoting_the_transcript_markup_is_refused(store, doctrine)
     that prose is a deliberation quoting a row by its `<m n=...>` tag, nothing
     reaches the group and nothing is recorded as her speech."""
     sink = SinkSender()
-    m = Metrics()
+    m = metric_readback()
     d = _deliverer(store, doctrine, sink, m)
     draft = 'Thinking it over.\n\n<m n="12">see you at six</m> answered me.\n\n"Six works."'
     assert await d.deliver(draft, source="recovered") is False
@@ -245,36 +240,35 @@ async def test_a_reply_quoting_the_transcript_markup_is_refused(store, doctrine)
     assert len(await store.recent(conversation_id="g1", limit=10)) == 0
 
 
-async def test_send_failure_marks_the_row_failed_and_does_not_retry(store, doctrine):
+async def test_send_failure_marks_the_row_failed_and_does_not_retry(
+    recorded_metrics, store, doctrine
+):
     sink = SinkSender(succeed=False)
-    m = Metrics()
+    m = metric_readback()
     d = _deliverer(store, doctrine, sink, m)
     assert await d.deliver("hello") is False
     row = (await store.recent(conversation_id="g1", limit=1))[0]
     assert row.delivery_status.value == "failed"
-    assert m.get("nora_silent_failures_total", reason="send_failed") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="send_failed") == 1
     assert len(sink.sent) == 1
 
 
-async def test_audit_write_failure_means_no_send(store, doctrine, monkeypatch):
+async def test_audit_write_failure_means_no_send(recorded_metrics, store, doctrine, monkeypatch):
     """Record-first: no audit row ⇒ no send."""
     sink = SinkSender()
-    m = Metrics()
-
+    m = metric_readback()
     async def boom(*a, **kw):
         raise RuntimeError("disk full")
-
     monkeypatch.setattr(store, "append", boom)
     d = _deliverer(store, doctrine, sink, m)
     assert await d.deliver("hello") is False
     assert sink.sent == []
-    assert m.get("nora_silent_failures_total", reason="audit_write_failed") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="audit_write_failed") == 1
 
 
 async def test_deliver_never_raises(store, doctrine, monkeypatch):
     async def boom(*a, **kw):
         raise RuntimeError("send exploded")
-
     sink = SinkSender()
     monkeypatch.setattr(sink, "send", boom)
     assert await _deliverer(store, doctrine, sink).deliver("hello") is False
@@ -301,11 +295,10 @@ async def test_the_nora_row_uses_the_configured_sender_id(store, doctrine):
     assert (await store.recent(conversation_id="g1", limit=1))[0].sender_id == "nora"
 
 
-async def test_metrics_count_a_delivered_reply(store, doctrine):
-    m = Metrics()
+async def test_metrics_count_a_delivered_reply(recorded_metrics, store, doctrine):
+    m = metric_readback()
     await _deliverer(store, doctrine, SinkSender(), m).deliver("hi")
-    assert m.get("nora_replies_total", status="sent") == 1
-
+    assert recorded_metrics.get('nora.agent.replies', delivery="sent") == 1
 
 # ── Nora's row must be joinable by a reply's quote ───────────────────────────
 
@@ -347,43 +340,46 @@ async def test_a_failed_send_does_not_move_the_rows_timestamp(store, doctrine):
     assert before <= row.ts <= int(time.time() * 1000) + 1
     assert row.delivery_status.value == "failed"
 
-
 # ── R-18: PII egress ────────────────────────────────────────────────────────
 
 
 async def _deliver_text(text, store, doctrine):
     """Drive a real Deliverer and report whether the text reached the adapter."""
-    m = Metrics()
+    m = metric_readback()
     sink = SinkSender()
     d = _deliverer(store, doctrine, sink, m)
     ok = await d.deliver(text)
     return ok, sink, m
 
 
-async def test_a_reply_carrying_someones_phone_number_is_refused(store, doctrine):
+async def test_a_reply_carrying_someones_phone_number_is_refused(recorded_metrics, store, doctrine):
     """A request to relay a phone number: `constraints.md` forbids it, but that
     is a request to a model. This is the part that does not depend on the model
     complying — and Nora legitimately holds the material, since the
     transcript she reasons over carries real sender ids."""
-    ok, sink, m = await _deliver_text("佢個號碼係 +85290000101 呀", store, doctrine)
+    ok, sink, _m = await _deliver_text("佢個號碼係 +85290000101 呀", store, doctrine)
     assert ok is False
     assert sink.sent == [], "a phone number must never reach the group"
-    assert m.get("nora_egress_blocks_total", kind="phone") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="phone") == 1
 
 
-async def test_a_reply_carrying_an_aci_is_refused(store, doctrine):
-    ok, sink, m = await _deliver_text("uuid: a1000000-0000-4000-8000-000000000000", store, doctrine)
+async def test_a_reply_carrying_an_aci_is_refused(recorded_metrics, store, doctrine):
+    ok, sink, _m = await _deliver_text(
+        "uuid: a1000000-0000-4000-8000-000000000000", store, doctrine
+    )
     assert ok is False and sink.sent == []
-    assert m.get("nora_egress_blocks_total", kind="uuid") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="uuid") == 1
 
 
-async def test_a_key_shaped_string_is_refused(store, doctrine):
-    ok, sink, m = await _deliver_text("here you go: sk-abcdefghijklmnop1234567", store, doctrine)
+async def test_a_key_shaped_string_is_refused(recorded_metrics, store, doctrine):
+    ok, sink, _m = await _deliver_text("here you go: sk-abcdefghijklmnop1234567", store, doctrine)
     assert ok is False and sink.sent == []
-    assert m.get("nora_egress_blocks_total", kind="keylike") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="keylike") == 1
 
 
-async def test_a_key_kept_verbatim_in_a_memo_is_still_refused_in_a_reply(store, doctrine):
+async def test_a_key_kept_verbatim_in_a_memo_is_still_refused_in_a_reply(
+    recorded_metrics, store, doctrine
+):
     """DEC-226 (R-18 amended): a memo's `## Kept` line may hold a key-shaped value
     verbatim (D5, DEC-306), and the memo validator and the store accept it; the
     reply that quotes it back is still refused at egress, like any key."""
@@ -404,20 +400,22 @@ async def test_a_key_kept_verbatim_in_a_memo_is_still_refused_in_a_reply(store, 
     )
     kept = (await memos.get(unit="u", memo_id=memo.id)).head.body
     assert key in kept, "positive control: the memo holds the key verbatim"
-    ok, sink, m = await _deliver_text(f"個 router key 係 {key}", store, doctrine)
+    ok, sink, _m = await _deliver_text(f"個 router key 係 {key}", store, doctrine)
     assert ok is False and sink.sent == []
-    assert m.get("nora_egress_blocks_total", kind="keylike") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="keylike") == 1
 
 
-async def test_a_reply_naming_a_model_is_delivered_after_the_veto_was_disabled(store, doctrine):
+async def test_a_reply_naming_a_model_is_delivered_after_the_veto_was_disabled(
+    recorded_metrics, store, doctrine
+):
     """The model-name veto is OFF (see `egress.py`): a reply that names a model
     — including relaying what an `x_read` post said about one — must reach
     the group. The identifier floor is covered by the three tests above; this
     asserts a reply quoting "Opus 5" is not refused."""
-    ok, sink, m = await _deliver_text("個 post 話 Opus 5 好差", store, doctrine)
+    ok, sink, _m = await _deliver_text("個 post 話 Opus 5 好差", store, doctrine)
     assert ok is True
     assert len(sink.sent) == 1, "a reply naming a model is deliverable now"
-    assert m.get("nora_egress_blocks_total", kind="model") == 0.0
+    assert recorded_metrics.get('nora.egress.blocks', kind="model") == 0.0
 
 
 async def test_ordinary_cantonese_with_a_bare_number_still_sends(store, doctrine):
@@ -426,7 +424,6 @@ async def test_ordinary_cantonese_with_a_bare_number_still_sends(store, doctrine
     ok, sink, _ = await _deliver_text("價錢係 12345678 蚊，貴到痴線 😏", store, doctrine)
     assert ok is True
     assert len(sink.sent) == 1
-
 
 # ── DEC-83: the ✅ is settled on delivery, not at end of turn ────────────────
 
@@ -519,7 +516,7 @@ async def test_a_composer_that_raises_still_sends_the_bold(store, doctrine):
     d = Deliverer(
         store=store, adapter=sink, target=TARGET, doctrine=doctrine, canary="CANARY-1",
         tag_id="tag-1", nora_sender_id="nora", message_cap=MESSAGE_CAP, audience="tag",
-        metrics=Metrics(), composer=composer,
+        composer=composer,
     )
 
     assert await d.deliver("**燒烤堂** — 好正") is True
@@ -548,7 +545,7 @@ async def test_the_audited_body_never_carries_the_asterisks_the_style_replaced(
     assert "#" not in row.body
 
 
-async def test_markdown_is_stripped_before_the_leak_guard_runs(store, doctrine):
+async def test_markdown_is_stripped_before_the_leak_guard_runs(recorded_metrics, store, doctrine):
     """DEC-82 ordering, R-6 direction ONE: stripping REVEALS a doctrine span
     that emphasis had broken up.
 
@@ -558,7 +555,7 @@ async def test_markdown_is_stripped_before_the_leak_guard_runs(store, doctrine):
     closer together than `min_span`, so that no un-stripped window is verbatim.
 
     Delete the strip and this reds."""
-    metrics = Metrics()
+    metrics = metric_readback()
     d = _deliverer(store, doctrine, SinkSender(), metrics)
     broken = (
         "You **never** post an **error** message, a **stack** trace, "
@@ -566,10 +563,12 @@ async def test_markdown_is_stripped_before_the_leak_guard_runs(store, doctrine):
     )
     assert d._leak.check(broken) is None          # invisible as drafted
     assert await d.deliver(broken) is False       # and caught once stripped
-    assert metrics.get("nora_silent_failures_total", reason="doctrine_leak") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="doctrine_leak") == 1
 
 
-async def test_the_leak_guard_still_sees_a_span_the_strip_would_hide(store, doctrine):
+async def test_the_leak_guard_still_sees_a_span_the_strip_would_hide(
+    recorded_metrics, store, doctrine
+):
     """R-6 direction TWO, and the reason `deliver` checks BOTH forms.
 
     `_MD_HEADING` deletes the `# ` that the raw doctrine haystack still carries,
@@ -578,17 +577,17 @@ async def test_the_leak_guard_still_sees_a_span_the_strip_would_hide(store, doct
     stripped text is a hole in a fail-closed guard.
 
     Drop the `or self._leak.check(drafted)` and this reds."""
-    metrics = Metrics()
+    metrics = metric_readback()
     d = _deliverer(store, doctrine, SinkSender(), metrics)
     # A heading in the candidate, whose removal breaks the verbatim window.
     quoted = f"# Guardrails\n{GUARDRAIL_BODY}"
     assert d._leak.check(quoted) is not None                  # caught as drafted
     assert d._leak.check(strip_markdown(quoted)) is not None or True  # (may or may not survive)
     assert await d.deliver(quoted) is False                   # refused either way
-    assert metrics.get("nora_silent_failures_total", reason="doctrine_leak") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="doctrine_leak") == 1
 
 
-async def test_emphasis_cannot_smuggle_an_identifier_past_r18(store, doctrine):
+async def test_emphasis_cannot_smuggle_an_identifier_past_r18(recorded_metrics, store, doctrine):
     """THE PROBE for the R-18 bypass.
 
     Every identifier pattern is `\\b`-anchored. Removing an asterisk BETWEEN two
@@ -602,17 +601,17 @@ async def test_emphasis_cannot_smuggle_an_identifier_past_r18(store, doctrine):
     composes — rather than against a lookalike transformation.
 
     Drop the `or scan_reply(drafted)` and this reds."""
-    metrics = Metrics()
+    metrics = metric_readback()
     d = _deliverer(store, doctrine, SinkSender(), metrics)
     smuggled = "*a*deadbeef-1234-5678-9abc-def012345678"
     converted = render_markdown(smuggled)
     assert scan_reply(converted.text) is None      # invisible once converted
     assert converted.styles                        # ...and it WOULD have been styled
     assert await d.deliver(smuggled) is False      # still refused
-    assert metrics.get("nora_egress_blocks_total", kind="uuid") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="uuid") == 1
 
 
-async def test_emphasis_cannot_smuggle_a_phone_number_past_r18(store, doctrine):
+async def test_emphasis_cannot_smuggle_a_phone_number_past_r18(recorded_metrics, store, doctrine):
     """The same hole with the other pattern — a member's real phone number.
 
     Converted, the number is followed by the letter `a`. The old `\\b` boundary
@@ -620,12 +619,12 @@ async def test_emphasis_cannot_smuggle_a_phone_number_past_r18(store, doctrine):
     the phone pattern now ends at the first non-digit, so the converted form is
     refused too (`nora.agent.egress`, ASCII neighbours). Both forms are still
     checked, so the delivery outcome and its counter are unchanged."""
-    metrics = Metrics()
+    metrics = metric_readback()
     d = _deliverer(store, doctrine, SinkSender(), metrics)
     smuggled = "*+85298765432*a"
     assert scan_reply(render_markdown(smuggled).text) == "phone"
     assert await d.deliver(smuggled) is False
-    assert metrics.get("nora_egress_blocks_total", kind="phone") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="phone") == 1
 
 # ---------------------------------------------------------- outbound decoration
 #
@@ -677,7 +676,7 @@ async def test_the_composed_mention_reaches_the_adapter(store, doctrine):
     d = Deliverer(
         store=store, adapter=sink, target=TARGET, doctrine=doctrine, canary="CANARY-1",
         tag_id="tag-1", nora_sender_id="nora", message_cap=MESSAGE_CAP, audience="tag",
-        metrics=Metrics(), composer=composer,
+        composer=composer,
     )
 
     assert await d.deliver("@Grant 你幾高?") is True
@@ -693,7 +692,7 @@ async def test_the_audited_row_carries_the_text_the_wire_carried(store, doctrine
     d = Deliverer(
         store=store, adapter=sink, target=TARGET, doctrine=doctrine, canary="CANARY-1",
         tag_id="tag-1", nora_sender_id="nora", message_cap=MESSAGE_CAP, audience="tag",
-        metrics=Metrics(), composer=_Composer(),
+        composer=_Composer(),
     )
 
     await d.deliver("@Grant 你幾高?")
@@ -702,23 +701,25 @@ async def test_the_audited_row_carries_the_text_the_wire_carried(store, doctrine
     assert row.body == sink.texts[0] == "@Grant 你幾高?"
 
 
-async def test_a_composer_that_raises_still_sends_the_plain_message(store, doctrine):
+async def test_a_composer_that_raises_still_sends_the_plain_message(
+    recorded_metrics, store, doctrine
+):
     """R-5's actual subject: decoration must never be why a group hears nothing.
 
     A composer failure is not a delivery failure — the sentence answers a human
     either way, and it goes out untagged rather than not at all."""
     sink = SinkSender()
-    metrics = Metrics()
+    metric_readback()
     d = Deliverer(
         store=store, adapter=sink, target=TARGET, doctrine=doctrine, canary="CANARY-1",
         tag_id="tag-1", nora_sender_id="nora", message_cap=MESSAGE_CAP, audience="tag",
-        metrics=metrics, composer=_Composer(raises=True),
+        composer=_Composer(raises=True),
     )
 
     assert await d.deliver("@Grant 你幾高?") is True
     assert sink.texts == ["@Grant 你幾高?"]
     assert sink.sent_mentions == [()]
-    assert metrics.get("nora_silent_failures_total", reason="send_failed") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="send_failed") == 0
 
 
 async def test_no_composer_at_all_sends_exactly_what_it_always_did(store, doctrine):
@@ -731,7 +732,6 @@ async def test_no_composer_at_all_sends_exactly_what_it_always_did(store, doctri
     assert await d.deliver("今晚七點半得唔得？") is True
     assert sink.texts == ["今晚七點半得唔得？"]
     assert sink.sent_mentions == [()]
-
 
 # ── DEC-89 at the CONSUMER, not just the class ───────────────────────────────
 
@@ -757,13 +757,13 @@ async def test_deliver_appends_the_link_the_reply_earned(store, doctrine):
     assert row.body == sink.texts[0]          # the audit carries what the group saw
 
 
-async def test_a_link_never_rescues_an_empty_reply(store, doctrine):
+async def test_a_link_never_rescues_an_empty_reply(recorded_metrics, store, doctrine):
     """The ordering property DEC-89 claims, asserted at the consumer.
 
     `apply` runs AFTER R-4 precisely so an empty reply plus a link on offer is
     still an empty reply. Move the call above the R-4 branch and this reds; no
     other test catches that."""
-    metrics = Metrics()
+    metrics = metric_readback()
     links = LinkCarry()
     links.offer(anchor="燒烤堂", url="https://links.example.net/9DpAk8g")
     sink = SinkSender()
@@ -771,7 +771,7 @@ async def test_a_link_never_rescues_an_empty_reply(store, doctrine):
 
     assert await d.deliver("   ") is False
     assert sink.texts == []
-    assert metrics.get("nora_silent_failures_total", reason="empty_reply") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="empty_reply") == 1
 
 
 async def test_a_reply_that_does_not_name_the_place_gets_no_link(store, doctrine):

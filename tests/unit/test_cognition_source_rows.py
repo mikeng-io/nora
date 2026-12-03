@@ -98,7 +98,6 @@ async def wake(budget=None, seed=None, historical=False, reaction=False, reactio
     memory = WakeMemory(
         graph=FakeMemoryGraph(),
         records=InMemoryComprehendRecords({sources[0].key: loaded}),
-        metrics=None,
         content_checks=False,
     )
     if seed is not None:
@@ -360,7 +359,6 @@ def _seed_key_shaped_label(memory, *, blocked):
     for."""
     from nora.domain.memory_graph import Entity, Relation, pointer_entity
 
-    memory.metrics = SimpleNamespace(inc=lambda *a, **k: None)
     person = pointer_entity("person", "generated-unit", "generated-a", "Generated A")
     memory.graph.entities[person.id] = person
     work = Entity("generated-work", "work", "generated-unit",

@@ -67,13 +67,13 @@ from math import isfinite
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from opentelemetry import trace as otel_trace
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.cognition_session import Room, build_agenda
 from nora.domain.live import LiveMapping
 from nora.domain.stimuli import LastSession, Stimulus, UnitView
 from nora.infra.sql import unified_backfill as sql
-from nora.obs.tracing import TRACE_KIND, annotate, span
 
 log = logging.getLogger(__name__)
 
@@ -514,25 +514,29 @@ def historical_grounder(engine: AsyncEngine, *, cfg: Any, deps: Any,
         # current-state too — withheld by the same rule.
         stay_context=None, place_release=None,
         self_account=None, self_profile=None,
-        metrics=deps.metrics,
         observations=_AsOfObservations(deps.cognition_runner.observations),
     )
 
 
 async def run_units(engine: AsyncEngine, *, bounds: Bounds, **kwargs: Any) -> dict[str, Any]:
-    with span("memory:unified-backfill", **{
-        TRACE_KIND: "generation", "nora.backfill.max_batches": bounds.max_batches,
+    with otel_trace.get_tracer(__name__).start_as_current_span("backfill", attributes={
+        "nora.backfill.max_batches": bounds.max_batches,
         "nora.backfill.max_tokens": bounds.max_tokens,
         "nora.backfill.max_seconds": bounds.max_seconds,
         "nora.backfill.from_ms": kwargs.get("from_ms"),
         "nora.backfill.until_ms": kwargs.get("until_ms"),
         "nora.backfill.units": ",".join(kwargs.get("units", ())),
-    }):
-        result = await _bounded_run_units(engine, bounds=bounds, **kwargs)
-        annotate(**{"nora.backfill.tokens": result["tokens"],
-                    "nora.backfill.usage_known": result["usage_known"],
-                    "nora.backfill.stopped": result["stopped"] or "done"})
-        return result
+    }) as otel_span:
+        try:
+            result = await _bounded_run_units(engine, bounds=bounds, **kwargs)
+            otel_trace.get_current_span().set_attributes({"nora.backfill.tokens": result["tokens"],
+                        "nora.backfill.usage_known": result["usage_known"],
+                        "nora.backfill.stopped": result["stopped"] or "done"})
+            return result
+        except BaseException as exc:
+            otel_span.set_attribute("error.type", type(exc).__qualname__)
+            otel_span.set_status(otel_trace.StatusCode.ERROR)
+            raise
 
 
 async def _bounded_run_units(
@@ -797,7 +801,6 @@ async def catch_up(
         # A recorded failure blocks ONLY while its stimulus is still
         # uncovered: a later successful retry at the exact current input
         # clears it (the receipt is the truth, not the attempt log). Parked
-        # above already blocks.
         failing = {sid for sid, n in failures.items() if n > 0}
         blocked: set[int] = set()
         failed_uncovered: set[int] = set()
@@ -856,11 +859,7 @@ async def catch_up(
         out["units"][unit] = {
             "status": "queued" if sid is not None else "already_queued",
             "stimulus_id": sid,
-            # The deterministic still-open selection the session is about
-            # to review: open ledger commitments with due times, upcoming
-            # events, pending reminders. Closed/expired is out by the
-            # row's own fields; the `item` line renders it verbatim in the
-            # agenda and alias-seeds the graph preview.
+
             "still_open": open_work,
         }
     return out

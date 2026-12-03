@@ -16,8 +16,8 @@ from nora.domain.models import ConversationTarget, DeliveryStatus
 from nora.domain.ports import SendResult
 from nora.engagement.stages import deliver
 from nora.engagement.stages.deliver import build, check_outcome
-from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore
+from nora.testing.metrics import metric_readback
 
 TARGET = ConversationTarget(platform="signal", conversation_id="g1", conversation_type="group")
 BUDGETS = ToolRegistry().budgets()
@@ -68,7 +68,7 @@ def test_build_wires_the_guard_to_the_same_deliverer():
     handle = deliver.build(
         store=FakeRecordStore(), adapter=_FakeAdapter(), target=TARGET, doctrine=_doctrine(),
         canary="CANARY", tag_id="tag-1", nora_sender_id="+8520000",
-        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL, metrics=Metrics(),
+        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
         audience="tag", composer=None,
     )
 
@@ -77,56 +77,58 @@ def test_build_wires_the_guard_to_the_same_deliverer():
     assert handle.guard._deliverer is handle.deliverer
 
 
-async def test_check_outcome_counts_no_send_call_when_the_model_never_attempted():
-    metrics = Metrics()
+async def test_check_outcome_counts_no_send_call_when_the_model_never_attempted(recorded_metrics):
+    metric_readback()
     handle = deliver.build(
         store=FakeRecordStore(), adapter=_FakeAdapter(), target=TARGET, doctrine=_doctrine(),
         canary="CANARY", tag_id="tag-1", nora_sender_id="+8520000", conversation_id="g1",
-        budgets=BUDGETS, terminal=TERMINAL, metrics=metrics,
+        budgets=BUDGETS, terminal=TERMINAL,
         audience="tag", composer=None,
     )
 
     delivered = deliver.check_outcome(
-        deliverer=handle.deliverer, tag_id="tag-1", platform="signal", metrics=metrics,
+        deliverer=handle.deliverer, tag_id="tag-1", platform="signal",
         stop_reason="end_turn",
         audience="tag",
     )
 
     assert delivered is False
-    assert metrics.get("nora_silent_failures_total", reason="no_send_call") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 1
 
 
-async def test_check_outcome_does_not_double_count_when_the_model_attempted_but_failed():
+async def test_check_outcome_does_not_double_count_when_the_model_attempted_but_failed(
+    recorded_metrics,
+):
     """`Deliverer.deliver` already counts its own failure reason (e.g.
     send_failed); `check_outcome` must not also count no_send_call for an
     attempt that happened but didn't land."""
-    metrics = Metrics()
+    metric_readback()
     handle = deliver.build(
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=False), target=TARGET,
         doctrine=_doctrine(), canary="CANARY", tag_id="tag-1", nora_sender_id="+8520000",
-        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL, metrics=metrics,
+        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
         audience="tag", composer=None,
     )
     await handle.deliverer.deliver("hello")
 
     delivered = deliver.check_outcome(
-        deliverer=handle.deliverer, tag_id="tag-1", platform="signal", metrics=metrics,
+        deliverer=handle.deliverer, tag_id="tag-1", platform="signal",
         stop_reason="end_turn",
         audience="tag",
     )
 
     assert delivered is False
     assert handle.deliverer.attempted is True
-    assert metrics.get("nora_silent_failures_total", reason="no_send_call") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 0
 
 
 async def test_check_outcome_returns_true_and_sets_llm_state_on_a_delivered_reply():
-    metrics = Metrics()
+    metric_readback()
     llm_state = _LLMState()
     handle = deliver.build(
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=True), target=TARGET,
         doctrine=_doctrine(), canary="CANARY", tag_id="tag-1", nora_sender_id="+8520000",
-        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL, metrics=metrics,
+        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
         audience="tag", composer=None,
     )
     await handle.deliverer.deliver("hello")
@@ -134,7 +136,7 @@ async def test_check_outcome_returns_true_and_sets_llm_state_on_a_delivered_repl
 
     delivered = deliver.check_outcome(
         deliverer=handle.deliverer, tag_id="tag-1", platform="signal", llm_state=llm_state,
-        metrics=metrics, stop_reason="end_turn", audience="tag",
+        stop_reason="end_turn", audience="tag",
     )
 
     assert delivered is True
@@ -143,24 +145,24 @@ async def test_check_outcome_returns_true_and_sets_llm_state_on_a_delivered_repl
 
 
 async def test_check_outcome_tolerates_no_llm_state():
-    metrics = Metrics()
+    metric_readback()
     handle = deliver.build(
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=True), target=TARGET,
         doctrine=_doctrine(), canary="CANARY", tag_id="tag-1", nora_sender_id="+8520000",
-        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL, metrics=metrics,
+        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
         audience="tag", composer=None,
     )
     await handle.deliverer.deliver("hello")
 
     result = deliver.check_outcome(
-        deliverer=handle.deliverer, tag_id="tag-1", platform="signal", metrics=metrics,
+        deliverer=handle.deliverer, tag_id="tag-1", platform="signal",
         stop_reason="end_turn",
         audience="tag",
     )
     assert result is True
 
 
-async def test_a_turn_cut_off_by_a_budget_cap_is_not_labelled_no_send_call():
+async def test_a_turn_cut_off_by_a_budget_cap_is_not_labelled_no_send_call(recorded_metrics):
     """R-23, at `check_outcome`'s own level.
 
     Every one of R-8's three caps ends the loop by RETURNING — Strands raises
@@ -170,23 +172,23 @@ async def test_a_turn_cut_off_by_a_budget_cap_is_not_labelled_no_send_call():
     and the whole point is that the `reason` label names the true cause.
     """
     for stop_reason in ("limit_total_tokens", "limit_turns", "limit_output_tokens"):
-        metrics = Metrics()
+        metric_readback()
         handle = deliver.build(
             store=FakeRecordStore(), adapter=_FakeAdapter(), target=TARGET, doctrine=_doctrine(),
             canary="CANARY", tag_id="tag-1", nora_sender_id="+8520000", conversation_id="g1",
-            budgets=BUDGETS, terminal=TERMINAL, metrics=metrics,
+            budgets=BUDGETS, terminal=TERMINAL,
             audience="tag", composer=None,
         )
 
         delivered = deliver.check_outcome(
-            deliverer=handle.deliverer, tag_id="tag-1", platform="signal", metrics=metrics,
+            deliverer=handle.deliverer, tag_id="tag-1", platform="signal",
             stop_reason=stop_reason,
             audience="tag",
         )
 
         assert delivered is False
-        assert metrics.get("nora_silent_failures_total", reason=stop_reason) == 1
-        assert metrics.get("nora_silent_failures_total", reason="no_send_call") == 0
+        assert recorded_metrics.get('nora.silent.failures', reason=stop_reason) == 1
+        assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 0
 
 
 async def test_an_ordinary_stop_reason_still_counts_no_send_call():
@@ -196,21 +198,21 @@ async def test_an_ordinary_stop_reason_still_counts_no_send_call():
     not to speak, and must keep saying so — a relabelling that swallowed
     `no_send_call` entirely would trade one blind spot for another."""
     for stop_reason in ("end_turn", "tool_use", "max_tokens", None):
-        metrics = Metrics()
+        metrics = metric_readback()
         handle = deliver.build(
             store=FakeRecordStore(), adapter=_FakeAdapter(), target=TARGET, doctrine=_doctrine(),
             canary="CANARY", tag_id="tag-1", nora_sender_id="+8520000", conversation_id="g1",
-            budgets=BUDGETS, terminal=TERMINAL, metrics=metrics,
+            budgets=BUDGETS, terminal=TERMINAL,
             audience="tag", composer=None,
         )
 
         deliver.check_outcome(
-            deliverer=handle.deliverer, tag_id="tag-1", platform="signal", metrics=metrics,
+            deliverer=handle.deliverer, tag_id="tag-1", platform="signal",
             stop_reason=stop_reason,
             audience="tag",
         )
 
-        assert metrics.get("nora_silent_failures_total", reason="no_send_call") == 1, stop_reason
+        assert metrics.get("nora.silent.failures", reason="no_send_call") == 1, stop_reason
 
 
 def test_check_outcome_cannot_be_called_without_a_stop_reason():
@@ -239,7 +241,7 @@ async def test_a_delivered_reply_is_recorded_in_the_audit_store():
     handle = deliver.build(
         store=store, adapter=_FakeAdapter(succeed=True), target=TARGET, doctrine=_doctrine(),
         canary="CANARY", tag_id="tag-1", nora_sender_id="+8520000", conversation_id="g1",
-        budgets=BUDGETS, terminal=TERMINAL, metrics=Metrics(),
+        budgets=BUDGETS, terminal=TERMINAL,
         audience="tag", composer=None,
     )
 
@@ -262,7 +264,7 @@ def test_build_takes_the_deliverers_message_cap_from_the_same_budget_table():
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=True), target=TARGET,
         doctrine=_doctrine(), canary="CANARY", tag_id="tag-1",
         nora_sender_id="+8520000", conversation_id="g1",
-        budgets={**BUDGETS, "send_reply": 4}, terminal=TERMINAL, metrics=Metrics(),
+        budgets={**BUDGETS, "send_reply": 4}, terminal=TERMINAL,
         audience="tag", composer=None,
     )
     assert handle.deliverer._message_cap == 4
@@ -296,7 +298,7 @@ def test_a_fault_after_the_loop_finished_is_named_apart_again():
 # ── a guard-refused turn is not ALSO a no_send_call ─────────────────────────
 
 
-async def test_a_guard_refused_turn_is_not_counted_as_no_send_call():
+async def test_a_guard_refused_turn_is_not_counted_as_no_send_call(recorded_metrics):
     """A guard-refused turn is not ALSO a `no_send_call`.
 
     R-4/R-6/R-18 all `return False` before `_attempts += 1`, so a turn whose
@@ -309,12 +311,12 @@ async def test_a_guard_refused_turn_is_not_counted_as_no_send_call():
     It would also corrupt an instrument: ADR-0006's root-cause investigation
     reasons from `no_send_call` meaning "the loop ended having never called the
     tool". Revert `called` to `attempted` in `check_outcome` and this reds."""
-    metrics = Metrics()
+    metric_readback()
     handle = build(
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=True), target=TARGET,
         doctrine=_doctrine(), canary="C", tag_id="t1", nora_sender_id="nora",
         conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-        metrics=metrics, audience="tag", composer=None,
+        audience="tag", composer=None,
     )
     # R-18 refuses this: a real E.164 in the reply text.
     assert await handle.deliverer.deliver("佢喺 +85298765432 嗰邊") is False
@@ -323,29 +325,29 @@ async def test_a_guard_refused_turn_is_not_counted_as_no_send_call():
     assert handle.deliverer.called is True            # but she DID call send_reply
 
     check_outcome(
-        deliverer=handle.deliverer, metrics=metrics, platform="signal",
+        deliverer=handle.deliverer, platform="signal",
         tag_id="t1", stop_reason="end_turn", audience="tag",
     )
-    assert metrics.get("nora_silent_failures_total", reason="egress_block") == 1
-    assert metrics.get("nora_silent_failures_total", reason="no_send_call") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="egress_block") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 0
 
 
-async def test_a_turn_that_never_called_send_reply_still_counts_no_send_call():
+async def test_a_turn_that_never_called_send_reply_still_counts_no_send_call(recorded_metrics):
     """The other half: the bound on the rule. A model that ends its turn without
     ever calling the tool is the case `no_send_call` exists for, and it must
     still be counted or the correction above would silence the real signal."""
-    metrics = Metrics()
+    metric_readback()
     handle = build(
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=True), target=TARGET,
         doctrine=_doctrine(), canary="C", tag_id="t1", nora_sender_id="nora",
         conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-        metrics=metrics, audience="tag", composer=None,
+        audience="tag", composer=None,
     )
     check_outcome(
-        deliverer=handle.deliverer, metrics=metrics, platform="signal",
+        deliverer=handle.deliverer, platform="signal",
         tag_id="t1", stop_reason="end_turn", audience="tag",
     )
-    assert metrics.get("nora_silent_failures_total", reason="no_send_call") == 1
+    assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -359,15 +361,15 @@ async def test_a_turn_that_never_called_send_reply_still_counts_no_send_call():
 async def test_check_outcome_emits_its_own_span(exported_spans):
     """PROBE: delete the `with span("engagement.deliver", ...)` in
     `check_outcome` and this reddens."""
-    metrics = Metrics()
+    metric_readback()
     handle = build(
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=True), target=TARGET,
         doctrine=_doctrine(), canary="C", tag_id="t1", nora_sender_id="nora",
         conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-        metrics=metrics, audience="tag", composer=None,
+        audience="tag", composer=None,
     )
     check_outcome(
-        deliverer=handle.deliverer, metrics=metrics, platform="signal",
+        deliverer=handle.deliverer, platform="signal",
         tag_id="t1", stop_reason="end_turn", audience="tag",
     )
     names = [s.name for s in exported_spans.get_finished_spans()]
@@ -385,16 +387,16 @@ async def test_a_deliberate_silence_and_a_send_failure_are_different_shapes(
     in the `annotate(...)` call and both turns below collapse to
     `nora.outcome=False` with nothing to tell them apart.
     """
-    metrics = Metrics()
+    metric_readback()
 
     silent = build(
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=True), target=TARGET,
         doctrine=_doctrine(), canary="C", tag_id="t1", nora_sender_id="nora",
         conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-        metrics=metrics, audience="tag", composer=None,
+        audience="tag", composer=None,
     )
     check_outcome(
-        deliverer=silent.deliverer, metrics=metrics, platform="signal",
+        deliverer=silent.deliverer, platform="signal",
         tag_id="t1", stop_reason="end_turn", audience="tag",
     )
 
@@ -402,11 +404,11 @@ async def test_a_deliberate_silence_and_a_send_failure_are_different_shapes(
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=False), target=TARGET,
         doctrine=_doctrine(), canary="C", tag_id="t2", nora_sender_id="nora",
         conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-        metrics=metrics, audience="tag", composer=None,
+        audience="tag", composer=None,
     )
     await failed.deliverer.deliver("hello")
     check_outcome(
-        deliverer=failed.deliverer, metrics=metrics, platform="signal",
+        deliverer=failed.deliverer, platform="signal",
         tag_id="t2", stop_reason="end_turn", audience="tag",
     )
 
@@ -422,16 +424,16 @@ async def test_a_deliberate_silence_and_a_send_failure_are_different_shapes(
 
 
 async def test_a_delivered_reply_records_the_sent_outcome(exported_spans):
-    metrics = Metrics()
+    metric_readback()
     handle = build(
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=True), target=TARGET,
         doctrine=_doctrine(), canary="C", tag_id="t1", nora_sender_id="nora",
         conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-        metrics=metrics, audience="tag", composer=None,
+        audience="tag", composer=None,
     )
     await handle.deliverer.deliver("hello")
     check_outcome(
-        deliverer=handle.deliverer, metrics=metrics, platform="signal",
+        deliverer=handle.deliverer, platform="signal",
         tag_id="t1", stop_reason="end_turn", audience="tag",
     )
     (recorded,) = exported_spans.get_finished_spans()
@@ -452,7 +454,7 @@ async def test_a_send_cancelled_on_the_wire_stays_unresolved():
         store=FakeRecordStore(), adapter=adapter, target=TARGET,
         doctrine=_doctrine(), canary="C", tag_id="t1", nora_sender_id="nora",
         conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-        metrics=Metrics(), audience="tag", composer=None,
+        audience="tag", composer=None,
     )
     task = asyncio.create_task(handle.deliverer.deliver("hello"))
     await adapter.entered.wait()
@@ -474,7 +476,7 @@ async def test_a_resolved_send_is_not_unresolved():
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=False), target=TARGET,
         doctrine=_doctrine(), canary="C", tag_id="t1", nora_sender_id="nora",
         conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
-        metrics=Metrics(), audience="tag", composer=None,
+        audience="tag", composer=None,
     )
     assert await handle.deliverer.deliver("hello") is False
     assert handle.deliverer.send_unresolved == 0

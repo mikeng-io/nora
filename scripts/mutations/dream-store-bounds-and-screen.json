@@ -9,8 +9,8 @@
   {
     "name": "#60 commit is bounded on the normal path",
     "file": "nora/agent/dreamer.py",
-    "old": "            written = await self._bounded_store_call(\n                adaptor=adaptor, key=key, phase=\"commit\",\n                call=lambda: adaptor.commit(\n                    key=key, proposals=proposals, now_ms=now_ms,\n                ),\n            )",
-    "new": "            written = await adaptor.commit(\n                key=key, proposals=proposals, now_ms=now_ms,\n            )",
+    "old": "                written = await self._bounded_store_call(\n                    adaptor=adaptor, key=key, phase=\"commit\",\n                    call=lambda: adaptor.commit(\n                        key=key, proposals=proposals, now_ms=now_ms,\n                    ),\n                )",
+    "new": "                written = await adaptor.commit(\n                    key=key, proposals=proposals, now_ms=now_ms,\n                )",
     "target": "tests/unit/test_dreamer_runtime.py -k wedged_commit_is_cut_off"
   },
   {
@@ -30,15 +30,15 @@
   {
     "name": "#60 a store timeout gets its own series",
     "file": "nora/agent/dreamer.py",
-    "old": "                self._metrics.inc(\n                    \"nora_dream_store_timeout_total\",\n                    adaptor=adaptor.name, phase=phase,\n                )",
-    "new": "                pass",
+    "old": "                _DREAM_STORE_TIMEOUT.add(1, {\"adaptor\": adaptor.name, \"phase\": phase})\n",
+    "new": "                pass\n",
     "target": "tests/unit/test_dreamer_runtime.py -k wedged_inputs_is_cut_off"
   },
   {
     "name": "#63 a batch the screen takes all of is named, not inferred",
     "file": "nora/agent/dreamer.py",
-    "old": "            self._metrics.inc(\n                \"nora_dream_empty_after_screen_total\", adaptor=adaptor.name,\n            )",
-    "new": "            pass",
+    "old": "                _DREAM_EMPTY_AFTER_SCREEN.add(1, {\"adaptor\": adaptor.name})\n",
+    "new": "                pass\n",
     "target": "tests/unit/test_dreamer_runtime.py -k screen_rejects_entirely_is_counted"
   },
   {

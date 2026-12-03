@@ -14,6 +14,7 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Any
 
+from nora.agent.guards import AGENT_REACTIONS
 from nora.domain.models import ConversationTarget, NormalizedMessage
 
 log = logging.getLogger("nora.engagement.indicate")
@@ -34,7 +35,6 @@ class Indicator:
     author: str
     timestamp: int
     tag_id: str
-    metrics: Any
     # The platform's OWN handle for the tagging message, when it has one.
     # Empty on Signal, which addresses a message by (author, timestamp); a
     # snowflake on Discord, whose reaction endpoint accepts nothing else. Both
@@ -66,9 +66,7 @@ async def _react(indicator: Indicator, emoji: str, *, phase: str, remove: bool =
     react = getattr(indicator.adapter, "react", None)
     platform = indicator.target.platform
     if react is None:
-        indicator.metrics.inc(
-            "nora_reactions_total", platform=platform, phase=phase, status="unsupported",
-        )
+        AGENT_REACTIONS.add(1, {"platform": platform, "phase": phase, "delivery": 'unsupported'})
         return
     try:
         result = await react(
@@ -82,9 +80,7 @@ async def _react(indicator: Indicator, emoji: str, *, phase: str, remove: bool =
         # or the tag's. Logged for the operator, counted, and dropped.
         log.warning("reaction %s failed (tag=%s)", phase, indicator.tag_id, exc_info=True)
         status = "failed"
-    indicator.metrics.inc(
-        "nora_reactions_total", platform=platform, phase=phase, status=status,
-    )
+    AGENT_REACTIONS.add(1, {"platform": platform, "phase": phase, "delivery": status})
 
 
 async def _place(indicator: Indicator) -> None:
@@ -127,7 +123,6 @@ def begin(
     adapter: Any,
     message: NormalizedMessage,
     tag_id: str,
-    metrics: Any,
     spawn: Callable[[Coroutine[Any, Any, None]], Any],
 ) -> Indicator | None:
     """Schedule the 👀 on the tagging message. Returns the handle `resolve`
@@ -150,7 +145,7 @@ def begin(
         return None
     indicator = Indicator(
         adapter=adapter, target=message.target(), author=message.sender_id,
-        timestamp=message.timestamp, tag_id=tag_id, metrics=metrics,
+        timestamp=message.timestamp, tag_id=tag_id,
         message_id=message.message_id,
     )
     spawn(_place(indicator))

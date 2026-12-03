@@ -1,4 +1,4 @@
-"""GET /health and GET /metrics (spec C.9)."""
+"""Application health HTTP surface."""
 
 from __future__ import annotations
 
@@ -42,10 +42,6 @@ def _strands_version() -> str:
     return importlib.metadata.version("strands-agents")
 
 
-def _sum_series(metrics, name: str) -> float:
-    return sum(v for (n, _labels), v in metrics.snapshot().items() if n == name)
-
-
 async def _account(registry, adapter) -> str | None:
     """Her account: the registered identity, else the memoized resolve."""
     if registry is not None:
@@ -68,7 +64,7 @@ def _computer_block(computer_health) -> dict:
 
 
 def build_health_app(
-    *, adapter, store, honcho, doctrine_store, metrics, started_at: float,
+    *, adapter, store, honcho, doctrine_store, started_at: float,
     llm_state: LLMState,
     adapters=None,
     registry=None,
@@ -76,10 +72,6 @@ def build_health_app(
     index_state=None, config_reload=None, computer_health=None,
 ) -> web.Application:
     app = web.Application()
-    # Application-HTTP coverage (ADR 0034): request spans for the portal/API
-    # routes; the /health + /metrics polls are excluded inside the helper.
-    from nora.obs.tracing import instrument_aiohttp_app
-    instrument_aiohttp_app(app)
     app["adapter"] = adapter
     # Every platform's adapter, keyed by name, beside `adapter`, which is the
     # Signal one because `sse` is a pinned top-level contract
@@ -96,7 +88,6 @@ def build_health_app(
     app["store"] = store
     app["honcho"] = honcho
     app["doctrine_store"] = doctrine_store
-    app["metrics"] = metrics
     app["config_reload"] = config_reload
     app["started_at"] = started_at
     app["llm_state"] = llm_state
@@ -192,7 +183,6 @@ def build_health_app(
             "store": store,
             "honcho": honcho_health,
             "omniroute": {"last_success_at": a["llm_state"].last_success_at},
-            "errors_since_restart": _sum_series(a["metrics"], "nora_errors_total"),
             "uptime_seconds": time.time() - a["started_at"],
             "doctrine_sha256": doctrine_sha256,
             "strands_version": _strands_version(),
@@ -221,26 +211,16 @@ def build_health_app(
                     body["config"].setdefault(name, {}).update(state)
         return web.json_response(body, status=200 if healthy else 503)
 
-    async def metrics_endpoint(request: web.Request) -> web.Response:
-        # Deliberately not prometheus-client's own CONTENT_TYPE_LATEST: it
-        # advertises "version=1.0.0" even though generate_latest() renders the
-        # classic 0.0.4-style text format.
-        text = request.app["metrics"].render()
-        return web.Response(text=text, headers={"Content-Type": "text/plain; version=0.0.4"})
 
     app.router.add_get("/health", health)
-    app.router.add_get("/metrics", metrics_endpoint)
     return app
 
 
 async def serve(app: web.Application, port: int) -> web.AppRunner:
-    # `access_log=None`: no per-request line for this server. It routes only
-    # `/health` and `/metrics`, polled by a healthcheck and a scraper, so an
-    # access line per poll would dominate the log (cf. R-76). The cost is not
-    # seeing who called `/metrics`.
+    # Healthcheck polls would dominate the access log.
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
-    # health/metrics must be reachable from outside the container.
+    # The healthcheck reaches this port from outside the container.
     site = web.TCPSite(runner, "0.0.0.0", port)  # noqa: S104
     await site.start()
     return runner

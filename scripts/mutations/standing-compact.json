@@ -219,29 +219,29 @@
   {
     "name": "working-set #445 fix: a new item's source must reference a step the fold was shown",
     "file": "nora/engagement/stages/debrief.py",
-    "old": "        carried = prior_found_at.get((what, source))\n        if carried is None:\n            # A NEW item: its source must be a shown step's tool name,\n            # EXACTLY — equality, never a substring match, so a description\n            # that merely mentions the tool cannot pass as sourced.\n            if not any(name.lower() == source.lower() for name in shown_steps):\n                metrics.inc(\"nora_standing_working_set_unsourced_dropped_total\")\n                continue\n",
+    "old": "        carried = prior_found_at.get((what, source))\n        if carried is None:\n            # A NEW item: its source must be a shown step's tool name,\n            # EXACTLY — equality, never a substring match, so a description\n            # that merely mentions the tool cannot pass as sourced.\n            if not any(name.lower() == source.lower() for name in shown_steps):\n                _STANDING_WORKING_SET_UNSOURCED_DROPPED.add(1)\n                continue\n",
     "new": "        carried = prior_found_at.get((what, source))\n        if carried is None:\n            pass\n",
     "target": "tests/unit/test_debrief.py -k test_an_item_whose_source_does_not_match_a_shown_step_is_dropped"
   },
   {
     "name": "working-set #445 fix: a working-set item is screened like the body before the write",
     "file": "nora/engagement/stages/debrief.py",
-    "old": "    _kept, rejected = screen(\n        adaptor=\"debrief_working_set\",\n        items=[\n            {\"what\": item.what, \"source\": item.source,\n             \"bears_on\": item.bears_on or \"\"}\n            for item in candidates\n        ],\n        metrics=metrics,\n        content_checks=content_checks,\n    )\n    rejected_indices = {r.index for r in rejected}\n    survivors = tuple(\n        item for i, item in enumerate(candidates) if i not in rejected_indices\n    )\n",
+    "old": "    _kept, rejected = screen(\n        adaptor=\"debrief_working_set\",\n        items=[\n            {\"what\": item.what, \"source\": item.source,\n             \"bears_on\": item.bears_on or \"\"}\n            for item in candidates\n        ],\n        content_checks=content_checks,\n    )\n    rejected_indices = {r.index for r in rejected}\n    survivors = tuple(\n        item for i, item in enumerate(candidates) if i not in rejected_indices\n    )\n",
     "new": "    survivors = tuple(candidates)\n",
-    "target": "tests/unit/test_debrief.py -k test_a_working_set_item_is_screened_like_the_body"
+    "target": "tests/unit/test_debrief.py::test_a_working_set_item_is_screened_like_the_body"
   },
   {
     "name": "working-set #445 fix: an oversized working set is refused as a whole and the prior is kept",
     "file": "nora/engagement/stages/debrief.py",
-    "old": "    if len(survivors) > max_items or rendered_chars > max_chars:\n        metrics.inc(\"nora_standing_working_set_overflow_refusals_total\")\n        return prior\n",
+    "old": "    if len(survivors) > max_items or rendered_chars > max_chars:\n        _STANDING_WORKING_SET_OVERFLOW_REFUSALS.add(1)\n        return prior\n",
     "new": "    if False:\n        pass\n",
     "target": "tests/unit/test_debrief.py -k test_an_over_budget_working_set_is_refused_and_the_prior_is_kept"
   },
   {
     "name": "working-set #541 review fix: a carried item past its own TTL is dropped at the write path, not just at render",
     "file": "nora/engagement/stages/debrief.py",
-    "old": "        carried = prior_found_at.get((what, source))\n        if carried is None:\n            # A NEW item: its source must be a shown step's tool name,\n            # EXACTLY — equality, never a substring match, so a description\n            # that merely mentions the tool cannot pass as sourced.\n            if not any(name.lower() == source.lower() for name in shown_steps):\n                metrics.inc(\"nora_standing_working_set_unsourced_dropped_total\")\n                continue\n        elif now_ms - carried > ttl_ms:\n            # A CARRY-FORWARD past its own TTL: dropped here, deterministically\n            # — never kept merely because the model re-stated it.\n            metrics.inc(\"nora_standing_working_set_expired_dropped_total\")\n            continue\n",
-    "new": "        carried = prior_found_at.get((what, source))\n        if carried is None:\n            # A NEW item: its source must be a shown step's tool name,\n            # EXACTLY — equality, never a substring match, so a description\n            # that merely mentions the tool cannot pass as sourced.\n            if not any(name.lower() == source.lower() for name in shown_steps):\n                metrics.inc(\"nora_standing_working_set_unsourced_dropped_total\")\n                continue\n",
+    "old": "        elif now_ms - carried > ttl_ms:\n            # A CARRY-FORWARD past its own TTL: dropped here, deterministically\n            # — never kept merely because the model re-stated it.\n            _STANDING_WORKING_SET_EXPIRED_DROPPED.add(1)\n            continue\n",
+    "new": "",
     "target": "tests/unit/test_debrief.py -k test_a_carried_item_past_its_ttl_is_not_written"
   },
   {

@@ -39,9 +39,8 @@ from nora.subject import (
 )
 
 # Measurement sinks are isolated separately from the subject's functional config.
-SKIP_PREFIX: tuple[str, ...] = ("obs.", "evals.langfuse.", "store.data_dir")
+SKIP_PREFIX: tuple[str, ...] = ("store.data_dir",)
 FORCE_OFF: tuple[str, ...] = (
-    "obs.tracing.enabled", "obs.errors.enabled", "evals.langfuse.enabled",
 )
 FULL_RESTORE_OVERRIDES: dict[str, object] = {}
 NO_GEOCODER_ENV = "NORA_EVAL_NO_GEOCODER"

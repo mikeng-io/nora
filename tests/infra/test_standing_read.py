@@ -31,10 +31,10 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import STANDING, STANDING_REVISION
 from nora.infra.sql.standing import SqlStandingStore
 from nora.infra.transit import TransitClient
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.testing import FakeMemoryStore, FakeRecordStore, FakeRosterSource
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 NOW = datetime(2026, 9, 30, 4, 0, tzinfo=UTC)
@@ -111,7 +111,7 @@ def _tool(engine, tmp_path, *, room_id="ROOM-A", platform="signal", roster=_A_RO
     tools = build_tools(
         store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or Metrics(), room=room, transit_source=_UNREACHABLE,
+        room=room, transit_source=_UNREACHABLE,
         clock=lambda: NOW,
         standing_head=SqlStandingStore(engine) if wired else None,
         lineage=LineagePolicy.from_policy(policy) if lineage else None,
@@ -269,11 +269,13 @@ async def test_a_failing_store_is_unavailable_not_nothing_found(engine, tmp_path
     assert result["status"] == "unavailable"
 
 
-async def test_every_call_is_counted_by_its_status(engine, tmp_path):
-    metrics = Metrics()
+async def test_every_call_is_counted_by_its_status(recorded_metrics, engine, tmp_path):
+    metrics = metric_readback()
     tool = _tool(engine, tmp_path, metrics=metrics)
     await _call(tool)                                        # never folded
     await SqlStandingStore(engine).write(standing=_standing())
     await _call(tool)
-    assert metrics.get("nora_tool_calls_total", tool="standing_read", status="nothing_found") == 1
-    assert metrics.get("nora_tool_calls_total", tool="standing_read", status="ok") == 1
+    assert (
+        recorded_metrics.get("nora.tool.calls", tool="standing_read", status="nothing_found") == 1
+    )
+    assert recorded_metrics.get('nora.tool.calls', tool="standing_read", status="ok") == 1

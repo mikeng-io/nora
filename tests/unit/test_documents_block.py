@@ -31,7 +31,6 @@ from nora.domain.documents_context import (
 from nora.domain.models import NormalizedMessage, TagContext
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.language.documents_render import render_documents
-from nora.obs.metrics import Metrics
 from nora.testing import FakeDocumentStore
 
 NOW = datetime(2026, 10, 1, 12, tzinfo=UTC)
@@ -66,7 +65,7 @@ def _reader(store, *, now=NOW, **kw):
         room_ids=lambda platform, cid: (
             frozenset({"g-docs", ALIAS}) if cid in {"g-docs", ALIAS} else frozenset({cid})
         ),
-        clock=lambda: now, metrics=kw.pop("metrics", Metrics()),
+        clock=lambda: now,
         rooms_of=kw.pop("rooms_of", lambda person: frozenset({ROOM})), **kw,
     )
 
@@ -204,16 +203,20 @@ async def test_at_most_five_most_recently_revised_first():
     assert [line.document_id for line in view.lines[1:]] == [str(i) for i in ids[:1:-1]][:4]
 
 
-async def test_a_store_that_is_down_is_no_block_a_counted_error_never_a_raise():
+async def test_a_store_that_is_down_is_no_block_a_counted_error_never_a_raise(recorded_metrics):
     class Down(FakeDocumentStore):
         async def list_room(self, **kw):
             raise RuntimeError("db down")
 
-    metrics = Metrics()
-    view = await _reader(Down(), metrics=metrics).read(
+    view = await _reader(Down()).read(
         person_id="ken", platform=ROOM[0], conversation_id=ROOM[1])
     assert view.unavailable and view.lines == ()
-    assert metrics.get("nora_errors_total", stage="documents_context", platform="signal") == 1
+    assert (
+        recorded_metrics.get(
+            "nora.stage.unavailable", stage="documents_context", platform="signal"
+        )
+        == 1
+    )
 
 
 async def test_a_store_slower_than_the_bound_is_no_block_not_a_stalled_turn():

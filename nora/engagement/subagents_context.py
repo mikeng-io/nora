@@ -43,7 +43,7 @@ from nora.domain.subagents_context import (
     SubagentsView,
     SubagentWorker,
 )
-from nora.obs.metrics import Metrics
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger("nora.subagent.context")
 
@@ -61,7 +61,6 @@ class SubagentsContextReader:
         *,
         jobs: ComputeJobStore,
         clock: Callable[[], datetime],
-        metrics: Metrics,
         documents: DocumentTitles | None = None,
         shown: int = SUBAGENTS_SHOWN,
         rows: int = ROWS_READ,
@@ -70,7 +69,6 @@ class SubagentsContextReader:
     ) -> None:
         self._jobs = jobs
         self._clock = clock
-        self._metrics = metrics
         self._documents = documents
         self._shown = shown
         self._rows = rows
@@ -94,7 +92,7 @@ class SubagentsContextReader:
             )
         except Exception:
             log.exception("subagents context read failed; rendering no block")
-            self._metrics.inc("nora_errors_total", stage="subagents_context", platform=platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'subagents_context', "platform": platform})
             return None
 
     async def _read(

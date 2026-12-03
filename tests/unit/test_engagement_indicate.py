@@ -15,7 +15,7 @@ from nora.app.runtime import BackgroundTasks
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import ReactionResult
 from nora.engagement.stages import indicate
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 
 class _Recorder:
@@ -65,10 +65,10 @@ async def _drain(background: BackgroundTasks) -> None:
 
 
 async def _run(adapter, *, delivered: bool, message: NormalizedMessage | None = None):
-    metrics, background = Metrics(), BackgroundTasks()
+    metrics, background = metric_readback(), BackgroundTasks()
     indicator = indicate.begin(
         adapter=adapter, message=message or _msg(), tag_id="tag-1",
-        metrics=metrics, spawn=background.spawn,
+        spawn=background.spawn,
     )
     indicate.resolve(indicator=indicator, delivered=delivered, spawn=background.spawn)
     await _drain(background)
@@ -80,25 +80,27 @@ async def _run(adapter, *, delivered: bool, message: NormalizedMessage | None = 
 # ---------------------------------------------------------------------------
 
 
-async def test_accepting_a_tag_reacts_with_eyes_to_the_tagging_message():
+async def test_accepting_a_tag_reacts_with_eyes_to_the_tagging_message(recorded_metrics):
     """PROBE: change `ACK` away from 👀, or stop spawning `_place`, and this
     fails."""
     adapter = _Recorder()
-    metrics, _ = await _run(adapter, delivered=True)
+    _metrics, _ = await _run(adapter, delivered=True)
     assert adapter.calls[0] == (indicate.ACK, "+852111", 1754300000000, "", False)
     assert indicate.ACK == "\N{EYES}"
-    assert metrics.get("nora_reactions_total", phase="ack", status="sent") == 1.0
+    assert recorded_metrics.get('nora.agent.reactions', phase="ack", delivery="sent") == 1.0
 
 
-async def test_a_delivered_reply_resolves_to_a_check_mark():
+async def test_a_delivered_reply_resolves_to_a_check_mark(recorded_metrics):
     adapter = _Recorder()
-    metrics, _ = await _run(adapter, delivered=True)
+    _metrics, _ = await _run(adapter, delivered=True)
     assert adapter.emojis == [indicate.ACK, indicate.DONE]
     assert indicate.DONE == "\N{WHITE HEAVY CHECK MARK}"
-    assert metrics.get("nora_reactions_total", phase="done", status="sent") == 1.0
+    assert recorded_metrics.get('nora.agent.reactions', phase="done", delivery="sent") == 1.0
 
 
-async def test_a_turn_that_produced_no_reply_resolves_to_a_caution_never_a_check_mark():
+async def test_a_turn_that_produced_no_reply_resolves_to_a_caution_never_a_check_mark(
+    recorded_metrics,
+):
     """The design decision, pinned. A ✅ after a failure claims a reply that
     does not exist; the group would wait for a message that is not coming. ⚠️
     is honest about the same outcome and still discloses nothing about WHY —
@@ -106,10 +108,10 @@ async def test_a_turn_that_produced_no_reply_resolves_to_a_caution_never_a_check
 
     PROBE: resolve failures to `DONE` instead of `GAVE_UP` and this fails."""
     adapter = _Recorder()
-    metrics, _ = await _run(adapter, delivered=False)
+    _metrics, _ = await _run(adapter, delivered=False)
     assert adapter.emojis == [indicate.ACK, indicate.GAVE_UP]
     assert indicate.DONE not in adapter.emojis
-    assert metrics.get("nora_reactions_total", phase="gave_up", status="sent") == 1.0
+    assert recorded_metrics.get('nora.agent.reactions', phase="gave_up", delivery="sent") == 1.0
 
 
 async def test_the_three_states_are_mutually_distinguishable():
@@ -133,32 +135,34 @@ async def test_the_eyes_are_always_retracted_before_the_terminal_emoji():
 # ---------------------------------------------------------------------------
 
 
-async def test_a_platform_without_reactions_is_counted_unsupported_and_never_crashes():
+async def test_a_platform_without_reactions_is_counted_unsupported_and_never_crashes(
+    recorded_metrics,
+):
     """PROBE: replace `getattr(adapter, "react", None)` with a direct
     `adapter.react(...)` and this raises AttributeError instead."""
-    metrics, indicator = await _run(_NoReactions(), delivered=True)
+    _metrics, indicator = await _run(_NoReactions(), delivered=True)
     assert indicator is not None
-    assert metrics.get("nora_reactions_total", status="unsupported") == 3.0
-    assert metrics.get("nora_reactions_total", status="failed") == 0.0
+    assert recorded_metrics.get('nora.agent.reactions', delivery="unsupported") == 3.0
+    assert recorded_metrics.get('nora.agent.reactions', delivery="failed") == 0.0
 
 
-async def test_a_rejected_reaction_is_counted_failed_and_swallowed():
+async def test_a_rejected_reaction_is_counted_failed_and_swallowed(recorded_metrics):
     adapter = _Recorder(fails=True)
-    metrics, _ = await _run(adapter, delivered=True)
-    assert metrics.get("nora_reactions_total", status="failed") == 3.0
-    assert metrics.get("nora_reactions_total", status="sent") == 0.0
+    _metrics, _ = await _run(adapter, delivered=True)
+    assert recorded_metrics.get('nora.agent.reactions', delivery="failed") == 3.0
+    assert recorded_metrics.get('nora.agent.reactions', delivery="sent") == 0.0
 
 
-async def test_a_reaction_that_raises_is_absorbed_and_counted():
+async def test_a_reaction_that_raises_is_absorbed_and_counted(recorded_metrics):
     """An adapter that breaks the port's never-raise contract still must not
     take the tag down — these coroutines run detached, so an escaping exception
     would be a lost background task and nothing else."""
     adapter = _Recorder(raises=True)
-    metrics, _ = await _run(adapter, delivered=False)
-    assert metrics.get("nora_reactions_total", status="failed") == 3.0
+    _metrics, _ = await _run(adapter, delivered=False)
+    assert recorded_metrics.get('nora.agent.reactions', delivery="failed") == 3.0
 
 
-async def test_the_resolution_still_runs_when_the_eyes_never_landed():
+async def test_the_resolution_still_runs_when_the_eyes_never_landed(recorded_metrics):
     """Self-healing: a failed 👀 must not strand the resolution. `_place` sets
     its event in a `finally` precisely so `_resolve` is never blocked by it.
 
@@ -166,9 +170,9 @@ async def test_the_resolution_still_runs_when_the_eyes_never_landed():
     trailing statement inside the `try`, and make the ack raise — the resolve
     then waits forever and this test hangs."""
     adapter = _Recorder(raises=True)
-    metrics, _ = await _run(adapter, delivered=True)
+    _metrics, _ = await _run(adapter, delivered=True)
     assert adapter.emojis == [indicate.ACK, indicate.DONE]
-    assert metrics.get("nora_reactions_total", phase="done") == 1.0
+    assert recorded_metrics.get('nora.agent.reactions', phase="done") == 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -185,12 +189,12 @@ async def test_a_sender_known_only_by_aci_is_still_reacted_to():
     assert adapter.calls[0][1] == aci
 
 
-async def test_a_message_with_no_usable_target_creates_no_indicator():
+async def test_a_message_with_no_usable_target_creates_no_indicator(recorded_metrics):
     adapter = _Recorder()
-    metrics, indicator = await _run(adapter, delivered=True, message=_msg(timestamp=0))
+    _metrics, indicator = await _run(adapter, delivered=True, message=_msg(timestamp=0))
     assert indicator is None
     assert adapter.calls == []
-    assert metrics.get("nora_reactions_total") == 0.0
+    assert recorded_metrics.get('nora.agent.reactions') == 0.0
 
 
 async def test_resolve_tolerates_a_missing_indicator():
@@ -199,15 +203,15 @@ async def test_resolve_tolerates_a_missing_indicator():
     assert len(background) == 0
 
 
-async def test_the_reaction_targets_the_tagging_conversation_only():
+async def test_the_reaction_targets_the_tagging_conversation_only(recorded_metrics):
     """R-3's property, structurally: the reaction target is derived from the
     tagging message, never from model input, so there is no argument to get
     wrong and no path to another conversation."""
     adapter = _Recorder()
-    metrics, indicator = await _run(adapter, delivered=True)
+    _metrics, indicator = await _run(adapter, delivered=True)
     assert indicator is not None
     assert indicator.target == _msg().target()
-    assert metrics.get("nora_reactions_total", platform="signal") == 3.0
+    assert recorded_metrics.get('nora.agent.reactions', platform="signal") == 3.0
 
 
 async def test_the_platforms_own_message_handle_reaches_the_reaction():

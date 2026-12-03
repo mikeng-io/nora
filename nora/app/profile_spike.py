@@ -219,84 +219,16 @@ async def event_judge(*, line: ProfileLine, evidence: list[dict[str, Any]],
             else "unavailable")
 
 
-def recorded_sessions(observations: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Read recorded Langfuse usage/cost and tool refusals; never estimate prices."""
-    sessions = []
-    trace_context: dict[str | None, dict[str, Any]] = {}
-    for observation in observations:
-        metadata = observation.get("metadata") or {}
-        attrs = metadata.get("attributes", metadata)
-        key = attrs.get("dreamer.key") or attrs.get("nora.dreamer.key")
-        if key and observation.get("traceId"):
-            context = trace_context.setdefault(observation["traceId"], {"key": key})
-            if attrs.get("nora.profile.person_day"):
-                context["person_day"] = attrs["nora.profile.person_day"]
-    for observation in observations:
-        metadata = observation.get("metadata") or {}
-        attrs = metadata.get("attributes", metadata)
-        key = attrs.get("dreamer.key") or attrs.get("nora.dreamer.key")
-        context = trace_context.get(observation.get("traceId"), {})
-        key = key or context.get("key")
-        if not key:
-            continue
-        stamp = observation.get("startTime")
-        if not stamp:
-            continue
-        usage = observation.get("usageDetails") or {}
-        costs = observation.get("costDetails") or {}
-        output = observation.get("output") or {}
-        if isinstance(output, str):
-            try:
-                output = json.loads(output)
-            except ValueError:
-                output = {}
-        refusals = [x.get("reason", "unknown") for x in output.get("refusals", [])
-                    if isinstance(x, dict)] if isinstance(output, dict) else []
-        generation = (observation.get("type") == "GENERATION" and bool(
-            observation.get("model") or usage))
-        if not generation and not refusals:
-            continue
-        sessions.append({"key": key, "person_day": context.get("person_day"),
-            "generation": generation,
-            "at_ms": int(datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp() * 1000),
-            "tokens": (usage.get("total") if "total" in usage else
-                       usage["input"] + usage["output"] if "input" in usage and "output" in usage
-                       else None) if generation else 0,
-            "cost": costs.get("total", observation.get("calculatedTotalCost"))
-                    if generation else 0,
-            "refusals": refusals})
-    return sessions
-
-
-async def read_session_observations(*, host: str, headers_env: str,
-                                    since: int | None, until: int | None
-                                    ) -> list[dict[str, Any]] | None:
-    """Read the existing trace store, on the operator's machine; credentials stay local."""
-    from pathlib import Path
-    from urllib.parse import unquote
-
-    import httpx
-
-    from nora.secret import resolve
-    raw = resolve(Path("secret.toml")).get(headers_env, "")
-    headers = {k: unquote(v) for part in raw.split(",")
-               if (sep := part.partition("="))[1] for k, v in [(sep[0], sep[2])]}
-    if not host or not headers:
-        return None
-    params: dict[str, Any] = {"limit": 100}
-    # Evidence-day windows may have been replayed today; filter their recorded
-    # person_day after reading, not by the observation's wall-clock time.
-    rows = []
-    try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            for page in range(1, 101):
-                response = await client.get(host.rstrip("/") + "/api/public/observations",
-                    headers=headers, params={**params, "page": page})
-                response.raise_for_status()
-                result = response.json()
-                rows.extend(result["data"])
-                if page >= result["meta"]["totalPages"]:
-                    return rows
-    except (httpx.HTTPError, ValueError, KeyError):
-        return None
-    return None  # incomplete pagination is unavailable, never a zero count
+def recorded_sessions(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Validate normalized receipts exported from the owner-local trace store."""
+    receipts = []
+    for row in rows:
+        if (not isinstance(row, dict) or not isinstance(row.get("key"), str)
+                or not isinstance(row.get("at_ms"), int)
+                or not isinstance(row.get("generation"), bool)):
+            raise ValueError("each session needs key, at_ms and generation")
+        receipts.append({
+            **row, "tokens": row.get("tokens"), "cost": row.get("cost"),
+            "refusals": row.get("refusals", []),
+        })
+    return receipts

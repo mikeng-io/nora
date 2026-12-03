@@ -7,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 import sqlalchemy as sa
+from opentelemetry.metrics import get_meter
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.lineage import ROW, Lineage, LineageEntry, RenderRoom, message, room_key
@@ -34,6 +35,9 @@ from nora.infra.sql.schema import (
     NOTE,
 )
 from nora.infra.sql.tag_traces import body_turn_lineage
+
+COGNITION_REFUSED = get_meter(__name__).create_counter("nora.cognition.refused")
+
 
 _TABLES = {
     "decision": (LEDGER_DECISION, LEDGER_DECISION_REVISION),
@@ -197,9 +201,8 @@ async def _evidence(
 
 
 class SqlStandingLedger:
-    def __init__(self, engine: AsyncEngine, *, metrics: Any) -> None:
+    def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
-        self._metrics = metrics
 
     async def read(
         self,
@@ -271,9 +274,7 @@ class SqlStandingLedger:
         return tuple(_entry(r, kind) for r in rows)
 
     def _refused(self, reason: Refusal) -> LedgerResult:
-        self._metrics.inc(
-            "nora_cognition_refused_total", verb="standing_revise", rule=reason.reason
-        )
+        COGNITION_REFUSED.add(1, {"verb": 'standing_revise', "rule": reason.reason})
         return LedgerResult(refusal=reason)
 
     async def apply(
@@ -346,5 +347,5 @@ class SqlStandingLedger:
             else:
                 await conn.execute(sa.insert(table).values(**_values(revised, table)))
             from nora.infra.sql.graph_projection import register_arrival
-            await register_arrival(conn,op.kind,revised.id, metrics=self._metrics)
+            await register_arrival(conn,op.kind,revised.id)
         return LedgerResult(entry=revised)

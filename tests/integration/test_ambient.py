@@ -85,14 +85,16 @@ async def test_self_tag_ignored(harness):
     assert harness.sink.sent == []
 
 
-async def test_a_db_failure_drops_the_message_not_the_listener(harness, monkeypatch):
+async def test_a_db_failure_drops_the_message_not_the_listener(
+    recorded_metrics, harness, monkeypatch
+):
     async def boom(*a, **kw):
         raise RuntimeError("disk full")
 
     monkeypatch.setattr(harness.store, "append", boom)
     await harness.handler.on_event(group_event(body="hi"))     # must not raise
     await harness.drain()
-    assert harness.metrics.get("nora_errors_total", stage="ambient") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="ambient") == 1
 
 
 async def test_a_honcho_failure_does_not_block_ingest(harness):
@@ -140,7 +142,7 @@ async def test_ingest_does_not_wait_on_a_slow_honcho(harness):
     release.set()
 
 
-async def test_debounce_window(harness_factory):
+async def test_debounce_window(recorded_metrics, harness_factory):
     """R-9: a second tag inside the window is dropped before any agent work."""
     harness = await harness_factory(script=[ScriptedTurn()])
     await harness.handler.on_event(group_event(body="nora.000 one"))
@@ -148,7 +150,7 @@ async def test_debounce_window(harness_factory):
     await harness.handler.on_event(group_event(body="nora.000 two"))
     await harness.drain()
     assert harness.agents_constructed == 1
-    assert harness.metrics.get("nora_tags_debounced_total") == 1
+    assert recorded_metrics.get('nora.tags.debounced') == 1
 
 
 async def test_debounce_is_independent_per_conversation(harness_factory):
@@ -159,7 +161,7 @@ async def test_debounce_is_independent_per_conversation(harness_factory):
     assert harness.agents_constructed == 2
 
 
-async def test_message_counter_is_labelled_by_platform(harness):
+async def test_message_counter_is_labelled_by_platform(recorded_metrics, harness):
     await harness.handler.on_event(group_event(body="hi"))
     await harness.drain()
-    assert harness.metrics.get("nora_messages_total", platform="signal") == 1
+    assert recorded_metrics.get('nora.ingest.messages', **{"nora.platform": "signal"}) == 1

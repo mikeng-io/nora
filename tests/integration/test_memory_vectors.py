@@ -36,8 +36,8 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.memory_embed import MemoryEmbedWorker
 from nora.infra.sql.schema import MEMORY_NODE
-from nora.obs.metrics import Metrics
 from nora.testing.fakes import FakeBlobStore
+from nora.testing.metrics import metric_readback
 from tests.unit.test_embedder import FakeLlamaServer, png_bytes
 
 pytestmark = pytest.mark.asyncio
@@ -87,7 +87,7 @@ def worker(
     return MemoryEmbedWorker(
         engine, LlamaEmbedder(url), blobs, model=fingerprint(model_id),
         model_file=model_file(model_id), batch=batch,
-        images_per_hour=images_per_hour, metrics=metrics, clock=clock or Clock(),
+        images_per_hour=images_per_hour, clock=clock or Clock(),
     )
 
 
@@ -97,10 +97,12 @@ async def _nodes(engine: Any) -> dict[tuple[str, str], Any]:
     return {(r.kind, r.source_id): r for r in rows}
 
 
-async def test_an_edit_clears_the_vector_and_an_unchanged_reprojection_keeps_it(engine, llama):
+async def test_an_edit_clears_the_vector_and_an_unchanged_reprojection_keeps_it(
+    recorded_metrics, engine, llama
+):
     _fake, url = llama
     store = SqlRecordStore(engine)
-    metrics = Metrics()
+    metrics = metric_readback()
     mid = await store.append(message=_message("the lantern festival plan"))
     key = ("message", str(mid))
 
@@ -108,7 +110,7 @@ async def test_an_edit_clears_the_vector_and_an_unchanged_reprojection_keeps_it(
     node = (await _nodes(engine))[key]
     assert node.embedding is not None and len(list(node.embedding)) == 2048
     assert (node.embedding_model, node.embed_attempts, node.embed_error) == (MODEL, 0, None)
-    assert metrics.get("nora_memory_embed_total", outcome="ok") == 1
+    assert recorded_metrics.get('nora.memory.embed', state="ok") == 1
     first = list(node.embedding)
 
     # A re-projection that does not change the text keeps the vector.
@@ -214,20 +216,21 @@ async def test_an_image_keeps_its_vector_when_its_reading_lands_and_a_video_does
 
 
 async def test_an_embedder_error_leaves_the_node_null_counted_and_backed_off(
+    recorded_metrics,
     engine, llama, caplog,
 ):
     fake, url = llama
     store = SqlRecordStore(engine)
     first = await store.append(message=_message("a private sentence one", ts=1000))
     await store.append(message=_message("a private sentence two", ts=1100))
-    metrics, clock = Metrics(), Clock()
+    metrics, clock = metric_readback(), Clock()
     w = worker(engine, url, metrics=metrics, clock=clock)
 
     fake.status, fake.healthy = 503, False
     with caplog.at_level(logging.DEBUG):
         assert await w.run_once() == 1, "an unavailable embedder ends the tick"
     assert fake.calls == 1
-    assert metrics.get("nora_memory_embed_total", outcome="unavailable") == 1
+    assert recorded_metrics.get('nora.memory.embed', state="unavailable") == 1
     nodes = await _nodes(engine)
     failed = [r for (k, _), r in nodes.items() if k == "message" and r.embed_attempts]
     assert len(failed) == 1 and failed[0].embedding is None
@@ -244,7 +247,7 @@ async def test_an_embedder_error_leaves_the_node_null_counted_and_backed_off(
     fake.status, fake.healthy = 400, True
     clock.now += 3600
     assert await w.run_once() == 2
-    assert metrics.get("nora_memory_embed_total", outcome="rejected") == 2
+    assert recorded_metrics.get('nora.memory.embed', state="rejected") == 2
 
     fake.status = 200
     assert await w.run_once() == 0, "refused twice: the backoff has grown"
@@ -408,6 +411,7 @@ async def test_an_image_embedded_from_its_reading_loses_the_vector_when_the_read
 
 
 async def test_an_unexpected_failure_is_recorded_and_a_node_is_given_up_after_the_cap(
+    recorded_metrics,
     engine, llama, monkeypatch,
 ):
     """Any exception one node raises is recorded on that node, never escaping
@@ -425,7 +429,7 @@ async def test_an_unexpected_failure_is_recorded_and_a_node_is_given_up_after_th
         return await real(self, text)
 
     monkeypatch.setattr(LlamaEmbedder, "embed_document", _breaks)
-    metrics, clock = Metrics(), Clock()
+    metrics, clock = metric_readback(), Clock()
     w = worker(engine, url, metrics=metrics, clock=clock)
 
     assert await w.run_once() == 2, "the failure did not stop the batch"
@@ -433,12 +437,12 @@ async def test_an_unexpected_failure_is_recorded_and_a_node_is_given_up_after_th
     assert nodes[("message", str(good))].embedding is not None
     row = nodes[("message", str(bad))]
     assert (row.embed_attempts, row.embed_error) == (1, "error:KeyError")
-    assert metrics.get("nora_memory_embed_total", outcome="error") == 1
+    assert recorded_metrics.get('nora.memory.embed', state="error") == 1
 
     for _ in range(memory_index.EMBED_MAX_ATTEMPTS - 1):
         clock.now += 7 * 3600
         assert await w.run_once() == 1
-    assert metrics.get("nora_memory_embed_total", outcome="given_up") == 1
+    assert recorded_metrics.get('nora.memory.embed', state="given_up") == 1
     clock.now += 7 * 3600
     assert await w.run_once() == 0, "given up: never picked again"
     async with engine.connect() as conn:
@@ -451,7 +455,7 @@ async def test_an_unexpected_failure_is_recorded_and_a_node_is_given_up_after_th
     assert (await _nodes(engine))[("message", str(bad))].embedding is not None
 
 
-async def test_a_poisoned_image_is_one_nodes_rejection_not_a_wedge(engine, llama):
+async def test_a_poisoned_image_is_one_nodes_rejection_not_a_wedge(recorded_metrics, engine, llama):
     """A crafted file never reaches the server and never stops the batch."""
     fake, url = llama
     blobs = FakeBlobStore()
@@ -460,11 +464,11 @@ async def test_a_poisoned_image_is_one_nodes_rejection_not_a_wedge(engine, llama
     mid = await store.append(message=_message("look", blobs=(
         MediaBlob(sha256=poison, media_type="image/gif", size=10),
     )))
-    metrics = Metrics()
+    metrics = metric_readback()
     assert await worker(engine, url, blobs=blobs, metrics=metrics).run_once() == 2
     row = (await _nodes(engine))[("media", f"{mid}:{poison}")]
     assert row.embed_attempts == 1 and row.embed_error.startswith("rejected:undecodable")
-    assert metrics.get("nora_memory_embed_total", outcome="rejected") == 1
+    assert recorded_metrics.get('nora.memory.embed', state="rejected") == 1
     assert all("multimodal_data" not in c for c in fake.accepted)
 
 
@@ -480,28 +484,28 @@ async def test_the_worker_embeds_nothing_while_the_server_serves_another_model(e
     assert await w.run_once() == 1
 
 
-async def test_a_text_cut_to_fit_is_stored_and_counted_by_kind(engine, llama):
+async def test_a_text_cut_to_fit_is_stored_and_counted_by_kind(recorded_metrics, engine, llama):
     """No chunking yet; a text embedded from its head only is counted,
     in addition to `ok`, so the counter says when chunking starts to matter."""
     _fake, url = llama
     store = SqlRecordStore(engine)
     long_id = await store.append(message=_message("x" * 9000, ts=1000))
     await store.append(message=_message("a short message", ts=1100))
-    metrics = Metrics()
+    metrics = metric_readback()
     assert await worker(engine, url, metrics=metrics).run_once() == 2
     assert (await _nodes(engine))[("message", str(long_id))].embedding is not None
-    assert metrics.get("nora_memory_embed_total", outcome="ok") == 2
-    assert metrics.get("nora_memory_embed_truncated_total", kind="message") == 1
+    assert recorded_metrics.get('nora.memory.embed', state="ok") == 2
+    assert recorded_metrics.get('nora.memory.embed.truncated', kind="message") == 1
 
 
-async def test_an_unavailable_embedder_never_gives_a_node_up(engine, llama):
+async def test_an_unavailable_embedder_never_gives_a_node_up(recorded_metrics, engine, llama):
     """Only a failure of the input itself counts toward the give-up cap. An
     outage backs the node off, never past the cap, so it is embedded when
     the server is back."""
     fake, url = llama
     store = SqlRecordStore(engine)
     mid = await store.append(message=_message("a message during an outage", ts=1000))
-    metrics, clock = Metrics(), Clock()
+    metrics, clock = metric_readback(), Clock()
     w = worker(engine, url, metrics=metrics, clock=clock)
     assert await w.run_once() == 1  # ready, and the node embedded once
     await store.append_edit(message_id=mid, message=_message("edited in the outage", ts=2000))
@@ -511,7 +515,7 @@ async def test_an_unavailable_embedder_never_gives_a_node_up(engine, llama):
         assert await w.run_once() == 1, "still picked: never given up"
     row = (await _nodes(engine))[("message", str(mid))]
     assert row.embed_attempts < memory_index.EMBED_MAX_ATTEMPTS
-    assert metrics.get("nora_memory_embed_total", outcome="given_up") == 0
+    assert recorded_metrics.get('nora.memory.embed', state="given_up") == 0
     fake.status, fake.healthy = 200, True
     clock.now += 7 * 3600
     assert await w.run_once() == 1
@@ -519,6 +523,7 @@ async def test_an_unavailable_embedder_never_gives_a_node_up(engine, llama):
 
 
 async def test_a_cut_text_whose_vector_was_not_stored_is_not_counted(
+    recorded_metrics,
     engine, llama, monkeypatch,
 ):
     """The truncation counter counts stored vectors only. A node edited
@@ -535,10 +540,10 @@ async def test_a_cut_text_whose_vector_was_not_stored_is_not_counted(
         return out
 
     monkeypatch.setattr(LlamaEmbedder, "embed_document", _edited_meanwhile)
-    metrics = Metrics()
+    metrics = metric_readback()
     assert await worker(engine, url, metrics=metrics).run_once() == 1
     assert (await _nodes(engine))[("message", str(long_id))].embedding is None
-    assert metrics.get("nora_memory_embed_truncated_total", kind="message") == 0
+    assert recorded_metrics.get('nora.memory.embed.truncated', kind="message") == 0
 
 
 async def test_a_social_item_holding_only_its_label_is_empty_until_a_reading_lands(

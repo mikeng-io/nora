@@ -55,7 +55,6 @@ from nora.ingest.relevance_gate import (
     RelevanceGate,
 )
 from nora.ingest.relevance_gate import Completion as GateCompletion
-from nora.obs.metrics import Metrics
 from nora.persons import Persons, load_persons
 from nora.policy import permissive_policy
 from nora.tag import is_tagged
@@ -77,6 +76,7 @@ from nora.testing import (
     transcript_rows,
 )
 from nora.testing.fakes import FakeMemoryStore, FakeRecordStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 #: The single person the eval harness identity (`_IDENTITY_TOML`) maps — the
 #: harness's `+852111` sender resolves to this person_id (kept as the REAL
@@ -119,9 +119,9 @@ __all__ = [
     "Doctrine",
     "DoctrineStore",
     "LeakGuard",
-    "Metrics",
     "Persons",
     "ProductionSeed",
+    "RecordedMetrics",
     "build_eval_tool_registry",
     "build_live_participation_runner",
     "build_live_runner",
@@ -927,7 +927,7 @@ class GateProbe:
         )
         gate = RelevanceGate(
             client=model, prompts=self._doctrine,
-            records=await _gate_records(transcript), metrics=Metrics(),
+            records=await _gate_records(transcript),
             standing=_GateStanding(standing),
             transcript_limit=self._cfg.transcript_rows,
             # The deployment's own ceiling, so a suite run cannot report a
@@ -963,7 +963,7 @@ def build_gate_probe(
     doctrine = DoctrineStore(
         cfg.doctrine.dir, strict=cfg.doctrine.strict, reload="never",
         canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
-        trigger=cfg.engagement.trigger.text, metrics=Metrics(),
+        trigger=cfg.engagement.trigger.text,
     )
     assembled = doctrine.get(applies_to=GATE_AUDIENCE)
     return GateProbe(
@@ -1092,7 +1092,7 @@ async def run_proactive_act_case(
         _state, why = refusal
         return ProactiveActDrive(outcome=why, sent=(), stop_reason=None, silence=0, screened=why)
 
-    metrics = Metrics()
+    metrics = metric_readback()
     records = FakeRecordStore()
     for r in seed.recents:
         records.rows.append({
@@ -1112,12 +1112,12 @@ async def run_proactive_act_case(
         cfg.doctrine.dir, strict=cfg.doctrine.strict, reload="never",
         canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
         trigger=cfg.engagement.trigger.text, language_hint=cfg.doctrine.language_hint,
-        tool_names=TOOL_NAMES, metrics=metrics,
+        tool_names=TOOL_NAMES,
     )
     adapter = FakeAdapter()
     path = FirePath(
         persons=_EVAL_PERSONS, records=records, memory=FakeMemoryStore(),
-        doctrine_store=doctrine, metrics=metrics, runner=runner,
+        doctrine_store=doctrine, runner=runner,
         adapters={"signal": cast(Any, adapter)},
         registry=build_eval_tool_registry(
             notes=note_store,
@@ -1137,23 +1137,18 @@ async def run_proactive_act_case(
         standing=standing_store, notes=note_store, policy=permissive_policy(),
         proactive_runner=runner,
     )
-    outcome = await path.run([reminder])
-    counts: dict[str, float] = {}
-    for (name, labels), value in metrics.snapshot().items():
-        if name == "nora_llm_stop_reason_total" and value:
-            reason = dict(labels).get("reason", "")
-            if reason:
-                counts[reason] = counts.get(reason, 0.0) + value
-    stop_reason = (
-        sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0] if counts else None
-    )
+    from nora.testing.spans import capture_spans, turn_stop_reason
+
+    with capture_spans() as spans:
+        outcome = await path.run([reminder])
+    stop_reason = turn_stop_reason(spans.get_finished_spans())
     silent_failures = sum(
         value for (name, labels), value in metrics.snapshot().items()
-        if name == "nora_silent_failures_total"
+        if name == "nora.silent.failures"
         and dict(labels).get("audience") == "proactive"
     )
     return ProactiveActDrive(
         outcome=outcome, sent=tuple(adapter.texts), stop_reason=stop_reason,
-        silence=int(metrics.get("nora_proactive_silence_total", platform="signal")),
+        silence=int(metrics.get("nora.proactive.silence", platform="signal")),
         screened=None, silent_failures=int(silent_failures),
     )

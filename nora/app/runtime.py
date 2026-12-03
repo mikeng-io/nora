@@ -6,7 +6,7 @@ fire-and-forget spawn is tracked in, the retention prune sweep, the `Debounce`
 TTL sweep, and per-adapter restart-with-backoff supervision.
 `nora.app.composition.build_dependencies` constructs them for production
 traffic. It takes **dependencies, not config**: the composition root passes a
-store, metrics, adapters and intervals, never `Config` itself (`nora.app` is one
+store, adapters and intervals, never `Config` itself (`nora.app` is one
 of only two packages allowed to read it — see `nora/app/composition.py` — and
 `runtime.py` deliberately isn't one of them).
 
@@ -39,6 +39,12 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from opentelemetry import context as otel_context
+from opentelemetry.context import _SUPPRESS_INSTRUMENTATION_KEY
+from opentelemetry.metrics import get_meter
+
+from nora.obs.logging import STAGE_UNAVAILABLE
+
 from .. import tag as tag_module
 from ..agent.dream_store import model_phase, store_unit
 from ..agent.dreamer import AdaptorSchedule
@@ -46,8 +52,15 @@ from ..domain.media_join import MediaJoin
 from ..domain.models import TranscriptRow
 from ..domain.ports import DreamAdaptor
 from ..domain.ticks import seconds_to_boundary, slot_index
-from ..obs.metrics import Metrics
-from ..obs.tracing import TRACE_KIND, annotate, attached, span, traced_read
+from ..obs.eval_context import attach_evidence
+
+_meter = get_meter(__name__)
+_ADAPTER_RESTARTS = _meter.create_counter("nora.adapter.restarts")
+_DREAM_BATCH_SHRUNK = _meter.create_counter("nora.dream.batch.shrunk")
+_DREAM_EVIDENCE_LOST = _meter.create_counter("nora.dream.evidence.lost")
+_DREAM_SKIPPED = _meter.create_counter("nora.dream.skipped")
+_DREAM_UNIT_TIMEOUT = _meter.create_counter("nora.dream.unit.timeout")
+
 
 log = logging.getLogger("nora.app.runtime")
 
@@ -109,7 +122,7 @@ class _PrunableStore(Protocol):
     async def prune_all(self) -> int: ...
 
 
-async def prune_loop(store: _PrunableStore, metrics: Metrics, *, interval_seconds: float) -> None:
+async def prune_loop(store: _PrunableStore, *, interval_seconds: float) -> None:
     """The retention sweep: sleep, prune, log a non-zero count,
     and on failure log + count `nora_errors_total{stage=prune}` and keep looping
     — a failing sweep must never take the loop, or the process, down with it.
@@ -122,7 +135,7 @@ async def prune_loop(store: _PrunableStore, metrics: Metrics, *, interval_second
                 log.info("pruned %d rows past the retention window", deleted)
         except Exception:
             log.exception("prune sweep failed")
-            metrics.inc("nora_errors_total", stage="prune")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'prune'})
 
 
 class _DrainsIndexQueue(Protocol):
@@ -140,7 +153,7 @@ class _EmbedsIndexNodes(Protocol):
 
 
 async def memory_drain_loop(
-    store: _DrainsIndexQueue, metrics: Metrics, *, interval_seconds: float,
+    store: _DrainsIndexQueue, *, interval_seconds: float,
     embed: _EmbedsIndexNodes | None = None,
 ) -> None:
     """Re-project what the memory index queued, `prune_loop`'s shape: sleep, drain, and on
@@ -162,7 +175,7 @@ async def memory_drain_loop(
                 log.info("memory index drain re-projected %d queued sources", tried)
         except Exception:
             log.exception("memory index drain failed")
-            metrics.inc("nora_errors_total", stage="memory_drain")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'memory_drain'})
         if embed is None:
             continue
         try:
@@ -171,7 +184,7 @@ async def memory_drain_loop(
                 log.info("memory index embedding tried %d nodes", embedded)
         except Exception:
             log.exception("memory index embedding failed")
-            metrics.inc("nora_errors_total", stage="memory_embed")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'memory_embed'})
 
 
 class _SweepsComputerSessions(Protocol):
@@ -182,7 +195,7 @@ class _SweepsComputerSessions(Protocol):
 
 
 async def computer_sweep_loop(
-    sweeper: _SweepsComputerSessions, metrics: Metrics, *, interval_seconds: float,
+    sweeper: _SweepsComputerSessions, *, interval_seconds: float,
 ) -> None:
     """Expire idle computer sessions, `prune_loop`'s
     shape and discipline: sleep, sweep, log a non-zero count, and on failure
@@ -197,7 +210,7 @@ async def computer_sweep_loop(
                 log.info("expired %d computer sessions", expired)
         except Exception:
             log.exception("computer session sweep failed")
-            metrics.inc("nora_errors_total", stage="computer_sweep")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'computer_sweep'})
 
 
 class _TicksComputerQueue(Protocol):
@@ -208,7 +221,7 @@ class _TicksComputerQueue(Protocol):
 
 
 async def computer_queue_loop(
-    runner: _TicksComputerQueue, metrics: Metrics, *, tick_seconds: float = 1.0,
+    runner: _TicksComputerQueue, *, tick_seconds: float = 1.0,
 ) -> None:
     """Grant the scope FIFOs and sweep dead grants
     (`nora.app.computer_queue.ComputerQueueRunner`), `prune_loop`'s
@@ -220,7 +233,7 @@ async def computer_queue_loop(
             await runner.tick()
         except Exception:
             log.exception("computer queue tick failed")
-            metrics.inc("nora_errors_total", stage="computer_queue")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'computer_queue'})
         await asyncio.sleep(tick_seconds)
 
 
@@ -232,7 +245,7 @@ class _SweepsBrowserTabs(Protocol):
 
 
 async def computer_browser_sweep_loop(
-    manager: _SweepsBrowserTabs, metrics: Metrics, *, interval_seconds: float,
+    manager: _SweepsBrowserTabs, *, interval_seconds: float,
 ) -> None:
     """Expire idle task-owned tabs and stop idle browsers
     (`ScopeBrowserManager.sweep`), `computer_sweep_loop`'s discipline.
@@ -245,7 +258,7 @@ async def computer_browser_sweep_loop(
                 log.info("expired %d computer browser tabs", expired)
         except Exception:
             log.exception("computer browser sweep failed")
-            metrics.inc("nora_errors_total", stage="computer_browser_sweep")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'computer_browser_sweep'})
 
 
 class ComputerLifecycle:
@@ -262,12 +275,11 @@ class ComputerLifecycle:
     """
 
     def __init__(self, *, runner: Any = None, manager: Any = None,
-                 metrics: Metrics, sweep_seconds: float,
+                 sweep_seconds: float,
                  tick_seconds: float = 1.0, sessions: Any = None,
                  session_seconds: float = 300.0) -> None:
         self._runner = runner
         self._manager = manager
-        self._metrics = metrics
         self._sweep_seconds = sweep_seconds
         self._tick_seconds = tick_seconds
         self._sessions = sessions
@@ -285,13 +297,13 @@ class ComputerLifecycle:
         self._spawned = True
         if self._sessions is not None:
             self._loops.append(background.spawn(computer_sweep_loop(
-                self._sessions, self._metrics, interval_seconds=self._session_seconds)))
+                self._sessions, interval_seconds=self._session_seconds)))
         if self._runner is not None:
             self._loops.append(background.spawn(computer_queue_loop(
-                self._runner, self._metrics, tick_seconds=self._tick_seconds)))
+                self._runner, tick_seconds=self._tick_seconds)))
         if self._manager is not None:
             self._loops.append(background.spawn(computer_browser_sweep_loop(
-                self._manager, self._metrics,
+                self._manager,
                 interval_seconds=self._sweep_seconds)))
 
     async def close(self, *, settle_seconds: float = 3.0) -> None:
@@ -321,7 +333,7 @@ class _ProbesComputerd(Protocol):
 
 
 async def computer_probe_loop(
-    probe: _ProbesComputerd, metrics: Metrics, *, interval_seconds: float,
+    probe: _ProbesComputerd, *, interval_seconds: float,
 ) -> None:
     """Ask computerd whether it answers, on a clock (DEC-261): the first probe
     straight away (the series has no value until it runs) and then every
@@ -335,15 +347,13 @@ async def computer_probe_loop(
             await probe.probe_once()
         except Exception:
             log.exception("computer probe failed")
-            metrics.inc("nora_errors_total", stage="computer_probe")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'computer_probe'})
         await asyncio.sleep(interval_seconds)
 
 
 async def debounce_sweep_loop(
     debounce: tag_module.Debounce,
-    metrics: Metrics,
-    *,
-    interval_seconds: float,
+    *, interval_seconds: float,
     ttl_seconds: float,
 ) -> None:
     """Keeps `Debounce._last` bounded: `nora/tag.py` grows one entry per
@@ -358,7 +368,7 @@ async def debounce_sweep_loop(
                 log.info("debounce sweep dropped %d stale entries", dropped)
         except Exception:
             log.exception("debounce sweep failed")
-            metrics.inc("nora_errors_total", stage="debounce_sweep")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'debounce_sweep'})
 
 
 class _ClosesParticipationWindows(Protocol):
@@ -374,9 +384,7 @@ class _ClosesParticipationWindows(Protocol):
 
 async def participation_loop(
     trigger: _ClosesParticipationWindows,
-    metrics: Metrics,
-    *,
-    tick_seconds: float,
+    *, tick_seconds: float,
     sweep_ttl_seconds: float,
 ) -> None:
     """The participation occasion's clock.
@@ -404,7 +412,7 @@ async def participation_loop(
                 log.info("participation sweep dropped %d stale room(s)", dropped)
         except Exception:
             log.exception("participation tick failed")
-            metrics.inc("nora_errors_total", stage="participation")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'participation'})
 
 
 @dataclass(frozen=True)
@@ -427,9 +435,7 @@ class SupervisedAdapter:
 
 async def supervise_adapter(
     adapter: SupervisedAdapter,
-    metrics: Metrics,
-    *,
-    base_delay_seconds: float = 1.0,
+    *, base_delay_seconds: float = 1.0,
     max_delay_seconds: float = 60.0,
 ) -> None:
     """Runs `adapter.listen()` forever, restarting with capped exponential
@@ -450,7 +456,7 @@ async def supervise_adapter(
             raise
         except Exception:
             log.exception("adapter %s listen() failed; restarting", adapter.platform)
-            metrics.inc("nora_adapter_restarts_total", platform=adapter.platform)
+            _ADAPTER_RESTARTS.add(1, {"platform": adapter.platform})
             await asyncio.sleep(delay)
             delay = min(delay * 2, max_delay_seconds)
 
@@ -458,12 +464,11 @@ async def supervise_adapter(
 def start_adapters(
     background: BackgroundTasks,
     adapters: Sequence[SupervisedAdapter],
-    metrics: Metrics,
 ) -> list[asyncio.Task[None]]:
     """Spawns one supervised task per adapter, tracked by `background` like
     every other fire-and-forget coroutine — the strong-reference requirement
     applies here too."""
-    return [background.spawn(supervise_adapter(a, metrics)) for a in adapters]
+    return [background.spawn(supervise_adapter(a)) for a in adapters]
 
 
 # ---------------------------------------------------------------------------
@@ -858,7 +863,7 @@ async def _dream_run(
 
 async def _dream_adaptor_once(
     *, adaptor: DreamAdaptor, runtime: _AdaptorRunner,
-    record: _SinceReadable, language: _ConsolidationCursor, metrics: Metrics,
+    record: _SinceReadable, language: _ConsolidationCursor,
     key: str, safety_lag: int, quiet_seconds: float, max_age_seconds: float,
     batch_limit: int,
     media_join: MediaJoin | None = None,
@@ -914,7 +919,7 @@ async def _dream_adaptor_once(
     evidence: _KeyEvidence | None = getattr(adaptor, "evidence", None)
     if evidence is not None:
         return await _dream_evidence_once(
-            adaptor=adaptor, runtime=runtime, language=language, metrics=metrics,
+            adaptor=adaptor, runtime=runtime, language=language,
             evidence=evidence, key=key, sched=sched, batch_limit=batch_limit,
             max_age_seconds=max_age_seconds,
         )
@@ -944,10 +949,7 @@ async def _dream_adaptor_once(
         # (this method IS the adaptor's cursor — there is no watermark here).
         # `record_fire` two lines down is a WRITE and stays unwrapped, same as
         # `advance_watermark` in the branch below.
-        fired_at = await traced_read(
-            "dream_schedule", "last_fired",
-            clock.last_fired(adaptor_name=adaptor.name, key=key),
-        )
+        fired_at = await clock.last_fired(adaptor_name=adaptor.name, key=key)
         # An ABSENT row fires; an epoch-0 row does not get invented for it.
         # `last_fired` returns None for a pair that has never run, and the
         # first slot it sees is by definition one it has not fired in.
@@ -959,11 +961,7 @@ async def _dream_adaptor_once(
         # slot 2` run the same scheduled occasion twice. Forward movement
         # past the fired slot fires exactly once, in the new slot.
         if fired_at is not None and _slot(now, sched) <= _slot(fired_at, sched):
-            # COUNTED, not silently returned: `nora_dream_run_total` counts
-            # runs and not their reason, so a schedule that never fires and a
-            # tier with nothing to do would be the same series. A hold is the
-            # reading that separates them.
-            metrics.inc("nora_dream_skipped_total", reason="schedule")
+            _DREAM_SKIPPED.add(1, {"reason": 'schedule'})
             return None
         status = (await _dream_run(runtime, adaptor=adaptor, key=key, batch=())).status
         # Stamped AFTER the run, and NEVER on `unavailable`.
@@ -992,36 +990,24 @@ async def _dream_adaptor_once(
         return status
 
     # The Dreamer's cursor reads are traced. `traced_read`
-    # (`nora.obs.tracing`) is the ONE wrapper — no store class under
+    # (the OpenTelemetry API) is the ONE wrapper — no store class under
     # `nora/infra/**` has a span of its own — named `store.<store>.<method>`
     # per call, nested under whatever `span` is current (`dream_loop`'s
     # per-unit `dream:<name>` root, or a root of its own for a standalone
     # caller with no loop around it).
-    watermark = await traced_read(
-        "language", "watermark_for", language.watermark_for(
-            consolidator_name=adaptor.name, scope_id=key),
-    )
+    watermark = await language.watermark_for(
+        consolidator_name=adaptor.name, scope_id=key)
 
     # The fail-closed tell: a watermark below the
     # oldest surviving row means messages were deleted before they were ever
     # read — R-27's `unavailable`, never `nothing_found`.
-    if await traced_read(
-        "language", "watermark_is_behind_the_record",
-        language.watermark_is_behind_the_record(scope_id=key, watermark=watermark),
-    ):
-        metrics.inc("nora_dream_evidence_lost_total", scope=key)
+    if await language.watermark_is_behind_the_record(scope_id=key, watermark=watermark):
+        _DREAM_EVIDENCE_LOST.add(1, {"scope": key})
 
-    lag = await traced_read(
-        "language", "lag", language.lag(scope_id=key, after_id=watermark),
-    )
-    quiet = await traced_read(
-        "language", "seconds_since_last_message",
-        language.seconds_since_last_message(scope_id=key),
-    )
-    age = await traced_read(
-        "language", "watermark_age_seconds", language.watermark_age_seconds(
-            consolidator_name=adaptor.name, scope_id=key),
-    )
+    lag = await language.lag(scope_id=key, after_id=watermark)
+    quiet = await language.seconds_since_last_message(scope_id=key)
+    age = await language.watermark_age_seconds(
+        consolidator_name=adaptor.name, scope_id=key)
 
     fires: bool
     if sched is not None:
@@ -1051,34 +1037,25 @@ async def _dream_adaptor_once(
         # a unit quietly healing itself and a unit that never had a problem
         # look identical in `nora_dream_run_total`. This series says
         # «something about THIS range does not fit».
-        metrics.inc("nora_dream_batch_shrunk_total", adaptor=adaptor.name)
+        _DREAM_BATCH_SHRUNK.add(1, {"adaptor": adaptor.name})
         log.warning(
             "dream batch shrunk after %d consecutive failures: adaptor=%s "
             "scope=%s limit=%d (from %d)",
             failure_count, adaptor.name, key, limit, base_limit,
         )
-    batch = await traced_read(
-        "record", "since", record.since(
-            conversation_id=key, after_id=watermark, limit=limit),
-    )
+    batch = await record.since(
+        conversation_id=key, after_id=watermark, limit=limit)
     if media_join is not None:
         # HERE rather than inside each adaptor: every scope-keyed dream
         # adaptor reads this one batch, so joining once covers all of them and
         # none of them has to hold a media store. The culture adaptor renders
         # these rows for a model — a photo it cannot see is exactly the
         # content that would be lost.
-        batch = list(await traced_read(
-            "media_join", "enrich", media_join.enrich(batch, path="dreamer"),
-        ))
+        batch = list(await media_join.enrich(batch, path="dreamer"))
 
     outcome = await _dream_run(runtime, adaptor=adaptor, key=key, batch=batch)
 
     if outcome.status == "unavailable":
-        # NOBODY READ THIS BATCH. Hold the cursor — this is
-        # `ExtractionUnparseableError`'s guarantee, now a value: advancing here
-        # consumes those messages permanently with nothing left to retry, and
-        # `nora_dream_evidence_lost_total` above is structurally blind to it
-        # (it measures PRUNING). An ERROR is never a PASS.
         return outcome.status
 
     if batch:
@@ -1105,7 +1082,7 @@ async def _dream_adaptor_once(
 
 async def _dream_evidence_once(
     *, adaptor: DreamAdaptor, runtime: _AdaptorRunner,
-    language: _ConsolidationCursor, metrics: Metrics, evidence: _KeyEvidence,
+    language: _ConsolidationCursor, evidence: _KeyEvidence,
     key: str, sched: AdaptorSchedule | None, batch_limit: int,
     max_age_seconds: float,
 ) -> str | None:
@@ -1121,19 +1098,13 @@ async def _dream_evidence_once(
     `unavailable` («the watermark advances only on success»).
     """
     cursor_name = getattr(evidence, "watermark_name", None) or adaptor.name
-    watermark = await traced_read(
-        "language", "watermark_for", language.watermark_for(
-            consolidator_name=cursor_name, scope_id=key),
-    )
-    new = await traced_read(
-        "character", "count", evidence.count(key=key, after=watermark),
-    )
+    watermark = await language.watermark_for(
+        consolidator_name=cursor_name, scope_id=key)
+    new = await evidence.count(key=key, after=watermark)
     if new <= 0:
         return None
-    age = await traced_read(
-        "language", "watermark_age_seconds", language.watermark_age_seconds(
-            consolidator_name=cursor_name, scope_id=key),
-    )
+    age = await language.watermark_age_seconds(
+        consolidator_name=cursor_name, scope_id=key)
     stale_after = sched.min_interval_seconds if sched is not None else max_age_seconds
     batch = sched.wake_batch if sched is not None else None
     if not (age >= stale_after or (batch is not None and new >= batch)):
@@ -1145,9 +1116,7 @@ async def _dream_evidence_once(
     # session's own (`EntitySessions._reject`), and it names the batch by this
     # key's held watermark, which only a success moves.
     limit = sched.batch_limit if sched is not None else batch_limit
-    items, cursor = await traced_read(
-        "character", "newest", evidence.newest(key=key, after=watermark, limit=limit),
-    )
+    items, cursor = await evidence.newest(key=key, after=watermark, limit=limit)
     outcome = await _dream_run(runtime, adaptor=adaptor, key=key, batch=items)
     if outcome.status == "unavailable":
         return outcome.status
@@ -1160,14 +1129,13 @@ async def _dream_evidence_once(
     # items again, never skips them.
     settle = getattr(evidence, "settle", None)
     if settle is not None:
-        await traced_read("character", "settle", settle(key=key))
+        await settle(key=key)
     return outcome.status
 
 
 async def dream_loop(
     record: _SinceReadable, language: _ConsolidationCursor,
-    metrics: Metrics, *,
-    scopes: Callable[[], Sequence[str]], tick_seconds: float,
+    *, scopes: Callable[[], Sequence[str]], tick_seconds: float,
     safety_lag: int, quiet_seconds: float, max_age_seconds: float,
     batch_limit: int,
     media_join: MediaJoin | None = None,
@@ -1313,30 +1281,13 @@ async def dream_loop(
         last_failure_at[unit] = time.monotonic()
 
     async def _run_unit(
-        adaptor: DreamAdaptor, key: str, runner: _AdaptorRunner, pass_id: str,
+        adaptor: DreamAdaptor, key: str, runner: _AdaptorRunner,
     ) -> None:
-        """One unit, ONE Langfuse trace, named for its adaptor.
-
-        Each unit is its own root, so the trace list says which adaptor ran;
-        the tick's grouping is `nora.dreamer.pass_id`, which
-        `TraceIdentityProcessor` stamps as the Langfuse session: one tick is one
-        session, one unit is one trace in it. (`dream:cognition`,
-        `nora.app.cognition_agent_runner`, is likewise its own root.)
-
-        `attached(None)`, not an inherited context: `create_task` copies
-        whatever span is current, and a unit must never nest under it. The
-        cursor reads in `_dream_adaptor_once` land inside this root, which
-        `DreamerRuntime.run`'s own span could not hold. A unit that fires no
-        model call is a trace with no generation, and the collector's tail
-        sampler keeps it out of Langfuse (`docs/operations/observability.md`).
-        """
-        with attached(None), span(
-            f"dream:{adaptor.name}",
-            **{TRACE_KIND: "generation",
-               "nora.dreamer.adaptor": adaptor.name,
-               "nora.dreamer.key": key,
-               "nora.dreamer.pass_id": pass_id},
-        ):
+        # Scheduler probes and cursor maintenance also run on idle ticks.
+        discovery = otel_context.set_value(
+            _SUPPRESS_INSTRUMENTATION_KEY, True, otel_context.Context(),
+        )
+        with attach_evidence(discovery):
             await _run_adaptor(adaptor, key, runner)
 
     async def _run_adaptor(
@@ -1369,7 +1320,7 @@ async def dream_loop(
                     lease.deadline = unit_deadline
                     status = await _dream_adaptor_once(
                         adaptor=adaptor, runtime=runner, record=record,
-                        language=language, metrics=metrics, key=key,
+                        language=language, key=key,
                         safety_lag=safety_lag, quiet_seconds=quiet_seconds,
                         max_age_seconds=max_age_seconds, batch_limit=batch_limit,
                         media_join=media_join,
@@ -1381,7 +1332,6 @@ async def dream_loop(
                     )
             # On the unit's root (`_run_unit`), so the trace list says what
             # the unit did; `None` is a unit whose conditions held it back.
-            annotate(**{"nora.outcome": status or "skipped"})
             if status == "unavailable":
                 # **A FAILURE, even though nothing raised.**
                 # `DreamerRuntime.run` catches everything the model call can
@@ -1421,9 +1371,7 @@ async def dream_loop(
                 # declared above. `unit_deadline.expired()` is what tells
                 # this apart from the `else` branch below: a `TimeoutError`
                 # that is not ours is an ORDINARY failure, not a wedge.
-                metrics.inc(
-                    "nora_dream_unit_timeout_total", adaptor=adaptor.name)
-                annotate(**{"nora.outcome": "timeout"})
+                _DREAM_UNIT_TIMEOUT.add(1, {"adaptor": adaptor.name})
                 log.error(
                     "dream unit timed out after %.0fs (adaptor=%s key=%s) — "
                     "[dreamer] max_unit_hold_seconds fired and the whole "
@@ -1452,9 +1400,7 @@ async def dream_loop(
                 # adaptor's own backoff, never its siblings', and never
                 # silently dropped.
                 log.exception("dream cycle failed for %s", unit)
-                metrics.inc("nora_errors_total", stage="dream")
-                # Swallowed here, so `span` never sees it: say it on the root.
-                annotate(**{"nora.outcome": "error"})
+                STAGE_UNAVAILABLE.add(1, {"stage": 'dream'})
                 _count_failure(unit)
         finally:
             running.discard(unit)
@@ -1470,15 +1416,14 @@ async def dream_loop(
                 continue
             # ONE ROOT PER UNIT, ONE SESSION PER PASS. A tick's N adaptors x
             # M keys are grouped by the pass id, which each unit's root carries
-            # as the Langfuse session. Wall-clock seconds: one tick per id at
+            # as the SigNoz session. Wall-clock seconds: one tick per id at
             # any `tick_seconds` >= 1, and readable.
-            pass_id = "dream.pass:" + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             for adaptor in adaptors:
                 try:
                     keys = await _keys_for(adaptor)
                 except Exception:
                     log.exception("dream population unavailable for %s", adaptor.name)
-                    metrics.inc("nora_errors_total", stage="dream")
+                    STAGE_UNAVAILABLE.add(1, {"stage": 'dream'})
                     continue
                 for key in keys:
                     # `unit`, not `key`: the lock, the failure count and the
@@ -1489,9 +1434,7 @@ async def dream_loop(
                         # `nora_dream_skipped_total` carries `("reason",)` and
                         # nothing else, and adding a label to a live series
                         # breaks whatever is summing it.
-                        metrics.inc(
-                            "nora_dream_skipped_total",
-                            reason="in_flight_adaptor")
+                        _DREAM_SKIPPED.add(1, {"reason": 'in_flight_adaptor'})
                         continue
                     if failures.get(unit) and not _backoff_elapsed(
                         unit, failures[unit], last_failure_at,
@@ -1499,7 +1442,7 @@ async def dream_loop(
                         continue
                     running.add(unit)
                     task = asyncio.create_task(
-                        _run_unit(adaptor, key, runtime, pass_id))
+                        _run_unit(adaptor, key, runtime))
                     tasks.add(task)
                     task.add_done_callback(tasks.discard)
     finally:

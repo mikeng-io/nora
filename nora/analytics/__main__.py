@@ -3,7 +3,7 @@
 The Rollup daemon — the same codebase as `python -m nora`, a DIFFERENT
 command and a SEPARATE process. Mirrors `nora.presence.__main__`: load
 config, build the object graph through `nora.analytics.composition.
-build_rollup`, serve a metrics/health endpoint, and every tick run the whole
+build_rollup`, serve a health endpoint, and every tick run the whole
 Rollup on the current build to the watermark `now - grace_seconds`. On start,
 and whenever the pointer names a build of other code or parameters, it
 rebuilds first.
@@ -25,12 +25,22 @@ import time
 from pathlib import Path
 
 from aiohttp import web
+from opentelemetry.metrics import get_meter
 
 from .. import config
 from ..config import ConfigError
+from ..obs.bootstrap import bootstrap
 from ..obs.health import serve
 from ..obs.logging import setup_logging
 from .composition import AnalyticsDependencies, AnalyticsStartupError, open_rollup
+
+_meter = get_meter(__name__)
+_ANALYTICS_ROLLUP_AGE = _meter.create_gauge(
+    "nora.analytics.rollup.age",
+    description="Seconds since this subject's last successful analytics rollup run",
+    unit="s",
+)
+
 
 log = logging.getLogger("nora.analytics.__main__")
 
@@ -47,14 +57,8 @@ __all__ = ["build_parser", "main"]
 _LastSuccessAt = dict[str, float]
 
 
-def _metrics_app(deps: AnalyticsDependencies) -> web.Application:
+def _health_app(deps: AnalyticsDependencies) -> web.Application:
     app = web.Application()
-
-    async def metrics_endpoint(_: web.Request) -> web.Response:
-        return web.Response(
-            text=deps.metrics.render(),
-            headers={"Content-Type": "text/plain; version=0.0.4"},
-        )
 
     async def health(_: web.Request) -> web.Response:
         subjects: int | None
@@ -71,7 +75,6 @@ def _metrics_app(deps: AnalyticsDependencies) -> web.Application:
             "config": deps.reload_files.status() if deps.reload_files else {},
         }, status=503 if subjects is None else 200)
 
-    app.router.add_get("/metrics", metrics_endpoint)
     app.router.add_get("/health", health)
     return app
 
@@ -93,7 +96,7 @@ async def _tick(
     Isolation: one subject's failure neither aborts
     the sweep nor advances THAT subject's fold (its commit never happened),
     so it retries next tick — every other subject still gets processed, and
-    the daemon (and its `/metrics` endpoint) stays up."""
+    the daemon stays up."""
     runner = deps.runner
     if runner is None:
         return  # `_run` only loops here once it has confirmed the runner is set
@@ -105,8 +108,8 @@ async def _tick(
         except Exception as exc:  # noqa: BLE001 — a failed refresh must not publish stale derivations
             log.error("analytics identity unavailable (%s)", type(exc).__name__)
             for sid in first_seen:
-                deps.metrics.gauge("nora_analytics_rollup_age_seconds",
-                    max(0.0, now_s - last_success.get(sid, first_seen[sid])), subject=sid)
+                age = max(0.0, now_s - last_success.get(sid, first_seen[sid]))
+                _ANALYTICS_ROLLUP_AGE.set(age, {"subject": sid})
             return
     failed: set[str] = {s.subject_id for s in deps.subjects}
     try:
@@ -125,51 +128,18 @@ async def _tick(
         # deriving». Baseline is the last SUCCESS, falling back to
         # first-seen for a subject that has never yet succeeded.
         baseline = last_success.get(sid, first_seen[sid])
-        deps.metrics.gauge(
-            "nora_analytics_rollup_age_seconds", max(0.0, now_s - baseline), subject=sid,
-        )
+        _ANALYTICS_ROLLUP_AGE.set(max(0.0, now_s - baseline), {"subject": sid})
 
 
 async def _run(config_path: Path, *, rebuild: bool = False) -> None:
     cfg = config.load(config_path, require_secrets=False)
-    setup_logging(
-        level=cfg.obs.logging.level,
-        format=cfg.obs.logging.format, secrets=cfg.redaction_values(),
-    )
-    # Same observability bootstrap as the main process (ADR 0034): this
-    # process's errors and traces were never wired. Never load-bearing.
-    from nora.obs.errors import setup_errors
-    from nora.obs.tracing import build_sampler
+    secrets = cfg.redaction_values()
+    setup_logging(level=cfg.logging.level, secrets=secrets)
+    with bootstrap("analytics", internal_urls=cfg.internal_http_urls(), secrets=secrets):
+        await _run_configured(cfg, rebuild=rebuild)
 
-    _entry = None
-    try:
-        from nora.infra.version import VersionManifest
 
-        _entry = VersionManifest().current().entry
-    except Exception:
-        log.debug("version manifest unreadable; release stamped as empty",
-                  exc_info=True)
-    _release = _entry.version if _entry is not None else ""
-    setup_errors(
-        enabled=cfg.obs.errors.enabled, dsn_env=cfg.obs.errors.dsn_env,
-        credentials=cfg.credentials, environment=cfg.obs.errors.environment,
-        release=_release,
-    )
-    if cfg.obs.tracing.enabled:
-        try:
-            from nora.obs.tracing import setup_process_tracing
-
-            setup_process_tracing(
-                sampler=build_sampler(), service_name="analytics",
-                exporter=cfg.obs.tracing.exporter,
-                endpoint=cfg.obs.tracing.endpoint,
-                headers_env=cfg.obs.tracing.headers_env,
-                credentials=cfg.credentials,
-                service_version=_release,
-                environment=cfg.obs.errors.environment,
-            )
-        except Exception:
-            log.warning("tracing setup failed; continuing without tracing", exc_info=True)
+async def _run_configured(cfg: config.Config, *, rebuild: bool) -> None:
     async with open_rollup(cfg) as deps:
         await _run_built(deps, rebuild=rebuild)
 
@@ -183,7 +153,7 @@ async def _run_built(deps: AnalyticsDependencies, *, rebuild: bool = False) -> N
         build_id = await deps.runner.rebuild(through_ms=through_ms)
         log.info("rebuilt the Rollup as build %d to %d and switched to it", build_id, through_ms)
         return
-    runner = await serve(_metrics_app(deps), deps.metrics_port)
+    runner = await serve(_health_app(deps), deps.metrics_port)
     reload_task = asyncio.create_task(deps.reload_files.run()) if deps.reload_files else None
     try:
         if deps.runner is None:

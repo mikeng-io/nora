@@ -61,7 +61,6 @@ from nora.infra.sql.schema import (
     SOCIAL_POLL,
 )
 from nora.infra.sql.social_stream import SqlSocialStreamStore
-from nora.obs.metrics import Metrics
 from nora.testing import (
     FakeBlobStore,
     FakeMediaObjectStore,
@@ -69,6 +68,7 @@ from nora.testing import (
     FakeSocialSource,
     FakeSocialSubjectIndex,
 )
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from nora.testing.stimuli import InMemorySourceHealthLog
 
 ADA, BEA = "10000001", "10000002"
@@ -122,7 +122,7 @@ class World:
     clock: Clock = field(default_factory=Clock)
     source: FakeSocialSource = field(default_factory=FakeSocialSource)
     health: InMemorySourceHealthLog = field(default_factory=InMemorySourceHealthLog)
-    metrics: Metrics = field(default_factory=Metrics)
+    metrics: RecordedMetrics = field(default_factory=metric_readback)
     media: FakeMediaSource = field(default_factory=FakeMediaSource)
     blobs: FakeBlobStore = field(default_factory=FakeBlobStore)
     media_objects: FakeMediaObjectStore = field(default_factory=FakeMediaObjectStore)
@@ -140,7 +140,7 @@ class World:
                 enabled=True, jitter_seconds=0,
                 **{"relist_pages_per_tick": 0, "recount_interval_hours": 0, **settings},
             ),
-            metrics=self.metrics, media=self.media, blobs=self.blobs,
+            media=self.media, blobs=self.blobs,
             media_objects=self.media_objects, clock=self.clock,
         )
 
@@ -238,7 +238,6 @@ def quiet(world: World, *accounts: str) -> None:
         world.source.probes[account] = probe(posts=0)
         world.source.pages[account] = Page(items=(), next_cursor=None)
 
-
 # ---- cadence ----------------------------------------------------------------
 
 
@@ -279,14 +278,14 @@ async def test_a_restarted_poller_keeps_the_schedule_it_left(world) -> None:
     assert world.probes() == [ADA, BEA], "a new poller seeds from social_poll, not from nothing"
 
 
-async def test_the_budget_stops_a_tick_and_frees_up_after_an_hour(world) -> None:
+async def test_the_budget_stops_a_tick_and_frees_up_after_an_hour(recorded_metrics, world) -> None:
     quiet(world, ADA, BEA)
     poller = world.poller(hourly_budget=3)  # a probe costs 2, the cold list read 1
 
     await poller.tick()
     assert world.probes() == [ADA]
-    assert world.metrics.get(
-        "nora_social_poll_skipped_total", network="instagram", reason="budget",
+    assert recorded_metrics.get(
+        'nora.social.poll.skipped', network="instagram", reason="budget",
     ) == 1
 
     world.clock.at(minutes=30)
@@ -296,8 +295,8 @@ async def test_the_budget_stops_a_tick_and_frees_up_after_an_hour(world) -> None
     world.clock.at(minutes=61)
     await poller.tick()
     assert world.probes() == [ADA, BEA]
-    assert world.metrics.get(
-        "nora_social_upstream_calls_total", network="instagram", stage="probe",
+    assert recorded_metrics.get(
+        'nora.social.upstream.calls', network="instagram", stage="probe",
     ) == 4
 
 
@@ -327,7 +326,6 @@ async def test_a_probe_that_will_not_change_waits_for_the_ceiling(world) -> None
     world.clock.at(hours=6)
     await poller.tick()
     assert world.probes() == [ADA, BEA, ADA, BEA]
-
 
 # ---- probe, then read -------------------------------------------------------
 
@@ -449,7 +447,7 @@ async def test_a_listed_page_records_every_new_item_with_its_media_and_reads_no_
             store=world.store, health=world.health,
             roster=functools.partial(instagram_roster, FakeSocialSubjectIndex({"ada": ADA})),
             settings=SocialPollConfig(enabled=True, jitter_seconds=0),
-            metrics=world.metrics, media=world.media, blobs=world.blobs,
+            media=world.media, blobs=world.blobs,
             media_objects=world.media_objects, clock=world.clock,
         )
         await poller.tick()
@@ -492,7 +490,6 @@ async def test_an_unsupported_answer_is_not_spent_against_the_budget(world) -> N
     await poller.tick()
     assert world.source.reads("items") == [ADA, BEA]
     assert sum(c for _, c in poller._spent) == 5, "both probes and bea's list read, not ada's"
-
 
 # ---- halt, back-off, skip ---------------------------------------------------
 
@@ -629,7 +626,9 @@ async def test_a_frame_missing_from_a_later_read_before_its_expiry_is_gone(world
     assert await world.states() == [("f1", "gone")], "a frame is recorded gone once"
 
 
-async def test_custody_runs_once_per_new_item_and_never_for_a_dedupe(world) -> None:
+async def test_custody_runs_once_per_new_item_and_never_for_a_dedupe(
+    recorded_metrics, world
+) -> None:
     quiet(world, ADA, BEA)
     world.source.probes[ADA] = probe(marker=100)
     world.source.stories[ADA] = story(frame("f1", world.clock))
@@ -647,19 +646,21 @@ async def test_custody_runs_once_per_new_item_and_never_for_a_dedupe(world) -> N
     assert set(items) == {"f1", "f2"}
     assert items["f1"] in world.blobs.blobs and items["f2"] in world.blobs.blobs
     assert {o.source for o in world.media_objects.saved} == {"social"}
-    assert world.metrics.get(
-        "nora_social_custody_total", network="instagram", outcome="stored",
+    assert recorded_metrics.get(
+        'nora.social.custody', network="instagram", state="stored",
     ) == 2
 
 
-async def test_an_item_whose_bytes_did_not_arrive_is_recorded_without_them(world) -> None:
+async def test_an_item_whose_bytes_did_not_arrive_is_recorded_without_them(
+    recorded_metrics, world
+) -> None:
     quiet(world, ADA, BEA)
     world.source.probes[ADA] = probe(marker=100)
     world.source.stories[ADA] = story(frame("f1", world.clock))  # nothing on the CDN
     await world.poller().tick()
     assert await world.items() == {"f1": None}
-    assert world.metrics.get(
-        "nora_social_custody_total", network="instagram", outcome="not_found",
+    assert recorded_metrics.get(
+        'nora.social.custody', network="instagram", state="not_found",
     ) == 1
 
 
@@ -695,7 +696,6 @@ async def test_a_member_who_set_social_off_is_never_probed(world) -> None:
     world.clock.at(hours=6)
     await poller.tick()
     assert world.probes() == [ADA, ADA]
-
 
 
 # ---- durability and ordering of a halt or back-off ---------------------------
@@ -825,7 +825,7 @@ async def test_the_first_call_of_a_tick_is_jittered_too(world) -> None:
         source=world.source, store=world.store, health=world.health,
         roster=functools.partial(instagram_roster, world.subjects),
         settings=SocialPollConfig(enabled=True, jitter_seconds=10),
-        metrics=world.metrics, clock=world.clock, sleep=sleep, rand=lambda: 0.5,
+        clock=world.clock, sleep=sleep, rand=lambda: 0.5,
     )
     await poller.tick()
     assert pauses == [5.0, 5.0], "one pause before the probe, one before the list read"
@@ -882,7 +882,7 @@ async def test_a_post_with_no_usable_media_is_recorded_and_not_read_again(world)
             store=world.store, health=world.health,
             roster=functools.partial(instagram_roster, FakeSocialSubjectIndex({"ada": ADA})),
             settings=SocialPollConfig(enabled=True, jitter_seconds=0, relist_pages_per_tick=0),
-            metrics=world.metrics, clock=world.clock,
+            clock=world.clock,
         )
         await poller.tick()
         reads = served.count("items")
@@ -938,11 +938,11 @@ async def ticks(world: World, poller: SocialPoller, n: int, *, every: int = 10) 
 
 def ended(world: World, reason: str) -> float:
     return world.metrics.get(
-        "nora_social_backfill_ended_total", network="instagram", reason=reason,
+        "nora.social.backfill.ended", network="instagram", reason=reason,
     )
 
 
-async def test_the_backfill_pages_back_until_fifty_items(world) -> None:
+async def test_the_backfill_pages_back_until_fifty_items(recorded_metrics, world) -> None:
     quiet(world, BEA)
     grid(world, ADA, 80)
     poller = world.poller()
@@ -957,13 +957,13 @@ async def test_the_backfill_pages_back_until_fifty_items(world) -> None:
     )
     assert await backfilled(world, "ada") == 50, "the first page's 12 count toward the 50"
     assert ended(world, "max_items") == 1
-    assert world.metrics.get(
-        "nora_social_backfill_items_total", network="instagram", outcome="past_limit",
+    assert recorded_metrics.get(
+        'nora.social.backfill.items', network="instagram", state="past_limit",
     ) == 10, "the rest of the fifth page is not recorded"
     assert [r[:2] for r in await world.polls("ada")][-1] == ("backfill", "read_ok")
 
 
-async def test_the_backfill_stops_at_ninety_days(world) -> None:
+async def test_the_backfill_stops_at_ninety_days(recorded_metrics, world) -> None:
     """One post every three days: the 31st is past 90 days. It is on the
     third page, which records the six before it and ends the walk: every
     page after it is older still."""
@@ -976,8 +976,8 @@ async def test_the_backfill_stops_at_ninety_days(world) -> None:
     assert world.source.cursors[2:] == [f"{ADA}-c1", f"{ADA}-c2"], "no page past the limit"
     assert await backfilled(world, "ada") == 30, "every post inside 90 days, none past it"
     assert ended(world, "max_days") == 1
-    assert world.metrics.get(
-        "nora_social_backfill_items_total", network="instagram", outcome="past_limit",
+    assert recorded_metrics.get(
+        'nora.social.backfill.items', network="instagram", state="past_limit",
     ) == 6
 
 
@@ -1467,7 +1467,7 @@ async def count_rows(world: World) -> list[tuple[str, int | None, int | None, st
 
 
 def counts_recorded(world: World) -> float:
-    return world.metrics.get("nora_social_counts_recorded_total", network="instagram")
+    return world.metrics.get("nora.social.counts.recorded", network="instagram")
 
 
 async def test_a_list_read_records_counts_where_they_moved_and_a_new_items_first(
@@ -2011,7 +2011,7 @@ async def test_a_post_published_during_custody_remains_fresh_news(world):
     assert await world.store.polled_count(persons=["ada"], after_us=0) == 1
 
 
-async def test_full_history_requires_a_grounded_first_page_boundary(world):
+async def test_full_history_requires_a_grounded_first_page_boundary(recorded_metrics, world):
     quiet(world, BEA)
     grid(world, ADA, 8)
     # A success receipt without the preceding probe cannot date its fetch.
@@ -2023,7 +2023,7 @@ async def test_full_history_requires_a_grounded_first_page_boundary(world):
     assert ADA not in world.source.reads("items")
     standing = await world.store.backfills(network="instagram", full_history=True)
     assert not standing["ada"].done
-    assert world.metrics.get("nora_errors_total", stage="social_poller") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="social_poller") == 1
 
 
 async def test_recovery_reserves_the_whole_source_second_for_fresh_news(world):

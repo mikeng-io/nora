@@ -218,6 +218,18 @@ def _body(event: dict[str, Any]) -> dict[str, Any]:
     return out if isinstance(out, dict) else {}
 
 
+def session_tokens(events: list[dict[str, Any]], session_id: str | None) -> int:
+    """Read spend recorded for this evaluation session."""
+    if session_id is None:
+        return 0
+    return sum(
+        int(event["attributes"]["tokens"])
+        for event in events
+        if event.get("name") == "nora.cognition.unit.tokens"
+        and event.get("attributes", {}).get("session_id") == str(session_id)
+    )
+
+
 def session_events(
     events: list[dict[str, Any]], *, session_id: str | None,
     wake_id: int | None = None,
@@ -260,16 +272,10 @@ def bound_turn_events(
     """The subset of a turn's window its own declared input caused, plus
     the trace ids it was bound by.
 
-    The occasion's own causal marker is the span attribute
-    `nora.bridge.event_id`: the queue journal spans (`queue.claim`,
-    `queue.attempt`, `queue.ack`) carry it, and so does the separate
-    generation root the durable turn's model calls, tool acts and sends
-    record under. A span naming the canonical event id belongs to this
-    occasion wherever it sits — a `queue.attempt` root is never the
-    model call's trace. The session its own stimulus settled to joins by
-    the session's own identity. Everything else in the window — a
-    reminder's fire, a background pass, a foreign occasion — stays
-    provenance, never this turn's acts.
+    Registration and processing spans carry `nora.bridge.event_id`. That
+    marker binds the event's trace, including model calls, tools and delivery.
+    A settled session also joins by its own identity. Other events in the
+    same window remain provenance for comparison.
     """
     traces = sorted({
         event["trace_id"] for event in events

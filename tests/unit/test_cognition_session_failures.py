@@ -22,7 +22,6 @@ from typing import Any
 import pytest
 
 from nora.app.cognition_session import SESSION_TOKENS, TokenSpend
-from nora.obs.metrics import Metrics
 from nora.testing.cognition_store import InMemoryCognitionStore
 from nora.testing.stimuli import InMemoryStimulusStore
 from tests.unit.cognition_rig import NOW, Stores, iso
@@ -50,19 +49,6 @@ class _Ledger(InMemoryCognitionStore):
     async def record_pace(self, **kw: Any) -> int:
         self._check("record_pace")
         return await super().record_pace(**kw)
-
-
-class _Counting(Metrics):
-    """A `Metrics` whose counter raises, as one does on an undeclared name."""
-
-    def __init__(self, *, broken: bool = False) -> None:
-        super().__init__()
-        self.broken = broken
-
-    def inc(self, name: str, value: float = 1.0, **labels: object) -> None:
-        if self.broken:
-            raise KeyError(name)
-        super().inc(name, value, **labels)
 
 
 async def _run(behave, *, ledger=None, metrics=None, **kw):

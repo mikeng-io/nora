@@ -134,6 +134,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
+from opentelemetry.metrics import get_meter
 from pydantic_core import to_jsonable_python
 
 from nora.agent.egress import scan_identifiers
@@ -165,6 +166,11 @@ from nora.domain.prompt import stamp
 from nora.domain.self_presence import platform_name
 from nora.language.comprehend_render import memory_result_text, preview_text
 from nora.language.computer_render import estimate_tokens
+
+_meter = get_meter(__name__)
+_MEMORY_DENSE_SHORT = _meter.create_counter("nora.memory.dense.short")
+_MEMORY_SEARCH = _meter.create_counter("nora.memory.search")
+
 
 __all__ = [
     "BACKLOG_TICKS",
@@ -366,7 +372,6 @@ _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*[A-Za-z0-9]")
 _TRAILING = ".,;:!?)]}>\"'」』》】）。，！？"  # noqa: RUF001 — the full-width ones are the data
 _MAX_EXACT = 8
 
-
 #: A number with at most a short suffix: a time (`5pm`), an ordinal
 #: (`100th`), a measure (`128GB`). A token made of these joined by `-`
 #: (`5pm-7pm`) is a quantity, not an id.
@@ -385,7 +390,6 @@ def _id_like(token: str) -> bool:
         len(token) >= 5 and sum(c.isdigit() for c in token) >= _ID_DIGITS
         and any(c.isalpha() for c in token)
     )
-
 
 #: Given names that are also English words written capitalised (a month, a
 #: modal or a verb that opens a sentence): such a name is never an exact
@@ -467,7 +471,6 @@ class Step:
     """One step of a path: the node's kind, and how it was reached from the
     step before (`None` on the seed). `how` is `matched` or `about` on a
     seed."""
-
     kind: str
     rel: str | None = None
     outgoing: bool = True
@@ -478,7 +481,6 @@ class Step:
 class Hit:
     """A node the walk kept. `pin` is non-zero on an exact seed only: it
     ranks ahead of every unpinned hit, the highest pin first."""
-
     node: IndexedNode
     score: float
     path: tuple[Step, ...]
@@ -490,7 +492,6 @@ class Hit:
     #: them (`_tiered`), so the venue's event is not cut behind the outings
     #: located in the district straight away.
     tier: float | None = None
-
     @property
     def relevance(self) -> float:
         return self.score if self.tier is None else self.tier
@@ -525,7 +526,7 @@ async def walk(
     person_id: str | None, hops: int, admits: Callable[[IndexedNode], bool],
     exact: Sequence[ExactTerm] = (), vector: Sequence[float] | None = None,
     model: str | None = None, unembedded: bool = False, embedded: int = 0,
-    metrics: Any = None, bridge: MemoryScope | None = None,
+    bridge: MemoryScope | None = None,
     about: Sequence[str] = (), media: Sequence[str] = (),
     anchors: Mapping[tuple[str, str], Hit] | None = None,
 ) -> list[Hit]:
@@ -535,7 +536,7 @@ async def walk(
     `terms` over the nodes holding no vector of `model` when `unembedded`
     (the scope holds some: waiting for one, or given up on); else the
     lexical one on `terms`. `embedded` is how many vectors the scope holds,
-    so a dense scan that came back short is counted on `metrics`. `admits`
+    so a dense scan that came back short can be counted. `admits`
     is the per-row presence check an episode must pass (R-31); every other
     rule is the index's scope or this function's.
 
@@ -568,7 +569,6 @@ async def walk(
     windowed = only is not None and (only.since_ms is not None or only.until_ms is not None)
     dense = vector is not None and model is not None
     seed_floor = DENSE_FLOOR if dense and not windowed else RELEVANCE_FLOOR
-
     def keep(
         node: IndexedNode, score: float, path: tuple[Step, ...],
         least: float = RELEVANCE_FLOOR,
@@ -610,8 +610,8 @@ async def walk(
         lexical: list[Seed] = []
         if vector is not None and model is not None:
             seeds = await index.dense(vector, sc, model=model, limit=SEED_LIMIT)
-            if first and len(seeds) < min(SEED_LIMIT, embedded) and metrics is not None:
-                metrics.inc(_DENSE_SHORT)
+            if first and len(seeds) < min(SEED_LIMIT, embedded):
+                _MEMORY_DENSE_SHORT.add(1)
             if unembedded and terms:
                 # The dense seed cannot reach a node with no vector yet (a
                 # line said a moment ago) or one the worker gave up on; its
@@ -750,8 +750,8 @@ async def place_anchors(
 
 
 class MemorySearch:
-    """`search` for one read. Takes the index and the metrics registry, and,
-    while `[memory.index] embed`, the query embedder and the fingerprint of
+    """`search` for one read. Takes the index and, while `[memory.index] embed`,
+    the query embedder and the fingerprint of
     the model its vectors are stored under (`nora.infra.embedder.
     fingerprint`); without them every search is the lexical fallback.
     `drain_seconds` is the embedding worker's tick (`[memory.index]
@@ -759,8 +759,8 @@ class MemorySearch:
     for a vector is a backlog (`partial`), the safe side."""
 
     def __init__(
-        self, index: MemoryIndexRead, metrics: Any, *,
-        embedder: QueryEmbedder | None = None, model: str | None = None,
+        self, index: MemoryIndexRead,
+        *, embedder: QueryEmbedder | None = None, model: str | None = None,
         drain_seconds: float | None = None, profile_render: bool = False,
         graph: MemoryGraph | None = None, access: Any = None,
     ) -> None:
@@ -769,7 +769,6 @@ class MemorySearch:
         self._graph = graph
         self._profile_render = profile_render
         self._index = index
-        self._metrics = metrics
         self._embedder = embedder
         self._model = model
         self._access = access
@@ -946,7 +945,7 @@ class MemorySearch:
             return {"status": "unavailable", "note": "The graph could not be read."}
 
     def _count(self, status: SearchStatus) -> MemorySearchResult:
-        self._metrics.inc(_METRIC, status=status)
+        _MEMORY_SEARCH.add(1, {"coverage": status})
         return MemorySearchResult(status)
 
     async def search(
@@ -1016,7 +1015,6 @@ class MemorySearch:
                 admits=admits,
                 exact=exact_terms_of(query, names), vector=vector, model=self._model,
                 unembedded=seeding.unembedded + seeding.given_up > 0, embedded=state.embedded,
-                metrics=self._metrics,
                 bridge=bridge, about=about, media=media, anchors=anchors,
             )
         except Exception as exc:  # noqa: BLE001 — fail closed: «I couldn't check»
@@ -1039,7 +1037,7 @@ class MemorySearch:
         status: SearchStatus = (
             "partial" if incomplete else "ok" if ranked else "nothing_found"
         )
-        self._metrics.inc(_METRIC, status=status)
+        _MEMORY_SEARCH.add(1, {"coverage": status})
         return MemorySearchResult(status, tuple(ranked))
 
 

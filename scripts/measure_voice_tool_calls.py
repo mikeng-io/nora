@@ -129,7 +129,7 @@ async def main() -> int:
     parser.add_argument(
         "--tag-ids", action="store_true",
         help="print `voice|text <tag_id> <created_at ms> group|-` per turn instead of the "
-             "report, for joining to Langfuse ON the host (ids only, no content)",
+             "report, for joining to SigNoz ON the host (ids only, no content)",
     )
     parser.add_argument(
         "--from-date", default="",

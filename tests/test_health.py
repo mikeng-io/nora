@@ -4,8 +4,8 @@ from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.obs.health import LLMState, build_health_app
-from nora.obs.metrics import Metrics
 from nora.testing import FakeMemoryStore, FakeRecordStore
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 
@@ -26,15 +26,14 @@ async def store(clean_pg_url):
 async def client(aiohttp_client, store):
     from nora.doctrine.loader import DoctrineStore
 
-    metrics = Metrics()
+    metric_readback()
     app = build_health_app(
         adapter=SinkSender(), store=store, honcho=FakeMemoryStore(),
         doctrine_store=DoctrineStore(
-            __import__("pathlib").Path("nora/doctrine"), canary="C", metrics=metrics),
-        metrics=metrics, started_at=0.0, llm_state=LLMState(),
+            __import__("pathlib").Path("nora/doctrine"), canary="C"),
+        started_at=0.0, llm_state=LLMState(),
     )
     c = await aiohttp_client(app)
-    c.metrics = metrics
     c.honcho = app["honcho"]
     return c
 
@@ -42,7 +41,7 @@ async def client(aiohttp_client, store):
 async def test_health_reports_all_four_dependencies(client):
     body = await (await client.get("/health")).json()
     assert set(body) >= {"sse", "store", "honcho", "omniroute", "uptime_seconds",
-                         "errors_since_restart", "doctrine_sha256", "strands_version"}
+                         "doctrine_sha256", "strands_version"}
 
 
 async def test_health_returns_200_when_everything_is_reachable(client):
@@ -62,11 +61,10 @@ async def test_health_returns_503_when_the_store_is_unreachable(aiohttp_client):
 
     from nora.doctrine.loader import DoctrineStore
 
-    metrics = Metrics()
+    metric_readback()
     app = build_health_app(adapter=SinkSender(), store=_BrokenStore(),
-                           honcho=FakeMemoryStore(), metrics=metrics,
-                           doctrine_store=DoctrineStore(Path("nora/doctrine"), canary="C",
-                                                       metrics=metrics),
+                           honcho=FakeMemoryStore(),
+                           doctrine_store=DoctrineStore(Path("nora/doctrine"), canary="C"),
                            started_at=0.0, llm_state=LLMState())
     c = await aiohttp_client(app)
     assert (await c.get("/health")).status == 503
@@ -94,28 +92,14 @@ async def test_health_reports_the_last_omniroute_success(aiohttp_client, store):
 
     state = LLMState()
     state.last_success_at = 1700.0
-    metrics = Metrics()
+    metric_readback()
     app = build_health_app(adapter=SinkSender(), store=store,
-                           honcho=FakeMemoryStore(), metrics=metrics,
-                           doctrine_store=DoctrineStore(Path("nora/doctrine"), canary="C",
-                                                       metrics=metrics),
+                           honcho=FakeMemoryStore(),
+                           doctrine_store=DoctrineStore(Path("nora/doctrine"), canary="C"),
                            started_at=0.0, llm_state=state)
     c = await aiohttp_client(app)
     body = await (await c.get("/health")).json()
     assert body["omniroute"]["last_success_at"] == 1700.0
-
-
-async def test_metrics_endpoint_serves_prometheus_text(client):
-    resp = await client.get("/metrics")
-    assert resp.status == 200
-    assert "text/plain" in resp.headers["Content-Type"]
-    assert "# TYPE nora_tags_total counter" in await resp.text()
-
-
-async def test_metrics_endpoint_reflects_recorded_counters(client):
-    client.metrics.inc("nora_tags_total", platform="signal")
-    text = await (await client.get("/metrics")).text()
-    assert 'nora_tags_total{platform="signal"} 1.0' in text
 
 
 async def test_health_never_raises_on_a_broken_dependency(client, store, monkeypatch):
@@ -171,14 +155,14 @@ async def test_health_reports_every_enabled_platform(aiohttp_client, store):
     (`deploy/watchdog.sh` parses it), `platforms` is the per-platform block."""
     from nora.doctrine.loader import DoctrineStore
 
-    metrics = Metrics()
+    metric_readback()
     signal = SinkSender()
     app = build_health_app(
         adapter=signal, adapters={"signal": signal, "discord": _DeafAdapter()},
         store=store, honcho=FakeMemoryStore(),
         doctrine_store=DoctrineStore(
-            __import__("pathlib").Path("nora/doctrine"), canary="C", metrics=metrics),
-        metrics=metrics, started_at=0.0, llm_state=LLMState(),
+            __import__("pathlib").Path("nora/doctrine"), canary="C"),
+        started_at=0.0, llm_state=LLMState(),
     )
     client = await aiohttp_client(app)
     response = await client.get("/health")
@@ -228,14 +212,14 @@ async def test_health_REPORTS_a_degraded_platform_and_stays_200(aiohttp_client, 
     """
     from nora.doctrine.loader import DoctrineStore
 
-    metrics = Metrics()
+    metric_readback()
     signal = SinkSender()
     app = build_health_app(
         adapter=signal, adapters={"signal": signal, "instagram": _DegradedAdapter()},
         store=store, honcho=FakeMemoryStore(),
         doctrine_store=DoctrineStore(
-            __import__("pathlib").Path("nora/doctrine"), canary="C", metrics=metrics),
-        metrics=metrics, started_at=0.0, llm_state=LLMState(),
+            __import__("pathlib").Path("nora/doctrine"), canary="C"),
+        started_at=0.0, llm_state=LLMState(),
     )
     client = await aiohttp_client(app)
     response = await client.get("/health")
@@ -254,14 +238,14 @@ async def test_a_merely_DISCONNECTED_platform_is_still_unhealthy(aiohttp_client,
     turn the degraded exemption into a way to stop noticing outages."""
     from nora.doctrine.loader import DoctrineStore
 
-    metrics = Metrics()
+    metric_readback()
     signal = SinkSender()
     app = build_health_app(
         adapter=signal, adapters={"signal": signal, "discord": _DeafAdapter()},
         store=store, honcho=FakeMemoryStore(),
         doctrine_store=DoctrineStore(
-            __import__("pathlib").Path("nora/doctrine"), canary="C", metrics=metrics),
-        metrics=metrics, started_at=0.0, llm_state=LLMState(),
+            __import__("pathlib").Path("nora/doctrine"), canary="C"),
+        started_at=0.0, llm_state=LLMState(),
     )
     client = await aiohttp_client(app)
     response = await client.get("/health")
@@ -283,11 +267,11 @@ def _fake_health_app(**kw):
 
     from nora.doctrine.loader import DoctrineStore
 
-    metrics = Metrics()
+    metric_readback()
     return build_health_app(
         adapter=SinkSender(), store=FakeRecordStore(), honcho=FakeMemoryStore(),
-        doctrine_store=DoctrineStore(Path("nora/doctrine"), canary="C", metrics=metrics),
-        metrics=metrics, started_at=0.0, llm_state=LLMState(), **kw,
+        doctrine_store=DoctrineStore(Path("nora/doctrine"), canary="C"),
+        started_at=0.0, llm_state=LLMState(), **kw,
     )
 
 
@@ -335,13 +319,13 @@ async def test_health_reports_each_platform_state(aiohttp_client, store):
     registry = AdapterRegistry(
         adapters={"signal": live, "whatsapp": degraded},
         identities={"signal": PlatformIdentity(platform="signal", primary="+852999")})
-    metrics = Metrics()
+    metric_readback()
     app = build_health_app(
         adapter=live, adapters=registry.adapters, registry=registry,
         store=store, honcho=FakeMemoryStore(),
         doctrine_store=DoctrineStore(
-            __import__("pathlib").Path("nora/doctrine"), canary="C", metrics=metrics),
-        metrics=metrics, started_at=0.0, llm_state=LLMState(),
+            __import__("pathlib").Path("nora/doctrine"), canary="C"),
+        started_at=0.0, llm_state=LLMState(),
     )
     client = await aiohttp_client(app)
     response = await client.get("/health")
@@ -384,13 +368,13 @@ async def test_a_hung_degraded_bridge_does_not_stall_health(aiohttp_client, stor
     registry = AdapterRegistry(
         adapters={"signal": live, "whatsapp": bridge},
         identities={"signal": PlatformIdentity(platform="signal", primary="+852999")})
-    metrics = Metrics()
+    metric_readback()
     app = build_health_app(
         adapter=live, adapters=registry.adapters, registry=registry,
         store=store, honcho=FakeMemoryStore(),
         doctrine_store=DoctrineStore(
-            __import__("pathlib").Path("nora/doctrine"), canary="C", metrics=metrics),
-        metrics=metrics, started_at=0.0, llm_state=LLMState(),
+            __import__("pathlib").Path("nora/doctrine"), canary="C"),
+        started_at=0.0, llm_state=LLMState(),
     )
     client = await aiohttp_client(app)
     started = time.monotonic()

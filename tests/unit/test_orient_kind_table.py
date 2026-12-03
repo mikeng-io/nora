@@ -858,7 +858,7 @@ async def _read_through_the_tool(state, memory, edge, **kwargs):
     target = RenderRoom(RoomFacts("signal", frozenset({"home-room"}), "unit-1",
                                   frozenset({"generated-person"})))
     answer = await MemorySearch(
-        None, SimpleNamespace(inc=lambda *a, **k: None), graph=memory.graph
+        None, graph=memory.graph
     ).read(seed=edge.src, depth=1, target=target, now_ms=NOW,
            social_off=(), content_checks=False, **kwargs)
     assert answer["status"] == "ok", answer
@@ -983,7 +983,6 @@ async def test_possible_existing_registers_only_what_the_returned_cards_emit():
     from dataclasses import replace as _replace
 
     from nora.app.cognition_memory import WakeMemory
-    from nora.obs.metrics import Metrics
     from nora.testing.comprehend import InMemoryComprehendRecords
     from nora.testing.memory_graph import FakeMemoryGraph
 
@@ -992,8 +991,7 @@ async def test_possible_existing_registers_only_what_the_returned_cards_emit():
         async def walk(self, seeds, query):
             return await self._walk(seeds, _replace(query, fan_out=99, nodes=99))
 
-    memory = WakeMemory(graph=_WideWalk(), records=InMemoryComprehendRecords(),
-                        metrics=Metrics())
+    memory = WakeMemory(graph=_WideWalk(), records=InMemoryComprehendRecords())
     state = _state(memory)
     at = AT + timedelta(hours=1)
     memory.graph.entities["e1"] = Entity("e1", "event", "unit-1", "generated gala ball")
@@ -1037,7 +1035,6 @@ async def test_possible_existing_grants_nothing_when_the_call_fails_after_lookup
 
     from nora.app.cognition_memory import WakeMemory
     from nora.domain.memory_graph import Subgraph
-    from nora.obs.metrics import Metrics
     from nora.testing.comprehend import InMemoryComprehendRecords
     from nora.testing.memory_graph import FakeMemoryGraph
 
@@ -1052,8 +1049,7 @@ async def test_possible_existing_grants_nothing_when_the_call_fails_after_lookup
             return await self._walk(seeds, _replace(query, fan_out=99, nodes=99))
 
     graph = _ConnectedWalkFails()
-    memory = WakeMemory(graph=graph, records=InMemoryComprehendRecords(),
-                        metrics=Metrics())
+    memory = WakeMemory(graph=graph, records=InMemoryComprehendRecords())
     state = _state(memory)
     at = AT + timedelta(hours=1)
     graph.entities["e1"] = Entity("e1", "event", "unit-1", "generated gala ball")

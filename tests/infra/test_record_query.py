@@ -25,7 +25,6 @@ from nora.domain.record_query import RecordQuery
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.record_query import SqlRecordQuery
 from nora.infra.transit import TransitClient
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.testing import FakeMemoryStore, FakeRecordStore, FakeRosterSource
@@ -283,7 +282,7 @@ def _tools(engine, policy, persons, *, room_id="ROOM-B", platform="discord",
     tools = build_tools(
         store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room, transit_source=_UNREACHABLE_TRANSIT,
+        room=room, transit_source=_UNREACHABLE_TRANSIT,
         clock=lambda: NOW,
         record=SqlRecordQuery(engine) if record else None,
         lineage=LineagePolicy.from_policy(policy) if lineage else None,

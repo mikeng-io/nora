@@ -35,7 +35,6 @@ async def make_store(clean_pg_url):
     def _make(*, max_per_conversation=500, metrics=None):
         s = SqlRecordStore(
             create_sql_engine(clean_pg_url), max_per_conversation=max_per_conversation,
-            metrics=metrics,
         )
         created.append(s)
         return s
@@ -306,28 +305,12 @@ async def test_set_delivery_outcome_on_an_unknown_row_is_a_silent_no_op(store):
 # ---------------------------------------------------------------------------
 
 
-class _Metrics:
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, tuple[tuple[str, object], ...]]] = []
-
-    def inc(self, name: str, value: float = 1.0, **labels: object) -> None:
-        self.calls.append((name, tuple(sorted(labels.items()))))
-
-
-def _truncations(metrics: _Metrics) -> list[tuple[str, tuple[tuple[str, object], ...]]]:
-    """The bound counter's calls only: every `append` also counts its memory
-    index projection (`nora_memory_projection_total`), which is not what these
-    tests are about."""
-    return [call for call in metrics.calls if call[0] == "nora_bound_truncated_total"]
-
-
-async def test_a_clipped_transcript_window_is_counted(make_store):
+async def test_a_clipped_transcript_window_is_counted(make_store, recorded_metrics):
     """`recent` is the read `_subjects_in_play` builds the room's subject set
     from, so a silent cut here makes an empty facts block ambiguous three ways
     — no such fact, its subject fell outside the window, or the window itself
     was clipped. This is what makes the third one visible."""
-    metrics = _Metrics()
-    store = make_store(metrics=metrics)
+    store = make_store()
     for i in range(5):
         await store.append(message=_msg(ts=i + 1, body=f"m{i}"))
 
@@ -337,23 +320,22 @@ async def test_a_clipped_transcript_window_is_counted(make_store):
         "the NEWEST three, oldest-first — the over-fetched row must be cut "
         "from the OLD end, before the reverse, not after it"
     )
-    assert _truncations(metrics) == [("nora_bound_truncated_total", (("site", "audit.recent"),))]
+    assert recorded_metrics.get("nora.bound.truncated", site="audit.recent") == 1
 
 
-async def test_a_window_that_exactly_fits_is_not_counted(make_store):
+async def test_a_window_that_exactly_fits_is_not_counted(make_store, recorded_metrics):
     """THE CASE THE COUNTER EXISTS TO DISTINGUISH. Three rows under a limit of
     three is a full page with nothing behind it — the bound did not bite, and a
     counter that fired here would be measuring «the page was full», which is
     true of almost every healthy read."""
-    metrics = _Metrics()
-    store = make_store(metrics=metrics)
+    store = make_store()
     for i in range(3):
         await store.append(message=_msg(ts=i + 1, body=f"m{i}"))
 
     rows = await store.recent(conversation_id="g1", limit=3)
 
     assert [r.body for r in rows] == ["m0", "m1", "m2"]
-    assert _truncations(metrics) == [], "a full page is not a truncation"
+    assert recorded_metrics.get("nora.bound.truncated") == 0, "a full page is not a truncation"
 
 
 async def test_the_over_fetched_row_never_reaches_the_caller(make_store):

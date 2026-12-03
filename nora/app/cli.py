@@ -10,30 +10,10 @@ store; each one that writes says so where it is registered. Among them:
 `--apply`), `snapshot --into` (a separate empty sandbox database), and
 `assess run-nightly` (an `assess_report` row).
 
-The read commands answer «which group does this ID belong to» without
-amending D6: they only READ. Adoption stays a hand-edit of `identity.toml`
-followed by a restart, at which point `nora.app.adoption` backfills the history
-(DEC-16).
+Read commands open the record through the read-only SQL engine and use the
+Signal directory's read API. An operator with a read-only database role can
+run them without starting the app.
 
-Three properties are load-bearing, and each is enforced by something rather
-than promised:
-
-* **Nothing is written.** The record store is opened through
-  `create_readonly_sql_engine` — every connection sets
-  `default_transaction_read_only=on`, so any write raises
-  `ReadOnlySqlTransaction` at the server — and the only daemon
-  calls go through `nora.platform.signal.directory`, whose method allowlist
-  holds exactly `listGroups` and `listContacts`. In the deployment this engine
-  additionally connects as a `GRANT SELECT`-only role whose write privileges do
-  not exist at all; that role is defence in depth on top of the session setting.
-* **It runs alongside `nora-db`, not the Nora agent.** Nothing here builds an
-  adapter, binds the metrics port, opens the SSE stream, runs a migration or
-  constructs an LLM client. `config.load(..., require_secrets=False)` keeps a
-  missing `OMNIROUTE_API_KEY` — injected into the CONTAINER, not the operator's
-  shell — from failing a command that never talks to the provider. It does need
-  the `nora` network to reach `nora-db`, so after the migration the operator
-  runs it via `docker exec` into a `nora`-network container as the read-only
-  role; the URL comes from `DATABASE_URL` there, same as Nora.
 * **A broken daemon degrades to a sentence, never a traceback.** `nora groups`
   cannot do its job without signal-cli and says so with an exit code;
   `nora persons pending` can, losing only the display names, and says that too.
@@ -43,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import functools
 import json
 import os
 import sys
@@ -51,10 +30,10 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
+from opentelemetry import trace as otel_trace
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
-from nora.agent.egress import scan_identifiers
 from nora.app import config_cli, lessons_cli, report
 from nora.app.assess_run import AssessDisabledError
 from nora.app.assess_run import render as assess_render
@@ -78,7 +57,6 @@ from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
 from nora.config import Config, ConfigError, load
 from nora.domain.lessons import Lesson
-from nora.domain.media_join import MediaJoin
 from nora.domain.models import UnattributedRow
 from nora.domain.participation_measures import Refusal
 from nora.domain.ports import ChannelDirectory
@@ -98,7 +76,6 @@ from nora.infra.sql.lessons import SqlLessonStore
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.tension import SqlTensionStore
-from nora.obs.metrics import Metrics
 from nora.persons import Persons, PersonsError, load_persons
 from nora.platform.discord import directory as discord_directory
 from nora.platform.discord.channels import (
@@ -536,7 +513,19 @@ def add_subcommands(
 
 def run(args: argparse.Namespace) -> int:
     """Execute the selected subcommand. Returns a process exit code."""
-    return asyncio.run(execute(args))
+    from nora.obs.bootstrap import bootstrap
+    from nora.obs.logging import setup_logging
+
+    try:
+        cfg = _config(args)
+    except CliError:
+        cfg = None
+    secrets = cfg.redaction_values() if cfg is not None else []
+    urls = cfg.internal_http_urls() if cfg is not None else ()
+    setup_logging(level=cfg.logging.level if cfg is not None else "INFO",
+                  secrets=secrets, stream=sys.stderr)
+    with bootstrap("nora", internal_urls=urls, secrets=secrets):
+        return asyncio.run(execute(args))
 
 
 async def execute(args: argparse.Namespace) -> int:
@@ -927,13 +916,10 @@ async def cmd_memory_backfill(args: argparse.Namespace) -> int:
     media_engine = create_readonly_sql_engine(url)
     # The daemon's media join, over a read-only engine: what a photo showed
     # rides in the replayed row, as it does in lazy adoption's.
-    media_join = MediaJoin(
-        store=SqlMediaObjectStore(media_engine),
-        screen=functools.partial(scan_identifiers, content_checks=cfg.content_checks.enabled),
-        metrics=Metrics(),
-        render_chars=cfg.media.comprehension_render_chars,
-        timeout_seconds=cfg.media.join_timeout_seconds,
-    )
+    from importlib import import_module
+
+    media_wire = import_module("nora.media").wire
+    media_join = media_wire.join(cfg, SqlMediaObjectStore(media_engine)).media_join
     try:
         result = await backfill_unit(
             unit=args.unit, policy=policy, persons=persons, router=router,
@@ -1029,20 +1015,6 @@ async def cmd_profile_history(args: argparse.Namespace) -> int:
     return 0
 
 
-def _profile_tracing(cfg: Config) -> None:
-    """Use the daemon's existing trace destination for explicitly requested model work."""
-    if cfg.obs.tracing.enabled:
-        from nora.agent.telemetry import setup_agent_tracing
-        from nora.infra.version import VersionManifest
-        from nora.obs.tracing import build_sampler
-        entry = VersionManifest().current().entry
-        setup_agent_tracing(sampler=build_sampler(), service_name="nora",
-            exporter=cfg.obs.tracing.exporter, endpoint=cfg.obs.tracing.endpoint,
-            headers_env=cfg.obs.tracing.headers_env, credentials=cfg.credentials,
-            service_version=entry.version if entry is not None else "",
-            environment=cfg.obs.errors.environment)
-
-
 async def cmd_profile_window(args: argparse.Namespace) -> int:
     from datetime import datetime
 
@@ -1070,7 +1042,6 @@ async def cmd_profile_window(args: argparse.Namespace) -> int:
     try:
         if args.apply:
             from nora.app.composition import build_dependencies
-            _profile_tracing(cfg)
             deps = await build_dependencies(cfg)
             runtime = deps.dreamer_runtime
             if runtime is None:
@@ -1100,12 +1071,20 @@ async def cmd_profile_window(args: argparse.Namespace) -> int:
                            "dry_run": not args.apply}
                 if runtime is not None and adaptor is not None:
                     from typing import Any, cast
-
-                    from nora.obs.tracing import span
-                    with span("profile-spike", **{"nora.dreamer.key": key,
-                              "nora.profile.person_day": receipt["day"]}):
-                        outcome = await runtime.run(adaptor=adaptor, key=key,
-                                                    batch=cast(Any, [*batch, *extra]))
+                    with otel_trace.get_tracer(__name__).start_as_current_span(
+                        "profile-spike",
+                        attributes={
+                            "nora.dreamer.key": key,
+                            "nora.profile.person_day": receipt["day"],
+                        },
+                    ) as otel_span:
+                        try:
+                            outcome = await runtime.run(adaptor=adaptor, key=key,
+                                                        batch=cast(Any, [*batch, *extra]))
+                        except BaseException as exc:
+                            otel_span.set_attribute("error.type", type(exc).__qualname__)
+                            otel_span.set_status(otel_trace.StatusCode.ERROR)
+                            raise
                     receipt.update(status=outcome.status, written=outcome.written)
                     print(json.dumps(receipt))
                     if outcome.status == "unavailable":
@@ -1123,17 +1102,10 @@ async def cmd_profile_window(args: argparse.Namespace) -> int:
             await deps.audit.aclose()
     return 0
 
-
 async def cmd_profile_report(args: argparse.Namespace) -> int:
     import functools
 
-    from nora.app.profile_spike import (
-        event_judge,
-        read_session_observations,
-        recorded_sessions,
-        report,
-        window,
-    )
+    from nora.app.profile_spike import event_judge, recorded_sessions, report, window
     try:
         since, until = window(args.since, args.until)
     except ValueError as exc:
@@ -1145,7 +1117,6 @@ async def cmd_profile_report(args: argparse.Namespace) -> int:
         person = persons.by_person.get(pid)
         return person.name if person else "unknown participant"
     if args.judge:
-        _profile_tracing(cfg)
         from nora.agent.structured import build_structured_model
         if cfg.evals.judge_model == cfg.dreamer_model():
             raise CliError("events-as-traits judge must differ from the writer model")
@@ -1154,12 +1125,17 @@ async def cmd_profile_report(args: argparse.Namespace) -> int:
             model_id=cfg.endpoint("eval_judge", cfg.evals.judge_model)[2],
             max_tokens=128, temperature=0)
         judge = functools.partial(event_judge, model=model, name_of=name_of)
-    observations = (json.loads(args.sessions.read_text()) if args.sessions else
-        await read_session_observations(host=cfg.evals.langfuse.host,
-            headers_env=cfg.evals.langfuse.headers_env, since=since, until=until))
-    if isinstance(observations, dict):
-        observations = observations.get("data")
-    sessions = recorded_sessions(observations) if observations is not None else None
+    sessions = None
+    if args.sessions:
+        try:
+            rows = json.loads(args.sessions.read_text())
+            if isinstance(rows, dict):
+                rows = rows.get("data")
+            if not isinstance(rows, list):
+                raise ValueError("expected a list of session receipts")
+            sessions = recorded_sessions(rows)
+        except (OSError, ValueError) as exc:
+            raise CliError(f"Cannot read the session receipts: {exc}") from exc
     engine = create_readonly_sql_engine(_database_url(cfg))
     from nora.infra.sql.profile_inputs import SqlProfileInputs
     from nora.infra.sql.social_stream import readable_social_store
@@ -1298,7 +1274,6 @@ async def cmd_unified_backfill(args: argparse.Namespace) -> int:
         if invalid:
             raise CliError(
                 f"--apply requires positive finite values: {', '.join(invalid)}")
-        _profile_tracing(cfg)
         deps = await build_dependencies(cfg)
         engine = create_sql_engine(_database_url(cfg))
         try:

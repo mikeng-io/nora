@@ -83,20 +83,18 @@ class _Lessons:
 
 
 def _wake_memory() -> Any:
+
     from nora.app.cognition_memory import WakeMemory
-    from nora.obs.metrics import Metrics
     from nora.testing.comprehend import InMemoryComprehendRecords
     from nora.testing.memory_graph import FakeMemoryGraph
     return WakeMemory(
-        graph=FakeMemoryGraph(), records=InMemoryComprehendRecords(),
-        metrics=Metrics())
+        graph=FakeMemoryGraph(), records=InMemoryComprehendRecords())
 
 
 async def _tools() -> list[Any]:
     from datetime import UTC, datetime
 
     from nora.app.gatherings import GatheringService
-    from nora.obs.metrics import Metrics
     from nora.testing.gatherings import FakeGatheringStore
     from nora.testing.memo_store import InMemoryMemoStore
     from nora.testing.note_store import InMemoryNoteStore
@@ -135,7 +133,6 @@ async def _tools() -> list[Any]:
         room_proactive=lambda platform, conversation_id: True,
         max_pending_per_requester=20, remind_min_lead_seconds=120,
         remind_max_horizon_days=30,
-        metrics=Metrics(),
         documents=object(), documents_context=object(),
         lessons=_Lessons(),
     )

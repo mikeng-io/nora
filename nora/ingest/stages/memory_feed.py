@@ -18,6 +18,7 @@ from typing import Any
 from nora.domain.external_files import render_file_links
 from nora.domain.models import EditedMessage, NormalizedMessage, PersonRef
 from nora.domain.ports import MemoryStore
+from nora.infra.honcho.client import FEED_OUTCOMES
 
 
 def edit_text(*, body: str, first_body: str | None) -> str:
@@ -38,7 +39,6 @@ async def run(
     message: NormalizedMessage,
     person: PersonRef | None,
     memory: MemoryStore,
-    metrics: Any,
     spawn: Callable[[Coroutine[Any, Any, Any]], None],
     edited: EditedMessage | None = None,
     absorbed: bool = True,
@@ -71,13 +71,13 @@ async def run(
     spawn(_feed(
         memory=memory, peer_id=person.honcho_peer_id, text=text,
         conversation_id=message.conversation_id, metadata=metadata,
-        metrics=metrics, on_effect_start=on_effect_start,
+        on_effect_start=on_effect_start,
     ))
 
 
 async def _feed(
     *, memory: MemoryStore, peer_id: str, text: str, conversation_id: str,
-    metadata: dict[str, object], metrics: Any,
+    metadata: dict[str, object],
     on_effect_start: Callable[[], Any] | None = None,
 ) -> str:
     await memory.ensure_peer(peer_id=peer_id, conversation_id=conversation_id)
@@ -92,7 +92,7 @@ async def _feed(
         peer_id=peer_id, text=text, conversation_id=conversation_id,
         metadata=metadata,
     )
-    metrics.inc("honcho_feed_success" if ok else "honcho_feed_failure")
+    FEED_OUTCOMES.add(1, {"outcome": "ok" if ok else "unavailable"})
     # `feed` POSTs; a False may mean the post landed and the response was
     # lost — an UNCONFIRMED effect a durable caller must not blindly replay.
     return "fed" if ok else "feed_unconfirmed"

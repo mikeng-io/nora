@@ -19,7 +19,7 @@ from nora.domain.blocks import speaker_label
 from nora.domain.media import GifCandidate
 from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.domain.ports import OutboundAttachment
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 NOD = GifCandidate("giphy", "nod-1", "Dog Nodding", "A dog nods slowly", ("nod",), "g")
 CLAP = GifCandidate("giphy", "clap-1", "Slow Clap", "Someone claps slowly", ("clap",), "g")
@@ -73,15 +73,15 @@ class _Gifs:
 
 
 def _picker(model, gifs=None, prompts=None, timeout=1.0):
-    metrics = Metrics()
+    metrics = metric_readback()
     return ReactionPicker(
         client=model, prompts=prompts or _Prompts(), gifs=gifs or _Gifs(NOD, CLAP),
-        metrics=metrics, timeout_seconds=timeout,
+        timeout_seconds=timeout,
     ), metrics
 
 
-def _count(metrics: Metrics, outcome: str) -> float:
-    return metrics.get("nora_reaction_total", outcome=outcome)
+def _count(metrics: RecordedMetrics, outcome: str) -> float:
+    return metrics.get("nora.agent.reaction", state=outcome)
 
 
 async def test_a_gif_it_judged_and_picked_comes_back_with_its_mode() -> None:

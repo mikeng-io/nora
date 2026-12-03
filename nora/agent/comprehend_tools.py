@@ -13,6 +13,7 @@ from types import MappingProxyType
 from typing import Any
 from urllib.parse import unquote
 
+from opentelemetry.metrics import get_meter
 from strands.types._events import ToolResultEvent
 from strands.types.tools import AgentTool, ToolSpec, ToolUse
 
@@ -23,6 +24,11 @@ from nora.domain.blocks import speaker_name
 from nora.domain.comprehend import EGRESS_REASONS
 from nora.domain.management import Scope
 from nora.domain.memory_graph import Source
+
+_meter = get_meter(__name__)
+_COMPREHEND_EGRESS_REFUSALS = _meter.create_counter("nora.comprehend.egress.refusals")
+_COMPREHEND_WEB_LOOKUPS = _meter.create_counter("nora.comprehend.web.lookups")
+
 
 log = logging.getLogger(__name__)
 
@@ -72,7 +78,6 @@ class LookupState:
     unit: str
     session_id: int
     records: Any
-    metrics: Any
     private_names: tuple[str, ...]
     persons: tuple[str, ...] = ()
     #: Agenda room scopes whose source-person nicknames the session can disclose;
@@ -202,7 +207,7 @@ class ComprehendRead(AgentTool):
                 if reason not in EGRESS_REASONS:
                     raise ValueError("unknown egress refusal")
                 await state.records.record_refusal(state.session_id, "egress", reason)
-                state.metrics.inc("nora_comprehend_egress_refusals_total", reason=reason)
+                _COMPREHEND_EGRESS_REFUSALS.add(1, {"reason": reason})
                 yield self._event(
                     tool_use,
                     {
@@ -215,7 +220,7 @@ class ComprehendRead(AgentTool):
             # No await between checking and increment: parallel tool calls share the cap.
             if name in state.limits:
                 state.used[name] = state.used.get(name, 0) + 1
-            state.metrics.inc("nora_comprehend_web_lookups_total", tool=name)
+            _COMPREHEND_WEB_LOOKUPS.add(1, {"tool": name})
         async for event in self._inner.stream(tool_use, invocation_state, **kwargs):
             answer = _result_of(event)
             if name in ("memory_search", "memory_read"):

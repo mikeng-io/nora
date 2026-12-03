@@ -28,7 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Generic, TypeVar
 
-from ..obs.metrics import Metrics
+from opentelemetry.metrics import Counter
+
 from .frontmatter import texts_under
 
 T = TypeVar("T")
@@ -64,7 +65,7 @@ class DirectoryWatcher(Generic[T]):
     watcher never inspects the value it holds, which is what lets two callers
     with unrelated record types share one reload machine.
 
-    `failure_counter` is the caller's own Prometheus counter name, so each corpus
+    `failure_counter` is the corpus's OpenTelemetry counter, so each corpus
     counts its failures separately (the doctrine uses
     `nora_doctrine_reload_failures_total`). `subject` names the corpus in the log
     line for the same reason. Both are required — a shared
@@ -77,9 +78,8 @@ class DirectoryWatcher(Generic[T]):
         dir: Path,
         *,
         scan: Callable[[], T],
-        metrics: Metrics,
         subject: str,
-        failure_counter: str,
+        failure_counter: Counter,
         error: type[Exception],
         log: logging.Logger,
         glob: str = "*.md",
@@ -87,7 +87,6 @@ class DirectoryWatcher(Generic[T]):
     ) -> None:
         self._dir = Path(dir)
         self._scan = scan
-        self._metrics = metrics
         self._subject = subject
         self._failure_counter = failure_counter
         self._error = error
@@ -186,7 +185,7 @@ class DirectoryWatcher(Generic[T]):
         if not self._loaded:
             raise exc if isinstance(exc, self._error) else self._error(str(exc))
         self.failures += 1
-        self._metrics.inc(self._failure_counter)
+        self._failure_counter.add(1)
         # Advance the fingerprint so a broken file is not re-parsed on every read.
         with contextlib.suppress(OSError):
             self._fingerprint = self.fingerprint()

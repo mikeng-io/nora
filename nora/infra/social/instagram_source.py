@@ -67,7 +67,7 @@ from ...domain.social_stream import (
     StorySnapshot,
     published_location,
 )
-from ..trace_propagation import propagation_headers
+from ..service_auth import service_auth_headers
 from .instagram_client import _IGID_RE, _USERNAME_RE, _error_code, _is_cdn_url
 
 log = logging.getLogger("nora.social.instagram_source")
@@ -259,7 +259,7 @@ class InstagramSocialSource:
         timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
         async with (
             aiohttp.ClientSession(timeout=timeout) as session,
-            session.get(f"{self._base_url}{path}", headers=propagation_headers()) as response,
+            session.get(f"{self._base_url}{path}", headers=service_auth_headers()) as response,
         ):
             status = response.status
             text = await response.text()

@@ -21,7 +21,6 @@ from nora.agent.dreamer import UNIT_SAFE_TOOLS
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.domain.models import PersonRef
-from nora.obs.metrics import Metrics
 from nora.testing import FakeMemoryStore, FakeSocialProvider
 from tests.fakes import SinkSender
 
@@ -61,7 +60,7 @@ def _specs(linkedin, **turn) -> tuple:
     return ToolRegistry(social=linkedin, linkedin=linkedin).specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
         persons=_Persons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room, **turn,
+        room=room, **turn,
     )
 
 
@@ -248,7 +247,7 @@ async def test_switched_off_is_not_set_up_and_sends_nothing(tool, kwargs):
     specs = ToolRegistry(social=x_only, linkedin=None).specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
         persons=_Persons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room,
+        room=room,
     )
     out = await next(s.call for s in specs if s.name == tool)(**kwargs)
     assert out["status"] == "unavailable"

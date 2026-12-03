@@ -14,6 +14,9 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
+from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
+
 from nora.agent.catalog.surface import _AUDIT_TASKS
 from nora.agent.toolkit.results import _audit_safe, _record
 from nora.domain.computer import (
@@ -36,9 +39,12 @@ from nora.domain.models import (
     strip_mention_placeholders,
 )
 from nora.obs.logging import current_tag_id
-from nora.obs.tracing import current_span_ids
 
 log = logging.getLogger("nora.tools")
+COMPUTER_AUDIT_FAILURES = get_meter(__name__).create_counter(
+    "nora.computer.audit.failures",
+    description="Computer operations that could not record their audit evidence",
+)
 
 
 def _cctx__resolve_scope(c):
@@ -105,7 +111,7 @@ def _cctx__make_blob_row(c):
             return ref
         if c.blob_store is None:
             if c.computer_events is not None:
-                c.metrics.inc("nora_computer_audit_failures_total", tool=tool, stage="blob")
+                COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "blob"})
             ref["stored"] = False
             return ref
         try:
@@ -113,7 +119,7 @@ def _cctx__make_blob_row(c):
             ref["stored"] = True
         except Exception:
             log.exception("computer audit blob put failed (tool=%s); answering anyway", tool)
-            c.metrics.inc("nora_computer_audit_failures_total", tool=tool, stage="blob")
+            COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "blob"})
             ref["stored"] = False
         return ref
 
@@ -132,7 +138,9 @@ def _cctx__make_blob_row(c):
         output_ref: Mapping[str, object] | None = None,
         session_id: UUID | None = None,
     ) -> ComputerEvent:
-        trace_id, span_id = current_span_ids()
+        span_context = otel_trace.get_current_span().get_span_context()
+        trace_id = f"{span_context.trace_id:032x}" if span_context.is_valid else ""
+        span_id = f"{span_context.span_id:016x}" if span_context.is_valid else ""
         return ComputerEvent(
             id=uuid.uuid4(),
             operation_id=operation_id,
@@ -190,8 +198,8 @@ def _cctx__make_begin(c):
             )
         except Exception:
             log.exception("computer_events started append failed (tool=%s); refusing", tool)
-            c.metrics.inc("nora_computer_audit_failures_total", tool=tool, stage="row")
-            _record(c.metrics, tool, "unavailable")
+            COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "row"})
+            _record(tool, "unavailable")
             return False
         return True
 
@@ -209,7 +217,7 @@ def _cctx__make_begin(c):
         session_id: UUID | None = None,
     ) -> None:
         """Count the call and append its `finished` row."""
-        _record(c.metrics, tool, status)
+        _record(tool, status)
         await c._computer_append_finished(
             c._computer_row(
                 tool,
@@ -242,7 +250,7 @@ def _cctx__make_begin(c):
             log.exception(
                 "computer_events finished append failed (tool=%s); answering anyway", tool
             )
-            c.metrics.inc("nora_computer_audit_failures_total", tool=tool, stage="row")
+            COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "row"})
 
     c._computer_append_finished = _computer_append_finished
     return _cctx__make_off(c)
@@ -263,7 +271,7 @@ def _cctx__make_off(c):
                 result={("reason"): "off"},
             )
         elif c.computer_events is None:
-            _record(c.metrics, tool, "unavailable")
+            _record(tool, "unavailable")
 
     c._computer_off = _computer_off
     c.computer_live = is_live_actor(c.computer_actor)
@@ -291,7 +299,7 @@ def _cctx__make_session(c):
             )
         except Exception:
             log.exception("computer session continue_or_open failed (tool=%s)", tool)
-            c.metrics.inc("nora_computer_audit_failures_total", tool=tool, stage="session")
+            COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "session"})
             return None
         if found is None:
             return None
@@ -346,7 +354,7 @@ def _cctx__make_lease(c):
         )
         request = {"key": key, "for_tool": tool, "for_operation": str(operation_id)}
         if lease is None:
-            _record(c.metrics, tool, "unavailable")
+            _record(tool, "unavailable")
             await c._computer_append_finished(
                 c._computer_row(
                     "computer_lease",
@@ -379,7 +387,7 @@ def _cctx__make_lease(c):
                 )
         except Exception:
             log.exception("computer lease row failed (tool=%s); running anyway", tool)
-            c.metrics.inc("nora_computer_audit_failures_total", tool=tool, stage="lease")
+            COMPUTER_AUDIT_FAILURES.add(1, {"tool": tool, "stage": "lease"})
         try:
             yield None
         finally:
@@ -521,7 +529,6 @@ def build_computer_ctx(deps):
         dream_adaptor=deps.dream_adaptor,
         fire_turn=deps.fire_turn,
         grant=deps.grant,
-        metrics=deps.metrics,
         question=deps.question,
         relay_turn=deps.relay_turn,
         room=deps.room,

@@ -27,7 +27,7 @@ from strands.models.model import Model
 
 from nora.agent import factory
 from nora.agent.dreamer import AdaptorBudget, AdaptorGrant, DreamerRuntime
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.unit.test_dream_memory_budget import (
     ENVELOPE,
     _Adaptor,
@@ -109,11 +109,11 @@ class _RecordingStore:
         self.rows.append(observation)
 
 
-async def _run(*, reasons: bool) -> tuple[_RecordingStore, Metrics]:
+async def _run(*, reasons: bool) -> tuple[_RecordingStore, RecordedMetrics]:
     tools = _Tools(["about"])
     model = _ReasoningModel(reasons=reasons, script=["about", None])
     store = _RecordingStore()
-    metrics = Metrics()
+    metrics = metric_readback()
     runtime = DreamerRuntime(
         models=_Models(model),
         instructions=_Instructions(),
@@ -121,7 +121,6 @@ async def _run(*, reasons: bool) -> tuple[_RecordingStore, Metrics]:
         budgets={"proactive": BUDGET},
         default_budget=BUDGET,
         retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
-        metrics=metrics,
         model_name="scripted",
         grants={"proactive": _REMIND_GRANT()},
         store_timeout_seconds=10.0,
@@ -133,7 +132,7 @@ async def _run(*, reasons: bool) -> tuple[_RecordingStore, Metrics]:
     return store, metrics
 
 
-async def test_a_tool_using_dreamer_run_that_reasons_is_recorded_by_adaptor():
+async def test_a_tool_using_dreamer_run_that_reasons_is_recorded_by_adaptor(recorded_metrics):
     """THE DREAMER PROBE.
 
     Two model calls: the first asks `about`, the second answers. The second is
@@ -144,7 +143,7 @@ async def test_a_tool_using_dreamer_run_that_reasons_is_recorded_by_adaptor():
     the instrument exists to answer, and on a loop that runs once a day per
     adaptor, "dreamer" alone would be the wrong grain.
     """
-    store, metrics = await _run(reasons=True)
+    store, _metrics = await _run(reasons=True)
 
     (row,) = store.rows
     assert row.path == "dreamer:proactive"
@@ -156,21 +155,21 @@ async def test_a_tool_using_dreamer_run_that_reasons_is_recorded_by_adaptor():
         "config change moved the exposure onto"
     )
     assert (row.model, row.reasoning_effort) == ("nora-dream", "low")
-    assert metrics.get(
-        "nora_reasoning_strip_total", path="dreamer:proactive", outcome="stripped"
+    assert recorded_metrics.get(
+        'nora.reasoning.strip', path="dreamer:proactive", carry="stripped"
     ) == 1
 
 
-async def test_the_same_dreamer_run_with_no_reasoning_is_recorded_as_clean():
+async def test_the_same_dreamer_run_with_no_reasoning_is_recorded_as_clean(recorded_metrics):
     """The control. Identical run, identical call count, one different model —
     and the row still lands, because the denominator is what makes a later zero
     mean «measured» rather than «nothing ran»."""
-    store, metrics = await _run(reasons=False)
+    store, _metrics = await _run(reasons=False)
 
     (row,) = store.rows
     assert row.continuation_calls == 1
     assert row.strip_calls == 0
     assert row.reasoning_effort == "none"
-    assert metrics.get(
-        "nora_reasoning_strip_total", path="dreamer:proactive", outcome="clean"
+    assert recorded_metrics.get(
+        'nora.reasoning.strip', path="dreamer:proactive", carry="clean"
     ) == 1

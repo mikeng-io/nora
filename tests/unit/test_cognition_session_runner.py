@@ -217,11 +217,9 @@ async def test_a_wake_at_call_is_recorded_with_a_minted_ref():
 
 def wake_memory():
     from nora.app.cognition_memory import WakeMemory
-    from nora.obs.metrics import Metrics
     from nora.testing.comprehend import InMemoryComprehendRecords
     from nora.testing.memory_graph import FakeMemoryGraph
-    return WakeMemory(graph=FakeMemoryGraph(), records=InMemoryComprehendRecords(),
-                      metrics=Metrics())
+    return WakeMemory(graph=FakeMemoryGraph(), records=InMemoryComprehendRecords())
 
 
 def proposal(items=None):
@@ -1132,7 +1130,7 @@ async def test_mixed_agenda_keeps_message_room_and_author():
     assert "Generated room plan" in state.graph_text
 
 
-async def test_identifier_graph_node_is_dropped_from_wake_input():
+async def test_identifier_graph_node_is_dropped_from_wake_input(recorded_metrics):
     from nora.domain.cognition_ground import Grounding, RecordItem
     from nora.domain.memory_graph import Entity, Relation, pointer_entity
     from nora.testing.cognition_grounding import StaticGrounder
@@ -1155,7 +1153,7 @@ async def test_identifier_graph_node_is_dropped_from_wake_input():
     inspection = await runner.inspect(view=view, now_ms=NOW)
     assert "Generated safe message" in inspection["agenda"]
     assert identifier not in inspection["agenda"]
-    assert memory.metrics.get("nora_errors_total", stage="wake_prefetch") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="wake_prefetch") == 1
     assert agent.calls == 0
     memory.content_checks = False
     inspection = await runner.inspect(view=view, now_ms=NOW)
@@ -1166,7 +1164,6 @@ async def test_native_transcript_rendered_file_text_is_the_proposals_evidence():
     from nora.agent.room import Room as ToolRoom
     from nora.agent.tools import build_tool_specs
     from nora.domain.models import NormalizedMessage
-    from nora.obs.metrics import Metrics
     from nora.persons import Persons
     from nora.testing import FakeMemoryStore, FakeRecordStore, FakeRosterSource
     from tests.fakes import SinkSender
@@ -1192,7 +1189,7 @@ async def test_native_transcript_rendered_file_text_is_the_proposals_evidence():
         specs = build_tool_specs(
             store=store, conversation_id="home-room", conversation_type="group",
             persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-            metrics=Metrics(), room=room, transit_source=None,
+            room=room, transit_source=None,
             clock=lambda: datetime.fromtimestamp(NOW / 1000, UTC),
             on_rows=kw["on_rows"])
         native = next(spec.call for spec in specs if spec.name == "load_transcript")
@@ -1236,7 +1233,7 @@ async def test_wall_clock_timeout_names_the_terminal_bound(monkeypatch):
     from opentelemetry import context
 
     from nora.app.cognition_session import SessionTimeoutError
-    from nora.obs.tracing import EVAL_EVIDENCE_KEY
+    from nora.obs.eval_context import EVAL_EVIDENCE_KEY
 
     runner, _, fake = _runner()
     runner._budget = replace(BUDGET, timeout_seconds=0.01)
@@ -1282,7 +1279,7 @@ async def test_inspection_social_read_scope_uses_expanded_rendered_sources():
     from nora.domain.cognition_ground import Grounding, SocialLine
     from nora.domain.comprehend import ComprehendItem
     from nora.domain.memory_graph import Source, WorkItem
-    from nora.obs.tracing import EVAL_EVIDENCE_KEY
+    from nora.obs.eval_context import EVAL_EVIDENCE_KEY
     from nora.testing.cognition_grounding import StaticGrounder
     from scripts.memory_graph_spike import recorded_fact_sessions
 
@@ -1328,7 +1325,7 @@ async def test_session_manifest_keeps_pending_stimulus_refs():
 
     from opentelemetry import context
 
-    from nora.obs.tracing import EVAL_EVIDENCE_KEY
+    from nora.obs.eval_context import EVAL_EVIDENCE_KEY
 
     runner, _, agent = _runner()
     pending = (_pending("unit-1")[0], replace(_pending("unit-1", 2)[1],

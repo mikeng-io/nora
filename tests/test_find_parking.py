@@ -87,7 +87,6 @@ def _find_parking(route_source, *, parking_source=None, street=None, presence=No
     from nora.agent.tools import build_tools
     from nora.agent.whereis import Circle
     from nora.domain.models import PersonRef
-    from nora.obs.metrics import Metrics
     from nora.persons import Persons
 
     tyler = PersonRef(person_id="p_tyler", name="Tyler", honcho_peer_id="p_tyler",
@@ -95,7 +94,7 @@ def _find_parking(route_source, *, parking_source=None, street=None, presence=No
     persons = Persons(by_person={"p_tyler": tyler}, index={})
     tools = build_tools(
         store=None, conversation_id="g1", conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None,
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
         transit_source=None, route_source=route_source,

@@ -32,11 +32,17 @@ import logging
 import time
 from dataclasses import dataclass
 
+from opentelemetry.metrics import get_meter
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app.assess_dq import run_deterministic_checks
 from nora.domain.assess import AssessReport, DqCheckResult
 from nora.infra.sql.assess import SqlAssessReportStore
+
+_meter = get_meter(__name__)
+_DQ_ERRORS = _meter.create_counter("nora.dq.errors")
+_DQ_FAILURES = _meter.create_counter("nora.dq.failures")
+
 
 log = logging.getLogger("nora.app.assess_run")
 
@@ -56,7 +62,6 @@ async def run_nightly(
     engine: AsyncEngine, *, mode: str, record: bool = True,
     rollup_builds: tuple[int, int] | None = None,
     rollup_window_ms: tuple[int, int] = (0, 0),
-    metrics: object | None = None,
 ) -> NightlyReport:
     if mode != "on":
         raise AssessDisabledError('[assess] mode is "off"; set it to "on" first')
@@ -66,12 +71,11 @@ async def run_nightly(
             conn, rollup_builds=rollup_builds, rollup_window_ms=rollup_window_ms,
         )
     report = AssessReport(kind="nightly_dq", run_at_ms=run_at_ms, results=results)
-    if metrics is not None:
-        for r in results:
-            if r.status == "fail":
-                metrics.inc("nora_dq_failures_total", check=r.check)  # type: ignore[attr-defined]
-            elif r.status == "error":
-                metrics.inc("nora_dq_errors_total", check=r.check)  # type: ignore[attr-defined]
+    for r in results:
+        if r.status == "fail":
+            _DQ_FAILURES.add(1, {"check": r.check})
+        elif r.status == "error":
+            _DQ_ERRORS.add(1, {"check": r.check})
     if record:
         await SqlAssessReportStore(engine).record(report)
     return NightlyReport(report=report, recorded=record)

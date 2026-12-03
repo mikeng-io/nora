@@ -21,6 +21,7 @@ from datetime import datetime, tzinfo
 from typing import TYPE_CHECKING, Annotated, Any, Literal, get_args
 from uuid import NAMESPACE_URL, uuid5
 
+from opentelemetry.metrics import get_meter
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from nora.agent.fetch_watch import GraphFetched
@@ -42,6 +43,9 @@ from nora.domain.memory_graph import (
     WorkItem,
 )
 from nora.domain.prompt import contains_source_span
+
+COMPREHEND_REFUSED_PARTS = get_meter(__name__).create_counter("nora.comprehend.refused.parts")
+
 
 log = logging.getLogger(__name__)
 
@@ -261,16 +265,14 @@ def proposal_scope(
 class MemoryProposalAdmission:
     """Admission only; the wake owns the model session and its clock."""
 
-    def __init__(self, *, graph: MemoryGraph, records: Any, metrics: Any) -> None:
-        self.graph, self.records, self.metrics = graph, records, metrics
+    def __init__(self, *, graph: MemoryGraph, records: Any) -> None:
+        self.graph, self.records = graph, records
 
     async def _refuse(self, session: int, part: str, reason: str) -> None:
         if part not in PARTS or reason not in REFUSAL_REASONS:
             raise ValueError("unknown comprehend refusal")
         await self.records.record_refusal(session, part, reason)
-        if self.metrics is not None:
-            self.metrics.inc(
-                "nora_comprehend_refused_parts_total", part=part, reason=reason)
+        COMPREHEND_REFUSED_PARTS.add(1, {"part": part, "reason": reason})
 
     def _endpoint(
         self, value: Endpoint, work: WorkItem, scope: Scope,

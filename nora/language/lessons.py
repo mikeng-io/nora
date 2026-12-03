@@ -43,6 +43,8 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import Protocol
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.culture import Citable, Episode, RoomMessage
 from nora.domain.lessons import (
     LESSON_MIN_EPISODES,
@@ -52,7 +54,11 @@ from nora.domain.lessons import (
     is_correction,
 )
 from nora.language.character import CharacterRoom
-from nora.obs.metrics import Metrics
+
+_meter = get_meter(__name__)
+_LESSONS_CORRECTION_WAKE = _meter.create_counter("nora.lessons.correction.wake")
+_LESSONS_SESSION = _meter.create_counter("nora.lessons.session")
+
 
 log = logging.getLogger(__name__)
 
@@ -273,7 +279,7 @@ class CognitionLessons:
         keys: Mapping[str, LessonsKey], cursor: _Cursor,
         batch_limit: int, horizon_seconds: int,
         name_of: Callable[[str | None], str],
-        clock_ms: Callable[[], int], metrics: Metrics | None = None,
+        clock_ms: Callable[[], int],
     ) -> None:
         self._evidence = evidence
         self._book = book
@@ -284,7 +290,6 @@ class CognitionLessons:
         #: A reply's or correction's author by `person_id` (the roster's name).
         self._name_of = name_of
         self._clock = clock_ms
-        self._metrics = metrics
 
     def _key_for(self, unit: str) -> str:
         if unit not in self._keys:
@@ -298,8 +303,8 @@ class CognitionLessons:
             consolidator_name=LESSONS_ADAPTOR_NAME, scope_id=key)
         view = await self._evidence.session_view(
             key=key, after=after, limit=self._batch_limit, name_of=self._name_of)
-        if view.corrections and self._metrics is not None:
-            self._metrics.inc("nora_lessons_correction_wake_total")
+        if view.corrections:
+            _LESSONS_CORRECTION_WAKE.add(1)
         return view
 
     def verbs(
@@ -309,19 +314,17 @@ class CognitionLessons:
         """`lesson_write` and `lesson_retire`, bound to this session's
         `citable` (what it was SHOWN, or empty when the read failed, so a
         citation is refused rather than unchecked)."""
-        metrics = self._metrics
 
         def _count(verb: str) -> None:
-            if metrics is not None:
-                metrics.inc("nora_lessons_session_total",
-                            outcome=("written" if verb == "lesson_write"
-                                     else "retired"))
+            _LESSONS_SESSION.add(1, {
+                "event": 'written' if verb == 'lesson_write' else 'retired',
+            })
 
         return self._book.verbs(
             unit=unit, citable=citable, established_by=established_by,
             instruction_sha256=instruction_sha256, model=model,
             handles=handles,
-            on_ok=_count if metrics is not None else None,
+            on_ok=_count,
         )
 
     async def take(self, *, unit: str, view: LessonEvidenceView) -> None:
@@ -347,9 +350,8 @@ class CognitionLessons:
             )
             if out.get("status") == "ok":
                 retired += 1
-        if retired and self._metrics is not None:
+        if retired:
             if "decayed" not in LESSONS_OUTCOMES:
                 raise ValueError("decayed is outside the outcome vocabulary")
-            self._metrics.inc(
-                "nora_lessons_session_total", float(retired), outcome="decayed")
+            _LESSONS_SESSION.add(float(retired), {"event": 'decayed'})
         return retired

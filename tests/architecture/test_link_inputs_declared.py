@@ -28,7 +28,6 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.link_owners import LINK_OWNERS
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
-from nora.obs.metrics import Metrics
 from nora.testing import FakeMemoryStore
 from tests.fakes import SinkSender
 
@@ -52,7 +51,7 @@ def _built_specs():
     return ToolRegistry().specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
         persons=_NoPersons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room,
+        room=room,
     )
 
 

@@ -49,7 +49,7 @@ class StoresWiring:
     computer_token: Any
 
 
-def stores(cfg: Any, engine: Any, metrics: Any)-> StoresWiring:
+def stores(cfg: Any, engine: Any) -> StoresWiring:
 
     # The computer audit log (DEC-243). Built UNCONDITIONALLY, like `tool_call_log_store`:
     # the computer tools write a row on every call, `unavailable` included, so a call made
@@ -71,10 +71,8 @@ def stores(cfg: Any, engine: Any, metrics: Any)-> StoresWiring:
         from nora.infra.computer.client import ComputerdRuntime
 
         computer_token = _computer_token(cfg)
-        # The computer as a metric (DEC-261): built ONLY here, so with `[computer] enabled =
-        # false` there is no `nora_computer_up` series at all (not applicable, which is not
-        # down) and no zero-valued calls series either. `prime()` creates them at zero, so a…
-        computer_metrics = ComputerMetrics(metrics, audit_tools=COMPUTER_TOOLS)
+        # An enabled runtime starts with zero counters. The gauge needs its first probe.
+        computer_metrics = ComputerMetrics(audit_tools=COMPUTER_TOOLS)
         computer_metrics.prime()
         computer = ComputerdRuntime(
             base_url=cfg.computer.base_url,
@@ -117,7 +115,7 @@ async def scoped(
     allowlist: Any, background: Any, computer_context: Any,
     cfg: Any, clock: Any, compute_jobs: Any, computer: Any,
     computer_events: Any, computer_metrics: Any, computer_probe: Any,
-    computer_token: Any, engine: Any, metrics: Any, op_clock: Any,
+    computer_token: Any, engine: Any, op_clock: Any,
     owner: Any = None,
 ) -> ScopedWiring:
     """The scoped computer's wiring — every queue field empty while it is off."""
@@ -143,7 +141,7 @@ async def scoped(
             computer_context=computer_context, computer_events=computer_events,
             computer_redis=rt.computer_redis, computer_segments=rt.computer_segments,
             computer_tasks=rt.computer_tasks, computer_token=computer_token,
-            lifecycle=rt.lifecycle, metrics=metrics, op_clock=op_clock,
+            lifecycle=rt.lifecycle, op_clock=op_clock,
             scoped_cfg=cfg.computer.scoped, tabs=browser_tabs,
         )
         if owner is not None:
@@ -264,7 +262,7 @@ def _close_scoped_acquisition(
 
 async def _scoped_computer_queues(
     allowlist, background, clock, compute_jobs, computer, computer_context, computer_events,
-    computer_redis, computer_segments, computer_tasks, computer_token, lifecycle, metrics,
+    computer_redis, computer_segments, computer_tasks, computer_token, lifecycle,
     op_clock, scoped_cfg, tabs,
 ) -> ScopedQueuesWiring:
     """The admission FIFO, task backend, queue runner and tab manager."""
@@ -325,7 +323,6 @@ async def _scoped_computer_queues(
             tasks=computer_tasks,
             redis=computer_redis,
             clock=op_clock,
-            metrics=metrics,
             on_terminal=_deliver_computer_task,
             reconcile=_reconcile_scope,
             executors=computer_segments,
@@ -452,7 +449,7 @@ class ContextWiring:
 def context(
     allowlist: Any, browser_tabs: Any, cfg: Any, computer: Any,
     computer_events: Any, computer_scope_for: Any, computer_sessions: Any,
-    computer_tasks: Any, metrics: Any,
+    computer_tasks: Any,
 ) -> ContextWiring:
     # `<computer>`: the one reader the tag
     # path and the fire path share. `None` while `[computer]` is off, so no
@@ -469,7 +466,6 @@ def context(
                 lapsed_visible=timedelta(hours=cfg.computer.sessions.lapsed_visible_hours),
             ),
             clock=lambda: datetime.now(UTC),
-            metrics=metrics,
             unit_for=_note_unit_of(allowlist),
             # The scoped runtime's canonical resolver wins over `unit_for`
             # when wired: a DM room's block reads ITS scope, a group's its
@@ -566,7 +562,7 @@ class DispatchWiring:
 
 def dispatch(
     allowlist: Any, audit: Any, compute_backends: Any, computer_queue_runner: Any,
-    computer_scope_for: Any, computer_task_backend: Any, memory: Any, metrics: Any,
+    computer_scope_for: Any, computer_task_backend: Any, memory: Any,
     persons: Any, registry: Any, rosters: Any, tool_registry: Any,
     access: Any = None,
 ) -> DispatchWiring:
@@ -581,7 +577,6 @@ def dispatch(
             store=audit,
             persons=persons,
             honcho=memory,
-            metrics=metrics,
             rosters=rosters,
             self_ids=registry.self_aliases(),
             # Re-admission is decided at EXECUTION time: current policy and
@@ -606,7 +601,7 @@ class SweeperWiring:
 
 
 def sweeper(
-    cfg, computer, computer_events, computer_leases, computer_sessions, metrics,
+    cfg, computer, computer_events, computer_leases, computer_sessions,
 ) -> SweeperWiring:
     computer_sweeper = (
         ComputerSessionSweeper(
@@ -620,7 +615,6 @@ def sweeper(
                 idle_after=timedelta(minutes=cfg.computer.sessions.idle_after_minutes),
             ),
             clock=lambda: datetime.now(UTC),
-            metrics=metrics,
         )
         if computer is not None
         else None

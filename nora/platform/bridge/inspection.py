@@ -40,23 +40,58 @@ import datetime as _dt
 import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal, get_args
 
 import sqlalchemy as sa
+from opentelemetry.metrics import get_meter
 
-from .telemetry import (
-    ACTION_OPS,
-    ACTION_OUTCOMES,
-    INSPECTION_RESULTS,
-    LIFECYCLE_EVENTS,
-    WORK_OUTCOMES,
-    InspectionResult,
+from nora.domain.outcomes import Outcome
+
+from .telemetry import BRIDGE_QUEUE_EVENTS, LIFECYCLE_EVENTS
+
+BRIDGE_INSPECTIONS = get_meter(__name__).create_counter("nora.bridge.inspections")
+
+
+_meter = get_meter(__name__)
+BRIDGE_ACTIONS = _meter.create_counter("nora.bridge.actions")
+BRIDGE_WORK_ATTEMPTS = _meter.create_counter("nora.bridge.work.attempts")
+BRIDGE_QUEUE_WAIT = _meter.create_histogram(
+    "nora.bridge.queue.wait", unit="s",
+    explicit_bucket_boundaries_advisory=(0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30),
 )
+_BRIDGE_DEFERRED_WORK_ENTRIES = _meter.create_gauge("nora.bridge.deferred.work.entries")
+_BRIDGE_QUEUE_PENDING_ENTRIES = _meter.create_gauge("nora.bridge.queue.pending.entries")
+_BRIDGE_QUEUE_PENDING_OLDEST = _meter.create_gauge(
+    "nora.bridge.queue.pending.oldest",
+    unit="s",
+)
+_BRIDGE_QUEUE_WAITING_ENTRIES = _meter.create_gauge("nora.bridge.queue.waiting.entries")
+_BRIDGE_QUEUE_WAITING_OLDEST = _meter.create_gauge(
+    "nora.bridge.queue.waiting.oldest",
+    unit="s",
+)
+_BRIDGE_RETAINED_ACTIONS = _meter.create_gauge("nora.bridge.retained.actions")
+_BRIDGE_RETAINED_WORK_ENTRIES = _meter.create_gauge("nora.bridge.retained.work.entries")
+
 
 log = logging.getLogger("nora.platform.bridge.inspection")
 
 CONSUMER_GROUP = "nora-v1"
 _STREAM_PREFIX = "nq:in:"
+
+WorkOutcome = Literal[
+    "done", "intentional_skip", "retryable_failure", "failed_retained",
+    "uncertain", "cancelled",
+]
+WORK_OUTCOMES: frozenset[str] = frozenset(get_args(WorkOutcome))
+
+ActionOutcome = Literal["confirmed", "rejected", "unsupported", "uncertain"]
+ACTION_OUTCOMES: frozenset[str] = frozenset(get_args(ActionOutcome))
+
+ACTION_OPS: frozenset[str] = frozenset({"send", "react", "edit", "typing"})
+
+InspectionResult = Outcome
+INSPECTION_RESULTS: frozenset[Outcome] = frozenset(get_args(InspectionResult))
 
 #: `bridge_work` states that mean unfinished obligations (deferred depth) vs
 #: terminal-but-retained evidence (failure retention). Terminal states
@@ -133,11 +168,10 @@ class QueueInspector:
     """
 
     def __init__(self, redis: Any, *, engine: Any = None,
-                 metrics: Any = None, group: str = CONSUMER_GROUP,
+                 group: str = CONSUMER_GROUP,
                  page_size: int = 500, max_pages: int = 10) -> None:
         self._redis = redis
         self._engine = engine
-        self._metrics = metrics
         self._group = group
         self._page = page_size
         self._max_pages = max_pages
@@ -371,44 +405,51 @@ class QueueInspector:
         agree: an invalid backlog gauge is omitted, never reset to zero and
         never a capped lower bound passed off as exact —
         docs/design/platform/README.md"""
-        if self._metrics is None:
-            return
-        m, platform = self._metrics, inspection.platform
+        platform = inspection.platform
         if inspection.status != "unavailable":
             if inspection.waiting_entries is not None:
-                m.gauge("nora_bridge_queue_waiting_entries",
-                        inspection.waiting_entries, platform=platform)
+                _BRIDGE_QUEUE_WAITING_ENTRIES.set(
+                    inspection.waiting_entries,
+                    {"platform": platform},
+                )
             if (inspection.waiting_oldest_ms is not None
                     or inspection.waiting_entries == 0):
-                m.gauge("nora_bridge_queue_waiting_oldest_seconds",
-                        (inspection.waiting_oldest_ms or 0) / 1000,
-                        platform=platform)
+                _BRIDGE_QUEUE_WAITING_OLDEST.set(
+                    (inspection.waiting_oldest_ms or 0) / 1000,
+                    {"platform": platform},
+                )
             if inspection.pending_entries is not None:
-                m.gauge("nora_bridge_queue_pending_entries",
-                        inspection.pending_entries, platform=platform)
+                _BRIDGE_QUEUE_PENDING_ENTRIES.set(
+                    inspection.pending_entries,
+                    {"platform": platform},
+                )
             if (inspection.pending_oldest_ms is not None
                     or inspection.pending_entries == 0):
-                m.gauge("nora_bridge_queue_pending_oldest_seconds",
-                        (inspection.pending_oldest_ms or 0) / 1000,
-                        platform=platform)
+                _BRIDGE_QUEUE_PENDING_OLDEST.set(
+                    (inspection.pending_oldest_ms or 0) / 1000,
+                    {"platform": platform},
+                )
             if inspection.db_status == "ok":
                 for state in sorted(_DEFERRED_STATES):
-                    m.gauge("nora_bridge_deferred_work_entries",
-                            inspection.deferred.get(state, 0),
-                            platform=platform, state=state)
+                    _BRIDGE_DEFERRED_WORK_ENTRIES.set(
+                        inspection.deferred.get(state, 0),
+                        {"platform": platform, "state": state},
+                    )
                 for state in sorted(_RETAINED_STATES):
-                    m.gauge("nora_bridge_retained_work_entries",
-                            inspection.retained.get(state, 0),
-                            platform=platform, state=state)
+                    _BRIDGE_RETAINED_WORK_ENTRIES.set(
+                        inspection.retained.get(state, 0),
+                        {"platform": platform, "state": state},
+                    )
             if inspection.uncertain_actions is not None:
-                m.gauge("nora_bridge_retained_actions",
-                        inspection.uncertain_actions,
-                        platform=platform, state="uncertain")
-        m.inc("nora_bridge_inspections_total",
-              platform=platform, result=inspection.status)
+                _BRIDGE_RETAINED_ACTIONS.set(
+                    inspection.uncertain_actions,
+                    {"platform": platform, "state": 'uncertain'},
+                )
+        outcome: Outcome = inspection.status
+        BRIDGE_INSPECTIONS.add(1, {"platform": platform, "outcome": outcome})
 
 
-def prime(metrics: Any, platforms: Sequence[str], *,
+def prime(platforms: Sequence[str], *,
           work_kinds: Iterable[str], action_ops: Iterable[str] = ACTION_OPS
           ) -> None:
     """Zero-series for this platform's counters at boot — `increase()` over a
@@ -421,20 +462,18 @@ def prime(metrics: Any, platforms: Sequence[str], *,
     series no runtime increment will ever touch, which is the same
     not-primed hole this function exists to close.
     """
-    if metrics is None:
-        return
     for platform in platforms:
+        result: Outcome
         for result in INSPECTION_RESULTS:
-            metrics.inc("nora_bridge_inspections_total", 0,
-                        platform=platform, result=result)
+            BRIDGE_INSPECTIONS.add(0, {"platform": platform, "outcome": result})
         for event in LIFECYCLE_EVENTS:
-            metrics.inc("nora_bridge_queue_events_total", 0,
-                        platform=platform, event=event)
+            BRIDGE_QUEUE_EVENTS.add(0, {"platform": platform, "event": event})
         for kind in work_kinds:
             for outcome in WORK_OUTCOMES:
-                metrics.inc("nora_bridge_work_attempts_total", 0,
-                            platform=platform, kind=kind, outcome=outcome)
+                BRIDGE_WORK_ATTEMPTS.add(
+                    0,
+                    {"platform": platform, "kind": kind, "state": outcome},
+                )
         for op in action_ops:
             for outcome in ACTION_OUTCOMES:
-                metrics.inc("nora_bridge_actions_total", 0,
-                            platform=platform, op=op, outcome=outcome)
+                BRIDGE_ACTIONS.add(0, {"platform": platform, "op": op, "delivery": outcome})

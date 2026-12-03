@@ -24,6 +24,8 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from opentelemetry import trace as otel_trace
+
 from nora.agent.dream_guard import DreamGuard
 from nora.agent.dreamer import (
     AdaptorBudget as DreamerBudget,
@@ -37,8 +39,6 @@ from nora.agent.token_reservation import TokenReservation
 from nora.app.agent_runner import DEFAULT_MAX_TRACE_CHARS
 from nora.app.cognition_session import SESSION_TOKENS, AdaptorBudget, CognitionRunResult
 from nora.domain.stimuli import LIMIT_STOP_REASONS
-from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, span
 
 log = logging.getLogger("nora.app.cognition_agent_runner")
 
@@ -52,7 +52,7 @@ class DreamerAgentRunner:
     one owner, one deadline vocabulary and one spend handoff."""
 
     def __init__(
-        self, *, runtime: DreamerRuntime, metrics: Metrics | None = None,
+        self, *, runtime: DreamerRuntime,
         agent_name: str = "cognition",
         param_names: Mapping[str, frozenset[str]] | None = None,
         result_caps: Mapping[str, int] | None = None,
@@ -63,7 +63,6 @@ class DreamerAgentRunner:
         per-tool, memory or pass-wide call ceiling (DEC-247), only the
         loop's rounds, tokens and clock."""
         self._runtime = runtime
-        self._metrics = metrics if metrics is not None else Metrics()
         self._agent_name = agent_name
         self._param_names = param_names
         self._result_caps = dict(result_caps or {})
@@ -89,9 +88,9 @@ class DreamerAgentRunner:
         # ONE root span per session (AGENTS.md, instruments): the name and
         # attributes are the ones `DreamerRuntime.run` declares for every
         # adaptor, because the session's model call is the Dreamer's work.
-        with span(
+        with otel_trace.get_tracer(__name__).start_as_current_span(
             "dream:cognition",
-            **{TRACE_KIND: "generation", "nora.dreamer.adaptor": "cognition",
+            attributes={"nora.dreamer.adaptor": "cognition",
                **{f"nora.{k}": v for k, v in trace_attributes.items()}},
         ):
             try:
@@ -113,18 +112,24 @@ class DreamerAgentRunner:
                     tool_hooks=surface.hooks if surface is not None else (),
                 )
             except TimeoutError:
-                annotate(**{"nora.outcome": "timeout"})
-                self._metrics.inc("nora_errors_total", stage="cognition_session")
+                otel_trace.get_current_span().set_attributes({
+                    "nora.outcome": "timeout", "error.type": "TimeoutError",
+                })
                 raise
-            except Exception:
-                annotate(**{"nora.outcome": "failed"})
-                self._metrics.inc("nora_errors_total", stage="cognition_session")
+            except Exception as exc:
+                otel_trace.get_current_span().set_attributes({
+                    "nora.outcome": "failed", "error.type": type(exc).__qualname__,
+                })
                 raise
-            annotate(**{"nora.outcome": (
+            otel_trace.get_current_span().set_attributes({"nora.outcome": (
                 "failed" if result.stop_reason in LIMIT_STOP_REASONS else "ok")})
-            annotate(**{"nora.cognition.stop_reason": result.stop_reason,
-                        "nora.cognition.tokens": result.total_tokens,
-                        "nora.cognition.usage_known": result.total_tokens is not None})
+            otel_trace.get_current_span().set_attributes(
+                {
+                    "nora.cognition.stop_reason": result.stop_reason,
+                    "nora.cognition.tokens": result.total_tokens,
+                    "nora.cognition.usage_known": result.total_tokens is not None,
+                }
+            )
         return CognitionRunResult(
             stop_reason=result.stop_reason, total_tokens=result.total_tokens,
             messages=tuple(result.messages), requirements=dict(result.requirements),
@@ -140,7 +145,6 @@ class DreamerAgentRunner:
         return DreamGuard(
             adaptor="cognition",
             budgets=dict.fromkeys(tool_names, 0),
-            metrics=self._metrics,
             result_caps=self._result_caps,
             param_names=self._param_names,
             per_tool_ceilings=False,

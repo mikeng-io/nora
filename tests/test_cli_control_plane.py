@@ -749,12 +749,12 @@ def test_config_is_accepted_on_either_side_of_the_subcommand(argv):
     assert build_parser().parse_args(argv).config == "x.toml"
 
 
-def test_run_turns_a_cli_error_into_an_exit_code(capsys):
-    """`cli.run` is the only place `asyncio.run` is called, and the only place
-    an exception may reach the terminal."""
+def test_run_turns_a_cli_error_into_an_exit_code(capsys, monkeypatch):
+    """CLI errors reach the terminal as a message and exit code."""
     async def boom(_args):
         raise cli.CliError("nope")
-
+    monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
+    monkeypatch.setattr("nora.obs.logging.setup_logging", lambda **_kwargs: None)
     args = build_parser().parse_args(["groups"])
     args.func = boom
     assert cli.run(args) == 1
@@ -896,7 +896,6 @@ async def test_profile_window_and_report_are_read_only_until_explicit_apply(
     from nora.infra.sql.schema import PROFILE_LINE
     cfg = cli._config(build_parser().parse_args(["memory", "profile-history",
                                                "--config", str(env["path"])]))
-    monkeypatch.delenv(cfg.evals.langfuse.headers_env, raising=False)
     [key] = character_person_keys(cli._policy(cfg), cli._persons(cfg))
     async def no_runtime(_cfg):
         pytest.fail("dry-run must never compose a runtime")

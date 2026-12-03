@@ -46,11 +46,12 @@ import dataclasses
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
 
 from nora.access import IdentityAccess
 from nora.domain.models import EditedMessage, EditTarget, NormalizedMessage
 from nora.domain.ports import RecordStore
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger("nora.ingest.edit_target")
 
@@ -70,7 +71,7 @@ class EditTargetResult:
 
 async def run(
     *, message: NormalizedMessage, target: EditTarget, audit: RecordStore,
-    access: IdentityAccess, metrics: Any,
+    access: IdentityAccess,
 ) -> EditTargetResult:
     """`target` is `message.edit_of`, passed on its own so its presence is a
     type rather than a runtime check."""
@@ -87,7 +88,7 @@ async def run(
         )
     except Exception:
         log.exception("edit target lookup failed; dropping the edit")
-        metrics.inc("nora_errors_total", stage="edit_target", platform=message.platform)
+        STAGE_UNAVAILABLE.add(1, {"stage": 'edit_target', "platform": message.platform})
         return EditTargetResult(message=message, original=None, ending="edit_orphaned")
 
     if original is None or original.hidden:

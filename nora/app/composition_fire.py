@@ -4,11 +4,13 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.app.composition_helpers import _reasoning_effort
 from nora.app.compute_poller import ComputeJobPoller
 from nora.app.compute_poller import recover as compute_poller_recover
 from nora.app.fire import FirePath, proactive_occasion, reminder_occasion
-from nora.app.heartbeat import HeartbeatLoop, publish_idle_gauge, recover
+from nora.app.heartbeat import HeartbeatLoop, publish_tick_age, recover
 from nora.app.participation import ParticipationTrigger
 from nora.app.proactive_screen import ProactiveScreen
 from nora.app.raw_clients import _RelevanceGateModelClient
@@ -16,10 +18,13 @@ from nora.domain.video import VIDEO_KIND
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.participation_state import SqlParticipationStateStore
 from nora.ingest.relevance_gate import RelevanceGate
-from nora.obs.metrics import Metrics
 from nora.policy import Policy
 
 from .fire import FAILED_POLICY, lost_job_occasion
+
+_meter = get_meter(__name__)
+_COMPUTE_LOST_TOLD = _meter.create_counter("nora.compute.lost.told")
+
 
 """Fire-path, heartbeat, gate and trigger wiring steps."""
 
@@ -28,7 +33,7 @@ log = logging.getLogger("nora.app.composition")
 
 
 async def _tell_about_lost_jobs(
-    jobs: list[Any], speak: Any, slots: ConversationSlots, metrics: Metrics,
+    jobs: list[Any], speak: Any, slots: ConversationSlots,
     policy: Policy, access: Any,
 ) -> None:
     """Close the promise each lost job left open, one room at a time."""
@@ -45,7 +50,7 @@ async def _tell_about_lost_jobs(
                 job.requester_person_id,
                 job.conversation_id,
             )
-            metrics.inc("nora_compute_lost_told_total", outcome=FAILED_POLICY)
+            _COMPUTE_LOST_TOLD.add(1, {"delivery": FAILED_POLICY})
             continue
         key = (job.platform, job.conversation_id)
         # `try_acquire`, the heartbeat's rule: a room already mid-turn is not
@@ -55,14 +60,14 @@ async def _tell_about_lost_jobs(
                 "could not tell %s about a lost job: the room is mid-turn",
                 job.conversation_id,
             )
-            metrics.inc("nora_compute_lost_told_total", outcome="busy")
+            _COMPUTE_LOST_TOLD.add(1, {"delivery": 'busy'})
             continue
         try:
             outcome = await speak(lost_job_occasion(job))
-            metrics.inc("nora_compute_lost_told_total", outcome=outcome)
+            _COMPUTE_LOST_TOLD.add(1, {"delivery": outcome})
         except Exception:
             log.exception("failed to tell %s about a lost job", job.conversation_id)
-            metrics.inc("nora_compute_lost_told_total", outcome="failed_error")
+            _COMPUTE_LOST_TOLD.add(1, {"delivery": 'failed_error'})
         finally:
             slots.release_and_dispatch(key)
 
@@ -73,7 +78,7 @@ class RecoverWiring:
 
 
 async def build_recover(
-    clock: Any, compute_backends: Any, compute_jobs: Any, metrics: Any,
+    clock: Any, compute_backends: Any, compute_jobs: Any,
     reminders: Any,
 ) -> RecoverWiring:
 
@@ -84,22 +89,17 @@ async def build_recover(
     # Boot recovery, UNCONDITIONALLY — deliberately NOT behind `cfg.heartbeat.enabled`. A
     # crash leaves rows FIRING, and a heartbeat that has been switched off is exactly the
     # state in which a stranded row would otherwise sit there forever: at-most-once would…
-    await recover(store=reminders, metrics=metrics, now=clock())
+    await recover(store=reminders, now=clock())
     # Compute-job boot recovery, ALSO unconditional, and for the SAME reason — deliberately
     # NOT behind `cfg.compute.enabled`: a deployment that crashes mid-delivery and then
     # flips `[compute] enabled=false` would otherwise leave any `FIRING` `ComputeJob` row…
     lost_jobs = await compute_poller_recover(
         store=compute_jobs,
-        metrics=metrics,
         now=clock(),
         # A video row's handle is the provider's task id, not memory: when the video backend
         # is wired its pending rows are polled again rather than swept as lost.
         durable_kinds=(frozenset({VIDEO_KIND}) if VIDEO_KIND in compute_backends else frozenset()),
     )
-    # The liveness gauge is seeded HERE, not in `HeartbeatLoop.__init__` alone —
-    # otherwise every deployment on the shipped default (`enabled = false`)
-    # exports 0.0 forever, which reads identically to "ticked a moment ago".
-    publish_idle_gauge(metrics)
     return RecoverWiring(lost_jobs=lost_jobs)
 
 
@@ -113,7 +113,7 @@ def path(
     clock: Any, computer_context: Any, culture_reader: Any, decision_log: Any,
     doctrine_store: Any, documents_context: Any, lessons_reader: Any, limits: Any,
     lineage: Any, llm_state: Any, lost_jobs: Any, media_join: Any,
-    memo_store: Any, memory: Any, metrics: Any, note_store: Any,
+    memo_store: Any, memory: Any, note_store: Any,
     participation_runner: Any, persons: Any, presence_reader: Any, preview_source: Any,
     proactive_runner: Any, profile_reader: Any, quote_window: Any,
     reasoning_strip_store: Any, registry: Any, rosters: Any, runner: Any,
@@ -123,7 +123,6 @@ def path(
     # Three occasions need a fire turn: a reminder coming due, a compute job
     # that has finished and needs delivering, and a participation decision.
     fire_path = _wire_fire_path(
-        metrics,
         quote_window,
         reasoning_strip_store,
         llm_state,
@@ -159,12 +158,12 @@ def path(
         tool_call_log_store,
     )
     _path_lost_jobs(
-        metrics, background, lost_jobs, slots, allowlist, fire_path, access)
+        background, lost_jobs, slots, allowlist, fire_path, access)
     return PathWiring(fire_path=fire_path)
 
 
 def _fire_turn_args(
-    metrics: Any, quote_window: Any, reasoning_strip_store: Any, llm_state: Any,
+    quote_window: Any, reasoning_strip_store: Any, llm_state: Any,
     presence_reader: Any, audit: Any, lessons_reader: Any, profile_reader: Any,
     computer_context: Any, registry: Any, limits: Any, lineage: Any,
     memo_store: Any, rosters: Any, documents_context: Any, note_store: Any,
@@ -190,7 +189,6 @@ def _fire_turn_args(
         # and a reply INSIDE that window can still quote a parent outside it, whether or not…
         "quote_window": quote_window,
         "doctrine_store": doctrine_store,
-        "metrics": metrics,
         "runner": runner,
         "adapters": dict(registry.adapters),
         "registry": tool_registry,
@@ -300,7 +298,7 @@ def _fire_occasion_args(cfg: Any, participation_runner: Any, proactive_runner: A
 
 
 def _wire_fire_path(
-    metrics: Any, quote_window: Any, reasoning_strip_store: Any, llm_state: Any,
+    quote_window: Any, reasoning_strip_store: Any, llm_state: Any,
     access: Any, allowlist: Any, presence_reader: Any, audit: Any, lessons_reader: Any,
     profile_reader: Any, computer_context: Any, registry: Any, limits: Any,
     lineage: Any, memo_store: Any, rosters: Any, documents_context: Any,
@@ -316,7 +314,6 @@ def _wire_fire_path(
     ):
         return None
     shared_kwargs = {
-        "metrics": metrics,
         "quote_window": quote_window,
         "reasoning_strip_store": reasoning_strip_store,
         "llm_state": llm_state,
@@ -375,7 +372,7 @@ def _wire_fire_path(
 
 
 def _path_lost_jobs(
-    metrics: Any, background: Any, lost_jobs: Any, slots: Any,
+    background: Any, lost_jobs: Any, slots: Any,
     allowlist: Any, fire_path: Any, access: Any,
 ) -> Any:
 
@@ -388,7 +385,6 @@ def _path_lost_jobs(
                 jobs=lost_jobs,
                 speak=fire_path.speak,
                 slots=slots,
-                metrics=metrics,
                 policy=allowlist,
                 access=access,
             )
@@ -408,11 +404,12 @@ def _path_lost_jobs(
 @dataclass(frozen=True)
 class HeartbeatWiring:
     proactive_screen: Any
+    loop: HeartbeatLoop | None
 
 
 def heartbeat(
     access: Any, allowlist: Any, background: Any, cfg: Any, clock: Any,
-    fire_path: Any, metrics: Any, note_store: Any, reminders: Any,
+    fire_path: Any, note_store: Any, reminders: Any,
     slots: Any,
 ) -> HeartbeatWiring:
 
@@ -421,8 +418,9 @@ def heartbeat(
     # "would this row be refused" should not require turning the loop on.
     proactive_screen = ProactiveScreen(policy=allowlist, notes=note_store)
 
+    loop = None
     if cfg.heartbeat.enabled and fire_path is not None:
-        heartbeat = HeartbeatLoop(
+        loop = HeartbeatLoop(
             store=reminders,
             # The SAME `slots` the engagement pipeline holds. Two instances
             # would be two locks and no serialisation at all.
@@ -431,7 +429,6 @@ def heartbeat(
             # at fire time: `UNAVAILABLE` fails the row closed like a revocation.
             access=access,
             clock=clock,
-            metrics=metrics,
             tick_seconds=cfg.heartbeat.tick_seconds,
             fire=fire_path.run,
             # The `kind="proactive"` screen: the room's flag and the note's state, read through the
@@ -439,8 +436,9 @@ def heartbeat(
             # heartbeat is, not only when the adaptor is: a proactive row written yesterday must be…
             proactive=proactive_screen,
         )
-        background.spawn(heartbeat.run())
-    return HeartbeatWiring(proactive_screen=proactive_screen)
+        background.spawn(loop.run())
+    publish_tick_age(loop)
+    return HeartbeatWiring(proactive_screen=proactive_screen, loop=loop)
 
 
 @dataclass(frozen=True)
@@ -451,7 +449,7 @@ class ComputePollerWiring:
 def compute_poller(
     allowlist: Any, background: Any, blobs: Any, cfg: Any,
     clock: Any, compute_backends: Any, compute_jobs: Any, document_service: Any,
-    fire_path: Any, media_objects: Any, metrics: Any, slots: Any,
+    fire_path: Any, media_objects: Any, slots: Any,
     access: Any = None, persons: Any = None,
 ) -> ComputePollerWiring:
 
@@ -473,7 +471,6 @@ def compute_poller(
             # The SAME `slots` every other path into a conversation holds.
             # Two would be two locks and no serialisation at all.
             slots=slots,
-            metrics=metrics,
             tick_seconds=cfg.compute.poll_tick_seconds,
             clock=clock,
             policy=allowlist,
@@ -509,7 +506,7 @@ class GateWiring:
 
 def build_gate(
     audit: Any, cfg: Any, doctrine_store: Any, engine: Any,
-    fire_path: Any, media_join: Any, metrics: Any, model_client_for: Any,
+    fire_path: Any, media_join: Any, model_client_for: Any,
     persons: Any, route_model: Any, slots: Any, standing_store: Any,
 ) -> GateWiring:
     # Bound in the branch below, beside the trigger that holds it.
@@ -539,10 +536,6 @@ def build_gate(
             # hers. Hot-reloads on mtime, which is what makes the shadow soak a tuning loop instead…
             prompts=doctrine_store,
             records=audit,
-            metrics=metrics,
-            # DEC-80's projection, the SAME `Persons` the fire path and the tag path use. Without it
-            # `person_name` is None on every row and the gate labels speakers by their self-set
-            # platform profile name — the two-name-space bug, on the one call that reads every…
             persons=persons,
             # The SAME standing store the fire path reads (`None` while
             # `[standing] enabled = false`), so the gate and the turn behind

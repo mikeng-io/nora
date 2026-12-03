@@ -7,12 +7,6 @@
    "persona": 22
   }
  },
- "docs/operations/trace-redaction.md": {
-  "reason": "Historical design provenance; only the requested standing-ledger call sites change.",
-  "matches": {
-   "PERSONA": 2
-  }
- },
  "docs/adr/0026-the-character-tier-names-its-entry-parts-profile-traits-hypotheses.md": {
   "reason": "Historical decision text, including superseded ADR 0026 and the ADR 0029 rename contract.",
   "matches": {

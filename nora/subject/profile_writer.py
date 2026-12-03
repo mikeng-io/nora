@@ -7,6 +7,8 @@ from copy import copy
 from dataclasses import asdict
 from typing import Any
 
+from opentelemetry import trace as otel_trace
+
 from nora.agent.dream_screen import text_offence
 from nora.domain.culture import RoomMessage, character_key
 from nora.domain.media import MediaBlob
@@ -18,8 +20,7 @@ from nora.infra.sql.language import SqlLanguageStore
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.profile import SqlProfileStore
 from nora.infra.sql.profile_inputs import SqlProfileInputs
-from nora.obs.tracing import current_trace_id
-from nora.subject.dreaming import _samples
+from nora.obs.eval_context import capture_eval_event
 from nora.subject.knowledge import arrive
 from nora.subject.obtain import Subject
 
@@ -207,8 +208,6 @@ async def run_writer(
         batch, _ = await chosen.evidence.newest(
             key=key, after=cursor, limit=runtime.batch_limit_for(chosen.name) or 64,
         )
-        # Check the real reader's adaptor input, never prompt text: even a
-        # negative case cannot pass without every declared source as stimulus.
         observed = {m.row.id for item in batch for m in (
             item.roots if isinstance(item, PersonSourceRevision)
             else (item,) if isinstance(item, RoomMessage) else ())}
@@ -222,11 +221,10 @@ async def run_writer(
         if print_input:
             shown = await runtime.render_input(adaptor=chosen, key=key, batch=batch)
             return {"shown": shown, "rows": rows, "exposure": exposure}
-        ok_before = _samples(subject, "ok")
-        failed_before = _samples(subject, "unavailable")
-        result = await runtime.run(adaptor=chosen, key=key, batch=batch)
-        samples_ok = _samples(subject, "ok") - ok_before
-        samples_failed = _samples(subject, "unavailable") - failed_before
+        with capture_eval_event("nora.dream.sample") as samples:
+            result = await runtime.run(adaptor=chosen, key=key, batch=batch)
+        samples_ok = sum(sample["outcome"] == "ok" for sample in samples)
+        samples_failed = sum(sample["outcome"] == "unavailable" for sample in samples)
         after = await store.account_state(key=key)
         heads = await store.account_heads(key=key)
         if (result.status == "unavailable" or samples_ok == 0
@@ -234,8 +232,10 @@ async def run_writer(
             raise ValueError(
                 f"writer did not settle readably: {result}; revision {before} -> {after}"
             )
+        span_context = otel_trace.get_current_span().get_span_context()
+        trace_id = f"{span_context.trace_id:032x}" if span_context.is_valid else None
         return {
-            "trace_id": current_trace_id(), "exposure": exposure, "person": person,
+            "trace_id": trace_id, "exposure": exposure, "person": person,
             "heads": [asdict(h) for h in heads], "held": [asdict(h) for h in held],
             "rows": rows, "timestamps": [s["ts"] for s in sources],
             "source_evidence": source_evidence,

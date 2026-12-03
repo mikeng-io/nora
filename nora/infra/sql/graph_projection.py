@@ -16,6 +16,7 @@ from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
 import sqlalchemy as sa
+from opentelemetry.metrics import get_meter
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -43,9 +44,17 @@ from nora.infra.sql.schema import (
     ROLLUP_RESPONSE,
 )
 
+MEMORY_GRAPH_PROJECTION = get_meter(__name__).create_counter("nora.memory.graph.projection")
+
+
 CODE_RELATIONS = tuple(
     name for name, rule in RELATION_RULES.items() if rule.layer in ("record", "rollup")
 )
+
+
+@dataclass
+class ProjectionReport:
+    excluded: int = 0
 
 
 @dataclass(frozen=True)
@@ -53,9 +62,8 @@ class ProjectionContext:
     rooms: Mapping[str, str]
     members: Mapping[str, frozenset[str] | None]
     produce: bool = True
-    metrics: Any = None
     names: Mapping[Key, str] = field(default_factory=dict)
-
+    report: ProjectionReport | None = None
     def _units(self, persons: tuple[str, ...]) -> tuple[str, ...]:
         return tuple(
             u for u, members in self.members.items() if members is None or set(persons) <= members
@@ -178,8 +186,9 @@ async def _scopes(
     if row["exclude_persons"]:
         # The relation port cannot express exclusions yet. No relation from
         # this node may widen its audience to someone the source excludes.
-        if cfg.metrics is not None:
-            cfg.metrics.inc("nora_memory_graph_projection_total", outcome="excluded")
+        if cfg.report is not None:
+            cfg.report.excluded += 1
+        MEMORY_GRAPH_PROJECTION.add(1, {"state": "excluded"})
         return {}
     persons = tuple(row["persons"])
     if row["unit"]:
@@ -293,7 +302,6 @@ async def project_source(conn: AsyncConnection, kind: str, sid: str) -> None:
             .one()
         )
         from nora.domain.external_files import refs_from_external_files_json
-
         for position, _ref in enumerate(
             refs_from_external_files_json(message["external_files_json"])
         ):
@@ -525,7 +533,6 @@ async def project_rollups(conn: AsyncConnection) -> None:
                 instant(r["as_of_ms"]),
             )
     from nora.infra.sql.schema import ROLLUP_OUTING
-
     for r in (
         await conn.execute(sa.select(ROLLUP_OUTING).where(ROLLUP_OUTING.c.build_id == build))
     ).mappings():
@@ -576,7 +583,6 @@ async def project_rollups(conn: AsyncConnection) -> None:
 
 async def message_arrival(conn: AsyncConnection, sid: str, unit: str, room: str) -> None:
     from nora.infra.sql.schema import MEMORY_GRAPH_ARRIVAL, MESSAGE_EDIT
-
     cfg = context(conn)
     if cfg is None or not cfg.produce:
         return
@@ -618,14 +624,10 @@ async def message_arrival(conn: AsyncConnection, sid: str, unit: str, room: str)
 
 
 async def form_batch(conn: AsyncConnection, *, now: datetime) -> int:
-    """20 sources maximum, oldest ready after two seconds.
-
-    This only produces durable work; it never claims/consumes graph work items.
-    """
+    """Enqueue up to 20 sources with the oldest ready after two seconds."""
     from datetime import timedelta
 
     from nora.infra.sql.schema import MEMORY_GRAPH_ARRIVAL as ARRIVAL
-
     await conn.execute(sa.text("SELECT pg_advisory_xact_lock(1290082)"))
     await conn.execute(
         sa.update(ARRIVAL)
@@ -691,7 +693,6 @@ async def form_batch(conn: AsyncConnection, *, now: datetime) -> int:
 
 async def source_revision(conn: AsyncConnection, kind: str, sid: str) -> object:
     from nora.infra.sql import schema
-
     if kind in ("note", "event"):
         table = schema.NOTE if kind == "note" else schema.EVENTS
         return (
@@ -728,7 +729,6 @@ async def project_register(conn: AsyncConnection, kind: str, sid: str) -> None:
     from uuid import UUID
 
     from nora.infra.sql.schema import LEDGER_COMMITMENT, LEDGER_DECISION, LEDGER_THREAD, REMINDERS
-
     cfg = context(conn)
     if cfg is None:
         return
@@ -759,14 +759,13 @@ async def project_register(conn: AsyncConnection, kind: str, sid: str) -> None:
 
 
 async def register_arrival(
-    conn: AsyncConnection, kind: str, sid: object, *, metrics: Any = None
+    conn: AsyncConnection, kind: str, sid: object
 ) -> None:
     if context(conn) is not None:
         from nora.infra.sql import memory_index
-
         # Use the source projection's savepoint, retry queue and counter. These
         # Register kinds have no search-index node; this only produces work.
-        await memory_index.project(conn, kind, str(sid), metrics=metrics)
+        await memory_index.project(conn, kind, str(sid))
 
 
 async def during(

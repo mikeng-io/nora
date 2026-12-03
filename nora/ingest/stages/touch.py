@@ -46,11 +46,12 @@ import dataclasses
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
 
 from nora.access import IdentityAccess
 from nora.domain.models import EditedMessage, NormalizedMessage, Touch
 from nora.domain.ports import RecordStore
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger("nora.ingest.touch")
 
@@ -79,7 +80,7 @@ class TouchResult:
 
 async def run(
     *, message: NormalizedMessage, touch: Touch, audit: RecordStore,
-    access: IdentityAccess, metrics: Any,
+    access: IdentityAccess,
 ) -> TouchResult:
     """`touch` is `message.touch`, passed on its own so its presence is a
     type rather than a runtime check."""
@@ -97,7 +98,7 @@ async def run(
         )
     except Exception:
         log.exception("%s target lookup failed; dropping it", touch.kind)
-        metrics.inc("nora_errors_total", stage="touch_target", platform=message.platform)
+        STAGE_UNAVAILABLE.add(1, {"stage": 'touch_target', "platform": message.platform})
         return TouchResult(ending=orphaned, message=message)
     if target is None:
         return TouchResult(ending=orphaned, message=message)
@@ -123,7 +124,7 @@ async def run(
             )
     except Exception:
         log.exception("%s append failed; dropping it", touch.kind)
-        metrics.inc("nora_errors_total", stage="touch_record", platform=message.platform)
+        STAGE_UNAVAILABLE.add(1, {"stage": 'touch_record', "platform": message.platform})
         return TouchResult(ending="audit_refused", message=message, target=target)
     if touch.kind == "delete":
         try:
@@ -132,7 +133,7 @@ async def run(
             # The record above is written; the message stays visible until the next
             # delete event for it. Counted, never raised (the listener's await path).
             log.exception("hiding message %d failed", target.id)
-            metrics.inc("nora_errors_total", stage="touch_hide", platform=message.platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'touch_hide', "platform": message.platform})
     return TouchResult(
         ending="reaction_recorded" if touch.kind == "reaction" else "delete_recorded",
         message=message, target=target, row_id=row_id, person_id=person_id,

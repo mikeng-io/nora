@@ -7,13 +7,6 @@
     "target": "tests/unit/test_eval_subject_parity.py::test_subject_baseline_preserves_enabled_features_modes_and_self_identity"
   },
   {
-    "name": "generated subject config silently disables participation",
-    "file": "evals/subject_config.py",
-    "old": "    \"obs.tracing.enabled\", \"obs.errors.enabled\", \"evals.langfuse.enabled\",",
-    "new": "    \"obs.tracing.enabled\", \"obs.errors.enabled\", \"evals.langfuse.enabled\",\n    \"participation.enabled\",",
-    "target": "tests/unit/test_eval_subject_parity.py::test_generated_config_preserves_functional_settings_and_reports_feature_drift"
-  },
-  {
     "name": "fire workers are rejected instead of isolating their external effects",
     "file": "scripts/cognition_loop/egress.py",
     "old": "    subject.environment.check()",

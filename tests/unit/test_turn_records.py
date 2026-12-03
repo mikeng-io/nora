@@ -135,7 +135,7 @@ async def test_the_real_sdk_retains_the_exchange_and_requirements(occasion):
     from nora.app.cognition_agent_runner import DreamerAgentRunner
     from nora.app.cognition_session import AdaptorBudget
     from nora.domain.models import NormalizedMessage, TagContext
-    from nora.obs.metrics import Metrics
+    from nora.testing.metrics import metric_readback
     from tests.fakes import FixedModelSource, dreamer_runtime_for
     from tests.test_agent_runner_stop_reason import RETRY, _doctrine, _StubModel
 
@@ -157,7 +157,7 @@ async def test_the_real_sdk_retains_the_exchange_and_requirements(occasion):
         _, _, trace = await LiveAgentRunner(models=FixedModelSource(model), retry=RETRY).invoke(
             doctrine=_doctrine(), tools=[tool], pre_fill=[],
             guard=ReplyGuard(conversation_id="room-a", budgets={"now": 2},
-                             terminal=frozenset(), metrics=Metrics()),
+                             terminal=frozenset()),
             tag_message="check", limits={"turns": 4, "total_tokens": 1000, "output_tokens": 1000},
             ctx=ctx, trace_attributes={},
         )
@@ -166,7 +166,7 @@ async def test_the_real_sdk_retains_the_exchange_and_requirements(occasion):
         result = await DreamerAgentRunner(
             runtime=dreamer_runtime_for(
                 models=FixedModelSource(model), retry=RETRY,
-                metrics=Metrics(),
+                metrics=metric_readback(),
             ),
         ).run(
             system_prompt="check", prompt="check", tools=[tool],
@@ -187,7 +187,6 @@ async def test_character_read_records_exclusions_and_location_subjects():
     from nora.agent.turn_recording import TurnRecording
     from nora.domain.profile import ProfileLine
     from nora.infra.transit import TransitClient
-    from nora.obs.metrics import Metrics
     from nora.policy import Conversation, Policy
     from nora.testing import FakeMemoryStore, FakeRecordStore
     from tests.fakes import SinkSender
@@ -212,14 +211,26 @@ async def test_character_read_records_exclusions_and_location_subjects():
                  "interest": "books", "depth": "unknown", "stance": "unknown"},
     )
     tools = build_tools(
-        store=FakeRecordStore(), conversation_id="room-a", conversation_type="group",
-        persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(), metrics=Metrics(),
-        room=Room(platform="signal", conversation_id="room-a", persons=persons,
-                  roster_source=FakeRosterSource(groups={"room-a": (frozenset({"account-1"}),)})),
-        transit_source=TransitClient(kmb_base_url="http://127.0.0.1:1",
-                                    mtr_schedule_url="http://127.0.0.1:1/s",
-                                    mtr_routes_url="http://127.0.0.1:1/r", timeout_seconds=.5),
-        lineage=lineage, profile_read=_Heads({"room-a": (line,)}),
+        store=FakeRecordStore(),
+        conversation_id="room-a",
+        conversation_type="group",
+        persons=persons,
+        honcho=FakeMemoryStore(),
+        deliverer=SinkSender(),
+        room=Room(
+            platform="signal",
+            conversation_id="room-a",
+            persons=persons,
+            roster_source=FakeRosterSource(groups={"room-a": (frozenset({"account-1"}),)}),
+        ),
+        transit_source=TransitClient(
+            kmb_base_url="http://127.0.0.1:1",
+            mtr_schedule_url="http://127.0.0.1:1/s",
+            mtr_routes_url="http://127.0.0.1:1/r",
+            timeout_seconds=0.5,
+        ),
+        lineage=lineage,
+        profile_read=_Heads({"room-a": (line,)}),
         clock=lambda: datetime(2026, 10, 1, tzinfo=UTC),
     )
     tool = next(t for t in tools if t.tool_name == "character_read")
@@ -316,7 +327,6 @@ async def test_turn_citations_derive_note_and_memo_disclosure_and_refuse_unknown
         assert not section_permits(entries, _target(replace(B, persons=frozenset({"p2"})))
                                    .with_live(live), origin=None)
     from nora.agent.registry import ToolRegistry
-    from nora.obs.metrics import Metrics
     from nora.testing import FakeMemoryStore, FakeRecordStore
     from tests.fakes import SinkSender
 
@@ -332,7 +342,7 @@ async def test_turn_citations_derive_note_and_memo_disclosure_and_refuse_unknown
             store=FakeRecordStore(), conversation_id="room-b", conversation_type="group",
             persons=Persons(by_person={}, index={}), honcho=FakeMemoryStore(),
             deliverer=SinkSender(),
-            metrics=Metrics(), room=room,
+            room=room,
         )
         read = next(s.call for s in specs if s.name == "memo_read")
         assert (await read(memo_id=row.mid))["status"] == expected

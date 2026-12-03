@@ -499,7 +499,6 @@ async def test_the_tool_result_note_explains_the_counts_are_recorded_only(tmp_pa
     from nora.agent.room import Room as AgentRoom
     from nora.agent.tools import build_tools
     from nora.infra.transit import TransitClient
-    from nora.obs.metrics import Metrics
     from nora.persons import load_persons
     from nora.testing import FakeMemoryStore
     from tests.fakes import SinkSender
@@ -518,7 +517,6 @@ async def test_the_tool_result_note_explains_the_counts_are_recorded_only(tmp_pa
         t.tool_name: t for t in build_tools(
             store=store, conversation_id="g1", conversation_type="group",
             persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-            metrics=Metrics(),
             room=AgentRoom(
                 platform="signal", conversation_id="g1",
                 roster_source=None, persons=persons,

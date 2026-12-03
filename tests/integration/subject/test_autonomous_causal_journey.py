@@ -99,7 +99,7 @@ async def test_real_app_autonomous_cognition_fire_and_later_correction(
     policy = (default_policy(("signal", "g1"), unit="generated-unit")
               + "home_room = true\nproactive = true\n")
     overrides = {"platforms.signal.mode": "bridge", "platforms.signal.enabled": True,
-                 "cognition.enabled": True, "heartbeat.enabled": True, "obs.metrics.port": port,
+                 "cognition.enabled": True, "heartbeat.enabled": True, "http.port": port,
                  **CAUSAL_TIMING}
     spec = SubjectSpec(database_url=clean_pg_url, workdir=tmp_path / "subject",
                        policy=policy, overrides=overrides)

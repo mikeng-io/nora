@@ -107,7 +107,7 @@
   {
     "name": "the Python sender's write leaves without the turn's trace context",
     "file": "nora/platform/instagram/send.py",
-    "old": "                    json=payload, headers=propagation_headers(),",
+    "old": "                    json=payload, headers=service_auth_headers(),",
     "new": "                    json=payload,",
     "target": "tests/unit/test_instagram_bridge_contract.py tests/unit/test_instagram_trace_propagation.py"
   },

@@ -1,12 +1,4 @@
-"""Runtime wiring of the queue telemetry contract — the actual public
-`StreamReader` and `WorkRunner` classes against disposable Redis+Postgres
-and the disposable collector fixture (test_bridge_observability's).
-
-Nothing here manufactures a state transition by hand to prove the runner ran:
-every claim, reclaim, finish and ACK goes through the real classes. The only
-fakes are at the already-provided `nora.testing` model/send seams and, where a
-test needs one, an injected dead/exploding dependency.
-"""
+"""Queue ownership, lease renewal, ACK recovery and inspection with real storage."""
 
 from __future__ import annotations
 
@@ -14,12 +6,11 @@ import asyncio
 import contextlib
 import json
 import logging
-import time
-import urllib.request
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from opentelemetry import propagate, trace
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.bridge_queue import (
@@ -32,7 +23,6 @@ from nora.app.bridge_queue import (
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
-from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import (
     Envelope,
@@ -47,20 +37,12 @@ from nora.platform.bridge.queue import (
 )
 from nora.platform.bridge.rehydrate import message_to_dict
 from nora.testing import FakeAgentRunner, ScriptedTurn
-from tests.integration.test_bridge_observability import (
-    _jaeger_trace,
-    _sink_spans,
-    otel_stack,  # noqa: F401 — imported fixture
-)
-from tests.integration.test_bridge_observability import (
-    otlp as otlp,
-)
+from nora.testing.metrics import metric_readback
 
 pytestmark = pytest.mark.integration
 
 KEY = b"telemetry-correlation-key"
 PLATFORM, ACCOUNT, CONV = "signal", "+00000000009", "g-telemetry"
-JAEGER = "http://localhost:16686"
 
 
 def _msg(body: str, ts: int, conv: str = CONV) -> dict:
@@ -94,7 +76,7 @@ async def bridge(clean_pg_url, redis_client):
 
 def _reader(redis_client, store, metrics=None) -> StreamReader:
     return StreamReader(platform=PLATFORM, account_key=ACCOUNT,
-                        redis=redis_client, store=store, metrics=metrics)
+                        redis=redis_client, store=store)
 
 
 def _runner(store, redis_client, harness, **kw) -> WorkRunner:
@@ -107,7 +89,7 @@ def _runner(store, redis_client, harness, **kw) -> WorkRunner:
         engagement=harness._engagement,
         slots=harness._engagement._slots, db_locks=DbSpeakingLocks(store),
         adapters={PLATFORM: harness.sink}, gate=None,
-        metrics=harness.metrics, instance="w-test", **kw)
+        instance="w-test", **kw)
 
 
 async def _pending(redis_client, stream) -> int:
@@ -147,150 +129,10 @@ async def _work_row(store, work_id: int):
             BRIDGE_WORK.c.id == work_id))).mappings().one()
 
 
-def _refs(span: dict) -> set[str]:
-    """The trace_ids a Jaeger span's references point at (FOLLOWS_FROM —
-    the map Jaeger makes of an OTel Link)."""
-    out: set[str] = set()
-    for ref in span.get("references") or []:
-        if ref.get("traceID"):
-            out.add(ref["traceID"])
-    return out
-
-
-def _jaeger_search(operation: str, timeout: float = 15.0) -> list[dict]:
-    """Every span with this operation name the service exported — polled,
-    since Jaeger indexes asynchronously."""
-    deadline = time.monotonic() + timeout
-    while True:
-        try:
-            url = (f"{JAEGER}/api/traces?service="
-                   "nora-bridge-observability-test&limit=200")
-            data = json.loads(urllib.request.urlopen(  # noqa: S310
-                url, timeout=5).read())["data"]
-            spans = [s for t in data for s in t["spans"]
-                     if s["operationName"] == operation]
-            if spans:
-                return spans
-        except (OSError, ValueError, KeyError):
-            pass
-        if time.monotonic() > deadline:
-            raise AssertionError(f"no {operation!r} span in Jaeger")
-        time.sleep(0.3)
-
-
 # ---------------------------------------------------------------------------
 # The required replacement scenario: consumer down → replace → phase A killed
 # → reclaim → attempt B links producer + previous attempt → complete + ACK.
 # ---------------------------------------------------------------------------
-
-async def test_replacement_chain_links_and_bounded_lifetimes(
-        bridge, redis_client, harness_factory, otlp, caplog):
-    store, _, stream = bridge
-    h = await harness_factory(script=[ScriptedTurn(
-        tool_calls=[("send_reply", {"text": "replacement reply"})],
-        final_text="replacement reply")])
-
-    # 1. Enqueue while the consumer is DOWN — a real producer span's carrier
-    #    rides the envelope exactly as the bridge stamps it.
-    with bt.producer_span(PLATFORM, event_id="capture") as carrier:
-        pass
-    env = _envelope("nora please reply", 2001,
-                    trace={k: carrier[k] for k in ("traceparent", "tracestate")
-                           if carrier.get(k)})
-    await _produce(redis_client, stream, env)
-    producer_trace = carrier["trace_id"]
-    assert await _pending(redis_client, stream) == 0  # waiting, not pending
-
-    # 2. Replacement consumer: reader registers (claim root linked to the
-    #    producer), then the runner executes the ingest attempt.
-    caplog.set_level(logging.INFO, "nora.platform.bridge.telemetry")
-    reader = _reader(redis_client, store, metrics=h.metrics)
-    await _read_once(reader, store, env.event_id)
-    runner = _runner(store, redis_client, h)
-    ingest = await store.claim_next(owner="w-test", lease_seconds=60)
-    assert ingest is not None and ingest.kind == "ingest"
-    await runner._execute(ingest)
-    assert await _pending(redis_client, stream) == 0  # acked after commit
-
-    # 3. The turn's first attempt dies mid-phase — a REAL cancel the runner
-    #    reparks, leaving only the started attempt record on the row.
-    turn_a = await store.claim_next(owner="w-test", lease_seconds=60)
-    assert turn_a is not None and turn_a.kind == "turn"
-    h.set_script(FakeAgentRunner(
-        [ScriptedTurn(tool_calls=[("send_reply", {"text": "x"})],
-                      final_text="x")],
-        delay=30.0, on_call=h._calls.append))
-    killed = asyncio.ensure_future(runner._execute(turn_a))
-    await asyncio.sleep(0.8)  # inside the scripted model delay
-    killed.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await killed
-    a_rec = (await _work_row(store, turn_a.id))["result"][
-        "telemetry_last_attempt"]
-    assert a_rec["attempt_id"].endswith(f":{turn_a.generation}")
-    assert "finished_ms" not in a_rec  # died mid-phase — start only
-
-    # 4. Reclaim + second attempt — linked to producer AND previous attempt,
-    #    finishes durably; the model turn is a SEPARATE generation trace
-    #    linked back to attempt B.
-    turn_b = await store.claim_next(owner="w-test", lease_seconds=60)
-    assert turn_b is not None and turn_b.generation > turn_a.generation
-    h.set_script([ScriptedTurn(
-        tool_calls=[("send_reply", {"text": "replacement reply"})],
-        final_text="replacement reply")])
-    await runner._execute(turn_b)
-    await h.drain()
-    row = await _work_row(store, turn_b.id)
-    assert row["state"] == "done"
-    assert h.sink.texts == ["replacement reply"]  # sent exactly once
-    b_rec = row["result"]["telemetry_last_attempt"]
-    assert "finished_ms" in b_rec and b_rec["outcome"] == "done"
-
-    # ---- Jaeger readback, not local exporter counts -----------------------
-    assert next(s for s in _jaeger_search("queue.claim")
-                if producer_trace in _refs(s))
-
-    a_doc = _jaeger_trace(a_rec["trace_id"])
-    assert len(a_doc["spans"]) == 1  # no model child under a queue trace
-    a_span = a_doc["spans"][0]
-    assert a_span["operationName"] == "queue.attempt"
-    assert producer_trace in _refs(a_span)
-
-    b_doc = _jaeger_trace(b_rec["trace_id"])
-    assert len(b_doc["spans"]) == 1
-    b_span = b_doc["spans"][0]
-    assert producer_trace in _refs(b_span)
-    assert a_rec["trace_id"] in _refs(b_span)  # previous attempt linked
-
-    # Bounded lifetime: attempt B's span covers the attempt — far below the
-    # 30s scripted delay attempt A was cancelled inside.
-    assert b_span["duration"] < 10_000_000  # µs
-
-    gen = next(s for s in _jaeger_search("engagement")
-               if b_rec["trace_id"] in _refs(s))
-    assert gen["traceID"] != b_rec["trace_id"]
-    assert {s["traceID"] for s in _jaeger_trace(gen["traceID"])["spans"]} \
-        == {gen["traceID"]}
-    # The queue kind never reaches Langfuse — the sink stays empty of it for
-    # all of the above (the generation trace is the only leg that may arrive).
-    sink_spans = await asyncio.to_thread(_sink_spans)
-    queue_spans_in_sink = [
-        s for s in sink_spans
-        if {t["key"]: t["value"].get("stringValue") for t in
-            s.get("attributes", [])}.get("nora.trace_kind") == "queue"]
-    assert queue_spans_in_sink == []
-
-    # ---- the safe JSON lifecycle record -----------------------------------
-    events = [r for r in caplog.records
-              if getattr(r, "queue_event", None)]
-    names = {r.queue_event for r in events}
-    assert {"claimed", "attempt_started", "completed", "acked"} <= names
-    for r in events:
-        assert r.platform == PLATFORM
-        for banned in ("body", "sender_id", "account_key", "source_key",
-                       "conversation_id"):
-            assert banned not in r.__dict__
-
 
 # ---------------------------------------------------------------------------
 # Lease/liveness controls
@@ -473,8 +315,8 @@ async def test_killed_lock_backend_halts_turn_and_reclaims(
     assert row["lease_owner"] is None
     attempt = bt.last_attempt(row["result"])
     assert attempt is not None
-    ctx = bt.remote_context(attempt.get("traceparent"))
-    assert ctx is not None
+    ctx = trace.get_current_span(propagate.extract(attempt)).get_span_context()
+    assert ctx.is_valid
     deferred = [r for r in caplog.records
                 if getattr(r, "queue_event", None) == "deferred"]
     assert len(deferred) == 1
@@ -595,37 +437,6 @@ async def test_lost_ack_keeps_pending_and_dedupes_reclaim(
     assert h.sink.texts == ["still once"]  # never re-sent
 
 
-async def test_collector_outage_leaves_work_and_ack_identical(
-        bridge, redis_client, harness, monkeypatch):
-    """An exporter that cannot reach its collector changes nothing: the same
-    claim→execute→commit→ack sequence completes untraced."""
-    from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
-        OTLPSpanExporter,
-    )
-    from opentelemetry.sdk.resources import Resource
-    from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-
-    from nora.obs import tracing as _tracing
-
-    provider = TracerProvider(
-        sampler=_tracing.build_sampler(),
-        resource=Resource.create({"service.name": "outage"}))
-    provider.add_span_processor(SimpleSpanProcessor(
-        OTLPSpanExporter(endpoint="http://localhost:1/v1/traces")))
-    monkeypatch.setattr(_tracing.trace, "get_tracer", provider.get_tracer)
-    store, _, stream = bridge
-    env = _envelope("outage is silent", 2005)
-    await _produce(redis_client, stream, env)
-    await _read_once(_reader(redis_client, store), store, env.event_id)
-    runner = _runner(store, redis_client, harness)
-    work = await store.claim_next(owner="w-test", lease_seconds=60)
-    await runner._execute(work)
-    assert (await _work_row(store, work.id))["state"] == "done"
-    assert await _pending(redis_client, stream) == 0
-    provider.shutdown()
-
-
 # ---------------------------------------------------------------------------
 # Inspection exposure — the runtime surface composition mounts
 # ---------------------------------------------------------------------------
@@ -637,11 +448,10 @@ async def test_runtime_exposes_bounded_inspection(
     store, _, stream = bridge
     env = _envelope("inspect me", 2006)
     await _produce(redis_client, stream, env)
-    metrics = Metrics()
+    metrics = metric_readback()
     reader = _reader(redis_client, store, metrics=metrics)
     runner = _runner(store, redis_client, harness)
-    inspector = QueueInspector(redis_client, engine=store._engine,
-                               metrics=metrics)
+    inspector = QueueInspector(redis_client, engine=store._engine)
     runtime = BridgeRuntime(redis=redis_client, store=store,
                             readers=[reader], runner=runner,
                             inspector=inspector)
@@ -665,9 +475,8 @@ async def test_failed_stream_inspection_is_unavailable_not_zero(
     aggregate is `unavailable`, and NO backlog gauge is published."""
     store, _, stream = bridge
     await _produce(redis_client, stream, _envelope("kept", 2007))
-    metrics = Metrics()
-    inspector = QueueInspector(redis_client, engine=store._engine,
-                               metrics=metrics)
+    metric_readback()
+    inspector = QueueInspector(redis_client, engine=store._engine)
     result = await inspector.inspect(
         [stream, "nq:in:signal:never-created"], platform=PLATFORM)
     assert result.status == "ok"
@@ -689,8 +498,7 @@ async def test_failed_stream_inspection_is_unavailable_not_zero(
         async def time(self):
             raise ConnectionError("gone")
 
-    degraded = QueueInspector(BrokenRedis(), engine=store._engine,
-                              metrics=metrics)
+    degraded = QueueInspector(BrokenRedis(), engine=store._engine)
     out = await degraded.inspect([stream], platform=PLATFORM)
     assert out.status == "unavailable"
     assert out.waiting_entries is None and out.pending_entries is None

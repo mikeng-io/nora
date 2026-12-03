@@ -10,6 +10,7 @@ from nora.app.composition import build_dependencies
 from nora.domain.models import NormalizedMessage
 from nora.ingest.stages import scope
 from nora.presence.composition import build_collector
+from nora.testing.metrics import current_metrics
 from tests.builders import override_config
 from tests.test_composition import cfg as cfg
 from tests.test_composition import owned_dependencies as owned_dependencies
@@ -33,10 +34,10 @@ async def running(cfg, monkeypatch):
         await deps.audit.aclose()
 
 
-async def reloaded(deps, file, outcome, count=1):
+async def reloaded(file, outcome, count=1):
     async with asyncio.timeout(2):
-        while deps.metrics.get(  # noqa: ASYNC110 — observe the real asynchronous poller
-            "nora_config_reloads_total", file=file, outcome=outcome,
+        while current_metrics().get(  # noqa: ASYNC110 — observe the real asynchronous poller
+            "nora.config.reloads", file=file, state=outcome,
         ) < count:
             await asyncio.sleep(0.005)
 
@@ -46,7 +47,7 @@ async def admitted(deps, room_id):
         message=NormalizedMessage(
             "signal", room_id, "group", "+85212345678", "Miles", 1, "hi", {},
         ),
-        policy=deps.ingest._allowlist, access=deps.access, metrics=deps.metrics,
+        policy=deps.ingest._allowlist, access=deps.access,
     )
 
 
@@ -55,7 +56,7 @@ async def test_policy_reload_admits_the_next_message_from_a_new_room(running, cf
     old_stat = cfg.policy_file.stat()
     cfg.policy_file.write_text('default = "deny"\n' + room("g1", "First") + room("g2", "Second"))
     os.utime(cfg.policy_file, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
-    await reloaded(running, "policy.toml", "applied")  # positive control: poller ran
+    await reloaded("policy.toml", "applied")  # positive control: poller ran
     assert await admitted(running, "g2")
     # The Honcho router must know the added room too; admission alone is insufficient.
     assert running.memory._router.unit_of("g2") == "nora"
@@ -81,7 +82,7 @@ async def test_the_culture_adaptor_resolves_a_hot_added_room(cfg, monkeypatch):
             'label = "Second"\ndescription = "the second room"\n'
             'persons = "*"\nunit = "friends"\n'
         )
-        await reloaded(deps, "policy.toml", "applied")  # positive control: poller ran
+        await reloaded("policy.toml", "applied")  # positive control: poller ran
         assert culture._unit_for("g2") == "friends"
         assert culture._label_for("g2") == "Second"
         assert culture._description_for("g2") == "the second room"
@@ -94,16 +95,16 @@ async def test_the_culture_adaptor_resolves_a_hot_added_room(cfg, monkeypatch):
 @pytest.mark.parametrize("edit", ["malformed", "missing", "empty"])
 async def test_invalid_policy_keeps_the_last_applied_policy_and_counts_refused(running, cfg, edit):
     cfg.policy_file.write_text('default = "deny"\n' + room("g2", "Second"))
-    await reloaded(running, "policy.toml", "applied")
+    await reloaded("policy.toml", "applied")
     if edit == "missing":
         cfg.policy_file.unlink()
     else:
         cfg.policy_file.write_text('default = "deny"\n' if edit == "empty" else "[[broken")
-    await reloaded(running, "policy.toml", "refused")
+    await reloaded("policy.toml", "refused")
     assert await admitted(running, "g2")
     assert not await admitted(running, "g1")
     await asyncio.sleep(0.04)
-    assert running.metrics.get("nora_config_reloads_total", outcome="refused") == 1
+    assert current_metrics().get("nora.config.reloads", state="refused") == 1
     assert running.config_reload.status()["policy"]["stale"]
 
 
@@ -112,11 +113,11 @@ async def test_restart_only_policy_change_refuses_the_entire_candidate(running, 
         'default = "deny"\n[units.nora]\nworkspace = "home"\n'
         + room("g2", "Second")
     )
-    await reloaded(running, "policy.toml", "restart_required")
+    await reloaded("policy.toml", "restart_required")
     assert await admitted(running, "g1")
     assert not await admitted(running, "g2")
     assert not running.ingest._allowlist.units_declared
-    assert running.metrics.get("nora_config_reloads_total", outcome="applied") == 0
+    assert current_metrics().get("nora.config.reloads", state="applied") == 0
 
 
 async def test_identity_reload_resolves_a_new_person_and_keeps_last_good(running, cfg):
@@ -126,10 +127,10 @@ async def test_identity_reload_resolves_a_new_person_and_keeps_last_good(running
         '[persons.miles_old_id]\nname = "Miles"\n'
         '[[persons.miles_old_id.signal]]\nphone = "+85287654321"\n'
     )
-    await reloaded(running, "identity.toml", "applied")
+    await reloaded("identity.toml", "applied")
     assert running.persons.resolve("signal", "+85287654321").person_id == "miles_old_id"
     cfg.identity_file.write_text('[persons.nora]\nname = "Miles"\n')
-    await reloaded(running, "identity.toml", "refused")
+    await reloaded("identity.toml", "refused")
     assert running.persons.resolve("signal", "+85287654321").person_id == "miles_old_id"
     assert "nora" not in running.persons.by_person
 
@@ -146,7 +147,7 @@ async def test_identity_binding_change_requires_restart_without_changing_people(
             '[workspaces.home]\nhoncho_workspace = "nora-home"\n'
             '[persons.miles_old_id]\nname = "Miles"\n'
         )
-        await reloaded(deps, "identity.toml", "restart_required")
+        await reloaded("identity.toml", "restart_required")
         assert "miles" in deps.persons.by_person
         assert "miles_old_id" not in deps.persons.by_person
     finally:
@@ -174,9 +175,8 @@ async def test_presence_and_analytics_recompute_their_identity_and_room_scopes(c
             '[[persons.miles_old_id.life360]]\nmember_id = "m_beta"\ncircle_id = "c_two"\n'
         ))
         cfg.policy_file.write_text('default = "deny"\n' + room("g2", "Second"))
-        await reloaded(presence, "identity.toml", "applied")
-        await reloaded(analytics, "identity.toml", "applied")
-        await reloaded(analytics, "policy.toml", "applied")
+        await reloaded("identity.toml", "applied", count=2)
+        await reloaded("policy.toml", "applied")
         assert {s.subject_id for s in analytics.runner._subjects} == {"miles", "miles_old_id"}
         assert {s.subject_id for s in analytics.subjects} == {"miles", "miles_old_id"}
         assert presence.collector.circle_summary() == [
@@ -185,8 +185,7 @@ async def test_presence_and_analytics_recompute_their_identity_and_room_scopes(c
         assert analytics.runner._units._units[0].rooms == (("signal", "g2"),)
         # These are the same startup checks, not a permissive reload-only parser.
         cfg.identity_file.write_text('[persons.miles]\n[[persons.miles.life360]]\nmember_id="m_alpha"')
-        await reloaded(presence, "identity.toml", "refused")
-        await reloaded(analytics, "identity.toml", "refused")
+        await reloaded("identity.toml", "refused", count=2)
         assert len(presence.collector.circle_summary()) == 2
         assert len(analytics.subjects) == 2
     finally:
@@ -212,7 +211,7 @@ async def test_removing_the_last_room_keeps_its_declared_workspace_binding(cfg, 
     deps = await build_dependencies(cfg)
     try:
         cfg.policy_file.write_text(declarations + second)
-        await reloaded(deps, "policy.toml", "applied")
+        await reloaded("policy.toml", "applied")
         assert not await admitted(deps, "g1")
         assert await admitted(deps, "g2")
         assert deps.memory._router.for_unit("nora").workspace == "nora-home"

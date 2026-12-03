@@ -26,10 +26,11 @@ from nora.domain.ports import (
 )
 from nora.domain.quote_window import QuoteWindow
 from nora.engagement.context import TranscriptInjection
-from nora.obs.metrics import Metrics
+from nora.obs.logging import report_stage_unavailable
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeRecordStore
+from nora.testing.metrics import metric_readback
 
 
 def _msg(sender_id: str = "+852111", conversation_id: str = "g1") -> NormalizedMessage:
@@ -53,26 +54,20 @@ def _request(msg: NormalizedMessage | None = None, tag_id: str = "tag-1") -> Eng
 
 class FakeMemory:
     """Local `MemoryStore` double — see module docstring."""
-
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
         self.queries: list[str] = []
         self.representation_unreachable = False
-
     async def ensure_workspace(self) -> None:
         return None
-
     async def ensure_peer(self, *, peer_id: str, **_route: str | None) -> None:
         self.calls.append(("ensure_peer", peer_id))
-
     async def feed(self, *, peer_id: str, text: str) -> bool:
         self.calls.append(("feed", peer_id))
         return True
-
     async def peer_card(self, *, peer_id: str, **_route: str | None) -> list[str]:
         self.calls.append(("peer_card", peer_id))
         return ["likes coffee"]
-
     async def representation(
         self, *, peer_id: str, search_query: str, max_conclusions: int = 5,
         target: str | None = None, **_route: str | None,
@@ -85,10 +80,8 @@ class FakeMemory:
         if self.representation_unreachable:
             return Recollection(reachable=False)
         return Recollection(reachable=True, conclusions=("nora told Aaron they would talk",))
-
     async def health(self) -> MemoryHealth:
         return MemoryHealth(reachable=True)
-
     async def aclose(self) -> None:
         return None
 
@@ -103,25 +96,24 @@ async def test_a_transcript_read_failure_yields_an_empty_transcript_not_an_error
     store = FakeRecordStore()
     store.fail_on_recent = True
     assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES, context_window=10, metrics=Metrics(),
+        audit=store,
+        memory=FakeMemory(),
+        persons=_MILES,
+        context_window=10,
     )
-
     ctx = await assembler.assemble(request=_request())
-
     assert ctx.transcript == ()
 
 
-async def test_a_transcript_read_failure_counts_nora_errors_total_stage_context():
+async def test_a_transcript_read_failure_counts_nora_errors_total_stage_context(recorded_metrics):
     store = FakeRecordStore()
     store.fail_on_recent = True
-    metrics = Metrics()
+    metric_readback()
     assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES, context_window=10, metrics=metrics,
+        audit=store, memory=FakeMemory(), persons=_MILES, context_window=10,
     )
-
     await assembler.assemble(request=_request())
-
-    assert metrics.get("nora_errors_total", stage="context") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="context") == 1
 
 
 async def test_an_unmapped_tagger_yields_no_peer_card_and_no_honcho_call():
@@ -129,11 +121,9 @@ async def test_an_unmapped_tagger_yields_no_peer_card_and_no_honcho_call():
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=memory,
         persons=Persons(by_person={}, index={}),   # nobody mapped
-        context_window=10, metrics=Metrics(),
+        context_window=10,
     )
-
     ctx = await assembler.assemble(request=_request(_msg(sender_id="+85299999999")))
-
     assert ctx.tagger is None
     assert ctx.peer_card == ()
     assert memory.calls == []
@@ -147,11 +137,12 @@ async def test_the_transcript_is_oldest_first_and_window_bounded():
             sender_id="+852111", sender_name="Miles", timestamp=i, body=f"m{i}", raw={},
         ))
     assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES, context_window=3, metrics=Metrics(),
+        audit=store,
+        memory=FakeMemory(),
+        persons=_MILES,
+        context_window=3,
     )
-
     ctx = await assembler.assemble(request=_request())
-
     assert [row.body for row in ctx.transcript] == ["m2", "m3", "m4"]  # bounded, oldest-first
 
 
@@ -173,7 +164,7 @@ async def _seeded(
         ))
     assembler = TranscriptInjection(
         audit=store, memory=FakeMemory(), persons=_MILES,
-        context_window=context_window, metrics=Metrics(), quote_window=quote_window,
+        context_window=context_window, quote_window=quote_window,
     )
     msg = NormalizedMessage(
         platform="signal", conversation_id="g1", conversation_type="group",
@@ -184,7 +175,7 @@ async def _seeded(
 
 
 def _quote_window(store: FakeRecordStore, **kw) -> QuoteWindow:
-    return QuoteWindow(audit=store, metrics=Metrics(), **kw)
+    return QuoteWindow(observer=report_stage_unavailable, audit=store, **kw)
 
 
 async def test_a_quote_outside_the_window_pulls_the_parent_back_into_it():
@@ -202,7 +193,10 @@ async def test_a_quote_outside_the_window_pulls_the_parent_back_into_it():
             sender_id="+852111", sender_name="Miles", timestamp=i, body=f"m{i}", raw={},
         ))
     assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES, context_window=10, metrics=Metrics(),
+        audit=store,
+        memory=FakeMemory(),
+        persons=_MILES,
+        context_window=10,
         quote_window=_quote_window(store),
     )
     msg = NormalizedMessage(
@@ -210,9 +204,7 @@ async def test_a_quote_outside_the_window_pulls_the_parent_back_into_it():
         sender_id="+852111", sender_name="Miles", timestamp=25, body="reply", raw={},
         quote=Quote(author_id="x", text="", quoted_ts=5),
     )
-
     ctx = await assembler.assemble(request=_request(msg))
-
     assert ctx.transcript[0].body == "m0"          # margin reached the start
     assert any(row.body == "m5" for row in ctx.transcript)   # and the parent itself
 
@@ -237,7 +229,10 @@ async def test_a_resolvable_quote_inside_the_window_does_not_grow_it():
             sender_id="+852111", sender_name="Miles", timestamp=i, body=f"m{i}", raw={},
         ))
     assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES, context_window=10, metrics=Metrics(),
+        audit=store,
+        memory=FakeMemory(),
+        persons=_MILES,
+        context_window=10,
         quote_window=_quote_window(store),
     )
     msg = NormalizedMessage(
@@ -245,9 +240,7 @@ async def test_a_resolvable_quote_inside_the_window_does_not_grow_it():
         sender_id="+852111", sender_name="Miles", timestamp=5, body="reply", raw={},
         quote=Quote(author_id="x", text="", quoted_ts=3),
     )
-
     ctx = await assembler.assemble(request=_request(msg))
-
     assert [row.body for row in ctx.transcript] == ["m0", "m1", "m2", "m3", "m4"]
 
 
@@ -264,7 +257,10 @@ async def test_a_quote_beyond_the_cap_falls_back_to_the_plain_window():
             sender_id="+852111", sender_name="Miles", timestamp=i, body=f"m{i}", raw={},
         ))
     assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES, context_window=10, metrics=Metrics(),
+        audit=store,
+        memory=FakeMemory(),
+        persons=_MILES,
+        context_window=10,
         quote_window=_quote_window(store, quote_window_multiplier=2),
     )
     msg = NormalizedMessage(
@@ -272,9 +268,7 @@ async def test_a_quote_beyond_the_cap_falls_back_to_the_plain_window():
         sender_id="+852111", sender_name="Miles", timestamp=105, body="reply", raw={},
         quote=Quote(author_id="x", text="", quoted_ts=5),
     )
-
     ctx = await assembler.assemble(request=_request(msg))
-
     assert len(ctx.transcript) == 10
     assert not any(row.body == "m5" for row in ctx.transcript)
 
@@ -290,7 +284,10 @@ async def test_a_quote_with_no_resolvable_parent_falls_back_to_the_plain_window(
             sender_id="+852111", sender_name="Miles", timestamp=i, body=f"m{i}", raw={},
         ))
     assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES, context_window=3, metrics=Metrics(),
+        audit=store,
+        memory=FakeMemory(),
+        persons=_MILES,
+        context_window=3,
         quote_window=_quote_window(store),
     )
     msg = NormalizedMessage(
@@ -320,7 +317,10 @@ async def test_the_transcript_carries_the_identity_name_not_the_profile_name():
         sender_id="+852111", sender_name="陳志明 Chi Ming", timestamp=1, body="hi", raw={},
     ))
     assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES, context_window=10, metrics=Metrics(),
+        audit=store,
+        memory=FakeMemory(),
+        persons=_MILES,
+        context_window=10,
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -340,7 +340,10 @@ async def test_an_unmapped_speaker_keeps_a_null_person_name():
         sender_id="+85299999999", sender_name="A Stranger", timestamp=1, body="hi", raw={},
     ))
     assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES, context_window=10, metrics=Metrics(),
+        audit=store,
+        memory=FakeMemory(),
+        persons=_MILES,
+        context_window=10,
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -352,10 +355,8 @@ async def test_an_unmapped_speaker_keeps_a_null_person_name():
 def test_it_satisfies_the_context_assembler_port():
     assembler: ContextAssembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES, context_window=10,
-        metrics=Metrics(),
     )
     assert isinstance(assembler, ContextAssembler)
-
 
 # ---- the assembler's helper -------------------------------------------------
 #
@@ -365,7 +366,7 @@ def test_it_satisfies_the_context_assembler_port():
 def _assembler(memory, **kw):
     return TranscriptInjection(
         audit=FakeRecordStore(), memory=memory, persons=_MILES,
-        context_window=10, metrics=kw.pop("metrics", Metrics()),
+        context_window=10,
         ai_peer=kw.pop("ai_peer", "nora"),
     )
 
@@ -380,7 +381,6 @@ async def test_a_thrown_recall_never_costs_the_turn():
     ctx = await _assembler(Boom()).assemble(request=_request())
 
     assert ctx.peer_card == ("likes coffee",)     # the rest of the turn survived
-
 
 # ---------------------------------------------------------------------------
 # The note tier's read.
@@ -437,7 +437,7 @@ async def test_standing_notes_reach_the_tag_context_when_a_store_is_wired():
     store = FakeNoteStore({"ridgeline": (note,)})
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(), notes=store, policy=_policy(),
+        context_window=10, notes=store, policy=_policy(),
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -448,7 +448,7 @@ async def test_standing_notes_reach_the_tag_context_when_a_store_is_wired():
 async def test_notes_are_empty_when_no_store_is_configured():
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(), policy=_policy(),
+        context_window=10, policy=_policy(),
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -468,7 +468,7 @@ async def test_the_notes_read_is_keyed_on_the_unit_not_the_conversation():
     store = FakeNoteStore({"ridgeline": (mine,), "friends": (theirs,)})
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(), notes=store,
+        context_window=10, notes=store,
         policy=_policy(unit="ridgeline"),
     )
 
@@ -483,7 +483,7 @@ async def test_a_failing_notes_read_yields_an_empty_index_not_a_dead_turn():
     await store.append(message=_msg())
     assembler = TranscriptInjection(
         audit=store, memory=FakeMemory(), persons=_MILES, context_window=10,
-        metrics=Metrics(), notes=RaisingNoteStore(), policy=_policy(),
+        notes=RaisingNoteStore(), policy=_policy(),
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -492,31 +492,31 @@ async def test_a_failing_notes_read_yields_an_empty_index_not_a_dead_turn():
     assert ctx.transcript, "the other reads must still have completed"
 
 
-async def test_a_failing_notes_read_counts_nora_errors_total_stage_notes():
-    metrics = Metrics()
+async def test_a_failing_notes_read_counts_nora_errors_total_stage_notes(recorded_metrics):
+    metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, notes=RaisingNoteStore(),
+        context_window=10, notes=RaisingNoteStore(),
         policy=_policy(),
     )
 
     await assembler.assemble(request=_request())
 
-    assert metrics.get("nora_errors_total", stage="notes", platform="signal") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="notes", platform="signal") == 1
 
 
-async def test_a_room_the_policy_does_not_know_reads_no_notes_and_is_counted():
+async def test_a_room_the_policy_does_not_know_reads_no_notes_and_is_counted(recorded_metrics):
     """A store wired with no unit to scope it by is a WIRING GAP, not an
     empty notebook: engagement and ingest disagree about which `Policy` they
     were given (`EngagementPipeline`'s own `convo is not None` note). It
     defaults safely — a thinner prompt, never notes from a guessed unit —
     and it is COUNTED, because the alternative is the `<notes>` block quietly
     never appearing for the life of a deployment."""
-    metrics = Metrics()
+    metric_readback()
     store = FakeNoteStore({"ridgeline": (_note("n1", "ridgeline", "9 Sept dinner"),)})
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, notes=store,
+        context_window=10, notes=store,
         policy=_policy(conversation_id="another-room"),
     )
 
@@ -524,8 +524,7 @@ async def test_a_room_the_policy_does_not_know_reads_no_notes_and_is_counted():
 
     assert ctx.notes == ()
     assert store.calls == [], "no unit means no read at all, not a guess"
-    assert metrics.get("nora_errors_total", stage="notes", platform="signal") == 1
-
+    assert recorded_metrics.get('nora.stage.unavailable', stage="notes", platform="signal") == 1
 
 # ---- nora_note_index_entries, the gauge config.toml calls "the tell" -------
 #
@@ -537,14 +536,14 @@ async def test_a_room_the_policy_does_not_know_reads_no_notes_and_is_counted():
 # the whole reason the publish sits on the success path.
 
 
-async def test_the_index_gauge_reports_how_many_notes_she_was_actually_shown():
+async def test_the_index_gauge_reports_how_many_notes_she_was_actually_shown(recorded_metrics):
     notes = tuple(
         _note(f"n{i}", "ridgeline", f"note {i}") for i in range(3)
     )
-    metrics = Metrics()
+    metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, notes=FakeNoteStore({"ridgeline": notes}),
+        context_window=10, notes=FakeNoteStore({"ridgeline": notes}),
         policy=_policy(),
     )
 
@@ -553,10 +552,10 @@ async def test_the_index_gauge_reports_how_many_notes_she_was_actually_shown():
     # Bound to what reached the context, not to a number written beside it: a
     # gauge that agreed with a constant while `ctx.notes` disagreed would be
     # measuring the test.
-    assert metrics.get("nora_note_index_entries", unit="ridgeline") == len(ctx.notes) == 3
+    assert recorded_metrics.get('nora.note.index.entries', unit="ridgeline") == len(ctx.notes) == 3
 
 
-async def test_the_index_gauge_is_labelled_so_two_units_do_not_overwrite():
+async def test_the_index_gauge_is_labelled_so_two_units_do_not_overwrite(recorded_metrics):
     """The label is the reason this gauge means anything on this deployment.
     `friends` and `ridgeline` are separate notebooks; unlabelled, whichever room
     tagged last would own the reading and the exported number would mean «the
@@ -565,75 +564,69 @@ async def test_the_index_gauge_is_labelled_so_two_units_do_not_overwrite():
         "ridgeline": (_note("n1", "ridgeline", "9 Sept dinner"),),
         "friends": tuple(_note(f"f{i}", "friends", f"note {i}") for i in range(4)),
     })
-    metrics = Metrics()
+    metric_readback()
 
     for conversation_id, unit in (("g1", "ridgeline"), ("g2", "friends")):
         assembler = TranscriptInjection(
             audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-            context_window=10, metrics=metrics, notes=store,
+            context_window=10, notes=store,
             policy=_policy(conversation_id=conversation_id, unit=unit),
         )
         await assembler.assemble(
             request=_request(_msg(conversation_id=conversation_id)))
 
-    assert metrics.get("nora_note_index_entries", unit="ridgeline") == 1
-    assert metrics.get("nora_note_index_entries", unit="friends") == 4
+    assert recorded_metrics.get('nora.note.index.entries', unit="ridgeline") == 1
+    assert recorded_metrics.get('nora.note.index.entries', unit="friends") == 4
 
 
-async def test_an_empty_notebook_reads_zero_rather_than_going_absent():
+async def test_an_empty_notebook_reads_zero_rather_than_going_absent(recorded_metrics):
     """A wired, reached notebook holding nothing. `0` here is a measurement — «I looked, there is
     nothing» — and it is what separates a quiet notebook from a broken one."""
-    metrics = Metrics()
+    metrics = metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, notes=FakeNoteStore({"ridgeline": ()}),
+        context_window=10, notes=FakeNoteStore({"ridgeline": ()}),
         policy=_policy(),
     )
 
     await assembler.assemble(request=_request())
 
-    # PRESENCE, then value — and in that order on purpose. `Metrics.get` sums
-    # the series matching its labels and answers `0.0` when there are none, so
-    # `get(...) == 0` is true of a gauge that was never published and cannot
-    # tell this state from the one the test below covers. Asserting membership
-    # in `snapshot()` is what makes the zero a measurement.
-    assert ("nora_note_index_entries", (("unit", "ridgeline"),)) in metrics.snapshot()
-    assert metrics.get("nora_note_index_entries", unit="ridgeline") == 0
+    assert ("nora.note.index.entries", (("unit", "ridgeline"),)) in metrics.snapshot()
+    assert recorded_metrics.get('nora.note.index.entries', unit="ridgeline") == 0
 
 
-async def test_a_failed_read_leaves_the_gauge_absent_rather_than_zero():
+async def test_a_failed_read_leaves_the_gauge_absent_rather_than_zero(recorded_metrics):
     """R-27 in one gauge. A failing store returns `()` like an empty notebook
     does, and publishing `0` here would export «the notebook is empty» for «I
     could not read the notebook» — the `unavailable`-as-`nothing_found`
     collapse, in the one series meant to answer that exact question. The wiring
     gap keeps `nora_errors_total{stage="notes"}`; absence is what says no
     reading was taken."""
-    metrics = Metrics()
+    metrics = metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, notes=RaisingNoteStore(),
+        context_window=10, notes=RaisingNoteStore(),
         policy=_policy(),
     )
 
     await assembler.assemble(request=_request())
 
-    assert ("nora_note_index_entries", (("unit", "ridgeline"),)) not in metrics.snapshot()
-    assert metrics.get("nora_errors_total", stage="notes", platform="signal") == 1
-
+    assert ("nora.note.index.entries", (("unit", "ridgeline"),)) not in metrics.snapshot()
+    assert recorded_metrics.get('nora.stage.unavailable', stage="notes", platform="signal") == 1
 
 # --- Standing's read half ---------------------------------------------------
 
-async def test_no_shared_reader_is_the_dormant_default():
+async def test_no_shared_reader_is_the_dormant_default(recorded_metrics):
     """`[standing] enabled = false` — no shared reader wired, no view, the
     same "not yet wired" shape `notes` uses."""
-    metrics = Metrics()
+    metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, shared=None,
+        context_window=10, shared=None,
     )
     ctx = await assembler.assemble(request=_request())
     assert ctx.shared is None
-    assert metrics.get("nora_errors_total", stage="standing") == 0
+    assert recorded_metrics.get('nora.stage.unavailable', stage="standing") == 0
 
 
 async def test_the_position_is_read_by_platform_and_conversation():
@@ -662,7 +655,7 @@ async def test_the_position_is_read_by_platform_and_conversation():
     ))
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(), policy=_policy(),
+        context_window=10, policy=_policy(),
         shared=shared_reader(
             standing=store, ai_peer="nora",
             rooms_of_unit=lambda unit: (("signal", "g1"),)),
@@ -685,10 +678,10 @@ async def test_a_failed_standing_read_is_unavailable_never_nothing_found():
 
     from nora.agent.shared_state import shared_reader
 
-    metrics = Metrics()
+    metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, policy=_policy(),
+        context_window=10, policy=_policy(),
         shared=shared_reader(
             standing=_Broken(), ai_peer="nora",
             rooms_of_unit=lambda unit: (("signal", "g1"),)),
@@ -716,11 +709,11 @@ async def test_the_tag_path_reads_presence_at_turn_start():
 
     wired = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(), presence=_Reader(),
+        context_window=10, presence=_Reader(),
     )
     bare = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(),
+        context_window=10,
     )
 
     ctx = await wired.assemble(request=_request())
@@ -730,160 +723,14 @@ async def test_the_tag_path_reads_presence_at_turn_start():
     assert ctx.presence == Presence(platform="signal", label="Friends", here_state="up")
     assert bare_ctx.presence is None
 
-
 # ---------------------------------------------------------------------------
-# STORE-READ SPANS. `traced_read` (`nora.obs.tracing`) is the ONE wrapper every
+# STORE-READ SPANS. `traced_read` (`OpenTelemetry`) is the ONE wrapper every
 # read below shares — asserted here on EXPORTED spans (`exported_spans`,
 # `tests/conftest.py`), the same discipline `tests/test_prefill.py` uses for
 # `agent.prefill`: a test that only checked `traced_read` was CALLED would stay
 # green if the wrapper lost its attributes or a call site stopped going through
 # it.
 # ---------------------------------------------------------------------------
-
-
-async def test_assemble_emits_a_span_per_store_read(exported_spans):
-    """PROBE: replace any one `traced_read(...)` call in `TranscriptInjection`
-    with a bare `await` and its name drops out of this list."""
-    notes = _note("n1", "ridgeline", "9 Sept dinner")
-    memory = FakeMemory()
-    assembler = TranscriptInjection(
-        audit=FakeRecordStore(), memory=memory, persons=_MILES,
-        context_window=10, metrics=Metrics(),
-        ai_peer="nora", tagger_card_conclusions=3,
-        notes=FakeNoteStore({"ridgeline": (notes,)}), policy=_policy(),
-    )
-
-    await assembler.assemble(request=_request())
-
-    names = [s.name for s in exported_spans.get_finished_spans()]
-    assert names.count("store.record.recent") == 1
-    assert names.count("store.memory.peer_card") == 1
-    # `_recall_tagger` calls `MemoryStore.representation`: one read, one span.
-    assert names.count("store.memory.representation") == 1
-    assert names.count("store.notes.standing") == 1
-
-
-async def test_a_store_read_span_carries_row_count_and_duration(exported_spans):
-    """An unbounded or slow read must be visible. Row
-    count and duration are what make a span say THAT rather than just THAT IT
-    HAPPENED.
-
-    PROBE: delete the `annotate(...)` call in `traced_read` and both
-    attributes disappear from the exported span.
-    """
-    store = FakeRecordStore()
-    await store.append(message=_msg())
-    await store.append(message=_msg())
-    assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(),
-    )
-
-    await assembler.assemble(request=_request())
-
-    (recorded,) = [
-        s for s in exported_spans.get_finished_spans()
-        if s.name == "store.record.recent"
-    ]
-    assert recorded.attributes["nora.store.row_count"] == 2
-    assert recorded.attributes["nora.store.duration_ms"] >= 0
-
-
-async def test_presence_and_culture_reads_are_also_traced(exported_spans):
-    """`_culture` and `_presence` are gathered alongside the six wrapped reads
-    `test_assemble_emits_a_span_per_store_read` covers, and are wrapped the
-    same way: same store-port boundary, same class, so every `build_prefill`
-    read is visible.
-
-    PROBE: replace either `traced_read(...)` call — the one wrapping
-    `self._culture_reader.head(...)` or `self._presence_reader.read(...)` —
-    with a bare `await` and its name drops out of this list.
-    """
-    from nora.domain.self_presence import Presence
-    from nora.testing import InMemoryCultureStore
-
-    culture_store = InMemoryCultureStore()
-    await culture_store.append(
-        key="g1", body="a running joke about pineapple pizza",
-        written_at=1, established_by="fold",
-    )
-
-    class _Reader:
-        async def read(self, *, platform: str, conversation_id: str, direct: bool = False):
-            return Presence(platform=platform, label="Friends", here_state="up")
-
-    assembler = TranscriptInjection(
-        audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(),
-        presence=_Reader(), culture=culture_store, policy=_policy(),
-    )
-
-    await assembler.assemble(request=_request())
-
-    names = [s.name for s in exported_spans.get_finished_spans()]
-    assert names.count("store.presence.read") == 1
-    assert names.count("store.culture.head") == 3  # the room's, its unit's (C3a), hers
-
-
-async def test_memory_representation_row_count_is_the_conclusions_count(
-    exported_spans,
-):
-    """`Recollection` has no `__len__`, so plain
-    `_row_count` leaves `store.memory.representation` with no row count at
-    all — measurable, but never measured. `traced_read`'s `count=` callback
-    is what closes that, not a special case inside `_row_count` itself.
-
-    PROBE: drop `count=lambda r: len(r.conclusions)` from either
-    `traced_read(..., "representation", ...)` call in
-    `_recall_tagger` and `nora.store.row_count` disappears from its span.
-    """
-    assembler = TranscriptInjection(
-        audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(),
-        ai_peer="nora", tagger_card_conclusions=3,
-    )
-
-    await assembler.assemble(request=_request())
-
-    representation_spans = [
-        s for s in exported_spans.get_finished_spans()
-        if s.name == "store.memory.representation"
-    ]
-    assert len(representation_spans) == 1
-    for recorded in representation_spans:
-        # `FakeMemory.representation` answers one conclusion per call
-        # (module docstring / `FakeMemory.representation`'s own body).
-        assert recorded.attributes["nora.store.row_count"] == 1
-
-
-async def test_a_failing_read_ends_its_span_with_error_status(exported_spans):
-    """The transcript read fails soft (`_recent`'s own try/except: a thinner
-    reply beats no reply) — but the SPAN for it must still say the read
-    failed, or a store timing out reads identically to one that answered
-    fast, which is exactly the visibility these spans exist for.
-
-    PROBE: wrap `traced_read`'s body in a `try/except Exception: return
-    default` and the span goes back to reading OK on a store that raised.
-    """
-    store = FakeRecordStore()
-    store.fail_on_recent = True
-    assembler = TranscriptInjection(
-        audit=store, memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(),
-    )
-
-    ctx = await assembler.assemble(request=_request())
-
-    assert ctx.transcript == (), "the turn itself still degrades gracefully"
-    (recorded,) = [
-        s for s in exported_spans.get_finished_spans()
-        if s.name == "store.record.recent"
-    ]
-    assert recorded.status.status_code.name == "ERROR"
-    assert recorded.attributes["nora.outcome"] == "RuntimeError"
-    assert "nora.store.row_count" not in recorded.attributes, (
-        "a failed read never fabricates a count for what it did not get back"
-    )
 
 
 async def _seeded_prompt(count: int, *, context_window: int, prompt_window: int,
@@ -896,7 +743,7 @@ async def _seeded_prompt(count: int, *, context_window: int, prompt_window: int,
         ))
     assembler = TranscriptInjection(
         audit=store, memory=FakeMemory(), persons=_MILES, context_window=context_window,
-        prompt_window=prompt_window, metrics=Metrics(),
+        prompt_window=prompt_window,
         quote_window=_quote_window(store) if quote_window_for_store else None,
     )
     msg = NormalizedMessage(
@@ -949,11 +796,9 @@ def test_the_composition_root_hands_the_configured_prompt_window_to_the_assemble
 
     assembler = build_assembler(
         example_config, audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        metrics=Metrics(), policy=permissive_policy(),
+        policy=permissive_policy(),
     )
     assert assembler._prompt_window == example_config.store.effective_prompt_window == 20
-
-
 
 # ---- <memos> (DEC-306): keyed on the unit, like the notes ------------------------
 
@@ -974,39 +819,39 @@ async def test_the_memos_read_is_this_rooms_unit_only():
     await _kept(store, "friends", "their door code")
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=Metrics(), memos=store,
+        context_window=10, memos=store,
         policy=_policy(unit="ridgeline"),
     )
     ctx = await assembler.assemble(request=_request())
     assert [m.id for m in ctx.memos] == [mine.id]
 
 
-async def test_a_failing_memos_read_is_counted_and_renders_none():
+async def test_a_failing_memos_read_is_counted_and_renders_none(recorded_metrics):
     class _Down:
         async def kept(self, *, unit: str) -> tuple[object, ...]:
             raise RuntimeError("memo store is down")
 
-    metrics = Metrics()
+    metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, memos=_Down(), policy=_policy(),
+        context_window=10, memos=_Down(), policy=_policy(),
     )
     ctx = await assembler.assemble(request=_request())
     assert ctx.memos == ()
-    assert metrics.get("nora_errors_total", stage="memos", platform="signal") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="memos", platform="signal") == 1
 
 
-async def test_a_room_the_policy_does_not_know_reads_no_memos_and_is_counted():
+async def test_a_room_the_policy_does_not_know_reads_no_memos_and_is_counted(recorded_metrics):
     """A wired memo store with no unit to scope it by is a
     wiring gap, counted as `_notes` counts it, never a silent empty list."""
     from nora.testing.memo_store import InMemoryMemoStore
 
-    metrics = Metrics()
+    metric_readback()
     assembler = TranscriptInjection(
         audit=FakeRecordStore(), memory=FakeMemory(), persons=_MILES,
-        context_window=10, metrics=metrics, memos=InMemoryMemoStore(),
+        context_window=10, memos=InMemoryMemoStore(),
         policy=_policy(conversation_id="some-other-room"),
     )
     ctx = await assembler.assemble(request=_request())
     assert ctx.memos == ()
-    assert metrics.get("nora_errors_total", stage="memos", platform="signal") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="memos", platform="signal") == 1

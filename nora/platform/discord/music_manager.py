@@ -25,6 +25,8 @@ from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from datetime import datetime
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.music import (
     AUTOPLAY_PERSON_ID,
     MusicQueueStore,
@@ -46,6 +48,13 @@ from nora.platform.discord.music_player import (
     VoiceSession,
     _PendingPlay,
 )
+
+_meter = get_meter(__name__)
+_MUSIC_CONTROLLER_PLAYING = _meter.create_gauge("nora.music.controller.playing")
+_MUSIC_EXPECTED_PLAYING = _meter.create_gauge("nora.music.expected.playing")
+_MUSIC_LIVENESS = _meter.create_counter("nora.music.liveness")
+_MUSIC_STREAM_FAILED = _meter.create_counter("nora.music.stream.failed")
+
 
 log = logging.getLogger("nora.music")
 
@@ -113,7 +122,6 @@ class MusicPlayerManager:
         autoplay_prewarm_seconds: float = 0.0,
         playback_probe: PlaybackProbe | None = None,
         read_playback: ReadPlayback | None = None,
-        metrics: Any | None = None,
         generation_probe: GenerationProbe | None = None,
         drop_voice_session: DropVoiceSession | None = None,
         exit_voice_session: ExitVoiceSession | None = None,
@@ -128,9 +136,6 @@ class MusicPlayerManager:
         self._autoplay_prewarm_seconds = autoplay_prewarm_seconds
         self._playback_probe = playback_probe
         self._read_playback = read_playback
-        # Optional on purpose: every other collaborator here is injected the
-        # same way, and a manager built without metrics must still run.
-        self._metrics = metrics
         self._generation_probe = generation_probe
         self._drop_voice_session = drop_voice_session
         self._exit_voice_session = exit_voice_session
@@ -160,7 +165,6 @@ class MusicPlayerManager:
         # `setdefault` is a single synchronous dict operation, so creating
         # the LOCK itself cannot race the same way.
         self._guild_locks: dict[str, asyncio.Lock] = {}
-
     async def play(
         self,
         *,
@@ -217,7 +221,6 @@ class MusicPlayerManager:
             )
         await self._commit_and_finish(guild_id, player, pending)
         return player.play_outcome(queued=queued, was_idle=was_idle)
-
     async def skip(self, guild_id: str) -> QueuedTrack | None:
         # Same per-guild lock as `play()`/`on_track_finished` — a skip can
         # race a natural track-end's `_advance` (or the monitor's
@@ -245,7 +248,6 @@ class MusicPlayerManager:
         # the same notification a natural track-end gets.
         await self._notify_now_playing(guild_id, status)
         return skipped
-
     async def on_track_finished(self, guild_id: str, *, playback_id: str | None = None) -> bool:
         """Advance after a track end. Returns `True` when the queue actually
         advanced — `False` when the event was stale or there was no player.
@@ -313,7 +315,6 @@ class MusicPlayerManager:
         # otherwise silent in Discord.
         await self._notify_now_playing(guild_id, status)
         return True
-
     def _release_finish(self, guild_id: str, playback_id: str | None) -> None:
         if playback_id is not None and self._finish_consumed.get(guild_id) == playback_id:
             del self._finish_consumed[guild_id]
@@ -372,14 +373,13 @@ class MusicPlayerManager:
             player = self._players.get(guild_id)
             if player is None:
                 return False
-            if self._metrics is not None:
-                try:
-                    self._metrics.inc(
-                        "nora_music_stream_failed_total",
-                        guild_id=guild_id, reason=reason or "unknown",
-                    )
-                except Exception:  # telemetry must never break playback
-                    log.exception("music stream-failed metric failed for guild %s", guild_id)
+            try:
+                _MUSIC_STREAM_FAILED.add(
+                    1,
+                    {"guild_id": guild_id, "reason": reason or 'unknown'},
+                )
+            except Exception:  # telemetry must never break playback
+                log.exception("music stream-failed metric failed for guild %s", guild_id)
             pending = None
             locator = player.now_playing_locator
             if locator is not None and self._take_stream_retry(guild_id, locator):
@@ -896,12 +896,11 @@ class MusicPlayerManager:
             # Nothing is claimed, so there is nothing to falsify — and the
             # delta must not carry across a gap in which no track was live.
             self._last_reading.pop(guild_id, None)
-            if self._metrics is not None:
-                # Drop the belief to 0 rather than leaving the last value
-                # standing: a stale 1 here would keep the divergence alert
-                # firing forever after a track legitimately ended.
-                self._metrics.gauge("nora_music_expected_playing", 0.0, guild_id=guild_id)
-                self._metrics.gauge("nora_music_controller_playing", 0.0, guild_id=guild_id)
+            # Drop the belief to 0 rather than leaving the last value
+            # standing: a stale 1 here would keep the divergence alert
+            # firing forever after a track legitimately ended.
+            _MUSIC_EXPECTED_PLAYING.set(0.0, {"guild_id": guild_id})
+            _MUSIC_CONTROLLER_PLAYING.set(0.0, {"guild_id": guild_id})
             return PlaybackVerdict.OK
 
         current = await read_playback(guild_id)
@@ -933,16 +932,13 @@ class MusicPlayerManager:
         not be measured must not assert a value: 0 would read as 'definitely
         not playing' and is exactly the fail-open reading this whole watch
         exists to remove."""
-        metrics = self._metrics
-        if metrics is None:
-            return
         try:
-            metrics.inc("nora_music_liveness_total", guild_id=guild_id, verdict=verdict.value)
-            metrics.gauge("nora_music_expected_playing", 1.0, guild_id=guild_id)
+            _MUSIC_LIVENESS.add(1, {"guild_id": guild_id, "verdict": verdict.value})
+            _MUSIC_EXPECTED_PLAYING.set(1.0, {"guild_id": guild_id})
             if verdict is PlaybackVerdict.UNKNOWN:
                 return
             playing = 1.0 if verdict in (PlaybackVerdict.OK, PlaybackVerdict.PAUSED) else 0.0
-            metrics.gauge("nora_music_controller_playing", playing, guild_id=guild_id)
+            _MUSIC_CONTROLLER_PLAYING.set(playing, {"guild_id": guild_id})
         except Exception:  # telemetry must never break playback
             log.exception("music liveness metrics failed for guild %s", guild_id)
 

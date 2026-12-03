@@ -132,7 +132,7 @@ def dreamer_path(adaptor: str) -> str:
 
     A function rather than an f-string at the call site so the prefix has one
     spelling: `nora.agent.dreamer` writes the row and
-    `nora.obs.metric_specs` renders the help text, and a reader filtering on
+    `the instrument declaration` renders the help text, and a reader filtering on
     `path LIKE 'dreamer:%'` depends on those two agreeing.
     """
     return f"{DREAMER_PATH_PREFIX}{adaptor}"

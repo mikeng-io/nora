@@ -11,7 +11,7 @@ human's peer never receives her words.
 from __future__ import annotations
 
 from nora.engagement.stages import feedback
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 
 class _FakeMemory:
@@ -38,7 +38,7 @@ async def test_noras_replies_are_fed_under_the_nora_peer_into_the_conversation()
     memory = _FakeMemory()
     await feedback.run(
         memory=memory, ai_peer="nora", sent_texts=["今晚七點半得"],
-        conversation_id="g1", metrics=Metrics(),
+        conversation_id="g1",
     )
     assert memory.fed == [("nora", "今晚七點半得", "g1")]
     assert "miles" not in [peer for peer, _, _ in memory.fed]
@@ -53,7 +53,6 @@ async def test_every_message_of_a_multi_message_reply_is_fed_not_just_the_last()
     await feedback.run(
         memory=memory, ai_peer="nora",
         sent_texts=["俾阿星", "同你講聲阿珍都嚟"], conversation_id="g1",
-        metrics=Metrics(),
     )
     assert [t for _, t, _ in memory.fed] == ["俾阿星", "同你講聲阿珍都嚟"]
     assert {p for p, _, _ in memory.fed} == {"nora"}
@@ -63,7 +62,6 @@ async def test_no_replies_means_no_feed():
     memory = _FakeMemory()
     await feedback.run(
         memory=memory, ai_peer="nora", sent_texts=[], conversation_id="g1",
-        metrics=Metrics(),
     )
     assert memory.fed == []
 
@@ -72,10 +70,9 @@ async def test_each_failed_feed_is_counted():
     """A failed Honcho write must leave a trace: counting keeps a silent regression (a `feed` that
     returns False with no HTTP call) on the same dashboard the ambient path uses."""
     memory = _FakeMemory(fail=True)
-    metrics = Metrics()
+    metrics = metric_readback()
     await feedback.run(
         memory=memory, ai_peer="nora", sent_texts=["a", "b"], conversation_id="g1",
-        metrics=metrics,
     )
-    assert metrics.get("honcho_feed_failure") == 2
-    assert metrics.get("honcho_feed_success") == 0
+    assert metrics.get("nora.memory.feed.outcomes", outcome="unavailable") == 2
+    assert metrics.get("nora.memory.feed.outcomes", outcome="ok") == 0

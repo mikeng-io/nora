@@ -188,7 +188,7 @@ def test_a_span_containing_a_flag_is_measured_in_surrogate_pairs():
 
 def test_ranges_come_back_in_document_order():
     """Deterministic parameters, so two renders of one reply produce identical
-    JSON-RPC and a Langfuse trace of one turn is comparable to another."""
+    JSON-RPC and a SigNoz trace of one turn is comparable to another."""
     styles = render_markdown("**a** then *b* then **c**").styles
     assert [s.start for s in styles] == sorted(s.start for s in styles)
 

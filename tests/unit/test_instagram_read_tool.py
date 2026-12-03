@@ -33,11 +33,11 @@ from nora.agent.catalog.groups import HOT_TOOLS
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.infra.social import InstagramSocialClient, PersonsSubjectIndex, SocialRouter
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy
 from nora.social.adapters.tools.shared import social_read_vocabulary
 from nora.testing import FakeMemoryStore, FakeRosterSource, FakeSocialProvider
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
@@ -179,7 +179,7 @@ def _tools(
     specs = ToolRegistry(social=social).specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or Metrics(), room=room,
+        room=room,
         fire_turn=fire_turn, dream_adaptor=dream_adaptor,
     )
     return {spec.name: spec.call for spec in specs}
@@ -555,11 +555,11 @@ async def test_an_unwired_instagram_backend_never_fails_over_to_the_default(pers
     assert default.calls == []
 
 
-async def test_the_call_is_counted_under_its_status(persons):
+async def test_the_call_is_counted_under_its_status(recorded_metrics, persons):
     """A dashboard reading this series must see «not them» as a refusal, not
     as «I looked». The backend points at a dead port: a `refused` that had
     dispatched would have come back `unavailable` instead."""
-    metrics = Metrics()
+    metrics = metric_readback()
     router = SocialRouter(
         default=None,
         exceptions={("instagram", "story"): InstagramSocialClient(
@@ -569,8 +569,8 @@ async def test_the_call_is_counted_under_its_status(persons):
     )
     read = _tools(persons, router, metrics=metrics)["instagram_read"]
     await read(what="story", person="River")
-    assert metrics.get(
-        "nora_tool_calls_total", tool="instagram_read", status="refused",
+    assert recorded_metrics.get(
+        'nora.tool.calls', tool="instagram_read", status="refused",
     ) == 1
 
 
@@ -658,7 +658,7 @@ async def test_cognition_screens_native_person_alias_before_profile_dispatch(wor
 
     fake, read = world(dream_adaptor="cognition")
     state = LookupState(GraphFetched(), "generated-unit", 1,
-                        InMemoryComprehendRecords(), Metrics(), ("Quinn", "Q-bear"))
+                        InMemoryComprehendRecords(), ("Quinn", "Q-bear"))
     tool = ComprehendRead(adapt(ToolSpec(
         name="instagram_read", description="", schema={}, call=read)), state)
 

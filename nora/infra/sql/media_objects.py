@@ -35,11 +35,8 @@ log = logging.getLogger("nora.infra.sql.media_objects")
 class SqlMediaObjectStore:
     """Satisfies `nora.domain.ports.MediaObjectStore`."""
 
-    def __init__(self, engine: AsyncEngine, *, metrics: Any = None) -> None:
-        """`metrics` is injected for `SqlRecordStore.__init__`'s reason; it
-        counts the memory index's projection of a reading."""
+    def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
-        self._metrics = metrics
 
     async def save(self, *, obj: MediaObject) -> bool:
         insert = pg_insert(MEDIA_OBJECTS).values(
@@ -90,7 +87,7 @@ class SqlMediaObjectStore:
                 await conn.execute(stmt)
                 # A generated or fetched object's insert can carry a reading;
                 # every attachment already holding these bytes takes it.
-                await memory_index.reproject_media(conn, obj.sha256, metrics=self._metrics)
+                await memory_index.reproject_media(conn, obj.sha256)
             return True
         except Exception:
             log.exception("media_objects save failed; media stays deliverable")
@@ -183,7 +180,7 @@ class SqlMediaObjectStore:
                 # A reading landing after its message: every attachment of
                 # these bytes takes it. A failure
                 # is queued, never the read lost.
-                await memory_index.reproject_media(conn, sha256, metrics=self._metrics)
+                await memory_index.reproject_media(conn, sha256)
             return True
         except Exception:
             log.exception("media_objects comprehend failed; the read is not cached")

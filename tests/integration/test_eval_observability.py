@@ -27,7 +27,7 @@ from tests.integration.eval_observability_env import (
     evidence_root as evidence_root,
 )
 from tests.integration.test_grading_contract import generated_cli_contract as generated_cli_contract
-from tests.integration.test_spike_visibility import configured_sink
+from tests.integration.test_spike_visibility import configure_eval_endpoint
 from tests.integration.test_spike_visibility import otlp_wire as otlp_wire
 
 
@@ -176,7 +176,8 @@ def test_cli_capture_failure_refuses_before_execution(
         evidence_root, monkeypatch, example_config_path, tmp_path, otlp_wire,
         generated_cli_contract):
     config = tmp_path / "generated.toml"
-    configured_sink(example_config_path, config)
+    config.write_bytes(example_config_path.read_bytes())
+    configure_eval_endpoint(monkeypatch)
     reached, writes = [], []
     def disk_full(*args):
         writes.append(args[0])
@@ -194,7 +195,8 @@ def test_cli_preparation_oserror_is_a_clean_refusal(
         evidence_root, monkeypatch, capsys, failure, example_config_path, tmp_path, otlp_wire,
         generated_cli_contract):
     config = tmp_path / "generated.toml"
-    configured_sink(example_config_path, config)
+    config.write_bytes(example_config_path.read_bytes())
+    configure_eval_endpoint(monkeypatch)
     injected = []
     monkeypatch.setattr("sys.argv", ["python -m evals", "tool_selection",
                                     "--deployment-config", str(config)])
@@ -289,12 +291,11 @@ def test_two_round_private_record_sdk_and_each_public_sink(
             evidence = capture(fd)
             from opentelemetry.sdk.trace.export import SpanExportResult
 
-            from nora.agent.telemetry import evaluation_export
+            from nora.subject.eval_evidence import evaluation_export
             monkeypatch.setattr(
                 "opentelemetry.exporter.otlp.proto.http.trace_exporter.OTLPSpanExporter.export",
                 lambda *args: SpanExportResult.SUCCESS)
-            export = evaluation_export({"enabled": True, "exporter": "otlp_http",
-                "endpoint": "http://127.0.0.1:14318/v1/traces"}) if authorized else None
+            export = evaluation_export("http://127.0.0.1:14318/v1/traces") if authorized else None
             with evidence.capture(provider, export=export):
                 result = task(Case(name="generated-private", input="5", session_id="generated"))
         events = read_events(evidence.path)
@@ -353,7 +354,7 @@ def test_two_round_private_record_sdk_and_each_public_sink(
 
 def test_production_composition_has_no_capture_hooks_or_private_events():
     from nora.agent.replay_capture import hooks, record
-    from nora.obs.tracing import eval_capture_enabled
+    from nora.obs.eval_context import eval_capture_enabled
     assert not eval_capture_enabled()
     assert hooks() == []
     record("generated_noop", content="GENERATED_PRODUCTION_SENTINEL")
@@ -480,7 +481,7 @@ async def test_strip_detector_probes_are_not_dispatched_requests(evidence_root):
 @pytest.mark.parametrize("name", ["nora.proposal.sources", "nora.tools.surface",
     "nora.session.instructions", "nora.session.started", "nora.session.terminal"])
 def test_private_eval_events_never_attach_bodies_to_spans(evidence_root, name):
-    from nora.obs.tracing import record_eval_event
+    from nora.obs.eval_context import record_eval_event
     from nora.subject.eval_evidence import read_events
     sentinel = "GENERATED_SPAN_ABSENCE_SENTINEL"
     with eval_host_lock() as fd:
@@ -507,7 +508,6 @@ async def test_cancelled_model_pass_has_its_own_complete_lifecycle(
     from strands.hooks import BeforeModelCallEvent, HookProvider
 
     from nora.agent.guards import ReplyGuard
-    from nora.obs.metrics import Metrics
     from nora.subject.eval_evidence import read_events, validate_events
 
     class DenyModel(HookProvider):
@@ -547,7 +547,7 @@ async def test_cancelled_model_pass_has_its_own_complete_lifecycle(
                                               temperature=0, client=client, tool_choice="auto")
         model.update_config(stream=False)
         guard = ReplyGuard(conversation_id="generated", budgets={"generated_finish": 1},
-                           terminal={"generated_finish"}, metrics=Metrics())
+                           terminal={"generated_finish"})
         with eval_host_lock() as fd:
             evidence = capture(fd)
             with evidence.capture(trace.get_tracer_provider()):

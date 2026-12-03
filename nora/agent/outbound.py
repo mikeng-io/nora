@@ -113,6 +113,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from opentelemetry.metrics import get_meter
+
+from nora.obs.logging import EGRESS_BLOCKS
+
 from ..domain.models import PersonRef
 from ..domain.ports import (
     LinkPreview,
@@ -126,6 +130,11 @@ from ..domain.ports import (
 from ..domain.utf16 import utf16_len
 from ..persons import Persons
 from .egress import scan_identifiers
+
+_meter = get_meter(__name__)
+_LINK_PREVIEWS = _meter.create_counter("nora.link.previews")
+_OUTBOUND_MENTIONS = _meter.create_counter("nora.outbound.mentions")
+
 
 log = logging.getLogger("nora.agent.outbound")
 
@@ -306,7 +315,6 @@ class OutboundComposer:
         platform: str,
         conversation_id: str,
         persons: Persons | None = None,
-        metrics: Any,
         access: Any = None,
         roster_source: RosterSource | None = None,
         preview_source: LinkPreviewSource | None = None,
@@ -318,7 +326,6 @@ class OutboundComposer:
         self._access = access
         self._persons = (persons if persons is not None
                          else access.persons_view())
-        self._metrics = metrics
         self._roster_source = roster_source
         self._preview_source = preview_source
         # `None` means "build lazily from `access`" — the managed vocabulary
@@ -380,7 +387,7 @@ class OutboundComposer:
                     if self._platform == "instagram" else None
                 ),
             ))
-            self._metrics.inc("nora_outbound_mentions_total", outcome="sent")
+            _OUTBOUND_MENTIONS.add(1, {"resolution": 'sent'})
         return tuple(out)
 
     async def _instagram_handle(self, fbid: str) -> str | None:
@@ -437,7 +444,7 @@ class OutboundComposer:
                 # than resolved to either: tagging the wrong member of a family
                 # group is a worse outcome than tagging nobody, and there is no
                 # tie-break available that is not a guess.
-                self._metrics.inc("nora_outbound_mentions_total", outcome="ambiguous")
+                _OUTBOUND_MENTIONS.add(1, {"resolution": 'ambiguous'})
                 return None
             return handle, person_id
         return None
@@ -449,13 +456,11 @@ class OutboundComposer:
             else self._persons.platform_ids(self._platform, person_id)
         )
         if not ids:
-            self._metrics.inc("nora_outbound_mentions_total", outcome="unresolved")
+            _OUTBOUND_MENTIONS.add(1, {"resolution": 'unresolved'})
             return None
         roster = await self._read_roster()
         if not roster.available:
-            self._metrics.inc(
-                "nora_outbound_mentions_total", outcome="roster_unavailable",
-            )
+            _OUTBOUND_MENTIONS.add(1, {"resolution": 'roster_unavailable'})
             return None
         for member in roster.members:
             shared = ids & member
@@ -468,9 +473,9 @@ class OutboundComposer:
                 # `unresolved`: the operator's action is the same as for an
                 # unmapped person (fix identity.toml), and `rule`/`outcome` values
                 # are append-only like the metric names (DEC-33).
-                self._metrics.inc("nora_outbound_mentions_total", outcome="unresolved")
+                _OUTBOUND_MENTIONS.add(1, {"resolution": 'unresolved'})
             return recipient
-        self._metrics.inc("nora_outbound_mentions_total", outcome="not_in_room")
+        _OUTBOUND_MENTIONS.add(1, {"resolution": 'not_in_room'})
         return None
 
     async def _read_roster(self) -> Roster:
@@ -507,10 +512,10 @@ class OutboundComposer:
             preview = await self._preview_source.preview_for(url=url)
         except Exception:                       # a card is decoration
             log.exception("preview source raised; sending without a card")
-            self._metrics.inc("nora_link_previews_total", outcome="unavailable")
+            _LINK_PREVIEWS.add(1, {"state": 'unavailable'})
             return None
         if preview is None:
-            self._metrics.inc("nora_link_previews_total", outcome="unavailable")
+            _LINK_PREVIEWS.add(1, {"state": 'unavailable'})
             return None
         # R-18 on somebody ELSE's text. `scan_identifiers`, NOT `scan_reply`
         # (the distinction is `nora.agent.egress`'s, DEC-30): the identifier
@@ -525,10 +530,10 @@ class OutboundComposer:
         )
         if kind:
             log.error("preview_blocked: %s in the fetched card for %s", kind, preview.url)
-            self._metrics.inc("nora_egress_blocks_total", kind=kind)
-            self._metrics.inc("nora_link_previews_total", outcome="blocked")
+            EGRESS_BLOCKS.add(1, {"kind": kind})
+            _LINK_PREVIEWS.add(1, {"state": 'blocked'})
             return None
-        self._metrics.inc("nora_link_previews_total", outcome="attached")
+        _LINK_PREVIEWS.add(1, {"state": 'attached'})
         return preview
 
 

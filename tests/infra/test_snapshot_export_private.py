@@ -22,7 +22,7 @@ from nora.infra.sql import create_sql_engine
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.snapshot_at import SnapshotRefusedError, materialise
 from nora.instructions import DreamerInstructions
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -48,13 +48,13 @@ async def _recorded(engine: Any, tmp_path: Path) -> Any:
     config.write_text("# a config\n", encoding="utf-8")
     policy = tmp_path / "policy.toml"
     policy.write_text("# a policy\n", encoding="utf-8")
-    metrics = Metrics()
+    metric_readback()
     recorder = RevisionRecorder(
         store=SqlRevisionStore(engine),
-        doctrine=DoctrineStore(doctrine_dir, metrics=metrics),
-        dreamer=DreamerInstructions(dreamer_dir, metrics=metrics),
+        doctrine=DoctrineStore(doctrine_dir),
+        dreamer=DreamerInstructions(dreamer_dir),
         config_files=(("config.toml", config), ("policy.toml", policy)),
-        metrics=metrics, manifest_path=tmp_path / "absent-version.json",
+        manifest_path=tmp_path / "absent-version.json",
         hostname="test-host", environ={"NORA_GIT_SHA": "0" * 40},
     )
     await recorder.record_start(started_at=await _clock(engine))

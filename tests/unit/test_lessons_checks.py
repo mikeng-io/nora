@@ -24,7 +24,6 @@ from nora.domain.lessons import (
     check_lesson,
     echoes,
 )
-from nora.obs.metrics import Metrics
 
 DOCTRINE = Path(__file__).resolve().parents[2] / "nora" / "doctrine"
 CITABLE = Citable(
@@ -101,7 +100,7 @@ def test_echo_is_coverage_of_five_character_runs_after_normalising():
 
 def test_a_lesson_that_restates_a_real_law_rule_is_refused():
     store = DoctrineStore(DOCTRINE, canary="c", display_name="Nora", trigger="tag",
-                          language_hint="yue-Hant-HK", metrics=Metrics())
+                          language_hint="yue-Hant-HK")
     law = [r.text for r in store.law_rules()]
     assert law, "the doctrine has a law subset (DEC-291)"
     quoted = next(t for t in law if len(t) >= 80)[:300]

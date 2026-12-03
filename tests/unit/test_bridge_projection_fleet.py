@@ -234,7 +234,7 @@ def test_all_mode_uses_per_platform_legs_and_tolerates_disabled(
     monkeypatch.setenv('WHATSAPP_BRIDGE_ACCOUNT_KEY', 'wa-leg')
     publishers = entry._fleet_publishers(
         None, config_path=tmp_path / 'config.toml',
-        out_dir=tmp_path, metrics=None)
+        out_dir=tmp_path)
     by_platform = {p.platform: p for p in publishers}
     assert set(by_platform) == {'signal', 'discord', 'whatsapp', 'instagram'}
     assert by_platform['signal'].account_key == 'leg-7'
@@ -252,7 +252,7 @@ def test_all_mode_disabled_platform_needs_no_credential(
     assert cfg is not None
     assert not cfg.platforms.discord.enabled  # example ships disabled
     publishers = entry._fleet_publishers(
-        cfg, config_path=cfg_path, out_dir=tmp_path, metrics=None)
+        cfg, config_path=cfg_path, out_dir=tmp_path)
     by_platform = {p.platform: p for p in publishers}
     # Disabled platforms carry their configured leg (or a placeholder), not
     # the deny-sentinel — their deny artifact comes from enabled:false.
@@ -265,7 +265,7 @@ def test_all_mode_malformed_env_leg_degrades_not_crashes(tmp_path, monkeypatch):
     monkeypatch.setenv('SIGNAL_BRIDGE_ACCOUNT_KEY', 'has space:bad')
     publishers = entry._fleet_publishers(
         None, config_path=tmp_path / 'config.toml',
-        out_dir=tmp_path, metrics=None)
+        out_dir=tmp_path)
     by_platform = {p.platform: p for p in publishers}
     assert by_platform['signal'].account_key == 'unset'
 

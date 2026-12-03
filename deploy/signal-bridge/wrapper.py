@@ -30,6 +30,9 @@ from typing import Any
 import aiohttp
 import redis.asyncio as aioredis
 from aiohttp import web
+from opentelemetry import propagate
+from opentelemetry import trace as otel_trace
+from opentelemetry.trace import SpanKind
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.domain.actions import ActionOwner
@@ -43,8 +46,6 @@ from nora.domain.ports import (
     TextStyle,
 )
 from nora.infra.sql.bridge_store import SqlBridgeStore
-from nora.obs.metrics import Metrics
-from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import (
     Envelope,
     canonical_source_key,
@@ -69,6 +70,7 @@ from nora.platform.bridge.service import (
     receipt_intent_ids,
     receipt_via,
 )
+from nora.platform.bridge.session import BridgeSession
 from nora.platform.bridge.wire import attachment_key_ok
 from nora.platform.signal.media import SignalMediaSource
 from nora.platform.signal.parser import parse_event, parse_observations
@@ -282,11 +284,10 @@ class Bridge:
         rpc_client: Callable[..., Any] | None = None,
         redis_client: Any | None = None,
         store: SqlBridgeStore | None = None,
-        metrics: Metrics | None = None,
     ) -> None:
         _valid_account_key(cfg)
         self.cfg = cfg
-        self._metrics = metrics
+        self._session = BridgeSession(PLATFORM)
         self.redis = redis_client or aioredis.from_url(cfg.redis_url)
         self.producer = StreamProducer(self.redis, cfg.stream)
         self.store = store or SqlBridgeStore(
@@ -318,16 +319,15 @@ class Bridge:
             journal=self.journal, producer=self.producer,
             on_enqueued=self._receipt_step,
             retry_pending=self._retry_pending_receipts,
-            has_pending=lambda: bool(self._pending_receipts),
-            metrics=metrics)
+            has_pending=lambda: bool(self._pending_receipts))
         self._sink = JournalCaptureSink(
             journal=self.journal, publisher=self._publisher,
-            intent_for=self._capture_intent, metrics=metrics)
+            intent_for=self._capture_intent)
         self._actions = DurableActionService(
             store=self.store, platform=PLATFORM,
             account_key=self.cfg.account_key, execute=self._executor,
             receipt_intents=self._receipt_intent_ids,
-            ops=frozenset({"send", "react"}), metrics=metrics)
+            ops=frozenset({"send", "react"}))
         # Kept as the object tests poke (`bridge._dirty.set()` is "_handle
         # appended"): it IS the publisher's wake flag.
         self._dirty = self._publisher._dirty
@@ -356,6 +356,7 @@ class Bridge:
     # ---- capture ----------------------------------------------------------
 
     async def capture(self) -> None:
+        self._session.observe("unavailable")
         self.journal.probe()  # preflight before every receive window
         url = f"{self.cfg.signal_http}/api/v1/events"
         timeout = aiohttp.ClientTimeout(total=None, sock_read=None)
@@ -366,10 +367,13 @@ class Bridge:
         # upstream (`supervise`'s JournalError branch), not reconnect.
         backoff = 1.0
         while True:
+            opened = False
             try:
                 async with (aiohttp.ClientSession(timeout=timeout) as session,
                             session.get(url) as resp):
                     resp.raise_for_status()
+                    opened = True
+                    self._session.observe("connected")
                     backoff = 1.0
                     async for raw in resp.content:
                         if not raw.startswith(b"data:"):
@@ -377,9 +381,12 @@ class Bridge:
                         event = json.loads(raw[5:])
                         await self._handle(event)
             except aiohttp.ClientError:
+                self._session.observe("disconnected" if opened else "unavailable")
                 log.warning(
                     "signal-cli event stream down; reconnecting in %.0fs",
                     backoff)
+            else:
+                self._session.observe("disconnected")
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 60.0)
 
@@ -401,85 +408,103 @@ class Bridge:
         if not _admitted(proj, conversation_id, sender_id,
                          conversation_type):
             return  # denied room: no body, no attachment bytes, no capture
-        # A message and its first observation ride ONE envelope/obligation;
-        # any further observations are observation-only envelopes on their
-        # own upstream keys (a dataMessage carrying two previews).
+        # The first observation shares the message envelope. Others use their own keys.
         kind = ("message" if msg.edit_of is None and msg.touch is None
                 else ("edit" if msg.edit_of else msg.touch.kind)
                 ) if msg is not None else observations[0].object_kind
-        # The ONE short producer root for this capture — its context is
-        # frozen onto the envelope BEFORE the journal append inside
-        # `_sink.capture` (docs/design/platform/README.md).
-        with bt.producer_span(PLATFORM, kind=kind) as carrier:
-            if msg is not None and msg.media:
-                with bt.operation_span(
-                        "custody", platform=PLATFORM,
-                        links=bt.carrier_links(carrier)):
-                    msg, attachments = await self._custody(msg)
-            else:
-                attachments = []
-            now = int(time.time() * 1000)
-            sent_ms = (msg.timestamp if msg is not None
-                       else parsed.timestamp) or None
-            base = (msg.message_id or f"{msg.sender_id}:{msg.timestamp}"
-                    if msg is not None
-                    else f"{parsed.sender_id}:{parsed.timestamp}")
-            sk = canonical_source_key(
-                PLATFORM, self.cfg.account_key, conversation_id, kind, base)
-            env = Envelope(
-                platform=PLATFORM, account_key=self.cfg.account_key,
-                kind=kind,
-                source_key=sk,
-                event_id=event_id(sk, key=self.cfg.correlation_key,
-                                  key_version=self.cfg.key_version),
-                conversation_id=conversation_id,
-                conversation_type=conversation_type,
-                sender_id=sender_id,
-                sender_name=(msg.sender_name if msg is not None
-                             else parsed.sender_name), sent_ms=sent_ms,
-                received_ms=now,
-                queued_ms=now,
-                time_quality="upstream" if sent_ms else "bridge_local",
-                message=(message_to_dict(msg) if msg is not None else None),
-                observation=(observation_to_dict(replace(
-                    observations[0], received_ms=now))
-                    if observations else None),
-                attachments=tuple(attachments),
-                trace=dict(carrier),
-                admission_rev=int(proj.get("revision") or 0),
-            )
-            # Journal FIRST — the durable spool precedes any queue call. The
-            # sink freezes the receipt INTENT into the envelope at capture
-            # (never re-derived on replay), appends the record, and wakes
-            # the publisher loop — the ONE writer to Redis, so a recovered
-            # head can never be outrun by a new event.
-            await self._sink.capture(env)
-            for i, obs in enumerate(observations[1:], start=1):
-                okind = obs.object_kind
-                osk = canonical_source_key(
-                    PLATFORM, self.cfg.account_key, conversation_id, okind,
-                    f"{base}:obs:{i}")
-                oenv = Envelope(
+        # Freeze the producer context before the journal append.
+        destination = self.producer.stream
+        with otel_trace.get_tracer(__name__).start_as_current_span(
+            f"send {destination}", kind=SpanKind.PRODUCER,
+            attributes={"messaging.system": "redis", "messaging.operation.type": "send",
+                        "messaging.destination.name": destination, "nora.platform": PLATFORM,
+                        "nora.bridge.kind": kind},
+            record_exception=False, set_status_on_exception=False,
+        ) as capture_span:
+            try:
+                carrier: dict[str, str] = {}
+                propagate.inject(carrier)
+                carrier = {
+                    key: carrier[key] for key in ("traceparent", "tracestate") if key in carrier
+                }
+                if msg is not None and msg.media:
+                    with otel_trace.get_tracer(__name__).start_as_current_span(
+                            "bridge.custody", record_exception=False, set_status_on_exception=False,
+                    ) as custody_span:
+                        try:
+                            msg, attachments = await self._custody(msg)
+                        except BaseException as exc:
+                            custody_span.set_attribute("error.type", type(exc).__qualname__)
+                            custody_span.set_status(otel_trace.StatusCode.ERROR)
+                            raise
+                else:
+                    attachments = []
+                now = int(time.time() * 1000)
+                sent_ms = (msg.timestamp if msg is not None
+                           else parsed.timestamp) or None
+                base = (msg.message_id or f"{msg.sender_id}:{msg.timestamp}"
+                        if msg is not None
+                        else f"{parsed.sender_id}:{parsed.timestamp}")
+                sk = canonical_source_key(
+                    PLATFORM, self.cfg.account_key, conversation_id, kind, base)
+                env = Envelope(
                     platform=PLATFORM, account_key=self.cfg.account_key,
-                    kind=okind,
-                    source_key=osk,
-                    event_id=event_id(osk, key=self.cfg.correlation_key,
+                    kind=kind,
+                    source_key=sk,
+                    event_id=event_id(sk, key=self.cfg.correlation_key,
                                       key_version=self.cfg.key_version),
                     conversation_id=conversation_id,
                     conversation_type=conversation_type,
-                    sender_id=obs.actor_id or sender_id,
-                    sender_name=None, sent_ms=sent_ms,
+                    sender_id=sender_id,
+                    sender_name=(msg.sender_name if msg is not None
+                                 else parsed.sender_name), sent_ms=sent_ms,
                     received_ms=now,
                     queued_ms=now,
                     time_quality="upstream" if sent_ms else "bridge_local",
-                    message=None,
-                    observation=observation_to_dict(
-                        replace(obs, received_ms=now)),
-                    attachments=(),
+                    message=(message_to_dict(msg) if msg is not None else None),
+                    observation=(observation_to_dict(replace(
+                        observations[0], received_ms=now))
+                        if observations else None),
+                    attachments=tuple(attachments),
                     trace=dict(carrier),
                     admission_rev=int(proj.get("revision") or 0),
                 )
-                await self._sink.capture(oenv)
+                # Journal FIRST — the durable spool precedes any queue call. The
+                # sink freezes the receipt INTENT into the envelope at capture
+                # (never re-derived on replay), appends the record, and wakes
+                # the publisher loop — the ONE writer to Redis, so a recovered
+                # head can never be outrun by a new event.
+                await self._sink.capture(env)
+                for i, obs in enumerate(observations[1:], start=1):
+                    okind = obs.object_kind
+                    osk = canonical_source_key(
+                        PLATFORM, self.cfg.account_key, conversation_id, okind,
+                        f"{base}:obs:{i}")
+                    oenv = Envelope(
+                        platform=PLATFORM, account_key=self.cfg.account_key,
+                        kind=okind,
+                        source_key=osk,
+                        event_id=event_id(osk, key=self.cfg.correlation_key,
+                                          key_version=self.cfg.key_version),
+                        conversation_id=conversation_id,
+                        conversation_type=conversation_type,
+                        sender_id=obs.actor_id or sender_id,
+                        sender_name=None, sent_ms=sent_ms,
+                        received_ms=now,
+                        queued_ms=now,
+                        time_quality="upstream" if sent_ms else "bridge_local",
+                        message=None,
+                        observation=observation_to_dict(
+                            replace(obs, received_ms=now)),
+                        attachments=(),
+                        trace=dict(carrier),
+                        admission_rev=int(proj.get("revision") or 0),
+                    )
+                    await self._sink.capture(oenv)
+            except BaseException as exc:
+                capture_span.set_attribute("error.type", type(exc).__qualname__)
+                capture_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
         self._received.set()
 
     def _capture_intent(self, env: Envelope) -> dict[str, str] | None:
@@ -502,17 +527,11 @@ class Bridge:
         return {"emoji": str(proj["receipt_emoji"])}
 
     async def _custody(self, msg: Any) -> tuple[Any, list[dict[str, Any]]]:
-        """Download each attachment into custody AND rebind the serialized
-        `MediaRef.platform_id` to the custody key — the app's
-        `BridgeMediaSource` fetches `GET /v1/attachments/{platform_id}`, so
-        the rehydrated reference must name the key bytes answer to, never
-        the upstream handle that no byte answers to (same binding the
-        WhatsApp bridge makes: `ref.platform_id = key`).
+        """Rebind each downloaded attachment to its bridge custody key.
 
-        Index-stable: `refs[i]` is the custody-bound twin of `msg.media[i]`,
-        so a failed one keeps its upstream handle (custody absent — the
-        app's fetch is an honest `unavailable`, not a key that never
-        existed) and a custody-free ref passes through untouched."""
+        Keep the upstream reference when custody is unavailable and preserve
+        order so the app can still match each reference to its attachment.
+        """
         out: list[dict[str, Any]] = []
         refs = []
         for ref in msg.media:
@@ -557,7 +576,7 @@ class Bridge:
             action_id=self._receipt_action_id(canonical_id),
             owner=ActionOwner(kind="event_receipt", id=canonical_id),
             op="react",
-            links=bt.carrier_links(env.trace),
+            context=propagate.extract(env.trace),
             request={
                 "target": {"platform": target.platform,
                            "id": target.conversation_id,
@@ -608,21 +627,15 @@ class Bridge:
 
     def routes(self) -> web.Application:
         app = web.Application(middlewares=[self._auth])
-        app.router.add_get("/metrics", self.get_metrics)
         app.router.add_post("/v1/actions", self.post_action)
         app.router.add_get("/v1/actions/{aid}", self.get_action)
         app.router.add_get("/v1/self", self.get_self)
         app.router.add_get("/v1/health", self.get_health)
+        app.router.add_get("/health", self.get_health)
         app.router.add_post("/v1/reads", self.post_read)
         app.router.add_put("/v1/attachments/{key}", self.put_attachment)
         app.router.add_get("/v1/attachments/{key}", self.get_attachment)
         return app
-
-    async def get_metrics(self, req: web.Request) -> web.Response:
-        if self._metrics is None:
-            return web.Response(status=503, text="metrics unavailable")
-        return web.Response(text=self._metrics.render(),
-                            headers={"Content-Type": "text/plain; version=0.0.4"})
 
     @web.middleware
     async def _auth(self, req: web.Request, handler: Any) -> web.Response:
@@ -641,9 +654,7 @@ class Bridge:
             body = await req.json()
         except (json.JSONDecodeError, UnicodeDecodeError):
             return web.json_response({"error": "body must be JSON"}, status=400)
-        reply = await self._actions.run(body, links=bt.carrier_links({
-            "traceparent": req.headers.get("traceparent") or "",
-            "tracestate": req.headers.get("tracestate") or ""}))
+        reply = await self._actions.run(body)
         return web.json_response(
             action_response(str(body.get("action_id") or ""), reply),
             status=action_http_status(reply))
@@ -744,49 +755,13 @@ def _bootstrap_secrets() -> list[str]:
     return [s for s in (cfg.token, cfg.correlation_key.hex()) if s]
 
 
-def _setup_tracing() -> None:
-    """Env-driven equivalent of `__main__`'s `[obs.tracing]` wiring — the
-    signal-bridge has no config.toml, so the same knobs ride the process
-    env (`NORA_TRACING_ENABLED`/`_EXPORTER`/`_ENDPOINT`/`_HEADERS_ENV`).
-    Tracing is never load-bearing: a bad endpoint or an unreachable
-    collector warns and the bridge still captures."""
-    if os.environ.get("NORA_TRACING_ENABLED", "").lower() not in (
-            "1", "true", "yes", "on"):
-        return
-    try:
-        from nora.agent.telemetry import setup_agent_tracing
-        from nora.infra.version import VersionManifest
-        from nora.obs.tracing import build_sampler
-
-        # service.version rides OTEL_RESOURCE_ATTRIBUTES — `Resource.create`
-        # merges it over the explicit service.name. Only what the baked
-        # manifest proves: a dev checkout exports no version claim.
-        ans = VersionManifest().current()
-        ver = ans.entry.version if ans.status == "ok" and ans.entry else ""
-        existing = os.environ.get("OTEL_RESOURCE_ATTRIBUTES", "")
-        if ver and "service.version" not in existing:
-            os.environ["OTEL_RESOURCE_ATTRIBUTES"] = (
-                f"{existing},service.version={ver}"
-                if existing else f"service.version={ver}")
-        setup_agent_tracing(
-            sampler=build_sampler(), service_name="signal-bridge",
-            exporter=os.environ.get("NORA_TRACING_EXPORTER", "otlp_http"),
-            endpoint=os.environ.get("NORA_TRACING_ENDPOINT", ""),
-            headers_env=os.environ.get("NORA_TRACING_HEADERS_ENV", ""),
-            service_version=os.environ.get("OTEL_SERVICE_VERSION", ""),
-            credentials=dict(os.environ))
-    except Exception as exc:  # noqa: BLE001 — tracing is never load-bearing
-        log.warning("tracing setup failed; continuing without tracing: %s",
-                    type(exc).__name__)
-
-
 async def supervise() -> None:
     cfg = BridgeConfig.from_env()
     journal = Journal(cfg.journal_path)
     # Preflight BEFORE the child may receive a byte — every restart, not once.
     journal.probe()
     cfg.attach_dir.mkdir(parents=True, exist_ok=True)
-    bridge = Bridge(cfg, metrics=Metrics())
+    bridge = Bridge(cfg)
     replay_task = asyncio.ensure_future(bridge.replay_journal())
     child = await asyncio.create_subprocess_exec(
         # signal-cli's raw JSON-RPC binds LOOPBACK only: co-networked
@@ -815,9 +790,11 @@ async def supervise() -> None:
 
 
 if __name__ == "__main__":
+    from nora.obs.bootstrap import bootstrap
     from nora.obs.logging import setup_logging
 
-    setup_logging(level=os.environ.get("NORA_LOG_LEVEL", "INFO"),
-                  format="json", secrets=_bootstrap_secrets())
-    _setup_tracing()
-    asyncio.run(supervise())
+    cfg = BridgeConfig.from_env()
+    secrets = _bootstrap_secrets()
+    setup_logging(level=os.environ.get("NORA_LOG_LEVEL", "INFO"), secrets=secrets)
+    with bootstrap("signal-bridge", internal_urls=(cfg.signal_http,), secrets=secrets):
+        asyncio.run(supervise())

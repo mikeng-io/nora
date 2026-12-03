@@ -1,19 +1,16 @@
 """One spelling of "this span is a model call", and it lives upstream.
 
-Hand-rolled `langfuse.observation.*`/`gen_ai.*` attribute blocks at separate
+Hand-rolled `gen_ai.*` attribute blocks at separate
 call sites diverge from each other, so the spelling is not this repo's to own:
 `strands.telemetry.tracer.Tracer.start_model_invoke_span`/
 `end_model_invoke_span`, wrapped by `nora.agent.telemetry.start_raw_model_
 span`/`end_raw_model_span`, implement it, upstream-maintained.
 
 A call site could still hand-type the string literal `"gen_ai.operation.name"`
-into a plain `nora.obs.tracing.span(**{...})` call without importing `strands`
+into a plain `OpenTelemetry start_as_current_span(**{...})` call without importing `strands`
 at all, so this AST scan still has a job. There is no local constant to derive
 the forbidden family list from, because the vocabulary is an external standard
-(OTel GenAI semantic conventions + Langfuse's own observation namespace);
-hand-copying two stable, documented external prefixes here carries no "two
-copies drift" risk, because there is no second, in-repo definition for them to
-drift from.
+(the OpenTelemetry GenAI semantic conventions).
 """
 
 from __future__ import annotations
@@ -33,20 +30,17 @@ ROOT = Path(__file__).resolve().parents[2]
 #: allowed to spell these families directly — enforced independently by
 #: `tests/test_boundaries.py::test_strands_import_boundary`. This test
 #: additionally checks that nothing OUTSIDE it hand-types the same string
-#: literals via a plain `nora.obs.tracing.span(**{...})` call, which
+#: literals via a plain `OpenTelemetry start_as_current_span(**{...})` call, which
 #: importing no library at all would still let through.
 _HOME = ROOT / "nora" / "agent" / "telemetry.py"
 
-#: OTel's GenAI semantic conventions and Langfuse's own vendor namespace —
-#: external standards, not this repo's vocabulary. See the module docstring
-#: for why hand-copying them here does not reintroduce the drift risk the
-#: retired `GENERATION_ATTRIBUTES`-derivation avoided.
-_FAMILIES = ("gen_ai.", "langfuse.observation.")
+#: Namespace of the OpenTelemetry GenAI semantic conventions.
+_FAMILIES = ("gen_ai.",)
 
 # The shared processor also runs in processes without Strands. These identify
 # conversations and domain stages; neither declares a model invocation.
-_IDENTITY_ATTRIBUTES = {"gen_ai.conversation.id", "langfuse.observation.type"}
-_IDENTITY_HOME = ROOT / "nora" / "obs" / "tracing.py"
+_IDENTITY_ATTRIBUTES = {"gen_ai.client.inference.operation.details"}
+_IDENTITY_HOME = ROOT / "nora" / "subject" / "eval_evidence.py"
 
 
 def _production_modules() -> list[Path]:
@@ -57,7 +51,7 @@ def _production_modules() -> list[Path]:
 
 
 def test_no_module_spells_a_generation_attribute_by_hand() -> None:
-    """Every `langfuse.observation.*` / `gen_ai.*` literal outside
+    """Every `gen_ai.*` literal outside
     `nora/agent/telemetry.py`.
 
     A string CONSTANT, read off the AST rather than by grep, so a mention in

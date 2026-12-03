@@ -18,7 +18,6 @@ from nora.app.composition_media import _image_gen_wiring
 from nora.domain.ports import ImageGenerator, ImageReference
 from nora.infra.image_gen import build_image_generator
 from nora.infra.image_gen.openai_api_adapter import OpenAIImageGenerator
-from nora.obs.metrics import Metrics
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
@@ -179,11 +178,11 @@ async def test_composition_selects_the_api_lane_by_its_key(example_config, tmp_p
     )
     cfg = example_config.model_copy(update={"image_gen": image_gen})
     generator, keeper = _image_gen_wiring(
-        cfg, Metrics(), {"OPENAI_IMAGE_API_KEY": "sk"}, state_dir=tmp_path,
+        cfg, {"OPENAI_IMAGE_API_KEY": "sk"}, state_dir=tmp_path,
     )
     assert isinstance(generator, OpenAIImageGenerator)
     assert generator._model == "gpt-image-2.6-sunburst"  # the configured model, not the default
     assert generator.max_gif_frames == 12
     assert keeper is None  # a key has no login to keep alive
-    missing, _ = _image_gen_wiring(cfg, Metrics(), {}, state_dir=tmp_path)
+    missing, _ = _image_gen_wiring(cfg, {}, state_dir=tmp_path)
     assert missing is None

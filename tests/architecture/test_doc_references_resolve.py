@@ -292,10 +292,6 @@ _KNOWN_DANGLING: dict[tuple[str, str], str] = {
     # name `python -m evals`, because those tell somebody to run a command.
     # The eval-layer modules live in `tests/`; these references name where the
     # code was before.
-    ("docs/operations/trace-redaction.md", "evals/judge.py"): (
-        "re-homed into `tests/` 2026-09-18; the reference records where "
-        "it lived (docs/engineering/evaluation Step 5)"
-    ),
     (
         "docs/adr/0011-the-relevance-gate-stays-off-the-sdk-transport.md",
         "nora/app/eval_support.py",
@@ -319,6 +315,14 @@ _KNOWN_DANGLING: dict[tuple[str, str], str] = {
         "in S3b (DEC-254), and an accepted ADR changes only by a new ADR"
     ),
 }
+
+
+def _historical_instrument_paths(path: str, ref: str) -> bool:
+    return (
+        path == "docs/adr/0003-context-budget-deferred-read-the-counter.md"
+        and str(Path(ref).parent) == "nora/obs"
+        and ref.endswith(".py")
+    )
 
 
 def test_every_doc_reference_resolves_or_is_a_known_finding() -> None:
@@ -349,6 +353,7 @@ def test_every_doc_reference_resolves_or_is_a_known_finding() -> None:
     unpinned = {
         k: v for k, v in found.items()
         if k not in _KNOWN_DANGLING and k[1] not in STAGED_TARGETS
+        and not _historical_instrument_paths(*k)
         and not (k[0].startswith("docs/adr/") and k[1].startswith(_PRE_MOVE))
     }
     assert not unpinned, (

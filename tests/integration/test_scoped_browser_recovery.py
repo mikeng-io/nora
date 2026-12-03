@@ -190,7 +190,6 @@ async def test_context_joins_browser_handle_to_execution_segment(monkeypatch):
         runtime=rig.runtime,
         caps=ComputerContextCaps(),
         clock=clock(),
-        metrics=None,
         unit_for=lambda p, c: "unit-x",
         tasks=store,
         tabs=rig.tabs,

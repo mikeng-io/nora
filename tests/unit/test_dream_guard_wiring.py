@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from nora.agent import factory
 from nora.agent.dreamer import AdaptorGrant, DreamerRuntime
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.unit.test_dream_memory_budget import (
     BUDGET,
     _Adaptor,
@@ -40,8 +40,8 @@ def _REMIND_GRANT() -> AdaptorGrant:
     return AdaptorGrant(home_room=True)
 
 
-def _runtime(model, tools) -> tuple[DreamerRuntime, Metrics]:
-    metrics = Metrics()
+def _runtime(model, tools) -> tuple[DreamerRuntime, RecordedMetrics]:
+    metrics = metric_readback()
     return DreamerRuntime(
         models=_Models(model),
         instructions=_Instructions(),
@@ -49,26 +49,25 @@ def _runtime(model, tools) -> tuple[DreamerRuntime, Metrics]:
         budgets={"proactive": BUDGET},
         default_budget=BUDGET,
         retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
-        metrics=metrics,
         model_name="scripted",
         grants={"proactive": _REMIND_GRANT()},
         store_timeout_seconds=10.0,
     ), metrics
 
 
-async def test_a_dreamer_pass_refuses_an_unknown_argument_and_never_runs_the_tool():
+async def test_a_dreamer_pass_refuses_an_unknown_argument_and_never_runs_the_tool(recorded_metrics):
     """Guards the `param_names=self._tools.tool_param_names(),` line in
     `DreamerRuntime._sample` (`nora.agent.dreamer`); the mutant is recorded in
     `scripts/mutations/tool-unknown-arguments.json`.
     """
     model = _ScriptedModel(["place_info", None], inputs=['{"bogus": "x"}'])
     tools = _Tools(["place_info"])
-    runtime, metrics = _runtime(model, tools)
+    runtime, _metrics = _runtime(model, tools)
     adaptor = _Adaptor(frozenset(tools.read_only()))
 
     await runtime.run(adaptor=adaptor, key="friends", batch=())
 
     assert tools.ran == [], "the tool body must never run"
-    assert metrics.get(
-        "nora_dream_guard_vetoes_total", adaptor="proactive", rule="R-99",
+    assert recorded_metrics.get(
+        'nora.dream.guard.vetoes', adaptor="proactive", rule="R-99",
     ) == 1

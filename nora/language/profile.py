@@ -20,6 +20,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.blocks import (
     BlockKey,
     ContextBlock,
@@ -70,7 +72,8 @@ from nora.language.character import (
     _within_budget,
     room_cultures_block,
 )
-from nora.obs.metrics import Metrics
+
+_PROFILE_SESSION = get_meter(__name__).create_counter("nora.profile.session")
 
 if TYPE_CHECKING:
     from nora.access import IdentityAccess
@@ -641,7 +644,6 @@ class ProfilePersonAdaptor:
         keys: Mapping[str, PersonKey],
         name_of: Callable[[str | None], str],
         clock_ms: Callable[[], int],
-        metrics: Metrics | None = None,
         clock: Callable[[], datetime] | None = None,
         render: bool = False,
         media_join: MediaJoin | None = None,
@@ -670,7 +672,6 @@ class ProfilePersonAdaptor:
         self._live_keys = keys if isinstance(keys, AsyncLiveMapping) else None
         self._name_of = name_of
         self._clock_ms = clock_ms
-        self._metrics = metrics
         self._clock = clock or (lambda: datetime.now().astimezone())
         self._social = social
         self._identity = identity
@@ -690,12 +691,8 @@ class ProfilePersonAdaptor:
 
     def _count(self, outcome: str, n: int = 1) -> None:
         if outcome not in PROFILE_OUTCOMES:
-            raise ValueError(f"nora_profile_session_total{{{outcome}}} is outside its "
-                             "vocabulary")
-        if self._metrics is not None:
-            self._metrics.inc("nora_profile_session_total", float(n), outcome=outcome)
-
-    # -- inputs ------------------------------------------------------------
+            raise ValueError(f"Unknown profile session outcome {outcome!r}")
+        _PROFILE_SESSION.add(float(n), {"state": outcome})
 
     async def inputs(self, *, key: str, batch: Sequence[Any]) -> str:
         """Current unit identity, source evidence and held lines; empty when nothing is new."""
@@ -752,7 +749,7 @@ class ProfilePersonAdaptor:
                 item=it,
                 shows=None if self._screen is None else _shows(
                     it, screen=self._screen, render_chars=self._render_chars,
-                    metrics=self._metrics, person=person, owners=self._handle_owners),
+                    person=person, owners=self._handle_owners),
                 caption=_caption(it.caption, person=person, owners=self._handle_owners),
                 counts=counts.get((it.network, it.item_id)),
             )

@@ -33,14 +33,9 @@ modality" and "the blob is gone". A wiring gap counted as `nothing_found` would
 say «there is nothing in this image», which is a claim, and this module is not
 entitled to make it.
 
-**The spawned work does not inherit the ingest span.** `create_task` copies the
-context of the task that CALLS it, so a job scheduled here would otherwise
-attach to the ingest root and hold that trace open for as long as a video read
-takes. It opens its own root instead, declared `generation` (R-76): every call
-under it is a model call — a describer for a photo or a clip, a summarizer for
-a voice note's transcript — which is the condition R-76 keeps a trace FOR, and
-the volume is one root per attachment. DETACHING AND DROPPING ARE TWO
-DECISIONS: the detach keeps the ingest trace short; the trace itself is kept.
+**Spawned work continues the message trace.** `create_task` copies the
+context of the task that schedules the job. The ingest span can end while
+media comprehension continues as its child.
 
 **`perceive` is the same read, awaited.** The social stream's perception pass
 (`nora.app.social_perception`) needs each item's answer before it raises the
@@ -54,10 +49,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any
+
+from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.agent.egress import scan_identifiers
 from nora.domain.media import (
@@ -67,6 +65,7 @@ from nora.domain.media import (
     sanitize_description,
 )
 from nora.domain.models import PersonRef
+from nora.domain.outcomes import Outcome
 from nora.domain.ports import (
     BlobStore,
     MediaDescription,
@@ -74,7 +73,12 @@ from nora.domain.ports import (
     MediaObjectStore,
     MemoryStore,
 )
-from nora.obs.tracing import TRACE_KIND, annotate, attached, span
+from nora.infra.honcho.client import FEED_OUTCOMES
+from nora.obs.logging import EGRESS_BLOCKS
+
+_meter = get_meter(__name__)
+_MEDIA_COMPREHENSION = _meter.create_counter("nora.media.comprehension")
+
 
 log = logging.getLogger("nora.ingest.comprehension")
 
@@ -144,7 +148,6 @@ class MediaComprehension:
         store: MediaObjectStore,
         interpreter: MediaInterpreter,
         memory: MemoryStore,
-        metrics: Any,
         spawn: Callable[[Coroutine[Any, Any, None]], None],
         stickers_enabled: bool = True,
         max_concurrent: int = DEFAULT_MAX_CONCURRENT,
@@ -155,7 +158,6 @@ class MediaComprehension:
         self._store = store
         self._interpreter = interpreter
         self._memory = memory
-        self._metrics = metrics
         self._spawn = spawn
         # `[media] sticker_descriptions`. Off excludes stickers from the read
         # and nothing else — the identity ladder in `StickerReader` is custody
@@ -253,36 +255,27 @@ class MediaComprehension:
         self, *, subject: Subject, platform: str, conversation_id: str,
         person: PersonRef | None, timestamp: int, context: str = "",
     ) -> Perceived:
-        """One job, inside the concurrency slot and under its own trace root.
-        Answers its R-27 state."""
+        """Run one job inside the concurrency slot and report its outcome."""
         try:
-            # `attached(None)` DETACHES first, and that is the whole of it:
-            # `asyncio.create_task` copies the caller's contextvars, so without it
-            # this span would be a CHILD of `ingest.media` and hold the ingest trace
-            # open for as long as a chunked video read takes. The same one-liner
-            # `nora/engagement/pipeline.py` uses for spawned work.
-            #
-            # DETACHING AND DROPPING ARE TWO DECISIONS. R-76 keeps the traces whose
-            # work CAN contain a generation, and every branch below this line is a
-            # model call — `MediaInterpreter.describe` for a photo or a clip,
-            # `.summarize` for a voice note's transcript — so the span is declared
-            # `generation`, not `plumbing`. `attached(None)` keeps it its OWN trace: it
-            # does not hold `ingest.media` open.
-            with attached(None), span(
-                "comprehend",
-                **{
-                    TRACE_KIND: "generation",
+            with otel_trace.get_tracer(__name__).start_as_current_span(
+                "comprehend", record_exception=False, set_status_on_exception=False,
+                attributes={
                     "nora.platform": platform,
-                    "nora.conversation_id": conversation_id,
+                    GEN_AI_CONVERSATION_ID: conversation_id,
                     "nora.media_label": subject.label,
                     "nora.media_handle": subject.blob.handle,
                 },
-            ):
-                return await self._comprehend(
-                    subject=subject, platform=platform,
-                    conversation_id=conversation_id, person=person,
-                    timestamp=timestamp, context=context,
-                )
+            ) as otel_span:
+                try:
+                    return await self._comprehend(
+                        subject=subject, platform=platform,
+                        conversation_id=conversation_id, person=person,
+                        timestamp=timestamp, context=context,
+                    )
+                except BaseException as exc:
+                    otel_span.set_attribute("error.type", type(exc).__qualname__)
+                    otel_span.set_status(otel_trace.StatusCode.ERROR)
+                    raise
         except Exception:
             log.exception("media comprehension failed for %s", subject.blob.handle)
             return self._count(platform, subject.label, "unavailable", "error")
@@ -314,7 +307,6 @@ class MediaComprehension:
             # when it might not have run for days.
             return self._count(platform, label, "nothing_found", "already_read")
 
-        started = time.perf_counter()
         if label in CONTENT_LABELS:
             result = await self._read_transcript(subject)
             content = subject.transcript
@@ -332,9 +324,6 @@ class MediaComprehension:
                 data=data, media_type=blob.media_type, label=label, **extra,
             )
             content = result.content
-        self._metrics.observe(
-            "nora_media_comprehension_seconds", time.perf_counter() - started,
-        )
 
         if not result.available:
             status = self._count(platform, label, "unavailable", result.reason or "vision")
@@ -383,16 +372,7 @@ class MediaComprehension:
         # ABOUT somebody's photo, and the row plus `nora.media_handle` already
         # re-derives it — the same reasoning `nora/ingest/relevance_gate.py`
         # gives for keeping a room's own words off its span.
-        # Plain `annotate()`: this span is the R-76 root a model call can happen
-        # under, not a GenAI-dialect generation span.
-        # There is no child span for the describe call itself: neither
-        # this module (`nora.ingest`) nor `nora.infra.vision.client` may
-        # import `nora.agent` for one (the layered-import contract has
-        # `nora.agent` above both), and threading a span handle through
-        # `MediaInterpreter.describe`'s return would widen a port for a
-        # value only the collector reads — the same argument this file makes for
-        # keeping usage off `MediaDescription`.
-        annotate(**{"nora.media_describe_model": model})
+        otel_trace.get_current_span().set_attributes({"nora.media_describe_model": model})
         stored = await self._store.comprehend(
             sha256=blob.sha256, title=result.title, description=result.text,
             content=content, model=model,
@@ -491,7 +471,7 @@ class MediaComprehension:
                 "a media comprehension would have carried a %s identifier into "
                 "memory — feeding the marker alone", kind,
             )
-            self._metrics.inc("nora_egress_blocks_total", kind=kind)
+            EGRESS_BLOCKS.add(1, {"kind": kind})
             detail = ""
         text = f"{marker}\n{detail}" if detail else marker
         try:
@@ -506,7 +486,7 @@ class MediaComprehension:
         except Exception:
             log.exception("comprehension feed failed; memory is never load-bearing")
             ok = False
-        self._metrics.inc("honcho_feed_success" if ok else "honcho_feed_failure")
+        FEED_OUTCOMES.add(1, {"outcome": "ok" if ok else "unavailable"})
 
     @staticmethod
     def _already_read(existing: MediaObject, label: str) -> bool:
@@ -524,11 +504,11 @@ class MediaComprehension:
             return bool(existing.title or existing.description)
         return existing.comprehended
 
-    def _count(self, platform: str, label: str, status: str, reason: str) -> Perceived:
+    def _count(self, platform: str, label: str, status: Outcome, reason: str) -> Perceived:
         """Count one outcome, onto the metric and the span, and answer it."""
-        self._metrics.inc(
-            "nora_media_comprehension_total",
-            platform=platform, label=label, status=status, reason=reason,
+        _MEDIA_COMPREHENSION.add(
+            1,
+            {"platform": platform, "label": label, "reason": reason, "outcome": status},
         )
         # THE SAME R-27 ANSWER ONTO THE SPAN. The counter says how many reads
         # ended which way across the deployment; the span says how THIS one
@@ -538,7 +518,7 @@ class MediaComprehension:
         # ("a span with only a name is worse than no span"). Safe on every
         # path: `annotate` is a no-op when no span is current, which is what
         # `_run`'s own error branch is.
-        annotate(**{
+        otel_trace.get_current_span().set_attributes({
             "nora.outcome": status,
             "nora.media_comprehension.reason": reason,
         })

@@ -29,10 +29,10 @@ from nora.infra.sql.rollup_read import SqlRollupRead
 from nora.infra.sql.rollups import SqlRollupStore
 from nora.infra.sql.schema import MESSAGES, PRESENCE_STAYS
 from nora.infra.transit import TransitClient
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.testing import FakeMemoryStore, FakeRecordStore, FakeRosterSource
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 from tests.integration.test_rollup_builds import _START, _WATERMARK, _runner, _seed, _t
 
@@ -126,7 +126,7 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
     tools = build_tools(
         store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
         persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
-        metrics=metrics or Metrics(), room=room, transit_source=_UNREACHABLE,
+        room=room, transit_source=_UNREACHABLE,
         clock=lambda: NOW,
         rollup=SqlRollupRead(engine) if rollup else None,
         lineage=LineagePolicy.from_policy(policy, circles=(circle,)) if lineage else None,
@@ -411,14 +411,14 @@ async def test_no_current_build_is_unavailable_not_nothing_found(engine, tmp_pat
     assert result["status"] == "unavailable" and "No rollup build is current" in result["note"]
 
 
-async def test_every_call_is_counted_by_its_status(engine, built, tmp_path):
-    metrics = Metrics()
+async def test_every_call_is_counted_by_its_status(recorded_metrics, engine, built, tmp_path):
+    metrics = metric_readback()
     tool = _tool(engine, tmp_path, metrics=metrics)
     await _call(tool, kind="daybook", subject="Ada", interval=DAY0)
     await _call(tool, kind="daybook", subject="Ada", interval="2026-01-01")
     await _call(tool, kind="daybook", subject="Ada", interval="nope")
     for status in ("ok", "nothing_found", "unavailable"):
-        assert metrics.get("nora_tool_calls_total", tool="rollup_read", status=status) == 1
+        assert recorded_metrics.get('nora.tool.calls', tool="rollup_read", status=status) == 1
 
 
 # ---- an empty subject is never «everyone» --------------------------------------------------------

@@ -22,10 +22,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
+from opentelemetry.metrics import get_meter
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.domain.bounds import cut, over_fetch
+from nora.domain.bounds import BoundSite, cut, over_fetch
 from nora.domain.external_files import external_files_json
 from nora.domain.media import TRANSCRIPT_MARKER_PATTERN, TranscriptKind, media_json
 from nora.domain.models import (
@@ -133,7 +134,6 @@ def transcript_select(
         .select_from(MESSAGES.outerjoin(latest, sa.true()))
         .where(hidden)
     )
-
     if kind == "text":
         body = sa.case((latest.c.ts.is_not(None), latest.c.body), else_=MESSAGES.c.body)
         text = sa.func.regexp_replace(
@@ -158,7 +158,6 @@ def _edit_mentions_json(message: NormalizedMessage) -> str | None:
     if message.edit_of is not None and not message.edit_of.mentions_known:
         return None
     return mentions_json(message.mentions)
-
 
 #: The most (target, actor, emoji) STANDING tuples one batched read hands
 #: back. `reaction_states` reduces each target's transition history in the
@@ -408,19 +407,17 @@ def transcript_row(r: Any) -> TranscriptRow:
 
 class SqlRecordStore:
     """Satisfies `nora.domain.ports.RecordStore`."""
-
     def __init__(
         self,
         engine: AsyncEngine,
         *,
         max_per_conversation: int = DEFAULT_MAX_PER_CONVERSATION,
-        metrics: Any = None,
         mention_persons: Any = None,
     ) -> None:
         """`metrics` is INJECTED, never imported.
 
         `nora.infra` sits below `nora.obs` in import-linter's layers contract,
-        so importing `nora.obs.metrics` here — at module level or lazily inside
+        so importing `OpenTelemetry metrics` here — at module level or lazily inside
         this function, which import-linter detects either way — breaks contract
         2. Injection is also what the project's test-seam policy requires:
         collaborators come through `__init__`, never a module-level mutable
@@ -436,9 +433,7 @@ class SqlRecordStore:
         """
         self._engine = engine
         self._max_per_conversation = max_per_conversation
-        self._metrics = metrics
         self._mention_persons = mention_persons
-
     def _resolved_mentions_json(self, message: NormalizedMessage) -> str | None:
         """`mention_persons_json` for one message or edit: the sorted person
         ids its @-mentions resolve to, or None when that is unknown (no
@@ -452,7 +447,6 @@ class SqlRecordStore:
             if (pid := self._mention_persons(message.platform, raw)) is not None
         }
         return json.dumps(sorted(resolved))
-
     async def append(
         self,
         *,
@@ -505,9 +499,8 @@ class SqlRecordStore:
                 await tx_hook(conn, row_id)
             # Its node, attachments and edges in the same transaction; a failure
             # queues the projection and never costs the message.
-            await memory_index.project(conn, "message", row_id, metrics=self._metrics)
+            await memory_index.project(conn, "message", row_id)
         return row_id
-
     async def recent(
         self, *, conversation_id: str, limit: int, as_of_ms: int | None = None,
         kind: TranscriptKind = "all",
@@ -516,7 +509,6 @@ class SqlRecordStore:
         return await self._newest(
             conversation_id=conversation_id, limit=limit, as_of_ms=as_of_ms, kind=kind,
         )
-
     async def media_rows(
         self, *, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
@@ -548,7 +540,6 @@ class SqlRecordStore:
             rows = (await conn.execute(stmt)).all()
             states = await reaction_states(conn, [r.id for r in rows], before_ms=as_of_ms)
         return with_reactions([self._row(r) for r in rows], states)
-
     async def external_file_rows(
         self, *, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
@@ -659,7 +650,7 @@ class SqlRecordStore:
             # keep are the leading `limit`. Cutting after the reverse would
             # drop the newest rows and keep the oldest — the opposite of what
             # this reads.
-            kept = cut(rows, limit=limit, site="audit.recent", metrics=self._metrics)
+            kept = cut(rows, limit=limit, site="audit.recent", observer=_truncated)
             states = await reaction_states(conn, [r.id for r in kept], before_ms=as_of_ms)
         return with_reactions([self._row(r) for r in reversed(kept)], states)
 
@@ -881,7 +872,7 @@ class SqlRecordStore:
                 platform_message_id=None, sent_ts=message.timestamp,
                 sender_id=original.sender_id)
             # The node's text is the newest edit's.
-            await memory_index.project(conn, "message", message_id, metrics=self._metrics)
+            await memory_index.project(conn, "message", message_id)
 
     async def append_reaction(
         self, *, message_id: int, message: NormalizedMessage, person_id: str | None,
@@ -910,7 +901,7 @@ class SqlRecordStore:
             await conn.execute(sa.update(PLATFORM_OBJECT_STATE).where(
                 PLATFORM_OBJECT_STATE.c.kind == "reaction", target_link,
             ).values(updated_at=sa.func.clock_timestamp()))
-            await memory_index.project(conn, "message", message_id, metrics=self._metrics)
+            await memory_index.project(conn, "message", message_id)
         return row_id
 
     async def append_delete(
@@ -941,7 +932,7 @@ class SqlRecordStore:
             if result.rowcount:
                 # A hidden message is never a hit: its node, its attachments'
                 # nodes and their edges go in the hide's own write.
-                await memory_index.project(conn, "message", message_id, metrics=self._metrics)
+                await memory_index.project(conn, "message", message_id)
         return bool(result.rowcount)
 
     async def aclose(self) -> None:
@@ -999,7 +990,7 @@ class SqlRecordStore:
             # the delivery status is not, so a status-only close projects
             # nothing.
             if ts is not None:
-                await memory_index.project(conn, "message", row_id, metrics=self._metrics)
+                await memory_index.project(conn, "message", row_id)
 
     async def unattributed(self, *, limit: int) -> list[UnattributedRow]:
         """Audited rows still attributed to nobody, OLDEST FIRST.
@@ -1068,7 +1059,7 @@ class SqlRecordStore:
         async with self._engine.begin() as conn:
             await conn.execute(stmt)
             # The attribution is the `authored_by` and `shared_by` edges.
-            await memory_index.project(conn, "message", row_id, metrics=self._metrics)
+            await memory_index.project(conn, "message", row_id)
 
     async def room_activity(
         self, *, conversation_id: str, since_ts: int,
@@ -1147,7 +1138,7 @@ class SqlRecordStore:
         process drains too (`SqlRollupStore.drain_index_queue`), and the two
         take disjoint rows. Returns the rows tried."""
         async with self._engine.begin() as conn:
-            return await memory_index.drain_queue(conn, limit=limit, metrics=self._metrics)
+            return await memory_index.drain_queue(conn, limit=limit)
 
     async def prune_all(self) -> int:
         """Trim every conversation to the retention window. Called periodically
@@ -1167,5 +1158,12 @@ class SqlRecordStore:
         async with self._engine.begin() as conn:
             pruned = list((await conn.execute(stmt)).scalars())
             # A pruned message's node goes with it.
-            await memory_index.drop(conn, "message", pruned, metrics=self._metrics)
+            await memory_index.drop(conn, "message", pruned)
         return len(pruned)
+
+
+_BOUND_TRUNCATED = get_meter(__name__).create_counter("nora.bound.truncated")
+
+
+def _truncated(site: BoundSite) -> None:
+    _BOUND_TRUNCATED.add(1, {"site": site})

@@ -11,7 +11,6 @@ from nora.agent.guards import ReplyGuard
 from nora.agent.ports import ToolSpec, adapt
 from nora.agent.registry import ToolRegistry
 from nora.agent.tool_choice import AFTER_SPEAKING, FIRST_CALL
-from nora.obs.metrics import Metrics
 
 BASE_URL = "http://localhost:20128/v1"
 BUDGETS = ToolRegistry().budgets()
@@ -28,7 +27,9 @@ def _client() -> object:
 
 
 def _guard() -> ReplyGuard:
-    return ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL, metrics=Metrics())
+    return ReplyGuard(
+        conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL
+    )
 
 
 def test_create_client_is_a_plain_constructor_not_a_memoized_singleton():
@@ -147,7 +148,7 @@ def test_create_agent_is_stateless_by_construction():
 def test_agent_name_defaults_to_nora_and_flows_to_the_trace_identity():
     """`cfg.agent.name` becomes BOTH the Strands span name and the agent_id, so a
     cloned agent ("delia") traces under its own lineage. The default reproduces
-    today's "nora" span exactly, so no saved Langfuse view is orphaned."""
+    today's "nora" span exactly, so no saved SigNoz view is orphaned."""
     model = factory.create_model_provider(
         model=MODEL, max_tokens=MAX_TOKENS, temperature=TEMPERATURE, client=_client()
     )
@@ -390,7 +391,7 @@ def test_the_dream_agent_takes_none_of_the_tag_paths_welded_parameters():
 
 def test_the_dream_agent_is_named_apart_from_her_turns():
     """It runs with nobody waiting on it. Sharing her span name would make every
-    saved Langfuse view a mixture of background research and real turns."""
+    saved SigNoz view a mixture of background research and real turns."""
     agent = _dream_agent()
     assert agent.name == agent.agent_id == "dreamer"
     assert agent.name != factory.DEFAULT_AGENT_NAME

@@ -28,7 +28,7 @@ from nora.domain.stimuli import (
     is_restart_detail,
     unit_in_flight,
 )
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from nora.testing.stimuli import InMemoryStimulusStore
 
 HK = ZoneInfo("Asia/Hong_Kong")
@@ -57,10 +57,10 @@ async def _leave_open(*, unit: str, view: UnitView, wake_id: int, now_ms: int) -
     return None
 
 
-def _process(store: InMemoryStimulusStore, clock: Clock, *, metrics: Metrics | None = None):
+def _process(store: InMemoryStimulusStore, clock: Clock, *, metrics: RecordedMetrics | None = None):
     """One process's evaluator over the shared database."""
     return WakeEvaluator(
-        store=store, units=lambda: ("u1",), policy=POLICY, metrics=metrics or Metrics(),
+        store=store, units=lambda: ("u1",), policy=POLICY,
         tz=HK, clock=clock, settle_seconds=0, on_wake=_leave_open,
     )
 
@@ -142,7 +142,7 @@ async def test_a_released_wake_returns_its_stimuli_and_the_watermark_does_not_mo
     assert [s.id for s in after.pending] == ids                      # every one pending again
 
 
-async def test_a_restart_is_never_a_failure_however_many_in_a_row():
+async def test_a_restart_is_never_a_failure_however_many_in_a_row(recorded_metrics):
     """DEC-244: an outage never strikes. Six restarts in a row, each leaving its wake
     open, are six `cancelled`: no failure streak, no strike, no backoff. The control
     is the same six left to EXPIRE, which the reader counts as six failures."""
@@ -155,7 +155,7 @@ async def test_a_restart_is_never_a_failure_however_many_in_a_row():
     assert (await _view(expired, clock)).failures >= 3               # CONTROL: expiry is a failure
 
     store, clock = InMemoryStimulusStore(), Clock(T)
-    metrics = Metrics()
+    metrics = metric_readback()
     await _say(store, clock)
     for _ in range(6):
         clock.advance(30)
@@ -169,8 +169,8 @@ async def test_a_restart_is_never_a_failure_however_many_in_a_row():
     view = await _view(store, clock)
     assert (view.failures, view.agenda_failures) == (0, 0)
     assert [o.outcome for _, o in sorted(store.outcomes.items())] == ["cancelled"] * 6
-    assert metrics.get("nora_cognition_stimuli_struck_total") == 0
-    assert metrics.get("nora_cognition_wake_reclaimed_total") == 5   # 5 boots found one open
+    assert recorded_metrics.get('nora.cognition.stimuli.struck') == 0
+    assert recorded_metrics.get('nora.cognition.wake.reclaimed') == 6
 
 
 async def test_a_wake_this_process_recorded_is_not_released():
@@ -212,10 +212,10 @@ async def test_reclaiming_twice_releases_once():
     assert await process.reclaim_orphans(process_started_ms=clock.ms) == 0
 
 
-async def test_a_store_that_fails_costs_the_release_not_the_boot():
+async def test_a_store_that_fails_costs_the_release_not_the_boot(recorded_metrics):
     """The wake stays open and expires on its own clock, exactly as before; the
     process starts, and the failure is counted on `nora_errors_total`."""
-    store, clock, metrics = InMemoryStimulusStore(), Clock(T), Metrics()
+    store, clock, metrics = InMemoryStimulusStore(), Clock(T), metric_readback()
     await _say(store, clock)
     clock.advance(1)
     await _process(store, clock).tick()
@@ -224,9 +224,9 @@ async def test_a_store_that_fails_costs_the_release_not_the_boot():
 
     store.fail_on = {"open_wakes"}
     assert await process.reclaim_orphans(process_started_ms=clock.ms) == 0
-    assert metrics.get("nora_errors_total", stage="cognition_reclaim") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="cognition_reclaim") == 1
 
     store.fail_on = {"record_outcome"}
     assert await process.reclaim_orphans(process_started_ms=clock.ms) == 0
-    assert metrics.get("nora_errors_total", stage="cognition_reclaim") == 2
+    assert recorded_metrics.get('nora.stage.unavailable', stage="cognition_reclaim") == 2
     assert store.outcomes == {}

@@ -21,21 +21,33 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
+from opentelemetry.metrics import get_meter
+
 from . import config
-from .agent.telemetry import setup_agent_tracing
 from .app import adoption, cli, lifecycle, runtime, wake
 from .app.composition import Dependencies, StartupError, build_dependencies
+from .app.heartbeat import publish_tick_age
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
 from .config import ConfigError
-from .obs.errors import setup_errors
+from .obs.bootstrap import bootstrap
 from .obs.health import build_health_app, serve
-from .obs.logging import heartbeat, setup_logging
-from .obs.tracing import build_sampler
+from .obs.logging import setup_logging
 from .web.api import register_web_routes
 from .web.bridge import register_bridge_routes
 from .web.otp import register_otp_routes
 from .web.voice import register_voice
+
+_meter = get_meter(__name__)
+_ADAPTER_LAST_EVENT_AGE = _meter.create_gauge(
+    "nora.adapter.last.event.age",
+    unit="s",
+)
+_LAST_EVENT_AGE = _meter.create_gauge(
+    "nora.last.event.age",
+    unit="s",
+)
+
 
 PRUNE_INTERVAL_SECONDS = 300.0
 DEBOUNCE_SWEEP_INTERVAL_SECONDS = 300.0
@@ -61,51 +73,18 @@ __all__ = ["App", "StartupError", "build_app", "build_parser", "main", "run_unti
 STOP_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGTERM, signal.SIGINT)
 
 
-async def build_app(config_path: Path) -> App:
+def _startup_config(config_path: Path) -> config.Config:
     try:
-        cfg = config.load(config_path)
+        return config.load(config_path)
     except ConfigError as exc:
         raise StartupError(str(exc)) from exc
 
-    setup_logging(
-        level=cfg.obs.logging.level,
-        format=cfg.obs.logging.format,
-        secrets=cfg.redaction_values(),
-    )
-    # BEFORE `setup_tracing` and before anything that can fail: the whole point
-    # is to capture a startup crash, and a reporter wired after the code that
-    # crashes reports nothing. It is wired AFTER `setup_logging` because it
-    # rides that logger's records.
-    # The installed artifact's own version — `nora.infra.version` reads the
-    # baked `nora/version.json`; a dev checkout has none and reports nothing
-    # rather than a guessed SHA (R-27).
-    from .infra.version import VersionManifest
 
-    _manifest_entry = VersionManifest().current().entry
-    _release = _manifest_entry.version if _manifest_entry is not None else ""
-    setup_errors(
-        enabled=cfg.obs.errors.enabled,
-        dsn_env=cfg.obs.errors.dsn_env, credentials=cfg.credentials,
-        environment=cfg.obs.errors.environment,
-        release=_release,
-    )
-    if cfg.obs.tracing.enabled:
-        try:
-            setup_agent_tracing(
-                sampler=build_sampler(), service_name="nora",
-                exporter=cfg.obs.tracing.exporter,
-                endpoint=cfg.obs.tracing.endpoint,
-                headers_env=cfg.obs.tracing.headers_env, credentials=cfg.credentials,
-                service_version=_release,
-                environment=cfg.obs.errors.environment,
-            )
-        except Exception:
-            # Tracing is never load-bearing (nora.obs.tracing.span's own rule): a bad
-            # endpoint or an unreachable collector must never take the app down. The
-            # guard lives here because nora.obs may not import nora.agent.
-            log.warning("tracing setup failed; continuing without tracing", exc_info=True)
-
+async def build_app(config_path: Path, *, cfg: config.Config | None = None) -> App:
+    if cfg is None:
+        cfg = _startup_config(config_path)
     deps = await build_dependencies(cfg)
+    publish_tick_age(deps.heartbeat_loop)
     return App(cfg=cfg, deps=deps, config_path=config_path)
 
 
@@ -151,7 +130,7 @@ class App:
             adapter=deps.adapter, adapters=deps.registry.adapters,
             registry=deps.registry,
             store=deps.audit, honcho=deps.memory,
-            doctrine_store=deps.doctrine_store, metrics=deps.metrics,
+            doctrine_store=deps.doctrine_store,
             started_at=started_at, llm_state=deps.llm_state,
             identity_file=self.cfg.identity_file, policy_file=self.cfg.policy_file,
             index_state=deps.index_state, config_reload=deps.config_reload.status,
@@ -226,16 +205,15 @@ class App:
         # aiohttp freezes the router once the runner is set up.
         if deps.bridge_runtime is not None:
             register_bridge_routes(health_app, runtime=deps.bridge_runtime)
-        self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
+        self._health_runner = await serve(health_app, self.cfg.http.port)
 
-        deps.background.spawn(heartbeat(deps.metrics))
         # What this process loaded: its deploy, its three config files, and
         # every doctrine and Dreamer load from now on, so `nora snapshot --at
         # T` can say what was in force. Spawned, never awaited: a slow or
         # failing database costs the rows, not the start.
         recorder = RevisionRecorder(
             store=deps.revisions, doctrine=deps.doctrine_store,
-            dreamer=deps.dreamer_instructions, metrics=deps.metrics,
+            dreamer=deps.dreamer_instructions,
             config_files=tuple(
                 (name, path) for name, path in (
                     ("config.toml", self.config_path),
@@ -259,7 +237,7 @@ class App:
         # so a huge window would pay for that forever to delete nothing.
         if self.cfg.store.prune_enabled:
             deps.background.spawn(runtime.prune_loop(
-                deps.audit, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS,
+                deps.audit, interval_seconds=PRUNE_INTERVAL_SECONDS,
             ))
         else:
             log.info("retention sweep disabled (store.prune_enabled = false)")
@@ -268,7 +246,7 @@ class App:
         # Unconditional: every store write projects into the memory index,
         # so there is always a queue a failed projection may have filled.
         deps.background.spawn(runtime.memory_drain_loop(
-            deps.audit, deps.metrics,
+            deps.audit,
             interval_seconds=self.cfg.memory.index.refresh_seconds,
             # `[memory.index] embed`; None while off.
             embed=deps.memory_embed,
@@ -305,7 +283,6 @@ class App:
             )
             deps.background.spawn(runtime.dream_loop(
                 deps.audit, deps.language_store,
-                deps.metrics,
                 scopes=deps.language_scopes,
                 # The shared media join: every scope-keyed dream adaptor reads one
                 # batch, so joining it once here covers all of them and none has to
@@ -358,7 +335,7 @@ class App:
             # not release expires on its own clock.
             await deps.wake_evaluator.reclaim_orphans(process_started_ms=int(started_at * 1000))
             deps.background.spawn(wake.wake_loop(
-                deps.wake_evaluator, deps.metrics,
+                deps.wake_evaluator,
                 tick_seconds=deps.wake_tick_seconds))
         else:
             log.info("cognition loop disabled ([cognition] enabled = false)")
@@ -387,7 +364,7 @@ class App:
         # `[computer] enabled`.
         if deps.computer_sweeper is not None and deps.computer_lifecycle is None:
             deps.background.spawn(runtime.computer_sweep_loop(
-                deps.computer_sweeper, deps.metrics,
+                deps.computer_sweeper,
                 interval_seconds=deps.computer_sweep_seconds,
             ))
         # The scoped computer's queue and tab sweep ([computer.scoped]):
@@ -398,11 +375,11 @@ class App:
         # The timed probe of computerd (DEC-261), the same flag.
         if deps.computer_probe is not None:
             deps.background.spawn(runtime.computer_probe_loop(
-                deps.computer_probe, deps.metrics,
+                deps.computer_probe,
                 interval_seconds=COMPUTER_PROBE_INTERVAL_SECONDS,
             ))
         deps.background.spawn(runtime.debounce_sweep_loop(
-            deps.debounce, deps.metrics,
+            deps.debounce,
             interval_seconds=DEBOUNCE_SWEEP_INTERVAL_SECONDS,
             ttl_seconds=DEBOUNCE_SWEEP_TTL_SECONDS))
         # The participation occasion's clock: `deps.participation_trigger` is
@@ -411,7 +388,7 @@ class App:
         # flag is what decides, not a widened interval" shape.
         if deps.participation_trigger is not None:
             deps.background.spawn(runtime.participation_loop(
-                deps.participation_trigger, deps.metrics,
+                deps.participation_trigger,
                 tick_seconds=PARTICIPATION_TICK_SECONDS,
                 sweep_ttl_seconds=PARTICIPATION_SWEEP_TTL_SECONDS))
         # EVERY enabled adapter, not just Signal's: one that never had
@@ -446,7 +423,6 @@ class App:
                 )
                 for adapter in deps.registry
             ],
-            deps.metrics,
         )
         try:
             await asyncio.gather(*adapter_tasks)
@@ -463,7 +439,7 @@ class App:
         deps = self.deps
         await adoption.backfill(
             audit=deps.audit, memory=deps.memory, persons=deps.persons,
-            metrics=deps.metrics, media_join=deps.media_join,
+            media_join=deps.media_join,
             start_delay_seconds=ADOPTION_START_DELAY_SECONDS,
         )
 
@@ -498,11 +474,9 @@ class App:
                 age = health.last_event_age_seconds
                 if age is None:
                     continue
-                self.deps.metrics.gauge(
-                    "nora_adapter_last_event_age_seconds", age, platform=adapter.platform,
-                )
+                _ADAPTER_LAST_EVENT_AGE.set(age, {"platform": adapter.platform})
                 if adapter.platform == "signal":
-                    self.deps.metrics.gauge("nora_last_event_age_seconds", age)
+                    _LAST_EVENT_AGE.set(age)
 
     @staticmethod
     async def _record_revisions(recorder: RevisionRecorder, *, started_at: datetime) -> None:
@@ -605,12 +579,17 @@ def main() -> int:
     if getattr(args, "func", None) is not None:
         return cli.run(args)
 
-    async def _run() -> None:
-        app = await build_app(Path(args.config))
-        await run_until_stopped(app)
-
+    path = Path(args.config)
     try:
-        asyncio.run(_run())
+        cfg = _startup_config(path)
+        secrets = cfg.redaction_values()
+        setup_logging(level=cfg.logging.level, secrets=secrets)
+
+        async def _run() -> None:
+            await run_until_stopped(await build_app(path, cfg=cfg))
+
+        with bootstrap("nora", internal_urls=cfg.internal_http_urls(), secrets=secrets):
+            asyncio.run(_run())
     except StartupError as exc:
         print(f"startup failed: {exc}", file=sys.stderr)
         return 1

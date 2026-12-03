@@ -26,12 +26,11 @@
  },
  "deploy/discord-bridge/entry.py": {
   "comment_blocks": 4,
-  "internal_docstrings": 3
+  "internal_docstrings": 2
  },
  "deploy/signal-bridge/wrapper.py": {
   "comment_blocks": 5,
-  "file_lines": 823,
-  "internal_docstrings": 11
+  "internal_docstrings": 10
  },
  "deploy/stt/server.py": {
   "comment_blocks": 2,
@@ -59,7 +58,7 @@
  },
  "evals/backbone.py": {
   "comment_blocks": 36,
-  "file_lines": 2645,
+  "file_lines": 2638,
   "functions": {
    "_drive_draw": 449
   },
@@ -80,7 +79,7 @@
   "comment_blocks": 17
  },
  "evals/rebuilt/entry.py": {
-  "comment_blocks": 17,
+  "comment_blocks": 16,
   "functions": {
    "standing": 134
   },
@@ -139,9 +138,9 @@
   "comment_blocks": 1
  },
  "nora/__main__.py": {
-  "comment_blocks": 17,
+  "comment_blocks": 16,
   "functions": {
-   "App.run": 282
+   "App.run": 277
   },
   "internal_docstrings": 2
  },
@@ -165,10 +164,10 @@
   "internal_docstrings": 2
  },
  "nora/agent/dreamer.py": {
-  "comment_blocks": 57,
-  "file_lines": 2190,
+  "comment_blocks": 54,
+  "file_lines": 2154,
   "functions": {
-   "DreamerRuntime._run_body": 310
+   "DreamerRuntime._run_body": 298
   },
   "internal_docstrings": 16
  },
@@ -184,11 +183,11 @@
   "internal_docstrings": 1
  },
  "nora/agent/guards.py": {
-  "comment_blocks": 49,
-  "file_lines": 1535,
+  "comment_blocks": 48,
+  "file_lines": 1529,
   "functions": {
-   "Deliverer.deliver": 298,
-   "ReplyGuard.evaluate": 223
+   "Deliverer.deliver": 276,
+   "ReplyGuard.evaluate": 218
   },
   "internal_docstrings": 10
  },
@@ -216,10 +215,10 @@
  },
  "nora/agent/memory_search.py": {
   "comment_blocks": 15,
-  "file_lines": 1206,
+  "file_lines": 1204,
   "functions": {
    "MemorySearch.read": 169,
-   "walk": 159
+   "walk": 158
   },
   "internal_docstrings": 6
  },
@@ -232,12 +231,12 @@
   "internal_docstrings": 1
  },
  "nora/agent/prefill.py": {
-  "comment_blocks": 38,
-  "file_lines": 1311,
+  "comment_blocks": 37,
+  "file_lines": 1308,
   "functions": {
    "_standing_block": 142,
    "_transcript_block": 147,
-   "build_prefill": 128
+   "build_prefill": 124
   },
   "internal_docstrings": 23
  },
@@ -256,7 +255,7 @@
  },
  "nora/agent/registry.py": {
   "comment_blocks": 38,
-  "file_lines": 1369,
+  "file_lines": 1365,
   "functions": {
    "ToolRegistry.__init__": 447
   },
@@ -312,7 +311,7 @@
   "comment_blocks": 1
  },
  "nora/agent/telemetry.py": {
-  "comment_blocks": 4
+  "comment_blocks": 2
  },
  "nora/agent/tool_choice.py": {
   "comment_blocks": 2,
@@ -321,8 +320,8 @@
  "nora/agent/tools.py": {
   "comment_blocks": 15,
   "functions": {
-   "build_tool_specs": 370,
-   "build_tools": 133
+   "build_tool_specs": 367,
+   "build_tools": 132
   }
  },
  "nora/agent/video_desk.py": {
@@ -332,7 +331,7 @@
  "nora/agent/whereis.py": {
   "comment_blocks": 13,
   "functions": {
-   "Whereis.locate": 245
+   "Whereis.locate": 236
   },
   "internal_docstrings": 3
  },
@@ -346,9 +345,8 @@
  },
  "nora/analytics/rollup.py": {
   "comment_blocks": 19,
-  "file_lines": 1080,
+  "file_lines": 1069,
   "functions": {
-   "MobilityRollup._reconcile_places": 124,
    "MobilityRollup._segment_batch": 304
   },
   "internal_docstrings": 11
@@ -361,9 +359,9 @@
   "internal_docstrings": 1
  },
  "nora/app/agent_runner.py": {
-  "comment_blocks": 9,
+  "comment_blocks": 8,
   "functions": {
-   "LiveAgentRunner.invoke": 154
+   "LiveAgentRunner.invoke": 152
   }
  },
  "nora/app/assembler.py": {
@@ -373,19 +371,19 @@
   "internal_docstrings": 1
  },
  "nora/app/bridge_queue.py": {
-  "comment_blocks": 26,
-  "file_lines": 1690,
+  "comment_blocks": 23,
+  "file_lines": 1683,
   "functions": {
-   "WorkRunner._run_ingest": 221
+   "WorkRunner._run_ingest": 218
   },
   "internal_docstrings": 18
  },
  "nora/app/cli.py": {
   "comment_blocks": 13,
-  "file_lines": 1929,
+  "file_lines": 1904,
   "functions": {
    "add_subcommands": 398,
-   "cmd_unified_backfill": 173
+   "cmd_unified_backfill": 172
   },
   "internal_docstrings": 7
  },
@@ -394,10 +392,10 @@
  },
  "nora/app/cognition_grounding.py": {
   "comment_blocks": 5,
-  "file_lines": 909,
+  "file_lines": 907,
   "functions": {
-   "build_grounder": 291,
-   "build_grounder.ground": 248
+   "build_grounder": 289,
+   "build_grounder.ground": 247
   },
   "internal_docstrings": 6
  },
@@ -410,27 +408,27 @@
   "internal_docstrings": 3
  },
  "nora/app/cognition_session.py": {
-  "comment_blocks": 25,
-  "file_lines": 2042,
+  "comment_blocks": 23,
+  "file_lines": 2032,
   "functions": {
-   "CognitionSessionRunner.__init__": 124,
-   "CognitionSessionRunner._build_tools": 338,
-   "CognitionSessionRunner._run_session": 160,
+   "CognitionSessionRunner.__init__": 123,
+   "CognitionSessionRunner._build_tools": 332,
+   "CognitionSessionRunner._run_session": 158,
    "CognitionSessionRunner.on_wake": 168
   },
-  "internal_docstrings": 18
+  "internal_docstrings": 17
  },
  "nora/app/cognition_wiring.py": {
-  "comment_blocks": 10,
+  "comment_blocks": 9,
   "functions": {
-   "build_cognition_runner": 139
+   "build_cognition_runner": 131
   }
  },
  "nora/app/composition.py": {
-  "comment_blocks": 22,
-  "file_lines": 1504,
+  "comment_blocks": 21,
+  "file_lines": 1468,
   "functions": {
-   "_compose_dependencies": 980
+   "_compose_dependencies": 950
   },
   "internal_docstrings": 1
  },
@@ -448,12 +446,9 @@
   "comment_blocks": 2,
   "internal_docstrings": 1
  },
- "nora/app/computer_metrics.py": {
-  "comment_blocks": 1
- },
  "nora/app/computer_queue.py": {
   "comment_blocks": 16,
-  "file_lines": 1365,
+  "file_lines": 1364,
   "internal_docstrings": 11
  },
  "nora/app/config_cli.py": {
@@ -469,14 +464,14 @@
   "internal_docstrings": 6
  },
  "nora/app/fire.py": {
-  "comment_blocks": 78,
-  "file_lines": 2955,
+  "comment_blocks": 76,
+  "file_lines": 2889,
   "functions": {
-   "FirePath.__init__": 248,
-   "FirePath._invoke": 231,
-   "FirePath._turn": 402,
-   "FirePath.build_context": 194,
-   "FirePath.speak": 142
+   "FirePath.__init__": 246,
+   "FirePath._invoke": 206,
+   "FirePath._turn": 391,
+   "FirePath.build_context": 190,
+   "FirePath.speak": 136
   },
   "internal_docstrings": 29
  },
@@ -489,7 +484,7 @@
  },
  "nora/app/heartbeat.py": {
   "comment_blocks": 13,
-  "internal_docstrings": 9
+  "internal_docstrings": 8
  },
  "nora/app/memory_backfill.py": {
   "comment_blocks": 1,
@@ -537,13 +532,13 @@
   "internal_docstrings": 1
  },
  "nora/app/runtime.py": {
-  "comment_blocks": 30,
-  "file_lines": 1524,
+  "comment_blocks": 28,
+  "file_lines": 1467,
   "functions": {
-   "_dream_adaptor_once": 245,
-   "dream_loop": 358
+   "_dream_adaptor_once": 217,
+   "dream_loop": 332
   },
-  "internal_docstrings": 9
+  "internal_docstrings": 8
  },
  "nora/app/social_expiry.py": {
   "internal_docstrings": 1
@@ -553,7 +548,7 @@
  },
  "nora/app/social_poller.py": {
   "comment_blocks": 2,
-  "file_lines": 1175,
+  "file_lines": 1172,
   "internal_docstrings": 17
  },
  "nora/app/subagent_backend.py": {
@@ -575,8 +570,8 @@
   "internal_docstrings": 1
  },
  "nora/app/unified_backfill.py": {
-  "comment_blocks": 4,
-  "file_lines": 866,
+  "comment_blocks": 2,
+  "file_lines": 865,
   "functions": {
    "_run_units": 180
   },
@@ -590,8 +585,8 @@
   "internal_docstrings": 4
  },
  "nora/config.py": {
-  "comment_blocks": 104,
-  "file_lines": 4702,
+  "comment_blocks": 102,
+  "file_lines": 4631,
   "internal_docstrings": 23
  },
  "nora/doctrine/loader.py": {
@@ -623,7 +618,7 @@
   "internal_docstrings": 2
  },
  "nora/domain/bounds.py": {
-  "comment_blocks": 3
+  "comment_blocks": 2
  },
  "nora/domain/cognition_ground.py": {
   "comment_blocks": 6
@@ -703,7 +698,7 @@
  },
  "nora/domain/media.py": {
   "comment_blocks": 14,
-  "file_lines": 1047
+  "file_lines": 1031
  },
  "nora/domain/media_join.py": {
   "comment_blocks": 6,
@@ -772,7 +767,7 @@
  },
  "nora/domain/ports.py": {
   "comment_blocks": 18,
-  "file_lines": 3348
+  "file_lines": 3347
  },
  "nora/domain/profile.py": {
   "comment_blocks": 4,
@@ -857,16 +852,16 @@
  },
  "nora/engagement/context.py": {
   "comment_blocks": 21,
-  "file_lines": 1490,
+  "file_lines": 1460,
   "functions": {
-   "TranscriptInjection.__init__": 137,
-   "TranscriptInjection._observation_reads": 147
+   "TranscriptInjection.__init__": 135,
+   "TranscriptInjection._observation_reads": 142
   },
   "internal_docstrings": 23
  },
  "nora/engagement/debrief_render.py": {
   "comment_blocks": 9,
-  "file_lines": 817,
+  "file_lines": 812,
   "internal_docstrings": 13
  },
  "nora/engagement/mentions.py": {
@@ -874,10 +869,10 @@
   "internal_docstrings": 1
  },
  "nora/engagement/pipeline.py": {
-  "comment_blocks": 52,
-  "file_lines": 1417,
+  "comment_blocks": 45,
+  "file_lines": 1333,
   "functions": {
-   "EngagementPipeline._run_turn": 776
+   "EngagementPipeline._run_turn": 700
   },
   "internal_docstrings": 8
  },
@@ -885,29 +880,26 @@
   "internal_docstrings": 2
  },
  "nora/engagement/stages/debrief.py": {
-  "comment_blocks": 19,
-  "file_lines": 1281,
+  "comment_blocks": 18,
+  "file_lines": 1264,
   "functions": {
-   "_working_set": 124,
-   "fold_unit": 168,
-   "run": 389
+   "_working_set": 122,
+   "fold_unit": 165,
+   "run": 369
   },
   "internal_docstrings": 12
  },
  "nora/engagement/stages/deliver.py": {
-  "comment_blocks": 8,
-  "functions": {
-   "build": 127
-  }
+  "comment_blocks": 7
  },
  "nora/engagement/stages/indicate.py": {
   "comment_blocks": 5,
   "internal_docstrings": 1
  },
  "nora/engagement/stages/invoke.py": {
-  "comment_blocks": 3,
+  "comment_blocks": 2,
   "functions": {
-   "run": 146
+   "run": 136
   },
   "internal_docstrings": 1
  },
@@ -1105,7 +1097,7 @@
  },
  "nora/infra/sql/audit.py": {
   "comment_blocks": 10,
-  "file_lines": 1176,
+  "file_lines": 1169,
   "functions": {
    "reaction_states": 184
   },
@@ -1157,10 +1149,10 @@
   "comment_blocks": 1
  },
  "nora/infra/sql/graph_projection.py": {
-  "file_lines": 831,
+  "file_lines": 830,
   "functions": {
-   "project_rollups": 131,
-   "project_source": 235
+   "project_rollups": 130,
+   "project_source": 234
   }
  },
  "nora/infra/sql/history.py": {
@@ -1182,14 +1174,14 @@
   "internal_docstrings": 3
  },
  "nora/infra/sql/memory_graph.py": {
-  "file_lines": 862,
+  "file_lines": 861,
   "functions": {
-   "SqlMemoryGraph.walk": 134
+   "SqlMemoryGraph.walk": 132
   }
  },
  "nora/infra/sql/memory_index.py": {
   "comment_blocks": 8,
-  "file_lines": 2764,
+  "file_lines": 2762,
   "internal_docstrings": 42
  },
  "nora/infra/sql/memory_read.py": {
@@ -1332,7 +1324,7 @@
  },
  "nora/infra/sql/mobility.py": {
   "comment_blocks": 1,
-  "file_lines": 1057,
+  "file_lines": 1055,
   "internal_docstrings": 7
  },
  "nora/infra/sql/music_queue.py": {
@@ -1390,7 +1382,7 @@
  },
  "nora/infra/sql/social_stream.py": {
   "comment_blocks": 1,
-  "file_lines": 1147,
+  "file_lines": 1144,
   "internal_docstrings": 3
  },
  "nora/infra/sql/standing.py": {
@@ -1420,9 +1412,6 @@
  },
  "nora/infra/steam.py": {
   "internal_docstrings": 1
- },
- "nora/infra/trace_propagation.py": {
-  "comment_blocks": 1
  },
  "nora/infra/transit/arrivals.py": {
   "comment_blocks": 5,
@@ -1478,28 +1467,28 @@
   "internal_docstrings": 1
  },
  "nora/ingest/comprehension.py": {
-  "comment_blocks": 13,
+  "comment_blocks": 12,
   "functions": {
-   "MediaComprehension._comprehend": 134
+   "MediaComprehension._comprehend": 121
   },
-  "internal_docstrings": 6
+  "internal_docstrings": 5
  },
  "nora/ingest/exif.py": {
   "comment_blocks": 1
  },
  "nora/ingest/pipeline.py": {
-  "comment_blocks": 12,
+  "comment_blocks": 3,
   "functions": {
-   "IngestPipeline._run": 150
+   "IngestPipeline._run": 144
   },
-  "internal_docstrings": 5
+  "internal_docstrings": 4
  },
  "nora/ingest/policy.py": {
   "comment_blocks": 1
  },
  "nora/ingest/relevance_gate.py": {
-  "comment_blocks": 25,
-  "file_lines": 916,
+  "comment_blocks": 22,
+  "file_lines": 872,
   "internal_docstrings": 7
  },
  "nora/ingest/stages/edit_media.py": {
@@ -1510,9 +1499,9 @@
   "internal_docstrings": 2
  },
  "nora/ingest/stages/media.py": {
-  "comment_blocks": 14,
+  "comment_blocks": 13,
   "functions": {
-   "run": 257
+   "run": 243
   },
   "internal_docstrings": 1
  },
@@ -1540,8 +1529,8 @@
  },
  "nora/language/character.py": {
   "comment_blocks": 6,
-  "file_lines": 1160,
-  "internal_docstrings": 7
+  "file_lines": 1155,
+  "internal_docstrings": 6
  },
  "nora/language/character_session.py": {
   "comment_blocks": 1,
@@ -1564,7 +1553,7 @@
  "nora/language/culture.py": {
   "comment_blocks": 19,
   "functions": {
-   "CultureAdaptor.inputs": 162
+   "CultureAdaptor.inputs": 158
   },
   "internal_docstrings": 3
  },
@@ -1590,7 +1579,7 @@
  },
  "nora/language/profile.py": {
   "comment_blocks": 1,
-  "file_lines": 1295,
+  "file_lines": 1292,
   "functions": {
    "ProfilePersonAdaptor.inputs": 394
   },
@@ -1618,28 +1607,14 @@
   "comment_blocks": 3,
   "internal_docstrings": 1
  },
- "nora/obs/errors.py": {
-  "comment_blocks": 2
- },
  "nora/obs/health.py": {
-  "comment_blocks": 6,
+  "comment_blocks": 5,
   "functions": {
-   "build_health_app": 164
+   "build_health_app": 151
   }
  },
  "nora/obs/logging.py": {
   "comment_blocks": 5,
-  "internal_docstrings": 4
- },
- "nora/obs/metric_specs.py": {
-  "comment_blocks": 95,
-  "file_lines": 2620
- },
- "nora/obs/metrics.py": {
-  "internal_docstrings": 1
- },
- "nora/obs/tracing.py": {
-  "comment_blocks": 8,
   "internal_docstrings": 3
  },
  "nora/people/app/managed_authority.py": {
@@ -1661,7 +1636,7 @@
   "internal_docstrings": 1
  },
  "nora/platform/bridge/client.py": {
-  "comment_blocks": 3,
+  "comment_blocks": 2,
   "internal_docstrings": 1
  },
  "nora/platform/bridge/envelope.py": {
@@ -1686,8 +1661,7 @@
   "internal_docstrings": 2
  },
  "nora/platform/bridge/telemetry.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 4
+  "comment_blocks": 3
  },
  "nora/platform/bridge/wire.py": {
   "comment_blocks": 1
@@ -1700,11 +1674,11 @@
  },
  "nora/platform/discord/bridge_app.py": {
   "comment_blocks": 10,
-  "file_lines": 1986,
+  "file_lines": 1974,
   "functions": {
    "DiscordBridge._observation_events": 217
   },
-  "internal_docstrings": 23
+  "internal_docstrings": 22
  },
  "nora/platform/discord/bridge_control.py": {
   "comment_blocks": 2
@@ -1719,9 +1693,9 @@
   "internal_docstrings": 1
  },
  "nora/platform/discord/listener.py": {
-  "comment_blocks": 4,
+  "comment_blocks": 3,
   "functions": {
-   "DiscordListener.listen": 169
+   "DiscordListener.listen": 168
   }
  },
  "nora/platform/discord/media.py": {
@@ -1738,7 +1712,7 @@
  },
  "nora/platform/discord/music_manager.py": {
   "comment_blocks": 19,
-  "file_lines": 1058,
+  "file_lines": 1054,
   "internal_docstrings": 12
  },
  "nora/platform/discord/music_notify.py": {
@@ -1798,10 +1772,7 @@
   "internal_docstrings": 6
  },
  "nora/platform/registry.py": {
-  "comment_blocks": 4,
-  "functions": {
-   "AdapterRegistry.from_config": 237
-  },
+  "comment_blocks": 2,
   "internal_docstrings": 1
  },
  "nora/platform/signal/adapter.py": {
@@ -1857,7 +1828,7 @@
   "internal_docstrings": 7
  },
  "nora/presence/__main__.py": {
-  "comment_blocks": 3,
+  "comment_blocks": 1,
   "internal_docstrings": 1
  },
  "nora/presence/collector.py": {
@@ -1885,7 +1856,7 @@
  },
  "nora/subject/knowledge.py": {
   "comment_blocks": 21,
-  "file_lines": 970,
+  "file_lines": 952,
   "functions": {
    "know": 308
   },
@@ -1906,7 +1877,7 @@
  },
  "nora/subject/profile_writer.py": {
   "functions": {
-   "run_writer": 170
+   "run_writer": 169
   }
  },
  "nora/subject/sandbox.py": {
@@ -1936,9 +1907,9 @@
   "comment_blocks": 4
  },
  "nora/testing/fakes.py": {
-  "comment_blocks": 18,
+  "comment_blocks": 17,
   "file_lines": 3027,
-  "internal_docstrings": 6
+  "internal_docstrings": 5
  },
  "nora/testing/google_drive.py": {
   "internal_docstrings": 2
@@ -2086,11 +2057,6 @@
  "scripts/verify-deploy.py": {
   "comment_blocks": 1
  },
- "scripts/visual_assets.py": {
-  "functions": {
-   "report": 126
-  }
- },
  "tests/architecture/test_agent_skills.py": {
   "internal_docstrings": 1
  },
@@ -2099,9 +2065,6 @@
   "internal_docstrings": 1
  },
  "tests/architecture/test_ci_plan.py": {
-  "internal_docstrings": 1
- },
- "tests/architecture/test_computer_metrics_are_primed.py": {
   "internal_docstrings": 1
  },
  "tests/architecture/test_config_comes_from_the_template.py": {
@@ -2114,12 +2077,8 @@
  "tests/architecture/test_decision_index_ids_are_unique.py": {
   "comment_blocks": 1
  },
- "tests/architecture/test_decision_index_tests_exist.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 5
- },
  "tests/architecture/test_doc_references_resolve.py": {
-  "comment_blocks": 7,
+  "comment_blocks": 5,
   "internal_docstrings": 1
  },
  "tests/architecture/test_doctrine_is_classified.py": {
@@ -2155,10 +2114,6 @@
  "tests/architecture/test_every_model_call_is_a_declared_occasion.py": {
   "comment_blocks": 4,
   "internal_docstrings": 2
- },
- "tests/architecture/test_every_recorded_metric_is_declared.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 4
  },
  "tests/architecture/test_every_status_carries_a_note.py": {
   "internal_docstrings": 1
@@ -2225,7 +2180,7 @@
   "internal_docstrings": 1
  },
  "tests/architecture/test_port_fakes_live_in_nora_testing.py": {
-  "comment_blocks": 3
+  "comment_blocks": 2
  },
  "tests/architecture/test_portal_locales_make_the_same_claims.py": {
   "comment_blocks": 1
@@ -2235,7 +2190,7 @@
   "internal_docstrings": 3
  },
  "tests/architecture/test_raw_model_calls_use_strands_telemetry.py": {
-  "comment_blocks": 3
+  "comment_blocks": 2
  },
  "tests/architecture/test_restore_knows_every_dropped_backfill.py": {
   "comment_blocks": 1
@@ -2289,7 +2244,7 @@
  },
  "tests/contract/test_audit_store_contract.py": {
   "file_lines": 1162,
-  "internal_docstrings": 2
+  "internal_docstrings": 1
  },
  "tests/contract/test_blob_store_contract.py": {
   "comment_blocks": 2
@@ -2421,9 +2376,6 @@
  "tests/infra/test_alembic.py": {
   "file_lines": 956
  },
- "tests/infra/test_audit_store.py": {
-  "internal_docstrings": 1
- },
  "tests/infra/test_engine.py": {
   "comment_blocks": 1
  },
@@ -2448,7 +2400,7 @@
   }
  },
  "tests/infra/test_profile_source_inputs.py": {
-  "file_lines": 1154,
+  "file_lines": 1150,
   "functions": {
    "test_message_checks_reuse_media_lookups_per_attachment_value": 123
   }
@@ -2481,7 +2433,7 @@
  },
  "tests/infra/test_standing_ledger.py": {
   "comment_blocks": 1,
-  "file_lines": 1088
+  "file_lines": 1084
  },
  "tests/infra/test_standing_revision.py": {
   "comment_blocks": 2
@@ -2505,7 +2457,7 @@
  "tests/integration/harness.py": {
   "comment_blocks": 8,
   "functions": {
-   "build_handler": 235
+   "build_handler": 234
   }
  },
  "tests/integration/probe_public_download.py": {
@@ -2528,26 +2480,20 @@
   "internal_docstrings": 1
  },
  "tests/integration/test_bridge_deferred.py": {
-  "file_lines": 1246,
+  "file_lines": 1245,
   "internal_docstrings": 1
  },
  "tests/integration/test_bridge_entry_smoke.py": {
   "internal_docstrings": 4
  },
  "tests/integration/test_bridge_observability.py": {
-  "comment_blocks": 3,
-  "file_lines": 1248,
-  "functions": {
-   "TestLinkedLifecycle.test_enqueue_reclaim_ack_exports_linked_roots": 189
-  },
-  "internal_docstrings": 1
+  "comment_blocks": 1
  },
  "tests/integration/test_bridge_projection_publisher.py": {
   "internal_docstrings": 3
  },
  "tests/integration/test_bridge_queue_telemetry.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
+  "comment_blocks": 1
  },
  "tests/integration/test_character_social.py": {
   "internal_docstrings": 2
@@ -2588,7 +2534,7 @@
  },
  "tests/integration/test_managed_identity_journey.py": {
   "comment_blocks": 1,
-  "file_lines": 824,
+  "file_lines": 823,
   "functions": {
    "_link_first_pair": 158
   }
@@ -2644,7 +2590,7 @@
   "comment_blocks": 3
  },
  "tests/integration/test_signal_bridge_routes.py": {
-  "file_lines": 1485,
+  "file_lines": 1444,
   "internal_docstrings": 2
  },
  "tests/integration/test_sigterm_releases_the_claim.py": {
@@ -2691,15 +2637,15 @@
   "comment_blocks": 7
  },
  "tests/offline_eval_harness.py": {
-  "comment_blocks": 22,
+  "comment_blocks": 21,
   "functions": {
-   "run_case": 271
+   "run_case": 264
   },
-  "internal_docstrings": 7
+  "internal_docstrings": 6
  },
  "tests/offline_eval_support.py": {
   "comment_blocks": 19,
-  "file_lines": 1159,
+  "file_lines": 1154,
   "functions": {
    "build_production_seed": 164,
    "seed_from_dict": 127
@@ -2713,8 +2659,8 @@
   }
  },
  "tests/test_acceptance_rules.py": {
-  "comment_blocks": 50,
-  "file_lines": 1051,
+  "comment_blocks": 35,
+  "file_lines": 914,
   "internal_docstrings": 1
  },
  "tests/test_affected_tests.py": {
@@ -2731,17 +2677,17 @@
   "internal_docstrings": 3
  },
  "tests/test_cli_control_plane.py": {
-  "file_lines": 951,
+  "file_lines": 950,
   "internal_docstrings": 1
  },
  "tests/test_composition.py": {
   "comment_blocks": 9,
-  "file_lines": 2201,
+  "file_lines": 2131,
   "internal_docstrings": 2
  },
  "tests/test_config.py": {
   "comment_blocks": 8,
-  "file_lines": 2178,
+  "file_lines": 2145,
   "internal_docstrings": 6
  },
  "tests/test_discord_adapter.py": {
@@ -2768,7 +2714,7 @@
  },
  "tests/test_doctrine_content.py": {
   "comment_blocks": 7,
-  "file_lines": 923,
+  "file_lines": 922,
   "internal_docstrings": 2
  },
  "tests/test_doctrine_loader.py": {
@@ -2844,11 +2790,8 @@
  },
  "tests/test_media_fetch.py": {
   "comment_blocks": 9,
-  "file_lines": 2285,
+  "file_lines": 2283,
   "internal_docstrings": 3
- },
- "tests/test_metrics_export.py": {
-  "comment_blocks": 1
  },
  "tests/test_model_per_tag.py": {
   "comment_blocks": 3,
@@ -2856,7 +2799,7 @@
  },
  "tests/test_note_tools.py": {
   "comment_blocks": 3,
-  "file_lines": 859
+  "file_lines": 857
  },
  "tests/test_output_contracts.py": {
   "comment_blocks": 2,
@@ -2885,7 +2828,7 @@
  },
  "tests/test_reminder_tools.py": {
   "comment_blocks": 4,
-  "file_lines": 1341,
+  "file_lines": 1329,
   "internal_docstrings": 1
  },
  "tests/test_room_tools.py": {
@@ -2920,7 +2863,7 @@
  },
  "tests/test_skill_content.py": {
   "comment_blocks": 10,
-  "file_lines": 1143,
+  "file_lines": 1137,
   "internal_docstrings": 5
  },
  "tests/test_social_bridge_client.py": {
@@ -2928,10 +2871,6 @@
   "functions": {
    "_Bridge.read": 146
   }
- },
- "tests/test_span_skeleton.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 1
  },
  "tests/test_strands_api_contract.py": {
   "comment_blocks": 1
@@ -2951,23 +2890,20 @@
  },
  "tests/test_tool_surface_policy.py": {
   "comment_blocks": 17,
-  "file_lines": 1377,
+  "file_lines": 1376,
   "functions": {
    "_classify_value": 143
   },
   "internal_docstrings": 19
  },
  "tests/test_tools.py": {
-  "comment_blocks": 12,
-  "file_lines": 1981,
+  "comment_blocks": 11,
+  "file_lines": 1974,
   "internal_docstrings": 2
- },
- "tests/test_tracing.py": {
-  "comment_blocks": 2
  },
  "tests/test_transit.py": {
   "comment_blocks": 6,
-  "file_lines": 829,
+  "file_lines": 828,
   "internal_docstrings": 1
  },
  "tests/test_turn_budget.py": {
@@ -2976,7 +2912,7 @@
  },
  "tests/test_vision.py": {
   "comment_blocks": 8,
-  "file_lines": 1023,
+  "file_lines": 1010,
   "internal_docstrings": 2
  },
  "tests/test_web_fetch_tool.py": {
@@ -2987,12 +2923,12 @@
  },
  "tests/test_where_been.py": {
   "comment_blocks": 2,
-  "file_lines": 932,
+  "file_lines": 931,
   "internal_docstrings": 2
  },
  "tests/test_whereis.py": {
   "comment_blocks": 3,
-  "file_lines": 1261
+  "file_lines": 1256
  },
  "tests/test_who_said.py": {
   "comment_blocks": 2
@@ -3004,9 +2940,6 @@
   "comment_blocks": 2
  },
  "tests/unit/test_adoption.py": {
-  "internal_docstrings": 1
- },
- "tests/unit/test_aiohttp_tracing.py": {
   "internal_docstrings": 1
  },
  "tests/unit/test_analytics_composition.py": {
@@ -3023,7 +2956,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_bridge_capture_review.py": {
-  "file_lines": 970,
+  "file_lines": 856,
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_identity_startup_wait.py": {
@@ -3081,7 +3014,7 @@
   "internal_docstrings": 4
  },
  "tests/unit/test_cognition_session_runner.py": {
-  "file_lines": 1353,
+  "file_lines": 1350,
   "internal_docstrings": 2
  },
  "tests/unit/test_cognition_source_rows.py": {
@@ -3157,7 +3090,7 @@
  },
  "tests/unit/test_dreamer_runtime.py": {
   "comment_blocks": 17,
-  "file_lines": 2370,
+  "file_lines": 2317,
   "functions": {
    "test_every_read_only_tool_is_classified_unit_safe_or_room_scoped": 154
   },
@@ -3171,8 +3104,8 @@
   "internal_docstrings": 2
  },
  "tests/unit/test_engagement_context.py": {
-  "comment_blocks": 4,
-  "file_lines": 1012,
+  "comment_blocks": 3,
+  "file_lines": 857,
   "internal_docstrings": 1
  },
  "tests/unit/test_engagement_deliver.py": {
@@ -3180,16 +3113,16 @@
  },
  "tests/unit/test_engagement_pipeline.py": {
   "comment_blocks": 20,
-  "file_lines": 3207,
+  "file_lines": 3157,
   "internal_docstrings": 6
  },
  "tests/unit/test_eval_backbone.py": {
   "comment_blocks": 3,
-  "file_lines": 1363,
+  "file_lines": 1362,
   "internal_docstrings": 2
  },
  "tests/unit/test_eval_full_restore.py": {
-  "file_lines": 1109,
+  "file_lines": 1103,
   "internal_docstrings": 1
  },
  "tests/unit/test_eval_host_lock.py": {
@@ -3208,8 +3141,8 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_fire_path.py": {
-  "comment_blocks": 13,
-  "file_lines": 3351,
+  "comment_blocks": 12,
+  "file_lines": 3348,
   "internal_docstrings": 8
  },
  "tests/unit/test_generate_image_description.py": {
@@ -3221,13 +3154,13 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_heartbeat_loop.py": {
-  "comment_blocks": 5,
-  "file_lines": 1019,
+  "comment_blocks": 4,
+  "file_lines": 999,
   "internal_docstrings": 1
  },
  "tests/unit/test_ingest_pipeline.py": {
-  "comment_blocks": 3,
-  "file_lines": 1098,
+  "comment_blocks": 2,
+  "file_lines": 975,
   "internal_docstrings": 8
  },
  "tests/unit/test_ingest_stages.py": {
@@ -3242,7 +3175,7 @@
  },
  "tests/unit/test_instagram_read_links.py": {
   "comment_blocks": 1,
-  "file_lines": 986
+  "file_lines": 985
  },
  "tests/unit/test_instagram_read_readings.py": {
   "internal_docstrings": 2
@@ -3287,11 +3220,11 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_media_comprehension.py": {
-  "comment_blocks": 2
+  "comment_blocks": 1
  },
  "tests/unit/test_media_custody.py": {
   "comment_blocks": 1,
-  "file_lines": 865
+  "file_lines": 861
  },
  "tests/unit/test_media_encryption.py": {
   "internal_docstrings": 1
@@ -3304,7 +3237,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_memory_search.py": {
-  "file_lines": 1038,
+  "file_lines": 1033,
   "internal_docstrings": 2
  },
  "tests/unit/test_memory_search_tool.py": {
@@ -3332,7 +3265,7 @@
  },
  "tests/unit/test_music_player_manager.py": {
   "comment_blocks": 5,
-  "file_lines": 1961,
+  "file_lines": 1959,
   "internal_docstrings": 2
  },
  "tests/unit/test_nora_computer_backup.py": {
@@ -3360,12 +3293,12 @@
   "internal_docstrings": 2
  },
  "tests/unit/test_orient_kind_table.py": {
-  "file_lines": 1081,
+  "file_lines": 1077,
   "internal_docstrings": 2
  },
  "tests/unit/test_outbound_composer.py": {
   "comment_blocks": 1,
-  "file_lines": 855,
+  "file_lines": 852,
   "internal_docstrings": 2
  },
  "tests/unit/test_participation.py": {
@@ -3402,7 +3335,7 @@
  },
  "tests/unit/test_platform_observation_wired.py": {
   "comment_blocks": 2,
-  "file_lines": 1691,
+  "file_lines": 1689,
   "functions": {
    "test_the_session_runner_assembles_and_consumes_an_observation_stimulus": 139
   }
@@ -3432,11 +3365,11 @@
  },
  "tests/unit/test_release_deployment.py": {
   "comment_blocks": 2,
-  "file_lines": 1373
+  "file_lines": 1348
  },
  "tests/unit/test_relevance_gate.py": {
-  "comment_blocks": 11,
-  "file_lines": 1321,
+  "comment_blocks": 10,
+  "file_lines": 1268,
   "internal_docstrings": 2
  },
  "tests/unit/test_rollup_determinism.py": {
@@ -3450,8 +3383,8 @@
   "internal_docstrings": 3
  },
  "tests/unit/test_runtime.py": {
-  "comment_blocks": 13,
-  "file_lines": 2568,
+  "comment_blocks": 12,
+  "file_lines": 2400,
   "internal_docstrings": 2
  },
  "tests/unit/test_sandbox_shared_database_guard.py": {
@@ -3500,7 +3433,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_summons_occasion.py": {
-  "file_lines": 896
+  "file_lines": 895
  },
  "tests/unit/test_summons_reads_the_post.py": {
   "internal_docstrings": 1
@@ -3517,7 +3450,7 @@
  },
  "tests/unit/test_tool_registry.py": {
   "comment_blocks": 20,
-  "file_lines": 1137,
+  "file_lines": 1135,
   "functions": {
    "test_budgets_match_todays_table": 226
   },

@@ -18,7 +18,7 @@ The ports, networks and entry points behind the trust boundaries in the
 - **Chat platforms (any member of a room Nora is in, any DM sender):** message text, media, edits, reactions, voice utterances. Admission (`nora/engagement/stages/admission.py`) and `policy.toml` grants decide whether a turn runs; ingestion records more than it answers.
 - **Web content Nora reads:** search results, fetched pages, browsed pages, Google Drive files, MCP server responses: indirect prompt-injection input into tool-using turns.
 - **Private Docker network `nora` (co-networked containers):** `/app/v1/*` reads on `nora:9100` have **no caller authentication** (they trust the portal proxy, `nora/web/otp.py` docstring); OTP routes and voice routes require bearer tokens; bridges require `NORA_BRIDGE_TOKEN`; signal-cli JSON-RPC has no auth (relies on unpublished network).
-- **Host loopback:** :9100 health/metrics/app API, :3400 portal, :5435 Postgres, :9101/:9103 presence/analytics, :8092 embedder, Prometheus/Alertmanager.
+- **Host loopback:** :9100 health/app API, :3400 portal, :5435 Postgres, :9101/:9103 presence/analytics, :8092 embedder.
 - **Operator:** `config.toml`, `identity.toml`, `policy.toml`, doctrine bind mounts, `.env`.
 
 

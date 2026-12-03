@@ -18,12 +18,12 @@ from typing import Protocol
 
 from nora.domain.character_card import format_card
 from nora.domain.composed import compose_body
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 from ..domain.blocks import ContextBlock
 from ..domain.profile import ProfileLine, ProfileView, identity_text
 from ..domain.prompt import age as _age
 from ..domain.prompt import escape
-from ..obs.metrics import Metrics
 
 log = logging.getLogger(__name__)
 
@@ -84,7 +84,6 @@ async def read_profile(
     *,
     stage: str,
     platform: str,
-    metrics: Metrics | None,
     timeout_seconds: float = PROFILE_READ_TIMEOUT_SECONDS,
 ) -> tuple[ProfileLine, ...] | None:
     """One account's chain heads for a prompt, or `None` — every occasion's
@@ -110,8 +109,7 @@ async def read_profile(
         return await asyncio.wait_for(heads, timeout=timeout_seconds)
     except Exception:
         log.exception("%s: profile read failed; continuing without it", stage)
-        if metrics is not None:
-            metrics.inc("nora_errors_total", stage=stage, platform=platform)
+        STAGE_UNAVAILABLE.add(1, {"stage": stage, "platform": platform})
         return None
 
 

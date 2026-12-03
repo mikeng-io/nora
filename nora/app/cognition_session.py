@@ -64,6 +64,8 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, tzinfo
 from typing import Any, ClassVar, Protocol
 
+from opentelemetry.metrics import get_meter
+
 from nora.agent import cognition_pace as pace
 from nora.agent.fetch_watch import Fetched, GraphFetched, watch_reads
 from nora.app.cognition_session_lessons import (
@@ -75,7 +77,7 @@ from nora.app.cognition_session_lessons import (
 from nora.app.cognition_session_lessons import (
     verbs as lesson_verbs,
 )
-from nora.app.session_verbs import SessionDeps, _refused, _room_key, now_utc
+from nora.app.session_verbs import SELF_WAKE, SessionDeps, _refused, _room_key, now_utc
 from nora.domain.cognition_ground import Grounding, RecordItem, rollup_status
 from nora.domain.cognition_pace import (
     DEFAULT_MAX_SELF_WAKES_PER_DAY,
@@ -140,6 +142,7 @@ from nora.domain.stimuli import (
     prove_overflow_is_the_agenda,
     restart_detail,
 )
+from nora.infra.sql.standing_ledger import COGNITION_REFUSED
 from nora.language.cognition_parse import rendered_new_sources
 from nora.language.cognition_render import (
     RenderBudget,
@@ -147,7 +150,18 @@ from nora.language.cognition_render import (
     room_label,
     speaker_of,
 )
-from nora.obs.tracing import eval_capture_enabled, record_eval_event
+from nora.obs.eval_context import eval_capture_enabled, record_eval_event
+from nora.obs.logging import STAGE_UNAVAILABLE
+
+_meter = get_meter(__name__)
+_COGNITION_CARRY = _meter.create_counter("nora.cognition.carry")
+_COGNITION_SESSION_ENDED = _meter.create_counter("nora.cognition.session.ended")
+_COGNITION_SESSION_LIMIT = _meter.create_counter("nora.cognition.session.limit")
+_COGNITION_SESSION_SKIPPED = _meter.create_counter("nora.cognition.session.skipped")
+_COGNITION_SESSION = _meter.create_counter("nora.cognition.session")
+_COGNITION_STIMULI_SKIPPED = _meter.create_counter("nora.cognition.stimuli.skipped")
+_COGNITION_UNIT_TOKENS = _meter.create_counter("nora.cognition.unit.tokens")
+
 
 log = logging.getLogger("nora.app.cognition_session")
 
@@ -459,7 +473,6 @@ class _RunState:
 _OWED_HEADING = re.compile(r"(?mi)^\s*#+\s*owed\b")
 
 
-
 def _is_abduced(event: Gathering) -> bool:
     """Whether any field the event STATES is only abduced. The field's own mode
     wins (`nora.domain.gatherings.field_mode`, the one reading every renderer
@@ -480,7 +493,6 @@ def _bare_row(row: str) -> str:
     compared by."""
     kind, sep, rest = row.partition(":")
     return rest if sep and kind in ("note", "event") else row
-
 
 
 def _shown_rooms(grounding: Grounding, view: UnitView) -> dict[str, tuple[str, str] | None]:
@@ -656,7 +668,7 @@ class CognitionSessionRunner:
         max_self_wakes_per_day: int = DEFAULT_MAX_SELF_WAKES_PER_DAY,
         read_only_tools: frozenset[str] = frozenset(),
         model_id: str | None = None, model_route: str | None = None,
-        metrics: Any = None, mint_ref: Callable[[], str] = default_mint_ref,
+        mint_ref: Callable[[], str] = default_mint_ref,
         clock: Callable[[], float] = time.time,
         doctrine_source: DoctrineSource | None = None,
         skill_versions_for: SkillVersionsFor | None = None,
@@ -739,7 +751,6 @@ class CognitionSessionRunner:
         self._max_self_wakes_per_day = max_self_wakes_per_day
         self._model_id = model_id
         self._model_route = model_route
-        self._metrics = metrics
         self._mint_ref = mint_ref
         self._clock = clock
         self._window_tokens = model_window_tokens
@@ -763,18 +774,6 @@ class CognitionSessionRunner:
         use (`nora.domain.stimuli.WakeHook`); mypy holds this line to it."""
         return self.on_wake
 
-    def _inc(self, name: str, value: float = 1.0, **labels: str) -> None:
-        """Count, and NEVER raise: it runs after writes have landed (a self-wake
-        stands, a ledger row is recorded), and a counter that fails (`Metrics.inc`
-        raises on an undeclared name) must not turn a landed write into an error the
-        model would answer by writing it again."""
-        if self._metrics is None:
-            return
-        try:
-            self._metrics.inc(name, value, **labels)
-        except Exception:
-            log.exception("could not count %s", name)
-
     def _counted(self, verb: str, call: Any, *, state: _RunState) -> Any:
         """A verb whose every refusal is counted by rule
         (`nora_cognition_refused_total{verb,rule}`): one place, so no verb and
@@ -794,7 +793,7 @@ class CognitionSessionRunner:
                 result: dict[str, object] = await call(*args, **kwargs)
             except Exception:
                 log.exception("cognition verb %s failed", verb)
-                self._inc("nora_errors_total", stage="cognition_session")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'cognition_session'})
                 result = {"status": "unavailable", "reason": "error", "detail": _UNFINISHED}
             # Native verbs operate on this unit's canonical state. Keep any
             # more-specific requirements already recorded by their reads.
@@ -808,12 +807,12 @@ class CognitionSessionRunner:
             status = result.get("status")
             if status in ("refused", "unavailable", "unresolved"):
                 reason = str(result.get("reason") or "unspecified")
-                self._inc(
-                    "nora_cognition_refused_total", verb=verb,
-                    rule=reason if status == "refused" else f"{status}_{reason}",
-                )
+                COGNITION_REFUSED.add(1, {
+                    "verb": verb,
+                    "rule": reason if status == 'refused' else f'{status}_{reason}',
+                })
                 if status == "refused" and verb in _PACE_VERBS:
-                    self._inc("nora_self_wake_total", outcome="refused")
+                    SELF_WAKE.add(1, {"event": 'refused'})
             return result
         return counted
 
@@ -844,7 +843,7 @@ class CognitionSessionRunner:
         try:
             home_room = self._home_rooms.get(unit)
             if home_room is None:
-                self._inc("nora_cognition_session_skipped_total", reason="no_home_room")
+                _COGNITION_SESSION_SKIPPED.add(1, {"reason": 'no_home_room'})
                 raise MissingHomeRoomError(f"no home room configured for unit {unit!r}")
             # WHEN SHE LAST LOOKED is when the unit's last session ENDED, not the
             # newest message (`view.last_activity_ms` is how active the room
@@ -887,9 +886,9 @@ class CognitionSessionRunner:
             skipped = frozenset(malformed | retained)
             pending = [s for s in view.pending if s.id not in skipped]
             if malformed:
-                self._inc("nora_cognition_stimuli_skipped_total", reason="unreadable_rollup")
+                _COGNITION_STIMULI_SKIPPED.add(1, {"reason": 'unreadable_rollup'})
             if retained:
-                self._inc("nora_cognition_stimuli_skipped_total", reason="roster_miss_rollup")
+                _COGNITION_STIMULI_SKIPPED.add(1, {"reason": 'roster_miss_rollup'})
             retain_carries = [
                 NewCarry(
                     unit=unit, stimulus_id=sid, strike=0,
@@ -900,7 +899,7 @@ class CognitionSessionRunner:
                 unit=unit, pending=pending, home_room=home_room, now_ms=now_ms,
                 last_session_ms=last_looked_ms, max_items=self._max_items)
             if situation.agenda.is_empty:
-                self._inc("nora_cognition_session_skipped_total", reason="empty_agenda")
+                _COGNITION_SESSION_SKIPPED.add(1, {"reason": 'empty_agenda'})
                 if inspect_only:
                     return None  # an inspection persists nothing
                 await self._finish(
@@ -930,7 +929,7 @@ class CognitionSessionRunner:
             # live session's lesson evidence must already be on it, and the
             # same view is reused for the prompt — never a second read.
             grounding, lesson_view = await lesson_read(self._lessons, unit=unit,
-                grounding=grounding, historical=historical, inc=self._inc)
+                grounding=grounding, historical=historical)
             if inspect_only:
                 return await self._inspect(
                     unit, view, situation, now_ms, doctrine_text,
@@ -958,7 +957,7 @@ class CognitionSessionRunner:
                     "doctrine_sha256": doctrine_sha256, "skill_versions": skill_versions})})
             session_id = await self._store.record_session(
                 session=session, recorded_at_ms=now_ms)
-            self._inc("nora_cognition_session_total", mode="live")
+            _COGNITION_SESSION.add(1, {"mode": 'live'})
             return await self._run_session(
                 unit=unit, view=view, situation=situation, session_id=session_id,
                 wake_id=wake_id, now_ms=now_ms, doctrine_text=doctrine_text,
@@ -1197,10 +1196,10 @@ class CognitionSessionRunner:
             if outcome == "closed":
                 raise
             log.exception("could not record the outcome of cognition wake %s", wake_id)
-            self._inc("nora_errors_total", stage="cognition_session")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'cognition_session'})
             return None
         if recorded.written:
-            self._inc("nora_cognition_session_ended_total", outcome=recorded.outcome)
+            _COGNITION_SESSION_ENDED.add(1, {"settlement": recorded.outcome})
         if eval_capture_enabled():
             record_eval_event("nora.session.settled", {"body": json.dumps({
                 "session_id": session_id, "wake_id": wake_id, "unit": unit,
@@ -1247,8 +1246,7 @@ class CognitionSessionRunner:
             await self._memory.prepare(state, {s.id: s for s in view.pending}, grounding)
         if lesson_view is _UNREAD:
             grounding, lesson_view = await lesson_read(self._lessons,
-                unit=unit, grounding=grounding, historical=historical,
-                inc=self._inc)
+                unit=unit, grounding=grounding, historical=historical)
         state.lesson_view = lesson_view
         tools = await self._build_tools(
             unit=unit, state=state, now_ms=now_ms, labels=grounding.room_labels,
@@ -1281,7 +1279,7 @@ class CognitionSessionRunner:
                 # `unavailable` status is what the block renders; swallowing
                 # to None would silently drop the coverage line.
                 log.exception("shared-state read failed for %s", unit)
-                self._inc("nora_errors_total", stage="shared_state")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'shared_state'})
                 shared_view = SharedView(
                     unit=unit, status="unavailable", as_of_ms=now_ms,
                 )
@@ -1398,26 +1396,24 @@ class CognitionSessionRunner:
                 await self._standing_fold(
                     trace=trace, unit=unit, rooms=tuple(sorted(state.rooms.values())),
                 )
-            # What the loop spent counts whether it returned, failed, timed out or was
-            # cut off: a session that raised is the costliest kind, and its usage is
-            # in the agent (`spend`, left by the runner), not in a result that never
-            # came. The result's own count wins when there is one.
+            # Include spend from invocations that could not return an agent result.
             total = result.total_tokens if result is not None else None
             if total is None:
                 total = spend.total
             if total is not None:
                 # By what the unit's agenda was made of, never by unit, room or
                 # person: a single kind, or `mixed`.
-                self._inc(
-                    "nora_cognition_unit_tokens_total", float(total),
-                    unit_kind=kinds[0] if len(kinds) == 1 else "mixed",
+                _COGNITION_UNIT_TOKENS.add(
+                    float(total),
+                    {"unit_kind": kinds[0] if len(kinds) == 1 else 'mixed'},
                 )
-
+                record_eval_event("nora.cognition.unit.tokens", {
+                    "session_id": str(session_id), "tokens": str(total),
+                })
         if result.stop_reason != "end_turn":
             if result.stop_reason in LIMIT_STOP_REASONS:
-                self._inc("nora_cognition_session_limit_total", limit=result.stop_reason)
+                _COGNITION_SESSION_LIMIT.add(1, {"limit": result.stop_reason})
             raise SessionLimitError(result.stop_reason or "unknown")
-
         if replay:
             if self._memory is not None:
                 await self._memory.completed(state)
@@ -1452,10 +1448,10 @@ class CognitionSessionRunner:
             )
         self._overflowed.pop(unit, None)
         for carry in carries:
-            self._inc("nora_cognition_carry_total", state=carry.state)
+            _COGNITION_CARRY.add(1, {"state": carry.state})
         await lesson_settle(
             self._lessons, unit=unit, state=state, session_id=session_id,
-            historical=historical, now_ms=self._now_ms(), inc=self._inc)
+            historical=historical, now_ms=self._now_ms())
         await self._record_fired(state=state, situation=situation, view=view)
         return CognitionSessionOutcome(
             session_id=session_id, items=len(items), stop_reason=result.stop_reason,
@@ -1527,10 +1523,10 @@ class CognitionSessionRunner:
                             ledger=self._store, session_id=state.session_id,
                             unit=state.unit, wake_ref=row.item, now_ms=self._now_ms(),
                         )
-                        self._inc("nora_self_wake_total", outcome="fired")
+                        SELF_WAKE.add(1, {"event": 'fired'})
                     except Exception:
                         log.exception("could not record self-wake %s fired", row.item)
-                        self._inc("nora_errors_total", stage="cognition_session")
+                        STAGE_UNAVAILABLE.add(1, {"stage": 'cognition_session'})
 
     # -- tools --------------------------------------------------------------
 
@@ -1609,7 +1605,7 @@ class CognitionSessionRunner:
         if self._memory is not None:
             from nora.agent.comprehend_tools import ComprehendRead, LookupState
             lookups = LookupState(state.graph_fetched, unit, state.session_id,
-                self._memory.records, self._metrics, self._memory.private_names,
+                self._memory.records, self._memory.private_names,
                 persons=tuple({p for v in state.memory_items.values()
                                for source in v.sources for p in source.persons}),
                 shown_keys=state.shown_keys,
@@ -1630,12 +1626,6 @@ class CognitionSessionRunner:
                         (r.person_id,) if r.person_id else (),
                         r.body))
 
-        # A historical session reads as of its evidence instant: every built
-        # tool's `now_fn` is bound to it (the registry's injected clock, the
-        # same seam `with_memory_search` uses), so an end-less or before-less
-        # read lands at the instant the same way it lands at «now» live —
-        # and the reads themselves fold rows, edits, reactions, deletes and
-        # source events AT that instant, never at the wall clock's.
         historical_clock: HistoricalClock | None = None
         if state.historical:
             historical_clock = _as_clock(datetime.fromtimestamp(now_ms / 1000, UTC))

@@ -25,7 +25,7 @@ from strands.hooks import (
 )
 from strands.tools.decorator import DecoratedFunctionTool, FunctionToolMetadata
 
-from nora.obs.tracing import EVAL_EVIDENCE_KEY, eval_capture_enabled
+from nora.obs.eval_context import EVAL_EVIDENCE_KEY, eval_capture_enabled
 
 _INVOCATION: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "replay_invocation", default=None

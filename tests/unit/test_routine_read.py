@@ -17,8 +17,8 @@ import pytest
 
 from nora.agent.tools import build_tool_specs
 from nora.domain.mobility import DerivedPlace, Stay
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
+from nora.testing.metrics import metric_readback
 from tests.test_where_been import (
     GRANT,
     HK,
@@ -103,7 +103,6 @@ def _tool(persons, mobility, *, members=(MILES, GRANT), fail=False, tagger=None,
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, honcho=None, deliverer=None,
-        metrics=metrics if metrics is not None else Metrics(),
         room=_room(persons, members=members, fail=fail, tagger=tagger),
         transit_source=None,
         presence_circles=(_circle(persons, with_pat=with_pat),),
@@ -197,12 +196,12 @@ async def test_a_store_failure_is_unavailable(persons):
 
 async def test_a_stranger_in_the_room_is_refused_before_any_read(persons):
     mobility = _FakeMobility(stays=_history(6))
-    metrics = Metrics()
+    metrics = metric_readback()
     out = await _tool(persons, mobility, members=(MILES, GRANT, STRANGER),
                       metrics=metrics)(WEDNESDAY, 22, 6, name="Chi")
     assert out["status"] == "refused" and out["note"]
     assert mobility.calls == []
-    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "not_subset")
+    assert _labelled(metrics, "nora.presence.disclosure.refusals", "reason", "not_subset")
 
 
 async def test_an_unnamed_account_is_refused_unless_the_room_is_trusted(persons):
@@ -210,12 +209,12 @@ async def test_an_unnamed_account_is_refused_unless_the_room_is_trusted(persons)
     out = await _tool(persons, mobility, members=(MILES, UNNAMED))(
         WEDNESDAY, 22, 6, name="Chi")
     assert out["status"] == "refused" and mobility.calls == []
-    metrics = Metrics()
+    metrics = metric_readback()
     trusted = await _tool(persons, mobility, members=(MILES, UNNAMED),
                           location_trusted=True, metrics=metrics)(
         WEDNESDAY, 22, 6, name="Chi")
     assert trusted["status"] == "ok"
-    assert _labelled(metrics, "nora_presence_disclosure_waived_total", "reason", "unnamed")
+    assert _labelled(metrics, "nora.presence.disclosure.waived", "reason", "unnamed")
 
 
 async def test_a_degraded_room_is_unavailable_not_refused(persons):
@@ -253,7 +252,7 @@ async def test_a_person_known_only_to_a_later_circle_is_still_answered(persons):
     )
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None,
         room=_room(persons, members=(MILES, GRANT)), transit_source=None,
         presence_circles=circles, location_trusted=False,
         mobility=_FakeMobility(stays=_history(6)),
@@ -373,7 +372,7 @@ class _FakeFixes:
 def _tool_live(persons, mobility, fixes):
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None,
         room=_room(persons, members=(MILES, GRANT)), transit_source=None,
         presence_circles=(_circle(persons),), location_trusted=False,
         mobility=mobility, clock=lambda: NOW.astimezone(UTC), presence_source=fixes,
@@ -697,7 +696,7 @@ async def test_every_answer_calls_an_unsaved_place_by_the_same_words(persons):
     ]
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, honcho=None, deliverer=None,
         room=_room(persons, members=(MILES, GRANT)), transit_source=None,
         presence_circles=(_circle(persons),), location_trusted=False,
         mobility=_FakeMobility(stays=stays, places=places),

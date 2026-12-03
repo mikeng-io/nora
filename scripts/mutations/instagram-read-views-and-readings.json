@@ -219,9 +219,9 @@
   {
     "name": "the automatic readings are counted as the model's own",
     "file": "nora/agent/toolkit/results.py",
-    "old": "\"nora_media_fetch_total\",\n        status=status,\n        cached=str(cached).lower(),\n        caller=caller,",
-    "new": "        \"nora_media_fetch_total\", status=status, cached=str(cached).lower(), caller=\"model\",",
-    "target": "tests/unit/test_instagram_read_readings.py -k counted_apart"
+    "old": "_MEDIA_FETCH.add(1, {\"cached\": str(cached).lower(), \"caller\": caller, \"status\": status})",
+    "new": "_MEDIA_FETCH.add(1, {\"cached\": str(cached).lower(), \"caller\": \"model\", \"status\": status})",
+    "target": "tests/unit/test_instagram_read_readings.py::test_an_automatic_reading_is_counted_apart_from_the_models_own"
   },
   {
     "name": "the turn gets a fresh set of slots per call instead of one shared",

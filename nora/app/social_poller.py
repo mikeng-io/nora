@@ -116,6 +116,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from opentelemetry.metrics import get_meter
+
 from nora.config import SocialPollConfig
 from nora.domain.media import SOCIAL_MEDIA_SOURCE, MediaObject, MediaRef, ground_media_type
 from nora.domain.ports import (
@@ -145,7 +147,17 @@ from nora.domain.social_stream import (
     frame_item,
 )
 from nora.infra.sql.social_stream import Backfill, Relist, SqlSocialStreamStore
-from nora.obs.metrics import Metrics
+from nora.obs.logging import STAGE_UNAVAILABLE
+
+_meter = get_meter(__name__)
+_SOCIAL_BACKFILL_ENDED = _meter.create_counter("nora.social.backfill.ended")
+_SOCIAL_BACKFILL_ITEMS = _meter.create_counter("nora.social.backfill.items")
+_SOCIAL_COUNTS_RECORDED = _meter.create_counter("nora.social.counts.recorded")
+_SOCIAL_CUSTODY = _meter.create_counter("nora.social.custody")
+_SOCIAL_POLL_SKIPPED = _meter.create_counter("nora.social.poll.skipped")
+_SOCIAL_POLLS = _meter.create_counter("nora.social.polls")
+_SOCIAL_UPSTREAM_CALLS = _meter.create_counter("nora.social.upstream.calls")
+
 
 log = logging.getLogger("nora.app.social_poller")
 
@@ -190,7 +202,6 @@ class SocialPoller:
         health: SourceHealthLog,
         roster: Roster,
         settings: SocialPollConfig,
-        metrics: Metrics,
         units: Mapping[str, Sequence[str]] | None = None,
         rooms: Mapping[str, Sequence[tuple[str, str]]] | None = None,
         timezone: str = "Asia/Hong_Kong",
@@ -215,7 +226,6 @@ class SocialPoller:
         self._ceiling = timedelta(hours=settings.ceiling_hours)
         self._back_off_start = timedelta(minutes=settings.back_off_start_minutes)
         self._back_off_max = timedelta(hours=settings.back_off_max_hours)
-        self._metrics = metrics
         self._media = media
         self._blobs = blobs
         self._media_objects = media_objects
@@ -259,7 +269,7 @@ class SocialPoller:
                 await self.tick()
             except Exception:
                 log.exception("social poller tick failed")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'social_poller'})
 
     async def tick(self) -> None:
         """Probe the members due, oldest first, until the budget, a halt or a
@@ -292,7 +302,7 @@ class SocialPoller:
                 stop = await self._poll(member)
             except Exception:
                 log.exception("social poll of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'social_poller'})
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -364,7 +374,7 @@ class SocialPoller:
                 ranked.append((max(expected, 0.01) * elapsed, member))
         except Exception:
             log.exception("social polling rhythm unavailable; keeping the ceiling cadence")
-            self._metrics.inc("nora_errors_total", stage="social_poller")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'social_poller'})
             return None
         for _, member in sorted(ranked, key=lambda row: (-row[0], row[1].person)):
             if not self._afford(adaptive_cost + reserve):
@@ -373,7 +383,7 @@ class SocialPoller:
                 stop = await self._poll(member)
             except Exception:
                 log.exception("adaptive social poll of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'social_poller'})
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -509,9 +519,7 @@ class SocialPoller:
         if isinstance(result, Failed) and result.kind is FailureKind.UNSUPPORTED:
             return result, latency
         self._spent.append((self._clock(), cost))
-        self._metrics.inc(
-            "nora_social_upstream_calls_total", cost, network=self._network, stage=stage,
-        )
+        _SOCIAL_UPSTREAM_CALLS.add(cost, {"network": self._network, "stage": stage})
         return result, latency
 
     # -- one member ------------------------------------------------------------
@@ -704,7 +712,7 @@ class SocialPoller:
                     and media_count is not None and media_count > 0 else "grid_end"
         if end is None:
             return page.next_cursor, None
-        self._metrics.inc("nora_social_backfill_ended_total", network=self._network, reason=end)
+        _SOCIAL_BACKFILL_ENDED.add(1, {"network": self._network, "reason": end})
         return None, end
 
     # -- the back-fill -----------------------------------------------------------
@@ -742,7 +750,7 @@ class SocialPoller:
                 stop = await self._backfill_page(member, standing[member.person])
             except Exception:
                 log.exception("social back-fill of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'social_poller'})
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -776,10 +784,7 @@ class SocialPoller:
                 rejected=at.rejected + (page.kind is FailureKind.BACK_OFF),
                 failures=at.failures + 1,
             ):
-                self._metrics.inc(
-                    "nora_social_backfill_ended_total", network=self._network,
-                    reason="bad_cursor",
-                )
+                _SOCIAL_BACKFILL_ENDED.add(1, {"network": self._network, "reason": 'bad_cursor'})
             return stop
         await self._recovered("items")
         read_id = str(uuid.uuid4())
@@ -844,9 +849,7 @@ class SocialPoller:
             network=self._network, items=items, read_id=read_id,
         )
         if written:
-            self._metrics.inc(
-                "nora_social_counts_recorded_total", written, network=self._network,
-            )
+            _SOCIAL_COUNTS_RECORDED.add(written, {"network": self._network})
 
     def _stopped(self) -> bool:
         """Whether the login is halted or backed off now."""
@@ -889,7 +892,7 @@ class SocialPoller:
                 stop = await self._relist_page(member, walks[member.person])
             except Exception:
                 log.exception("social re-walk of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'social_poller'})
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -956,7 +959,7 @@ class SocialPoller:
                 stop = await self._recount_page(member)
             except Exception:
                 log.exception("social recount of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'social_poller'})
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -984,9 +987,7 @@ class SocialPoller:
         a call; were it lost, the error rows still end the walk after
         `BAD_CURSOR_FAILURES`."""
         await self._record_failure(member, "backfill", "abandoned", 0)
-        self._metrics.inc(
-            "nora_social_backfill_ended_total", network=self._network, reason="bad_cursor",
-        )
+        _SOCIAL_BACKFILL_ENDED.add(1, {"network": self._network, "reason": 'bad_cursor'})
 
     async def _failed(
         self, member: Member, stage: PollStage, failure: Failed, ms: int, *,
@@ -1127,9 +1128,7 @@ class SocialPoller:
             advanced_counts=advanced_counts, latency_ms=ms, id=read_id, cursor=cursor,
             end_reason=end_reason,
         )
-        self._metrics.inc(
-            "nora_social_polls_total", network=self._network, stage=stage, outcome=outcome,
-        )
+        _SOCIAL_POLLS.add(1, {"network": self._network, "stage": stage, "state": outcome})
 
     async def _record_failure(
         self, member: Member, stage: PollStage, outcome: PollOutcome, ms: int, *,
@@ -1143,7 +1142,7 @@ class SocialPoller:
             )
         except Exception:
             log.exception("social poller: a %s row was not written", outcome)
-            self._metrics.inc("nora_errors_total", stage="social_poller")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'social_poller'})
 
     async def _transition(self, scope: str, outcome: str, detail: str = "") -> None:
         written = await self._health.record(
@@ -1151,19 +1150,17 @@ class SocialPoller:
             at_ms=int(self._clock().timestamp() * 1000), detail=detail,
         )
         if not written:
-            self._metrics.inc("nora_errors_total", stage="source_health")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'source_health'})
 
     def _skip(self, reason: SkipReason) -> None:
-        self._metrics.inc("nora_social_poll_skipped_total", network=self._network, reason=reason)
+        _SOCIAL_POLL_SKIPPED.add(1, {"network": self._network, "reason": reason})
 
     def _backfill_item(self, origin: str, outcome: BackfillItemOutcome) -> None:
         if origin == "backfill":
-            self._metrics.inc(
-                "nora_social_backfill_items_total", network=self._network, outcome=outcome,
-            )
+            _SOCIAL_BACKFILL_ITEMS.add(1, {"network": self._network, "state": outcome})
 
     def _custody(self, outcome: CustodyOutcome) -> None:
-        self._metrics.inc("nora_social_custody_total", network=self._network, outcome=outcome)
+        _SOCIAL_CUSTODY.add(1, {"network": self._network, "state": outcome})
 
 
 def _step_of(detail: str) -> timedelta | None:

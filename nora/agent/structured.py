@@ -151,7 +151,7 @@ async def ask_structured(
     between the two, and nothing downstream can put it back.
 
     `agent_name` names the Strands agent span (`invoke_agent <name>`) so a
-    Langfuse trace is filterable by the CALLER's lane instead of collapsing
+    SigNoz trace is filterable by the CALLER's lane instead of collapsing
     into the SDK default "Strands Agents" — set it to the lane that owns the
     call (e.g. "gate-measuring" from `eval_support`), never leave the default
     in production code paths that a filter needs to tell apart.
@@ -205,7 +205,7 @@ async def ask_text(
     translated into the raw-completion vocabulary its callers already check.
 
     `agent_name` means what it means in `ask_structured`: the span the call
-    traces under, so the debrief's calls are distinguishable in Langfuse
+    traces under, so the debrief's calls are distinguishable in SigNoz
     instead of all reading `invoke_agent Strands Agents`.
 
     `trace_attributes` rides `Agent`'s own `trace_attributes` kwarg, which the

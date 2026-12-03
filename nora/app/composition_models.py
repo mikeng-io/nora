@@ -82,7 +82,7 @@ class RunnerWiring:
     runner: Any
 
 
-def build_runner(cfg: Any, metrics: Any, models: Any, tier: Any)-> RunnerWiring:
+def build_runner(cfg: Any, models: Any, tier: Any)-> RunnerWiring:
 
     runner = LiveAgentRunner(
         models=models,
@@ -95,9 +95,6 @@ def build_runner(cfg: Any, metrics: Any, models: Any, tier: Any)-> RunnerWiring:
         # sibling `skills/` is the operator skill directory (`nora/skills`). It is baked into…
         skills_dir=cfg.doctrine.dir.parent / "skills",
         agent_name=cfg.agent.name,
-        # The process-wide registry, not a private one — `nora_tagtrace_
-        # truncations_total` has to land where `/metrics` reads it.
-        metrics=metrics,
     )
     return RunnerWiring(runner=runner)
 
@@ -111,7 +108,7 @@ class RunnersWiring:
 
 
 def runners(
-    cfg: Any, metrics: Any, model_client_for: Any, route_model: Any,
+    cfg: Any, model_client_for: Any, route_model: Any,
     summons_wired: Any, tier: Any,
 ) -> RunnersWiring:
 
@@ -133,7 +130,6 @@ def runners(
             retry=factory.build_retry_policy(timeout_seconds=tier.timeout_seconds),
             skills_dir=cfg.doctrine.dir.parent / "skills",
             agent_name=cfg.agent.name,
-            metrics=metrics,
         )
 
     # `[participation]`'s own effort, never the tag lane's — see the field's
@@ -172,7 +168,6 @@ def runners(
             retry=factory.build_retry_policy(timeout_seconds=tier.timeout_seconds),
             skills_dir=None,
             agent_name=cfg.agent.name,
-            metrics=metrics,
         )
     # `output_tokens` comes from `[llm.limits]`, NOT from `tier.max_tokens`: the two are
     # separate values, and tying them would make the whole loop's output budget equal to one

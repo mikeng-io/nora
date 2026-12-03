@@ -112,18 +112,6 @@ services:
       - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
       - NORA_BRIDGE_ATTACH_DIR=/data/bridge/attachments
       - NORA_BRIDGE_PORT=18090
-      # Tracing — the wrapper's env contract (deploy/signal-bridge/wrapper.py
-      # `_setup_tracing`): the bridge has no config.toml, so the same knobs
-      # the app's [obs.tracing] exposes ride the process env. Every value
-      # optional: unset exports nothing rather than refusing to boot.
-      # ENDPOINT is the same collector the app's [obs.tracing] writes to;
-      # HEADERS_ENV NAMES the env var carrying OTLP auth headers — the
-      # secret itself stays in .env, never in compose (DEC-8).
-      - NORA_TRACING_ENABLED=${NORA_TRACING_ENABLED:-}
-      - NORA_TRACING_ENDPOINT=${NORA_TRACING_ENDPOINT:-}
-      - NORA_TRACING_EXPORTER=${NORA_TRACING_EXPORTER:-otlp_http}
-      - NORA_TRACING_HEADERS_ENV=${NORA_TRACING_HEADERS_ENV:-}
-      - LANGFUSE_OTLP_HEADERS=${LANGFUSE_OTLP_HEADERS:-}
     healthcheck:
       # /v1/health reports gateway-side readiness; the app's depends_on waits on it.
       test: ["CMD-SHELL", "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_API_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:18090/v1/health || exit 1"]
@@ -239,9 +227,7 @@ services:
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/whatsapp.jsonl
       - NORA_BRIDGE_PROJECTION_DIR=/bridge-projection
       - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
-      # Tracing (deploy/whatsapp-bridge/tracing.js `otlpEndpoint`): the same
-      # collector the app's [obs.tracing] writes to. Unset traces nothing —
-      # initTracing returns the null surface and capture never notices.
+      # The bridge reads its trace export endpoint from the SDK environment.
       - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
       - OTEL_SERVICE_NAME=whatsapp-bridge
     depends_on: [redis]
@@ -307,9 +293,7 @@ services:
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/instagram.jsonl
       - NORA_BRIDGE_PROJECTION_DIR=/bridge-projection
       - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
-      # Tracing (docs/design/platform/instagram.md): OTLP to the host's
-      # collector, the same endpoint Nora exports to. The collector routes the
-      # spans to Jaeger (and to Langfuse when a trace carries a model call).
+      # OTLP reaches the shared collector.
       - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://host.docker.internal:4318/v1/traces
       - OTEL_SERVICE_NAME=instagram-bridge
       # The summons comment write, the bridge's only public write (design
@@ -447,8 +431,8 @@ services:
     stop_grace_period: 75s
     # On the private `nora` network (cutover 2026-08-07, Option 2): reaches
     # db and signal-cli BY NAME (db:5432, signal-cli:18080), and the
-    # host-side externals — OmniRoute :20128, Langfuse :3100 — via
-    # host.docker.internal (they publish 0.0.0.0, so host-gateway reaches them).
+    # host-side OmniRoute endpoint via
+    # host.docker.internal.
     # config.toml's base_urls were switched to match. (SearXNG/Firecrawl network
     # joins removed 2026-08-08, DEC-73 — web_search is Tavily, a public API.)
     #
@@ -493,17 +477,6 @@ services:
       # the sync/Alembic driver is derived from it; Nora runs migrations at
       # startup. Password from .env (DEC-8), never inlined.
       - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora
-      # Langfuse OTLP auth. Optional by design: tracing is never load-bearing, so an
-      # unset value must degrade to no-auth rather than refuse to boot — hence `:-`
-      # and not `:?`. config.toml's obs.tracing.headers_env names this variable; the
-      # value never appears in config (DEC-8).
-      - LANGFUSE_OTLP_HEADERS=${LANGFUSE_OTLP_HEADERS:-}
-      # Sentry DSN. Optional for the same reason and with the same `:-`: error
-      # reporting is never load-bearing, and `nora/obs/errors.py` degrades to
-      # "off" (saying so at startup) rather than refusing to boot.
-      # config.toml's obs.errors.dsn_env NAMES this variable; the value never
-      # appears in config (DEC-8).
-      - SENTRY_DSN=${SENTRY_DSN:-}
       # Grounding + presence keys, all OPTIONAL (`:-` not `:?`): each names a
       # capability that stays `unavailable` (never a crash, never a leak) when
       # its key is absent — config.toml's `enabled` flag plus a present key is
@@ -737,8 +710,7 @@ services:
     entrypoint: ["uv", "run", "--no-sync", "python", "-m", "nora.presence"]
     command: ["--config", "config.toml"]
     networks: [nora]
-    # :9101 on loopback so deploy/watchdog.sh (host) can read the collector's
-    # own /metrics + /health (§4: liveness lives in the daemon).
+    # :9101 exposes the presence process's health endpoint on loopback.
     ports: ["127.0.0.1:9101:9101"]
     depends_on:
       db:

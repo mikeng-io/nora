@@ -31,7 +31,7 @@ from nora.domain.composed import compose_body
 from nora.domain.culture import Episode
 from nora.domain.lessons import Lesson, LessonEvidenceView
 from nora.domain.prompt import age
-from nora.obs.metrics import Metrics
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +60,6 @@ class ActiveLessons:
 
 async def read_lessons(
     read: Awaitable[tuple[str, ...]] | None, *, stage: str, platform: str,
-    metrics: Metrics | None,
     timeout_seconds: float = DEFAULT_LESSONS_READ_TIMEOUT_SECONDS,
 ) -> tuple[str, ...]:
     """The caller's `ActiveLessons.bodies(...)` call, bounded; `()` with no
@@ -71,8 +70,7 @@ async def read_lessons(
         return await asyncio.wait_for(read, timeout=timeout_seconds)
     except Exception:
         log.exception("%s: lessons read failed; continuing without it", stage)
-        if metrics is not None:
-            metrics.inc("nora_errors_total", stage=stage, platform=platform)
+        STAGE_UNAVAILABLE.add(1, {"stage": stage, "platform": platform})
         return ()
 
 

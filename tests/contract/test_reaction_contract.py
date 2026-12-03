@@ -23,7 +23,6 @@ from aiohttp import web
 
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import PlatformAdapter, ReactionResult
-from nora.obs.metrics import Metrics
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.signal.adapter import SignalAdapter
@@ -102,7 +101,7 @@ async def _signal_adapter(aiohttp_server, *, status: int = 200):
     server = await aiohttp_server(app)
     # A placeholder account against a local aiohttp test server — nothing in
     # this suite can reach the real daemon or the real group.
-    return SignalAdapter(str(server.make_url("")).rstrip("/"), "+15550000000", metrics=Metrics())
+    return SignalAdapter(str(server.make_url("")).rstrip("/"), "+15550000000")
 
 
 @pytest.fixture(params=["signal", "discord", "whatsapp", "instagram", "fake"])
@@ -175,7 +174,7 @@ def test_react_matches_the_port_signature(impl):
 )
 def test_every_implementation_is_a_platform_adapter(impl):
     if impl is SignalAdapter:
-        instance = impl("http://x", "+1", metrics=Metrics())
+        instance = impl("http://x", "+1")
     elif impl is DiscordAdapter:
         instance = impl("tok")
     elif impl in (WhatsAppAdapter, InstagramAdapter):

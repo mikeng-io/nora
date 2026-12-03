@@ -67,9 +67,13 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
-from ..obs.metrics import Metrics
+from opentelemetry.metrics import get_meter
+
 from .egress import _E164, _canonical, scan_identifiers
 from .security import looks_like_coordinate
+
+DREAM_SCREENED = get_meter(__name__).create_counter("nora.dream.screened")
+
 
 __all__ = ["Rejection", "offence", "screen"]
 
@@ -89,7 +93,7 @@ class Rejection:
     somebody's phone number out of a store that refused to hold it and into a
     log file that will hold it forever — the exposure this module exists to
     prevent, one file over. The three fields are enough to find the item in the
-    run's Langfuse trace, which is where the content legitimately lives.
+    run's SigNoz trace, which is where the content legitimately lives.
     """
 
     index: int
@@ -184,7 +188,7 @@ def text_offence(text: str, *, content_checks: bool = True) -> str | None:
 
 
 def screen(
-    *, adaptor: str, items: Sequence[Mapping[str, object]], metrics: Metrics,
+    *, adaptor: str, items: Sequence[Mapping[str, object]],
     content_checks: bool = True,
 ) -> tuple[tuple[Mapping[str, object], ...], tuple[Rejection, ...]]:
     """Split a Dreamer envelope's items into (kept, rejected).
@@ -204,7 +208,7 @@ def screen(
             continue
         reason, path = found
         rejected.append(Rejection(index=index, reason=reason, path=path))
-        metrics.inc("nora_dream_screened_total", adaptor=adaptor, reason=reason)
+        DREAM_SCREENED.add(1, {"adaptor": adaptor, "reason": reason})
         log.warning(
             "dream_screened: adaptor=%s item=%d reason=%s path=%s",
             adaptor, index, reason, path,

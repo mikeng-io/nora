@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from nora.agent.prefill import _BLOCKS as PREFILL_BLOCKS
 from nora.app.fire import FirePath
 from nora.language.lesson_render import read_lessons, render_lessons
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from tests.unit.test_self_block import _participation, _policy
 
 
@@ -39,7 +39,6 @@ def _fire(lessons, policy, metrics=None) -> FirePath:
     path = object.__new__(FirePath)
     path._lessons = lessons
     path._policy = policy
-    path._metrics = metrics or Metrics()
     path._standing_store_timeout_seconds = 5.0
     return path
 
@@ -72,14 +71,17 @@ async def test_the_fire_path_reads_the_units_lessons_where_self_may_show(tmp_pat
     assert lessons.reads == []
 
 
-async def test_render_off_reads_nothing_and_a_failed_read_is_counted(tmp_path):
+async def test_render_off_reads_nothing_and_a_failed_read_is_counted(recorded_metrics, tmp_path):
     policy = _policy(tmp_path)
     assert await _fire(None, policy)._read_lessons(_participation()) == ()
-    m = Metrics()
+    m = metric_readback()
     broken = _Lessons({}, fail=True)
     assert await _fire(broken, policy, m)._read_lessons(_participation()) == ()
-    assert m.get("nora_errors_total", stage="fire_lessons", platform="signal") == 1
-    assert await read_lessons(None, stage="x", platform="signal", metrics=m) == ()
+    assert (
+        recorded_metrics.get("nora.stage.unavailable", stage="fire_lessons", platform="signal")
+        == 1
+    )
+    assert await read_lessons(None, stage="x", platform="signal") == ()
 
 
 def test_the_tag_context_carries_lessons_into_the_prompt():
@@ -103,7 +105,6 @@ async def test_the_tag_path_reads_the_units_lessons_where_self_may_show(tmp_path
     tag = object.__new__(TranscriptInjection)
     tag._lessons_reader = lessons
     tag._policy = policy
-    tag._metrics = Metrics()
 
     def msg(platform: str, cid: str) -> NormalizedMessage:
         return NormalizedMessage(platform, cid, "group", "+852111", "Miles", 1, "hi", {})

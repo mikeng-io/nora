@@ -92,6 +92,7 @@ from nora.infra.sql.standing import SqlStandingStore
 # a conversation, not a turn, so a turn is read here by its `tag_id` and
 # decoded exactly as the store decodes it.
 from nora.infra.sql.tag_traces import _json_to_row
+from nora.obs.eval_context import capture_eval_event
 
 from .obtain import Subject
 
@@ -338,15 +339,6 @@ class _Recording:
         return out
 
 
-def _outcome_counts(subject: Subject) -> dict[str, float]:
-    counts: dict[str, float] = {}
-    for key, value in subject.deps.metrics.snapshot().items():
-        if key and key[0] == _OUTCOMES:
-            outcome = dict(key[1] or ()).get("outcome", "")
-            counts[outcome] = counts.get(outcome, 0.0) + value
-    return counts
-
-
 def _translated(row_id: int, rows: Mapping[int | str, int], *, what: str) -> int:
     mapped = rows.get(row_id)
     if mapped is None:
@@ -430,14 +422,13 @@ async def fold(
     )
 
     recorder = _Recording(wiring.client, call_model=call_model)
-    before = _outcome_counts(subject)
     pipeline._debrief_wiring = dataclasses.replace(wiring, client=recorder)
     try:
-        await pipeline._debrief(trace=trace, platform=platform)
+        with capture_eval_event("nora.standing.fold") as outcomes:
+            await pipeline._debrief(trace=trace, platform=platform)
     finally:
         pipeline._debrief_wiring = wiring
-    after = _outcome_counts(subject)
-    moved = sorted(k for k, v in after.items() if v > before.get(k, 0.0))
+    moved = [item["outcome"] for item in outcomes]
     if len(moved) != 1:
         raise RuntimeError(
             f"the fold moved {moved or 'no'} outcome label(s); exactly one is "
@@ -508,7 +499,7 @@ async def fold_recorded_unit(
                 prior[entry.id] = entry
     rendered = render_debrief_input(
         trace=trace, prior=None, display_name=subject.cfg.doctrine.display_name,
-        metrics=subject.deps.metrics, since_rows=(), ledger_prior=tuple(prior.values()),
+        since_rows=(), ledger_prior=tuple(prior.values()),
     )
     system, prompt = fold_prompt(
         instructions=wiring.objective.objective_body("standing-debrief"),
@@ -522,9 +513,9 @@ async def fold_recorded_unit(
     # The ordinary hook resolves the saved Record's own citation handle.
     if await runner._tag_trace_store.by_tag(tag_id=trace.tag_id) is None:
         await runner._tag_trace_store.save(trace)
-    before = _outcome_counts(subject)
-    await runner._standing_fold(trace=trace, unit=subject.unit, rooms=rooms)
-    moved = [k for k, v in _outcome_counts(subject).items() if v > before.get(k, 0)]
+    with capture_eval_event("nora.standing.fold") as outcomes:
+        await runner._standing_fold(trace=trace, unit=subject.unit, rooms=rooms)
+    moved = [item["outcome"] for item in outcomes]
     if len(moved) != 1 or moved[0] not in {"written", "no_change"}:
         raise RuntimeError("unit fold did not complete: " + ",".join(moved))
     view = await runner._shared(unit=subject.unit, now_ms=now_ms)

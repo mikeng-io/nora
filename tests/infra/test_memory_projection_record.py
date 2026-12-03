@@ -29,7 +29,7 @@ from nora.infra.sql.schema import (
     MESSAGES,
     ROLLUP_BUILD,
 )
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 
 pytestmark = pytest.mark.asyncio
 
@@ -104,9 +104,9 @@ async def _edges(engine: Any) -> set[tuple[str, str, str, str, str]]:
     return {tuple(r) for r in rows}
 
 
-async def test_an_ingested_message_has_its_node_and_edges(engine):
-    metrics = Metrics()
-    store = SqlRecordStore(engine, metrics=metrics)
+async def test_an_ingested_message_has_its_node_and_edges(recorded_metrics, engine):
+    metric_readback()
+    store = SqlRecordStore(engine)
     mid = await store.append(message=_message(), person_id="member-a")
     sid = str(mid)
 
@@ -121,17 +121,17 @@ async def test_an_ingested_message_has_its_node_and_edges(engine):
         ("message", sid, "in_room", "room", _ROOM),
         ("message", sid, "authored_by", "person", "member-a"),
     }
-    assert metrics.get(
-        "nora_memory_projection_total", kind="message", outcome="ok",
+    assert recorded_metrics.get(
+        'nora.memory.projection', kind="message", state="ok",
     ) == 1
 
 
-async def test_attribution_and_the_platform_timestamp_reproject(engine):
+async def test_attribution_and_the_platform_timestamp_reproject(recorded_metrics, engine):
     """An unattributed row has no author edge until lazy adoption names its
     person; a corrected platform timestamp moves the node's time, and a
     status-only close projects nothing."""
-    metrics = Metrics()
-    store = SqlRecordStore(engine, metrics=metrics)
+    metric_readback()
+    store = SqlRecordStore(engine)
     mid = await store.append(message=_message())
     sid = str(mid)
     assert ("message", sid, "authored_by", "person", "member-a") not in await _edges(engine)
@@ -142,8 +142,8 @@ async def test_attribution_and_the_platform_timestamp_reproject(engine):
     await store.set_delivery_outcome(row_id=mid, status=DeliveryStatus.SENT)
     await store.set_delivery_outcome(row_id=mid, status=DeliveryStatus.SENT, ts=1008)
     assert (await _nodes(engine))[("message", sid)].at_ms == 1008
-    assert metrics.get(
-        "nora_memory_projection_total", kind="message", outcome="ok",
+    assert recorded_metrics.get(
+        'nora.memory.projection', kind="message", state="ok",
     ) == 3, "append, attribution and the timestamp; not the status-only close"
 
 
@@ -245,13 +245,15 @@ async def test_a_reading_landing_before_ingest_is_copied_in(engine):
     assert node.text == "Lantern\nA red lantern.\nFESTIVAL"
 
 
-async def test_a_failed_projection_queues_and_keeps_the_message(engine, monkeypatch):
+async def test_a_failed_projection_queues_and_keeps_the_message(
+    recorded_metrics, engine, monkeypatch
+):
     def _broken(conn: Any, source_id: str) -> Any:
         raise RuntimeError("projector down")
 
     monkeypatch.setitem(memory_index._PROJECTORS, "message", _broken)
-    metrics = Metrics()
-    store = SqlRecordStore(engine, metrics=metrics)
+    metric_readback()
+    store = SqlRecordStore(engine)
 
     mid = await store.append(message=_message(), person_id="member-a")
 
@@ -266,11 +268,11 @@ async def test_a_failed_projection_queues_and_keeps_the_message(engine, monkeypa
     assert body == "the lantern festival plan", "the message is written"
     assert ("message", str(mid)) not in await _nodes(engine)
     assert [tuple(r) for r in queued] == [("message", str(mid), 1, "RuntimeError")]
-    assert metrics.get(
-        "nora_memory_projection_total", kind="message", outcome="queued",
+    assert recorded_metrics.get(
+        'nora.memory.projection', kind="message", state="queued",
     ) == 1
-    assert metrics.get(
-        "nora_memory_projection_total", kind="message", outcome="ok",
+    assert recorded_metrics.get(
+        'nora.memory.projection', kind="message", state="ok",
     ) == 0
 
 
@@ -284,6 +286,7 @@ async def _queue_rows(engine: Any) -> list[tuple[Any, ...]]:
 
 
 async def test_a_failure_inside_postgres_queues_and_the_transaction_survives(
+    recorded_metrics,
     engine, monkeypatch,
 ):
     """The failure a real projector meets: Postgres refuses a statement (here
@@ -296,8 +299,8 @@ async def test_a_failure_inside_postgres_queues_and_the_transaction_survives(
         ))
 
     monkeypatch.setitem(memory_index._PROJECTORS, "message", _refused)
-    metrics = Metrics()
-    store = SqlRecordStore(engine, metrics=metrics)
+    metric_readback()
+    store = SqlRecordStore(engine)
 
     mid = await store.append(message=_message(), person_id="member-a")
 
@@ -306,7 +309,7 @@ async def test_a_failure_inside_postgres_queues_and_the_transaction_survives(
             sa.select(sa.func.count()).select_from(MESSAGES).where(MESSAGES.c.id == mid)
         )).scalar_one() == 1, "the message committed"
     assert await _queue_rows(engine) == [("message", str(mid), 1, "IntegrityError")]
-    assert metrics.get("nora_memory_projection_total", outcome="queued") == 1
+    assert recorded_metrics.get('nora.memory.projection', state="queued") == 1
     assert ("message", str(mid)) not in await _nodes(engine)
 
     monkeypatch.undo()
@@ -333,7 +336,7 @@ async def test_a_projection_that_lands_clears_its_queue_row(engine, monkeypatch)
     assert ("message", str(mid)) in await _nodes(engine)
 
 
-async def test_a_failed_drop_of_any_size_queues_every_id(engine, monkeypatch):
+async def test_a_failed_drop_of_any_size_queues_every_id(recorded_metrics, engine, monkeypatch):
     """A retention prune drops every message past the window in one call. A
     VALUES row per id would bind three parameters each and pass asyncpg's
     32,767 at ~10,900 ids, losing the queue and leaving pruned text
@@ -342,13 +345,13 @@ async def test_a_failed_drop_of_any_size_queues_every_id(engine, monkeypatch):
         raise RuntimeError("projector down")
 
     monkeypatch.setattr(memory_index, "_drop", _broken)
-    metrics = Metrics()
+    metric_readback()
     ids = [str(i) for i in range(1, 20_001)]
     async with engine.begin() as conn:
-        await memory_index.drop(conn, "message", ids, metrics=metrics)
+        await memory_index.drop(conn, "message", ids)
 
-    assert metrics.get("nora_memory_projection_total", outcome="queued") == 1
-    assert metrics.get("nora_memory_projection_total", outcome="lost") == 0
+    assert recorded_metrics.get('nora.memory.projection', state="queued") == 1
+    assert recorded_metrics.get('nora.memory.projection', state="lost") == 0
     async with engine.connect() as conn:
         held = (await conn.execute(
             sa.select(sa.func.count()).select_from(MEMORY_PROJECTION_QUEUE)
@@ -359,10 +362,12 @@ async def test_a_failed_drop_of_any_size_queues_every_id(engine, monkeypatch):
 
 async def _drain(engine: Any, metrics: Any = None) -> int:
     async with engine.begin() as conn:
-        return await memory_index.drain_queue(conn, metrics=metrics)
+        return await memory_index.drain_queue(conn)
 
 
-async def test_a_drain_reprojects_what_was_queued_and_is_idempotent(engine, monkeypatch):
+async def test_a_drain_reprojects_what_was_queued_and_is_idempotent(
+    recorded_metrics, engine, monkeypatch
+):
     """The analytics run drains the queue once per tick. A drain that
     lands clears the row; one that fails again counts an attempt and keeps it;
     a second drain over an empty queue does nothing."""
@@ -376,11 +381,11 @@ async def test_a_drain_reprojects_what_was_queued_and_is_idempotent(engine, monk
     assert await _queue_rows(engine) == [("message", str(mid), 2, "RuntimeError")]
 
     monkeypatch.undo()
-    metrics = Metrics()
+    metrics = metric_readback()
     assert await _drain(engine, metrics) == 1
     assert await _queue_rows(engine) == []
     assert ("message", str(mid)) in await _nodes(engine)
-    assert metrics.get("nora_memory_projection_total", kind="message", outcome="ok") == 1
+    assert recorded_metrics.get('nora.memory.projection', kind="message", state="ok") == 1
     assert await _drain(engine) == 0
 
 

@@ -36,7 +36,9 @@ import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
+from typing import Literal, Protocol
+
+from opentelemetry.metrics import get_meter
 
 from nora.access import IdentityAccess
 from nora.domain.mobility import Stay
@@ -68,6 +70,13 @@ from nora.domain.rollup import (
 from nora.domain.stimuli import NewStimulus
 from nora.infra.sql.rollups import RecordMark, SqlRollupStore, UnitRooms
 from nora.infra.sql.social_stream import SqlSocialStreamStore
+
+_meter = get_meter(__name__)
+_ROLLUP_STIMULI = _meter.create_counter(
+    "nora.rollup.stimuli",
+    description="Rollup stimuli",
+)
+
 
 log = logging.getLogger("nora.analytics.units")
 
@@ -142,7 +151,7 @@ class UnitRollups:
         units: Sequence[UnitRooms], people: Mapping[str, PersonScope],
         stimuli: StimulusStore | None = None, events: EventPlaces | None = None,
         social: SqlSocialStreamStore | None = None,
-        metrics: Any = None, clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.time,
         areas: GeocodeCacheStore | None = None, access: IdentityAccess | None = None,
     ) -> None:
         self._store = store
@@ -157,7 +166,6 @@ class UnitRollups:
         self._people = people
         self._stimuli = stimuli
         self._events = events or NoEventPlaces()
-        self._metrics = metrics
         # System time for the stimulus rows (when Nora wrote them), never an
         # input to what is computed.
         self._clock = clock
@@ -426,5 +434,4 @@ class UnitRollups:
         return outcome
 
     def _count(self, kind: str, outcome: StimulusOutcome) -> None:
-        if self._metrics is not None:
-            self._metrics.inc("nora_rollup_stimuli_total", kind=kind, outcome=outcome)
+        _ROLLUP_STIMULI.add(1, {"kind": kind, "state": outcome})

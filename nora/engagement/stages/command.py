@@ -31,11 +31,13 @@ import logging
 import time
 from typing import Any
 
+from opentelemetry import trace as otel_trace
+
+from nora.agent.guards import record_silent_failure
 from nora.agent.outbound import OutboundComposer
 from nora.domain import audience as audience_names
 from nora.domain.ports import EngagementRequest
 from nora.obs.logging import bind_tag_id, clear_tag_id
-from nora.obs.tracing import annotate
 
 from . import deliver, indicate
 from .indicate import Indicator
@@ -53,7 +55,7 @@ async def run(
     *, request: EngagementRequest, identity: Any, indicator: Indicator | None,
     adapter: Any = None, disposition: dict[str, str] | None = None,
     commands: Any, policy: Any, audit: Any, adapter_for: Any,
-    doctrine_store: Any, canary: str, tool_registry: Any, metrics: Any,
+    doctrine_store: Any, canary: str, tool_registry: Any,
     access: Any, rosters: Any, preview_source: Any, spawn: Any,
     reasoning_strip_store: Any, tool_call_log_store: Any, slots: Any,
 ) -> None:
@@ -85,7 +87,7 @@ async def run(
             nora_sender_id=identity.primary,
             conversation_id=msg.conversation_id,
             budgets=tool_registry.budgets(allowed_mcp=allowed_mcp),
-            terminal=tool_registry.terminal_tools(), metrics=metrics,
+            terminal=tool_registry.terminal_tools(),
             param_names=tool_registry.tool_param_names(),
             audience=audience_names.TAG,
             cacheable_tools=tool_registry.cacheable_tools(),
@@ -93,7 +95,7 @@ async def run(
             reasoning_strip_store=reasoning_strip_store,
             composer=OutboundComposer(
                 platform=msg.platform, conversation_id=msg.conversation_id,
-                metrics=metrics, access=access,
+                access=access,
                 roster_source=rosters.get(msg.platform),
                 preview_source=preview_source,
                 content_checks=tool_registry.content_checks,
@@ -120,10 +122,7 @@ async def run(
         # `audience="tag"` as a literal — this pipeline's only audience;
         # the same label the tag path's own outer handler emits, so the
         # command's silent fault lands on the same alarm surface.
-        metrics.inc(
-            "nora_silent_failures_total", reason="handler_error",
-            platform=msg.platform, audience="tag",
-        )
+        record_silent_failure(reason='handler_error', platform=msg.platform, audience='tag')
     finally:
         if disposition is not None:
             disposition["value"] = outcome
@@ -136,7 +135,7 @@ async def run(
         # The durable worker owns its slot; only direct calls release here.
         if disposition is None:
             slots.release_and_dispatch(key)
-        annotate(**{
+        otel_trace.get_current_span().set_attributes({
             "nora.outcome": outcome,
             "nora.delivered": delivered,
             "nora.latency_seconds": time.perf_counter() - started,

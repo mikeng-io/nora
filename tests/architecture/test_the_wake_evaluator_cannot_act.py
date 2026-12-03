@@ -4,7 +4,7 @@ The evaluator records would-wakes. For it to START anything — a Cognition
 session, a Dreamer adaptor, a turn, a send — it would first have to import
 something that can: the fire path, an adapter, the agent, the Dreamer
 runtime, the engagement pipeline. So the module's `nora` imports are pinned
-to the three it needs: the stimulus port, the pure wake policy and the pure
+to the ports, policy and telemetry it needs: the stimulus port, the pure wake policy and the pure
 tick arithmetic (`nora.domain.ticks` — the due_tick eligibility clock; it
 computes and cannot act). Adding any other is a design change that must
 come with the step that makes the evaluator live, and this test is where
@@ -33,4 +33,5 @@ def test_the_evaluator_imports_nothing_that_acts():
     nora_imports = {m for m in imported if m.startswith("nora")}
     assert nora_imports == {
         "nora.domain.ports", "nora.domain.stimuli", "nora.domain.ticks",
+        "nora.ingest.telemetry", "nora.obs.logging",
     }, nora_imports

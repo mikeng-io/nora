@@ -102,7 +102,7 @@ def _runner(store, redis_client, harness, **kw) -> WorkRunner:
         engagement=harness._engagement,
         slots=harness._engagement._slots, db_locks=DbSpeakingLocks(store),
         adapters={PLATFORM: harness.sink}, gate=None,
-        metrics=harness.metrics, **kw)
+        **kw)
 
 
 async def _pending(redis_client, stream) -> int:

@@ -9,24 +9,12 @@ from nora.agent.toolkit.results import _record
 from nora.agent.whereis import Circle
 from nora.domain.presence_circles import CircleUnavailableError
 
-
-class _ResultMetrics:
-    def __init__(self, reader: "ScopedCircles", metrics: Any) -> None:
-        self._reader, self._metrics = reader, metrics
-
-    def inc(self, metric: str, value: float = 1.0, **labels: Any) -> None:
-        if metric == "nora_tool_calls_total" and self._reader._tool.get() == labels.get("tool"):
-            return
-        self._metrics.inc(metric, value=value, **labels)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._metrics, name)
+_pending_result: ContextVar[str | None] = ContextVar("location_tool_result", default=None)
 
 
 class ScopedCircles:
     def __init__(self, room: Any, legacy: Sequence[Circle]) -> None:
         self._room, self._legacy = room, legacy
-        self._tool: ContextVar[str | None] = ContextVar("location_tool_result", default=None)
         self._reads: ContextVar[list[tuple[Circle, ...]] | None] = ContextVar(
             "location_read_snapshots", default=None)
 
@@ -67,10 +55,7 @@ class ScopedCircles:
         if reads is not None:
             reads.append(rows)
 
-    def metrics(self, metrics: Any) -> Any:
-        return _ResultMetrics(self, metrics) if self.managed else metrics
-
-    def guarded(self, function: Any, name: str, metrics: Any) -> Any:
+    def guarded(self, function: Any, name: str) -> Any:
         if not self.managed:
             return function
 
@@ -78,22 +63,22 @@ class ScopedCircles:
         async def call(*args: Any, **kwargs: Any) -> Any:
             snapshots: list[tuple[Circle, ...]] = []
             token = self._reads.set(snapshots)
-            result_token = self._tool.set(name)
+            result_token = _pending_result.set(name)
             try:
                 result = await function(*args, **kwargs)
                 if snapshots:
                     current = await self._load()
                     if any(snapshot != current for snapshot in snapshots):
                         raise CircleUnavailableError("location authority changed")
-                _record(metrics, name, str(result.get("status", "unavailable")))
+                _record(name, str(result.get("status", "unavailable")))
                 return result
             except Exception:  # noqa: BLE001 — errors never turn into location absence
-                _record(metrics, name, "unavailable")
+                _record(name, "unavailable")
                 return {"status": "unavailable",
                         "note": "I can't verify current location access. Say you couldn't check."}
             finally:
                 self._reads.reset(token)
-                self._tool.reset(result_token)
+                _pending_result.reset(result_token)
 
         return call
 
@@ -103,7 +88,7 @@ def reader_for(deps: Any) -> ScopedCircles:
     return reader if reader is not None else ScopedCircles(deps.room, deps.presence_circles)
 
 
-def record_result(metrics: Any, tool: str, status: str, **detail: object) -> None:
-    if isinstance(metrics, _ResultMetrics) and metrics._reader._tool.get() == tool:
+def record_result(tool: str, status: str, **detail: object) -> None:
+    if _pending_result.get() == tool:
         return
-    _record(metrics, tool, status, **detail)
+    _record(tool, status, **detail)

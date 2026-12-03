@@ -24,12 +24,12 @@ import pytest
 from nora.domain.music import MusicSession
 from nora.domain.playback_liveness import PlaybackReading, PlaybackVerdict
 from nora.domain.ports import ResolvedTrack, TrackSource
-from nora.obs.metrics import Metrics
 from nora.platform.discord.music_manager import (
     _MAX_STREAM_RETRIES,
     MusicPlayerManager,
     PlaybackProbe,
 )
+from nora.testing.metrics import metric_readback
 from nora.testing.music import FakeMusicQueueStore, FakeMusicSessionStore
 
 T0 = datetime(2026, 8, 23, 12, 0, tzinfo=UTC)
@@ -237,7 +237,6 @@ def _manager(
         autoplay_enabled=autoplay_enabled, playback_probe=playback_probe,
         generation_probe=generation_probe, drop_voice_session=drop_voice_session,
         exit_voice_session=exit_voice_session, read_playback=read_playback,
-        metrics=metrics,
     )
 
 
@@ -1900,13 +1899,13 @@ async def test_nothing_is_polled_for_a_guild_with_no_live_track() -> None:
     assert calls == [], "a guild with no player must not be polled"
 
 
-async def test_the_wedge_reaches_prometheus_as_a_divergence_not_a_verdict() -> None:
+async def test_the_wedge_reaches_prometheus_as_a_divergence_not_a_verdict(recorded_metrics) -> None:
     """Both sides of the comparison are published, and the ALERT decides.
 
     Publishing nora's belief and the controller's report as two series keeps
     the judgement in the alert expression rather than baking it into a single
     derived `healthy` flag."""
-    metrics = Metrics()
+    metrics = metric_readback()
     frozen = _reading(status="playing", position_ms=1_000, playback_id="pb-1")
 
     async def read_playback(_guild_id: str) -> PlaybackReading:
@@ -1926,19 +1925,19 @@ async def test_the_wedge_reaches_prometheus_as_a_divergence_not_a_verdict() -> N
     await manager.reconcile_liveness()   # first poll: no delta yet
     await manager.reconcile_liveness()   # second: the position never moved
 
-    assert metrics.get("nora_music_expected_playing", guild_id="guild-1") == 1.0
-    assert metrics.get("nora_music_controller_playing", guild_id="guild-1") == 0.0
-    assert metrics.get("nora_music_liveness_total", guild_id="guild-1", verdict="wedged") >= 1.0
+    assert recorded_metrics.get('nora.music.expected.playing', guild_id="guild-1") == 1.0
+    assert recorded_metrics.get('nora.music.controller.playing', guild_id="guild-1") == 0.0
+    assert recorded_metrics.get('nora.music.liveness', guild_id="guild-1", verdict="wedged") >= 1.0
 
 
-async def test_an_unreadable_controller_leaves_the_playing_gauge_unset() -> None:
+async def test_an_unreadable_controller_leaves_the_playing_gauge_unset(recorded_metrics) -> None:
     """A gauge that could not be measured must not assert a value.
 
     0 here would read as "definitely not playing" and satisfy the wedge
     alert off a network blip — the same fail-open reading, one layer up.
     The `unless` in the MusicWedged rule depends on this series being
     ABSENT, not zero."""
-    metrics = Metrics()
+    metrics = metric_readback()
 
     async def read_playback(_guild_id: str) -> PlaybackReading:
         return PlaybackReading.unreachable()
@@ -1956,6 +1955,5 @@ async def test_an_unreadable_controller_leaves_the_playing_gauge_unset() -> None
     )
     await manager.reconcile_liveness()
 
-    assert metrics.get("nora_music_liveness_total", guild_id="guild-1", verdict="unknown") == 1.0
-    rendered = metrics.render()
-    assert 'nora_music_controller_playing{guild_id="guild-1"}' not in rendered
+    assert recorded_metrics.get('nora.music.liveness', guild_id="guild-1", verdict="unknown") == 1.0
+    assert ("nora.music.controller.playing", (("guild_id", "guild-1"),)) not in metrics.snapshot()

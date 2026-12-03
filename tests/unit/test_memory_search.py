@@ -1,9 +1,4 @@
-"""The retrieval walk (`nora.agent.memory_search`) over `FakeMemoryIndex`, which answers through
-the same scope predicate the contract suite holds `SqlMemoryIndex` to. The scope suite
-against Postgres is `tests/integration/test_memory_scope.py`; this is the walk's
-own logic: seeds, the hub rule, the listed-room rule, adaptive depth, the
-ceiling, ranking, statuses and the packet.
-"""
+"""Retrieval walks over a memory index with the shared scope contract."""
 
 from __future__ import annotations
 
@@ -27,7 +22,6 @@ from nora.agent.memory_search import (
 from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
 from nora.domain.memory_index import IndexedNode, IndexState, exact_holds
 from nora.domain.models import PersonRef
-from nora.obs.metrics import Metrics
 from nora.testing.memory_index import FakeMemoryIndex, FakeQueryEmbedder, bag_of_words
 
 NOW = 1_790_000_000_000
@@ -65,7 +59,6 @@ async def _walk(
             admits=admits, anchors=anchors,
         )
     }
-
 
 # --- scope_for ----------------------------------------------------------------
 
@@ -105,7 +98,6 @@ def test_terms_drop_grammar_and_keep_cjk_runs_whole() -> None:
     assert terms_of("What did Kit's sister say about 大步行 at the beach?") == [
         "kit", "sister", "大步行", "beach",
     ]
-
 
 # --- the walk -----------------------------------------------------------------
 
@@ -272,14 +264,12 @@ async def test_venues_out_of_scope_take_no_anchor_slot_and_a_ceiling_cut_is_part
     index = FakeMemoryIndex(nodes, edges, embed_model=M)
     hits = await _walk(index, "a restaurant near Mong Kok", hops=2)
     assert set(hits) == {("event", f"e{i}") for i in range(6)}
-
     async def status() -> str:
         found = await MemorySearch(
-            index, Metrics(), embedder=FakeQueryEmbedder(), model=M,
+            index, embedder=FakeQueryEmbedder(), model=M,
         ).search(query="a restaurant near Mong Kok", person_id=None, target=_target(),
                  depth="low", now_ms=NOW, social_off=())
         return found.status
-
     assert await status() == "ok"  # positive control: dense, complete, nothing cut
     monkeypatch.setattr(memory_search, "PLACE_CEILING", 5)
     scope = scope_for(_target(), social_off=())
@@ -356,27 +346,32 @@ async def test_an_episode_must_pass_its_own_lineage() -> None:
                       admits=lambda n: n.kind != "stay")
     assert kept == []
 
-
 # --- statuses -----------------------------------------------------------------
 
 
 M = "m"
 
 
-async def _search(index: FakeMemoryIndex, query: str = "ramen", metrics: Metrics | None = None,
-                  target: RenderRoom | None = None, embedder: FakeQueryEmbedder | None = None,
-                  people: tuple[PersonRef, ...] = ()):
+async def _search(
+    index: FakeMemoryIndex,
+    query: str = "ramen",
+    target: RenderRoom | None = None,
+    embedder: FakeQueryEmbedder | None = None,
+    people: tuple[PersonRef, ...] = (),
+):
     """A search with dense seeds over model `M`, the fake index's vectors
     (`embed_model=M`); without them it falls back to lexical (`_lexical`
     is the search with no embedder at all)."""
     return await MemorySearch(
-        index, metrics or Metrics(), embedder=embedder or FakeQueryEmbedder(), model=M,
+        index, embedder=embedder or FakeQueryEmbedder(), model=M,
     ).search(query=query, person_id=None, target=target or _target(), depth="low",
              now_ms=NOW, people=people, social_off=())
 
 
-async def _lexical(index: FakeMemoryIndex, query: str = "ramen", metrics: Metrics | None = None):
-    return await MemorySearch(index, metrics or Metrics()).search(
+async def _lexical(
+    index: FakeMemoryIndex, query: str = "ramen"
+):
+    return await MemorySearch(index).search(
         query=query, person_id=None, target=_target(), depth="low", now_ms=NOW,
         social_off=(),
     )
@@ -396,7 +391,7 @@ async def test_kinds_narrow_the_answer_not_the_hops_so_an_outing_is_reached() ->
         embed_model=M,
     )
     found = await MemorySearch(
-        index, Metrics(), embedder=FakeQueryEmbedder(), model=M,
+        index, embedder=FakeQueryEmbedder(), model=M,
     ).search(query="ramen night market", person_id=None, target=_target(),
              depth="low", now_ms=NOW, kinds=("outing", "stay", "trip"), social_off=())
     assert found.status == "ok", found
@@ -418,7 +413,7 @@ async def test_with_kinds_a_line_waiting_for_its_vector_still_bridges_to_an_outi
     )
     del index.vectors[waiting.key]
     found = await MemorySearch(
-        index, Metrics(), embedder=FakeQueryEmbedder(), model=M, drain_seconds=60.0,
+        index, embedder=FakeQueryEmbedder(), model=M, drain_seconds=60.0,
     ).search(query="ramen night market", person_id=None, target=_target(),
              depth="low", now_ms=NOW, kinds=("outing", "stay", "trip"), social_off=())
     assert found.status == "ok", found
@@ -432,11 +427,12 @@ async def test_with_kinds_a_line_waiting_for_its_vector_still_bridges_to_an_outi
     ([_msg("1", "ramen")], IndexState("building", 0), "partial"),
     ([], IndexState("complete", 3), "partial"),
 ])
-async def test_status(nodes: list[IndexedNode], state: IndexState, status: str) -> None:
-    metrics = Metrics()
-    found = await _search(FakeMemoryIndex(nodes, state=state, embed_model=M), metrics=metrics)
+async def test_status(
+    recorded_metrics, nodes: list[IndexedNode], state: IndexState, status: str
+) -> None:
+    found = await _search(FakeMemoryIndex(nodes, state=state, embed_model=M))
     assert found.status == status
-    assert metrics.get("nora_memory_search_total", status=status) == 1
+    assert recorded_metrics.get('nora.memory.search', coverage=status) == 1
 
 
 async def test_the_lexical_fallback_is_always_partial_never_nothing_found() -> None:
@@ -480,14 +476,12 @@ async def test_a_fresh_wait_is_read_by_its_words_and_is_not_partial() -> None:
     fresh = _msg("2", "noodle shop")
     index = FakeMemoryIndex([_msg("1", "ramen"), fresh], embed_model=M, fresh=[fresh.key])
     del index.vectors[fresh.key]
-
     async def search(drain_seconds: float | None) -> MemorySearchResult:
         return await MemorySearch(
-            index, Metrics(), embedder=FakeQueryEmbedder(), model=M,
+            index, embedder=FakeQueryEmbedder(), model=M,
             drain_seconds=drain_seconds,
         ).search(query="noodle shop", person_id=None, target=_target(), depth="low",
                  now_ms=NOW, social_off=())
-
     found = await search(60.0)
     assert (found.status, [h.node.source_id for h in found.hits]) == ("ok", ["2"])
     assert found.hits[0].path[0].how == "matched"
@@ -523,7 +517,6 @@ async def test_a_name_of_someone_this_room_does_not_list_is_not_exact() -> None:
     found = await _search(index, "did Rin book", people=(stranger,))
     assert all(h.pin == 0 for h in found.hits)
     assert "exact" not in index.calls
-
 
 # --- what counts as exact -------------------------------------------------------
 
@@ -582,11 +575,10 @@ def test_a_latin_name_matches_as_a_whole_word(term: str, text: str, holds: bool)
     assert exact_holds(term, text, cased=True) is holds
 
 
-async def test_any_error_is_unavailable_and_counted() -> None:
-    metrics = Metrics()
-    found = await _search(FakeMemoryIndex([_msg("1", "ramen")], fail=OSError()), metrics=metrics)
+async def test_any_error_is_unavailable_and_counted(recorded_metrics) -> None:
+    found = await _search(FakeMemoryIndex([_msg("1", "ramen")], fail=OSError()))
     assert (found.status, found.hits) == ("unavailable", ())
-    assert metrics.get("nora_memory_search_total", status="unavailable") == 1
+    assert recorded_metrics.get('nora.memory.search', coverage="unavailable") == 1
 
 
 async def test_a_room_outside_the_policy_is_unavailable() -> None:
@@ -600,7 +592,6 @@ async def test_newer_ranks_above_older_at_equal_relevance() -> None:
                              _msg("new", "ramen", at=NOW - 86_400_000)])
     found = await _search(index)
     assert [h.node.source_id for h in found.hits] == ["new", "old"]
-
 
 # --- the packet -----------------------------------------------------------------
 
@@ -626,7 +617,6 @@ async def test_the_packet_names_people_and_rooms_never_ids_and_screens_identifie
     text = str(items)
     assert "98765432" not in text and "signal:b" not in text and "'kit'" not in text
 
-
 # --- screening and the listed-room rule ------------------------------------------------------
 
 
@@ -636,7 +626,6 @@ def test_an_identifier_across_the_text_cut_withholds_the_item(ident: str) -> Non
     identifier straddling `TEXT_CHARS` never leaves as a fragment."""
     from nora.agent.egress import scan_identifiers
     from nora.agent.memory_search import TEXT_CHARS, Hit, Step
-
     checked = 0
     for cut in range(2, len(ident) - 1):
         pad = TEXT_CHARS - cut
@@ -665,17 +654,16 @@ async def test_an_about_seed_said_in_a_room_not_listing_the_person_is_not_kept()
     assert set(hits) == {("event", "e2")}
 
 
-async def test_a_scope_that_raises_is_unavailable_and_counted(monkeypatch) -> None:
+async def test_a_scope_that_raises_is_unavailable_and_counted(
+    recorded_metrics, monkeypatch
+) -> None:
     import nora.agent.memory_scope as ms
-
     def boom(target: RenderRoom, **_: object) -> None:
         raise RuntimeError("policy")
-
     monkeypatch.setattr(ms, "scope_for", boom)
-    metrics = Metrics()
-    found = await _search(FakeMemoryIndex([_msg("1", "ramen")]), metrics=metrics)
+    found = await _search(FakeMemoryIndex([_msg("1", "ramen")]))
     assert found.status == "unavailable"
-    assert metrics.get("nora_memory_search_total", status="unavailable") == 1
+    assert recorded_metrics.get('nora.memory.search', coverage="unavailable") == 1
 
 
 def test_a_social_medium_carries_no_handle_and_says_what_it_is() -> None:
@@ -683,7 +671,6 @@ def test_a_social_medium_carries_no_handle_and_says_what_it_is() -> None:
     item's medium would fail as if nothing were there, so it gets none. An
     attachment keeps its handle."""
     from nora.agent.memory_search import Hit, Step
-
     sha = "e5" * 32
     hits = [
         Hit(IndexedNode("social_media", f"instagram:1:{sha}", "a picnic", NOW,
@@ -704,12 +691,10 @@ def test_a_social_medium_carries_no_handle_and_says_what_it_is() -> None:
 
 
 def test_the_opt_outs_are_never_defaulted() -> None:
-    """A scope that forgot `social_off` would read every opted-out person's
-    items: every builder must name it."""
+    """Require every memory scope builder to name social opt-outs."""
     import dataclasses
 
     from nora.domain.memory_index import MemoryScope
-
     with pytest.raises(TypeError, match="social_off"):
         scope_for(_target())  # type: ignore[call-arg]
     with pytest.raises(TypeError, match="social_off"):
@@ -722,9 +707,6 @@ def test_the_opt_outs_are_never_defaulted() -> None:
     assert param.default is inspect.Parameter.empty
     assert param.kind is inspect.Parameter.KEYWORD_ONLY
     assert {f.name for f in dataclasses.fields(MemoryScope) if f.kw_only} == {"social_off"}
-
-
-# --- the adaptive cut (docs/design/cognition/graph.md «Retrieval») -------------------------
 
 
 def _hit(i: int, score: float, text: str = "ramen", pin: int = 0) -> memory_search.Hit:
@@ -859,7 +841,7 @@ async def test_a_line_waiting_for_its_vector_keeps_the_lexical_floor() -> None:
     index = FakeMemoryIndex([_msg("1", "zzz"), fresh], embed_model=M, fresh=[fresh.key])
     del index.vectors[fresh.key]
     found = await MemorySearch(
-        index, Metrics(), embedder=FakeQueryEmbedder(), model=M, drain_seconds=60.0,
+        index, embedder=FakeQueryEmbedder(), model=M, drain_seconds=60.0,
     ).search(query="noodle soup tonight", person_id=None, target=_target(), depth="low",
              now_ms=NOW, social_off=())
     assert [(h.node.source_id, round(h.score, 2)) for h in found.hits] == [("2", 0.33)]
@@ -880,9 +862,17 @@ async def test_a_dense_seed_still_reaches_the_outing_it_was_said_during() -> Non
     q = "where did we eat ramen at the night market with everyone last weekend"
     near = cosine(bag_of_words(q), bag_of_words(said.text))
     assert near >= DENSE_FLOOR and near * 0.5 < DENSE_FLOOR
-    found = await MemorySearch(index, Metrics(), embedder=FakeQueryEmbedder(), model=M).search(
-        query=q, person_id=None, target=_target(), depth="low", now_ms=NOW,
-        kinds=("outing",), social_off=())
+    found = await MemorySearch(
+        index, embedder=FakeQueryEmbedder(), model=M
+    ).search(
+        query=q,
+        person_id=None,
+        target=_target(),
+        depth="low",
+        now_ms=NOW,
+        kinds=("outing",),
+        social_off=(),
+    )
     assert (found.status, [h.node.source_id for h in found.hits]) == ("ok", ["o1"])
 
 
@@ -910,12 +900,18 @@ async def test_inside_a_date_window_the_best_seeds_are_kept_whatever_their_cosin
     q = "what was that photo you sent just now"
     assert cosine(bag_of_words(q), bag_of_words(sent.text)) < DENSE_FLOOR
     index = FakeMemoryIndex([sent], embed_model=M)
-
     async def search(since_ms: int | None) -> MemorySearchResult:
-        return await MemorySearch(index, Metrics(), embedder=FakeQueryEmbedder(), model=M).search(
-            query=q, person_id=None, target=_target(), depth="low", now_ms=NOW,
-            since_ms=since_ms, social_off=())
-
+        return await MemorySearch(
+            index, embedder=FakeQueryEmbedder(), model=M
+        ).search(
+            query=q,
+            person_id=None,
+            target=_target(),
+            depth="low",
+            now_ms=NOW,
+            since_ms=since_ms,
+            social_off=(),
+        )
     windowed = await search(NOW - 600_000)
     assert (windowed.status, [h.node.source_id for h in windowed.hits]) == ("ok", ["1"])
     assert (await search(None)).status == "nothing_found"  # the floor, outside a window
@@ -948,14 +944,13 @@ async def test_shared_search_hides_profile_after_render_rollback():
     control = _note("control", "ramen")
     index = FakeMemoryIndex([node, control])
     for render in (True, False):
-        found = await MemorySearch(index, Metrics(), profile_render=render).search(
+        found = await MemorySearch(index, profile_render=render).search(
             query="ramen", person_id=None, target=_target(), depth="low", now_ms=NOW,
             social_off=(),
         )
         keys = {h.node.key for h in found.hits}
         assert control.key in keys
         assert (node.key in keys) == render
-
 
 # --- disclosure in the packet: formatted numbers and person names ---------------
 
@@ -1030,7 +1025,7 @@ async def test_read_publishes_the_keys_of_the_nodes_it_actually_emits():
         "r", ("event", "u:event:gala"), "about", ("event", "u:event:venue"),
         "notebook", "u1", asserted_at=datetime.fromtimestamp(NOW / 1000, UTC))
     out = await MemorySearch(
-        FakeMemoryIndex(()), Metrics(), graph=graph,
+        FakeMemoryIndex(()), graph=graph,
     ).read(seed=("event", "u:event:gala"), target=_target(), depth=0,
            now_ms=NOW, social_off=())
     assert out["status"] == "ok"

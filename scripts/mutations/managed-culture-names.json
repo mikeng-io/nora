@@ -9,8 +9,8 @@
   {
     "name": "character wiring forwards selected access to the room fold",
     "file": "nora/app/composition_dream.py",
-    "old": "metrics=metrics, note_store=note_store, persons=persons, access=access,",
-    "new": "metrics=metrics, note_store=note_store, persons=persons,",
+    "old": "note_store=note_store, persons=persons, access=access,",
+    "new": "note_store=note_store, persons=persons,",
     "target": "tests/unit/test_managed_background_access.py::test_composed_culture_fold_uses_current_room_names_and_stops_on_outage"
   },
   {

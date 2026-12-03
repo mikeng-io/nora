@@ -23,7 +23,6 @@ from nora.domain.utf16 import utf16_len
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.transit import TransitClient
-from nora.obs.metrics import Metrics
 from nora.persons import Persons, load_persons
 from nora.testing import (
     FakeBlobStore,
@@ -31,6 +30,7 @@ from nora.testing import (
     FakeMemoryStore,
     FakeRosterSource,
 )
+from nora.testing.metrics import metric_readback
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
 
@@ -52,7 +52,6 @@ UNREACHABLE_TRANSIT = TransitClient(
 )
 
 
-
 @pytest.fixture
 def wiring_with(wiring):
     """Rebuild the tool set with one extra collaborator, reusing everything
@@ -67,7 +66,7 @@ def wiring_with(wiring):
             store=wiring["store"], conversation_id="g1",
             conversation_type="group", persons=wiring["persons"],
             honcho=wiring["honcho"], deliverer=wiring["deliverer"],
-            metrics=wiring["metrics"], room=wiring["room"],
+            room=wiring["room"],
             transit_source=UNREACHABLE_TRANSIT,
             question="who is here", context_window=40,
             # Several verbs are unit-scoped, so a fixture that did not
@@ -100,14 +99,14 @@ async def wiring(record_pg_url, tmp_path):
     pdir = tmp_path / "doctrine"
     pdir.mkdir()
     write(pdir, "identity.md", name="soul", order=10, body="You are Nora.")
-    doctrine = DoctrineStore(pdir, canary="C", metrics=Metrics()).get()
+    doctrine = DoctrineStore(pdir, canary="C").get()
     sink = SinkSender()
     honcho = FakeMemoryStore(cards={"miles": ["likes espresso"]})
     deliverer = Deliverer(store=store, adapter=sink, target=TARGET, doctrine=doctrine,
                           canary="C", tag_id="t1", nora_sender_id="nora",
                           message_cap=NATIVE_TOOL_BUDGETS["send_reply"],
-                          audience="tag", metrics=Metrics())
-    metrics = Metrics()
+                          audience="tag")
+    metrics = metric_readback()
     persons = load_persons(persons_file)
     # No roster source: this fixture is about the tools that do not need one.
     # `Room` reports that as UNAVAILABLE, never as an empty room —
@@ -116,7 +115,7 @@ async def wiring(record_pg_url, tmp_path):
     room = Room(platform="signal", conversation_id="g1", roster_source=None, persons=persons)
     tools = build_tools(store=store, conversation_id="g1", conversation_type="group",
                         persons=persons, honcho=honcho,
-                        deliverer=deliverer, metrics=metrics, room=room,
+                        deliverer=deliverer, room=room,
                         transit_source=UNREACHABLE_TRANSIT,
                         question="who is here", context_window=40, display_name="Nora")
     try:
@@ -150,10 +149,6 @@ def test_every_declared_tool_is_built(wiring):
         # (`nora.agent.surface.DREAMER_LOOP_TOOLS`).
         "rollup_read", "standing_read", "character_read", "social_read", "group_members",
         "lookup_person", "about", "ask_memory", "search_memory", "recall_lookups",
-        # `search_memory_workspace` IS built here — `build_tools` builds every
-        # closure. Which ones a ROOM sees is `ToolScope`'s decision, applied
-        # by `ToolRegistry.surface()`, and the Dreamer-only cut is pinned there:
-        # tests/unit/test_tool_registry.py (`dreamer - tag`).
         "search_memory_workspace",
         "calculate",
         "transit",
@@ -673,7 +668,6 @@ async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_r
         # the same way for both would make the positive half assert nothing.
         present = OutboundComposer(
             platform="signal", conversation_id="g1", persons=persons,
-            metrics=Metrics(),
             roster_source=FakeRosterSource(groups={"g1": (frozenset({JORDAN_ACI}),)}),
         )
         # DEC-82 made `compose` take a `Styled` — the reply and its style
@@ -689,7 +683,6 @@ async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_r
 
         absent = OutboundComposer(
             platform="signal", conversation_id="g1", persons=persons,
-            metrics=Metrics(),
             roster_source=FakeRosterSource(groups={"g1": (frozenset({OTHER_ACI}),)}),
         )
         assert (await absent.compose(render_markdown(line))).mentions == ()
@@ -741,42 +734,41 @@ async def test_a_tool_never_raises_into_the_agent_loop(wiring, monkeypatch):
 # ---- every tool call is counted, by outcome ---------------------------------
 
 
-async def test_the_tools_without_a_counter_of_their_own_now_have_one(wiring):
+async def test_the_tools_without_a_counter_of_their_own_now_have_one(recorded_metrics, wiring):
     """`nora_room_lookups_total{tool,status}` covers three of them; these use the
     same `{tool, status}` shape rather than bespoke series, so "did she ever
     call load_transcript" is answerable from `/metrics` as well as from the
     log."""
-    tools, metrics = wiring["tools"], wiring["metrics"]
+    tools = wiring["tools"]
     await _call(tools["now"])
     await _call(tools["load_transcript"], limit=40)
     await _call(tools["send_reply"], text="hello")
     for tool in ("now", "load_transcript", "send_reply"):
-        assert metrics.get("nora_tool_calls_total", tool=tool, status="ok") == 1, tool
+        assert recorded_metrics.get('nora.tool.calls', tool=tool, status="ok") == 1, tool
 
 
-async def test_the_new_counter_never_double_counts_a_room_scoped_tool(wiring):
+async def test_the_new_counter_never_double_counts_a_room_scoped_tool(recorded_metrics, wiring):
     """Metric names are append-only and `nora_room_lookups_total` is already
     alerted on (R-22), so the three tools with that counter keep exactly
     the one they have. A tool appearing in both series would silently double every
     dashboard that sums tool volume."""
-    tools, metrics = wiring["tools"], wiring["metrics"]
+    tools = wiring["tools"]
     await _call(tools["group_members"])
     await _call(tools["lookup_person"], name="Miles")
     await _call(tools["about"], person="Miles")
     for tool in ("group_members", "lookup_person", "about"):
-        assert metrics.get("nora_tool_calls_total", tool=tool) == 0, tool
-    assert metrics.get("nora_room_lookups_total") == 3
+        assert recorded_metrics.get('nora.tool.calls', tool=tool) == 0, tool
+    assert recorded_metrics.get('nora.room.lookups') == 3
 
 
 async def test_a_tool_that_could_not_answer_is_counted_apart_from_one_that_did(
+    recorded_metrics,
     wiring, monkeypatch,
 ):
     """R-22's distinction, applied to the tools counted in
     `nora_tool_calls_total`. A counter that reported `ok` for a `load_transcript`
     whose store was down would be the `peer_card` failure again — a green series
     over a dead path."""
-    metrics = wiring["metrics"]
-
     async def boom(*a, **kw):
         raise RuntimeError("db down")
 
@@ -784,11 +776,13 @@ async def test_a_tool_that_could_not_answer_is_counted_apart_from_one_that_did(
     monkeypatch.setattr(wiring["store"], "recent", boom)
     monkeypatch.setattr(wiring["store"], "recent_before", boom)
     await _call(wiring["tools"]["load_transcript"], limit=40)
-    assert metrics.get("nora_tool_calls_total", tool="load_transcript", status="ok") == 1
-    assert metrics.get("nora_tool_calls_total", tool="load_transcript", status="unavailable") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="load_transcript", status="ok") == 1
+    assert (
+        recorded_metrics.get("nora.tool.calls", tool="load_transcript", status="unavailable") == 1
+    )
 
 
-async def test_a_refused_send_is_not_counted_as_a_sent_one(wiring):
+async def test_a_refused_send_is_not_counted_as_a_sent_one(recorded_metrics, wiring):
     """Multi-message (DEC-42): deliveries up to the cap succeed; the one past it
     is refused by the latch and reaches nothing. Counting a refusal as `ok` would
     make `send_reply` volume look like reply volume.
@@ -797,14 +791,14 @@ async def test_a_refused_send_is_not_counted_as_a_sent_one(wiring):
     that number) — a literal here would rot the next time the cap moves."""
     from nora.agent.registry import ToolRegistry
 
-    tools, metrics = wiring["tools"], wiring["metrics"]
+    tools = wiring["tools"]
     cap = ToolRegistry().budgets()["send_reply"]
     sent = [f"msg{i}" for i in range(cap)]
     for text in sent:
         assert await _call(tools["send_reply"], text=text) == "sent"
     assert await _call(tools["send_reply"], text="one too many") == "refused"
-    assert metrics.get("nora_tool_calls_total", tool="send_reply", status="ok") == cap
-    assert metrics.get("nora_tool_calls_total", tool="send_reply", status="refused") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="send_reply", status="ok") == cap
+    assert recorded_metrics.get('nora.tool.calls', tool="send_reply", status="refused") == 1
     assert wiring["sink"].texts == sent
 
 
@@ -826,15 +820,15 @@ async def test_calculate_hands_back_the_expression_beside_the_result(wiring):
     assert out["result"] == "247.5"
 
 
-async def test_calculate_is_counted_by_how_it_answered(wiring):
+async def test_calculate_is_counted_by_how_it_answered(recorded_metrics, wiring):
     """`ok` and `refused` counted apart. A refusal counted as `ok` would make
     «is the model writing expressions she can actually evaluate» unanswerable
     from `/metrics`, which is the DEC-31 failure in a new place."""
-    tools, metrics = wiring["tools"], wiring["metrics"]
+    tools = wiring["tools"]
     await _call(tools["calculate"], expression="(1200 + 285) / 5")
     await _call(tools["calculate"], expression="__import__('os').system('x')")
-    assert metrics.get("nora_tool_calls_total", tool="calculate", status="ok") == 1
-    assert metrics.get("nora_tool_calls_total", tool="calculate", status="refused") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="calculate", status="ok") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="calculate", status="refused") == 1
 
 
 async def test_calculate_never_raises_into_the_agent_loop(wiring):
@@ -944,7 +938,7 @@ async def test_gif_tools_bind_turn_candidate_and_audit_a_gif_only_reply(wiring):
     tools = {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=source,
     )}
 
@@ -970,7 +964,7 @@ async def test_a_gif_caption_is_stripped_of_media_markers_like_a_reply(wiring):
     tools = {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=source,
     )}
 
@@ -993,7 +987,7 @@ async def test_gif_send_failure_raises_so_the_agent_can_send_a_text_reply(wiring
     tools = {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=source,
     )}
 
@@ -1063,12 +1057,12 @@ async def test_a_held_reply_gets_no_gif_after_it(wiring):
         store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
         canary="C", tag_id="t-held", nora_sender_id="nora",
         message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
-        metrics=Metrics(), send_permitted=False,
+        send_permitted=False,
     )
     tools = {t.tool_name: t for t in build_tools(
         store=store, conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=held,
-        metrics=Metrics(), room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=_GifSource(), reaction_picker=picker,
     )}
     long = "一個幾長嘅答案，講晒成件事點解會咁，同埋下一步點做"
@@ -1100,12 +1094,12 @@ async def test_a_gif_the_platform_refuses_still_sends_her_words(wiring):
     deliverer = Deliverer(
         store=wiring["store"], adapter=sink, target=TARGET, doctrine=wiring["doctrine"],
         canary="C", tag_id="t-noatt", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag", metrics=Metrics(),
+        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
     )
     tools = {t.tool_name: t for t in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=deliverer,
-        metrics=Metrics(), room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=_GifSource(), reaction_picker=_Picker(_nod("alone")),
     )}
     assert await _call(tools["send_reply"], text="係囉") == "sent"
@@ -1117,7 +1111,7 @@ async def test_a_fire_turn_never_asks_the_picker(wiring):
     specs = build_tool_specs(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=_GifSource(), reaction_picker=picker, fire_turn=True,
     )
     reply = next(s for s in specs if s.name == "send_reply")
@@ -1156,7 +1150,7 @@ def _with_image_tools(wiring, *, generator=None, refs_allowed=False,
     return {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         image_generator=generator, image_refs_allowed=refs_allowed,
         media_store=media_store, blob_store=blob_store,
     )}
@@ -1453,7 +1447,7 @@ def _deliverer(wiring, *, adapter=None, send_permitted: bool = True) -> Delivere
         store=wiring["store"], adapter=adapter or SinkSender(), target=TARGET,
         doctrine=wiring["doctrine"], canary="C", tag_id="t-noted",
         nora_sender_id="nora", message_cap=NATIVE_TOOL_BUDGETS["send_reply"],
-        audience="tag", metrics=Metrics(), send_permitted=send_permitted,
+        audience="tag", send_permitted=send_permitted,
     )
 
 
@@ -1461,7 +1455,7 @@ def _tools_over(wiring, deliverer, **extra) -> dict:
     return {t.tool_name: t for t in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=deliverer,
-        metrics=Metrics(), room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         **extra,
     )}
 
@@ -1654,14 +1648,13 @@ class _RecordingHoncho:
 def _unit_memory_tools(wiring, **over):
     """`build_tools` over the `wiring` fixture's collaborators, with any of
     them swapped out — `wiring_with` cannot do this (it passes `honcho`,
-    `persons` and `metrics` itself), and the roster/source ARE the thing
+    `persons` itself), and the roster/source ARE the thing
     under test for this verb."""
     tools = build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=over.pop("persons", wiring["persons"]),
         honcho=over.pop("honcho", wiring["honcho"]),
         deliverer=wiring["deliverer"],
-        metrics=over.pop("metrics", wiring["metrics"]),
         room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         question="who is here", context_window=40,
         # `dream_adaptor` is what SHIPS this verb at all: it is
@@ -1703,6 +1696,7 @@ async def test_search_memory_workspace_filters_by_the_address_book(wiring):
 
 
 async def test_search_memory_workspace_withholds_what_she_may_not_repeat(
+    recorded_metrics,
     wiring,
 ):
     """The egress filter is SHARED with `search_memory`
@@ -1710,8 +1704,7 @@ async def test_search_memory_workspace_withholds_what_she_may_not_repeat(
     never `nothing_found` — the words exist and she may not repeat them."""
     honcho = _RecordingHoncho(
         hits=(("miles", "個 script 我 send 咗俾 +85290000101 呀"),))
-    metrics = Metrics()
-    tools = _unit_memory_tools(wiring, honcho=honcho, metrics=metrics)
+    tools = _unit_memory_tools(wiring, honcho=honcho)
 
     out = await tools["search_memory_workspace"]("script")
 
@@ -1720,7 +1713,7 @@ async def test_search_memory_workspace_withholds_what_she_may_not_repeat(
     assert "90000101" not in json.dumps(out)
     # Counted on the TOOL series, not `nora_room_lookups_total` — this verb
     # has no room, and the room series' alert would mislabel it.
-    assert metrics.get("nora_tool_calls_total",
+    assert recorded_metrics.get('nora.tool.calls',
                        tool="search_memory_workspace", status="withheld") == 1
 
 
@@ -1773,12 +1766,12 @@ def _held_tools(wiring):
         store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
         canary="C", tag_id="t-held", nora_sender_id="nora",
         message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="participation",
-        metrics=Metrics(), send_permitted=False,
+        send_permitted=False,
     )
     tools = build_tools(
         store=store, conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=held,
-        metrics=Metrics(), room=wiring["room"],
+        room=wiring["room"],
         transit_source=UNREACHABLE_TRANSIT, question="who is here",
         context_window=40, unit_for=lambda *_a: "ws-main",
     )
@@ -1805,12 +1798,12 @@ async def test_send_reply_still_says_refused_when_a_guard_stops_it(wiring):
         store=wiring["store"], adapter=sink, target=TARGET,
         doctrine=wiring["doctrine"],
         canary="C", tag_id="t-capped", nora_sender_id="nora",
-        message_cap=1, audience="tag", metrics=Metrics(),
+        message_cap=1, audience="tag",
     )
     tools = {t.tool_name: t for t in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], honcho=wiring["honcho"], deliverer=capped,
-        metrics=Metrics(), room=wiring["room"],
+        room=wiring["room"],
         transit_source=UNREACHABLE_TRANSIT, question="who is here",
         context_window=40, unit_for=lambda *_a: "ws-main",
     )}

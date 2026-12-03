@@ -45,10 +45,17 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 
+from opentelemetry.metrics import get_meter
+
 from nora.domain.ports import BlobStore
 from nora.domain.social_stream import ByteDeletionReason, bytes_due
 from nora.infra.sql.social_stream import ExpiringFrame, SqlSocialStreamStore
-from nora.obs.metrics import Metrics
+from nora.obs.logging import STAGE_UNAVAILABLE
+
+_meter = get_meter(__name__)
+_SOCIAL_STORY_BYTES_DELETED = _meter.create_counter("nora.social.story.bytes.deleted")
+_SOCIAL_STORY_UNEMBEDDED = _meter.create_counter("nora.social.story.unembedded")
+
 
 log = logging.getLogger("nora.app.social_expiry")
 
@@ -72,7 +79,6 @@ class StoryMediaExpiry:
         keep_days: int,
         max_days: int,
         tick_seconds: float,
-        metrics: Metrics,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         embedded: EmbeddedFrames | None = None,
@@ -83,7 +89,6 @@ class StoryMediaExpiry:
         self._keep_days = keep_days
         self._max_days = max_days
         self._tick_seconds = tick_seconds
-        self._metrics = metrics
         self._clock = clock
         self._sleep = sleep
 
@@ -98,7 +103,7 @@ class StoryMediaExpiry:
                 await self.tick()
             except Exception:
                 log.exception("story media expiry tick failed")
-                self._metrics.inc("nora_errors_total", stage="social_story_expiry")
+                STAGE_UNAVAILABLE.add(1, {"stage": 'social_story_expiry'})
 
     async def tick(self) -> None:
         """Delete the bytes of every story frame past its bound, and tombstone
@@ -136,7 +141,7 @@ class StoryMediaExpiry:
                 went.add(sha)
         for frame, reason, embedded in due:
             if reason == "hard_limit" and not embedded and went.intersection(frame.media):
-                self._metrics.inc("nora_social_story_unembedded_total")
+                _SOCIAL_STORY_UNEMBEDDED.add(1)
 
     async def _delete(
         self, sha: str, reason: ByteDeletionReason, letting_go: list[tuple[str, str]],
@@ -153,10 +158,10 @@ class StoryMediaExpiry:
             done = await self._blobs.delete(key=sha, idle_seconds=PUT_GRACE_SECONDS)
         except Exception:
             log.exception("story media expiry: the blob store refused a deletion")
-            self._metrics.inc("nora_errors_total", stage="social_story_expiry")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'social_story_expiry'})
             return False
         if done == "kept":
             return False
         await self._store.record_tombstone(sha256=sha, reason=reason, deleted_at=deleted_at)
-        self._metrics.inc("nora_social_story_bytes_deleted_total", reason=reason)
+        _SOCIAL_STORY_BYTES_DELETED.add(1, {"reason": reason})
         return True

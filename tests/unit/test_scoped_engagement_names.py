@@ -17,7 +17,6 @@ from nora.domain.managed import (
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import NormalizedMessage
 from nora.engagement.context import TranscriptInjection
-from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
 from nora.persons import Persons
 from nora.testing import FakeRecordStore
@@ -71,7 +70,7 @@ def _managed_assembler(store: FakeRecordStore, access) -> TranscriptInjection:
     return TranscriptInjection(
         audit=store, memory=FakeMemory(),
         persons=Persons(by_person={}, index={}),   # unused under managed
-        context_window=10, metrics=Metrics(), access=access)
+        context_window=10, access=access)
 
 
 async def _seeded_managed(

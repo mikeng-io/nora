@@ -518,7 +518,7 @@ whether she replied.
 ## The loop: when the live rooms surface a new failure
 
 1. **Comprehend.** Name what went wrong and what the right behaviour was.
-   Read the model's INPUT for that turn (the Langfuse trace) before touching
+   Read the model's INPUT for that turn (the private SigNoz trace) before touching
    its instruction.
 2. **Measure.** Add the case to the corpus that owns that behaviour (a
    routing miss to `tool_selection`), and read it offline (`--print-input`,

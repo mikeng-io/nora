@@ -93,7 +93,6 @@ def _make_remind(deps):
             note=note,
             conversation_type=deps.conversation_type,
             fire_turn=deps.fire_turn,
-            metrics=deps.metrics,
             reminders=deps.reminders,
             room=deps.room,
             _notebook=deps._notebook,
@@ -119,7 +118,6 @@ def _make_remind(deps):
 
 def _make_list_reminders(deps):
     ai_peer = deps.ai_peer
-    metrics = deps.metrics
     persons = deps.persons
     reminders = deps.reminders
     bound_conversation_id = deps.bound_conversation_id
@@ -134,7 +132,7 @@ def _make_list_reminders(deps):
         Returns `status`: ok or unavailable, with a `note` on how to report it.
         """
         if reminders is None:
-            _record(metrics, "list_reminders", "unavailable")
+            _record("list_reminders", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "Reminders aren't set up here, so there is nothing to list.",
@@ -143,13 +141,13 @@ def _make_list_reminders(deps):
             rows = await reminders.pending_for(bound_conversation_id)
         except Exception:
             log.exception("list_reminders failed")
-            _record(metrics, "list_reminders", "unavailable")
+            _record("list_reminders", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't check what's waiting. Say so: an empty list and "
                 "a failed look are different answers.",
             }
-        _record(metrics, "list_reminders", "ok", count=len(rows))
+        _record("list_reminders", "ok", count=len(rows))
         listed = [
             {
                 "id": str(r.id),
@@ -190,7 +188,6 @@ def _make_list_reminders(deps):
 
 
 def _make_cancel_reminder(deps):
-    metrics = deps.metrics
     reminders = deps.reminders
     bound_conversation_id = deps.bound_conversation_id
 
@@ -210,7 +207,7 @@ def _make_cancel_reminder(deps):
             reminder_id: The id from list_reminders, never one you made up.
         """
         if reminders is None:
-            _record(metrics, "cancel_reminder", "unavailable")
+            _record("cancel_reminder", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "Reminders aren't set up here, so there is nothing to cancel.",
@@ -221,7 +218,7 @@ def _make_cancel_reminder(deps):
             # The MODEL writes this argument, so a malformed one is ordinary.
             # `UUID("洗衫")` raises `ValueError`, and an exception escaping a tool
             # is a silent turn (R-5).
-            _record(metrics, "cancel_reminder", "refused", reason="not_an_id")
+            _record("cancel_reminder", "refused", reason="not_an_id")
             return {
                 "status": "refused",
                 "note": "That isn't an id I gave you. Call list_reminders and use one of those.",
@@ -233,7 +230,7 @@ def _make_cancel_reminder(deps):
             )
         except Exception:
             log.exception("cancel_reminder failed")
-            _record(metrics, "cancel_reminder", "unavailable")
+            _record("cancel_reminder", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't cancel it. Say you're not sure it's off, rather "
@@ -243,14 +240,14 @@ def _make_cancel_reminder(deps):
             # The store answers ONE bool for three situations — another
             # conversation's row (a uuid carries no scope, so the STORE re-checks
             # it), a row that already resolved, and an id that never existed. The
-            _record(metrics, "cancel_reminder", "refused", reason="no_pending_row")
+            _record("cancel_reminder", "refused", reason="no_pending_row")
             return {
                 "status": "refused",
                 "note": "I have nothing waiting under that id here. It may already "
                 "have gone out, or it belongs to another conversation. Check "
                 "list_reminders before saying it's off.",
             }
-        _record(metrics, "cancel_reminder", "ok")
+        _record("cancel_reminder", "ok")
         # How to report it (ADR 0015 §3). The store answers one bool, so the
         # note cannot say whether it repeated or whose it was; it says what to
         # tell them either way.
@@ -266,7 +263,7 @@ def _make_cancel_reminder(deps):
 
 async def _remind__validate(c):
     if c.fire_turn:
-        _record_created(c.metrics, "fire_turn")
+        _record_created("fire_turn")
         return (
             True,
             None,
@@ -280,7 +277,7 @@ async def _remind__validate(c):
             },
         )
     if c.reminders is None:
-        _record_created(c.metrics, "unavailable")
+        _record_created("unavailable")
         return (
             True,
             None,
@@ -294,7 +291,7 @@ async def _remind__validate(c):
         )
     c.tagger = c.room.tagger
     if c.tagger is None:
-        _record_created(c.metrics, "unmapped")
+        _record_created("unmapped")
         return (
             True,
             None,
@@ -309,7 +306,7 @@ async def _remind__validate(c):
     c.owner = c.tagger.person_id
     c.due_at = _parse_when(c.when)
     if c.due_at is None:
-        _record_created(c.metrics, "unparseable")
+        _record_created("unparseable")
         return (
             True,
             None,
@@ -324,7 +321,7 @@ async def _remind__validate(c):
         )
     c.now = c.now_fn()
     if c.due_at <= c.now:
-        _record_created(c.metrics, "past")
+        _record_created("past")
         return (
             True,
             None,
@@ -337,7 +334,7 @@ async def _remind__validate(c):
             },
         )
     if c.due_at - c.now < timedelta(seconds=c.caps.min_lead_seconds):
-        _record_created(c.metrics, "too_soon")
+        _record_created("too_soon")
         return (
             True,
             None,
@@ -360,13 +357,13 @@ async def _remind__validate(c):
         caps=c.caps,
     )
     if isinstance(c.rule, _RepeatRefusal):
-        _record_created(c.metrics, c.rule.status)
+        _record_created(c.rule.status)
         return (True, None, {"status": c.rule.outcome, "note": c.rule.note})
     c.horizon = timedelta(days=c.caps.max_horizon_days)
     if c.rule is not None:
         c.horizon = max(c.horizon, timedelta(days=_PERIOD_DAYS[c.rule.every]))
     if c.due_at - c.now > c.horizon:
-        _record_created(c.metrics, "too_far")
+        _record_created("too_far")
         return (
             True,
             None,
@@ -387,16 +384,16 @@ async def _remind__resolve_notebook(c):
     if c.note is not None and c.note.strip():
         c.book = c._notebook()
         if c.book is None:
-            _record_created(c.metrics, "unavailable")
+            _record_created("unavailable")
             return (True, None, dict(c.notes_off))
         try:
             c.matches = await c._resolve(c.book, c.note)
         except Exception:
             log.exception("remind: note lookup failed")
-            _record_created(c.metrics, "unavailable")
+            _record_created("unavailable")
             return (True, None, dict(c.notes_off))
         if len(c.matches) != 1:
-            _record_created(c.metrics, "unparseable")
+            _record_created("unparseable")
             return (
                 True,
                 None,
@@ -417,7 +414,7 @@ async def _remind__resolve_notebook(c):
     try:
         c.pending = await c.reminders.count_pending(c.owner)
         if c.pending >= c.caps.max_pending_per_requester:
-            _record_created(c.metrics, "too_many")
+            _record_created("too_many")
             return (
                 True,
                 None,
@@ -456,7 +453,7 @@ async def _remind__resolve_notebook(c):
         await c.reminders.create(c.row)
     except Exception:
         log.exception("remind failed")
-        _record_created(c.metrics, "unavailable")
+        _record_created("unavailable")
         return (
             True,
             None,
@@ -469,7 +466,6 @@ async def _remind__resolve_notebook(c):
             },
         )
     _record_created(
-        c.metrics,
         "created",
         ahead_seconds=int((c.due_at - c.now).total_seconds()),
         repeat=Recurrence.NONE.value if c.rule is None else c.rule.every.value,

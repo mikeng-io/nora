@@ -20,7 +20,6 @@ log = logging.getLogger("nora.tools")
 def _make_memo_read(deps):
     content_checks = deps.content_checks
     memos = deps.memos
-    metrics = deps.metrics
     _lineage_target = deps._lineage_target
     _unit = deps._unit
     memos_off = deps.memos_off
@@ -39,7 +38,7 @@ def _make_memo_read(deps):
         """
         unit = _unit()
         if memos is None or not unit:
-            _record(metrics, "memo_read", "unavailable")
+            _record("memo_read", "unavailable")
             return dict(memos_off)
         try:
             memo = await memos.get(unit=unit, memo_id=memo_id.strip())
@@ -50,10 +49,10 @@ def _make_memo_read(deps):
             )
         except Exception:
             log.exception("memo_read failed")
-            _record(metrics, "memo_read", "unavailable")
+            _record("memo_read", "unavailable")
             return dict(memos_off)
         if memo is None or not memo.is_kept:
-            _record(metrics, "memo_read", "nothing_found")
+            _record("memo_read", "nothing_found")
             return {
                 "status": "nothing_found",
                 "note": "No memo by that id is kept here. Only the ones in <memos> "
@@ -67,16 +66,16 @@ def _make_memo_read(deps):
             if turn_handles_in(memo.head.body) and (
                 not entries or any(e.kind == UNRESOLVED for e in entries)
             ):
-                _record(metrics, "memo_read", "unavailable")
+                _record("memo_read", "unavailable")
                 return dict(memos_off)
             if not memo_permits(memo.head, target[0]):
-                _record(metrics, "memo_read", "nothing_found")
+                _record("memo_read", "nothing_found")
                 return {
                     "status": "nothing_found",
                     "note": "This room cannot read that memo's cited evidence.",
                 }
             chain = tuple(r for r in chain if memo_permits(r, target[0]))
-        _record(metrics, "memo_read", "ok", chars=len(memo.head.body))
+        _record("memo_read", "ok", chars=len(memo.head.body))
         result: dict = {
             "status": "ok",
             "memo_id": memo.id,
@@ -104,7 +103,6 @@ def _make_search_memory_workspace(deps):
     ai_peer = deps.ai_peer
     content_checks = deps.content_checks
     honcho = deps.honcho
-    metrics = deps.metrics
     persons = deps.persons
     _unit = deps._unit
 
@@ -126,7 +124,7 @@ def _make_search_memory_workspace(deps):
             # A WIRING gap (identity.toml was never threaded into this build), not
             # an empty address book: an empty one is a roster that legitimately
             # filters every hit, a missing one is «I could not check» — and R-27's
-            _record(metrics, "search_memory_workspace", "unavailable", reason="no_roster")
+            _record("search_memory_workspace", "unavailable", reason="no_roster")
             return {
                 "status": "unavailable",
                 "note": "I can't work out who is here, so I can't look back "
@@ -152,7 +150,7 @@ def _make_search_memory_workspace(deps):
             log.exception("search_memory_workspace failed")
             found = MessageHits(reachable=False)
         if not found.reachable:
-            _record(metrics, "search_memory_workspace", "unavailable")
+            _record("search_memory_workspace", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't look back through what was said. Say you "
@@ -164,7 +162,7 @@ def _make_search_memory_workspace(deps):
         return _memory_hits_result(
             hits=found.hits,
             roster=roster,
-            record=lambda s, **kw: _record(metrics, "search_memory_workspace", s, **kw),
+            record=lambda s, **kw: _record("search_memory_workspace", s, **kw),
             partial_view=None,
             content_checks=content_checks,
         )

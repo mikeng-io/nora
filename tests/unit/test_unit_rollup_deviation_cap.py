@@ -19,7 +19,6 @@ import pytest
 from nora.analytics.units import PersonScope, UnitConfig, UnitRollups
 from nora.domain.mobility import Stay
 from nora.infra.sql.rollups import RecordMark, UnitRooms
-from nora.obs.metrics import Metrics
 from nora.testing.stimuli import InMemoryStimulusStore
 
 HKT = ZoneInfo("Asia/Hong_Kong")
@@ -38,23 +37,22 @@ def _stay(person: str, start: int, end: int) -> Stay:
     )
 
 
-def _rig(cap: int = 1) -> tuple[UnitRollups, InMemoryStimulusStore, Metrics]:
+def _rig(cap: int = 1) -> tuple[UnitRollups, InMemoryStimulusStore]:
     sink = InMemoryStimulusStore()
-    metrics = Metrics()
     rollups = UnitRollups(
         store=None,  # type: ignore[arg-type]  # `_raise` reads no rollup table here
         config=UnitConfig(
             deviation_stimuli_per_person_per_day=cap, stimulus_horizon_seconds=6 * 3600,
         ),
         units=(UNIT,), people={"a": PersonScope(subject="a"), "b": PersonScope(subject="b")},
-        stimuli=sink, metrics=metrics, clock=lambda: 0.0,
+        stimuli=sink, clock=lambda: 0.0,
     )
 
     async def healthy(*_a: object, **_k: object) -> bool:
         return True
 
     rollups._healthy = healthy  # type: ignore[method-assign]
-    return rollups, sink, metrics
+    return rollups, sink
 
 
 async def _raise(rollups: UnitRollups, sink: InMemoryStimulusStore, *, as_of: int, anomalous):
@@ -64,17 +62,17 @@ async def _raise(rollups: UnitRollups, sink: InMemoryStimulusStore, *, as_of: in
     )
 
 
-async def test_a_second_deviation_for_one_person_on_one_day_is_capped():
-    rollups, sink, metrics = _rig()
+async def test_a_second_deviation_for_one_person_on_one_day_is_capped(recorded_metrics):
+    rollups, sink = _rig()
     day = {"a": [_stay("a", _t(28, 9), _t(28, 10)), _stay("a", _t(28, 11), _t(28, 12))]}
     out = await _raise(rollups, sink, as_of=_t(28, 13), anomalous=day)
     assert [o for _, o in out] == ["raised", "capped"]
     assert [s.person_id for s in sink.stimuli] == ["a"]
-    assert metrics.get("nora_rollup_stimuli_total", kind="deviation", outcome="capped") == 1
+    assert recorded_metrics.get("nora.rollup.stimuli", kind="deviation", state="capped") == 1
 
 
-async def test_the_cap_holds_across_runs_a_deviation_raised_earlier_still_counts():
-    rollups, sink, _ = _rig()
+async def test_the_cap_holds_across_runs_a_deviation_raised_earlier_still_counts(recorded_metrics):
+    rollups, sink = _rig()
     first = {"a": [_stay("a", _t(28, 9), _t(28, 10))]}
     await _raise(rollups, sink, as_of=_t(28, 11), anomalous=first)
     later = {"a": [_stay("a", _t(28, 12), _t(28, 13))]}        # a NEW deviation, hours later
@@ -83,8 +81,8 @@ async def test_the_cap_holds_across_runs_a_deviation_raised_earlier_still_counts
     assert len(sink.stimuli) == 1
 
 
-async def test_it_is_per_person_and_per_local_day():
-    rollups, sink, _ = _rig()
+async def test_it_is_per_person_and_per_local_day(recorded_metrics):
+    rollups, sink = _rig()
     both = {"a": [_stay("a", _t(28, 9), _t(28, 10))], "b": [_stay("b", _t(28, 9), _t(28, 10))]}
     out = await _raise(rollups, sink, as_of=_t(28, 11), anomalous=both)
     assert [o for _, o in out] == ["raised", "raised"]          # two people, one each
@@ -94,10 +92,10 @@ async def test_it_is_per_person_and_per_local_day():
     assert len(sink.stimuli) == 3
 
 
-async def test_a_day_is_the_local_day_not_the_utc_day():
+async def test_a_day_is_the_local_day_not_the_utc_day(recorded_metrics):
     """23:30 HKT and 00:30 HKT the next day are 15:30 and 16:30 UTC the SAME UTC
     day: two local days, so neither is capped by the other."""
-    rollups, sink, _ = _rig()
+    rollups, sink = _rig()
     late = {"a": [_stay("a", _t(28, 22.5), _t(28, 23.5))]}
     await _raise(rollups, sink, as_of=_t(28, 23.9), anomalous=late)
     early = {"a": [_stay("a", _t(29, 0.2), _t(29, 0.5))]}
@@ -105,16 +103,16 @@ async def test_a_day_is_the_local_day_not_the_utc_day():
     assert [o for _, o in out] == ["raised"]
 
 
-async def test_the_cap_is_a_number_and_two_per_day_lets_two_through():
-    rollups, sink, _ = _rig(cap=2)
+async def test_the_cap_is_a_number_and_two_per_day_lets_two_through(recorded_metrics):
+    rollups, sink = _rig(cap=2)
     day = {"a": [_stay("a", _t(28, 8), _t(28, 9)), _stay("a", _t(28, 10), _t(28, 11)),
                  _stay("a", _t(28, 12), _t(28, 13))]}
     out = await _raise(rollups, sink, as_of=_t(28, 14), anomalous=day)
     assert [o for _, o in out] == ["raised", "raised", "capped"]
 
 
-async def test_an_unhealthy_deviation_is_withheld_before_it_can_use_up_the_cap():
-    rollups, sink, _ = _rig()
+async def test_an_unhealthy_deviation_is_withheld_before_it_can_use_up_the_cap(recorded_metrics):
+    rollups, sink = _rig()
 
     async def unhealthy(*_a: object, **_k: object) -> bool:
         return False

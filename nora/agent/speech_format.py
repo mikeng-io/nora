@@ -29,8 +29,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from typing import Any, Protocol
+
+from opentelemetry.metrics import get_meter
 
 from nora.domain.blocks import BlockKey, ContextBlock, assemble
 from nora.domain.composed import legacy_composed
@@ -42,6 +43,9 @@ from nora.domain.speech_markup import (
     normalise,
     spoken_skeleton,
 )
+
+SPEECH_FORMAT = get_meter(__name__).create_counter("nora.speech.format")
+
 
 log = logging.getLogger("nora.agent.speech_format")
 
@@ -75,10 +79,6 @@ class PromptSource(Protocol):
     def get(self, *, applies_to: str = ...) -> Any: ...
 
 
-class Recorder(Protocol):
-    def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
-
-    def observe(self, name: str, value: float, **labels: object) -> None: ...
 
 
 def render_input(base: str) -> str:
@@ -97,18 +97,17 @@ class SpeechFormatter:
     normalised."""
 
     def __init__(
-        self, *, client: ModelClient, prompts: PromptSource, metrics: Recorder,
+        self, *, client: ModelClient, prompts: PromptSource,
         timeout_seconds: float, min_chars: int, max_chars: int,
     ) -> None:
         self._client = client
         self._prompts = prompts
-        self._metrics = metrics
         self._timeout_seconds = timeout_seconds
         self._min_chars = min_chars
         self._max_chars = max_chars
 
     def _count(self, outcome: FormatOutcome) -> None:
-        self._metrics.inc("nora_speech_format_total", outcome=outcome)
+        SPEECH_FORMAT.add(1, {"format": outcome})
 
     async def format(self, *, text: str) -> str:
         base = normalise(text)
@@ -116,7 +115,6 @@ class SpeechFormatter:
         if size < self._min_chars or size > self._max_chars:
             self._count("short" if size < self._min_chars else "long")
             return base
-        started = time.monotonic()
         try:
             outcome, spoken = await asyncio.wait_for(
                 self._format(base), timeout=self._timeout_seconds,
@@ -128,9 +126,6 @@ class SpeechFormatter:
         except Exception:
             log.exception("speech formatting failed; speaking the reply as written")
             outcome, spoken = "error", base
-        self._metrics.observe(
-            "nora_speech_format_seconds", time.monotonic() - started,
-        )
         self._count(outcome)
         return spoken
 

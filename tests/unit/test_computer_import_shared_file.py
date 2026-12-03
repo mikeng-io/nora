@@ -43,7 +43,6 @@ from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage
 from nora.infra.external_files.google_drive import GoogleDriveSource
 from nora.infra.google.auth import GoogleCredentials
-from nora.obs.metrics import Metrics
 from nora.testing import FakeBlobStore, FakeComputerEventStore, FakeSandboxRuntime
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
 from nora.testing.fakes import FakeRecordStore
@@ -97,10 +96,13 @@ def _server() -> FakeDriveServer:
 def _drive(server: FakeDriveServer, **kwargs) -> GoogleDriveSource:
     return GoogleDriveSource(
         credentials=GoogleCredentials(
-            client_id="cid", client_secret="cs",  # noqa: S106 - a test value
-            refresh_token=server.refresh_token, metrics=Metrics(), transport=server.transport,
+            client_id="cid",
+            client_secret="cs",  # noqa: S106 - a test value
+            refresh_token=server.refresh_token,
+            transport=server.transport,
         ),
-        transport=server.transport, **kwargs,
+        transport=server.transport,
+        **kwargs,
     )
 
 
@@ -140,7 +142,7 @@ def _tools(source, computer: _Computer, store=None, blobs=None) -> dict:
     specs = build_tool_specs(
         unit_for=lambda platform, cid: cid,
         store=store or FakeRecordStore(), conversation_id=GROUP, conversation_type="group",
-        persons=_NoPersons(), honcho=None, deliverer=None, metrics=Metrics(),
+        persons=_NoPersons(), honcho=None, deliverer=None,
         room=room, transit_source=None, blob_store=blobs or FakeBlobStore(),
         computer=computer.runtime, computer_events=computer.events,
         computer_settings=computer.settings, computer_leases=computer.leases,

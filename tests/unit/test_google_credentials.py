@@ -15,8 +15,8 @@ from nora.domain.external_files import ExternalFileError, recognise
 from nora.infra.external_files.google_drive import DRIVE_SCOPE, GoogleDriveSource
 from nora.infra.google import scopes
 from nora.infra.google.auth import GoogleAuthError, GoogleCredentials
-from nora.obs.metrics import Metrics
 from nora.testing.google_drive import GDOC, DriveFile, FakeDriveServer
+from nora.testing.metrics import RecordedMetrics, metric_readback
 
 SECRET = "client-secret-7f3a"  # noqa: S105 - a test value
 CALENDAR = "https://www.googleapis.com/auth/calendar.readonly"
@@ -32,10 +32,12 @@ def _server(granted: str) -> FakeDriveServer:
     )
 
 
-def _credentials(server: FakeDriveServer, metrics: Metrics | None = None) -> GoogleCredentials:
+def _credentials(
+    server: FakeDriveServer, metrics: RecordedMetrics | None = None
+) -> GoogleCredentials:
     return GoogleCredentials(
         client_id="cid", client_secret=SECRET, refresh_token=server.refresh_token,
-        metrics=metrics or Metrics(), transport=server.transport,
+        transport=server.transport,
     )
 
 
@@ -138,10 +140,10 @@ def test_an_adapter_never_holds_or_takes_the_secrets():
 
 
 @pytest.mark.parametrize("trouble", ["ok", "revoked", "down"])
-async def test_no_secret_or_token_reaches_a_log(caplog, trouble):
+async def test_no_secret_or_token_reaches_a_log(recorded_metrics, caplog, trouble):
     server = _server(CALENDAR)
     server.revoked = trouble == "revoked"
-    metrics = Metrics()
+    metrics = metric_readback()
     creds = _credentials(server, metrics)
     with caplog.at_level(logging.DEBUG):
         if trouble == "down":
@@ -151,7 +153,7 @@ async def test_no_secret_or_token_reaches_a_log(caplog, trouble):
     for secret in (SECRET, server.refresh_token, "access-0"):
         assert secret not in caplog.text
     if trouble == "revoked":
-        assert metrics.get("nora_google_invalid_grant_total") == 1
+        assert recorded_metrics.get('nora.google.invalid.grant') == 1
 
 
 async def test_a_gzipped_token_answer_is_read():
@@ -173,7 +175,7 @@ async def test_the_token_request_asks_for_an_uncompressed_answer():
 
     creds = GoogleCredentials(
         client_id="cid", client_secret=SECRET, refresh_token=server.refresh_token,
-        metrics=Metrics(), transport=httpx.MockTransport(handler),
+        transport=httpx.MockTransport(handler),
     )
     assert await creds.access_token(scope=DRIVE_SCOPE)
     assert seen and all(h == "identity" for h in seen)

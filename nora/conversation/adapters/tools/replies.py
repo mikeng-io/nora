@@ -82,7 +82,6 @@ def _make__gif_record(deps):
 
 def _make_reaction_send(deps):
     deliverer = deps.deliverer
-    metrics = deps.metrics
     _resolve_quote = _make__resolve_quote(deps)
     bound_window = deps.bound_window
 
@@ -105,7 +104,7 @@ def _make_reaction_send(deps):
         """
         quote = _resolve_quote(reply_to)
         if quote is None:
-            _record(metrics, "reaction_send", "unavailable", reason="target")
+            _record("reaction_send", "unavailable", reason="target")
             return {
                 "status": "unavailable",
                 "note": "That message is not in the visible transcript. Nothing was reacted to.",
@@ -113,7 +112,7 @@ def _make_reaction_send(deps):
         held_before = deliverer.held_count
         sent = await deliverer.react(emoji=emoji, row=bound_window[reply_to - 1], quote=quote)
         status = _send_status(deliverer, sent=sent, held_before=held_before)
-        _record(metrics, "reaction_send", "ok" if sent else "unavailable")
+        _record("reaction_send", "ok" if sent else "unavailable")
         if sent:
             return {
                 "status": "ok",
@@ -135,7 +134,6 @@ def _make_reaction_send(deps):
 
 def _make_send_reply(deps):
     deliverer = deps.deliverer
-    metrics = deps.metrics
     _gif_record = _make__gif_record(deps)
     _react = _make__react(deps)
     _resolve_quote = _make__resolve_quote(deps)
@@ -237,7 +235,6 @@ def _make_send_reply(deps):
         # behind every refusal (R-2 latch, R-4 empty, R-6 leak, R-18 egress, audit
         # failure, send failure); this line exists so that the call itself is visible
         _record(
-            metrics,
             "send_reply",
             "ok" if sent else ("held" if status == HELD else "refused"),
             chars=len(text or ""),

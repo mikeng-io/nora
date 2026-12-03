@@ -37,9 +37,9 @@ from nora.doctrine.loader import DoctrineStore
 from nora.domain.summons import SummonsCard
 from nora.infra.social import PersonsSubjectIndex
 from nora.infra.social.summons_client import InstagramSummonsClient
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeAgentRunner, InMemorySummonsLedger, ScriptedTurn
+from nora.testing.metrics import metric_readback
 from tests.unit.summons_bridge import (
     MEDIA_ID,
     SHORTCODE,
@@ -107,13 +107,13 @@ class World:
     def __init__(self, fake: FakeSummonsBridge, url: str, tmp_path) -> None:
         self.fake = fake
         self.ledger = InMemorySummonsLedger()
-        self.metrics = Metrics()
+        self.metrics = metric_readback()
         identity = tmp_path / "identity.toml"
         identity.write_text(_IDENTITY)
         self.persons = load_persons(identity)
         self.doctrine = DoctrineStore(
             DOCTRINE_DIR, canary="CANARY-7f3a", strict=True,
-            tool_names=ToolRegistry().tool_names(), metrics=self.metrics,
+            tool_names=ToolRegistry().tool_names(),
         )
         self.client = InstagramSummonsClient(base_url=url, timeout_seconds=5)
         self.runner = FakeAgentRunner([])
@@ -135,7 +135,6 @@ class World:
             doctrine_store=self.doctrine,
             registry=_registry(content_checks=content_checks),
             runner=self.runner,
-            metrics=self.metrics,
             canary="CANARY-7f3a",
             handle="noraexample",
             mode=mode,
@@ -163,7 +162,6 @@ def _replies(*texts: str, bypass: bool = False) -> list[ScriptedTurn]:
         tool_calls=[("send_reply", {"text": t}) for t in texts], bypass_guard=bypass,
     )]
 
-
 # ---- the cheap gates: no model call, no read ---------------------------------
 
 
@@ -190,7 +188,7 @@ async def test_a_stale_card_is_recorded_and_never_read_or_answered(world):
     assert row.comment_id is None and row.mention_at == NOW - timedelta(minutes=61)
 
 
-async def test_an_unresolved_card_is_recorded_and_never_read_or_answered(world):
+async def test_an_unresolved_card_is_recorded_and_never_read_or_answered(recorded_metrics, world):
     """The bridge could not name the post (`resolved = false`): nothing to
     read, nothing to answer under. No bridge call, no model call."""
     out = await world.occasion(mode="live", turns=_replies(REPLY)).run(_card(resolved=False))
@@ -200,7 +198,7 @@ async def test_an_unresolved_card_is_recorded_and_never_read_or_answered(world):
     assert (row.state, row.message_id, row.comment_id, row.shortcode) == (
         "unresolved", MESSAGE_ID, None, "",
     )
-    assert world.metrics.get("nora_summons_total", outcome="unresolved", mode="live") == 1
+    assert recorded_metrics.get('nora.app.summons', state="unresolved", mode="live") == 1
 
 
 async def test_one_card_delivered_twice_at_once_is_worked_once(world):
@@ -220,7 +218,6 @@ async def test_a_summons_already_claimed_is_left_alone(world):
     out = await occasion.run(_card())
     assert out.state == "already_claimed"
     assert world.runner.invocations == 0 and world.fake.calls == []
-
 
 # ---- reading: no reply to what she cannot read ---------------------------------
 
@@ -312,11 +309,10 @@ async def test_a_failed_read_is_unreadable_and_names_the_code(world, route):
     assert out.state == "unreadable" and out.bridge_code == "needs_human"
     assert world.runner.invocations == 0
 
-
 # ---- the turn ---------------------------------------------------------------------
 
 
-async def test_a_silent_turn_posts_nothing_and_is_not_followed_up(world):
+async def test_a_silent_turn_posts_nothing_and_is_not_followed_up(recorded_metrics, world):
     """No prose, nothing sent: silence she chose. Not asked again, even when
     the follow-up script would send."""
     out = await world.occasion(
@@ -326,15 +322,17 @@ async def test_a_silent_turn_posts_nothing_and_is_not_followed_up(world):
     assert world.runner.invocations == 1
     assert world.runner.follow_ups == []
     assert world.fake.posts() == []
-    assert world.metrics.get(
-        "nora_summons_follow_ups_total", outcome="silent", mode="live",
+    assert recorded_metrics.get(
+        'nora.summons.follow.ups', state="silent", mode="live",
     ) == 0
 
 
 SENT = "A grey heron, yes: the dagger bill and the grey back give it away."
 
 
-async def test_prose_she_did_not_send_gets_one_follow_up_and_what_she_sends_is_posted(world):
+async def test_prose_she_did_not_send_gets_one_follow_up_and_what_she_sends_is_posted(
+    recorded_metrics, world
+):
     """`end_turn` with a complete answer as final text and no `send_reply`.
     She is asked ONCE, in the same turn, and the reply she then SENDS is what
     is posted, under the summons, once. The prose itself is never the post
@@ -346,8 +344,8 @@ async def test_prose_she_did_not_send_gets_one_follow_up_and_what_she_sends_is_p
     assert world.runner.invocations == 1
     assert world.runner.follow_ups == [UNSENT_REPLY_FOLLOW_UP]
     assert world.fake.posts() == [{"text": SENT, "reply_to_comment_id": SUMMONS_COMMENT}]
-    assert world.metrics.get(
-        "nora_summons_follow_ups_total", outcome="replied", mode="live",
+    assert recorded_metrics.get(
+        'nora.summons.follow.ups', state="replied", mode="live",
     ) == 1
 
 
@@ -361,7 +359,7 @@ async def test_a_follow_up_in_dry_run_stages_what_she_sends_and_posts_nothing(wo
     assert (await world.row()).reply_text == SENT
 
 
-async def test_prose_she_still_does_not_send_after_the_follow_up_is_silent(world):
+async def test_prose_she_still_does_not_send_after_the_follow_up_is_silent(recorded_metrics, world):
     """`final_text` is the model's own last prose, the max_tokens partial or
     the budget-exhaustion draft: a summons discards all three. Asked once and
     ending in prose again, the summons is `silent` and NOTHING is posted:
@@ -376,8 +374,8 @@ async def test_prose_she_still_does_not_send_after_the_follow_up_is_silent(world
     assert [m for m, _ in world.fake.calls] == ["GET", "GET"]
     row = await world.row()
     assert (row.state, row.reply_text) == ("silent", None)
-    assert world.metrics.get(
-        "nora_summons_follow_ups_total", outcome="silent", mode="live",
+    assert recorded_metrics.get(
+        'nora.summons.follow.ups', state="silent", mode="live",
     ) == 1
 
 
@@ -411,7 +409,9 @@ async def test_a_send_the_deliverer_refused_is_not_followed_up(world):
     assert world.fake.posts() == []
 
 
-async def test_a_vetoed_send_then_the_follow_up_holds_one_reply_posted_once(world):
+async def test_a_vetoed_send_then_the_follow_up_holds_one_reply_posted_once(
+    recorded_metrics, world
+):
     """A `send_reply` the guard VETOED before it ran (R-4: empty text) costs
     no budget (DEC-33) and holds nothing, so the prose after it is followed
     up; the one send she then makes is the one reply, posted once."""
@@ -424,12 +424,12 @@ async def test_a_vetoed_send_then_the_follow_up_holds_one_reply_posted_once(worl
     assert world.runner.follow_ups == [UNSENT_REPLY_FOLLOW_UP]
     assert world.fake.posts() == [{"text": SENT, "reply_to_comment_id": SUMMONS_COMMENT}]
     assert (await world.row()).reply_text == SENT
-    assert world.metrics.get(
-        "nora_summons_follow_ups_total", outcome="replied", mode="live",
+    assert recorded_metrics.get(
+        'nora.summons.follow.ups', state="replied", mode="live",
     ) == 1
 
 
-async def test_a_follow_up_cut_off_by_the_timeout_is_recorded_as_timed_out(world):
+async def test_a_follow_up_cut_off_by_the_timeout_is_recorded_as_timed_out(recorded_metrics, world):
     """The follow-up runs inside the turn's one timeout. When it runs out
     there, nothing is held and nothing is posted, and the record says the
     follow-up TIMED OUT rather than that she chose silence."""
@@ -441,11 +441,11 @@ async def test_a_follow_up_cut_off_by_the_timeout_is_recorded_as_timed_out(world
     assert world.runner.follow_ups == [UNSENT_REPLY_FOLLOW_UP]
     assert world.fake.posts() == []
     assert (await world.row()).bridge_code == "follow_up_timed_out"
-    assert world.metrics.get(
-        "nora_summons_follow_ups_total", outcome="timed_out", mode="live",
+    assert recorded_metrics.get(
+        'nora.summons.follow.ups', state="timed_out", mode="live",
     ) == 1
-    assert world.metrics.get(
-        "nora_summons_follow_ups_total", outcome="silent", mode="live",
+    assert recorded_metrics.get(
+        'nora.summons.follow.ups', state="silent", mode="live",
     ) == 0
 
 
@@ -563,18 +563,18 @@ async def test_already_replied_after_a_503_retry_is_ambiguous_not_a_duplicate(wo
     assert out.state == "ambiguous"
 
 
-async def test_a_retried_summons_is_counted_once_on_its_final_outcome(world):
+async def test_a_retried_summons_is_counted_once_on_its_final_outcome(recorded_metrics, world):
     world.fake.write = envelope("too_soon")
     occasion = world.occasion(mode="live", turns=_replies(REPLY))
     await occasion.run(_card())
-    assert world.metrics.get("nora_summons_total") == 0
+    assert recorded_metrics.get('nora.app.summons') == 0
     staged = await world.ledger.awaiting_flush()
     await occasion.flush_staged(staged)  # too_soon again: still not final
-    assert world.metrics.get("nora_summons_total") == 0
+    assert recorded_metrics.get('nora.app.summons') == 0
     world.fake.write = (201, {"id": "17900000000000777"})
     await occasion.flush_staged(await world.ledger.awaiting_flush())
-    assert world.metrics.get("nora_summons_total") == 1
-    assert world.metrics.get("nora_summons_total", outcome="published", mode="live") == 1
+    assert recorded_metrics.get('nora.app.summons') == 1
+    assert recorded_metrics.get('nora.app.summons', state="published", mode="live") == 1
 
 
 async def test_an_ignored_summoner_is_recorded_without_their_igid(world):
@@ -618,14 +618,14 @@ async def test_the_real_guard_refuses_a_second_send_reply_and_only_the_first_is_
     assert world.fake.posts() == [{"text": REPLY, "reply_to_comment_id": SUMMONS_COMMENT}]
 
 
-async def test_writes_blocked_raises_the_gauge_and_a_publish_clears_it(world):
+async def test_writes_blocked_raises_the_gauge_and_a_publish_clears_it(recorded_metrics, world):
     world.fake.write = envelope("writes_blocked")
     await world.occasion(mode="live", turns=_replies(REPLY)).run(_card())
-    assert world.metrics.get("nora_summons_writes_blocked") == 1
+    assert recorded_metrics.get('nora.summons.writes.blocked') == 1
     world.fake.write = (201, {"id": "17900000000000777"})
     world.ledger = InMemorySummonsLedger()  # a later summons, after an operator cleared it
     await world.occasion(mode="live", turns=_replies(REPLY)).run(_card())
-    assert world.metrics.get("nora_summons_writes_blocked") == 0
+    assert recorded_metrics.get('nora.summons.writes.blocked') == 0
 
 
 async def test_a_too_soon_reply_is_retried_by_flush_alone_without_a_model_call(world):
@@ -681,7 +681,6 @@ async def test_the_summons_turn_reads_the_public_doctrine_and_the_public_tools(w
     # And nothing identifying rides the ctx that stamps every span.
     assert SUMMONS_COMMENT not in seen["ctx"].message.conversation_id
     assert SUMMONER_IGID not in seen["tag_message"]
-
 
 # ---- the grant ------------------------------------------------------------------
 

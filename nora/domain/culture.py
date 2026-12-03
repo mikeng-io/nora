@@ -119,7 +119,7 @@ BODY_MAX_CHARS = 20_000
 
 #: Every value `nora_culture_fold_total{outcome}` may carry: the label
 #: vocabulary the adaptor checks at runtime (`CultureAdaptor._inc`) and the
-#: metric's help text reads (`nora.obs.metric_specs`). Here, in the domain,
+#: metric's help text reads (`the instrument declaration`). Here, in the domain,
 #: so the metric spec can import it.
 #:
 #: Since the write verb (`character_revise`) the outcomes are about what a

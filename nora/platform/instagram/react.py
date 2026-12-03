@@ -53,7 +53,7 @@ import aiohttp
 
 from ...domain.models import ConversationTarget
 from ...domain.ports import ReactionResult
-from ...infra.trace_propagation import propagation_headers
+from ...infra.service_auth import service_auth_headers
 
 log = logging.getLogger("nora.instagram.react")
 
@@ -115,7 +115,7 @@ class InstagramReactor:
                 aiohttp.ClientSession(timeout=self._timeout) as session,
                 session.put(
                     f"{self._base_url}{reaction_path(conversation_id, message_id)}",
-                    json=payload, headers=propagation_headers(),
+                    json=payload, headers=service_auth_headers(),
                 ) as resp,
             ):
                 if resp.status == 200:

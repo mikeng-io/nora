@@ -49,6 +49,7 @@ from nora.domain.profile import (
     parse_ops,
 )
 from nora.language.comprehend_render import preview_text
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 
 def historical_graph(graph: Subgraph, at: datetime) -> Subgraph:
@@ -79,10 +80,10 @@ _STATEMENT: TypeAdapter[Statement] = TypeAdapter(Statement)
 
 
 class WakeMemory:
-    def __init__(self, *, graph: Any, records: Any, metrics: Any,
+    def __init__(self, *, graph: Any, records: Any,
                  private_names: tuple[str, ...] = (), content_checks: bool = True,
                  profile: Any = None, listed_rooms: Any = None) -> None:
-        self.metrics, self.content_checks = metrics, content_checks
+        self.content_checks = content_checks
         self.private_names = private_names
         self.graph, self.records = graph, records
         # The promoted typed-account writer (`SqlProfileStore`, `index` set):
@@ -93,7 +94,7 @@ class WakeMemory:
         # `(unit, person) -> the room ids listing the person` (35 §3's
         # citable.listed_rooms); `None` answers for collectives by rule.
         self.listed_rooms = listed_rooms or (lambda unit, person: None)
-        self.admission = MemoryProposalAdmission(graph=graph, records=records, metrics=metrics)
+        self.admission = MemoryProposalAdmission(graph=graph, records=records)
 
     async def act_key(self, state: Any, name: str, arguments: Any) -> str:
         payload = json.dumps([state.unit, sorted(v.work.id for v in state.memory_items.values()),
@@ -292,7 +293,7 @@ class WakeMemory:
             state.graph_text = ""
             shown_keys.clear()
             shown_relations.clear()
-            self.metrics.inc("nora_errors_total", stage="wake_prefetch")
+            STAGE_UNAVAILABLE.add(1, {"stage": 'wake_prefetch'})
         state.shown_keys.update(shown_keys)
         state.shown_relations = shown_relations
 
@@ -318,7 +319,7 @@ class WakeMemory:
     async def propose(self, state: Any, *, statements: list[Any]) -> dict[str, Any]:
         if not state.memory_items:
             return {"status": "unavailable", "statements": [], "note": "No shown input."}
-        from nora.obs.tracing import eval_capture_enabled, record_eval_event
+        from nora.obs.eval_context import eval_capture_enabled, record_eval_event
         if eval_capture_enabled():
             catalogue = proposal_scope(
                 list(state.memory_items.values()), state.graph_fetched).catalogue

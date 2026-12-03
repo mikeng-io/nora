@@ -31,7 +31,7 @@ from nora.doctrine.loader import Doctrine
 from nora.domain.audience import SPEAKING_AUDIENCES
 from nora.domain.models import ConversationTarget, NormalizedMessage, TagContext
 from nora.engagement.stages import deliver, invoke
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import metric_readback
 from tests.fakes import FixedModelSource, SinkSender
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
@@ -157,17 +157,17 @@ async def _drive(
     budgets=None, model=None,
 ):
     """One real turn. Returns `(model, watch, store, metrics)`."""
-    metrics = metrics or Metrics()
+    metrics = metrics or metric_readback()
     budgets = budgets or BUDGETS
     store = store if store is not None else _RecordingStore()
     model = model if model is not None else _ScriptedModel(reasons=reasons)
     watch = ReasoningStripWatch(
-        path="tag", tag_id="tag-1", store=store, metrics=metrics,
+        path="tag", tag_id="tag-1", store=store,
     )
     deliverer = Deliverer(
         store=_Store(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="tag-1", nora_sender_id="nora", message_cap=1,
-        audience="tag", metrics=metrics,
+        audience="tag",
     )
     tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
                           budget=budgets["now"]))
@@ -180,10 +180,10 @@ async def _drive(
         runner=LiveAgentRunner(models=FixedModelSource(model), retry=RETRY),
         doctrine=_doctrine(), tools=[tool], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=budgets, terminal=terminal,
-                         deliverer=deliverer, metrics=metrics),
+                         deliverer=deliverer),
         reasoning_watch=watch,
         tag_message="<tag_message/>", ctx=_ctx(), limits=LIMITS,
-        timeout_seconds=30.0, metrics=metrics, audience="tag",
+        timeout_seconds=30.0, audience="tag",
     )
     return model, watch, store, metrics
 
@@ -251,14 +251,14 @@ async def test_both_halves_of_the_ratio_reach_prometheus():
     makes an absent series mean NO DATA.
     """
     _, _, _, metrics = await _drive(reasons=True)
-    assert metrics.get("nora_reasoning_strip_total", path="tag", outcome="stripped") == 2
-    assert metrics.get("nora_reasoning_strip_total", path="tag", outcome="clean") == 0
+    assert metrics.get('nora.reasoning.strip', path="tag", carry="stripped") == 2
+    assert metrics.get('nora.reasoning.strip', path="tag", carry="clean") == 0
 
     _, _, _, clean_metrics = await _drive(reasons=False)
     assert clean_metrics.get(
-        "nora_reasoning_strip_total", path="tag", outcome="clean") == 2
+        'nora.reasoning.strip', path="tag", carry="clean") == 2
     assert clean_metrics.get(
-        "nora_reasoning_strip_total", path="tag", outcome="stripped") == 0
+        'nora.reasoning.strip', path="tag", carry="stripped") == 0
 
 
 async def test_the_provenance_on_the_row_is_read_off_the_model_not_from_config():
@@ -272,7 +272,7 @@ async def test_the_provenance_on_the_row_is_read_off_the_model_not_from_config()
     assert row.tag_id == "tag-1"
 
 
-async def test_a_cancelled_model_call_is_not_an_opportunity():
+async def test_a_cancelled_model_call_is_not_an_opportunity(recorded_metrics):
     """The pass `ReplyGuard` refuses is never formatted, so it strips nothing.
 
     `now` is declared TERMINAL here, so the guard cancels the second pass —
@@ -286,7 +286,7 @@ async def test_a_cancelled_model_call_is_not_an_opportunity():
     # has run — the same declaration `tests/test_guards_terminal.py` uses
     # for its own cancellation probe. DEC-42 ends a turn when no terminal
     # verb can be called AGAIN, so a budget of 4 would not cancel anything.
-    model, _, store, metrics = await _drive(
+    model, _, store, _metrics = await _drive(
         reasons=True, terminal={"now"}, budgets={"now": 1},
     )
     assert model.calls == 1, "the guard did not cancel; this control proves nothing"
@@ -294,8 +294,8 @@ async def test_a_cancelled_model_call_is_not_an_opportunity():
         "a turn whose only continuation call was cancelled has no opportunity "
         "and must write no row"
     )
-    assert metrics.get(
-        "nora_reasoning_strip_total", path="tag", outcome="stripped") == 0
+    assert recorded_metrics.get(
+        'nora.reasoning.strip', path="tag", carry="stripped") == 0
 
 
 async def test_a_single_call_turn_writes_no_row():
@@ -307,7 +307,7 @@ async def test_a_single_call_turn_writes_no_row():
     contributed to either half.
     """
     store = _RecordingStore()
-    watch = ReasoningStripWatch(path="tag", store=store, metrics=Metrics())
+    watch = ReasoningStripWatch(path="tag", store=store)
     assert watch.observation is None
     await watch.flush()
     assert store.rows == []
@@ -322,7 +322,7 @@ async def test_flush_is_idempotent():
     assert len(store.rows) == 1
 
 
-async def test_a_store_that_raises_costs_the_turn_nothing():
+async def test_a_store_that_raises_costs_the_turn_nothing(recorded_metrics):
     """The record is of something that has already happened. A failed write is
     counted and swallowed — never the reason a reply does not go out."""
 
@@ -330,13 +330,13 @@ async def test_a_store_that_raises_costs_the_turn_nothing():
         async def record_observation(self, observation: Any) -> None:
             raise RuntimeError("database is gone")
 
-    metrics = Metrics()
+    metrics = metric_readback()
     _, _watch, _, _ = await _drive(reasons=True, metrics=metrics, store=_Broken())
-    assert metrics.get("nora_reasoning_strip_writes_total", outcome="failed") == 1
-    assert metrics.get("nora_reasoning_strip_writes_total", outcome="ok") == 0
+    assert recorded_metrics.get('nora.reasoning.strip.writes', state="failed") == 1
+    assert recorded_metrics.get('nora.reasoning.strip.writes', state="ok") == 0
     # The counters the loop itself moved are untouched by the write failing:
     # the observation happened, only its durable copy did not.
-    assert metrics.get("nora_reasoning_strip_total", path="tag", outcome="stripped") == 2
+    assert recorded_metrics.get('nora.reasoning.strip', path="tag", carry="stripped") == 2
 
 
 # ---- the unit of a row is the TURN, not one `invoke_async` ----------------
@@ -361,16 +361,16 @@ async def test_the_budget_exhaustion_draft_is_counted_into_the_same_row():
     somebody is looking), so the row's scope is pinned rather than left to be
     rediscovered from a `model_calls` that does not match the loop.
     """
-    metrics = Metrics()
+    metric_readback()
     store = _RecordingStore()
     model = _ScriptedModel(reasons=True, tool_passes=99)
     watch = ReasoningStripWatch(
-        path="tag", tag_id="tag-1", store=store, metrics=metrics,
+        path="tag", tag_id="tag-1", store=store,
     )
     deliverer = Deliverer(
         store=_Store(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="tag-1", nora_sender_id="nora", message_cap=1,
-        audience="tag", metrics=metrics,
+        audience="tag",
     )
     tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
                           budget=BUDGETS["now"]))
@@ -378,12 +378,11 @@ async def test_the_budget_exhaustion_draft_is_counted_into_the_same_row():
         runner=LiveAgentRunner(models=FixedModelSource(model), retry=RETRY),
         doctrine=_doctrine(), tools=[tool], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=BUDGETS,
-                         terminal=frozenset(), deliverer=deliverer,
-                         metrics=metrics),
+                         terminal=frozenset(), deliverer=deliverer),
         reasoning_watch=watch,
         tag_message="<tag_message/>", ctx=_ctx(),
         limits={"turns": 2, "output_tokens": 12_000, "total_tokens": 64_000},
-        timeout_seconds=30.0, metrics=metrics, audience="tag",
+        timeout_seconds=30.0, audience="tag",
     )
 
     assert model.calls == 3, (
@@ -411,7 +410,7 @@ def _handle(*, audience: str, store: Any):
         store=_Store(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="tag-1", nora_sender_id="nora",
         conversation_id="g1", budgets={"send_reply": 1},
-        terminal={"send_reply"}, metrics=Metrics(), audience=audience,
+        terminal={"send_reply"}, audience=audience,
         composer=None, reasoning_strip_store=store,
     )
 

@@ -394,9 +394,8 @@ async def test_journey_spans_export_after_isolation_without_opening_the_sink(
     from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
     from evals.backbone import _prefill_capture
-    from nora.agent.telemetry import evaluation_export
     from nora.subject.environment import IsolatedServices
-    from nora.subject.eval_evidence import RunEvidence
+    from nora.subject.eval_evidence import RunEvidence, evaluation_export
 
     payloads = []
 
@@ -416,8 +415,7 @@ async def test_journey_spans_export_after_isolation_without_opening_the_sink(
     thread.start()
     _prefill_capture()
     provider = trace.get_tracer_provider()
-    export = evaluation_export({"enabled": True, "exporter": "otlp_http",
-                                "endpoint": "http://127.0.0.1:14318/v1/traces"})
+    export = evaluation_export("http://127.0.0.1:14318/v1/traces")
     try:
         with TemporaryFile() as lock:
             evidence = RunEvidence(run_id="generated-isolated-export", metadata={},

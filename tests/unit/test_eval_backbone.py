@@ -362,7 +362,6 @@ class _FakeSubject:
 
     async def aclose(self):
         pass
-
 #: A real room at a real instant — the anchor every case states.
 _SHOT = {
     "platform": "signal",
@@ -406,10 +405,8 @@ def one_path(monkeypatch, unit_dispatch_capture):
     @contextlib.asynccontextmanager
     async def environment(*args, **kwargs):
         yield SimpleNamespace(check=lambda: None)
-
     async def recorded(case, spec):
         import dataclasses
-
         return await original(case, dataclasses.replace(spec, services={
             case.name: SimpleNamespace(open=environment)}))
 
@@ -453,13 +450,14 @@ async def test_drive_captures_a_real_prefill_span_emitted_during_the_drive(monke
     """Swapping `_prefill_capture()` for a fresh, unattached exporter must
     redden a test. This drives
     `_drive()` for real and has the fake port open a genuine
-    `nora.obs.tracing.span("agent.prefill", ...)` the way `build_prefill`
+    `OpenTelemetry start_as_current_span("agent.prefill", ...)` the way `build_prefill`
     does, checking `_drive()` actually reads it back."""
-    from nora.obs.tracing import annotate, span
-
+    from opentelemetry import trace as otel_trace
     async def fake_drive(_subject: object, _case: object, *, now_ms: int) -> Outcome:
-        with span("agent.prefill"):
-            annotate(**{"nora.prefill.blocks_empty": "notes,standing"})
+        with otel_trace.get_tracer(__name__).start_as_current_span("agent.prefill"):
+            otel_trace.get_current_span().set_attributes(
+                {"nora.prefill.blocks_empty": "notes,standing"}
+            )
         return Outcome(admitted=None, said=("hi",))
 
     monkeypatch.setitem(
@@ -1076,8 +1074,7 @@ async def test_the_judges_source_is_the_rendered_window_not_the_whole_seed(
     `source=_judge_source(shown_transcript, ...)`, not
     `source=_judge_source(seeded.transcript, ...)`: the latter puts the older
     row in `judge.calls[0]["source"]` and fails this test."""
-    from nora.obs.tracing import annotate, span
-
+    from opentelemetry import trace as otel_trace
     older = "an older row, from BEFORE the window her turn rendered"
     newest = "the newest row, the one her turn actually rendered"
     rendered = (
@@ -1103,8 +1100,10 @@ async def test_the_judges_source_is_the_rendered_window_not_the_whole_seed(
     async def fake_drive(_subject: object, _case: object, *, now_ms: int) -> Outcome:
         # A real `chat` span carrying the block exactly as `_transcript_block`
         # renders it — the seam `_shown_transcript` reads back.
-        with span("chat", **{"gen_ai.operation.name": "chat"}):
-            annotate(**{"gen_ai.input.messages":
+        with otel_trace.get_tracer(__name__).start_as_current_span(
+            "chat", attributes={"gen_ai.operation.name": "chat"}
+        ):
+            otel_trace.get_current_span().set_attributes({"gen_ai.input.messages":
                         "Right now it is Saturday 11 October 2026, 20:00 HKT.\n" + rendered})
         return Outcome(admitted=None, said=("ok",))
 

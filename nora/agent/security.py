@@ -93,7 +93,7 @@ def trace_safe(text: str, *, content_checks: bool = True) -> tuple[str, str]:
     exactly when it is not readable inline. Per-block redaction would be finer
     but is a larger change.
 
-    **It lives HERE rather than in `nora.obs.tracing`** because `nora.obs` sits
+    **It lives HERE rather than in the OpenTelemetry API** because `nora.obs` sits
     BELOW `nora.agent` in the import contract, so the tracing helper cannot
     reach these predicates. The screen is therefore the CALLER's obligation at
     every generation span (`docs/operations/observability.md`), and `generation`'s

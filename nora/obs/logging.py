@@ -1,5 +1,5 @@
 """structlog-backed JSON-line logging with secret redaction (R-16, spec C.9)
-and a periodic heartbeat.
+and secret screening.
 
 Every log call in this codebase goes through plain stdlib `logging.getLogger`
 — there is no `structlog.get_logger()` call site anywhere, and this module
@@ -20,36 +20,78 @@ task without being threaded through every call signature in between.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 import sys
-from typing import Any
+from collections.abc import Iterable
+from typing import Any, TextIO
 
 import structlog
+from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
+
+_meter = get_meter(__name__)
+STAGE_UNAVAILABLE = _meter.create_counter("nora.stage.unavailable")
+EGRESS_BLOCKS = _meter.create_counter("nora.egress.blocks")
+
+
+def report_stage_unavailable(stage: str, platform: str) -> None:
+    STAGE_UNAVAILABLE.add(1, {"stage": stage, "platform": platform})
 
 _Processor = Any  # structlog.typing.Processor isn't exported in every version
 
 
-def _make_redactor(secrets: list[str]) -> _Processor:
-    """Redacts every configured secret from every value in the event dict —
-    the message, the formatted exception text, and any extra field a call
-    site attaches (`extra={...}`), for however many secrets `setup_logging`
-    is given."""
-    active = [s for s in secrets if s]
+class _ScrubSecrets(logging.Filter):
+    def __init__(self, secrets: Iterable[str]) -> None:
+        super().__init__()
+        self._secrets = tuple(secret for secret in secrets if secret)
+        self._standard = vars(logging.makeLogRecord({})).keys()
 
-    def redact(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
-        if not active:
-            return event_dict
-        for key, value in list(event_dict.items()):
-            text = value if isinstance(value, str) else str(value)
-            if any(secret in text for secret in active):
-                for secret in active:
-                    text = text.replace(secret, "***REDACTED***")
-                event_dict[key] = text
-        return event_dict
+    def _scrub(self, value: Any) -> Any:
+        if isinstance(value, str):
+            for secret in self._secrets:
+                value = value.replace(secret, "***REDACTED***")
+            return value
+        if isinstance(value, dict):
+            return {self._scrub(key): self._scrub(val) for key, val in value.items()}
+        if isinstance(value, list | tuple):
+            return [self._scrub(item) for item in value]
+        if value is not None and not isinstance(value, bool | int | float | bytes):
+            rendered = str(value)
+            safe = self._scrub(rendered)
+            return safe if safe != rendered else value
+        if isinstance(value, bytes):
+            for secret in self._secrets:
+                value = value.replace(secret.encode(), b"***REDACTED***")
+        return value
 
-    return redact
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not self._secrets:
+            return True
+        record.msg = self._scrub(record.getMessage())
+        record.args = ()
+        if record.exc_info:
+            record.exc_text = self._scrub(logging.Formatter().formatException(record.exc_info))
+            record.exc_info = None
+        if record.exc_text:
+            record.exc_text = self._scrub(record.exc_text)
+            record.exception = record.exc_text
+        if record.stack_info:
+            record.stack_info = self._scrub(record.stack_info)
+        for key in tuple(vars(record)):
+            if key not in self._standard:
+                value = self._scrub(vars(record).pop(key))
+                vars(record)[self._scrub(key)] = value
+        return True
+
+
+def scrub_root_handlers(secrets: Iterable[str]) -> None:
+    scrubber = _ScrubSecrets(secrets)
+    for handler in logging.getLogger().handlers:
+        for existing in list(handler.filters):
+            if isinstance(existing, _ScrubSecrets):
+                handler.removeFilter(existing)
+        handler.addFilter(scrubber)
 
 
 #: OpenTelemetry's SeverityNumber, by stdlib level name.
@@ -153,20 +195,15 @@ def _trace_ids(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> d
     What makes a log line join its trace in a backend that holds both. A line
     emitted outside a span gets NO fields rather than an invented correlation
     id — absent means "there was no recording span", never a guessed one.
-    Imported lazily: `nora.obs.tracing` is a sibling module, but this processor
-    must also survive a process that never set up a provider (it reads the
-    current span, which is then simply absent).
     """
-    from nora.obs.tracing import current_span_ids
-
-    trace_id, span_id = current_span_ids()
-    if trace_id:
-        event_dict["trace_id"] = trace_id
-        event_dict["span_id"] = span_id
+    span_context = otel_trace.get_current_span().get_span_context()
+    if span_context.is_valid:
+        event_dict["trace_id"] = f"{span_context.trace_id:032x}"
+        event_dict["span_id"] = f"{span_context.span_id:016x}"
     return event_dict
 
 
-def _shared_processors(secrets: list[str]) -> list[_Processor]:
+def _shared_processors() -> list[_Processor]:
     return [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_logger_name,
@@ -191,7 +228,6 @@ def _shared_processors(secrets: list[str]) -> list[_Processor]:
         # and fields copied from an already-redacted blob are clean.
         _exception_fields,
         _severity_number,
-        _make_redactor(secrets),
     ]
 
 
@@ -224,14 +260,8 @@ def drop_http_client_url_queries() -> None:
         target.addFilter(_DropUrlQueries())
 
 
-def setup_logging(*, level: str, format: str, secrets: list[str]) -> None:
-    # `format` mirrors LoggingConfig.format. Only JSON exists, so it is a
-    # validated precondition rather than an accepted-and-ignored parameter:
-    # anything but "json" raises instead of silently doing nothing.
-    if format != "json":
-        raise ValueError(f"unsupported obs.logging.format: {format!r} (only 'json' exists)")
-
-    shared = _shared_processors(secrets)
+def setup_logging(*, level: str, secrets: list[str], stream: TextIO | None = None) -> None:
+    shared = _shared_processors()
     structlog.configure(
         processors=[*shared, structlog.stdlib.ProcessorFormatter.wrap_for_formatter],
         logger_factory=structlog.stdlib.LoggerFactory(),
@@ -260,35 +290,8 @@ def setup_logging(*, level: str, format: str, secrets: list[str]) -> None:
     # `sys.stdout` explicitly, not the `StreamHandler` default of stderr: these
     # are events, not diagnostics, and the compose `json-file` driver captures
     # both the same way only if you never want to tell them apart.
-    handler = logging.StreamHandler(sys.stdout)
+    handler = logging.StreamHandler(sys.stdout if stream is None else stream)
     handler.setFormatter(formatter)
     root.addHandler(handler)
+    scrub_root_handlers(secrets)
     drop_http_client_url_queries()
-
-
-async def heartbeat(metrics: Any, *, interval: float = 60.0) -> None:
-    """Ingest counters every `interval` seconds until cancelled — **INFO when
-    they MOVED, DEBUG when they did not.**
-
-    "The process is alive" is answered by `/health` (polled by the container
-    healthcheck and `deploy/watchdog.sh`), so the log does not restate it every
-    minute. "Work happened, and here is how much" is an event and stays at INFO.
-
-    Consequence: an idle-but-alive deployment emits nothing at the default
-    level, so the log alone does not distinguish idle from dead; use `/health`
-    and the `nora_*` gauges.
-    """
-    log = logging.getLogger("nora.heartbeat")
-    previous: tuple[Any, ...] | None = None
-    while True:
-        await asyncio.sleep(interval)
-        counters = {
-            "messages_total": metrics.get("nora_messages_total"),
-            "tags_total": metrics.get("nora_tags_total"),
-        }
-        current = tuple(counters.values())
-        # First beat is INFO whatever it says: it is the one that records where
-        # the counters STARTED, which is what makes every later delta readable.
-        moved = previous is None or current != previous
-        previous = current
-        log.log(logging.INFO if moved else logging.DEBUG, "heartbeat", extra=counters)

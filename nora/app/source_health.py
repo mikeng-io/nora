@@ -44,9 +44,9 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
-from typing import Any
 
 from nora.domain.ports import AdapterHealth, SourceHealthLog
+from nora.obs.logging import STAGE_UNAVAILABLE
 
 log = logging.getLogger("nora.app.source_health")
 
@@ -65,7 +65,7 @@ def state_of(health: AdapterHealth, *, stale_after: float = STALE_AFTER_SECONDS)
 
 class AdapterHealthRecorder:
     def __init__(
-        self, *, log: SourceHealthLog, metrics: Any,
+        self, *, log: SourceHealthLog,
         clock: Callable[[], float] = time.time,
         timeout_seconds: float = 5.0,
         stale_after_seconds: float = STALE_AFTER_SECONDS,
@@ -73,7 +73,6 @@ class AdapterHealthRecorder:
         self._timeout = timeout_seconds
         self._stale_after = stale_after_seconds
         self._log = log
-        self._metrics = metrics
         self._clock = clock
         self._last: dict[str, str] = {}
 
@@ -104,4 +103,4 @@ class AdapterHealthRecorder:
         if ok:
             self._last[platform] = state
         else:
-            self._metrics.inc("nora_errors_total", stage="source_health", platform=platform)
+            STAGE_UNAVAILABLE.add(1, {"stage": 'source_health', "platform": platform})

@@ -21,11 +21,11 @@ import hashlib
 from aiohttp import web
 
 from nora.ingest.stages import media as media_stage
-from nora.obs.metrics import Metrics
 from nora.platform.instagram.media import InstagramMediaSource
 from nora.platform.instagram.parser import parse_event
 from nora.platform.registry import MediaSourceRegistry
 from nora.testing import FakeBlobStore
+from nora.testing.metrics import metric_readback
 
 # Real JPEG magic, so the wildcard type Instagram records is groundable — the
 # byte-level reason the comprehension pass can read it at all.
@@ -59,7 +59,9 @@ async def _cdn(aiohttp_server, *, body: bytes = PHOTO):
     return await aiohttp_server(app)
 
 
-async def test_an_instagram_image_ends_up_with_a_label_AND_a_handle(aiohttp_server):
+async def test_an_instagram_image_ends_up_with_a_label_AND_a_handle(
+    recorded_metrics, aiohttp_server
+):
     """End to end: the body is not a bare `睇下 [image]`, a claim that something
     arrived with nothing Nora could resolve."""
     server = await _cdn(aiohttp_server)
@@ -71,20 +73,20 @@ async def test_an_instagram_image_ends_up_with_a_label_AND_a_handle(aiohttp_serv
     assert message is not None
     assert message.body == "睇下 [image]", "the parser writes the placeholder"
 
-    metrics = Metrics()
+    metric_readback()
     blobs = FakeBlobStore()
     out = await media_stage.run(
         message=message,
         sources=MediaSourceRegistry([InstagramMediaSource(
             attachment_host_suffixes={url.host},
         )]),
-        blobs=blobs, metrics=metrics,
+        blobs=blobs,
     )
 
     assert out.body == f"睇下 [image {PHOTO_SHA[:6]}]"
     assert blobs.blobs[PHOTO_SHA] == PHOTO
-    assert metrics.get("nora_media_custody_total", platform="instagram",
-                       status="stored") == 1
+    assert recorded_metrics.get('nora.media.custody', platform="instagram",
+                       state="stored") == 1
 
 
 async def test_the_stored_type_is_ground_from_the_bytes_not_left_a_wildcard(
@@ -105,13 +107,13 @@ async def test_the_stored_type_is_ground_from_the_bytes_not_left_a_wildcard(
         sources=MediaSourceRegistry([InstagramMediaSource(
             attachment_host_suffixes={url.host},
         )]),
-        blobs=FakeBlobStore(), metrics=Metrics(),
+        blobs=FakeBlobStore(),
     )
 
     assert out.media_blobs[0].media_type == "image/jpeg"
 
 
-async def test_one_time_media_is_recorded_and_never_fetched(aiohttp_server):
+async def test_one_time_media_is_recorded_and_never_fetched(recorded_metrics, aiohttp_server):
     """View-once media must stay unfetched: on Instagram, fetching IS viewing
     and is visible to the sender. The turn still says something arrived — with
     no handle, because Nora does not hold it — and the loss is counted with a
@@ -122,22 +124,23 @@ async def test_one_time_media_is_recorded_and_never_fetched(aiohttp_server):
     }, text=""))
     assert message is not None
 
-    metrics = Metrics()
+    metric_readback()
     out = await media_stage.run(
         message=message,
         sources=MediaSourceRegistry([InstagramMediaSource(
             attachment_host_suffixes={server.host},
         )]),
-        blobs=FakeBlobStore(), metrics=metrics,
+        blobs=FakeBlobStore(),
     )
 
     assert out.body == "[file]"
     assert out.media_blobs == ()
-    assert metrics.get("nora_media_custody_total", platform="instagram",
-                       status="not_supported") == 1
+    assert recorded_metrics.get('nora.media.custody', platform="instagram",
+                       state="not_supported") == 1
 
 
 async def test_an_image_from_a_host_the_allowlist_refuses_never_gains_a_handle(
+    recorded_metrics,
     aiohttp_server,
 ):
     """The url comes off the EVENT, so a forged payload is a fetcher pointed
@@ -148,16 +151,16 @@ async def test_an_image_from_a_host_the_allowlist_refuses_never_gains_a_handle(
     message = parse_event(_event({"kind": "image", "url": str(url)}))
     assert message is not None
 
-    metrics = Metrics()
+    metric_readback()
     out = await media_stage.run(
         message=message,
         # The default allowlist: Instagram's own two domains, which a loopback
         # host is not under.
         sources=MediaSourceRegistry([InstagramMediaSource()]),
-        blobs=FakeBlobStore(), metrics=metrics,
+        blobs=FakeBlobStore(),
     )
 
     assert out.body == "睇下 [image]"
     assert out.media_blobs == ()
-    assert metrics.get("nora_media_custody_total", platform="instagram",
-                       status="bad_token") == 1
+    assert recorded_metrics.get('nora.media.custody', platform="instagram",
+                       state="bad_token") == 1

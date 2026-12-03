@@ -30,14 +30,14 @@ async def build_computer(
     *,
     allowlist: Any, background: Callable[[], Any], cfg: Any, clock: Any,
     compute_jobs: Any, computer_context: Callable[[], Any], engine: Any,
-    metrics: Any, op_clock: Any, owner: Any = None,
+    op_clock: Any, owner: Any = None,
 ) -> ComputerWiring:
     """stores → scoped → context. `background`/`computer_context` are
     thunks resolved at use time — `build_dependencies` owns the forward
     declarations they close over. `owner` is the startup's acquisition
     register; `wire.scoped` re-registers as more of itself exists."""
     wire = importlib.import_module("nora.computer").wire
-    stores = wire.stores(cfg=cfg, engine=engine, metrics=metrics)
+    stores = wire.stores(cfg=cfg, engine=engine)
     scoped = await wire.scoped(
         allowlist=allowlist,
         background=background,
@@ -51,7 +51,6 @@ async def build_computer(
         computer_probe=stores.computer_probe,
         computer_token=stores.computer_token,
         engine=engine,
-        metrics=metrics,
         op_clock=op_clock,
         owner=owner,
     )
@@ -64,7 +63,6 @@ async def build_computer(
         computer_scope_for=scoped.computer_scope_for,
         computer_sessions=stores.computer_sessions,
         computer_tasks=scoped.computer_tasks,
-        metrics=metrics,
     )
     return ComputerWiring(
         browser_manager=scoped.browser_manager,

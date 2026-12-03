@@ -77,7 +77,6 @@ from nora.domain.standing_ledger import LedgerEntry
 from nora.domain.tag_trace import TagTrace
 from nora.language.culture_render import render_culture
 from nora.language.profile_render import render_profile
-from nora.obs.metrics import Metrics
 
 #: What this renderer carries, declared as data.
 #:
@@ -337,7 +336,7 @@ def shown_step_tool_names(messages: Sequence[Mapping[str, Any]]) -> frozenset[st
     return frozenset(names)
 
 
-def _steps(messages: Sequence[Mapping[str, Any]], *, metrics: Metrics) -> str:
+def _steps(messages: Sequence[Mapping[str, Any]]) -> str:
     """The model exchange, flattened to lines the fold can read.
 
     **Defensive throughout, for `tag_trace_extract`'s reason**: the blocks are
@@ -361,7 +360,7 @@ def _steps(messages: Sequence[Mapping[str, Any]], *, metrics: Metrics) -> str:
         for block in content:
             if not isinstance(block, Mapping):
                 continue
-            rendered, kind = _block(block, metrics=metrics)
+            rendered, kind = _block(block)
             if rendered:
                 rows.append((role, rendered, kind))
     # ONE STEP, ONE ELEMENT — and this block is not all hers. A `toolResult`
@@ -470,7 +469,7 @@ def _tool_result_text(content: Any) -> str:
 
 
 def _block(
-    block: Mapping[str, Any], *, metrics: Metrics,
+    block: Mapping[str, Any],
 ) -> tuple[str, str | None]:
     """One content block as `(rendered, kind)`; `kind` is `"thinking"` for a
     step of private reasoning and `None` for everything else.
@@ -522,7 +521,7 @@ def _fold_rows(
 
 
 def render_debrief_turn(
-    *, trace: TagTrace, display_name: str, metrics: Metrics,
+    *, trace: TagTrace, display_name: str,
     since_rows: Sequence[TranscriptRow] = (), tz: tzinfo | None = None,
 ) -> str:
     """The whole turn — outcome, transcript, steps — as one block.
@@ -536,9 +535,6 @@ def render_debrief_turn(
 
     The fold prepends `<standing_prior>` to it (`render_debrief_input`).
 
-    `metrics` is required, not defaulted: a render this module cannot count is
-    unobservable.
-
     What the clip mark MEANS is the `<steps>` type's `clipped` annotation,
     so it is on the block that can carry the mark and is present whether or not
     this turn clipped anything — the model reads the same contract every turn
@@ -550,13 +546,13 @@ def render_debrief_turn(
     live. Travelling WITH the block is what a sibling could never do.
     """
     return _turn_block(
-        trace=trace, display_name=display_name, metrics=metrics,
+        trace=trace, display_name=display_name,
         since_rows=since_rows, tz=tz,
     ).render()
 
 
 def _turn_block(
-    *, trace: TagTrace, display_name: str, metrics: Metrics,
+    *, trace: TagTrace, display_name: str,
     since_rows: Sequence[TranscriptRow], tz: tzinfo | None,
 ) -> ContextBlock:
     """`render_debrief_turn`'s `<turn>`, as the block `render_debrief_input`
@@ -579,7 +575,7 @@ def _turn_block(
             # profile names, so this block carries what people typed even though
             # the steps around it are hers. `tests/test_prefill.py`'s own
             # classification names "a tool result" in the marked class.
-            body=compose_body(_steps(trace.messages, metrics=metrics)),
+            body=compose_body(_steps(trace.messages)),
         )),
     ], sep="\n")
     return _stamp(ContextBlock(
@@ -596,7 +592,6 @@ def render_debrief_input(
     trace: TagTrace,
     prior: Standing | None,
     display_name: str,
-    metrics: Metrics,
     since_rows: Sequence[TranscriptRow] = (),
     tz: tzinfo | None = None,
     culture: CultureRevision | None = None,
@@ -633,7 +628,7 @@ def render_debrief_input(
         prior.working_set if prior is not None else (), now_ms=trace.created_at,
     )
     turn = _turn_block(
-        trace=trace, display_name=display_name, metrics=metrics,
+        trace=trace, display_name=display_name,
         since_rows=since_rows, tz=tz,
     )
     return assemble(

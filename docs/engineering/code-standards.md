@@ -159,7 +159,7 @@ three times becomes a row here.
 | Rule | A reviewer checks | Held by |
 |---|---|---|
 | Read `docs/operations/observability.md` before adding an instrument. One root span per entry point; stages are its children. | Spawned work does not inherit the caller's span; it attaches its intended context explicitly. | `docs/operations/observability.md`; review |
-| Langfuse gets traces with a generation in them. | A root declares `nora.trace_kind`; model calls use Strands' spans or `start_raw_model_span`, never hand-written `gen_ai.*`. | `test_raw_model_calls_use_strands_telemetry` |
+| Continue one trace from capture to delivery. | Use the stock W3C propagator and Strands GenAI spans. | `test_capture_to_delivery_is_one_trace` |
 | A declared metric has a call site and every increment a declaration. | Labels derive from the code (`get_args` off a `Literal`). | `test_every_recorded_metric_is_declared` |
 | An instrument measures the cost as well as the result. | Every instrument has three states. | review; [why](conventions-rationale.md#instruments-and-spans--the-war-stories) |
 

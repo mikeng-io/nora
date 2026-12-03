@@ -6,6 +6,8 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, time
 from typing import Any, Literal, Protocol
 
+from opentelemetry.metrics import get_meter
+
 from nora.agent.egress import scan_reply
 from nora.agent.toolkit.clock import _HKT, _parse_when
 from nora.agent.toolkit.media import _MEDIA_READ
@@ -13,6 +15,17 @@ from nora.domain.external_files import (
     render_file_links,
 )
 from nora.domain.memo import MemoRevision
+from nora.domain.outcomes import Outcome
+
+AGENT_RECALL = get_meter(__name__).create_counter("nora.agent.recall")
+
+
+_meter = get_meter(__name__)
+_MEDIA_FETCH = _meter.create_counter("nora.media.fetch")
+_REMINDERS_CREATED = _meter.create_counter("nora.reminders.created")
+_ROOM_LOOKUPS = _meter.create_counter("nora.room.lookups")
+_TOOL_CALLS = _meter.create_counter("nora.tool.calls")
+
 
 log = logging.getLogger("nora.tools")
 
@@ -54,27 +67,22 @@ def _send_status(
     return HELD if deliverer.held_count > held_before else REFUSED
 
 
-def _record(metrics, tool: str, status: str, **detail: object) -> None:
+def _record(tool: str, status: str, **detail: object) -> None:
     """Count and log a call to a tool that has no counter of its own."""
-    metrics.inc("nora_tool_calls_total", tool=tool, status=status)
+    _TOOL_CALLS.add(1, {"tool": tool, "status": status})
     _log_call(tool, status, **detail)
 
 
-def _record_room(metrics, tool: str, status: str, **detail: object) -> None:
+def _record_room(tool: str, status: str, **detail: object) -> None:
     """The same, for the three room-scoped tools."""
-    metrics.inc("nora_room_lookups_total", tool=tool, status=status)
+    _ROOM_LOOKUPS.add(1, {"tool": tool, "status": status})
     _log_call(tool, status, **detail)
 
 
-def _record_media(metrics, status: str, *, cached: bool = False, **detail: object) -> None:
+def _record_media(status: str, *, cached: bool = False, **detail: object) -> None:
     """`nora_media_fetch_total{status,cached,caller}`, plus the uniform log line."""
     caller, _persist = _MEDIA_READ.get()
-    metrics.inc(
-        "nora_media_fetch_total",
-        status=status,
-        cached=str(cached).lower(),
-        caller=caller,
-    )
+    _MEDIA_FETCH.add(1, {"cached": str(cached).lower(), "caller": caller, "status": status})
     _log_call("media_fetch", status, cached=cached, caller=caller, **detail)
 
 
@@ -87,15 +95,16 @@ _QUERY_FRAME = (
 )
 
 
-def _record_created(metrics, status: str, **detail: object) -> None:
+def _record_created(status: str, **detail: object) -> None:
     """`remind`'s two counters, incremented together."""
-    metrics.inc("nora_reminders_created_total", status=status)
+    outcome: Outcome = "ok" if status == "created" else "unavailable"
+    _REMINDERS_CREATED.add(1, {"outcome": outcome, "reason": status})
     if status == "created":
-        _record(metrics, "remind", "ok", **detail)
+        _record("remind", "ok", **detail)
     elif status == "unavailable":
-        _record(metrics, "remind", "unavailable", **detail)
+        _record("remind", "unavailable", **detail)
     else:
-        _record(metrics, "remind", "refused", reason=status, **detail)
+        _record("remind", "refused", reason=status, **detail)
 
 
 _ROLLUP_TIME = (

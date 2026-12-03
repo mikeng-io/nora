@@ -47,7 +47,6 @@ from nora.infra.sql.memory_index import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.memory_read import SqlMemoryIndex
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import MEMORY_EDGE, MEMORY_INDEX_STATE, MEMORY_NODE
-from nora.obs.metrics import Metrics
 from nora.testing.memory_index import DIMENSIONS, FakeQueryEmbedder
 
 NOW = 1_790_000_000_000
@@ -162,12 +161,12 @@ async def _age(engine: Any, *sids: str) -> None:
 
 async def _search(
     engine: Any, query: str = "the question", *, embedder: FakeQueryEmbedder | None = None,
-    people: tuple[PersonRef, ...] = (), metrics: Metrics | None = None,
+    people: tuple[PersonRef, ...] = (),
     drain_seconds: float | None = DRAIN_SECONDS,
 ) -> MemorySearchResult:
     embedder = embedder or FakeQueryEmbedder({query: QUESTION})
     return await MemorySearch(
-        SqlMemoryIndex(engine), metrics or Metrics(), embedder=embedder, model=MODEL,
+        SqlMemoryIndex(engine), embedder=embedder, model=MODEL,
         drain_seconds=drain_seconds,
     ).search(query=query, person_id=None, target=_TARGET, depth="low", now_ms=NOW,
              people=people, social_off=())
@@ -313,18 +312,18 @@ async def test_handles_urls_and_ids_are_exact_and_the_nearest_match_goes_first(
 # --- the fallback, and coverage ----------------------------------------------------
 
 
-async def test_embedder_down_answers_partial_with_lexical_results(engine: Any) -> None:
+async def test_embedder_down_answers_partial_with_lexical_results(
+    recorded_metrics, engine: Any
+) -> None:
     await _node(engine, "lex", "ramen crawl tonight", SAME)
-    metrics = Metrics()
-    found = await _search(engine, "ramen crawl", embedder=FakeQueryEmbedder(fail=OSError()),
-                          metrics=metrics)
+    found = await _search(engine, "ramen crawl", embedder=FakeQueryEmbedder(fail=OSError()))
     assert _ids(found) == ["lex"]
     assert found.hits[0].path[0].how == "matched"
     assert found.status == "partial"
     empty = await _search(engine, "nothing like this",
-                          embedder=FakeQueryEmbedder(fail=OSError()), metrics=metrics)
+                          embedder=FakeQueryEmbedder(fail=OSError()))
     assert (empty.status, empty.hits) == ("partial", ())
-    assert metrics.get("nora_memory_search_total", status="partial") == 2
+    assert recorded_metrics.get('nora.memory.search', coverage="partial") == 2
 
 
 async def test_no_vectors_yet_falls_back_without_asking_the_embedder(engine: Any) -> None:
@@ -436,7 +435,9 @@ async def test_an_attachment_with_nothing_to_embed_does_not_hold_it_partial(
     assert (await _search(engine)).status == "ok"
 
 
-async def test_a_short_dense_scan_is_counted(engine: Any, monkeypatch: Any) -> None:
+async def test_a_short_dense_scan_is_counted(
+    recorded_metrics, engine: Any, monkeypatch: Any
+) -> None:
     """When `hnsw.max_scan_tuples` stops the scan before it finds the scope's
     vectors, the search says so on a counter (no content)."""
     rng = random.Random(11)
@@ -451,17 +452,16 @@ async def test_a_short_dense_scan_is_counted(engine: Any, monkeypatch: Any) -> N
     for i in range(3):
         # About 0.53 from the question: above `DENSE_FLOOR`, under the crowd.
         await _node(engine, f"mine{i}", "second", _spread(rng, 0.6))
-    metrics = Metrics()
-    found = await _search(engine, metrics=metrics)
+    found = await _search(engine)
     assert len(found.hits) == 3  # positive control: the whole scope is found
-    assert metrics.get("nora_memory_dense_short_total") == 0
+    assert recorded_metrics.get('nora.memory.dense.short') == 0
     # pgvector does not bound the initial scan (`ef_search`), only the
     # iterative one after it: both small, so the scan stops in the crowd.
     monkeypatch.setattr(memory_read, "HNSW_EF_SEARCH", 10)
     monkeypatch.setattr(memory_read, "HNSW_MAX_SCAN_TUPLES", 20)
-    found = await _search(engine, metrics=metrics)
+    found = await _search(engine)
     assert len(found.hits) < 3
-    assert metrics.get("nora_memory_dense_short_total") == 1
+    assert recorded_metrics.get('nora.memory.dense.short') == 1
 
 
 async def test_the_exact_read_is_served_by_the_trigram_index_for_every_term_kind(

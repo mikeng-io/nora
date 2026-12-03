@@ -7,18 +7,18 @@
   "target": "tests/unit/test_platform_observation_wired.py::test_a_retained_poll_survives_newer_unrelated_objects_in_the_assembler"
  },
  {
-  "name": "retained state resolves fresh instead of being treated as missing",
-  "file": "nora/engagement/context.py",
-  "old": "                    head = await traced_read(\n                        \"observations\", \"retained\",\n                        self._observations.head_for_handle(\n                            scope=SourceScope(\n                                platform=ref.platform, account_key=\"\",\n                                conversation_id=ref.conversation_id,\n                                thread=ref.thread),\n                            handle=ref.handle))",
-  "new": "                    head = None",
-  "target": "tests/unit/test_platform_observation_wired.py::test_a_late_vote_refreshes_the_retained_polls_current_state"
+   "name": "retained state resolves fresh instead of being treated as missing",
+   "file": "nora/engagement/context.py",
+   "old": "                    head = await self._observations.head_for_handle(\n                        scope=SourceScope(\n                            platform=ref.platform, account_key=\"\",\n                            conversation_id=ref.conversation_id,\n                            thread=ref.thread),\n                        handle=ref.handle)\n",
+   "new": "                    head = None\n",
+   "target": "tests/unit/test_platform_observation_wired.py::test_a_late_vote_refreshes_the_retained_polls_current_state"
  },
  {
-  "name": "an unresolved retained ref is silently dropped instead of marked",
-  "file": "nora/engagement/context.py",
-  "old": "                except Exception:\n                    log.exception(\"retained source read failed for %s\",\n                                  ref.handle[:16])\n                    self._metrics.inc(\n                        \"nora_errors_total\", stage=\"observations\",\n                        platform=msg.platform)\n                    head = None\n                out.append(RetainedSource(",
-  "new": "                except Exception:\n                    log.exception(\"retained source read failed for %s\",\n                                  ref.handle[:16])\n                    self._metrics.inc(\n                        \"nora_errors_total\", stage=\"observations\",\n                        platform=msg.platform)\n                    continue\n                if head is None:\n                    continue\n                out.append(RetainedSource(",
-  "target": "tests/unit/test_platform_observation_wired.py::test_scope_invalid_and_unresolvable_refs_are_explicit_never_dropped"
+   "name": "an unresolved retained ref is silently dropped instead of marked",
+   "file": "nora/engagement/context.py",
+   "old": "                except Exception:\n                    log.exception(\"retained source read failed for %s\",\n                                  ref.handle[:16])\n                    STAGE_UNAVAILABLE.add(1, {\"stage\": 'observations', \"platform\": msg.platform})\n                    head = None\n",
+   "new": "                except Exception:\n                    log.exception(\"retained source read failed for %s\",\n                                  ref.handle[:16])\n                    STAGE_UNAVAILABLE.add(1, {\"stage\": 'observations', \"platform\": msg.platform})\n                    continue\n                if head is None:\n                    continue\n",
+   "target": "tests/unit/test_platform_observation_wired.py::test_scope_invalid_and_unresolvable_refs_are_explicit_never_dropped"
  },
  {
   "name": "the grounder drops the retained lane",

@@ -122,7 +122,6 @@ class ToolDeps:
     persons: Any
     honcho: Any
     deliverer: Any
-    metrics: Any
     room: Room
     transit_source: Any
     route_source: Any = None
@@ -448,13 +447,13 @@ class ToolDeps:
     async def _lineage_target(self, tool: str) -> tuple[RenderRoom, RoomFacts, Any] | None:
         """This room's `RenderRoom` with its live roster read, the room's own"""
         if self.lineage is None:
-            _record(self.metrics, tool, "unavailable", reason="unwired")
+            _record(tool, "unavailable", reason="unwired")
             return None
         target = await self.lineage.read_room(
             platform=self.room.platform, conversation_id=self.bound_conversation_id
         )
         if target.room is None:
-            _record(self.metrics, tool, "unavailable", reason="room")
+            _record(tool, "unavailable", reason="room")
             return None
         view = await self.room.scope()
         return (
@@ -512,7 +511,7 @@ class ToolDeps:
     async def _shared_file_bytes(self, ref: ExternalFileRef) -> FileBytes | dict:
         """A shared file's bytes for `media_fetch` to look at, fetched afresh"""
         if self.external_files is None:
-            _record_media(self.metrics, "unavailable", reason="files_unwired")
+            _record_media("unavailable", reason="files_unwired")
             return {
                 "status": "unavailable",
                 "code": ref.handle,
@@ -522,13 +521,13 @@ class ToolDeps:
             return await self.external_files.fetch_bytes(ref=ref, accept=_LOOKABLE)
         except ExternalFileError as err:
             if err.reason == NOT_ACCEPTED:
-                _record_media(self.metrics, "not_an_image", reason="shared_file")
+                _record_media("not_an_image", reason="shared_file")
                 return {
                     "status": "not_an_image",
                     "code": ref.handle,
                     "note": self._not_lookable_note(ref.handle, err.kind),
                 }
-            _record_media(self.metrics, err.status, reason=f"file_{err.reason[:40]}")
+            _record_media(err.status, reason=f"file_{err.reason[:40]}")
             return {
                 "status": err.status,
                 "code": ref.handle,
@@ -539,7 +538,7 @@ class ToolDeps:
             }
         except Exception:
             log.exception("media_fetch: a shared file could not be fetched")
-            _record_media(self.metrics, "unavailable", reason="files_error")
+            _record_media("unavailable", reason="files_error")
             return {
                 "status": "unavailable",
                 "code": ref.handle,
@@ -570,7 +569,7 @@ class ToolDeps:
             now_ms=self._now_ms(),
         )
         if found.status == "unavailable" or (found.status == "nothing_found" and found.truncated):
-            _record_media(self.metrics, "unavailable", reason="files_lookup")
+            _record_media("unavailable", reason="files_lookup")
             return {
                 "status": "unavailable",
                 "code": hex_code,
@@ -579,7 +578,7 @@ class ToolDeps:
                 ),
             }
         if found.status == "ambiguous":
-            _record_media(self.metrics, "ambiguous", candidates=len(found.refs))
+            _record_media("ambiguous", candidates=len(found.refs))
             return {
                 "status": "ambiguous",
                 "code": hex_code,
@@ -589,7 +588,7 @@ class ToolDeps:
                 ),
             }
         if found.status == "nothing_found":
-            _record_media(self.metrics, "nothing_found", reason="files_code")
+            _record_media("nothing_found", reason="files_code")
             return {
                 "status": "nothing_found",
                 "code": hex_code,

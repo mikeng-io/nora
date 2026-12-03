@@ -37,15 +37,15 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from opentelemetry.metrics import get_meter
 
 from ..domain.prompt import escape_attr
 from ..instructions.frontmatter import parse_document
 from ..instructions.reload import DirectoryWatcher, Loaded
-from ..obs.metrics import Metrics
 
 log = logging.getLogger("nora.doctrine")
 
-RELOAD_FAILURES_COUNTER = "nora_doctrine_reload_failures_total"
+RELOAD_FAILURES_COUNTER = get_meter(__name__).create_counter("nora.doctrine.reload.failures")
 
 _REQUIRED = (
     "name", "description", "order", "applies_to", "version",
@@ -783,7 +783,7 @@ class DoctrineStore:
     def __init__(self, dir: Path, *, strict: bool = True, reload: str = "mtime",
                  canary: str = "", display_name: str = "you", trigger: str = "",
                  language_hint: str = "", tool_names: Sequence[str] = (),
-                 metrics: Metrics) -> None:
+                 ) -> None:
         # `tool_names` is what the tool-catalogue gate checks BACKTICKED text
         # against; the structural half of that gate (bare snake_case) runs
         # whether or not it is supplied, so an omitted list narrows the check
@@ -805,7 +805,7 @@ class DoctrineStore:
         # exactly what it always counted, and so a Dreamer failure can never be
         # attributed to the doctrine.
         self._watcher: DirectoryWatcher[tuple[DoctrineSection, ...]] = DirectoryWatcher(
-            self._dir, scan=self._scan, metrics=metrics, subject="doctrine",
+            self._dir, scan=self._scan, subject="doctrine",
             failure_counter=RELOAD_FAILURES_COUNTER, error=DoctrineError,
             log=log, glob="**/*.md", reload=reload,
         )

@@ -42,7 +42,6 @@ from nora.domain.management import Actor, ActorKind, Scope, ScopeKind
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.otp import SqlOtpStore
-from nora.obs.metrics import Metrics
 from nora.people import AccountSessions, PortalScopes, wire
 from nora.people.app.holder_link import HolderLinkService
 from nora.persons import Persons
@@ -350,7 +349,7 @@ async def world(pg_module_url, ory, aiohttp_client, tmp_path):
                 bindings=services.bindings, registry=services.registry,
                 adapters={"signal": adapter}, records=FakeRecordStore(),
                 doctrine_store=doctrine, canary="generated-canary",
-                metrics=Metrics(), secret=b"generated-otp-key",
+                secret=b"generated-otp-key",
                 ttl=timedelta(minutes=5), max_attempts=5, max_per_hour=20,
                 max_per_day=40, clock=lambda: datetime.now(UTC))
             documents = SqlDocumentStore(engine)

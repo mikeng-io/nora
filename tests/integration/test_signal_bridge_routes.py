@@ -1030,7 +1030,6 @@ async def test_otp_send_end_to_end_same_pending_row_redacted(bridge_app):
     from nora.domain.ports import ConversationTarget
     from nora.engagement.stages import deliver
     from nora.infra.sql.audit import SqlRecordStore
-    from nora.obs.metrics import Metrics
     from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 
     bridge, client, daemon = bridge_app
@@ -1049,7 +1048,7 @@ async def test_otp_send_end_to_end_same_pending_row_redacted(bridge_app):
             loaded_at=0.0),
         canary="CANARY", tag_id=f"otp-{cid}", nora_sender_id=OWN,
         conversation_id=ROOM, budgets={"send_reply": 1},
-        terminal=frozenset(), metrics=Metrics(), audience=ONE_TIME_CODE,
+        terminal=frozenset(), audience=ONE_TIME_CODE,
         composer=None)
     ok = await handle.deliverer.deliver(
         "314159 is your Nora sign-in code. It expires in 5 minutes. "
@@ -1083,7 +1082,6 @@ async def test_live_invocation_bound_by_deliverer_record_first(bridge_app):
     from nora.domain.ports import ConversationTarget
     from nora.engagement.stages import deliver
     from nora.infra.sql.audit import SqlRecordStore
-    from nora.obs.metrics import Metrics
     from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 
     bridge, client, daemon = bridge_app
@@ -1099,7 +1097,7 @@ async def test_live_invocation_bound_by_deliverer_record_first(bridge_app):
             loaded_at=0.0),
         canary="CANARY", tag_id="live-tag-1", nora_sender_id=OWN,
         conversation_id=ROOM, budgets={"send_reply": 1},
-        terminal=frozenset(), metrics=Metrics(), audience="tag",
+        terminal=frozenset(), audience="tag",
         composer=None)
     assert await handle.deliverer.deliver("spoken reply") is True
     assert len(daemon.sent) == 1
@@ -1146,7 +1144,6 @@ async def test_uncertain_send_reaches_deliverer_as_uncertain(bridge_app):
     from nora.domain.ports import ConversationTarget
     from nora.engagement.stages import deliver
     from nora.infra.sql.audit import SqlRecordStore
-    from nora.obs.metrics import Metrics
     from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 
     bridge, client, daemon = bridge_app
@@ -1163,7 +1160,7 @@ async def test_uncertain_send_reaches_deliverer_as_uncertain(bridge_app):
             loaded_at=0.0),
         canary="CANARY", tag_id="live-tag-unc", nora_sender_id=OWN,
         conversation_id=ROOM, budgets={"send_reply": 1},
-        terminal=frozenset(), metrics=Metrics(), audience="tag",
+        terminal=frozenset(), audience="tag",
         composer=None)
     daemon.drop_next_rpc = 1  # send lands, answer lost
     assert await handle.deliverer.deliver("maybe landed") is False
@@ -1284,45 +1281,7 @@ def _envelope(sk: str, receipt: dict | None):
         attachments=(), trace={}, receipt=receipt, admission_rev=0)
 
 
-# ---- app-initiated action trace links (W3C, standard headers) -----------------
-
-
-async def test_action_post_links_the_deliver_span_to_the_caller(
-        bridge_app, exported_spans):
-    """The ENTIRE action path proves its lineage: `BridgeAdapter._post`
-    injects the ambient span's `traceparent`, the shared `/v1/actions`
-    boundary parses it into an OTel `Link`, and the bridge's `queue.deliver`
-    bounded ROOT carries it — a real authenticated POST, no fabricated
-    context (docs/design/platform/README.md)."""
-    bridge, client, daemon = bridge_app
-    owner = await _work_owner(bridge, generation=3)
-
-    from opentelemetry import trace
-
-    from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
-
-    adapter = BridgeAdapter(
-        "signal",
-        BridgeEndpoint(base_url=str(client.make_url("")).rstrip("/"),
-                       token="test-token"),  # noqa: S106 — fixture secret
-        owner=None)
-    tracer = trace.get_tracer("test.action.attempt")
-    with tracer.start_as_current_span("test.attempt") as attempt:
-        out = await adapter._post("/v1/actions", _send("a-link", owner))
-    await adapter.close()
-    assert out["state"] == "confirmed"
-    assert len(daemon.sent) == 1
-
-    attempt_ctx = attempt.get_span_context()
-    deliver = next(
-        s for s in exported_spans.get_finished_spans()
-        if s.name == "queue.deliver")
-    assert deliver.parent is None or not deliver.parent.is_valid
-    link = next(
-        (lnk for lnk in deliver.links
-         if lnk.context.trace_id == attempt_ctx.trace_id
-         and lnk.context.span_id == attempt_ctx.span_id), None)
-    assert link is not None
+# ---- app-initiated actions with untrusted context -----------------
 
 
 async def test_an_invalid_or_absent_action_context_never_blocks(
@@ -1346,7 +1305,7 @@ async def test_an_invalid_or_absent_action_context_never_blocks(
     assert len(daemon.sent) == 3
 
     delivers = [s for s in exported_spans.get_finished_spans()
-                if s.name == "queue.deliver"]
+                if s.name == "bridge.deliver"]
     assert len(delivers) == 3
     assert all(not s.links for s in delivers)
 

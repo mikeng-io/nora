@@ -65,12 +65,14 @@ import asyncio
 import json
 import logging
 import re
-import time
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 from xml.sax.saxutils import escape
 
+from opentelemetry import trace as otel_trace
+from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 from pydantic import BaseModel, Field
 
 from nora.domain.blocks import (
@@ -87,9 +89,12 @@ from nora.domain.ports import RecordStore
 from nora.domain.prompt import age as _age
 from nora.domain.prompt import one_line as _one_line
 from nora.domain.provenance import instruction_sha256
-from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, span
+from nora.obs.logging import STAGE_UNAVAILABLE
 from nora.persons import Persons
+
+_meter = get_meter(__name__)
+_RELEVANCE_GATE = _meter.create_counter("nora.relevance.gate")
+
 
 log = logging.getLogger("nora.ingest.relevance_gate")
 
@@ -101,7 +106,7 @@ Verdict = Literal["go", "no_go"]
 VerdictSource = Literal["model", "fail_closed"]
 
 #: The fail-closed reasons, one label per distinguishable failure. This tuple
-#: IS the metric's label vocabulary — `nora/obs/metric_specs.py` reads it from
+#: IS the metric's label vocabulary — `the instrument declaration` reads it from
 #: here rather than restating it, because a hand-copied vocabulary drifts.
 GATE_ERROR_KINDS: tuple[str, ...] = (
     "call_failed",     # transport error, provider refusal — never reached a body
@@ -259,7 +264,6 @@ class GateVerdict:
     @property
     def admits(self) -> bool:
         return self.verdict == "go"
-
 
 def _fail_closed(kind: str, *, finish_reason: str = "") -> GateVerdict:
     return GateVerdict(
@@ -507,7 +511,6 @@ class RelevanceGate:
         client: ModelClient,
         prompts: PromptSource,
         records: RecordStore,
-        metrics: Metrics,
         persons: Persons | None = None,
         standing: StandingReader | None = None,
         transcript_limit: int = 40,
@@ -524,7 +527,6 @@ class RelevanceGate:
         self._capabilities = capabilities
         self._prompts = prompts
         self._records = records
-        self._metrics = metrics
         # The same join every other transcript builder runs. A gate blind to
         # media does not merely render less — it under-admits exactly the
         # windows a photo prompted, because `render_context` drops a row whose
@@ -553,33 +555,17 @@ class RelevanceGate:
         # property of THIS class, provable against a client that never
         # returns, instead of a property of the wiring.
         self._call_timeout_seconds = call_timeout_seconds
-
     def _emit(self, verdict: GateVerdict, platform: str, conversation_id: str) -> None:
         """Write ONE verdict to the wire on every path — model and
         fail-closed alike.
-
-        `conversation_id` is carried here only to reach `_count`: the span
-        already has it as `nora.conversation_id`, set at span start. It is a
-        REQUIRED positional rather than a defaulted keyword because
-        `Metrics.inc` fills a missing declared label with `""` instead of
-        raising (`_full_labels`), so a forgotten call site would emit a series
-        that looks attributable and is not — the exact failure the label
-        exists to remove. A signature that cannot be called without it is the
-        only part of this that a test cannot be written around.
-
         The verdict JSON is the gate's OWN output, safe for the wire (no room
-        content), and WITHOUT it the span renders in Langfuse as a bare
+        content), and WITHOUT it the span renders in SigNoz as a bare
         rectangle — usage and latency, no readable payload. The early returns
         (`no_context`, `no_instruction`) emit the same tiny document, with
         `finish_reason=""` saying «the model never answered».
         """
-        annotate(**{
-            # The gate's own verdict JSON, safe for the wire (no room
-            # content) — already includes `finish_reason` (`_verdict_json`'s
-            # own docstring). Plain `annotate()`, not `annotate_generation()`:
-            # this span is not itself a generation span; the model call opens
-            # its own child span inside `_RelevanceGateModelClient.complete()`
-            # (`nora.agent.telemetry`).
+        otel_trace.get_current_span().set_attributes({
+            # The verdict JSON carries the measured finish reason.
             "nora.relevance_gate.verdict_json": _verdict_json(verdict),
             "nora.relevance_gate.verdict": verdict.verdict,
             # OTel attributes cannot carry `None`: an absent score is
@@ -591,6 +577,10 @@ class RelevanceGate:
             "nora.relevance_gate.source": verdict.source,
             "nora.relevance_gate.error_kind": verdict.error_kind or "",
         })
+        if verdict.source == "fail_closed":
+            span = otel_trace.get_current_span()
+            span.set_attribute("error.type", verdict.error_kind or "call_failed")
+            span.set_status(otel_trace.StatusCode.ERROR)
         self._count(verdict, platform, conversation_id)
 
     async def decide(self, *, platform: str, conversation_id: str) -> GateVerdict:
@@ -605,75 +595,60 @@ class RelevanceGate:
         its due windows serially, so an unbounded call is not one slow window,
         it is that room refusing tags and every other room going unjudged.
         """
-        with span(
+        with otel_trace.get_tracer(__name__).start_as_current_span(
             "relevance_gate",
-            # A ROOT: the trigger is driven from the runtime loop, not from
-            # under a turn, so nothing above it opens a span. It must be set
-            # AT START or `build_sampler` decides without it and the trace is
-            # dropped, and the gate is the path where a dropped trace hurts
-            # most: nobody is waiting on it, so an unmeasured gate failure
-            # has no human to notice it.
-            #
-            # `"generation"`, not `"plumbing"`, even though a fail-closed
-            # verdict may never reach the model — a gate refused before the
-            # call is still a gate decision worth seeing, DEC-141's point
-            # about a tag refused at admission, one path over. This span is
-            # not itself shaped like a generation (no `model=`, no
-            # GenAI attributes) — the model call, when one happens, opens
-            # its OWN child span inside `_RelevanceGateModelClient.complete`
-            # (`nora.agent.telemetry.start_raw_model_span`), which is the
-            # thing R-76's `TRACE_KIND` label describes: whether
-            # a model call CAN happen under this root, not whether this
-            # exact span is one.
-            **{
-                TRACE_KIND: "generation",
-                "nora.conversation_id": conversation_id,
+            attributes={
+                GEN_AI_CONVERSATION_ID: conversation_id,
                 "nora.platform": platform,
             },
-        ):
-            transcript = await self._read_transcript(platform, conversation_id)
-            if transcript is None:
-                self._emit(_fail_closed("no_context"), platform, conversation_id)
-                return _fail_closed("no_context")
-            instruction = self._instruction()
-            if instruction is None:
-                self._emit(_fail_closed("no_instruction"), platform, conversation_id)
-                return _fail_closed("no_instruction")
-            standing = await self._read_standing(platform, conversation_id)
-            system = build_system_prompt(instruction.text, self._capabilities)
-            prompt = build_user_message(render_context(
-                transcript, standing, window=self._transcript_limit,
-            ))
-            # The digest is retained regardless — the retained transcript
-            # re-derives the prompt exactly. The prompt ALSO reaches a span by
-            # a separate path: `_ask` hands `system`/`prompt` to
-            # `self._client.complete`, whose production implementation
-            # (`_RelevanceGateModelClient`) passes them into
-            # `nora.agent.telemetry.start_raw_model_span`, which Strands
-            # records as real `gen_ai.system.message`/`.user.message` span
-            # events — the room's own words, and every room's, including ones
-            # Nora does not serve, UNSCREENED. The gate's evaluation mapper
-            # needs exactly this.
-            annotate(**{
-                # The INSTRUCTION, separately from the whole prompt: the digest
-                # below hashes the room too, so it cannot fingerprint what the
-                # gate was told across windows.
-                "nora.relevance_gate.instruction_version": instruction.version,
-                "nora.relevance_gate.instruction_sha256": instruction.sha256,
-                "nora.relevance_gate.prompt_sha256": instruction_sha256(system + prompt),
-                "nora.relevance_gate.transcript_rows": len(transcript),
-                # Whether the gate was told what she can call, on the trace
-                # that carries the verdict: a run of no_go verdicts reads very
-                # differently depending on this.
-                "nora.relevance_gate.capabilities": bool(self._capabilities),
-                "nora.relevance_gate.standing": standing is not None,
-            })
-            verdict = await self._ask(system, prompt)
-            self._emit(verdict, platform, conversation_id)
-            return verdict
+        ) as otel_span:
+            try:
+                transcript = await self._read_transcript(platform, conversation_id)
+                if transcript is None:
+                    self._emit(_fail_closed("no_context"), platform, conversation_id)
+                    return _fail_closed("no_context")
+                instruction = self._instruction()
+                if instruction is None:
+                    self._emit(_fail_closed("no_instruction"), platform, conversation_id)
+                    return _fail_closed("no_instruction")
+                standing = await self._read_standing(platform, conversation_id)
+                system = build_system_prompt(instruction.text, self._capabilities)
+                prompt = build_user_message(render_context(
+                    transcript, standing, window=self._transcript_limit,
+                ))
+                # The digest is retained regardless — the retained transcript
+                # re-derives the prompt exactly. The prompt ALSO reaches a span by
+                # a separate path: `_ask` hands `system`/`prompt` to
+                # `self._client.complete`, whose production implementation
+                # (`_RelevanceGateModelClient`) passes them into
+                # `nora.agent.telemetry.start_raw_model_span`, which Strands
+                # records as real `gen_ai.system.message`/`.user.message` span
+                # events — the room's own words, and every room's, including ones
+                # Nora does not serve, UNSCREENED. The gate's evaluation mapper
+                # needs exactly this.
+                otel_trace.get_current_span().set_attributes({
+                    # The INSTRUCTION, separately from the whole prompt: the digest
+                    # below hashes the room too, so it cannot fingerprint what the
+                    # gate was told across windows.
+                    "nora.relevance_gate.instruction_version": instruction.version,
+                    "nora.relevance_gate.instruction_sha256": instruction.sha256,
+                    "nora.relevance_gate.prompt_sha256": instruction_sha256(system + prompt),
+                    "nora.relevance_gate.transcript_rows": len(transcript),
+                    # Whether the gate was told what she can call, on the trace
+                    # that carries the verdict: a run of no_go verdicts reads very
+                    # differently depending on this.
+                    "nora.relevance_gate.capabilities": bool(self._capabilities),
+                    "nora.relevance_gate.standing": standing is not None,
+                })
+                verdict = await self._ask(system, prompt)
+                self._emit(verdict, platform, conversation_id)
+                return verdict
+            except BaseException as exc:
+                otel_span.set_attribute("error.type", type(exc).__qualname__)
+                otel_span.set_status(otel_trace.StatusCode.ERROR)
+                raise
 
     async def _ask(self, system: str, prompt: str) -> GateVerdict:
-        started = time.perf_counter()
         try:
             completion = await asyncio.wait_for(
                 self._client.complete(system=system, prompt=prompt),
@@ -695,17 +670,6 @@ class RelevanceGate:
         except Exception:
             log.exception("relevance gate call failed; failing closed")
             return _fail_closed("call_failed")
-        finally:
-            # EVERY exit, including the two failures — `nora_debrief_seconds`'s
-            # rule one stage over: a latency series that records only successes
-            # describes the path that already works. The timeout samples are
-            # CENSORED at the ceiling (a call cut at 20s may have wanted 45),
-            # so this reads as «how long the gate is willing to wait», and the
-            # top bucket paired with `{kind="timeout"}` is what says the
-            # ceiling is the binding constraint rather than the provider.
-            self._metrics.observe(
-                "nora_relevance_gate_seconds", time.perf_counter() - started,
-            )
         if completion.finish_reason == "length":
             # NOT parsed. See the module docstring: a truncated JSON body can
             # parse into something shorter and wrong. The REAL stop reason
@@ -795,9 +759,7 @@ class RelevanceGate:
             ))
         except Exception:
             log.exception("relevance gate transcript read failed; failing closed")
-            self._metrics.inc(
-                "nora_errors_total", stage="relevance_gate_context", platform=platform,
-            )
+            STAGE_UNAVAILABLE.add(1, {"stage": 'relevance_gate_context', "platform": platform})
             return None
         if self._media_join is not None:
             # Fail-SOFT, like the standing fold's: this runs before a cheap
@@ -826,9 +788,7 @@ class RelevanceGate:
             )
         except Exception:
             log.exception("relevance gate standing read failed")
-            self._metrics.inc(
-                "nora_errors_total", stage="relevance_gate_standing", platform=platform,
-            )
+            STAGE_UNAVAILABLE.add(1, {"stage": 'relevance_gate_standing', "platform": platform})
             return None
         # The BODY AND ITS AGE. The instruction's fourth category — «a
         # commitment SHE made that is being followed up … only the standing
@@ -844,16 +804,12 @@ class RelevanceGate:
             # in the same series as a chosen one is R-23's bug: the healthy
             # outcome and the broken one become indistinguishable exactly when
             # someone needs to tell them apart.
-            self._metrics.inc(
-                "nora_relevance_gate_errors_total",
-                kind=verdict.error_kind or "call_failed", platform=platform,
-                conversation_id=conversation_id,
-            )
             return
-        self._metrics.inc(
-            "nora_relevance_gate_total", verdict=verdict.verdict, platform=platform,
-            conversation_id=conversation_id,
-        )
+        _RELEVANCE_GATE.add(1, {
+            "verdict": verdict.verdict,
+            "platform": platform,
+            "conversation_id": conversation_id,
+        })
 
 
 def parse_verdict(raw: str) -> GateVerdict:

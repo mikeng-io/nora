@@ -30,7 +30,7 @@ from nora.domain.ticks import (
     tick_of_ms,
     tick_start_ms,
 )
-from nora.obs.metrics import Metrics
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from tests.fakes import dreamer_runtime_for
 
 
@@ -52,10 +52,10 @@ def _executor(runtime: DreamerRuntime, runner: _Runner) -> SubconsciousExecutor:
     return SubconsciousExecutor(runtime=runtime, runner=runner)
 
 
-def _runtime(metrics: Metrics | None = None) -> DreamerRuntime:
+def _runtime(metrics: RecordedMetrics | None = None) -> DreamerRuntime:
     return dreamer_runtime_for(
         models=SimpleNamespace(create=lambda: object()),
-        retry=None, metrics=metrics or Metrics(),
+        retry=None, metrics=metrics or metric_readback(),
     )
 
 
@@ -157,7 +157,7 @@ async def test_the_session_body_is_not_reachable_without_run():
     from nora.app.cognition_wiring import build_cognition_runner
     with pytest.raises(ValueError, match="DreamerRuntime"):
         build_cognition_runner(
-            cfg=SimpleNamespace(), models=None, retry=None, metrics=Metrics(),
+            cfg=SimpleNamespace(), models=None, retry=None,
             tools=SimpleNamespace(tool_param_names=lambda: {}),
             instructions=None, store=None, stimulus_store=None,
             note_titles=None, room_proactive=None, notes=None, events=None,
@@ -214,7 +214,7 @@ async def test_a_composed_tick_reaches_the_session_only_through_the_lane():
     runtime = _runtime()
     executor = _executor(runtime, runner)
     ev = WakeEvaluator(
-        store=store, units=lambda: ("u1",), metrics=Metrics(),
+        store=store, units=lambda: ("u1",),
         policy=WakePolicy(
             quiet_seconds=0, cue_quiet_seconds=0, batch_max=10,
             max_age_seconds=3600, cooldown_seconds=0,

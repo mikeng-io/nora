@@ -19,7 +19,6 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.gatherings import SqlGatheringStore
 from nora.infra.sql.schema import COMPREHEND_RESULT as RESULT
 from nora.infra.sql.schema import EVENTS
-from nora.obs.metrics import Metrics
 from nora.testing.memory_graph import FakeMemoryGraph
 from tests.unit.cognition_rig import NOW, RECORDS, Stores
 from tests.unit.cognition_rig import session as rig_session
@@ -80,7 +79,7 @@ async def test_receipt_boundary_crash_restart_retry_does_not_duplicate(clean_pg_
 
         records.load = load
         graph = FakeMemoryGraph()
-        memory = WakeMemory(graph=graph, records=records, metrics=Metrics())
+        memory = WakeMemory(graph=graph, records=records)
         stores = SqlStores(engine, records)
         answers = []
 

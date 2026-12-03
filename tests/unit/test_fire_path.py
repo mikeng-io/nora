@@ -42,7 +42,7 @@ from nora.domain.ports import (
     SteamPlayerState,
 )
 from nora.domain.reminders import Reminder, ReminderCaps, ReminderState
-from nora.obs.metrics import Metrics
+from nora.obs.logging import report_stage_unavailable
 from nora.persons import Persons
 from nora.policy import Conversation, Policy, permissive_policy
 from nora.testing import (
@@ -54,6 +54,7 @@ from nora.testing import (
     ScriptedTurn,
 )
 from nora.testing.fakes import FakeMemoryStore, FakeRecordStore
+from nora.testing.metrics import RecordedMetrics, metric_readback
 from nora.testing.reminders import FakeReminderStore
 
 T0 = datetime(2026, 8, 8, 19, 0, tzinfo=UTC)
@@ -94,8 +95,8 @@ def memory_store() -> FakeMemoryStore:
 
 
 @pytest.fixture
-def metrics() -> Metrics:
-    return Metrics()
+def metrics() -> RecordedMetrics:
+    return metric_readback()
 
 
 @pytest.fixture
@@ -104,14 +105,14 @@ def fire_path(
     record_store: FakeRecordStore,
     memory_store: FakeMemoryStore,
     doctrine_store,
-    metrics: Metrics,
+    metrics: RecordedMetrics,
 ) -> FirePath:
     """The model-side collaborators (`runner`, `adapter`, `registry`) are None
     because this test never calls `run()` — `build_context` touches none of
     them. Everything `build_context` DOES touch is real."""
     return FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -189,7 +190,7 @@ async def test_an_unmapped_requester_leaves_the_tagger_none(
 
 async def test_build_context_chases_an_unresolved_quote_within_the_window(
     persons: Persons, record_store: FakeRecordStore, memory_store: FakeMemoryStore,
-    doctrine_store, metrics: Metrics,
+    doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """DEC-195 on the fire path's shape: a
     participation occasion carries no single triggering message
@@ -219,12 +220,12 @@ async def test_build_context_chases_an_unresolved_quote_within_the_window(
     ))
     path = FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                 # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=10, limits={},
         timeout_seconds=120.0, clock=lambda: T0,
-        quote_window=QuoteWindow(audit=record_store, metrics=metrics),
+        quote_window=QuoteWindow(observer=report_stage_unavailable, audit=record_store),
     )
 
     ctx = await path.build_context(participation_occasion(
@@ -382,7 +383,7 @@ def _fire_path(
     *,
     doctrine_store,
     persons: Persons,
-    metrics: Metrics,
+    metrics: RecordedMetrics,
     runner,
     adapter: _FireAdapter | None = None,
     adapters: dict | None = None,
@@ -414,7 +415,7 @@ def _fire_path(
         persons=persons,
         records=records if records is not None else FakeRecordStore(),
         memory=memory if memory is not None else FakeMemoryStore(),
-        doctrine_store=doctrine_store, metrics=metrics, runner=runner,
+        doctrine_store=doctrine_store, runner=runner,
         adapters=adapters if adapters is not None else {
             "signal": adapter if adapter is not None else _FireAdapter()
         },
@@ -433,7 +434,8 @@ def _fire_path(
 
 
 async def test_a_fire_turn_cut_off_between_messages_is_counted_as_partial(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """DEC-42's observable, on the path that needs it most.
 
@@ -455,15 +457,16 @@ async def test_a_fire_turn_cut_off_between_messages_is_counted_as_partial(
 
     assert adapter.texts == ["一", "二"]
     assert outcome == "sent"                        # delivered, so `sent`
-    assert metrics.get(
-        "nora_partial_replies_total", reason="limit_total_tokens", platform="signal",
+    assert recorded_metrics.get(
+        'nora.partial.replies', reason="limit_total_tokens", platform="signal",
     ) == 1
     # NOT silent, and that is the whole point.
-    assert metrics.get("nora_silent_failures_total", reason="limit_total_tokens") == 0
+    assert recorded_metrics.get('nora.silent.failures', reason="limit_total_tokens") == 0
 
 
 async def test_a_timeout_after_the_reminder_went_out_is_a_partial_delivery(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The contradiction `docs/operations/runbook.md` sends an operator into: the invoke stage
     counts `invocation_timeout` for a turn that was NOT silent, while `_turn`
@@ -482,15 +485,16 @@ async def test_a_timeout_after_the_reminder_went_out_is_a_partial_delivery(
 
     assert adapter.texts == ["一", "二"]
     assert outcome == "sent"
-    assert metrics.get("nora_partial_replies_total", reason="invocation_failed") == 1
+    assert recorded_metrics.get('nora.partial.replies', reason="invocation_failed") == 1
     # The timeout is still counted as itself, under the heartbeat's audience.
-    assert metrics.get(
-        "nora_silent_failures_total", reason="invocation_timeout", audience="heartbeat",
+    assert recorded_metrics.get(
+        'nora.silent.failures', reason="invocation_timeout", audience="heartbeat",
     ) == 1
 
 
 async def test_a_complete_fire_turn_is_never_counted_as_partial(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The control for the observable itself: a reminder that arrived whole must
     leave the counter alone, or every delivered reminder reads as a truncation."""
@@ -502,37 +506,12 @@ async def test_a_complete_fire_turn_is_never_counted_as_partial(
     assert await path.run([_reminder()]) == "sent"
     for reason in ("limit_turns", "limit_total_tokens", "invocation_failed",
                    "pipeline_error"):
-        assert metrics.get("nora_partial_replies_total", reason=reason) == 0
-
-
-async def test_the_two_shared_llm_series_say_the_heartbeat_was_speaking(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """A fire turn must not silently move a tag-path series. The histogram would
-    mix samples bounded by `[heartbeat] timeout_seconds` with tag samples bounded
-    by `[llm] timeout_seconds`, and the alarm on
-    `nora_llm_stop_reason_total{reason=~"limit_.*"}` could not aim an
-    investigation at a turn it cannot attribute to a path.
-    """
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        runner=FakeAgentRunner(_send_turns("記得食藥")),
-    )
-
-    await path.run([_reminder()])
-
-    assert metrics.get(
-        "nora_llm_stop_reason_total", reason="end_turn", audience="heartbeat",
-    ) == 1
-    assert metrics.get(
-        "nora_llm_stop_reason_total", reason="end_turn", audience="tag",
-    ) == 0
-    assert len(metrics.observations("nora_llm_latency_seconds", audience="heartbeat")) == 1
-    assert metrics.observations("nora_llm_latency_seconds", audience="tag") == []
+        assert recorded_metrics.get('nora.partial.replies', reason=reason) == 0
 
 
 async def test_a_fault_before_the_model_is_counted_as_a_heartbeat_handler_error(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The handler-error probe on the fire path. Everything between `resolve_identity`
     and `build_tag_message` runs before any counter moves, so a wiring fault
@@ -547,13 +526,14 @@ async def test_a_fault_before_the_model_is_counted_as_a_heartbeat_handler_error(
     )
 
     assert await path.run([_reminder()]) == "failed_error"
-    assert metrics.get(
-        "nora_silent_failures_total", reason="handler_error", audience="heartbeat",
+    assert recorded_metrics.get(
+        'nora.silent.failures', reason="handler_error", audience="heartbeat",
     ) == 1
 
 
 async def test_a_feedback_failure_names_the_platform_it_happened_on(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """`nora_errors_total` declares `(stage, platform)`. An increment that omits
     the platform records `platform=""` and is invisible to an operator filtering
@@ -569,13 +549,14 @@ async def test_a_feedback_failure_names_the_platform_it_happened_on(
     # The reminder still arrived; only her memory of saying it did not.
     assert await path.run([_reminder()]) == "sent"
     assert adapter.texts == ["記得食藥"]
-    assert metrics.get(
-        "nora_errors_total", stage="fire_feedback", platform="signal",
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="fire_feedback", platform="signal",
     ) == 1
 
 
 async def test_a_peer_card_outage_does_not_cost_the_reminder(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """DEFENSIVE. The shipped `HonchoClient.peer_card` returns `[]` on
     failure, so this is unreachable today — and at-most-once is what makes it
@@ -592,8 +573,8 @@ async def test_a_peer_card_outage_does_not_cost_the_reminder(
 
     assert await path.run([_reminder()]) == "sent"
     assert adapter.texts == ["記得食藥"]
-    assert metrics.get(
-        "nora_errors_total", stage="fire_peer_card", platform="signal",
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="fire_peer_card", platform="signal",
     ) == 1
 
 
@@ -605,7 +586,7 @@ async def test_a_peer_card_outage_does_not_cost_the_reminder(
 
 
 async def test_a_reminder_whose_requester_left_identity_toml_sends_nothing(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The fire-time identity re-check, pinned on `run()` rather than on
     `build_context`.
@@ -635,18 +616,17 @@ async def test_a_reminder_whose_requester_left_identity_toml_sends_nothing(
     # Nothing reached the group, and the model was never asked anything.
     assert adapter.sent == []
     assert runner.invocations == 0
-    # Nothing was counted. Read with NO labels, which `Metrics.get` sums over
+    # Nothing was counted. Read with NO labels, which `RecordedMetrics.get` sums over
     # every dimension — an assertion naming a reason would pass against a turn
     # that raised under a different one.
-    for series in ("nora_silent_failures_total", "nora_llm_stop_reason_total",
-                   "nora_partial_replies_total", "nora_replies_total",
-                   "nora_errors_total"):
+    for series in ("nora.silent.failures",
+                   "nora.partial.replies", "nora.agent.replies",
+                   "nora.stage.unavailable"):
         assert metrics.get(series) == 0, series
-    assert metrics.observations("nora_llm_latency_seconds") == []
 
 
 async def test_an_occasion_nobody_asked_for_still_speaks(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """A person-less occasion (DEC-97's shape), on the real turn rather than
     through a stub.
@@ -686,7 +666,7 @@ async def test_an_occasion_nobody_asked_for_still_speaks(
 
 
 async def test_an_occasion_that_names_a_missing_person_is_still_refused(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The control for the test above: relaxing the identity re-check for a person-LESS occasion
     must not relax it for one that names somebody who has left identity.toml.
@@ -714,7 +694,8 @@ async def test_an_occasion_that_names_a_missing_person_is_still_refused(
 
 
 async def test_the_fire_path_hands_its_tools_the_turn_provenance(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """R-39, pinned at the ONE place that connects it to production.
 
@@ -752,13 +733,13 @@ async def test_the_fire_path_hands_its_tools_the_turn_provenance(
     assert await path.run([_reminder()]) == "sent"
     assert adapter.texts == ["記得食藥"]
 
-    # The refusal is the assertion; the empty store is what makes it mean
-    # something (a refusal that still wrote the row would satisfy a
-    # status-only check and lose nothing but the truth).
-    assert metrics.get("nora_reminders_created_total", status="fire_turn") == 1
-    assert metrics.get("nora_reminders_created_total", status="created") == 0
+    # Check the refusal and its lack of a write.
+    assert recorded_metrics.get(
+        'nora.reminders.created', outcome="unavailable", reason="fire_turn",
+    ) == 1
+    assert recorded_metrics.get('nora.reminders.created', outcome="ok", reason="created") == 0
     assert await store.count_pending("miles") == 0
-    assert metrics.get("nora_tool_calls_total", tool="remind", status="refused") == 1
+    assert recorded_metrics.get('nora.tool.calls', tool="remind", status="refused") == 1
 
 
 def test_the_audience_label_is_the_one_constant_every_fire_counter_carries() -> None:
@@ -949,7 +930,7 @@ class _DiscordFireAdapter(_FireAdapter):
 
 
 async def test_a_fire_turn_speaks_on_the_platform_the_occasion_names(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """Fire-path eligibility is explicitly NOT platform-specific, so a reminder
     owed in a Discord channel fires there.
@@ -983,7 +964,8 @@ async def test_a_fire_turn_speaks_on_the_platform_the_occasion_names(
 
 
 async def test_a_fire_turn_for_an_unwired_platform_fails_rather_than_speaking(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The absent-route case, and why `_adapter_for` raises rather than falling
     back: speaking a reminder into a room on another platform is worse than not
@@ -1003,8 +985,8 @@ async def test_a_fire_turn_for_an_unwired_platform_fails_rather_than_speaking(
 
     assert outcome == fire_module.FAILED_ERROR
     assert signal_adapter.sent == [], "an unroutable occasion must not fall back"
-    assert metrics.get(
-        "nora_silent_failures_total", reason="handler_error", audience="heartbeat",
+    assert recorded_metrics.get(
+        'nora.silent.failures', reason="handler_error", audience="heartbeat",
     ) >= 1.0
 
 
@@ -1014,7 +996,7 @@ async def test_a_fire_turn_for_an_unwired_platform_fails_rather_than_speaking(
 
 
 async def test_run_dispatches_by_kind_not_by_row_order(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """Two kinds due for the same requester+conversation become two turns
     (the heartbeat's `_by_turn` key includes kind), whatever the sort order."""
@@ -1031,7 +1013,7 @@ async def test_run_dispatches_by_kind_not_by_row_order(
 
 
 async def test_unregistered_kind_fails_closed(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """An unknown `kind` on a due row is a wiring bug: `run` raises BEFORE
     speak, and nothing reaches the group. The heartbeat's per-group guard
@@ -1046,7 +1028,7 @@ async def test_unregistered_kind_fails_closed(
 
 
 async def test_legacy_reminder_row_still_fires_after_the_kind_columns_land(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """A row written BEFORE DEC-139
     (no kind — defaults to "reminder", no payload) round-trips and fires
@@ -1076,7 +1058,7 @@ async def _fire_path_with_standing(
     call `build_context` only."""
     return FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -1120,6 +1102,7 @@ async def test_the_fire_path_renders_the_conversations_position(
 
 
 async def test_a_hanging_standing_read_cannot_wedge_a_fire_turn(
+    recorded_metrics,
     persons, record_store, memory_store, doctrine_store, metrics,
 ) -> None:
     """**An unbounded read here wedges the conversation.**
@@ -1145,7 +1128,7 @@ async def test_a_hanging_standing_read_cannot_wedge_a_fire_turn(
         fire.build_context(reminder_occasion([_reminder()])), timeout=5)
 
     assert ctx.shared is not None and ctx.shared.status == "unavailable"
-    assert metrics.get("nora_errors_total", stage="shared_state") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="shared_state") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -1164,7 +1147,7 @@ async def _fire_path_with_tiers(
     the `nora` unit, matching where the seeds below are keyed."""
     return FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -1250,6 +1233,7 @@ async def test_a_standing_and_culture_head_render_in_a_fire_turn(
 
 
 async def test_a_failed_note_read_is_counted_not_silent(
+    recorded_metrics,
     persons, record_store, memory_store, doctrine_store, metrics,
 ) -> None:
     """R-27 on this path: an index that exists but could not be read is
@@ -1266,10 +1250,11 @@ async def test_a_failed_note_read_is_counted_not_silent(
     ctx = await fire.build_context(reminder_occasion([_reminder()]))
 
     assert ctx.notes == ()
-    assert metrics.get("nora_errors_total", stage="fire_notes") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="fire_notes") == 1
 
 
 async def test_a_wired_tier_without_a_policy_is_a_counted_wiring_gap(
+    recorded_metrics,
     persons, record_store, memory_store, doctrine_store, metrics,
 ) -> None:
     """A store wired but no `Policy` to scope it by: the tier defaults safely
@@ -1283,10 +1268,11 @@ async def test_a_wired_tier_without_a_policy_is_a_counted_wiring_gap(
     ctx = await fire.build_context(reminder_occasion([_reminder()]))
 
     assert ctx.notes == ()
-    assert metrics.get("nora_errors_total", stage="fire_unit") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="fire_unit") == 1
 
 
 async def test_the_dormant_default_reads_nothing_and_counts_nothing(
+    recorded_metrics,
     fire_path: FirePath, metrics,
 ) -> None:
     """No tier collaborator wired (the shipped `[notes] enabled = false`):
@@ -1295,7 +1281,7 @@ async def test_the_dormant_default_reads_nothing_and_counts_nothing(
     ctx = await fire_path.build_context(reminder_occasion([_reminder()]))
 
     assert ctx.notes == ()
-    assert metrics.get("nora_errors_total", stage="fire_unit") == 0
+    assert recorded_metrics.get('nora.stage.unavailable', stage="fire_unit") == 0
 
 
 # ---------------------------------------------------------------------------
@@ -1330,7 +1316,7 @@ async def test_a_participation_turn_carries_the_gate_verdict_on_its_root(
 
     assert outcome == fire_module.SILENT
     (root,) = [s for s in exported_spans.get_finished_spans()
-               if s.name == "participation"]
+               if s.name == "fire" and s.attributes.get("nora.occasion") == "participation"]
     attrs = dict(root.attributes or {})
     assert attrs["nora.relevance_gate.verdict"] == "go"
     assert attrs["nora.relevance_gate.score"] == 0.6
@@ -1358,7 +1344,8 @@ async def test_the_participation_turn_never_passes_through_indicate(
 
 
 async def test_a_quiet_participation_turn_is_silent_not_a_failure(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The healthy default: the model was offered the floor and declined it.
     `silent`, an increment of `nora_participation_silence_total`, and NOTHING
@@ -1380,13 +1367,14 @@ async def test_a_quiet_participation_turn_is_silent_not_a_failure(
     assert adapter.sent == []
     assert participation_runner.invocations == 1
     assert runner.invocations == 0
-    assert metrics.get("nora_participation_silence_total", platform="signal") == 1
-    assert metrics.get("nora_silent_failures_total", audience="participation") == 0
-    assert metrics.get("nora_silent_failures_total", audience="tag") == 0
+    assert recorded_metrics.get('nora.participation.silence', platform="signal") == 1
+    assert recorded_metrics.get('nora.silent.failures', audience="participation") == 0
+    assert recorded_metrics.get('nora.silent.failures', audience="tag") == 0
 
 
 async def test_participation_never_recovers_a_written_draft(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The DEC-93 branch, occasion-gated OFF. Under `tool_choice="auto"` prose
     without a `send_reply` call is the model DECLINING the floor; recovering it
@@ -1404,12 +1392,13 @@ async def test_participation_never_recovers_a_written_draft(
 
     assert outcome == fire_module.SILENT
     assert adapter.sent == []
-    assert metrics.get("nora_recovered_replies_total") == 0
-    assert metrics.get("nora_participation_silence_total", platform="signal") == 1
+    assert recorded_metrics.get('nora.recovered.replies') == 0
+    assert recorded_metrics.get('nora.participation.silence', platform="signal") == 1
 
 
 async def test_a_participation_turn_that_speaks_is_sent_and_counted(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The other half of may-speak: a real send goes through the same
     `deliver.build`/`Deliverer`/audit machinery every occasion uses, answers
@@ -1425,12 +1414,13 @@ async def test_a_participation_turn_that_speaks_is_sent_and_counted(
 
     assert outcome == fire_module.SENT
     assert adapter.texts == ["咁啱嘅"]
-    assert metrics.get("nora_participation_spoke_total", platform="signal") == 1
-    assert metrics.get("nora_participation_silence_total") == 0
+    assert recorded_metrics.get('nora.participation.spoke', platform="signal") == 1
+    assert recorded_metrics.get('nora.participation.silence') == 0
 
 
 async def test_a_budget_cut_participation_turn_is_an_ordinary_silent_failure(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The silence counter is gated on a NON-budget stop: a turn R-8's caps cut
     off before it could decide is a malfunction, not a healthy silence, and
@@ -1451,16 +1441,17 @@ async def test_a_budget_cut_participation_turn_is_an_ordinary_silent_failure(
 
     assert outcome == fire_module.SILENT
     assert adapter.sent == []
-    assert metrics.get("nora_participation_silence_total") == 0
-    assert metrics.get(
-        "nora_silent_failures_total",
+    assert recorded_metrics.get('nora.participation.silence') == 0
+    assert recorded_metrics.get(
+        'nora.silent.failures',
         reason="limit_total_tokens", audience="participation",
     ) == 1
-    assert metrics.get("nora_silent_failures_total", audience="tag") == 0
+    assert recorded_metrics.get('nora.silent.failures', audience="tag") == 0
 
 
 async def test_a_send_held_by_the_cooldown_is_held_at_the_last_inch(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The enforcement half: the trigger DECIDES `send_permitted`, the
     `Deliverer` ENFORCES it after the R-6/R-18 guards and before the audit row.
@@ -1478,13 +1469,14 @@ async def test_a_send_held_by_the_cooldown_is_held_at_the_last_inch(
 
     assert outcome == fire_module.SILENT
     assert adapter.sent == []
-    assert metrics.get("nora_participation_silence_total") == 0
-    assert metrics.get("nora_participation_spoke_total") == 0
-    assert metrics.get("nora_silent_failures_total") == 0
+    assert recorded_metrics.get('nora.participation.silence') == 0
+    assert recorded_metrics.get('nora.participation.spoke') == 0
+    assert recorded_metrics.get('nora.silent.failures') == 0
 
 
 async def test_a_participation_turn_without_a_runner_is_a_wiring_fault(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """`[participation] enabled = true` with no `participation_runner` composed
     must not quietly downgrade to the tag runner (whose `required` pin would
@@ -1500,13 +1492,13 @@ async def test_a_participation_turn_without_a_runner_is_a_wiring_fault(
 
     assert outcome == fire_module.FAILED_ERROR
     assert adapter.sent == []
-    assert metrics.get(
-        "nora_silent_failures_total", reason="handler_error", audience="participation",
+    assert recorded_metrics.get(
+        'nora.silent.failures', reason="handler_error", audience="participation",
     ) == 1
 
 
 async def test_the_participation_turn_reads_the_participation_doctrine(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The turn runs on the `applies_to="participation"` assembly — never the
     tag one, and never the GATE's instruction.
@@ -1543,11 +1535,6 @@ async def test_the_participation_turn_reads_the_participation_doctrine(
     )
 
 
-# The live-state tool on the participation occasion. `FirePath._turn` builds
-# the tool list through `registry.build(...)` with NO per-occasion filter, so
-# the participation turn carries the full native catalogue by construction —
-# there is no decision to test. These three pin the exposure itself, the
-# room-roster input domain, and the tagger-less fail-closed branch.
 
 _MILES_ONLINE = SteamPlayerState(
     steam_id="111", personastate=1, profile_public=True,
@@ -1577,7 +1564,7 @@ def _captured_online_now(calls: list):
 
 
 async def test_a_participation_turn_exposes_the_online_now_tool(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The exposure pin. The participation turn
     is `FirePath.speak`, and `speak` builds its tools with no per-occasion
@@ -1604,7 +1591,7 @@ async def test_a_participation_turn_exposes_the_online_now_tool(
 
 
 async def test_a_participation_turn_answers_online_now_from_the_room_roster(
-    doctrine_store, metrics: Metrics,
+    doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The input domain on this occasion. A participation turn has no tagger
     and no `online_scope` override (that seam belongs to the proactive decide
@@ -1642,7 +1629,7 @@ async def test_a_participation_turn_answers_online_now_from_the_room_roster(
 
 
 async def test_a_participation_turn_with_an_unreadable_room_makes_online_now_unavailable(
-    doctrine_store, metrics: Metrics,
+    doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The fail-closed half, for the one occasion with NO tagger. A tag turn
     whose roster read fails still narrows to the tagger alone (the degraded
@@ -1678,7 +1665,7 @@ async def test_a_participation_turn_with_an_unreadable_room_makes_online_now_una
 
 
 def _shadow_path(
-    *, doctrine_store, persons: Persons, metrics: Metrics,
+    *, doctrine_store, persons: Persons, metrics: RecordedMetrics,
     room: _FireAdapter, shadow: _FireAdapter | None,
     participation_runner, shadow_channel: str | None = "mirror-1",
 ) -> FirePath:
@@ -1697,7 +1684,8 @@ def _shadow_path(
 
 
 async def test_the_shadow_mirror_posts_a_spoke_determination(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """TRUE SHADOW: a speak determination while the
     mirror is wired NEVER live-sends — the room hears NOTHING, the shadow
@@ -1726,13 +1714,14 @@ async def test_the_shadow_mirror_posts_a_spoke_determination(
     assert "咁啱嘅" in mirror                    # the draft, never sent
     # Live sends only: the mirror never reads as room speech, and the held
     # draft never counts as a spoke.
-    assert metrics.get("nora_participation_spoke_total") == 0
-    assert metrics.get("nora_participation_spoke_total", platform="signal") == 0
-    assert metrics.get("nora_participation_spoke_total", platform="discord") == 0
+    assert recorded_metrics.get('nora.participation.spoke') == 0
+    assert recorded_metrics.get('nora.participation.spoke', platform="signal") == 0
+    assert recorded_metrics.get('nora.participation.spoke', platform="discord") == 0
 
 
 async def test_the_shadow_mirror_posts_a_silent_determination_with_the_draft(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The silence half: what she WOULD have said (the decline draft, which
     doubles as her reasoning) and the verdict — the review surface the flip
@@ -1755,12 +1744,13 @@ async def test_the_shadow_mirror_posts_a_silent_determination_with_the_draft(
     assert "SILENT" in mirror
     assert "declined the floor" in mirror
     assert "nothing here needs me" in mirror    # the draft, never sent
-    assert metrics.get("nora_participation_spoke_total") == 0
-    assert metrics.get("nora_participation_silence_total", platform="signal") == 1
+    assert recorded_metrics.get('nora.participation.spoke') == 0
+    assert recorded_metrics.get('nora.participation.silence', platform="signal") == 1
 
 
 async def test_the_shadow_mirror_shows_what_a_held_send_would_have_said(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The held-text seam: the cooldown-held branch retains the text
     (`Deliverer.held_texts`), so a concluded-speak inside the cooldown is
@@ -1785,11 +1775,11 @@ async def test_the_shadow_mirror_shows_what_a_held_send_would_have_said(
     # The reviewable held-draft case is the shadow-mode spoke test above,
     # which shows the held text under the SHADOW MODE wording.
     assert shadow.sent == []
-    assert metrics.get("nora_participation_spoke_total") == 0
+    assert recorded_metrics.get('nora.participation.spoke') == 0
 
 
 async def test_shadow_off_posts_nothing(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The shipped default (`shadow = false` -> no channel wired): no mirror,
     no matter the verdict."""
@@ -1808,7 +1798,8 @@ async def test_shadow_off_posts_nothing(
 
 
 async def test_a_missing_shadow_adapter_fails_soft_and_is_counted(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """A shadow platform with no adapter wired must not break the reviewed
     turn — review traffic never changes the outcome — but it is counted, not
@@ -1829,7 +1820,7 @@ async def test_a_missing_shadow_adapter_fails_soft_and_is_counted(
 
     assert outcome == fire_module.SILENT
     assert room.texts == []
-    assert metrics.get("nora_errors_total", stage="participation_shadow") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="participation_shadow") == 1
 
 
 def test_a_sub_day_reminder_renders_its_cadence_in_the_fire_header():
@@ -1928,7 +1919,7 @@ def fire_spans():
 
 
 async def test_a_reminder_turn_produces_one_named_root_span(
-    persons: Persons, doctrine_store, metrics: Metrics, fire_spans,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics, fire_spans,
 ) -> None:
     """A reminder firing yields one trace with a ROOT span carrying the `nora.*`
     attributes and the OUTCOME.
@@ -1960,21 +1951,20 @@ async def test_a_reminder_turn_produces_one_named_root_span(
         f"one root per entry point; got {[s.name for s in roots]}"
     )
     root = roots[0]
-    assert root.name == "reminder"
+    assert root.name == "fire"
     # The OUTCOME, which is the whole point: `sent` vs `failed_timeout` must be
     # readable in the trace, not only in the reminder row.
     assert root.attributes["nora.outcome"] == outcome
     assert root.attributes["nora.occasion"] == "reminder"
     assert root.attributes["nora.platform"] == "discord"
-    assert root.attributes["nora.conversation_id"] == "111/222"
+    assert root.attributes["gen_ai.conversation.id"] == "111/222"
     # `generation`, because the sampler selects on it and this turn contains a
     # real model call. A root that declared otherwise would never reach
-    # Langfuse at all.
-    assert root.attributes["nora.trace_kind"] == "generation"
+    # SigNoz at all.
 
 
 async def test_a_failed_fire_turn_still_says_so_on_its_root(
-    persons: Persons, doctrine_store, metrics: Metrics, fire_spans,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics, fire_spans,
 ) -> None:
     """A turn that FAILS must still be legible: the failure case, and the
     positive control for the test above.
@@ -1995,7 +1985,7 @@ async def test_a_failed_fire_turn_still_says_so_on_its_root(
 
     assert outcome == fire_module.FAILED_ERROR
     [root] = [s for s in fire_spans.get_finished_spans() if s.parent is None]
-    assert root.name == "reminder"
+    assert root.name == "fire"
     assert root.attributes["nora.outcome"] == fire_module.FAILED_ERROR
 # ---------------------------------------------------------------------------
 # The Relevance Gate's review post
@@ -2003,7 +1993,7 @@ async def test_a_failed_fire_turn_still_says_so_on_its_root(
 
 
 def _gate_path(
-    *, doctrine_store, persons: Persons, metrics: Metrics,
+    *, doctrine_store, persons: Persons, metrics: RecordedMetrics,
     room: _FireAdapter, shadow: _FireAdapter | None,
     records: FakeRecordStore | None = None,
     channel: str | None = "review-1",
@@ -2019,7 +2009,7 @@ def _gate_path(
 
 
 async def test_the_gate_review_post_goes_to_the_review_channel_not_the_room(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
     record_store: FakeRecordStore,
 ) -> None:
     """The property shadow mode exists for: Nora is never involved and the ROOM
@@ -2052,7 +2042,7 @@ async def test_the_gate_review_post_goes_to_the_review_channel_not_the_room(
 
 
 async def test_an_absent_score_renders_a_dash_and_never_a_fabricated_zero(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
     record_store: FakeRecordStore,
 ) -> None:
     """The operator tunes the threshold on that column. `0.00` where the model
@@ -2074,7 +2064,8 @@ async def test_an_absent_score_renders_a_dash_and_never_a_fabricated_zero(
 
 
 async def test_a_guard_refused_review_post_is_counted_not_silently_dropped(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
     record_store: FakeRecordStore,
 ) -> None:
     """`Deliverer.deliver` RETURNS False on an R-18 refusal; it does not raise.
@@ -2097,13 +2088,14 @@ async def test_a_guard_refused_review_post_is_counted_not_silently_dropped(
     )
 
     assert shadow.sent == [], "R-18 should have refused this post"
-    assert metrics.get(
-        "nora_errors_total", stage="relevance_gate_shadow", platform="signal",
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="relevance_gate_shadow", platform="signal",
     ) == 1
 
 
 async def test_a_review_post_the_platform_rejected_is_not_reported_as_a_guard_refusal(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
     record_store: FakeRecordStore, caplog,
 ) -> None:
     """A platform-rejected send is not reported as a guard refusal. `deliver`
@@ -2132,13 +2124,13 @@ async def test_a_review_post_the_platform_rejected_is_not_reported_as_a_guard_re
     assert "send_failed" in line
     assert "REFUSED by a guard" not in line
     # Still counted — naming the cause correctly must not cost the error.
-    assert metrics.get(
-        "nora_errors_total", stage="relevance_gate_shadow", platform="signal",
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="relevance_gate_shadow", platform="signal",
     ) == 1
 
 
 async def test_a_guard_refusal_is_still_named_as_one(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
     record_store: FakeRecordStore, caplog,
 ) -> None:
     """The other half of the same discrimination: a post R-18 refused says so.
@@ -2164,7 +2156,7 @@ async def test_a_guard_refusal_is_still_named_as_one(
 
 
 async def test_no_review_channel_wired_posts_nothing_and_raises_nothing(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """Shadow off. The poster is simply not wired in that case, but the
     method must stay inert rather than fault the trigger's loop."""
@@ -2180,7 +2172,8 @@ async def test_no_review_channel_wired_posts_nothing_and_raises_nothing(
 
 
 async def test_a_missing_review_adapter_fails_soft_and_is_counted(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """Review traffic must never break the path it reviews — here that means
     a failed post must not stop the NEXT window being judged."""
@@ -2192,8 +2185,8 @@ async def test_a_missing_review_adapter_fails_soft_and_is_counted(
     await path.post_gate_verdict(
         platform="signal", conversation_id="conv-1", score=0.5,
     )
-    assert metrics.get(
-        "nora_errors_total", stage="relevance_gate_shadow", platform="signal",
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="relevance_gate_shadow", platform="signal",
     ) == 1
 
 
@@ -2266,7 +2259,8 @@ def test_a_proactive_occasion_without_a_note_renders_no_note_clause() -> None:
 
 
 async def test_a_quiet_proactive_turn_is_silent_not_a_failure(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The act turn reads the room again and declines its own earlier
     intention. `silent`, its own counter, NOTHING in `nora_silent_failures_total`
@@ -2277,7 +2271,7 @@ async def test_a_quiet_proactive_turn_is_silent_not_a_failure(
     proactive_runner = FakeAgentRunner([ScriptedTurn(final_text="nothing to add")])
     path = FirePath(
         persons=persons, records=FakeRecordStore(), memory=FakeMemoryStore(),
-        doctrine_store=doctrine_store, metrics=metrics, runner=runner,
+        doctrine_store=doctrine_store, runner=runner,
         adapters={"signal": adapter}, registry=ToolRegistry(),
         canary="test-canary", display_name="Nora", ai_peer="nora",
         context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0,
@@ -2291,20 +2285,21 @@ async def test_a_quiet_proactive_turn_is_silent_not_a_failure(
     assert adapter.sent == []
     assert proactive_runner.invocations == 1
     assert runner.invocations == 0
-    assert metrics.get("nora_proactive_silence_total", platform="signal") == 1
+    assert recorded_metrics.get('nora.proactive.silence', platform="signal") == 1
     # Prose under `auto` is the decline: never recovered as a reply (DEC-93).
-    assert metrics.get("nora_recovered_replies_total") == 0
+    assert recorded_metrics.get('nora.recovered.replies') == 0
     for audience in ("tag", "heartbeat", "participation", "proactive"):
-        assert metrics.get("nora_silent_failures_total", audience=audience) == 0
+        assert recorded_metrics.get('nora.silent.failures', audience=audience) == 0
 
 
 async def test_a_proactive_turn_that_speaks_is_sent_and_counted(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     adapter = _FireAdapter()
     path = FirePath(
         persons=persons, records=FakeRecordStore(), memory=FakeMemoryStore(),
-        doctrine_store=doctrine_store, metrics=metrics, runner=FakeAgentRunner([]),
+        doctrine_store=doctrine_store, runner=FakeAgentRunner([]),
         adapters={"signal": adapter}, registry=ToolRegistry(),
         canary="test-canary", display_name="Nora", ai_peer="nora",
         context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0,
@@ -2316,15 +2311,15 @@ async def test_a_proactive_turn_that_speaks_is_sent_and_counted(
 
     assert outcome == fire_module.SENT
     assert adapter.texts == ["星期六食飯，大家幾點到？"]
-    assert metrics.get("nora_proactive_spoke_total", platform="signal") == 1
-    assert metrics.get("nora_proactive_silence_total") == 0
+    assert recorded_metrics.get('nora.proactive.spoke', platform="signal") == 1
+    assert recorded_metrics.get('nora.proactive.silence') == 0
 
 
 def _intent_path(persons, doctrine_store, metrics):
     records = FakeRecordStore()
     path = FirePath(
         persons=persons, records=records, memory=FakeMemoryStore(),
-        doctrine_store=doctrine_store, metrics=metrics, runner=FakeAgentRunner([]),
+        doctrine_store=doctrine_store, runner=FakeAgentRunner([]),
         adapters={"signal": _FireAdapter()}, registry=ToolRegistry(),
         canary="test-canary", display_name="Nora", ai_peer="nora",
         context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0,
@@ -2340,7 +2335,7 @@ def _intent_path(persons, doctrine_store, metrics):
     ("ask where everyone is coming from before dinner", None),
 ])
 async def test_a_proactive_send_records_its_briefs_intent_on_the_sent_row(
-    persons: Persons, doctrine_store, metrics: Metrics, payload_intent, recorded,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics, payload_intent, recorded,
 ) -> None:
     path, records = _intent_path(persons, doctrine_store, metrics)
     row = _proactive_row(payload={"note_title": "dinner", "intent": payload_intent})
@@ -2357,7 +2352,7 @@ def _determinations(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]
 
 
 async def test_a_proactive_decline_is_readable_as_a_determination(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The decline, in words rather than as a counter.
@@ -2369,7 +2364,7 @@ async def test_a_proactive_decline_is_readable_as_a_determination(
     """
     path = FirePath(
         persons=persons, records=FakeRecordStore(), memory=FakeMemoryStore(),
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=FakeAgentRunner([]), adapters={"signal": _FireAdapter()},
         registry=ToolRegistry(), canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits=LIMITS,
@@ -2395,14 +2390,14 @@ async def test_a_proactive_decline_is_readable_as_a_determination(
 
 
 async def test_a_proactive_send_is_readable_as_a_determination(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The other half: a spoke determination reaches the same sink, so the two
     outcomes are counted AND read in one place rather than one each."""
     path = FirePath(
         persons=persons, records=FakeRecordStore(), memory=FakeMemoryStore(),
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=FakeAgentRunner([]), adapters={"signal": _FireAdapter()},
         registry=ToolRegistry(), canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits=LIMITS,
@@ -2424,7 +2419,7 @@ async def test_a_proactive_send_is_readable_as_a_determination(
 
 
 async def test_a_participation_determination_is_logged_without_a_mirror(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The gap the sink closes for participation: with no `shadow_channel` the
@@ -2452,7 +2447,8 @@ async def test_a_participation_determination_is_logged_without_a_mirror(
 
 
 async def test_a_proactive_turn_with_no_runner_is_a_counted_wiring_fault(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """A proactive row reaching a `FirePath` with no proactive runner is a
     wiring fault, never a turn quietly run on the tag runner (which could
@@ -2470,8 +2466,8 @@ async def test_a_proactive_turn_with_no_runner_is_a_counted_wiring_fault(
     assert outcome == fire_module.FAILED_ERROR
     assert runner.invocations == 0
     assert adapter.sent == []
-    assert metrics.get(
-        "nora_silent_failures_total", reason="handler_error", audience="proactive",
+    assert recorded_metrics.get(
+        'nora.silent.failures', reason="handler_error", audience="proactive",
     ) == 1
 
 
@@ -2492,16 +2488,15 @@ def _decision_recorder(store=None, *, metrics=None, unit_of=None):
     """A real `DecisionLogRecorder` over the SHARED in-memory store, which
     `tests/contract/test_decision_log_store_contract.py` judges against
     Postgres. The clock is `T0`, the same instant `_fire_path` runs at."""
-    return DecisionLogRecorder(
+    return DecisionLogRecorder(observer=report_stage_unavailable,
         store=store if store is not None else InMemoryDecisionLogStore(),
-        metrics=metrics if metrics is not None else Metrics(),
         clock=lambda: T0,
         unit_of=unit_of,
     )
 
 
 async def test_a_participation_turn_that_speaks_is_written_to_the_decision_log(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """**The writer.** The participation determination is recorded where the
     gate deciding whether to admit the next window in this room, and the
@@ -2531,7 +2526,7 @@ async def test_a_participation_turn_that_speaks_is_written_to_the_decision_log(
 
 
 async def test_a_participation_turn_that_declines_is_written_too(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """Silence is the HEALTHY default and it is the row that matters
     most: «she looked at this room an hour ago and had nothing to add» is
@@ -2560,7 +2555,7 @@ async def test_a_participation_turn_that_declines_is_written_too(
 
 
 async def test_a_reminder_occasion_writes_no_decision_row(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """Only the two occasions that CAN decline the floor are decisions. A
     reminder firing was decided when the row was written; logging it here
@@ -2586,7 +2581,8 @@ async def test_a_reminder_occasion_writes_no_decision_row(
 
 
 async def test_a_decision_log_that_is_down_never_fails_a_fire_turn(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    recorded_metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The rule the recorder exists for. A participation turn that SPOKE must
     still answer `sent` when the log is unreachable — review and record traffic
@@ -2609,13 +2605,13 @@ async def test_a_decision_log_that_is_down_never_fails_a_fire_turn(
 
     assert await path.speak(_participation()) == fire_module.SENT
     assert adapter.texts == ["咁啱嘅"]
-    assert metrics.get(
-        "nora_errors_total", stage="decision_log_write", platform="signal",
+    assert recorded_metrics.get(
+        'nora.stage.unavailable', stage="decision_log_write", platform="signal",
     ) == 1
 
 
 async def test_a_participation_turn_sees_what_she_already_raised_in_this_room(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """**The read.** This is the turn deciding whether to speak into a room
     nobody addressed her in, so «she raised this two hours ago» is the fact
@@ -2661,7 +2657,7 @@ async def test_a_participation_turn_sees_what_she_already_raised_in_this_room(
 
 
 async def test_a_proactive_act_turn_sees_the_raise_its_sibling_row_just_made(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """**A second proactive row in the same room reads the first, end to end.**
 
@@ -2702,7 +2698,7 @@ async def test_a_proactive_act_turn_sees_the_raise_its_sibling_row_just_made(
 
 
 async def test_a_participation_turn_never_reads_back_its_own_rows(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """A turn handed its own last verdict is a turn agreeing with itself, and
     on the ambient path that is the direction the silence bias already
@@ -2739,7 +2735,7 @@ async def test_a_participation_turn_never_reads_back_its_own_rows(
 
 
 async def test_only_the_floor_weighing_occasions_read_the_decision_log(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """Participation and the proactive act turn read it; a reminder does not.
 
@@ -2774,7 +2770,7 @@ async def test_only_the_floor_weighing_occasions_read_the_decision_log(
 
 
 async def test_the_proactive_act_turn_reads_its_siblings_and_not_its_own_decide_row(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The writer set a proactive act turn reads.
 
@@ -2993,7 +2989,7 @@ def test_a_fire_path_turn_is_never_spoken(caplog):
 
 async def test_a_fire_turn_reads_presence_for_the_occasions_room(
     persons: Persons, record_store: FakeRecordStore, memory_store: FakeMemoryStore,
-    doctrine_store, metrics: Metrics,
+    doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """A reminder, a participation turn and a
     proactive act turn render the same prefill as a tag, so they read the
@@ -3009,7 +3005,7 @@ async def test_a_fire_turn_reads_presence_for_the_occasions_room(
 
     path = FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -3026,7 +3022,7 @@ async def test_a_fire_turn_reads_presence_for_the_occasions_room(
 
 async def test_the_fire_context_reads_run_concurrently_not_one_after_another(
     persons: Persons, record_store: FakeRecordStore, memory_store: FakeMemoryStore,
-    doctrine_store, metrics: Metrics,
+    doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The standing read below cannot finish until the presence read has
     STARTED. Awaited in sequence (standing first), presence never starts, the
@@ -3052,7 +3048,7 @@ async def test_the_fire_context_reads_run_concurrently_not_one_after_another(
 
     path = FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -3068,7 +3064,7 @@ async def test_the_fire_context_reads_run_concurrently_not_one_after_another(
     assert ctx.presence is not None
 
 async def test_a_deferred_participation_turn_gets_the_same_surface_as_a_tag(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """The fire path takes its tools from the
     SAME `ToolRegistry.surface()` the tag path does, so `[llm] defer_tools`
@@ -3100,7 +3096,7 @@ async def test_a_deferred_participation_turn_gets_the_same_surface_as_a_tag(
 
 
 async def test_a_fire_turn_publishes_the_heartbeat_deadline_not_the_loops(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """A fire turn is bounded by `[heartbeat].timeout_seconds` (120 in
     production), while the vision describer is built from the `[llm]` loop
@@ -3126,6 +3122,7 @@ async def test_a_fire_turn_publishes_the_heartbeat_deadline_not_the_loops(
 
 
 async def test_a_fire_turn_reads_its_units_kept_memos_and_counts_a_failed_read(
+    recorded_metrics,
     persons, record_store, memory_store, doctrine_store, metrics,
 ) -> None:
     """`<memos>` on the fire path (DEC-306), `_read_notes` mirrored: the unit's
@@ -3154,12 +3151,12 @@ async def test_a_fire_turn_reads_its_units_kept_memos_and_counts_a_failed_read(
     )
     ctx = await fire.build_context(reminder_occasion([_reminder()]))
     assert ctx.memos == ()
-    assert metrics.get("nora_errors_total", stage="fire_memos") == 1
+    assert recorded_metrics.get('nora.stage.unavailable', stage="fire_memos") == 1
 
 
 @pytest.mark.parametrize("location", [True, False])
 async def test_a_fire_turn_carries_its_rooms_location_trust_into_where_is(
-    persons: Persons, doctrine_store, metrics: Metrics, location: bool,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics, location: bool,
 ) -> None:
     """DEC-74 on the fire path: the room's `location` flag reaches the tool
     surface, as it does on a tag. Left at the surface's `False` default,
@@ -3188,7 +3185,7 @@ async def test_a_fire_turn_carries_its_rooms_location_trust_into_where_is(
 
 
 async def test_a_relayed_turn_is_told_it_is_a_relay_and_a_reminder_is_not(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """8765_44837 on the fire path: a relayed message's turn carries `relay_turn` into the
     surface, so `send_to` is left off it; a reminder's turn, which is no relay, does not."""
@@ -3220,7 +3217,7 @@ async def test_a_relayed_turn_is_told_it_is_a_relay_and_a_reminder_is_not(
 
 
 async def test_a_shadow_held_participation_turn_stays_strict_in_a_location_room(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
 ) -> None:
     """A held participation turn's text goes to the review channel, a room
     other than the one `where_is` checks, so the room's trust is not lent to
@@ -3251,7 +3248,7 @@ async def test_a_shadow_held_participation_turn_stays_strict_in_a_location_room(
 
 
 async def test_a_proactive_act_is_withheld_when_a_required_check_fails(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
     record_store, memory_store,
 ):
     """A proactive act's own checks — pending/FIRING arbitration (`reminders`),
@@ -3267,7 +3264,7 @@ async def test_a_proactive_act_is_withheld_when_a_required_check_fails(
         )
     path = FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, registry=ToolRegistry(),                   # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -3284,7 +3281,7 @@ async def test_a_proactive_act_is_withheld_when_a_required_check_fails(
 
 
 async def test_a_proactive_act_runs_when_only_optional_display_coverage_fails(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
     record_store, memory_store,
 ):
     """Optional display coverage — positions/findings and ledger readbacks —
@@ -3307,7 +3304,7 @@ async def test_a_proactive_act_runs_when_only_optional_display_coverage_fails(
         )
     path = FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, registry=ToolRegistry(),                   # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
@@ -3324,7 +3321,7 @@ async def test_a_proactive_act_runs_when_only_optional_display_coverage_fails(
 
 
 async def test_a_proactive_act_is_withheld_when_the_whole_read_failed(
-    persons: Persons, doctrine_store, metrics: Metrics,
+    persons: Persons, doctrine_store, metrics: RecordedMetrics,
     record_store, memory_store,
 ):
     """A whole-view failure — no per-source coverage at all — is still
@@ -3338,7 +3335,7 @@ async def test_a_proactive_act_is_withheld_when_the_whole_read_failed(
         )
     path = FirePath(
         persons=persons, records=record_store, memory=memory_store,
-        doctrine_store=doctrine_store, metrics=metrics,
+        doctrine_store=doctrine_store,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},

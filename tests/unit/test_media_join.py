@@ -18,8 +18,9 @@ from typing import ClassVar
 from nora.domain.media import MediaObject, label_agrees
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import DeliveryStatus, TranscriptRow, UnattributedRow
-from nora.obs.metrics import Metrics
+from nora.media import wire as media_wire
 from nora.testing import FakeMediaObjectStore
+from nora.testing.metrics import metric_readback
 
 SHA = "a3f2c1" + "0" * 58
 VOICE_SHA = "b7c2d9" + "0" * 58
@@ -55,9 +56,9 @@ def _obj(sha: str = SHA, **kw) -> MediaObject:
 
 
 def _join(objs=(), *, chars: int = 240, metrics=None) -> MediaJoin:
-    return MediaJoin(
+    return MediaJoin(observer=media_wire.MediaJoinMeasurements(),
         store=FakeMediaObjectStore(objs), screen=_screen,
-        metrics=metrics or Metrics(), render_chars=chars,
+        render_chars=chars,
     )
 
 
@@ -148,13 +149,13 @@ async def test_content_is_the_fallback_when_a_read_produced_no_headline():
     assert got[0].body == "[video a3f2c1: 0:00 — a car pulls away]"
 
 
-async def test_an_identifier_in_a_comprehension_costs_the_detail_not_the_row():
+async def test_an_identifier_in_a_comprehension_costs_the_detail_not_the_row(recorded_metrics):
     """R-18's floor, applied at RENDER rather than at store time — and that is
     the stricter position, not a relaxation. `media_objects` is a durable cache
     keyed by sha256 and shared across rooms and restarts, so a row screened
     once at write time would be served unscreened for the life of the
     deployment (`nora/ingest/stickers.py`'s own rule about cache hits)."""
-    metrics = Metrics()
+    metrics = metric_readback()
     join = _join([_obj(
         title="a business card", description="a card reading +85212345678")],
         metrics=metrics)
@@ -163,7 +164,7 @@ async def test_an_identifier_in_a_comprehension_costs_the_detail_not_the_row():
 
     assert got[0].body == "[image a3f2c1]"
     assert "85212345678" not in got[0].body
-    assert metrics.get("nora_egress_blocks_total", kind="phone") == 1
+    assert recorded_metrics.get('nora.egress.blocks', kind="phone") == 1
 
 
 async def test_a_store_outage_leaves_the_rows_exactly_as_stored():
@@ -174,16 +175,16 @@ async def test_a_store_outage_leaves_the_rows_exactly_as_stored():
     axis separates an unreachable index from an ordinary miss (`get` answers
     `None` for both), and the counter below is what proves this one took the
     unavailable branch."""
-    metrics = Metrics()
-    join = MediaJoin(
-        store=FakeMediaObjectStore(fail=True), screen=_screen, metrics=metrics,
+    metrics = metric_readback()
+    join = MediaJoin(observer=media_wire.MediaJoinMeasurements(),
+        store=FakeMediaObjectStore(fail=True), screen=_screen,
     )
 
     got = await join.enrich([_row("睇下 [image a3f2c1]")], path="tag")
 
     assert got[0].body == "睇下 [image a3f2c1]"
     assert metrics.get(
-        "nora_media_join_total", path="tag", status="unavailable",
+        "nora.media.join.outcomes", path="tag", outcome="unavailable",
         reason="store") == 1
 
 
@@ -197,7 +198,7 @@ async def test_a_store_that_raises_costs_the_join_and_not_the_turn():
         async def get(self, *, sha256: str):
             raise RuntimeError("db on fire")
 
-    join = MediaJoin(store=_Explodes(), screen=_screen, metrics=Metrics())
+    join = MediaJoin(observer=media_wire.MediaJoinMeasurements(), store=_Explodes(), screen=_screen)
 
     got = await join.enrich([_row("[image a3f2c1]")])
 
@@ -258,7 +259,7 @@ async def test_the_cost_is_measured_only_when_the_join_actually_ran():
     The join costs a `get` per distinct blob on eight paths, and a cost
     nothing can read is a hope. A window with no media must not dilute it with
     zeros."""
-    metrics = Metrics()
+    metrics = metric_readback()
     join = _join([_obj(title="a cat")], metrics=metrics)
 
     plain = TranscriptRow(
@@ -269,10 +270,10 @@ async def test_the_cost_is_measured_only_when_the_join_actually_ran():
     # is observed — absence is readable, unlike the unlabelled version where
     # every histogram pre-declares a `_count 0.0`.
     await join.enrich([plain], path="tag")
-    assert 'nora_media_blobs_joined_count{path="tag"}' not in metrics.render()
+    assert metrics.count("nora.media.join.blobs", path="tag") == 0
 
     await join.enrich([_row("[image a3f2c1]")], path="tag")
-    assert 'nora_media_blobs_joined_count{path="tag"} 1.0' in metrics.render()
+    assert metrics.count("nora.media.join.blobs", path="tag") == 1
 
     # BOTH series, and by the caller's OWN path — a hardcoded label would leave
     # adoption's 1000-row backfill and a tag window in one series, where the
@@ -280,10 +281,9 @@ async def test_the_cost_is_measured_only_when_the_join_actually_ran():
     # path is the only thing anybody can read. Asserted on the LATENCY series
     # as well as the count, because they are two separate observations.
     await join.enrich([_row("[image a3f2c1]")], path="adoption")
-    rendered = metrics.render()
-    assert 'nora_media_join_seconds_count{path="adoption"} 1.0' in rendered
-    assert 'nora_media_join_seconds_count{path="tag"} 1.0' in rendered
-    assert 'nora_media_blobs_joined_count{path="adoption"} 1.0' in rendered
+    assert metrics.count("nora.media.join.latency", path="adoption") == 1
+    assert metrics.count("nora.media.join.latency", path="tag") == 1
+    assert metrics.count("nora.media.join.blobs", path="adoption") == 1
 
 
 # ---- guards for behaviours a mutation sweep can break ---------------------
@@ -345,18 +345,18 @@ async def test_an_unreadable_index_is_unavailable_and_never_nothing_found():
     `None` for a missing row and for an unreachable database alike, which its
     contract suite pins. `lookup` is the port method with the availability axis
     that makes R-27's three states expressible here at all."""
-    metrics = Metrics()
-    join = MediaJoin(
-        store=FakeMediaObjectStore(fail=True), screen=_screen, metrics=metrics)
+    metrics = metric_readback()
+    join = MediaJoin(observer=media_wire.MediaJoinMeasurements(),
+        store=FakeMediaObjectStore(fail=True), screen=_screen)
 
     got = await join.enrich([_row("睇下 [image a3f2c1]")], path="tag")
 
     assert got[0].body == "睇下 [image a3f2c1]"
     assert metrics.get(
-        "nora_media_join_total", path="tag", status="unavailable",
+        "nora.media.join.outcomes", path="tag", outcome="unavailable",
         reason="store") == 1
     assert metrics.get(
-        "nora_media_join_total", path="tag", status="nothing_found",
+        "nora.media.join.outcomes", path="tag", outcome="nothing_found",
         reason="") == 0, "an outage is never «nobody has read these bytes»"
 
 
@@ -364,16 +364,16 @@ async def test_an_unread_window_is_nothing_found_and_not_an_outage():
     """The other side of the same distinction, and the control for it: the
     index answered, and nothing in the window has been comprehended yet. A real
     answer about those bytes, not a failure — and it must not page anybody."""
-    metrics = Metrics()
+    metrics = metric_readback()
     join = _join([_obj()], metrics=metrics)
 
     await join.enrich([_row("[image a3f2c1]")], path="tag")
 
     assert metrics.get(
-        "nora_media_join_total", path="tag", status="nothing_found",
+        "nora.media.join.outcomes", path="tag", outcome="nothing_found",
         reason="") == 1
     assert metrics.get(
-        "nora_media_join_total", path="tag", status="unavailable",
+        "nora.media.join.outcomes", path="tag", outcome="unavailable",
         reason="store") == 0
 
 
@@ -391,7 +391,7 @@ async def test_one_lookup_serves_a_whole_window():
 
     other = "cc1122" + "0" * 58
     store = _Counting([_obj(title="one"), _obj(other, title="two")])
-    join = MediaJoin(store=store, screen=_screen, metrics=Metrics())
+    join = MediaJoin(observer=media_wire.MediaJoinMeasurements(), store=store, screen=_screen)
 
     got = await join.enrich(
         [_row("[image a3f2c1]"), _row("[image cc1122]", sha=other, ts=2)])
@@ -424,8 +424,8 @@ async def test_every_blob_in_a_backfill_is_joined_in_bounded_batches():
     _Counting.queries = []
     shas = [f"{i:06x}" + "0" * 58 for i in range(5)]
     store = _Counting([_obj(sha, title=f"photo {i}") for i, sha in enumerate(shas)])
-    join = MediaJoin(
-        store=store, screen=_screen, metrics=Metrics(), query_blobs=2)
+    join = MediaJoin(observer=media_wire.MediaJoinMeasurements(),
+        store=store, screen=_screen, query_blobs=2)
     rows = [_row(f"[image {sha[:6]}]", sha=sha, ts=i + 1)
             for i, sha in enumerate(shas)]
 
@@ -443,11 +443,11 @@ async def test_the_oldest_blob_is_joined_too():
     `[-n:]` both «bound» the work and they lose opposite ends; with batching
     neither is a choice anybody has to make right."""
     old_sha, new_sha = "aa0001" + "0" * 58, "bb0002" + "0" * 58
-    join = MediaJoin(
+    join = MediaJoin(observer=media_wire.MediaJoinMeasurements(),
         store=FakeMediaObjectStore([
             _obj(old_sha, title="the oldest"), _obj(new_sha, title="the newest"),
         ]),
-        screen=_screen, metrics=Metrics(), query_blobs=1,
+        screen=_screen, query_blobs=1,
     )
 
     got = await join.enrich([
@@ -464,11 +464,11 @@ async def test_the_blob_count_is_the_true_count():
     could never exceed the cap, and 201 blobs would be indistinguishable from
     5000, which is the number needed to size the very bound its own help text
     says it exists to size."""
-    metrics = Metrics()
+    metrics = metric_readback()
     shas = [f"{i:06x}" + "0" * 58 for i in range(5)]
-    join = MediaJoin(
+    join = MediaJoin(observer=media_wire.MediaJoinMeasurements(),
         store=FakeMediaObjectStore([_obj(sha, title="x") for sha in shas]),
-        screen=_screen, metrics=metrics, query_blobs=2,
+        screen=_screen, query_blobs=2,
     )
 
     await join.enrich(
@@ -477,14 +477,14 @@ async def test_the_blob_count_is_the_true_count():
         path="adoption",
     )
 
-    assert 'nora_media_blobs_joined_sum{path="adoption"} 5.0' in metrics.render()
+    assert metrics.get("nora.media.join.blobs", path="adoption") == 5.0
 
 
 async def test_a_batch_that_cannot_be_read_refuses_the_whole_window():
     """A partial answer to «what does this window hold» is one a caller renders
     as complete. If any batch comes back unavailable the join degrades whole,
     to the bare handles the rows already carry."""
-    metrics = Metrics()
+    metrics = metric_readback()
 
     class _FailsSecond(FakeMediaObjectStore):
         seen = 0
@@ -497,9 +497,9 @@ async def test_a_batch_that_cannot_be_read_refuses_the_whole_window():
             return await super().lookup(sha256s=sha256s)
 
     shas = [f"{i:06x}" + "0" * 58 for i in range(4)]
-    join = MediaJoin(
+    join = MediaJoin(observer=media_wire.MediaJoinMeasurements(),
         store=_FailsSecond([_obj(sha, title="x") for sha in shas]),
-        screen=_screen, metrics=metrics, query_blobs=2,
+        screen=_screen, query_blobs=2,
     )
 
     got = await join.enrich(
@@ -510,7 +510,7 @@ async def test_a_batch_that_cannot_be_read_refuses_the_whole_window():
 
     assert all(":" not in (r.body or "") for r in got)
     assert metrics.get(
-        "nora_media_join_total", path="adoption", status="unavailable",
+        "nora.media.join.outcomes", path="adoption", outcome="unavailable",
         reason="store") == 1
 
 
@@ -527,16 +527,16 @@ async def test_a_hanging_store_costs_the_join_and_not_the_turn():
             await asyncio.sleep(30)
             raise AssertionError("unreachable")
 
-    metrics = Metrics()
-    join = MediaJoin(
-        store=_Hangs(), screen=_screen, metrics=metrics, timeout_seconds=0.05)
+    metrics = metric_readback()
+    join = MediaJoin(observer=media_wire.MediaJoinMeasurements(),
+        store=_Hangs(), screen=_screen, timeout_seconds=0.05)
 
     got = await asyncio.wait_for(
         join.enrich([_row("睇下 [image a3f2c1]")], path="tag"), timeout=5)
 
     assert got[0].body == "睇下 [image a3f2c1]"
     assert metrics.get(
-        "nora_media_join_total", path="tag", status="unavailable",
+        "nora.media.join.outcomes", path="tag", outcome="unavailable",
         reason="error") == 1
 
 
@@ -550,14 +550,14 @@ async def test_a_store_that_raises_is_counted_not_only_logged():
         async def lookup(self, *, sha256s):
             raise RuntimeError("db on fire")
 
-    metrics = Metrics()
-    join = MediaJoin(store=_Explodes(), screen=_screen, metrics=metrics)
+    metrics = metric_readback()
+    join = MediaJoin(observer=media_wire.MediaJoinMeasurements(), store=_Explodes(), screen=_screen)
 
     got = await join.enrich([_row("[image a3f2c1]")], path="tag")
 
     assert got[0].body == "[image a3f2c1]"
     assert metrics.get(
-        "nora_media_join_total", path="tag", status="unavailable",
+        "nora.media.join.outcomes", path="tag", outcome="unavailable",
         reason="error") == 1
 
 
@@ -617,30 +617,15 @@ async def test_an_unknown_path_label_is_refused_at_runtime():
 
     A typo'd label would otherwise render as its own series forever and look
     like a path nobody had heard of."""
-    metrics = Metrics()
+    metrics = metric_readback()
     join = _join([_obj(title="a cat")], metrics=metrics)
 
     await join.enrich([_row("[image a3f2c1]")], path="typo")  # type: ignore[arg-type]
 
     assert metrics.get(
-        "nora_media_join_total", path="unknown", status="ok", reason="") == 1
+        "nora.media.join.outcomes", path="unknown", outcome="ok", reason="") == 1
     assert metrics.get(
-        "nora_media_join_total", path="typo", status="ok", reason="") == 0
-
-
-def test_the_help_text_is_derived_from_the_vocabulary():
-    """One named constant the code increments against and the help reads from.
-    A list written out in `metric_specs` goes stale the first time a ninth
-    builder lands, and a help text naming seven paths for an eight-path series
-    is a metric that documents itself wrongly."""
-    from nora.domain.media_join import JOIN_PATHS
-    from nora.obs.metric_specs import _COUNTERS, _HISTOGRAMS
-
-    by_name = {m.name: m for m in (*_COUNTERS, *_HISTOGRAMS)}
-    for name in ("nora_media_join_seconds", "nora_media_join_total"):
-        help_text = by_name[name].help_text
-        for path in JOIN_PATHS:
-            assert path in help_text, f"{name} does not document {path!r}"
+        "nora.media.join.outcomes", path="typo", outcome="ok", reason="") == 0
 
 
 async def test_legacy_slots_are_own_custody_only_and_covers_stay_suppressed():

@@ -26,7 +26,6 @@ from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs
 from nora.domain.computer import ComputerToolSettings, RunResult, SandboxStatus, computer_unit_scope
 from nora.domain.computer_leases import ComputerLeases
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import (
     FakeBlobStore,
@@ -35,6 +34,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from nora.testing.metrics import metric_readback
 
 GROUP = "g-sessions"
 SCOPE = computer_unit_scope(GROUP)
@@ -67,7 +67,6 @@ def _tools(persons, *, runtime, events, sessions, leases=None, question="",
         unit_for=lambda platform, cid: cid,
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, honcho=None, deliverer=None,
-        metrics=metrics if metrics is not None else Metrics(),
         room=room, transit_source=None, blob_store=FakeBlobStore(),
         question=question, fire_turn=fire_turn, dream_adaptor=dream_adaptor,
         computer=runtime, computer_events=events,
@@ -137,16 +136,18 @@ async def test_after_an_expiry_the_next_call_opens_a_new_session(persons, kit):
     assert sorted(s.status for s in sessions.sessions.values()) == ["expired", "open"]
 
 
-async def test_a_failing_session_store_costs_the_session_never_the_call(persons, kit):
+async def test_a_failing_session_store_costs_the_session_never_the_call(
+    persons, kit, recorded_metrics,
+):
     runtime, events, sessions = kit
     sessions.fail = True
-    metrics = Metrics()
+    metrics = metric_readback()
     tools = _tools(persons, runtime=runtime, events=events, sessions=sessions,
                    metrics=metrics)
     out = await tools["computer_run"](command="echo hi")
     assert out["status"] == "ok"
     assert {e.session_id for e in events.events if e.tool == "computer_run"} == {None}
-    assert metrics.get("nora_computer_audit_failures_total",
+    assert recorded_metrics.get("nora.computer.audit.failures",
                        tool="computer_run", stage="session") == 1
 
 

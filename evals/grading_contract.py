@@ -23,7 +23,7 @@ IMPLEMENTATION_FILES = tuple(
             "nora/agent/replay_capture.py",
             "nora/agent/telemetry.py",
             "nora/app/raw_clients.py",
-            "nora/obs/tracing.py",
+            "nora/obs/eval_context.py",
             "nora/subject/eval_evidence.py",
             "nora/subject/effects.py",
             "nora/subject/effect_capture.py",
