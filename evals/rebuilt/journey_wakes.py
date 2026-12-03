@@ -14,11 +14,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
-import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, GRAPH_STIMULUS_CLAIM
-from nora.infra.sql.schema import MESSAGES
 from nora.subject.effects import (
     frozen_reads,
     graph_wake_effect,
@@ -27,6 +24,7 @@ from nora.subject.effects import (
 )
 from nora.subject.eval_evidence import read_events, validate_events
 from nora.subject.journey import message_from_dict
+from nora.testing.wake_census import wake_census_read
 from scripts.cognition_loop import state as state_mod
 from scripts.cognition_loop.accounting import _canonical_outcome
 from scripts.cognition_loop.availability import availability
@@ -190,95 +188,6 @@ def _pass_events(events: list[dict[str, Any]], pass_id: str) -> list[dict[str, A
             if len(traces) == 1 else [])
 
 
-_STIMULUS_KEY = ("unit", "kind", "graph_id", "occurrence")
-
-
-def _iso(value: Any) -> str | None:
-    return value.isoformat() if value is not None else None
-
-
-def _latest(values: list[Any]) -> Any:
-    present = [value for value in values if value is not None]
-    return max(present) if present else None
-
-
-async def _wake_census_read(
-    engine: Any,
-) -> tuple[list[dict[str, Any]], dict[tuple[str, str], dict[str, Any]]]:
-    """One SQL read of the wake census and its body-free diagnostic projection."""
-    claim = GRAPH_STIMULUS_CLAIM.alias("claim")
-    stimulus = GRAPH_STIMULUS.alias("stimulus")
-    key_match = sa.and_(*(stimulus.c[name] == claim.c[name] for name in _STIMULUS_KEY))
-    origin_match = ((MESSAGES.c.unit == claim.c.unit)
-                    & (MESSAGES.c.graph_id == claim.c.graph_id))
-    stmt = (sa.select(
-        claim.c.unit, claim.c.pass_id, claim.c.kind, claim.c.graph_id, claim.c.occurrence,
-        claim.c.state, claim.c.attempts, claim.c.claimed, claim.c.settled,
-        stimulus.c.source, stimulus.c.eligible_at, stimulus.c.recorded_at,
-        MESSAGES.c.id.label("origin_row_id"), MESSAGES.c.platform_message_id,
-    ).select_from(claim.join(stimulus, key_match).outerjoin(MESSAGES, origin_match))
-     .where(claim.c.claimant == "wake")
-     .order_by(claim.c.claimed, claim.c.unit, claim.c.pass_id,
-               claim.c.kind, claim.c.graph_id, claim.c.occurrence))
-    async with engine.connect() as conn:
-        rows = [dict(row) for row in (await conn.execute(stmt)).mappings().all()]
-
-    claims: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
-    passes: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    origins: dict[tuple[str, str, str, str, str], set[tuple[int, str | None]]] = {}
-    for row in rows:
-        pass_key = (row["unit"], row["pass_id"])
-        stimulus_key = (*pass_key, row["kind"], row["graph_id"], row["occurrence"])
-        if stimulus_key not in claims:
-            claims[stimulus_key] = row
-            passes.setdefault(pass_key, []).append(row)
-        if row["origin_row_id"] is not None:
-            origins.setdefault(stimulus_key, set()).add(
-                (row["origin_row_id"], row["platform_message_id"]))
-
-    ledger: list[dict[str, Any]] = []
-    projections: dict[tuple[str, str], dict[str, Any]] = {}
-    for (unit, pass_id), pass_rows in passes.items():
-        claimed = min(row["claimed"] for row in pass_rows)
-        settled = _latest([row["settled"] for row in pass_rows])
-        closed = all(row["state"] == "closed" for row in pass_rows)
-        ledger.append({
-            "id": pass_id, "unit": unit, "claimed": claimed, "settled": settled,
-            "closed": closed, "at_ms": int(claimed.timestamp() * 1000),
-            "reason": "graph_wake",
-        })
-        stimuli = []
-        for row in pass_rows:
-            stimulus_key = (unit, pass_id, row["kind"], row["graph_id"], row["occurrence"])
-            candidates = origins.get(stimulus_key, set())
-            origin = ("unavailable" if len(candidates) != 1 else {
-                "row_id": next(iter(candidates))[0],
-                "platform_message_id": next(iter(candidates))[1],
-            })
-            stimuli.append({
-                "kind": row["kind"],
-                "key": {"graph_id": row["graph_id"], "occurrence": row["occurrence"]},
-                "source": row["source"],
-                "eligible_at": _iso(row["eligible_at"]),
-                "recorded_at": _iso(row["recorded_at"]),
-                "claim": {
-                    "state": row["state"], "attempts": row["attempts"],
-                    "claimed": _iso(row["claimed"]), "settled": _iso(row["settled"]),
-                },
-                "origin": origin,
-            })
-        projections[(unit, pass_id)] = {
-            "unit": unit,
-            "pass_id": pass_id,
-            "claimed": _iso(claimed),
-            "settled": _iso(settled),
-            "claim_states": sorted({row["state"] for row in pass_rows}),
-            "attempts": sum(int(row["attempts"]) for row in pass_rows),
-            "stimuli": stimuli,
-        }
-    return ledger, projections
-
-
 def _wake_count_error(*, expected_pass_id: str, new: list[dict[str, Any]], wanted: int,
                       projections: dict[tuple[str, str], dict[str, Any]]) -> ValueError:
     diagnostic = {
@@ -306,7 +215,7 @@ async def _await_wake(driver: Any, *, engine: Any, scope: Any,
         conversation_id=event["conversation_id"],
         platform_message_id=message_id, sent_ms=int(ctx["at_ms"]), seconds=seconds)
     pass_id = claim["pass_id"]
-    census, projections = await _wake_census_read(engine)
+    census, projections = await wake_census_read(engine)
     new = [row for row in census if (row["unit"], row["id"]) not in seen_wakes]
     if len(new) != 1 or len(seen_wakes - driver.opening_wakes) + 1 != wanted:
         raise _wake_count_error(

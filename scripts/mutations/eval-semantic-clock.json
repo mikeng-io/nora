@@ -98,13 +98,6 @@
     "target": "tests/integration/subject/test_semantic_clock.py::test_proactive_lifecycle_uses_semantic_time"
   },
   {
-    "name": "the wake caller depends again on legacy rows",
-    "file": "evals/rebuilt/journey_wakes.py",
-    "old": "    new = [row for row in await graph_wake_passes(engine)",
-    "new": "    from nora.infra.sql.schema import COGNITION_WAKE\n    new = [row for row in await driver.rows(COGNITION_WAKE)",
-    "target": "tests/integration/subject/test_front_door_settlement.py::test_a_restored_same_body_closure_does_not_close_the_expected_graph_claim"
-  },
-  {
     "name": "the live turn caller bypasses participation settlement",
     "file": "evals/rebuilt/journey_turns.py",
     "old": "    participation = (await driver.wait_participation_settled(candidate, seconds=fire_seconds)\n                     if candidate is not None else None)",
