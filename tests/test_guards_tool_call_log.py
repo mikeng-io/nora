@@ -260,7 +260,7 @@ async def _run_the_chain(
     tool_call_log_kwargs: dict = {
         "conversation_id": CONVERSATION, "conversation_type": "group",
         "tag_id": "tag-e2e", "cacheable": registry.cacheable_tools(),
-        "store": store, "metrics": metrics,
+        "store": store,
     }
     if tool_call_log_clock is not None:
         tool_call_log_kwargs["clock"] = tool_call_log_clock

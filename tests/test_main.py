@@ -569,9 +569,9 @@ async def test_app_run_starts_a_listener_for_every_adapter_not_just_signal(env, 
     started: list[str] = []
     real_start = runtime_module.start_adapters
 
-    def _capture(background, adapters, metrics):
+    def _capture(background, adapters):
         started.extend(a.platform for a in adapters)
-        return real_start(background, adapters, metrics)
+        return real_start(background, adapters)
 
     monkeypatch.setattr(runtime_module, "start_adapters", _capture)
 

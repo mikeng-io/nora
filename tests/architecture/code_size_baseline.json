@@ -2912,7 +2912,7 @@
  },
  "tests/test_vision.py": {
   "comment_blocks": 8,
-  "file_lines": 1023,
+  "file_lines": 1010,
   "internal_docstrings": 2
  },
  "tests/test_web_fetch_tool.py": {

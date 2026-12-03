@@ -34,7 +34,6 @@ from nora.app.agent_runner import LiveAgentRunner
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import NormalizedMessage, TagContext
 from nora.testing import FakeAgentRunner, ScriptedTurn
-from nora.testing.metrics import metric_readback
 from tests.fakes import FixedModelSource
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
@@ -67,7 +66,7 @@ class _Recording(ReplyGuard):
 
 def _guard() -> _Recording:
     return _Recording(conversation_id="g1", budgets=BUDGETS,
-                      terminal=frozenset(), metrics=metric_readback())
+                      terminal=frozenset())
 
 
 async def _now() -> str:
