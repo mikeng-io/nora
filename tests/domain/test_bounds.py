@@ -57,7 +57,7 @@ def test_the_count_is_a_bit_not_a_magnitude() -> None:
     might be «500 more» — a number that looks like a depth and is not one."""
     metrics = _Metrics()
     cut(list(range(9)), limit=8, site=SITE, observer=metrics.calls.append)
-    assert metrics.calls[0][2] == 1.0
+    assert metrics.calls == [SITE]
 
 
 def test_a_short_read_returns_everything_and_counts_nothing() -> None:
@@ -70,7 +70,7 @@ def test_no_metrics_collaborator_still_cuts() -> None:
     """The stores take `metrics` optionally, and a test or offline composition
     that passes none must still get the RIGHT ROWS — the trim is the contract,
     the counting is the instrument."""
-    assert cut(list(range(9)), limit=8, site=SITE, metrics=None) == tuple(range(8))
+    assert cut(list(range(9)), limit=8, site=SITE) == tuple(range(8))
 
 
 def test_an_undeclared_site_still_records_rather_than_raising(caplog) -> None:

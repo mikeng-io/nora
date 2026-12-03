@@ -570,7 +570,7 @@ class RelevanceGate:
         only part of this that a test cannot be written around.
 
         The verdict JSON is the gate's OWN output, safe for the wire (no room
-        content), and WITHOUT it the span renders in Langfuse as a bare
+        content), and WITHOUT it the span renders in SigNoz as a bare
         rectangle — usage and latency, no readable payload. The early returns
         (`no_context`, `no_instruction`) emit the same tiny document, with
         `finish_reason=""` saying «the model never answered».

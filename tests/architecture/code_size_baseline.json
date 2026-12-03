@@ -380,7 +380,7 @@
  },
  "nora/app/cli.py": {
   "comment_blocks": 13,
-  "file_lines": 1905,
+  "file_lines": 1904,
   "functions": {
    "add_subcommands": 398,
    "cmd_unified_backfill": 172
@@ -586,7 +586,7 @@
  },
  "nora/config.py": {
   "comment_blocks": 103,
-  "file_lines": 4646,
+  "file_lines": 4631,
   "internal_docstrings": 23
  },
  "nora/doctrine/loader.py": {
@@ -2193,7 +2193,7 @@
   "internal_docstrings": 3
  },
  "tests/architecture/test_raw_model_calls_use_strands_telemetry.py": {
-  "comment_blocks": 3
+  "comment_blocks": 2
  },
  "tests/architecture/test_restore_knows_every_dropped_backfill.py": {
   "comment_blocks": 1
@@ -2490,7 +2490,7 @@
   "internal_docstrings": 4
  },
  "tests/integration/test_bridge_observability.py": {
-  "comment_blocks": 2
+  "comment_blocks": 1
  },
  "tests/integration/test_bridge_projection_publisher.py": {
   "internal_docstrings": 3
@@ -2640,15 +2640,15 @@
   "comment_blocks": 7
  },
  "tests/offline_eval_harness.py": {
-  "comment_blocks": 22,
+  "comment_blocks": 21,
   "functions": {
-   "run_case": 271
+   "run_case": 264
   },
-  "internal_docstrings": 7
+  "internal_docstrings": 6
  },
  "tests/offline_eval_support.py": {
   "comment_blocks": 19,
-  "file_lines": 1159,
+  "file_lines": 1154,
   "functions": {
    "build_production_seed": 164,
    "seed_from_dict": 127
@@ -2662,7 +2662,7 @@
   }
  },
  "tests/test_acceptance_rules.py": {
-  "comment_blocks": 37,
+  "comment_blocks": 36,
   "file_lines": 919,
   "internal_docstrings": 1
  },
@@ -2680,7 +2680,7 @@
   "internal_docstrings": 3
  },
  "tests/test_cli_control_plane.py": {
-  "file_lines": 951,
+  "file_lines": 950,
   "internal_docstrings": 1
  },
  "tests/test_composition.py": {

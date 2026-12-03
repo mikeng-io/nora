@@ -26,7 +26,7 @@ from nora.platform.registry import MediaSourceRegistry
 from nora.policy import permissive_policy
 from nora.testing import FakeBlobStore, FakeMediaSource, FakeRecordStore, FakeTranscriber
 from nora.testing.managed import UnavailableAccess
-from nora.testing.metrics import RecordedMetrics, metric_readback
+from nora.testing.metrics import metric_readback
 
 
 def _msg(sender_id: str = "+852111", body: str = "hello") -> NormalizedMessage:
@@ -808,17 +808,17 @@ async def test_a_broken_counter_never_stops_an_ingest(monkeypatch):
     PROBE: delete the `try/except` around `metrics.inc` in `_outcome` and this
     reddens with the ingest itself failing.
     """
-    class _BrokenMetrics(RecordedMetrics):
-        def inc(self, name, value=1.0, **labels):
-            if name == "nora.ingest.outcomes":
-                raise RuntimeError("registry is broken")
-            super().inc(name, value, **labels)
+    from nora.ingest import pipeline as ingest_pipeline
 
+    def fail(*_args):
+        raise RuntimeError("local recording fault")
+
+    monkeypatch.setattr(ingest_pipeline._INGEST_OUTCOMES, "add", fail)
     store = FakeRecordStore()
     pipeline = _pipeline(
         audit=store, memory=FakeMemory(), persons=_known_persons(),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
-        allowlist=_policy_of(), metrics=_BrokenMetrics())
+        allowlist=_policy_of(), metrics=None)
 
     result = await pipeline.run(message=_msg(body="nora.000 hi"))
 

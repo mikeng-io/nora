@@ -896,7 +896,6 @@ async def test_profile_window_and_report_are_read_only_until_explicit_apply(
     from nora.infra.sql.schema import PROFILE_LINE
     cfg = cli._config(build_parser().parse_args(["memory", "profile-history",
                                                "--config", str(env["path"])]))
-    monkeypatch.delenv(cfg.evals.langfuse.headers_env, raising=False)
     [key] = character_person_keys(cli._policy(cfg), cli._persons(cfg))
     async def no_runtime(_cfg):
         pytest.fail("dry-run must never compose a runtime")

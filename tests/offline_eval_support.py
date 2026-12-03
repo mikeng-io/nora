@@ -1137,16 +1137,11 @@ async def run_proactive_act_case(
         standing=standing_store, notes=note_store, policy=permissive_policy(),
         proactive_runner=runner,
     )
-    outcome = await path.run([reminder])
-    counts: dict[str, float] = {}
-    for (name, labels), value in metrics.snapshot().items():
-        if name == "nora_llm_stop_reason_total" and value:
-            reason = dict(labels).get("reason", "")
-            if reason:
-                counts[reason] = counts.get(reason, 0.0) + value
-    stop_reason = (
-        sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0] if counts else None
-    )
+    from nora.testing.spans import capture_spans, turn_stop_reason
+
+    with capture_spans() as spans:
+        outcome = await path.run([reminder])
+    stop_reason = turn_stop_reason(spans.get_finished_spans())
     silent_failures = sum(
         value for (name, labels), value in metrics.snapshot().items()
         if name == "nora.silent.failures"

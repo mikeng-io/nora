@@ -345,7 +345,7 @@ async def _about__conclusions(c):
     )
     c.withheld = len(c.memory.conclusions) - len(c.kept) + (len(c.card) - len(c.kept_card))
     if not c.kept and (not c.kept_card):
-        AGENT_RECALL.add(1, {"outcome": 'empty'})
+        AGENT_RECALL.add(1, {"outcome": "nothing_found"})
         _record_room(c.metrics, "about", "ok", conclusions=0, withheld=c.withheld)
         return (
             True,

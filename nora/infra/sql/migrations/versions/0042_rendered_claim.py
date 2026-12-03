@@ -29,7 +29,7 @@ the design's first draft declared, would have been unimplementable for half the
 rows it is specified to hold.
 
 **A WORKING SET, not an audit trail**, so it is pruned on the recognition window
-and nothing reads it afterwards. The audit trail is the Langfuse trace and the
+and nothing reads it afterwards. The audit trail is the SigNoz trace and the
 `tag_trace` row.
 
 **No FOREIGN KEY on `row_key`**, for the reason it cannot have one: it holds two

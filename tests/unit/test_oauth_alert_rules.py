@@ -20,7 +20,8 @@ def test_the_rules_read_series_the_keeper_declares_and_sets():
     source = Path(oauth_keepalive.__file__).read_text()
     for name in ('OAuthRefreshStale', 'OAuthRefreshRefused', 'OAuthAccessTokenExpired'):
         for metric in re.findall(r'nora_[a-z_]+', _rules()[name]['query']):
-            assert f'"{metric}"' in source
+            instrument = metric.removesuffix("_seconds").replace("_", ".")
+            assert f'"{instrument}"' in source
 
 
 def test_the_oauth_comparison_boundaries_are_preserved():
@@ -31,7 +32,7 @@ def test_the_oauth_comparison_boundaries_are_preserved():
     assert rules['OAuthAccessTokenExpired']['query'] == (
         '(nora_oauth_access_expiry_timestamp_seconds > bool 0) '
         '* (nora_oauth_access_expiry_timestamp_seconds < bool time())')
-    assert rules['OAuthRefreshRefused']['query'] == 'nora.oauth.refresh.refused'
+    assert rules['OAuthRefreshRefused']['query'] == 'nora_oauth_refresh_refused'
     assert rules['OAuthRefreshRefused']['op'] == 'equal'
     assert rules['OAuthRefreshRefused']['target'] == 1
     for name, window in (('OAuthRefreshStale', '15m'), ('OAuthAccessTokenExpired', '30m')):

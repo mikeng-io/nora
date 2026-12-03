@@ -120,7 +120,8 @@ class FixtureBridge:
 
 
 @pytest.fixture
-async def bridge():
+async def bridge(instrumented_http):
+    instrumented_http("http://127.0.0.1")
     fake = FixtureBridge()
     server = TestServer(fake.app())
     await server.start_server()

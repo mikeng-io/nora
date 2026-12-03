@@ -162,7 +162,7 @@ class LiveAgentRunner:
     ) -> None:
         self._models = models
         # The agent's machine name (cfg.agent.name) — its Strands agent_id and
-        # Langfuse trace span. Held per-runner so a cloned agent traces under its
+        # SigNoz trace span. Held per-runner so a cloned agent traces under its
         # own name.
         self._agent_name = agent_name
         # Resolved once, from the tier's invocation timeout, and reused for

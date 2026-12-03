@@ -167,7 +167,7 @@ async def test_trace_attributes_are_computed_from_ctx_and_doctrine():
     doctrine_sha256 and one COUNT, never message content.
 
     Asserted as an EXACT dict rather than by key, and that is the point of the
-    test: it is the gate on what leaves this process for Langfuse, so a key
+    test: it is the gate on what leaves this process for SigNoz, so a key
     added anywhere has to be added here too and looked at once.
     """
     runner = _FakeRunner()

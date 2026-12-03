@@ -90,7 +90,65 @@ def test_no_instrument_duplicates_span_red():
     assert not duplicates, sorted(duplicates)
 
 
+_RENAMED_OUTCOME_COUNTERS = {
+    "nora.agent.reactions",
+    "nora.agent.recall",
+    "nora.agent.replies",
+    "nora.bridge.inspections",
+    "nora.computer.calls",
+    "nora.dream.run.outcomes",
+    "nora.dream.sample",
+    "nora.media.comprehension",
+    "nora.media.custody",
+    "nora.media.fetch",
+    "nora.media.join.outcomes",
+    "nora.memory.search",
+    "nora.presence.place.reads",
+    "nora.presence.reads",
+    "nora.reminders.created",
+    "nora.room.lookups",
+    "nora.speech.transcriptions",
+    "nora.sticker.descriptions",
+    "nora.tool.calls",
+}
+
+
 def test_three_state_counters_use_outcome(recorded_metrics):
+    declared = {
+        (module, variable): name for module, variable, name, method in declared_instruments()
+        if method == "add" and name in _RENAMED_OUTCOME_COUNTERS
+    }
+    recorded = {"nora.computer.calls"}
+    for module, tree in production_modules():
+        imports = {
+            alias.asname or alias.name: instrument
+            for statement in ast.walk(tree) if isinstance(statement, ast.ImportFrom)
+            for alias in statement.names
+            if (instrument := declared.get((statement.module, alias.name))) is not None
+        }
+        assigned_dicts = {
+            target.id: statement.value
+            for statement in ast.walk(tree)
+            if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Dict)
+            for target in statement.targets if isinstance(target, ast.Name)
+        }
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "add" and isinstance(node.func.value, ast.Name)):
+                continue
+            variable = node.func.value.id
+            name = declared.get((module, variable), imports.get(variable))
+            if name is None or name == "nora.computer.calls":
+                continue
+            attrs = node.args[1]
+            if isinstance(attrs, ast.Name):
+                attrs = assigned_dicts.get(attrs.id)
+            assert isinstance(attrs, ast.Dict), (name, node.lineno)
+            keys = {key.value for key in attrs.keys if isinstance(key, ast.Constant)}
+            assert "outcome" in keys and not keys & {"status", "result"}, (name, node.lineno)
+            recorded.add(name)
+    assert recorded == _RENAMED_OUTCOME_COUNTERS
+
     from nora.app.computer_metrics import ComputerMetrics
 
     observer = ComputerMetrics(audit_tools=frozenset())

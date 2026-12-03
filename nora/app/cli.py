@@ -1105,13 +1105,7 @@ async def cmd_profile_window(args: argparse.Namespace) -> int:
 async def cmd_profile_report(args: argparse.Namespace) -> int:
     import functools
 
-    from nora.app.profile_spike import (
-        event_judge,
-        read_session_observations,
-        recorded_sessions,
-        report,
-        window,
-    )
+    from nora.app.profile_spike import event_judge, recorded_sessions, report, window
     try:
         since, until = window(args.since, args.until)
     except ValueError as exc:
@@ -1131,12 +1125,17 @@ async def cmd_profile_report(args: argparse.Namespace) -> int:
             model_id=cfg.endpoint("eval_judge", cfg.evals.judge_model)[2],
             max_tokens=128, temperature=0)
         judge = functools.partial(event_judge, model=model, name_of=name_of)
-    observations = (json.loads(args.sessions.read_text()) if args.sessions else
-        await read_session_observations(host=cfg.evals.langfuse.host,
-            headers_env=cfg.evals.langfuse.headers_env, since=since, until=until))
-    if isinstance(observations, dict):
-        observations = observations.get("data")
-    sessions = recorded_sessions(observations) if observations is not None else None
+    sessions = None
+    if args.sessions:
+        try:
+            rows = json.loads(args.sessions.read_text())
+            if isinstance(rows, dict):
+                rows = rows.get("data")
+            if not isinstance(rows, list):
+                raise ValueError("expected a list of session receipts")
+            sessions = recorded_sessions(rows)
+        except (OSError, ValueError) as exc:
+            raise CliError(f"Cannot read the session receipts: {exc}") from exc
     engine = create_readonly_sql_engine(_database_url(cfg))
     from nora.infra.sql.profile_inputs import SqlProfileInputs
     from nora.infra.sql.social_stream import readable_social_store

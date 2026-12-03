@@ -108,6 +108,14 @@ lesson seen on three separate days becomes a standard.
   its own worktree. Never run two agents against one checkout.
 - Take a decision number from a chat agreement; allocate it at merge time.
 
+## Instruments
+
+Use the stock SDK at process roots and community instrumentation at library boundaries.
+Continue W3C context across owned services, and keep one trace per message.
+Use semantic conventions and Strands GenAI spans. Declare domain metrics at their owners.
+The collector owns retention and redaction. Read evidence in SigNoz.
+See [observability](docs/operations/observability.md) for procedures.
+
 ## Operational constraints
 
 1. Direct builds need `docker build --network=host` (compose sets it); Honcho

@@ -36,7 +36,8 @@ def test_trace_attributes_never_carry_message_content(tmp_path):
 
 
 _DOMAIN_NAMES = {
-    "agent.prefill", "backfill", "comprehend", "dream:cognition", "dreamer", "fire",
+    "agent.prefill", "backfill", "bridge.custody", "bridge.deliver", "bridge.register",
+    "comprehend", "dream:cognition", "dreamer", "fire",
     "engagement", "engagement.admission", "engagement.debrief", "engagement.deliver",
     "engagement.invoke", "engagement.turn",
     "ingest", "ingest.audit", "ingest.edit_record", "ingest.edit_target",
@@ -58,6 +59,12 @@ def test_every_domain_span_name_is_in_the_contract_set():
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                     and node.func.attr == "start_as_current_span"):
                 name = node.args[0]
+                if isinstance(name, ast.JoinedStr):
+                    prefix, destination = name.values
+                    assert isinstance(prefix, ast.Constant)
+                    assert prefix.value in {"send ", "process ", "settle "}
+                    assert isinstance(destination, ast.FormattedValue)
+                    continue
                 assert isinstance(name, ast.Constant) and name.value in _DOMAIN_NAMES, (
                     f"{path.relative_to(root)}:{node.lineno} {ast.unparse(name)}"
                 )
@@ -101,12 +108,12 @@ async def test_a_dreamer_tick_with_a_model_call_exports_one_trace(monkeypatch, e
     assert {span.context.trace_id for span in spans} == {root.context.trace_id}
 
 
-async def test_a_failing_stage_marks_its_span_error(exported_spans):
+async def test_a_failing_stage_marks_its_span_error(recorded_metrics, exported_spans):
     from tests.unit.test_ingest_pipeline import (
         test_an_ingest_that_crashes_still_ends_on_its_own_root,
     )
 
-    await test_an_ingest_that_crashes_still_ends_on_its_own_root(exported_spans)
+    await test_an_ingest_that_crashes_still_ends_on_its_own_root(recorded_metrics, exported_spans)
     (media,) = [span for span in exported_spans.get_finished_spans()
                 if span.name == "ingest.media"]
     assert media.status.status_code.name == "ERROR"

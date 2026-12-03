@@ -947,7 +947,7 @@ def test_the_slot_hold_counts_every_store_await_the_stage_makes():
 # `ask_text(trace_attributes=...)` lands on a Strands span is
 # `nora.agent.structured`'s to test; it is not covered here.
 #
-# The fold's content reaches Langfuse exactly as unscreened as the tag path's
+# The fold's content reaches SigNoz exactly as unscreened as the tag path's
 # own agent loop does: Strands' event recording writes the real message content
 # directly (`Tracer._add_event_messages`), so `trace_safe`'s
 # identifier/coordinate screen does not run before a span.

@@ -40,7 +40,6 @@ updates:
   - /deploy/instagram-bridge
   - /deploy/http-egress
   - /deploy/komodo
-  - /deploy/otel-queue-fixture/langfuse-sink
   - /deploy/signal-bridge
   - /deploy/signal-cli
   - /deploy/stt

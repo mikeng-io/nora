@@ -92,7 +92,7 @@ class ComputeJob:
     # What a finished result carried, kept so a job can be read back after delivery.
     result_report: str | None = None
     result_document_ids: tuple[str, ...] = ()
-    # The worker's Langfuse trace id, written by the backend when known.
+    # The worker's SigNoz trace id, written by the backend when known.
     trace_id: str | None = None
     # The sub-agent's checkpoint as last written (`nora.domain.checkpoint.row_payload`) and
     # when; `None` for a job that wrote none.

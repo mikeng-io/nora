@@ -295,9 +295,7 @@ services:
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/instagram.jsonl
       - NORA_BRIDGE_PROJECTION_DIR=/bridge-projection
       - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
-      # Tracing (docs/design/platform/instagram.md): OTLP to the host's
-      # collector, the same endpoint Nora exports to. The collector routes the
-      # spans to Jaeger (and to Langfuse when a trace carries a model call).
+      # OTLP reaches the shared collector.
       - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://host.docker.internal:4318/v1/traces
       - OTEL_SERVICE_NAME=instagram-bridge
       # The summons comment write, the bridge's only public write (design
@@ -435,8 +433,8 @@ services:
     stop_grace_period: 75s
     # On the private `nora` network (cutover 2026-08-07, Option 2): reaches
     # db and signal-cli BY NAME (db:5432, signal-cli:18080), and the
-    # host-side externals — OmniRoute :20128, Langfuse :3100 — via
-    # host.docker.internal (they publish 0.0.0.0, so host-gateway reaches them).
+    # host-side OmniRoute endpoint via
+    # host.docker.internal.
     # config.toml's base_urls were switched to match. (SearXNG/Firecrawl network
     # joins removed 2026-08-08, DEC-73 — web_search is Tavily, a public API.)
     #

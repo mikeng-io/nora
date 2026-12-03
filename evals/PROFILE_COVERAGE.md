@@ -249,7 +249,7 @@ why/evidence IDs, exact batch membership, response IDs, local trace IDs, spend
 and errors. The normal private Outcome position reports every stable line as PASS/FAIL/ERROR,
 with evidence IDs/why and batch trace/spend, and binds its receipt path and canonical
 JSON hash (`digest(json.load(receipt))`), input hash, calibration and aggregate.
-Local OTel trace IDs are not proof of external Langfuse persistence. Failed
+Local OTel trace IDs are not proof of external SigNoz persistence. Failed
 calls count in calls; unavailable token usage is not a known spend of zero.
 No dollar pricing is inferred.
 

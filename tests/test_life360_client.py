@@ -451,7 +451,7 @@ def test_classification_garbage_speed_is_none():
 def test_classification_non_finite_speed_is_none(wire_speed):
     """`float("inf"/"nan")` parses without error but is not a speed — and
     `json.dumps(float("inf"))` emits invalid JSON, which would fault the
-    tool-call-log/Langfuse write downstream if this ever reached a reply."""
+    tool-call-log/SigNoz write downstream if this ever reached a reply."""
     body = {"members": [_member("s", ts=NOW_MS // 1000, speed=wire_speed)]}
     (m,) = parse_members(body, now_ms=NOW_MS)
     assert m.speed_kmh is None

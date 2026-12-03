@@ -3,7 +3,7 @@
 One `HookProvider` per job, registered AFTER the guard so it sees the guard's verdicts:
 
 - `rounds`: model calls so far, and `last_tool`: the last tool the model asked for. Held in
-  memory and read by `subagent_read` while the job runs; reading Langfuse at runtime is not
+  memory and read by `subagent_read` while the job runs; reading SigNoz at runtime is not
   a dependency Nora takes.
 - `document_ids`: the `document_id`s of the `document_publish` calls whose RESULT came back
   `status: ok`, in order, once each. This is the only source of a worker's document ids. The
@@ -93,7 +93,7 @@ class SubagentProgress(HookProvider):
         # What the pinned message's anchor was last written from; rewritten when either moves.
         self._anchored: tuple[int, int] | None = None
         self._version = 0
-        #: The job's Langfuse trace id, set by the runner inside its span; the backend returns it
+        #: The job's SigNoz trace id, set by the runner inside its span; the backend returns it
         #: and the compute poller writes it to the row when it marks the job.
         self.trace_id: str | None = None
         self._document_ids: list[str] = []

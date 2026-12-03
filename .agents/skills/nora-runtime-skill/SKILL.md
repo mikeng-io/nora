@@ -1,6 +1,6 @@
 ---
 name: nora-runtime-skill
-description: Adds, changes or retires one of Nora's own runtime skills in nora/skills/ under ADR 0016, covering placement, the reach and cost tests from Langfuse, description and body limits, the enforcing tests, and automatic image deployment. Load when a task touches a SKILL.md under nora/skills or asks why her skill did not load. Not for the agents' skills in .agents/skills, or tools (nora-tool).
+description: Adds, changes or retires one of Nora's own runtime skills in nora/skills/ under ADR 0016, covering placement, the reach and cost tests from SigNoz, description and body limits, the enforcing tests, and automatic image deployment. Load when a task touches a SKILL.md under nora/skills or asks why her skill did not load. Not for the agents' skills in .agents/skills, or tools (nora-tool).
 ---
 
 # Adding or changing one of Nora's runtime skills
@@ -35,7 +35,7 @@ Decide in this order (0016 §1) and write the answer in the PR:
 
 ## 3. Measure before (never carry a number over)
 
-Read these from Langfuse for THIS decision, with the window and n (how to query
+Read these from SigNoz for THIS decision, with the window and n (how to query
 it is `nora-readback`; 0016's Sources section names the endpoints it used). The
 numbers in 0016's own table are dated and are never an input:
 
@@ -54,7 +54,7 @@ numbers in 0016's own table are dated and are never an input:
    20 labelled turns. Check `evals/corpora/tool_selection.yaml` for such rows
    (0016 §8 lists them as to do); if there are none,
    add them, or state in the PR that reach is unmeasured. Adding cases and
-   running the corpus is `nora-eval`. The Langfuse domain count is a monitor,
+   running the corpus is `nora-eval`. The SigNoz domain count is a monitor,
    not the verdict.
 2. **Cost test.** Doctrine is cheaper when B × k < r × C.
 3. **When reach fails,** fix the description first (it is what triggers loading)
@@ -130,7 +130,7 @@ the skill covers, second person, judgement only, RFC 2119 register.
 
 ## 6. Measure after, and write the PR
 
-1. Re-read the same Langfuse numbers, and run the `skills` rows in
+1. Re-read the same SigNoz numbers, and run the `skills` rows in
    `tool_selection` plus the behaviour cases the skill exists for (`nora-eval`).
 2. The PR states the placement answer, B, k, r, C and the reach result, each
    with its window and n, and says the humanizer and the lost-rule audit ran. A

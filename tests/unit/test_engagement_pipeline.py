@@ -2599,7 +2599,7 @@ async def test_nora_engagement_outcomes_total_counts_a_recovered_reply_as_recove
     recorded_metrics,
 ):
     """DEC-93's own split, on the standing counter rather than a one-off
-    Langfuse query. A reply the model wrote as prose (no `send_reply` call)
+    SigNoz query. A reply the model wrote as prose (no `send_reply` call)
     must land under `outcome="recovered"`, not `"send_reply"` — collapsing
     the two would hide the recovered share this counter exists to keep
     visible."""
@@ -2658,7 +2658,7 @@ async def test_nora_engagement_outcomes_total_does_not_depend_on_the_trace_store
 
 # ---------------------------------------------------------------------------
 # ONE TRACE PER TAG. A rootless span IS a trace, so spans without a shared
-# parent would render one tagged message as several near-empty Langfuse traces.
+# parent would render one tagged message as several near-empty SigNoz traces.
 #
 # These assert on EXPORTED spans (the `exported_spans` fixture), because the
 # property lives entirely in the trace ids and the parent links. A test that
@@ -2718,7 +2718,7 @@ async def test_every_stage_span_hangs_under_the_tag_root(exported_spans):
 
 
 async def test_the_turn_span_records_the_outcome_the_turn_actually_had(exported_spans):
-    """The spans carry more than a name, or Langfuse renders a trace with nothing
+    """The spans carry more than a name, or SigNoz renders a trace with nothing
     in it. A turn's disposition is only
     known in the `finally`, which is what `annotate` is for.
 

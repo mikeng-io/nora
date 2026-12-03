@@ -3773,24 +3773,9 @@ class HttpConfig(BaseModel):
     port: int
 
 
-class LangfuseEvalConfig(BaseModel):
-    """DEC-6: Langfuse as the store for eval results (datasets, dataset
-    runs, scores) — `strands-agents-evals` (`evals/run.py`) stays the runner.
-
-    The auth header is configured by environment variable name.
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool
-    host: str
-    headers_env: str = ""
-
-
 class EvalsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    langfuse: LangfuseEvalConfig
     # The model that GRADES the adversarial live run (the judge). Defaulted and
     # tunable for cost: `deepseek-v4-pro` is sharp but dear, and the judge runs once
     # per graded case. The ONE hard invariant is that it must NOT equal `llm.model`:
@@ -3814,9 +3799,9 @@ class AgentConfig(BaseModel):
     """The agent's own identity, so a clone (a second agent called "Delia") is a
     config + doctrine-file change, not a code change.
 
-    `name` is the MACHINE name: the Strands `agent_id` and the Langfuse trace
+    `name` is the MACHINE name: the Strands `agent_id` and the OpenTelemetry trace
     span (`invoke_agent <name>`). Lowercase and STABLE — changing it starts a new
-    trace lineage (orphans saved Langfuse views), which is what a genuinely new
+    trace lineage (changes saved trace queries), which is what a genuinely new
     agent wants. The HUMAN-facing name is authored in doctrine/core/identity.md and the wake
     word is `[engagement].trigger.text`; a clone sets its identity and trigger (plus its own
     doctrine files and its own Honcho `ai_peer`/`workspace_id`).

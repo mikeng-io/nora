@@ -10,7 +10,7 @@
 # listens. This measures that, not what the compose file says:
 #
 #   1. CONTROL  a throwaway container on the default bridge reaches something
-#               that IS published on every interface (Langfuse's port). If it
+#               that IS published on every interface (the published control port). If it
 #               cannot, the probe cannot see out and a "refused" below would be
 #               the probe's blindness, not Honcho's closure: ERROR.
 #   2. CLOSED   the same container must be REFUSED on port 8000 at every address
@@ -45,7 +45,7 @@ set -uo pipefail
 
 IMAGE=${PROBE_IMAGE:-nora:latest}          # has curl; already on the host
 PORT=${HONCHO_PORT:-8000}
-CONTROL_PORT=${PROBE_CONTROL_PORT:-3100}   # Langfuse web, published 0.0.0.0
+CONTROL_PORT=${PROBE_CONTROL_PORT:-3100}   # Published HTTP control port
 NORA_CONTAINER=${NORA_CONTAINER:-nora}
 HONCHO_URL_FROM_NORA=${HONCHO_URL_FROM_NORA:-http://honcho:$PORT}
 TAILNET_PORT=${HONCHO_TAILNET_PORT:-18000}

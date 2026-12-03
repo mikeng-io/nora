@@ -242,7 +242,7 @@ async def test_the_same_turn_with_no_reasoning_is_recorded_as_clean():
     )
 
 
-async def test_both_halves_of_the_ratio_reach_prometheus(recorded_metrics):
+async def test_both_halves_of_the_ratio_reach_prometheus():
     """The counter carries its own denominator.
 
     A series with only the strips cannot separate «no strips» from «no
@@ -250,14 +250,14 @@ async def test_both_halves_of_the_ratio_reach_prometheus(recorded_metrics):
     times a day with labels created lazily. `clean` being recorded is what
     makes an absent series mean NO DATA.
     """
-    _, _, _, _metrics = await _drive(reasons=True)
-    assert recorded_metrics.get('nora.reasoning.strip', path="tag", outcome="stripped") == 2
-    assert recorded_metrics.get('nora.reasoning.strip', path="tag", outcome="clean") == 0
+    _, _, _, metrics = await _drive(reasons=True)
+    assert metrics.get('nora.reasoning.strip', path="tag", outcome="stripped") == 2
+    assert metrics.get('nora.reasoning.strip', path="tag", outcome="clean") == 0
 
-    _, _, _, _clean_metrics = await _drive(reasons=False)
-    assert recorded_metrics.get(
+    _, _, _, clean_metrics = await _drive(reasons=False)
+    assert clean_metrics.get(
         'nora.reasoning.strip', path="tag", outcome="clean") == 2
-    assert recorded_metrics.get(
+    assert clean_metrics.get(
         'nora.reasoning.strip', path="tag", outcome="stripped") == 0
 
 

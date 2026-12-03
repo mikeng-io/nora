@@ -631,7 +631,7 @@ async def test_nothing_known_is_distinguishable_from_could_not_ask(recorded_metr
     assert quiet["status"] == "nothing_known"
     assert broken["status"] == "unavailable"
     assert quiet != broken
-    assert recorded_metrics.get('nora.agent.recall', outcome="empty") == 1
+    assert recorded_metrics.get('nora.agent.recall', outcome="nothing_found") == 1
     assert recorded_metrics.get('nora.agent.recall', outcome="unavailable") == 1
     assert recorded_metrics.get('nora.agent.recall', outcome="unavailable") == 0
 

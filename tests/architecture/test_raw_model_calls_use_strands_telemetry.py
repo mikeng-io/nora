@@ -10,10 +10,7 @@ A call site could still hand-type the string literal `"gen_ai.operation.name"`
 into a plain `OpenTelemetry start_as_current_span(**{...})` call without importing `strands`
 at all, so this AST scan still has a job. There is no local constant to derive
 the forbidden family list from, because the vocabulary is an external standard
-(OTel GenAI semantic conventions + Langfuse's own observation namespace);
-hand-copying two stable, documented external prefixes here carries no "two
-copies drift" risk, because there is no second, in-repo definition for them to
-drift from.
+(the OpenTelemetry GenAI semantic conventions).
 """
 
 from __future__ import annotations
@@ -37,10 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 #: importing no library at all would still let through.
 _HOME = ROOT / "nora" / "agent" / "telemetry.py"
 
-#: OTel's GenAI semantic conventions and Langfuse's own vendor namespace —
-#: external standards, not this repo's vocabulary. See the module docstring
-#: for why hand-copying them here does not reintroduce the drift risk the
-#: retired `GENERATION_ATTRIBUTES`-derivation avoided.
+#: Namespace of the OpenTelemetry GenAI semantic conventions.
 _FAMILIES = ("gen_ai.",)
 
 # The shared processor also runs in processes without Strands. These identify
@@ -57,7 +51,7 @@ def _production_modules() -> list[Path]:
 
 
 def test_no_module_spells_a_generation_attribute_by_hand() -> None:
-    """Every `langfuse.observation.*` / `gen_ai.*` literal outside
+    """Every `gen_ai.*` literal outside
     `nora/agent/telemetry.py`.
 
     A string CONSTANT, read off the AST rather than by grep, so a mention in

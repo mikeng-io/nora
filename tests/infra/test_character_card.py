@@ -194,14 +194,10 @@ async def test_window_dry_read_is_oldest_first_day_by_day_and_report_counts_only
 
 def test_recorded_usage_and_refusals_do_not_invent_missing_cost():
     rows = recorded_sessions([
-        {"type": "GENERATION", "metadata": {"attributes": {"dreamer.key": "invented"}},
-         "startTime": "2026-10-01T00:00:00Z", "usageDetails": {"input": 40, "output": 2},
-         "costDetails": {"total": 0.01}},
-        {"type": "GENERATION", "metadata": {"attributes": {"dreamer.key": "invented"}},
-         "startTime": "2026-10-01T00:00:01Z", "model": "invented-model"},
-        {"type": "TOOL", "metadata": {"attributes": {"dreamer.key": "invented"}},
-         "startTime": "2026-10-01T00:00:02Z",
-         "output": {"refusals": [{"reason": "induced_instances"}]}},
+        {"key": "invented", "at_ms": 1, "generation": True, "tokens": 42, "cost": 0.01},
+        {"key": "invented", "at_ms": 2, "generation": True},
+        {"key": "invented", "at_ms": 3, "generation": False,
+         "refusals": ["induced_instances"]},
     ])
     assert rows[0]["tokens"] == 42 and rows[0]["cost"] == 0.01
     assert rows[1]["tokens"] is None and rows[1]["cost"] is None

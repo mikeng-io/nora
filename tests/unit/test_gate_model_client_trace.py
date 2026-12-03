@@ -1,6 +1,6 @@
 """What the model call puts on the span it runs under.
 
-The gate is a GENERATION in Langfuse, and a generation with no token counts
+The gate is a GENERATION in SigNoz, and a generation with no token counts
 reports as costing nothing, which is the number the cost of running this path
 would be judged against.
 

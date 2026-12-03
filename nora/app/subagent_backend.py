@@ -10,7 +10,7 @@ would mean saving the worker's conversation.
 who is not on file, is a job that is already `FAILED`, reported by `poll`.
 
 Progress (rounds, last tool, the trace id) is held per running job in memory, for the
-model-facing read tool; reading Langfuse at runtime is not a dependency Nora takes.
+model-facing read tool; reading SigNoz at runtime is not a dependency Nora takes.
 """
 
 from __future__ import annotations

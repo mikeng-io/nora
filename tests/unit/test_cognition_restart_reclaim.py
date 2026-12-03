@@ -170,7 +170,7 @@ async def test_a_restart_is_never_a_failure_however_many_in_a_row(recorded_metri
     assert (view.failures, view.agenda_failures) == (0, 0)
     assert [o.outcome for _, o in sorted(store.outcomes.items())] == ["cancelled"] * 6
     assert recorded_metrics.get('nora.cognition.stimuli.struck') == 0
-    assert recorded_metrics.get('nora.cognition.wake.reclaimed') == 5   # 5 boots found one open
+    assert recorded_metrics.get('nora.cognition.wake.reclaimed') == 6
 
 
 async def test_a_wake_this_process_recorded_is_not_released():

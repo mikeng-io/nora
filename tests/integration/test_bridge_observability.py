@@ -283,7 +283,6 @@ async def _insert_work(engine, *, platform=PLATFORM, kind="turn",
 
 # ---------------------------------------------------------------------------
 # The lifecycle: app-absent enqueue → attempt A → reclaim B → deliver → ACK,
-# read back as SEPARATE linked roots from Jaeger — never from the exporter.
 # ---------------------------------------------------------------------------
 
 async def _bump_generation(engine, *, work_id: int, generation: int) -> None:

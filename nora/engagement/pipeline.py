@@ -597,7 +597,7 @@ class EngagementPipeline:
         `finally` need a span that is still open, and this is it. Opening it
         here rather than widening the root also makes the two admission paths
         render identically: a RUN_NOW turn and a QUEUED turn have the same span
-        shape, so the only difference between them in Langfuse is the gap before
+        shape, so the only difference between them in SigNoz is the gap before
         `engagement.turn` starts — which is exactly the queue wait.
         """
         with otel_trace.get_tracer(__name__).start_as_current_span(

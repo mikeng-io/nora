@@ -27,8 +27,6 @@ from nora.testing import (
 )
 from nora.testing.metrics import metric_readback
 
-# R-90's fixture: one real image, and a roster that can name its sender — the
-# assembler resolves the transcript's speakers before the media join runs.
 _R90_BYTES = b"\x89PNG r-89 pixels"
 _R90_SHA = hashlib.sha256(_R90_BYTES).hexdigest()
 _R90_PERSONS = Persons(
@@ -39,15 +37,17 @@ _R90_PERSONS = Persons(
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# The named test that enforces each rule.
 RULE_TESTS = {
+    "A5": "test_one_provider_per_signal_from_env_only",
+    "A6": "test_log_record_carries_active_span",
+    "A8": "test_silent_failure_matrix",
+    "DEC-5": "test_trace_attributes_carry_the_provenance_fields",
+    "DEC-26": "test_the_agent_is_named_so_a_trace_can_be_found",
+    "DEC-141": "test_capture_to_delivery_is_one_trace",
     "DEC-97": "test_running_identity_is_independent_of_the_latest_release",
     "DEC-324": "test_a_server_entry_admits_a_discovered_channel_by_guild_id",
     "DEC-323": "test_policy_reload_admits_the_next_message_from_a_new_room",
-    # R-1: untagged ambient traffic reaches the agent ONLY under the participation
-    # occasion's gating: an operator-opted-in room, one quiescence-closed window, one
-    # evaluation through `FirePath.speak`. The named test pins that ordinary ambient
-    # traffic constructs ZERO agents; its sibling pins the exception's gating.
+    # Untagged ambient traffic needs the room's participation gate.
     "R-1": "test_ambient_reaches_the_agent_only_through_participation_gating",
     "R-2": "test_a_reaction_and_a_text_reply_share_the_message_cap",
     "R-3": "test_send_to_other_group_cannot_escape_the_tagged_conversation",

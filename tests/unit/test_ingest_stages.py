@@ -163,7 +163,7 @@ async def test_memory_feed_runs_off_the_listener_path():
     # Running the spawned coroutine off-path confirms it actually does the feed.
     await spawned[0]
     assert fake_memory.calls == [("ensure_peer", "miles"), ("feed", "miles")]
-    assert metrics.get("honcho_feed_success") == 1
+    assert metrics.get("nora.memory.feed.outcomes", outcome="ok") == 1
 
 
 # --- row 5: gate ---------------------------------------------------------------

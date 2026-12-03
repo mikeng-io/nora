@@ -2,7 +2,7 @@
 of an objective change.
 
 Each input is one session's user message (what `inputs()` rendered: recorded
-from Langfuse, or rebuilt by the production adaptor against the live database),
+from SigNoz, or rebuilt by the production adaptor against the live database),
 with the adaptor that ran it. The system prompt is this checkout's
 `DreamerInstructions.for_objective(...)`, so running the script from two
 worktrees is the two arms, one variable each. The model is called raw with the

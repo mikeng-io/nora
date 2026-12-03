@@ -1029,8 +1029,7 @@ async def test_the_unit_fold_revises_and_closes_under_cas(ledger, ledger_db):
 async def test_the_unit_fold_writes_nothing_without_a_saved_record(
     ledger, ledger_db,
 ):
-    """No persisted Record → the citations the entries would carry rest on
-    nothing, so the whole fold is «could not check», never a write."""
+    """A missing Record leaves the fold unavailable."""
     trace = TagTrace(
         tag_id="never-saved", conversation_id="",
         messages=({"role": "assistant",
@@ -1039,20 +1038,21 @@ async def test_the_unit_fold_writes_nothing_without_a_saved_record(
         occasion="cognition", unit="u",
         bound_rooms=("signal:room-a",), requirements={},
     )
-    metrics = metric_readback()
-    await debrief.fold_unit(
-        trace=trace, unit="u", rooms=(("signal", "room-a"),),
-        ledger=ledger, target=target(),
-        tag_traces=SqlTagTraceStore(ledger_db),
-        client=_FoldClient(json.dumps({"items": [{
-            "kind": "decision", "subject": "x", "status": "open",
-            "sections": {"Options": "a", "Leaning": "b"}}]})),
-        objective=_FoldObjective(), metrics=metrics, display_name="Nora",
-        timeout_seconds=5.0, store_timeout_seconds=5.0, now_ms=2000,
-    )
+    from nora.obs.eval_context import capture_eval_event
+    with capture_eval_event("nora.standing.fold") as events:
+        await debrief.fold_unit(
+            trace=trace, unit="u", rooms=(("signal", "room-a"),),
+            ledger=ledger, target=target(),
+            tag_traces=SqlTagTraceStore(ledger_db),
+            client=_FoldClient(json.dumps({"items": [{
+                "kind": "decision", "subject": "x", "status": "open",
+                "sections": {"Options": "a", "Leaning": "b"}}]})),
+            objective=_FoldObjective(), metrics=None, display_name="Nora",
+            timeout_seconds=5.0, store_timeout_seconds=5.0, now_ms=2000,
+        )
     assert await ledger.read(
         unit="u", platform="signal", conversation_id="room-a") == ()
-    assert metrics.get("nora_debrief_total", outcome="unavailable") == 1
+    assert events == [{"outcome": "unavailable", "source": "cognition"}]
 
 
 async def test_the_unit_fold_writes_a_new_settled_decision(ledger, ledger_db):

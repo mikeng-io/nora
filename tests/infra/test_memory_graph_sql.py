@@ -662,25 +662,20 @@ async def test_projected_pointers_use_authored_display_names(sql, tmp_path):
     assert scope.members["late-unit"] == frozenset({"generated_a"})
 
 
-async def test_graph_batch_tick_records_nothing_found(recorded_metrics, sql, monkeypatch):
+async def test_graph_batch_tick_records_nothing_found(recorded_metrics, sql):
     import asyncio
     from contextlib import suppress
 
     from nora.app.graph_batches import GraphBatchProducer
 
-    recorded = asyncio.Event()
-    original = sql.metrics.inc
-
-    def record(name, value=1, **labels):
-        original(name, value, **labels)
-        if name == "nora.memory.graph.batches":
-            recorded.set()
-
-    monkeypatch.setattr(sql.metrics, "inc", record)
     producer = GraphBatchProducer(sql.engine, metrics=sql.metrics)
     task = asyncio.create_task(producer.run())
     try:
-        await asyncio.wait_for(recorded.wait(), timeout=5)
+        async with asyncio.timeout(5):
+            while recorded_metrics.get(  # noqa: ASYNC110 — observe the published counter
+                "nora.memory.graph.batches", outcome="nothing_found",
+            ) == 0:
+                await asyncio.sleep(0.01)
         assert recorded_metrics.get('nora.memory.graph.batches', outcome="nothing_found") == 1
         assert recorded_metrics.get('nora.memory.graph.batches', outcome="ok") == 0
         assert recorded_metrics.get('nora.memory.graph.batches', outcome="unavailable") == 0

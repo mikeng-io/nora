@@ -409,7 +409,7 @@ def _make_ask_memory(deps):
             # `status="empty"` to match `about`'s all-withheld path (nothing usable
             # surfaced), not a new label value: the recall metric keeps its
             # ok/empty/unavailable cardinality.
-            AGENT_RECALL.add(1, {"outcome": 'empty'})
+            AGENT_RECALL.add(1, {"outcome": "nothing_found"})
             _record_room(metrics, "ask_memory", "ok", withheld=1)
             return {
                 "status": "nothing_known",

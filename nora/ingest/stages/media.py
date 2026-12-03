@@ -208,7 +208,7 @@ async def run(
                 blob, plaintext = taken
                 # NO SPAN HERE, by decision (`docs/operations/observability.md`, "what
                 # counts as a generation"). The STT service is a local ASR on
-                # Nora's own private network, not an LLM, and Langfuse is an
+                # Nora's own private network, not an LLM, and SigNoz is an
                 # LLM-observability tool (R-76). Its outcome ships on
                 # `nora_speech_transcriptions_total` with R-27's three states.
                 # The WORDS still reach a trace: the summary pass over this

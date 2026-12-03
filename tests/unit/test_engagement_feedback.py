@@ -77,5 +77,5 @@ async def test_each_failed_feed_is_counted():
         memory=memory, ai_peer="nora", sent_texts=["a", "b"], conversation_id="g1",
         metrics=metrics,
     )
-    assert metrics.get("honcho_feed_failure") == 2
-    assert metrics.get("honcho_feed_success") == 0
+    assert metrics.get("nora.memory.feed.outcomes", outcome="unavailable") == 2
+    assert metrics.get("nora.memory.feed.outcomes", outcome="ok") == 0

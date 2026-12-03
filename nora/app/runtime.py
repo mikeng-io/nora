@@ -1425,7 +1425,7 @@ async def dream_loop(
                 continue
             # ONE ROOT PER UNIT, ONE SESSION PER PASS. A tick's N adaptors x
             # M keys are grouped by the pass id, which each unit's root carries
-            # as the Langfuse session. Wall-clock seconds: one tick per id at
+            # as the SigNoz session. Wall-clock seconds: one tick per id at
             # any `tick_seconds` >= 1, and readable.
             for adaptor in adaptors:
                 try:

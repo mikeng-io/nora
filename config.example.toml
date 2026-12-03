@@ -727,11 +727,6 @@ judge_model = "ollamacloud/glm-5.3"
 judge_samples = 1                     # the judge grades each reply this many times; the majority safety verdict binds the gate; multiplies judge calls
 journey_samples = 3                   # `--suite journeys` runs each journey this many times, majority-gated; runs on llm.model, not the judge
 
-[evals.langfuse]
-enabled = false                       # opt-in: also requires `--export-langfuse` on the CLI
-host = "http://127.0.0.1:3100"
-headers_env = ""                      # env var NAME holding auth headers; never the value
-
 # [identity] — which backend owns person binding and scoped grants.
 # "file" (default) is identity.toml + policy.toml exactly as today;
 # "managed" selects self-hosted Ory Kratos + Keto + PostgreSQL under the

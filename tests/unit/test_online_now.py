@@ -204,7 +204,7 @@ async def test_names_matching_nobody_in_scope_is_nothing_found(persons):
     out = await tool("online", names=["Sam"])
     assert out["status"] == "nothing_found"
     # ...and it is COUNTED as the tool's own nothing_found.
-    assert _labelled(metrics, "nora.tool.calls", "status", "nothing_found")
+    assert _labelled(metrics, "nora.tool.calls", "outcome", "nothing_found")
 
 
 # ---- the honesty rules — mutation-check targets ----

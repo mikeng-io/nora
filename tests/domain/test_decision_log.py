@@ -223,6 +223,9 @@ async def test_an_unknown_or_unreadable_room_leaves_the_unit_empty(recorded_metr
         writer="participation", platform="signal", conversation_id="g1",
         verdict="spoke",
     )
+    assert recorded_metrics.get(
+        "nora.stage.unavailable", stage="decision_log_unit", platform="signal",
+    ) == 1
     await _recorder(store, metrics=metrics, unit_of=_boom).record(
         writer="participation", platform="signal", conversation_id="g2",
         verdict="spoke",
@@ -231,7 +234,7 @@ async def test_an_unknown_or_unreadable_room_leaves_the_unit_empty(recorded_metr
     assert (await store.recent(conversation_id="g2", since_ms=0))[0].unit == ""
     assert recorded_metrics.get(
         'nora.stage.unavailable', stage="decision_log_unit", platform="signal",
-    ) == 1
+    ) == 2
 
 
 async def test_the_read_window_is_24_hours_and_the_recorder_applies_it():

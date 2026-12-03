@@ -94,7 +94,7 @@ class Rejection:
     somebody's phone number out of a store that refused to hold it and into a
     log file that will hold it forever — the exposure this module exists to
     prevent, one file over. The three fields are enough to find the item in the
-    run's Langfuse trace, which is where the content legitimately lives.
+    run's SigNoz trace, which is where the content legitimately lives.
     """
 
     index: int

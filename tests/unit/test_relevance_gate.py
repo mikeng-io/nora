@@ -863,7 +863,7 @@ async def test_the_verdict_is_written_on_the_generation_span(
     exported_spans,
 ) -> None:
     """The gate's verdict is its OWN output — safe for the wire, so the
-    Langfuse generation carries a readable payload instead of a bare
+    SigNoz generation carries a readable payload instead of a bare
     rectangle."""
     client = _Client('{"verdict": "go", "relevance_score": 0.4}')
     gate = _gate(client, prompts=_Doctrine())
@@ -873,7 +873,7 @@ async def test_the_verdict_is_written_on_the_generation_span(
     (span_row,) = [s for s in exported_spans.get_finished_spans()
                    if s.name == "relevance_gate"]
     attrs = dict(span_row.attributes or {})
-    # `nora.relevance_gate.verdict_json`, not `langfuse.observation.output`:
+    # Read the gate verdict attribute on the operation span.
     # this span is not a `generation()`-shaped span itself, since the model call is its own child
     # span (`nora.agent.telemetry`,
     # `_RelevanceGateModelClient.complete`) — see `_emit`'s own comment.

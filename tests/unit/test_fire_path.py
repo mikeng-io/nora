@@ -1960,7 +1960,7 @@ async def test_a_reminder_turn_produces_one_named_root_span(
     assert root.attributes["gen_ai.conversation.id"] == "111/222"
     # `generation`, because the sampler selects on it and this turn contains a
     # real model call. A root that declared otherwise would never reach
-    # Langfuse at all.
+    # SigNoz at all.
 
 
 async def test_a_failed_fire_turn_still_says_so_on_its_root(

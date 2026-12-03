@@ -2,7 +2,7 @@
 
 The restore-equivalence gate: a recorded
 tag turn's blocks, rendered from a snapshot at its moment, equal the blocks
-its Langfuse trace recorded — memory and the Live blocks excepted, the
+its SigNoz trace recorded — memory and the Live blocks excepted, the
 transcript rendered through the media join as of T.
 
 This module is the comparison, used two ways:
@@ -14,7 +14,7 @@ This module is the comparison, used two ways:
   byte-identical;
 - **live**, by the operator, against a real trace: `scripts/
   snapshot_block_equivalence.py` takes the prefill text a tag turn's
-  Langfuse generation recorded as its input (the second user message), the
+  SigNoz generation recorded as its input (the second user message), the
   turn's system time, and the source (the eval clone), and runs the same
   comparison. Its docstring is the procedure.
 
@@ -64,7 +64,7 @@ def blocks_of(prefill_text: str) -> dict[str, str]:
 
     `prefill_text` is the content of the SECOND user message `build_prefill`
     returns (the clock line, then the blocks): exactly what a tag turn's
-    Langfuse generation records as that message. Fails closed on a name that
+    SigNoz generation records as that message. Fails closed on a name that
     appears twice, rather than keeping one of them.
     """
     out: dict[str, str] = {}

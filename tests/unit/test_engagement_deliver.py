@@ -191,7 +191,7 @@ async def test_a_turn_cut_off_by_a_budget_cap_is_not_labelled_no_send_call(recor
         assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 0
 
 
-async def test_an_ordinary_stop_reason_still_counts_no_send_call(recorded_metrics):
+async def test_an_ordinary_stop_reason_still_counts_no_send_call():
     """The other half of R-23: only the BUDGET reasons are relabelled. A model
     that finished its turn (`end_turn`) or was cut off by the provider's own
     per-call ceiling (`max_tokens`) and still never called `send_reply` chose
@@ -212,7 +212,7 @@ async def test_an_ordinary_stop_reason_still_counts_no_send_call(recorded_metric
             audience="tag",
         )
 
-        assert recorded_metrics.get('nora.silent.failures', reason="no_send_call") == 1, stop_reason
+        assert metrics.get("nora.silent.failures", reason="no_send_call") == 1, stop_reason
 
 
 def test_check_outcome_cannot_be_called_without_a_stop_reason():

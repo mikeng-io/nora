@@ -15,7 +15,7 @@ that triggers on a real room going quiet rather than on a stored row, and the
 one where silence is a HEALTHY outcome rather than a failure (`SILENT` below).
 Everything between "something made this turn happen" and "the group heard it"
 is identical — the doctrine
-audience, the guards, the audit-first write, the Honcho feed, the Langfuse
+audience, the guards, the audit-first write, the Honcho feed, the SigNoz
 trace — and R-1b (`tests/architecture/test_only_two_paths_can_send.py`) makes
 that structural rather than optional: `deliver.build` has exactly TWO callers,
 the tag pipeline and this module, so a second unprompted path cannot be built
@@ -1704,7 +1704,7 @@ class FirePath:
 
         `gate_verdict`/`gate_score` are the Relevance Gate's upstream
         judgement, threaded from the trigger into the PARTICIPATION occasion's
-        trace so a turn can be read back in Langfuse as one story: gate said
+        trace so a turn can be read back in SigNoz as one story: gate said
         `go` → turn answered `sent`/`SILENT`. Only the trigger passes them
         (every other occasion leaves both `None`).
 

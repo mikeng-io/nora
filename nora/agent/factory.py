@@ -52,15 +52,15 @@ log = logging.getLogger("nora.factory")
 
 # The agent's name in a trace. Strands names the agent span
 # `f"invoke_agent {agent.name}"` and defaults `name` to "Strands Agents" and
-# `agent_id` to "default"; this default gives a Langfuse span a findable name.
+# `agent_id` to "default"; this default gives a SigNoz span a findable name.
 # The composition root passes `cfg.agent.name`, so a cloned agent gets its own
-# span. A saved Langfuse view filters on the span name, so the default holds
+# span. A saved SigNoz view filters on the span name, so the default holds
 # "nora" exactly: a rename is a deliberate new-agent act.
 DEFAULT_AGENT_NAME = "nora"
 
 # The second agent's span name (`create_dream_agent`). Separate from the value
 # above on purpose: the Dreamer runs with nobody waiting on it, and sharing her
-# span name would make every saved Langfuse view a mixture of the two.
+# span name would make every saved SigNoz view a mixture of the two.
 DEFAULT_DREAM_AGENT_NAME = "dreamer"
 
 # The fraction of one invocation's wall clock that may be spent sleeping between
@@ -577,7 +577,7 @@ def create_dream_agent(
     hooks.extend(tool_hooks)
     return Agent(
         model=model,
-        # Identity, so a background run is findable in Langfuse apart from her
+        # Identity, so a background run is findable in SigNoz apart from her
         # turns.
         name=agent_name,
         agent_id=agent_name,
