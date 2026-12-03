@@ -44,6 +44,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Any
 
 import aiohttp
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.domain.actions import ActionOwner
 from nora.domain.identity import PlatformIdentity
@@ -461,7 +462,7 @@ class BridgeDiscordAdapter(DegradeLatch):
             # answer nobody gets.
             log.info(
                 "voice reply could not be spoken — sending it as text",
-                extra={"gen_ai.conversation.id": target.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
             )
         return await self._delegate.send_via_bridge(
             target, text, mentions=mentions, styles=styles,
@@ -474,13 +475,13 @@ class BridgeDiscordAdapter(DegradeLatch):
             log.warning(
                 "voice-channel send but no speaker wired — voice replies stay silent (config "
                 "[speech.tts])",
-                extra={"gen_ai.conversation.id": target.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
             )
             return SendResult(ok=False)
         if not speakable(text):
             log.info(
                 "voice-channel send refused: not speakable",
-                extra={"gen_ai.conversation.id": target.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
             )
             return SendResult(ok=False)
         # REFUSE BEFORE PAYING — `DiscordAdapter._send_voice`'s own rule:
@@ -494,7 +495,7 @@ class BridgeDiscordAdapter(DegradeLatch):
                 "voice reply not synthesized: no live voice session (bridge %s)",
                 'unreachable' if state is None else 'has none',
                 extra={
-                    "gen_ai.conversation.id": target.conversation_id,
+                    GEN_AI_CONVERSATION_ID: target.conversation_id,
                     "discord.guild.id": guild_id,
                 },
             )

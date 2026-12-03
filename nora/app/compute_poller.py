@@ -15,6 +15,7 @@ from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
 from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.access import IdentityAccess
 from nora.app.documents_service import room_names_audience
@@ -331,7 +332,7 @@ class ComputeJobPoller:
                 log.warning(
                     "compute jobs not delivered: %s is no longer allowed",
                     first.requester_person_id,
-                    extra={"gen_ai.conversation.id": first.conversation_id},
+                    extra={GEN_AI_CONVERSATION_ID: first.conversation_id},
                 )
                 for job, _ in finished:
                     try:

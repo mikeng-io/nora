@@ -7,6 +7,8 @@ from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import Any
 
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
+
 from nora.agent.room import Room
 from nora.agent.whereis import Circle, check_disclosure_invariant
 from nora.app.composition_helpers import _presence_reader
@@ -70,13 +72,13 @@ async def _presence_preflight(
             if view is None:
                 log.warning(
                     "presence pre-flight: %s roster unreadable; whereis continues to refuse",
-                    conv.platform, extra={"gen_ai.conversation.id": conv.primary_id},
+                    conv.platform, extra={GEN_AI_CONVERSATION_ID: conv.primary_id},
                 )
                 continue
             if view.unnamed:
                 log.warning(
                     "presence pre-flight: %d unmapped account(s) in %s; whereis refuses",
-                    view.unnamed, conv.platform, extra={"gen_ai.conversation.id": conv.primary_id},
+                    view.unnamed, conv.platform, extra={GEN_AI_CONVERSATION_ID: conv.primary_id},
                 )
             if conv.location:
                 # DEC-74: this room is location-TRUSTED, so its group is DELIBERATELY not a subse…
@@ -85,7 +87,7 @@ async def _presence_preflight(
                 log.info(
                     "presence pre-flight: skipping the subset check for a location-trusted "
                     "%s conversation",
-                    conv.platform, extra={"gen_ai.conversation.id": conv.primary_id},
+                    conv.platform, extra={GEN_AI_CONVERSATION_ID: conv.primary_id},
                 )
                 continue
             group_person_ids = frozenset(p.person_id for p in view.people)

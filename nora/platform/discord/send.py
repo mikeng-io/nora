@@ -58,6 +58,7 @@ import logging
 import re
 
 import aiohttp
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from ...domain.models import ConversationTarget
 from ...domain.ports import (
@@ -136,7 +137,7 @@ class DiscordSender:
             # under a target that reaches the adapter from anywhere else.
             log.error(
                 "send refused: Discord needs a target of the form <guild_id>/<channel_id>",
-                extra={"gen_ai.conversation.id": target.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
             )
             return SendResult(ok=False)
 
@@ -275,7 +276,7 @@ class DiscordSender:
             "sent %d chars (id=%s)",
             text_len,
             request_id,
-            extra={"gen_ai.conversation.id": target.conversation_id},
+            extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
         )
         return SendResult(
             ok=True,

@@ -3,6 +3,8 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
+
 from nora.app.composition_helpers import _music_channel_of, _reasoning_effort
 from nora.app.raw_clients import _DebriefModelClient, _NormaliseOnly
 from nora.app.voice_events import VoiceEventConsumer
@@ -102,7 +104,7 @@ def speech(_discord_bridge, allowlist, cfg, engine) -> SpeechWiring:
         if _guild not in _joinable:
             log.warning(
                 "voice is enabled in policy.toml but the guild lacks an audio controller",
-                extra={"gen_ai.conversation.id": _convo.primary_id, "discord.guild.id": _guild},
+                extra={GEN_AI_CONVERSATION_ID: _convo.primary_id, "discord.guild.id": _guild},
             )
     if music_manager is not None and voice_hub is None:
         log.warning(
@@ -188,7 +190,7 @@ def rooms(_discord_bridge, allowlist, music_manager, voice_hub) -> RoomsWiring:
         if music_guild not in voice_guild_ids:
             log.warning(
                 "music_channel is set but the guild lacks an audio controller",
-                extra={"gen_ai.conversation.id": convo.primary_id,
+                extra={GEN_AI_CONVERSATION_ID: convo.primary_id,
                        "discord.channel.id": convo.music_channel, "discord.guild.id": music_guild},
             )
     return RoomsWiring(

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.app.composition_helpers import _reasoning_effort
 from nora.app.compute_poller import ComputeJobPoller
@@ -48,7 +49,7 @@ async def _tell_about_lost_jobs(
                 "lost compute job %s not told: %s is no longer allowed",
                 job.id,
                 job.requester_person_id,
-                extra={"gen_ai.conversation.id": job.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: job.conversation_id},
             )
             _COMPUTE_LOST_TOLD.add(1, {"delivery": FAILED_POLICY})
             continue
@@ -58,7 +59,7 @@ async def _tell_about_lost_jobs(
         if not slots.try_acquire(key):
             log.warning(
                 "could not report a lost job: the room is mid-turn",
-                extra={"gen_ai.conversation.id": job.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: job.conversation_id},
             )
             _COMPUTE_LOST_TOLD.add(1, {"delivery": 'busy'})
             continue
@@ -68,7 +69,7 @@ async def _tell_about_lost_jobs(
         except Exception:
             log.exception(
                 "failed to report a lost job",
-                extra={"gen_ai.conversation.id": job.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: job.conversation_id},
             )
             _COMPUTE_LOST_TOLD.add(1, {"delivery": 'failed_error'})
         finally:

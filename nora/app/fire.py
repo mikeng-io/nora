@@ -1316,7 +1316,7 @@ class FirePath:
             log.exception(
                 "policy conversation read failed for %s; omitting the unscoped note tier",
                 occasion.platform,
-                extra={"gen_ai.conversation.id": occasion.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: occasion.conversation_id},
             )
             STAGE_UNAVAILABLE.add(1, {"stage": 'fire_unit', "platform": occasion.platform})
             return None
@@ -1324,7 +1324,7 @@ class FirePath:
             log.warning(
                 "no policy conversation for %s; omitting the unscoped note tier",
                 occasion.platform,
-                extra={"gen_ai.conversation.id": occasion.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: occasion.conversation_id},
             )
             STAGE_UNAVAILABLE.add(1, {"stage": 'fire_unit', "platform": occasion.platform})
             return None
@@ -1608,7 +1608,7 @@ class FirePath:
                 # a proactive occasion withholds the act in `speak`.
                 log.exception(
                     "fire shared-state permit build failed",
-                    extra={"gen_ai.conversation.id": occasion.conversation_id},
+                    extra={GEN_AI_CONVERSATION_ID: occasion.conversation_id},
                 )
                 return SharedView(
                     unit=unit, status="unavailable",
@@ -1762,7 +1762,7 @@ class FirePath:
                 log.warning(
                     "proactive turn withheld: required shared-state checks unreadable (%s)",
                     sorted(missing_required),
-                    extra={"gen_ai.conversation.id": occasion.conversation_id},
+                    extra={GEN_AI_CONVERSATION_ID: occasion.conversation_id},
                 )
                 STAGE_UNAVAILABLE.add(1, {"stage": 'shared_state', "platform": occasion.platform})
                 return "failed_error"
@@ -1943,7 +1943,7 @@ class FirePath:
             log.info(
                 "fire turn start (tag_id=%s kind=%s person_id=%s doctrine_sha256=%s)",
                 ctx.tag_id, occasion.kind, occasion.person_id or "-", doctrine.sha256,
-                extra={"gen_ai.conversation.id": occasion.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: occasion.conversation_id},
             )
 
             handle = deliver.build(
@@ -2707,13 +2707,13 @@ class FirePath:
                 log.error(
                     "relevance gate shadow post not delivered: %s (%s); review channel missing GO",
                     handle.deliverer.last_outcome or "unknown", platform,
-                    extra={"gen_ai.conversation.id": conversation_id},
+                    extra={GEN_AI_CONVERSATION_ID: conversation_id},
                 )
                 STAGE_UNAVAILABLE.add(1, {"stage": 'relevance_gate_shadow', "platform": platform})
         except Exception:
             log.exception(
                 "relevance gate shadow post failed (%s)",
-                platform, extra={"gen_ai.conversation.id": conversation_id},
+                platform, extra={GEN_AI_CONVERSATION_ID: conversation_id},
             )
             STAGE_UNAVAILABLE.add(1, {"stage": 'relevance_gate_shadow', "platform": platform})
 

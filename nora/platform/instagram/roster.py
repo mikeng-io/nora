@@ -88,6 +88,7 @@ import logging
 import urllib.parse
 
 import aiohttp
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from ...domain.ports import Roster
 from ...infra.service_auth import service_auth_headers
@@ -164,14 +165,14 @@ class InstagramRoster:
                     log.error(
                         "roster read refused: session is checkpointed or logged out; "
                         "room tools stay unavailable until the operator clears it",
-                        extra={"gen_ai.conversation.id": room_id},
+                        extra={GEN_AI_CONVERSATION_ID: room_id},
                     )
                     return Roster(available=False)
                 if resp.status != 200:
                     log.warning(
                         "roster read returned HTTP %s",
                         resp.status,
-                        extra={"gen_ai.conversation.id": room_id},
+                        extra={GEN_AI_CONVERSATION_ID: room_id},
                     )
                     return Roster(available=False)
                 body = await resp.json()
@@ -181,21 +182,21 @@ class InstagramRoster:
             # all three are the same answer here.
             log.warning(
                 "roster read failed",
-                extra={"gen_ai.conversation.id": room_id, "error.type": type(exc).__name__},
+                extra={GEN_AI_CONVERSATION_ID: room_id, "error.type": type(exc).__name__},
             )
             return Roster(available=False)
 
         if not isinstance(body, dict):
             log.warning(
                 "roster read returned a non-object body",
-                extra={"gen_ai.conversation.id": room_id},
+                extra={GEN_AI_CONVERSATION_ID: room_id},
             )
             return Roster(available=False)
         rows = body.get("members")
         if not isinstance(rows, list):
             log.warning(
                 "roster read carried no members list",
-                extra={"gen_ai.conversation.id": room_id},
+                extra={GEN_AI_CONVERSATION_ID: room_id},
             )
             return Roster(available=False)
 
@@ -213,7 +214,7 @@ class InstagramRoster:
                 log.error(
                     "roster read carried a member with no fbid — refusing the whole roster rather "
                     "than under-report the room",
-                    extra={"gen_ai.conversation.id": room_id},
+                    extra={GEN_AI_CONVERSATION_ID: room_id},
                 )
                 return Roster(available=False)
             # ONE id form per member and it is the messaging fbid. See the
@@ -229,7 +230,7 @@ class InstagramRoster:
             # here» through on a shape that means «I could not look».
             log.warning(
                 "roster read returned no members at all; unavailable",
-                extra={"gen_ai.conversation.id": room_id},
+                extra={GEN_AI_CONVERSATION_ID: room_id},
             )
             return Roster(available=False)
         return Roster(available=True, members=tuple(members))

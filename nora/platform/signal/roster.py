@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import logging
 
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
+
 from nora.domain.ports import Roster
 
 from . import directory
@@ -70,7 +72,7 @@ class SignalRoster:
             log.warning(
                 "roster unavailable: %s",
                 exc,
-                extra={"gen_ai.conversation.id": conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: conversation_id},
             )
             return Roster(available=False)
         for group in groups:
@@ -79,6 +81,6 @@ class SignalRoster:
         log.warning(
             "roster unavailable: signal-cli did not list this conversation (stale group "
             "state? see CLAUDE.md constraint 3)",
-            extra={"gen_ai.conversation.id": conversation_id},
+            extra={GEN_AI_CONVERSATION_ID: conversation_id},
         )
         return Roster(available=False)

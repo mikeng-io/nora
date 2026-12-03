@@ -65,6 +65,7 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Protocol
 
 from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.domain.blocks import (
     BlockKey,
@@ -451,7 +452,7 @@ class CultureAdaptor(EntitySessions):
                 except Exception:
                     log.exception(
                         "culture: name resolution failed for %s; using existing speaker names",
-                        platform, extra={"gen_ai.conversation.id": key},
+                        platform, extra={GEN_AI_CONVERSATION_ID: key},
                     )
                     _DREAM_NAME_RESOLUTION_FAILED.add(1, {"adaptor": self.name})
         parts: list[ContextBlock] = [self._room_block(key)]
@@ -523,7 +524,7 @@ class CultureAdaptor(EntitySessions):
             # thing that reports it.
             log.warning(
                 "culture: no policy conversation (unit=%r); folding without policy inputs",
-                unit, extra={"gen_ai.conversation.id": key},
+                unit, extra={GEN_AI_CONVERSATION_ID: key},
             )
         # WRAPPED: bodies keep their newlines in the element form, so an
         # uncontained batch would let a member's message write free text at

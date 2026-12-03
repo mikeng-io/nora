@@ -50,6 +50,7 @@ import logging
 import urllib.parse
 
 import aiohttp
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from ...domain.models import ConversationTarget
 from ...domain.ports import ReactionResult
@@ -123,19 +124,19 @@ class InstagramReactor:
                 if resp.status == 409:
                     log.error(
                         "reaction refused: session checkpointed or logged out; action needed",
-                        extra={"gen_ai.conversation.id": conversation_id},
+                        extra={GEN_AI_CONVERSATION_ID: conversation_id},
                     )
                     return ReactionResult(ok=False, supported=True)
                 log.error(
                     "reaction failed: HTTP %s",
                     resp.status,
-                    extra={"gen_ai.conversation.id": conversation_id},
+                    extra={GEN_AI_CONVERSATION_ID: conversation_id},
                 )
                 return ReactionResult(ok=False, supported=True)
         except Exception as exc:  # noqa: BLE001 — the route degrades to unavailable
             # Never raises, for the reason in the module docstring.
             log.error(
                 "reaction failed",
-                extra={"gen_ai.conversation.id": conversation_id, "error.type": type(exc).__name__},
+                extra={GEN_AI_CONVERSATION_ID: conversation_id, "error.type": type(exc).__name__},
             )
             return ReactionResult(ok=False, supported=True)

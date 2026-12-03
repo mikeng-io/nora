@@ -123,6 +123,7 @@ import logging
 import urllib.parse
 
 import aiohttp
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from ...domain.models import ConversationTarget
 from ...domain.ports import (
@@ -298,14 +299,14 @@ class InstagramSender:
                     # room's lookup or in the send itself, it reads the same.
                     log.error(
                         "send refused: session checkpointed or logged out; operator action needed",
-                        extra={"gen_ai.conversation.id": conversation_id},
+                        extra={GEN_AI_CONVERSATION_ID: conversation_id},
                     )
                     return SendResult(ok=False)
                 if resp.status == 429:
                     retry_after = _retry_after_seconds(resp.headers.get("Retry-After"))
                     log.error(
                         "send rate-limited: HTTP 429",
-                        extra={"gen_ai.conversation.id": conversation_id},
+                        extra={GEN_AI_CONVERSATION_ID: conversation_id},
                     )
                     return SendResult(ok=False, retryable=True, retry_after=retry_after)
                 if resp.status == 503:
@@ -314,7 +315,7 @@ class InstagramSender:
                     # caller may back off and retry rather than latch.
                     log.error(
                         "send failed: bridge not connected",
-                        extra={"gen_ai.conversation.id": conversation_id},
+                        extra={GEN_AI_CONVERSATION_ID: conversation_id},
                     )
                     return SendResult(ok=False, retryable=True)
                 if resp.status == 413:
@@ -322,20 +323,20 @@ class InstagramSender:
                     # The same message would be refused the same way.
                     log.error(
                         "send refused as too large: HTTP 413",
-                        extra={"gen_ai.conversation.id": conversation_id},
+                        extra={GEN_AI_CONVERSATION_ID: conversation_id},
                     )
                     return SendResult(ok=False)
                 log.error(
                     "send failed: HTTP %s",
                     resp.status,
-                    extra={"gen_ai.conversation.id": conversation_id},
+                    extra={GEN_AI_CONVERSATION_ID: conversation_id},
                 )
                 return SendResult(ok=False)
         except Exception as exc:               # noqa: BLE001 — a send failure is never fatal
             log.error(
                 "send failed: %s",
                 type(exc).__name__,
-                extra={"gen_ai.conversation.id": conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: conversation_id},
             )
             return SendResult(ok=False)
 
@@ -410,7 +411,7 @@ class InstagramSender:
                 "sent %d chars (id=%s)",
                 len(text),
                 request_id,
-                extra={"gen_ai.conversation.id": target.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
             )
 
         for a in attachments:
@@ -444,7 +445,7 @@ class InstagramSender:
                 "sent %d attachment(s) (id=%s)",
                 len(attachments),
                 request_id,
-                extra={"gen_ai.conversation.id": target.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
             )
         return SendResult(
             ok=True, timestamp=last_ts,

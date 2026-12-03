@@ -29,6 +29,7 @@ from typing import Any, TextIO
 import structlog
 from opentelemetry import trace as otel_trace
 from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 _meter = get_meter(__name__)
 STAGE_UNAVAILABLE = _meter.create_counter("nora.stage.unavailable")
@@ -265,7 +266,7 @@ def _omit_platform_identifiers(
 ) -> MutableMapping[str, Any]:
     # Keep identifiers on the LogRecord for OTLP and omit them from stdout.
     for key in (
-        "gen_ai.conversation.id", "messaging.message.id", "user.id", "user.name", "account.id",
+        GEN_AI_CONVERSATION_ID, "messaging.message.id", "user.id", "user.name", "account.id",
         "discord.guild.id", "discord.channel.id", "discord.channel.fallback.id",
     ):
         event.pop(key, None)

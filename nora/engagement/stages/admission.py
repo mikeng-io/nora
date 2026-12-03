@@ -53,6 +53,7 @@ import enum
 import logging
 
 from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import PlatformIdentity
@@ -95,7 +96,7 @@ def run(
 
     key = (message.platform, message.conversation_id)
     if not debounce.allow(key):                             # R-9
-        log.info("debounced tag", extra={"gen_ai.conversation.id": message.conversation_id})
+        log.info("debounced tag", extra={GEN_AI_CONVERSATION_ID: message.conversation_id})
         _TAGS_DEBOUNCED.add(1)
         return Admission.REJECTED
 
@@ -106,14 +107,14 @@ def run(
                 "tag_dropped_queue_full (depth=%d, max=%d)",
                 depth,
                 maximum,
-                extra={"gen_ai.conversation.id": message.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: message.conversation_id},
             )
             _TAGS_DROPPED.add(1, {"reason": 'queue_full'})
             return Admission.QUEUE_FULL
         log.info(
             "tag_queued (depth=%d)",
             depth,
-            extra={"gen_ai.conversation.id": message.conversation_id},
+            extra={GEN_AI_CONVERSATION_ID: message.conversation_id},
         )
         # Counted the same as a run-now tag: a queued tag IS accepted for
         # handling, just later — dequeue does not pass back through here, so

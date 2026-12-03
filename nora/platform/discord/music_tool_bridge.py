@@ -17,6 +17,7 @@ import logging
 from datetime import UTC, datetime
 
 import discord
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.domain.ports import MusicToolOutcome
 from nora.infra.voice.hub import VoiceControllerHub
@@ -218,7 +219,7 @@ class DiscordMusicToolBridge:
         except Exception:
             log.exception(
                 "agent tool set_volume failed",
-                extra={"gen_ai.conversation.id": conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: conversation_id},
             )
             return _UNAVAILABLE_DISCONNECTED
         if result is None:

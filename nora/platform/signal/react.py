@@ -34,6 +34,7 @@ from __future__ import annotations
 import logging
 
 import aiohttp
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from ...domain.models import ConversationTarget
 from ...domain.ports import ReactionResult
@@ -71,7 +72,7 @@ class SignalReactor:
             log.error(
                 "refusing to react without a target author and timestamp (id=%s)",
                 request_id,
-                extra={"gen_ai.conversation.id": target.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
             )
             return ReactionResult(ok=False)
         payload = {
@@ -105,7 +106,7 @@ class SignalReactor:
                         "reaction failed: HTTP %s (id=%s)",
                         resp.status,
                         request_id,
-                        extra={"gen_ai.conversation.id": conversation_id},
+                        extra={GEN_AI_CONVERSATION_ID: conversation_id},
                     )
                     return ReactionResult(ok=False)
                 body = await resp.json()
@@ -114,14 +115,14 @@ class SignalReactor:
                 "reaction failed: %s (id=%s)",
                 type(exc).__name__,
                 request_id,
-                extra={"gen_ai.conversation.id": conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: conversation_id},
             )
             return ReactionResult(ok=False)
         if isinstance(body, dict) and body.get("error"):
             log.warning(
                 "reaction rejected by signal-cli (id=%s)",
                 request_id,
-                extra={"gen_ai.conversation.id": conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: conversation_id},
             )
             return ReactionResult(ok=False)
         return ReactionResult(ok=True)

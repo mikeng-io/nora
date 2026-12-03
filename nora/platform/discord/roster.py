@@ -34,6 +34,7 @@ import asyncio
 import logging
 
 import aiohttp
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from ...domain.ports import Roster
 
@@ -93,7 +94,7 @@ class DiscordRoster:
             # Only a snowflake reaches the request path.
             log.warning(
                 "conversation ID is not '<guild_id>/<channel_id>'; roster unavailable",
-                extra={"gen_ai.conversation.id": conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: conversation_id},
             )
             return Roster(available=False)
 

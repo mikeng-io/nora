@@ -83,6 +83,7 @@ import os
 from collections.abc import Awaitable, Callable, Mapping, Set
 
 import aiohttp
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from ...domain.models import ConversationTarget
 from ...domain.ports import (
@@ -320,9 +321,9 @@ class SignalSender:
         request_id: str = "",
     ) -> SendResult:
         # Reject unlisted DMs before sending. Mask their number or ACI in logs.
-        log_fields = {"gen_ai.conversation.id": target.conversation_id}
+        log_fields = {GEN_AI_CONVERSATION_ID: target.conversation_id}
         if target.conversation_type == "dm":
-            log_fields["gen_ai.conversation.id"] = "dm"
+            log_fields[GEN_AI_CONVERSATION_ID] = "dm"
             refusal = await self._dm_refusal(target.conversation_id)
             if refusal is not None:
                 log.error(refusal)

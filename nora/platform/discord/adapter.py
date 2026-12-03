@@ -16,6 +16,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import discord
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from ...domain.latch import DegradeLatch
 from ...domain.models import ConversationTarget, NormalizedMessage
@@ -347,7 +348,7 @@ class DiscordAdapter(DegradeLatch):
             # its own reason.
             log.info(
                 "voice reply could not be spoken — sending it as text",
-                extra={"gen_ai.conversation.id": target.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
             )
         return await self._sender.send(
             target, text, mentions=mentions, styles=styles, preview=preview,
@@ -358,7 +359,7 @@ class DiscordAdapter(DegradeLatch):
         if self._speaker is None or self._voice_hub is None:
             log.warning(
                 "voice-channel send: speaker or voice hub unset ([speech.tts]); reply withheld",
-                extra={"gen_ai.conversation.id": target.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
             )
             return SendResult(ok=False)
         if not speakable(text):
@@ -367,7 +368,7 @@ class DiscordAdapter(DegradeLatch):
             # `send` above posts it as text.
             log.info(
                 "voice-channel send refused: not speakable",
-                extra={"gen_ai.conversation.id": target.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: target.conversation_id},
             )
             return SendResult(ok=False)
         # REFUSE BEFORE PAYING. `policy.toml`'s `voice = true` and
@@ -382,7 +383,7 @@ class DiscordAdapter(DegradeLatch):
             log.info(
                 "voice reply not synthesized: no live voice session",
                 extra={
-                    "gen_ai.conversation.id": target.conversation_id,
+                    GEN_AI_CONVERSATION_ID: target.conversation_id,
                     "discord.guild.id": guild_id,
                 },
             )

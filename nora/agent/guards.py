@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 from pydantic import TypeAdapter
 from strands.hooks import (
     AfterModelCallEvent,
@@ -1050,8 +1051,7 @@ class ReplyGuard(HookProvider):
         if target is not None and target != self._conversation_id:
             log.warning(
                 "tool scope mismatch on %s: using the bound conversation",
-                tool_name,
-                extra={"gen_ai.conversation.id": self._conversation_id},
+                tool_name, extra={GEN_AI_CONVERSATION_ID: self._conversation_id},
             )
             _TOOL_SCOPE_VIOLATIONS.add(1, {"tool": tool_name})
 

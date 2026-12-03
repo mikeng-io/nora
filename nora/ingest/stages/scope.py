@@ -38,6 +38,7 @@ from __future__ import annotations
 import logging
 
 from opentelemetry.metrics import get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.access import IdentityAccess
 from nora.domain.models import NormalizedMessage
@@ -76,6 +77,6 @@ async def run(
         "message from a conversation that is not in policy.toml (platform=%s ) — not recorded, not "
         "answered. Run `nora groups` to see its name beside this id.",
         message.platform,
-        extra={"gen_ai.conversation.id": visible_conversation_id},
+        extra={GEN_AI_CONVERSATION_ID: visible_conversation_id},
     )
     return False

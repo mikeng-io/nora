@@ -1008,7 +1008,7 @@ class TranscriptInjection:
         if convo is None:
             log.warning(
                 "no policy conversation for %s; omitting the unscoped shared state",
-                msg.platform, extra={"gen_ai.conversation.id": msg.conversation_id},
+                msg.platform, extra={GEN_AI_CONVERSATION_ID: msg.conversation_id},
             )
             STAGE_UNAVAILABLE.add(1, {"stage": 'shared_state', "platform": msg.platform})
             return SharedView(
@@ -1034,7 +1034,7 @@ class TranscriptInjection:
                 # the failure the renderer can show.
                 log.exception(
                     "shared-state permit build failed for %s",
-                    msg.platform, extra={"gen_ai.conversation.id": msg.conversation_id},
+                    msg.platform, extra={GEN_AI_CONVERSATION_ID: msg.conversation_id},
                 )
                 return SharedView(
                     unit=convo.unit, status="unavailable",
@@ -1364,7 +1364,7 @@ class TranscriptInjection:
             # empty list: counted, as `_notes` counts it .
             log.warning(
                 "no policy conversation for %s; omitting the unscoped memo index",
-                msg.platform, extra={"gen_ai.conversation.id": msg.conversation_id},
+                msg.platform, extra={GEN_AI_CONVERSATION_ID: msg.conversation_id},
             )
             STAGE_UNAVAILABLE.add(1, {"stage": 'memos', "platform": msg.platform})
             return ()
@@ -1420,7 +1420,7 @@ class TranscriptInjection:
         if convo is None:
             log.warning(
                 "no policy conversation for %s; omitting the unscoped note index",
-                msg.platform, extra={"gen_ai.conversation.id": msg.conversation_id},
+                msg.platform, extra={GEN_AI_CONVERSATION_ID: msg.conversation_id},
             )
             STAGE_UNAVAILABLE.add(1, {"stage": 'notes', "platform": msg.platform})
             return ()

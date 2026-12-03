@@ -59,6 +59,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from opentelemetry.metrics import CallbackOptions, Observation, get_meter
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_CONVERSATION_ID
 
 from nora.app.proactive_screen import PROACTIVE_KIND, ProactiveScreen
 from nora.domain.reminders import (
@@ -310,7 +311,7 @@ class HeartbeatLoop:
                 "reminder %s not fired: %s is no longer allowed",
                 row.id,
                 row.requester_person_id,
-                extra={"gen_ai.conversation.id": row.conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: row.conversation_id},
             )
             await self._resolve_all(
                 [row], ReminderState.FAILED, outcome="failed_policy", now=now,
@@ -399,7 +400,7 @@ class HeartbeatLoop:
         except Exception:
             log.exception(
                 "fire turn failed",
-                extra={"gen_ai.conversation.id": firing[0].conversation_id},
+                extra={GEN_AI_CONVERSATION_ID: firing[0].conversation_id},
             )
             await self._resolve_all(
                 firing, ReminderState.FAILED, outcome="failed_error", now=now,

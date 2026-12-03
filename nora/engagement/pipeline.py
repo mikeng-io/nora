@@ -701,7 +701,7 @@ class EngagementPipeline:
                 request.tag_id,
                 ctx.tagger.person_id if ctx.tagger else None,
                 doctrine.sha256, doctrine.versions(),
-                extra={"gen_ai.conversation.id": msg.conversation_id, "user.id": msg.sender_id},
+                extra={GEN_AI_CONVERSATION_ID: msg.conversation_id, "user.id": msg.sender_id},
             )
 
             # `convo is not None` is defensive, not load-bearing: by this
