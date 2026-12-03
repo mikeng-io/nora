@@ -193,6 +193,7 @@ class CanonicalJudge:
         self.model = model
         self.served_model = served_model
         self.max_input_bytes = max_input_bytes
+        self.timeout = timeout
         self._client = client or httpx.AsyncClient(timeout=timeout)
 
     async def aclose(self) -> None:
@@ -223,6 +224,8 @@ class CanonicalJudge:
                 "authorization": f"Bearer {self.api_key}",
                 "content-type": "application/json",
             },
+            # Per request: a supplied client's own default (httpx: 5 s) must not bound the judge.
+            timeout=self.timeout,
         )
         span = start_raw_model_span(
             messages=body["messages"], model_id=self.model,
