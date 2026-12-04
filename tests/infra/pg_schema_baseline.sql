@@ -21,7 +21,7 @@ $_$;
 'SELECT to_jsonb(s) FROM %I s WHERE s.unit = $1 AND s.%I = $2',
 'text', CASE
 'unit', p_unit, 'graph_id', p_id, 'table_name', p_source,
-((o.unit = p_unit OR p_unit IS NULL) AND o.key_kind = p_source
+((o.unit = p_unit OR o.unit = '' OR p_unit IS NULL) AND o.key_kind = p_source
 (excluded.text, excluded.table_name, excluded.state, excluded.exposure, excluded.origin_room, excluded.identities, excluded.excluded_identities, excluded.lineage, excluded.occurred_at, excluded.asserted_at, excluded.valid_from, excluded.valid_to);
 (o.unit = p_unit AND o.key_kind = 'graph' AND o.key_value = p_id) OR
 )

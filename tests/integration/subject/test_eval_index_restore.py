@@ -22,6 +22,7 @@ from nora import memory as memory_area
 from nora.domain.record_query import RecordQuery
 from nora.infra.embedder import DIMENSIONS, fingerprint
 from nora.infra.sql import create_sql_engine, graph_search_embed
+from nora.infra.sql.audit import transcript_select
 from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.item_registration import item_graph_id
@@ -152,6 +153,68 @@ async def test_restored_floor_and_evidence_apply_revocations(pg_url, pg_template
 
 async def _pre_cutover_source(url):
     await asyncio.to_thread(command.downgrade, alembic_config(url), "0163_managed_history")
+
+
+async def test_legacy_withdrawal_after_cut_stays_absent(pg_url, pg_template, tmp_path):
+    await _pre_cutover_source(pg_url)
+    cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+    digest = "a" * 64
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(MESSAGES.insert().values(
+                id=MESSAGE_ID, platform=ROOM[0], conversation_id=ROOM[1],
+                conversation_type="group", ts=CUT_MS - 1, sender_id="+852111",
+                person_id="miles_novak", sender_name="Miles", body=BODY, is_nora=0,
+                media_json=json.dumps([{"sha256": digest}]),
+            ))
+            await conn.execute(ROW_HISTORY.update().where(
+                ROW_HISTORY.c.table_name == "messages",
+            ).values(recorded_at=datetime.fromtimestamp((CUT_MS - 1) / 1000, UTC)))
+        await engine.dispose()
+        async with AsyncExitStack() as stack:
+            templates = RegisteredTemplates(stack)
+            with evidence_run(tmp_path):
+                before = await _request_template(templates, pg_url, pg_template)
+                async with engine.begin() as conn:
+                    await conn.execute(MESSAGES.update().where(
+                        MESSAGES.c.id == MESSAGE_ID,
+                    ).values(hidden_at=CUT_MS + 1))
+                await engine.dispose()
+                after = await _request_template(templates, pg_url, pg_template)
+            assert before != after
+            url = _sibling(pg_url, after)
+            restored = create_sql_engine(url)
+            restored.update_execution_options(item_registration=_registration())
+            try:
+                async with restored.connect() as conn:
+                    held = await conn.execute(sa.select(MESSAGES.c.graph_id, MESSAGES.c.body))
+                    row = held.one()
+                    assert tuple(row) == (None, BODY)
+                    assert not (await conn.execute(transcript_select())).all()
+                    assert not await conn.scalar(sa.select(sa.exists().where(
+                        GRAPH_SEARCH.c.text == BODY,
+                    )))
+                    assert await conn.scalar(sa.select(sa.func.nora_graph_revoked(
+                        UNIT, None, "media_objects", digest,
+                    )))
+                scope = RecordQuery((ROOM,), CUT_MS - 2000, CUT_MS + 1, text="copper lens")
+                assert await SqlRecordQuery(restored).query(scope, as_of_ms=CUT_MS) == (
+                    (), False, frozenset(),
+                )
+                obligation = memory_area.DebriefObligation(
+                    UNIT, ":".join(ROOM), "generated-pass", "wake", None, cut,
+                    first_message_id=MESSAGE_ID, last_message_id=MESSAGE_ID,
+                )
+                with pytest.raises(LookupError, match="pass transcript bounds are unavailable"):
+                    await memory_area.wire.debrief_store(restored).room_messages(obligation)
+                subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=url)
+                with pytest.raises(EvidenceUnavailableError, match="held no messages row"):
+                    await evidence_at(subject, at=cut, messages=(MESSAGE_ID,))
+            finally:
+                await restored.dispose()
+    finally:
+        await engine.dispose()
 
 
 async def test_zero_legacy_disputes_reuse_an_empty_overlay(pg_url, pg_template, tmp_path):

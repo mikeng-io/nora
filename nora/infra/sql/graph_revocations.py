@@ -29,12 +29,19 @@ class RevocationMark:
     revision: str
     count: int
     latest: datetime | None
+    profile_count: int | None = None
+    profile_latest: datetime | None = None
 
     def as_revocation_receipt(self) -> dict[str, object]:
-        return {
+        receipt: dict[str, object] = {
             "revision": self.revision, "count": self.count,
             "latest": self.latest.isoformat() if self.latest is not None else None,
         }
+        if self.profile_count is not None:
+            receipt.update(profile_count=self.profile_count, profile_latest=(
+                self.profile_latest.isoformat() if self.profile_latest is not None else None
+            ))
+        return receipt
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,23 +87,47 @@ async def read_revocations_in(
     revision = (await conn.scalars(sa.text("SELECT version_num FROM alembic_version"))).one()
     modern = await conn.scalar(sa.text("SELECT to_regclass('forget_request') IS NOT NULL"))
     if not modern:
-        row = (await conn.execute(sa.text(
+        disputes = (await conn.execute(sa.text(
             "SELECT count(*), max(recorded_at) FROM profile_dispute"
         ))).one()
-        mark = RevocationMark(revision, *row)
-        if mark.count or (previous is not None and previous.mark != mark):
+        if disputes[0] or (previous is not None and (
+            previous.mark.revision, previous.mark.profile_count, previous.mark.profile_latest,
+        ) != (revision, *disputes)):
             raise RevocationsUnavailableError(
                 "the legacy profile dispute mark changed or has rows; the cut is unavailable"
             )
-        return previous or RestoreRevocations(mark, ())
-
-    mark = await _graph_mark(conn, revision)
+        hidden = (await conn.execute(sa.text("""
+            SELECT count(*), max(to_timestamp(hidden_at / 1000.0))
+              FROM messages WHERE hidden_at IS NOT NULL
+        """))).one()
+        mark = RevocationMark(revision, *hidden, *disputes)
+    else:
+        mark = await _graph_mark(conn, revision)
     if previous is not None and previous.mark == mark:
         return previous
     if mark.count > _BOUND:
         raise RevocationsUnavailableError("the current revocation set exceeds the restore bound")
-    keys = await _graph_keys(conn) if mark.count else ()
+    keys = ()
+    if mark.count:
+        keys = await _graph_keys(conn) if modern else await _legacy_message_keys(conn)
     return RestoreRevocations(mark, keys)
+
+
+async def _legacy_message_keys(conn: AsyncConnection) -> tuple[tuple[str, str, str], ...]:
+    rows = (await conn.execute(sa.text("""
+        WITH denied AS (SELECT id, media_json FROM messages WHERE hidden_at IS NOT NULL)
+        SELECT 'messages' AS kind, id::text AS key FROM denied
+        UNION
+        SELECT 'media_objects', attachment->>'sha256' FROM denied
+        JOIN LATERAL jsonb_array_elements(coalesce(nullif(media_json, ''), '[]')::jsonb)
+            attachment ON jsonb_typeof(attachment) = 'object'
+        WHERE attachment->>'sha256' IS NOT NULL
+        ORDER BY 1, 2 LIMIT :limit
+    """), {"limit": _BOUND + 1})).all()
+    if len(rows) > _BOUND or any(not key for _, key in rows):
+        raise RevocationsUnavailableError("the current revocation targets are incomplete")
+    # These legacy IDs name native rows directly and carry no graph unit.
+    return tuple(("", kind, key) for kind, key in rows)
 
 
 async def _graph_mark(conn: AsyncConnection, revision: str) -> RevocationMark:

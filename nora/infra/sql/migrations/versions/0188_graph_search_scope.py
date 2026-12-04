@@ -44,7 +44,7 @@ def _predicate() -> None:
             SELECT EXISTS (
                 SELECT FROM graph_restore_revocation o WHERE
                     (o.unit = p_unit AND o.key_kind = 'graph' AND o.key_value = p_id) OR
-                    ((o.unit = p_unit OR p_unit IS NULL) AND o.key_kind = p_source
+                    ((o.unit = p_unit OR o.unit = '' OR p_unit IS NULL) AND o.key_kind = p_source
                         AND o.key_value = p_key)
             ) OR EXISTS (
                 SELECT FROM forget_request f
