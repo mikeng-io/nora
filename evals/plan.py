@@ -253,7 +253,8 @@ def _selection(
             raise ValueError(f"--exclude {name} matches no selected case")
         selected -= dropped
     if not selected:
-        raise ValueError("selector matches no v1 cases")
+        raise ValueError("exclusions remove every selected case" if exclude
+                         else "selector matches no v1 cases")
     planned, estimate = [], 0
     for corpus in sorted(corpora, key=lambda item: item.corpus):
         cases = [case for case in corpus.cases if id(case) in selected]

@@ -532,3 +532,4 @@ def test_plan_excludes_the_cases_another_selector_names(inputs_for, capsys):
     capsys.readouterr()
     assert prepare(inputs, *options, "--exclude", "generated-unknown") == 2
     assert prepare(inputs, *options, "--exclude", "generated") == 2
+    assert "exclusions remove every selected case" in capsys.readouterr().err
