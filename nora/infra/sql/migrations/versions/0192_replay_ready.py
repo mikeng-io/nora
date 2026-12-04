@@ -45,6 +45,15 @@ def upgrade() -> None:
         CREATE TRIGGER graph_search_evict_forgotten AFTER INSERT OR UPDATE ON forget_request
         FOR EACH ROW EXECUTE FUNCTION nora_graph_search_evict_forgotten()
     """)
+    # The trigger's table lock excludes forget writers until the sweep commits.
+    op.execute("""
+        DELETE FROM graph_search AS search
+         USING forget_request AS request
+         CROSS JOIN LATERAL unnest(request.targets) AS target(graph_id)
+         WHERE request.state = 'live'
+           AND search.unit = request.unit
+           AND search.graph_id = target.graph_id
+    """)
 
 
 def downgrade() -> None:

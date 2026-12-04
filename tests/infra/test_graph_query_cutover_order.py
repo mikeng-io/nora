@@ -68,18 +68,43 @@ async def test_graph_query_cutover_order(pg_url):
 
 async def test_search_forget_eviction_activates_only_at_cutover(pg_url):
     await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
-    await asyncio.to_thread(prepare_graph_query_schema, pg_url)
     engine = create_sql_engine(pg_url)
     installed = sa.text("""
         SELECT EXISTS (SELECT FROM pg_trigger WHERE tgrelid = 'forget_request'::regclass
                         AND tgname = 'graph_search_evict_forgotten')
     """)
+    indexed = sa.text("""
+        SELECT graph_id, embedding IS NOT NULL AS embedded FROM graph_search ORDER BY graph_id
+    """)
     try:
-        async with engine.connect() as conn:
+        async with engine.begin() as conn:
+            await _compatible_insert(conn, 0)
+            await _compatible_insert(conn, 1)
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url)
+        async with engine.begin() as conn:
             assert await conn.scalar(installed) is False
+            await conn.execute(sa.text("""
+                UPDATE graph_search
+                   SET embedding = array_fill(1::real, ARRAY[2048])::halfvec(2048),
+                       embedding_model = 'fixture'
+            """))
+            [forgotten, retained] = (await conn.execute(sa.text("""
+                SELECT graph_id, unit FROM graph_search ORDER BY graph_id
+            """))).all()
+            await conn.execute(sa.text("""
+                INSERT INTO registry (id, unit, kind) VALUES ('handoff-forget', :unit, 'item')
+            """), {"unit": forgotten.unit})
+            await conn.execute(sa.text("""
+                INSERT INTO forget_request (author, targets, delete_now, graph_id, unit)
+                VALUES ('fixture', ARRAY[:target], false, 'handoff-forget', :unit)
+            """), {"target": forgotten.graph_id, "unit": forgotten.unit})
+            assert (await conn.execute(indexed)).all() == [
+                (forgotten.graph_id, True), (retained.graph_id, True),
+            ]
         await asyncio.to_thread(run_migrations, pg_url)
         async with engine.connect() as conn:
             assert await conn.scalar(installed) is True
+            assert (await conn.execute(indexed)).all() == [(retained.graph_id, True)]
     finally:
         await engine.dispose()
 
