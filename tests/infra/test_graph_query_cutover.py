@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 import platform
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from statistics import median
 from time import monotonic
 from uuid import uuid4
@@ -38,7 +38,7 @@ async def _revision(url, revision):
     await asyncio.to_thread(command.downgrade, alembic_config(url), revision)
 
 
-async def _compatible_insert(conn, sequence):
+async def _compatible_insert(conn, sequence, timings=None):
     # Strides spread inserts across the existing health and message ID ranges.
     health_slot = 1 + (sequence * 1_002_023) % HEALTH_ROWS
     message_slot = 1 + (sequence * 9_973) % MESSAGE_ROWS
@@ -51,25 +51,32 @@ async def _compatible_insert(conn, sequence):
         "message": f"message:{message_slot}:concurrent:{sequence}",
         "message_unit": f"cutover-{1 + message_slot % 3}",
     }
-    await conn.execute(sa.text("""
-        INSERT INTO registry (id, unit, kind)
-        VALUES (:health, :health_unit, 'item'), (:message, :message_unit, 'item')
-    """), key)
-    await conn.execute(sa.text("""
-        INSERT INTO source_health (source, scope, event, outcome, at_ms, graph_id, unit)
-        VALUES ('presence', 'concurrent', 'poll', 'ok', :stamp, :health, :health_unit)
-    """), key)
-    await conn.execute(sa.text("""
-        INSERT INTO messages (platform, conversation_id, conversation_type, sender_id, body,
-                              ts, graph_id, unit, occurred_at)
-        VALUES ('signal', 'concurrent', 'group', 'fixture-sender', 'concurrent message', :stamp,
-                :message, :message_unit, clock_timestamp())
-    """), key)
-    await conn.execute(sa.text("""
-        INSERT INTO graph_replay_receipt (unit, pass_id, clock, inputs)
-        VALUES (:message_unit, :receipt, clock_timestamp(),
-                jsonb_build_object(CAST(:message AS text), 'messages'))
-    """), key)
+    statements = (
+        ("registry", """
+            INSERT INTO registry (id, unit, kind)
+            VALUES (:health, :health_unit, 'item'), (:message, :message_unit, 'item')
+        """),
+        ("source_health", """
+            INSERT INTO source_health (source, scope, event, outcome, at_ms, graph_id, unit)
+            VALUES ('presence', 'concurrent', 'poll', 'ok', :stamp, :health, :health_unit)
+        """),
+        ("messages", """
+            INSERT INTO messages (platform, conversation_id, conversation_type, sender_id, body,
+                                  ts, graph_id, unit, occurred_at)
+            VALUES ('signal', 'concurrent', 'group', 'fixture-sender', 'concurrent message', :stamp,
+                    :message, :message_unit, clock_timestamp())
+        """),
+        ("graph_replay_receipt", """
+            INSERT INTO graph_replay_receipt (unit, pass_id, clock, inputs)
+            VALUES (:message_unit, :receipt, clock_timestamp(),
+                    jsonb_build_object(CAST(:message AS text), 'messages'))
+        """),
+    )
+    for step, statement in statements:
+        started = monotonic()
+        await conn.execute(sa.text(statement), key)
+        if timings is not None:
+            timings[step] = monotonic() - started
 
 
 async def _insert_after_preparation(url):
@@ -97,26 +104,57 @@ class Cutover:
     replay_unavailable: dict[str, int]
     history_delta: dict[str, int]
     preparation_history_delta: dict[str, int]
+    worst_writer: dict[str, object]
 
 
-async def _writer(url, stop, first, durations):
+@dataclass
+class WriterTransaction:
+    source: str
+    seconds: float = 0.0
+    steps: dict[str, float] = field(default_factory=dict)
+    waits: set[str] = field(default_factory=set)
+    indexes: set[str] = field(default_factory=set)
+
+
+@dataclass
+class WriterStats:
+    current: WriterTransaction | None = None
+    worst: WriterTransaction = field(default_factory=lambda: WriterTransaction("idle"))
+    writes: int = 0
+    pid: int | None = None
+
+    def record(self, transaction: WriterTransaction) -> None:
+        self.writes += 1
+        if transaction.seconds > self.worst.seconds:
+            self.worst = transaction
+
+
+async def _writer(url, stop, first, stats):
     engine = create_sql_engine(url)
     try:
         async with engine.connect() as conn:
             await conn.execute(sa.text(f"SET application_name = '{_WRITER}'"))
+            stats.pid = await conn.scalar(sa.text("SELECT pg_backend_pid()"))
             await conn.commit()
             while not stop.is_set():
+                transaction = WriterTransaction("continuous")
+                stats.current = transaction
                 started = monotonic()
                 async with conn.begin():
-                    await _compatible_insert(conn, len(durations) + 1)
-                durations.append(monotonic() - started)
+                    await _compatible_insert(conn, stats.writes + 1, transaction.steps)
+                    committing = monotonic()
+                finished = monotonic()
+                stats.current = None
+                transaction.steps["commit"] = finished - committing
+                transaction.seconds = finished - started
+                stats.record(transaction)
                 first.set()
                 await asyncio.sleep(0.02)
     finally:
         await engine.dispose()
 
 
-async def _sample(url, stop):
+async def _sample(url, stop, stats):
     engine = create_sql_engine(url)
     worst = 0.0
     started = None
@@ -124,19 +162,28 @@ async def _sample(url, stop):
     try:
         async with engine.connect() as conn:
             while not stop.is_set():
+                active = stats.current
                 async with conn.begin():
                     rows = (await conn.execute(sa.text("""
-                        SELECT a.wait_event_type,
+                        SELECT a.pid, a.wait_event_type, a.wait_event,
                                coalesce((SELECT max(extract(epoch FROM
                                    clock_timestamp() - waitstart))::float8 FROM pg_locks
                                    WHERE pid = a.pid AND NOT granted), 0) AS lock_wait,
-                               EXISTS (SELECT 1 FROM pg_stat_progress_create_index
-                                        WHERE datname = current_database()) AS indexing
+                               ARRAY(SELECT p.relid::regclass::text || ': ' || p.phase
+                                       FROM pg_stat_progress_create_index p
+                                      WHERE p.datname = current_database()) AS indexes
                           FROM pg_stat_activity a WHERE a.application_name = :writer
                     """), {"writer": _WRITER})).all()
                 now = monotonic()
-                if any(row.indexing for row in rows):
+                if any(row.indexes for row in rows):
                     index_samples += 1
+                if active is not None and active is stats.current:
+                    for row in rows:
+                        if row.pid != stats.pid:
+                            continue
+                        if row.wait_event_type is not None:
+                            active.waits.add(f"{row.wait_event_type}:{row.wait_event}")
+                        active.indexes.update(row.indexes)
                 worst = max(worst, *(row.lock_wait for row in rows)) if rows else worst
                 if any(row.wait_event_type == "Lock" for row in rows):
                     started = now if started is None else started
@@ -177,11 +224,11 @@ async def _history_counts(conn):
 
 async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
     stop, first = asyncio.Event(), asyncio.Event()
-    transactions = []
+    stats = WriterStats()
     async with asyncio.TaskGroup() as group:
         if loaded:
-            group.create_task(_writer(url, stop, first, transactions))
-            sampler = group.create_task(_sample(url, stop))
+            group.create_task(_writer(url, stop, first, stats))
+            sampler = group.create_task(_sample(url, stop, stats))
             await asyncio.wait_for(first.wait(), timeout=10)
         try:
             expand, backfill, indexes, updated = await asyncio.to_thread(
@@ -189,7 +236,7 @@ async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
             )
             assert updated >= REGISTRY_ROWS
             if loaded:
-                transactions.append(await _insert_after_preparation(url))
+                stats.record(WriterTransaction("handoff", await _insert_after_preparation(url)))
             ready, unknown = await asyncio.to_thread(
                 lambda: asyncio.run(_post_prepare_ready(url, cfg, monkeypatch)),
             )
@@ -205,13 +252,16 @@ async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
     delta = {name: history_after.get(name, 0) - history_before.get(name, 0)
              for name in history_before.keys() | history_after.keys()}
     delta = {name: count for name, count in delta.items() if count}
-    writes = len(transactions)
+    writes = stats.writes
     overlaps = {"registry": 2 * writes, "messages": writes, "source_health": writes}
     preparation_delta = {name: delta.get(name, 0) - overlaps.get(name, 0)
                          for name in delta.keys() | overlaps.keys()}
     return Cutover(expand, backfill, indexes, ready, worst,
-                   max(transactions, default=0.0), writes, samples, unknown, delta,
-                   {name: count for name, count in preparation_delta.items() if count})
+                   stats.worst.seconds, writes, samples, unknown, delta,
+                   {name: count for name, count in preparation_delta.items() if count}, {
+                       "source": stats.worst.source, "steps": stats.worst.steps,
+                       "waits": sorted(stats.worst.waits), "indexes": sorted(stats.worst.indexes),
+                   })
 
 
 async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypatch):
@@ -259,7 +309,8 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
     assert all(run.writes > 0 and run.index_progress_samples > 0 for run in loaded_runs)
     assert max(run.post_prepare_ready for run in loaded_runs) <= 300
     assert max(run.max_writer_wait for run in loaded_runs) <= 1
-    assert max(run.max_writer_transaction for run in loaded_runs) <= 1
+    slowest = max(loaded_runs, key=lambda run: run.max_writer_transaction)
+    assert slowest.max_writer_transaction <= 1, slowest.worst_writer
     assert all(not run.preparation_history_delta for run in runs)
     assert all(run.replay_unavailable == {"message_reaction": 20, "message_delete": 20}
                for run in loaded_runs)
