@@ -114,7 +114,7 @@ async def _application_ready(url, cfg, monkeypatch):
             async with deps.audit._engine.connect() as conn:
                 assert await conn.scalar(sa.text("SELECT 1")) == 1
                 unknown = await conn.scalar(sa.text(
-                    "SELECT sum(unavailable_inputs) FROM graph_replay_ready_state"
+                    "SELECT sum(unavailable_inputs)::bigint FROM graph_replay_ready_state"
                 ))
             return monotonic() - started, unknown
         finally:
