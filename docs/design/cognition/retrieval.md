@@ -70,7 +70,8 @@ revisions or sources unrelated to the anchors.
   - a read as of a system time opens the versions held then through recorded
     history, and returns unavailable where a version or its index is missing.
 
-  Reads of the live store apply present-day forget requests and hides.
+  Every past-time read, a restored cut included, applies the forget requests
+  and hides in force today.
 
 **Why**: a pass has a fixed time bound. A read that grows with history misses
 that bound as the graph grows, and Nora then answers without her memory.

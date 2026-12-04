@@ -55,7 +55,8 @@ is in.
   coverage**, never as observed absence; a condition over it evaluates
   unknown.
 - A forget request from a person hides at once what it names from rendering and
-  retrieval; physical deletion follows the source's horizon or the request's
+  retrieval, in every later read, a restore or replay of an earlier moment
+  included; physical deletion follows the source's horizon or the request's
   own terms.
 - Aggregates rebuild from what remains, at their watermark.
 - Working state ends by its own conditions: an intention's drop-when, deadline
