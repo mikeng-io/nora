@@ -47,8 +47,9 @@ def discord_channels() -> GuildChannels | None:
     except (OSError, ValueError):
         raise ValueError(f"{DISCORD_CHANNELS_ENV} names no readable JSON file") from None
     if not isinstance(snapshot, dict) or not all(
-        isinstance(channels, dict) and all(isinstance(v, str) for v in channels.values())
-        for channels in snapshot.values()
+        guild and isinstance(channels, dict)
+        and all(channel and isinstance(name, str) for channel, name in channels.items())
+        for guild, channels in snapshot.items()
     ):
         raise ValueError(f"{DISCORD_CHANNELS_ENV} must map guild IDs to channel ID/name maps")
     return snapshot

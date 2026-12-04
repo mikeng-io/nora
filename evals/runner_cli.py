@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -57,6 +58,7 @@ from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.eval_evidence import CredentialRedactor, EvidenceError, RunEvidence
 from nora.subject.obtain import SubjectSpec, read_eval_credentials, read_eval_model_config
 from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
+from nora.subject.sandbox_registration import RegisteredTemplates
 
 Model = Callable[[web.Request], Awaitable[web.StreamResponse]]
 Diagnostic = Callable[[RestoreCheck, str, Path], bool]
@@ -218,14 +220,10 @@ class OfflineRun:
         budget = RunBudget(max_requests=plan.budget.max_requests,
                            max_output_tokens=plan.budget.max_output_tokens)
         spec = replace(prepared.subject, overrides={"llm.model": lock.subject_model})
-        runner = Runner(source_url=source_url, subject=spec, model=self.model,
-                        judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
-                        template=self.template, served_judge_model=lock.served_model,
-                        model_gateway=plan.model_gateway.boundary() if plan.model_gateway else None,
-                        embedder=plan.embedder, computer_scope=computer_scope)
         smoke = [trial for trial in prepared.trials if "smoke" in trial[1].tags]
         rest = [trial for trial in prepared.trials if "smoke" not in trial[1].tags]
         secrets = read_eval_credentials(spec.config) if spec.config else ()
+        gateway = plan.model_gateway.boundary() if plan.model_gateway else None
         with eval_host_lock() as lock_fd:
             _prefill_capture()
             evidence = RunEvidence(
@@ -236,7 +234,19 @@ class OfflineRun:
             records: list[RecordedTrial] = []
             try:
                 with evidence.capture(trace.get_tracer_provider()):
-                    records, stopped = await _execute(runner, smoke, rest)
+                    async with AsyncExitStack() as stack:
+                        runner = Runner(
+                            source_url=source_url, subject=spec, model=self.model,
+                            judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
+                            template=self.template, served_judge_model=lock.served_model,
+                            model_gateway=gateway,
+                            embedder=plan.embedder, computer_scope=computer_scope,
+                            registered_templates=RegisteredTemplates(
+                                stack, source_cut=plan.source_cut.model_dump_json(),
+                                code_sha=plan.subject_sha,
+                            ),
+                        )
+                        records, stopped = await _execute(runner, smoke, rest)
             except EvidenceError as exc:
                 # Capture retains its model-error terminal; affected trials keep their ERROR.
                 if str(exc) != "model_error" or not any(

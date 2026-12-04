@@ -37,8 +37,11 @@ def _directory(path: Path | None) -> StaticChannelDirectory:
     return StaticChannelDirectory(channels=snapshot)
 
 
-def _registration_policy(policy_path: Path, channel_directory: Path | None) -> Policy:
-    directory = _directory(channel_directory)
+def _registration_policy(
+    policy_path: Path, channel_directory: Path | StaticChannelDirectory | None,
+) -> Policy:
+    directory = (channel_directory if isinstance(channel_directory, StaticChannelDirectory)
+                 else _directory(channel_directory))
     policy = load_policy(policy_path, channels=directory)
     missing = sorted({
         conversation.guild
@@ -52,7 +55,8 @@ def _registration_policy(policy_path: Path, channel_directory: Path | None) -> P
 
 
 async def register_with_policy(
-    engine: AsyncEngine, *, policy_path: Path, persons: Persons, channel_directory: Path | None,
+    engine: AsyncEngine, *, policy_path: Path, persons: Persons,
+    channel_directory: Path | StaticChannelDirectory | None,
 ) -> dict[str, TableRegistration]:
     policy = _registration_policy(policy_path, channel_directory)
     return await RegisterStoredRows(SqlStoredRows(engine, RegistrationScope(policy, persons))).run()

@@ -44,6 +44,7 @@ from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.profile_snapshot import PROFILE_METADATA as PROFILE_METADATA
 from nora.memory.adapters.profile_snapshot import PROFILE_PARTS as PROFILE_PARTS
 from nora.memory.adapters.profile_snapshot import profile_snapshot as profile_snapshot
+from nora.memory.adapters.register_stored import register_with_policy as register_with_policy
 from nora.memory.adapters.replay_receipts import SqlReplayReceipts
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.adapters.review_anchors import SqlReviewTargets as SqlReviewTargets

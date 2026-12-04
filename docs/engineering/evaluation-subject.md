@@ -55,6 +55,17 @@ privately; teardown and cancellation run on every exit. For a
 [Cognitive Graph subject](../design/cognition/storage.md), its tables are the truth;
 third-party memory is neither fed nor read.
 
+For E6, the runner restores each historical cut into a private Postgres
+template and runs the cutover's stored-row registration with the subject's
+policy and identity and the channel directory from `NORA_EVAL_DISCORD_CHANNELS`.
+The run caches the template by source cut, historical cut, subject commit,
+and digests of policy, identity and the channel snapshot. A template build
+records the cut, registered counts per family, item and aggregate counts,
+messages with a unit, and elapsed build seconds. A missing Discord
+guild snapshot or failed registration makes the trial ERROR with a named
+reason. Each trial clones its registered template and prepares its search
+index using vectors from the source. The run drops its templates on exit.
+
 ## Time
 
 One moving semantic clock starts at the restore cut and progresses with elapsed
