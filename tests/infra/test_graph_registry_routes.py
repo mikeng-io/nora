@@ -76,6 +76,28 @@ async def test_backfill_refuses_a_registry_without_source_provenance(clean_pg_ur
         await engine.dispose()
 
 
+async def test_backfill_routes_a_tombstone_from_its_pruned_source_history(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("""
+                INSERT INTO registry (id, unit, kind, state, content_hash, tombstoned_at)
+                VALUES ('pruned', 'u', 'item', 'tombstoned', 'generated-digest', now())
+            """))
+            await conn.execute(sa.text("""
+                INSERT INTO source_health (source, scope, event, outcome, at_ms, graph_id, unit)
+                VALUES ('presence', 'generated', 'poll', 'ok', 1, 'pruned', 'u')
+            """))
+            await conn.execute(sa.text("DELETE FROM source_health WHERE graph_id = 'pruned'"))
+        assert await backfill_routes(engine) == 1
+        async with engine.connect() as conn:
+            assert await conn.scalar(sa.text(
+                "SELECT table_name FROM registry WHERE id = 'pruned'"
+            )) == "source_health"
+    finally:
+        await engine.dispose()
+
+
 async def test_backfill_refuses_ambiguous_source_provenance(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     try:

@@ -4,7 +4,6 @@ from importlib import import_module
 
 import sqlalchemy as sa
 from alembic import op
-from alembic import op
 
 revision = "0192_replay_ready"
 down_revision = "0191_replay_membership"
@@ -16,11 +15,13 @@ def upgrade() -> None:
     import_module("nora.infra.sql.migrations.versions.0187_query_validate").validate()
     import_module("nora.infra.sql.migrations.versions.0190_search_scope_ready").upgrade()
     conn = op.get_bind()
-    if not conn.scalar(sa.text("""
-        SELECT indisvalid AND indisready FROM pg_index
-         WHERE indexrelid = to_regclass('idx_graph_search_scope')
-    """)):
-        raise RuntimeError("the graph search scope index is invalid")
+    if conn.scalar(sa.text("""
+        SELECT count(*) FROM pg_index
+         WHERE indexrelid IN (to_regclass('idx_graph_search_scope'),
+                              to_regclass('idx_q_registry_ready'))
+           AND indisvalid AND indisready
+    """)) != 2:
+        raise RuntimeError("the graph search or replay bootstrap index is invalid")
     mismatch = conn.scalar(sa.text("""
         WITH expected AS (
             SELECT unit, jsonb_object_keys(inputs) AS graph_id, pass_id

@@ -28,13 +28,14 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.migrations_runner import alembic_config
 from nora.infra.sql.record_query import SqlRecordQuery
-from nora.infra.sql.schema import MESSAGES, METADATA, PROFILE_DISPUTE, ROW_HISTORY
+from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGES, METADATA, PROFILE_DISPUTE, ROW_HISTORY
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.persons import load_persons
 from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.evidence import EvidenceUnavailableError, evidence_at
 from nora.subject.sandbox import _sibling, eval_host_lock, sandbox_as_of, sandbox_database
+from nora.subject.sandbox_index import GraphIndexRefusedError, IndexCache, index_sandbox
 from nora.subject.sandbox_registration import RegisteredTemplates
 from tests.infra.test_item_registration import _registration
 from tests.integration.snapshot_rows import ROWS
@@ -112,6 +113,80 @@ async def test_post_cut_revocation_blocks_registration_indexing(pg_url, pg_templ
                 )))
         finally:
             await restored.dispose()
+
+
+async def test_index_cache_rechecks_revocation_before_reusing_a_cut(pg_url, monkeypatch):
+    await _source_message(pg_url)
+    name = make_url(pg_url).database
+    cache = IndexCache()
+    async with AsyncExitStack() as stack:
+        cut = await stack.enter_async_context(sandbox_database(
+            pg_url, template=name, name=f"{name}_eval", disconnect_template=False,
+        ))
+        target = await stack.enter_async_context(sandbox_database(
+            cut, template=make_url(cut).database, disconnect_template=False,
+        ))
+
+        async def acquire():
+            return await index_sandbox(target, source_url=cut, model_id=MODEL, cache=cache,
+                                       key="generated-cut", require_vectors=False)
+
+        first = await acquire()
+        assert first.coverage.embedded == 1 and not first.reused
+        assert (await acquire()).reused
+        await _deferred_forget(pg_url)
+        after = await acquire()
+        assert not after.reused
+        assert (after.coverage.embedded, after.coverage.owed, after.coverage.given_up) == (0, 0, 0)
+        assert (await acquire()).reused
+        unreachable = make_url(pg_url).set(database=f"missing_{uuid4().hex}")
+        monkeypatch.setattr("nora.subject.sandbox_index.authority_url", lambda _: (
+            unreachable.render_as_string(hide_password=False)
+        ))
+        with pytest.raises(GraphIndexRefusedError, match="revocation source is unavailable"):
+            await acquire()
+        assert not cache._entries
+
+
+async def test_restored_visible_message_does_not_expose_its_revoked_edit(pg_url, pg_template):
+    await _source_message(pg_url)
+    engine = create_sql_engine(pg_url)
+    bodies = (BODY, "synthetic private revision")
+    cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+    edit_id = "synthetic-edit"
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(REGISTRY.insert().values(
+                id=edit_id, unit=UNIT, kind="item", table_name="message_edit",
+            ))
+            await conn.execute(MESSAGE_EDIT.insert().values(
+                message_id=MESSAGE_ID, ts=CUT_MS - 1, body=bodies[1],
+                unit=UNIT, graph_id=edit_id, created_at=cut.isoformat(),
+            ))
+            await conn.execute(ROW_HISTORY.update().where(
+                sa.or_(ROW_HISTORY.c.table_name == "message_edit", sa.and_(
+                    ROW_HISTORY.c.table_name == "registry",
+                    ROW_HISTORY.c.row_key["id"].astext == edit_id,
+                )),
+            ).values(recorded_at=cut - timedelta(milliseconds=1)))
+    finally:
+        await engine.dispose()
+    async with sandbox_as_of(pg_url, cut, template=pg_template) as (url, _):
+        engine = create_sql_engine(url)
+        try:
+            async with engine.connect() as conn:
+                assert (await conn.execute(transcript_select())).one().edit_body == bodies[1]
+        finally:
+            await engine.dispose()
+    await _deferred_forget(pg_url, edit_id)
+    async with sandbox_as_of(pg_url, cut, template=pg_template) as (url, _):
+        engine = create_sql_engine(url)
+        try:
+            async with engine.connect() as conn:
+                row = (await conn.execute(transcript_select())).one()
+                assert row.body == bodies[0] and row.edit_body is None
+        finally:
+            await engine.dispose()
 
 
 async def test_restored_floor_and_evidence_apply_revocations(pg_url, pg_template, tmp_path):
@@ -254,6 +329,17 @@ async def test_legacy_withdrawal_after_cut_stays_absent(pg_url, pg_template, tmp
                 subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=url)
                 with pytest.raises(EvidenceUnavailableError, match="held no messages row"):
                     await evidence_at(subject, at=cut, messages=(MESSAGE_ID,))
+                # A stale derived row may still carry the graph ID assigned after the cut.
+                async with restored.begin() as conn:
+                    await conn.execute(REGISTRY.insert().values(
+                        unit=UNIT, id=GRAPH_ID, kind="item", table_name="messages",
+                    ))
+                    await conn.execute(MESSAGES.update().where(MESSAGES.c.id == MESSAGE_ID)
+                                       .values(unit=UNIT, graph_id=GRAPH_ID))
+                    await conn.execute(GRAPH_SEARCH.insert().values(
+                        unit=UNIT, graph_id=GRAPH_ID, text=BODY,
+                    ))
+                    assert not await graph_search_embed.pick(conn, limit=2, now_ms=CUT_MS)
             finally:
                 await restored.dispose()
     finally:

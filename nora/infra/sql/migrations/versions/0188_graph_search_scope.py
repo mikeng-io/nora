@@ -56,7 +56,7 @@ def _predicate() -> None:
                 SELECT FROM messages m WHERE m.unit = p_unit AND m.graph_id = p_id AND (
                     m.hidden_at IS NOT NULL OR EXISTS (
                         SELECT FROM graph_restore_revocation o
-                         WHERE o.unit = p_unit AND o.key_kind = 'messages'
+                         WHERE (o.unit = p_unit OR o.unit = '') AND o.key_kind = 'messages'
                            AND o.key_value = m.id::text
                     )
                 )

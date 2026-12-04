@@ -61,8 +61,11 @@ async def _compatible_insert(conn, sequence):
 async def _insert_after_preparation(url):
     engine = create_sql_engine(url)
     try:
+        started = monotonic()
         async with engine.begin() as conn:
+            await conn.execute(sa.text(f"SET LOCAL application_name = '{_WRITER}'"))
             await _compatible_insert(conn, 0)
+        return monotonic() - started
     finally:
         await engine.dispose()
 
@@ -78,6 +81,8 @@ class Cutover:
     writes: int
     index_progress_samples: int
     replay_unavailable: dict[str, int]
+    history_delta: dict[str, int]
+    preparation_history_delta: dict[str, int]
 
 
 async def _writer(url, stop, first, durations):
@@ -108,6 +113,9 @@ async def _sample(url, stop):
                 async with conn.begin():
                     rows = (await conn.execute(sa.text("""
                         SELECT a.wait_event_type,
+                               coalesce((SELECT max(extract(epoch FROM
+                                   clock_timestamp() - waitstart))::float8 FROM pg_locks
+                                   WHERE pid = a.pid AND NOT granted), 0) AS lock_wait,
                                EXISTS (SELECT 1 FROM pg_stat_progress_create_index
                                         WHERE datname = current_database()) AS indexing
                           FROM pg_stat_activity a WHERE a.application_name = :writer
@@ -115,6 +123,7 @@ async def _sample(url, stop):
                 now = monotonic()
                 if any(row.indexing for row in rows):
                     index_samples += 1
+                worst = max(worst, *(row.lock_wait for row in rows)) if rows else worst
                 if any(row.wait_event_type == "Lock" for row in rows):
                     started = now if started is None else started
                 if started is not None:
@@ -146,7 +155,13 @@ async def _application_ready(url, cfg, monkeypatch):
             await close_dependencies(deps)
 
 
-async def _run_cutover(url, cfg, monkeypatch, *, loaded):
+async def _history_counts(conn):
+    return dict((await conn.execute(sa.text("""
+        SELECT table_name, count(*) FROM row_history GROUP BY table_name
+    """))).all())
+
+
+async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
     stop, first = asyncio.Event(), asyncio.Event()
     transactions = []
     async with asyncio.TaskGroup() as group:
@@ -160,15 +175,29 @@ async def _run_cutover(url, cfg, monkeypatch, *, loaded):
             )
             assert updated >= REGISTRY_ROWS
             if loaded:
-                await _insert_after_preparation(url)
+                transactions.append(await _insert_after_preparation(url))
             ready, unknown = await asyncio.to_thread(
                 lambda: asyncio.run(_application_ready(url, cfg, monkeypatch)),
             )
         finally:
             stop.set()
     worst, samples = sampler.result() if loaded else (0.0, 0)
+    engine = create_sql_engine(url)
+    try:
+        async with engine.connect() as conn:
+            history_after = await _history_counts(conn)
+    finally:
+        await engine.dispose()
+    delta = {name: history_after.get(name, 0) - history_before.get(name, 0)
+             for name in history_before.keys() | history_after.keys()}
+    delta = {name: count for name, count in delta.items() if count}
+    writes = len(transactions)
+    overlaps = {"registry": 2 * writes, "messages": writes, "source_health": writes}
+    preparation_delta = {name: delta.get(name, 0) - overlaps.get(name, 0)
+                         for name in delta.keys() | overlaps.keys()}
     return Cutover(expand, backfill, indexes, ready, worst,
-                   max(transactions, default=0.0), len(transactions), samples, unknown)
+                   max(transactions, default=0.0), writes, samples, unknown, delta,
+                   {name: count for name, count in preparation_delta.items() if count})
 
 
 async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypatch):
@@ -179,6 +208,7 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
             await populate_cutover_fixture(conn)
             assert await conn.scalar(sa.text("SELECT count(*) FROM registry")) == REGISTRY_ROWS
             assert await conn.scalar(sa.text("SELECT count(*) FROM source_health")) == HEALTH_ROWS
+            history_before = await _history_counts(conn)
             settings = (await conn.execute(sa.text("""
                 SELECT name, setting, unit FROM pg_settings
                  WHERE name IN ('server_version', 'shared_buffers', 'work_mem',
@@ -197,7 +227,7 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
     for loaded in (False, True, True, True):
         name = f"cutover_{uuid4().hex}"
         async with sandbox_database(pg_url, template=template, name=name) as url:
-            runs.append(await _run_cutover(url, cfg, monkeypatch, loaded=loaded))
+            runs.append(await _run_cutover(url, cfg, monkeypatch, history_before, loaded=loaded))
     _, *loaded_runs = runs
     phases = ("expansion", "backfill", "indexes", "application_ready")
     measurements = {
@@ -215,6 +245,7 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
     assert all(run.writes > 0 and run.index_progress_samples > 0 for run in loaded_runs)
     assert max(run.application_ready for run in loaded_runs) <= 300
     assert max(run.max_writer_wait for run in loaded_runs) <= 1
+    assert all(not run.preparation_history_delta for run in runs)
     assert all(run.replay_unavailable == {"message_reaction": 20, "message_delete": 20}
                for run in loaded_runs)
 

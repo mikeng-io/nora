@@ -2978,12 +2978,12 @@ WHEN (mod(due_ms, (60000)::bigint) > 0) THEN 1
 WHEN (mode = 'abduced'::text) THEN ((prediction IS NOT NULL) AND (prediction_observable IS NOT NULL) AND (prediction_window_end IS NOT NULL))
 WHEN p_image->>'hidden_at' IS NULL
 WHERE (graph_search.text, graph_search.table_name, graph_search.state, graph_search.exposure, graph_search.origin_room, graph_search.identities, graph_search.excluded_identities, graph_search.lineage, graph_search.occurred_at, graph_search.asserted_at, graph_search.valid_from, graph_search.valid_to) IS DISTINCT FROM
+WHERE (o.unit = p_unit OR o.unit = '') AND o.key_kind = 'messages'
 WHERE btrim(leaf #>> '{}') <> ''
 WHERE extraction_id = ANY(retired) AND retired_at IS NULL;
 WHERE extraction_id = ANY(retired);
 WHERE f.unit = p_unit AND f.state = 'live' AND f.targets @> ARRAY[p_id]
 WHERE id = NEW.id AND unit = NEW.unit AND table_name IS NULL;
-WHERE o.unit = p_unit AND o.key_kind = 'messages'
 WHERE state <> 'retired'
 WHERE substr(ref, pos, 64) ~ '^[0-9a-f]{64}$'
 WHERE table_name = TG_TABLE_NAME AND row_key = new_key

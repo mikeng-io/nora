@@ -46,7 +46,6 @@ async def test_graph_search_plane_only_change_preserves_worker_state(engine):
         await conn.execute(sa.update(MESSAGES).where(
             MESSAGES.c.graph_id == gid, MESSAGES.c.unit == _UNIT,
         ).values(origin_room="next-room", excluded_identities=["excluded"]))
-        await rebuild_graph_search(conn, _UNIT)
     after = await _graph_row(engine, gid)
     assert (after["origin_room"], after["excluded_identities"]) == ("next-room", ["excluded"])
     assert after["text"] == before["text"]
