@@ -372,7 +372,7 @@ class MusicPlayer:
         if not resolved:
             log.warning(
                 "stale-stream retry for guild %s: %s (%s) no longer resolves — advancing",
-                self._guild_id, track.title, track.url,
+                self._guild_id, one_line(track.title), one_line(track.url),
             )
             return None
         return _PendingPlay(
