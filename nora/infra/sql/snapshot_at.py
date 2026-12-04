@@ -70,7 +70,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
@@ -201,6 +201,8 @@ class SeedReport:
     #: edit of a message pruned before T): not copied, counted.
     orphaned: dict[str, int]
     history_rows: int
+    #: Copying a cut restores receipt membership. Registration bootstraps ready inputs later.
+    replay_readiness: Literal["not_ready"] = "not_ready"
 
 
 def _require_aware(at: datetime) -> None:

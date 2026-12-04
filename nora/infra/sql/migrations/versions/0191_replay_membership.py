@@ -2,6 +2,7 @@
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "0191_replay_membership"
 down_revision = "0190_search_scope_ready"
@@ -42,7 +43,7 @@ def upgrade() -> None:
         "graph_replay_ready_state",
         sa.Column("unit", sa.Text, primary_key=True),
         sa.Column("as_of", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("unavailable_inputs", sa.BigInteger, nullable=False),
+        sa.Column("unavailable_inputs", JSONB, nullable=False),
     )
     op.execute("""
         CREATE FUNCTION nora_graph_receipt_membership() RETURNS trigger LANGUAGE plpgsql AS $$

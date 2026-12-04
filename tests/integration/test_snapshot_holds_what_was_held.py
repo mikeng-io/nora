@@ -351,6 +351,7 @@ async def test_restore_routes_pre_column_registry(pg_url: str, pg_template: str)
         finally:
             await restored.dispose()
     assert report.orphaned == {}
+    assert report.replay_readiness == "not_ready"
 
 
 async def test_snapshot_restores_scoped_rollup_written_before_graph_planes(

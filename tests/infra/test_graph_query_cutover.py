@@ -77,7 +77,7 @@ class Cutover:
     max_writer_transaction: float
     writes: int
     index_progress_samples: int
-    replay_unavailable: int
+    replay_unavailable: dict[str, int]
 
 
 async def _writer(url, stop, first, durations):
@@ -135,9 +135,12 @@ async def _application_ready(url, cfg, monkeypatch):
         try:
             async with deps.audit._engine.connect() as conn:
                 assert await conn.scalar(sa.text("SELECT 1")) == 1
-                unknown = await conn.scalar(sa.text(
-                    "SELECT sum(unavailable_inputs)::bigint FROM graph_replay_ready_state"
-                ))
+                unknown = dict((await conn.execute(sa.text("""
+                    SELECT input.key, sum(input.value::integer)::bigint
+                      FROM graph_replay_ready_state
+                      CROSS JOIN LATERAL jsonb_each_text(unavailable_inputs) input
+                     GROUP BY input.key
+                """))).all())
             return monotonic() - started, unknown
         finally:
             await close_dependencies(deps)
@@ -212,5 +215,6 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
     assert all(run.writes > 0 and run.index_progress_samples > 0 for run in loaded_runs)
     assert max(run.application_ready for run in loaded_runs) <= 300
     assert max(run.max_writer_wait for run in loaded_runs) <= 1
-    assert all(run.replay_unavailable == 40 for run in loaded_runs)
+    assert all(run.replay_unavailable == {"message_reaction": 20, "message_delete": 20}
+               for run in loaded_runs)
 

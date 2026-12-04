@@ -139,6 +139,12 @@ REGISTRY = sa.Table(
     ),
 )
 
+REPLAY_REGISTRY_RANGE = sa.text(
+    "kind = 'item' AND state = 'live' AND table_name IS DISTINCT FROM 'source_health'"
+)
+sa.Index("idx_q_registry_ready", REGISTRY.c.unit, REGISTRY.c.id,
+         postgresql_where=REPLAY_REGISTRY_RANGE)
+
 EXPIRED_COVERAGE = sa.Table(
     "expired_coverage", METADATA,
     sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),

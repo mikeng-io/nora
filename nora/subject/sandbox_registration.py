@@ -93,7 +93,7 @@ async def _register(url: str, cut: datetime, policy: Policy, persons: Persons,
         registered={family: report.registered for family, report in counts.items()},
         items=totals.get("item", 0), aggregates=totals.get("aggregate", 0),
         messages_with_unit=messages_with_unit, seconds=time.monotonic() - started,
-        replay_unavailable=sum(unavailable.values()),
+        replay_unavailable=unavailable,
     )
 
 

@@ -1,6 +1,6 @@
 """Backfill replay receipt membership and bootstrap per-unit ready keys."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from typing import Any
 
@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, REGISTRY, REPLAY_REGISTRY_RANGE
 from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_INPUT,
     GRAPH_REPLAY_READY_STATE,
@@ -101,12 +101,12 @@ async def _source_rows(
 
 async def _ready_page(
     conn: AsyncConnection, unit: str, candidates: Sequence[sa.Row[Any, Any]],
-) -> tuple[list[dict[str, Any]], int]:
+) -> tuple[list[dict[str, Any]], Counter[str]]:
     by_source: dict[str, list[str]] = defaultdict(list)
-    unknown = 0
+    unknown: Counter[str] = Counter()
     for graph_id, source in candidates:
         if source not in ITEM_SOURCES:
-            unknown += 1
+            unknown[source or "unrouted"] += 1
         elif source != "source_health":
             by_source[source].append(graph_id)
     ids = [gid for group in by_source.values() for gid in group]
@@ -117,13 +117,16 @@ async def _ready_page(
     rows = []
     for source, group in by_source.items():
         source_rows = await _source_rows(conn, unit, source, group)
-        unknown += len(set(group) - {row["graph_id"] for row in source_rows})
+        absent = set(group) - {row["graph_id"] for row in source_rows}
+        if absent:
+            unknown[source] += len(absent)
         for row in source_rows:
-            if not (row["live"] and row["allowed"] and row.get("parent_live", True)) or row["revoked"]:
+            permitted = row["live"] and row["allowed"] and row.get("parent_live", True)
+            if not permitted or row["revoked"]:
                 continue
             eligible = True if row["graph_id"] in observed else _recorded_role(source, row)
             if eligible is None or (eligible and row["event_time"] is None):
-                unknown += 1
+                unknown[source] += 1
             elif eligible:
                 rows.append({
                     "unit": unit, "graph_id": row["graph_id"], "event_time": row["event_time"],
@@ -132,21 +135,18 @@ async def _ready_page(
     return rows, unknown
 
 
-async def _ready_unit(conn: AsyncConnection, unit: str) -> int:
+async def _ready_unit(conn: AsyncConnection, unit: str) -> dict[str, int]:
     await conn.execute(sa.delete(GRAPH_REPLAY_READY_INPUT).where(
         GRAPH_REPLAY_READY_INPUT.c.unit == unit,
     ))
     r = REGISTRY.c
     m = GRAPH_REPLAY_RECEIPT_INPUT.c
     statement = sa.select(r.id, r.table_name).where(
-        r.unit == unit, sa.text(
-            "registry.kind = 'item' AND registry.state = 'live' "
-            "AND registry.table_name IS DISTINCT FROM 'source_health'"
-        ),
+        r.unit == unit, REPLAY_REGISTRY_RANGE,
         ~sa.exists().where(m.unit == unit, m.graph_id == r.id),
     ).order_by(r.id).limit(_BATCH)
     cursor = None
-    unavailable = 0
+    unavailable: Counter[str] = Counter()
     while True:
         page = (await conn.execute(
             statement if cursor is None else statement.where(r.id > cursor),
@@ -155,7 +155,7 @@ async def _ready_unit(conn: AsyncConnection, unit: str) -> int:
             break
         cursor = page[-1].id
         rows, unknown = await _ready_page(conn, unit, page)
-        unavailable += unknown
+        unavailable.update(unknown)
         if rows:
             await conn.execute(sa.insert(GRAPH_REPLAY_READY_INPUT), rows)
     state = insert(GRAPH_REPLAY_READY_STATE).values(
@@ -167,10 +167,10 @@ async def _ready_unit(conn: AsyncConnection, unit: str) -> int:
             "unavailable_inputs": state.excluded.unavailable_inputs,
         },
     ))
-    return unavailable
+    return dict(unavailable)
 
 
-async def bootstrap_ready(engine: AsyncEngine) -> dict[str, int]:
+async def bootstrap_ready(engine: AsyncEngine) -> dict[str, dict[str, int]]:
     """Build one projection per unit without holding the replay writer lock during the scan."""
     async with engine.connect() as raw:
         conn = await raw.execution_options(isolation_level="REPEATABLE READ")

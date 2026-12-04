@@ -46,5 +46,5 @@ GRAPH_REPLAY_READY_STATE = sa.Table(
     "graph_replay_ready_state", METADATA,
     sa.Column("unit", sa.Text, primary_key=True),
     sa.Column("as_of", sa.DateTime(timezone=True), nullable=False),
-    sa.Column("unavailable_inputs", sa.BigInteger, nullable=False),
+    sa.Column("unavailable_inputs", JSONB, nullable=False),
 )

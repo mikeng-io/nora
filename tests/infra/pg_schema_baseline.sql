@@ -5619,7 +5619,7 @@ ts bigint NOT NULL,
 ts bigint NOT NULL,
 turn_id bigint NOT NULL,
 type text NOT NULL,
-unavailable_inputs bigint NOT NULL
+unavailable_inputs jsonb NOT NULL
 uncertainty text NOT NULL,
 unit text
 unit text CONSTRAINT entity_unit_not_null NOT NULL,

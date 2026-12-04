@@ -889,7 +889,8 @@ async def cmd_snapshot(args: argparse.Namespace) -> int:
                 await target.dispose()
             print(
                 f"seeded {_redacted(str(args.into))}: {sum(seeded.copied.values())} rows "
-                f"in {len(seeded.copied)} tables, {seeded.history_rows} history rows"
+                f"in {len(seeded.copied)} tables, {seeded.history_rows} history rows, "
+                f"replay {seeded.replay_readiness}"
             )
             for table, count in sorted(seeded.orphaned.items()):
                 print(f"  not copied: {count} {table} rows whose parent was not held at T")

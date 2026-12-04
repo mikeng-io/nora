@@ -19,8 +19,18 @@ from nora.infra.sql.graph_replay_prepare import (
     bootstrap_ready,
     receipt_batch,
 )
-from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT, GRAPH_REPLAY_RECEIPT_INPUT
-from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGES, SOURCE_HEALTH
+from nora.infra.sql.graph_replay_schema import (
+    GRAPH_REPLAY_READY_INPUT,
+    GRAPH_REPLAY_READY_STATE,
+    GRAPH_REPLAY_RECEIPT_INPUT,
+)
+from nora.infra.sql.schema import (
+    MESSAGE_DELETE,
+    MESSAGE_EDIT,
+    MESSAGE_REACTION,
+    MESSAGES,
+    SOURCE_HEALTH,
+)
 from nora.memory import wire
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT, write_edge
@@ -122,8 +132,8 @@ async def test_replay_ready_index_bootstrap(scenario):
         ))
     await receipts(scenario).record(UNIT, "historical", AT, dict.fromkeys(ids, "messages"))
     await backfill_receipt_inputs(engine)
-    assert await bootstrap_ready(engine) == {UNIT: 0}
-    assert await bootstrap_ready(engine) == {UNIT: 0}
+    assert await bootstrap_ready(engine) == {UNIT: {}}
+    assert await bootstrap_ready(engine) == {UNIT: {}}
     async with engine.connect() as conn:
         result = await conn.scalars(sa.select(ready.c.graph_id).where(ready.c.unit == UNIT)
                                     .order_by(ready.c.event_time, ready.c.graph_id))
@@ -141,7 +151,7 @@ async def test_replay_ready_scan_releases_writer_lock(scenario, monkeypatch):
         return await rebuild(conn, unit)
 
     monkeypatch.setattr(graph_replay_prepare, "_ready_unit", observe)
-    assert await bootstrap_ready(scenario.engine) == {UNIT: 0}
+    assert await bootstrap_ready(scenario.engine) == {UNIT: {}}
 
 
 async def test_ready_replay_edit_requires_a_visible_live_parent(scenario):
@@ -168,6 +178,27 @@ async def test_ready_replay_edit_requires_a_visible_live_parent(scenario):
             GRAPH_REPLAY_READY_INPUT.c.source == "message_edit",
         ))
         assert ready_edits.all() == ["synthetic-edit-2"]
+
+
+async def test_replay_readiness_records_unprovable_inputs_per_source(scenario):
+    async with scenario.engine.begin() as conn:
+        parent = await conn.scalar(sa.insert(MESSAGES).values(
+            platform="signal", conversation_id=ROOM, conversation_type="group",
+            sender_id="generated", ts=1, body="generated parent",
+        ).returning(MESSAGES.c.id))
+        for table, extras in ((MESSAGE_REACTION, {"emoji": "ok"}), (MESSAGE_DELETE, {})):
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=table.name, unit=UNIT, kind="item", table_name=table.name,
+            ))
+            await conn.execute(sa.insert(table).values(
+                **extras, message_id=parent, sender_id="generated", ts=1,
+                graph_id=table.name, unit=UNIT, occurred_at=AT,
+            ))
+    await bootstrap_ready(scenario.engine)
+    async with scenario.engine.connect() as conn:
+        unavailable = await conn.scalar(sa.select(GRAPH_REPLAY_READY_STATE.c.unavailable_inputs)
+                                        .where(GRAPH_REPLAY_READY_STATE.c.unit == UNIT))
+        assert unavailable == {"message_reaction": 1, "message_delete": 1}
 
 
 async def test_a_closed_replay_records_the_exact_inputs_and_a_failed_replay_records_none(scenario):
