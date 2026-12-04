@@ -50,6 +50,24 @@ async def _messages(conn: AsyncConnection, count: int) -> None:
     """), {"n": count})
 
 
+async def _legacy_touches(conn: AsyncConnection) -> None:
+    await conn.execute(sa.text("""
+        INSERT INTO registry (id, unit, kind)
+        SELECT 'touch:' || n, m.unit, 'item'
+          FROM generate_series(1, 40) n JOIN messages m ON m.id = n
+    """))
+    await conn.execute(sa.text("""
+        INSERT INTO message_reaction (message_id, sender_id, emoji, ts, graph_id, unit)
+        SELECT m.id, 'historical-sender', 'ok', m.ts+1, 'touch:' || m.id, m.unit
+          FROM messages m WHERE m.id BETWEEN 1 AND 20
+    """))
+    await conn.execute(sa.text("""
+        INSERT INTO message_delete (message_id, sender_id, ts, graph_id, unit)
+        SELECT m.id, 'historical-sender', m.ts+2, 'touch:' || m.id, m.unit
+          FROM messages m WHERE m.id BETWEEN 21 AND 40
+    """))
+
+
 async def _kind_rows(conn: AsyncConnection, name: str, count: int) -> None:
     table = METADATA.tables[name]
     registry = METADATA.tables["registry"]
@@ -79,7 +97,8 @@ async def _aggregates(conn: AsyncConnection, count: int) -> None:
 async def populate_cutover_fixture(conn: AsyncConnection) -> None:
     """A skewed 2.4M-row registry, with matching held source rows and history."""
     await _registered_health(conn, HEALTH_ROWS)
-    await _messages(conn, 30_000)
+    await _messages(conn, 29_960)
+    await _legacy_touches(conn)
     await _kind_rows(conn, "claim", 5_000)
     await _kind_rows(conn, "entity", 5_000)
     await _aggregates(conn, 20_000)
@@ -89,6 +108,8 @@ async def populate_cutover_fixture(conn: AsyncConnection) -> None:
     """))
     await conn.execute(sa.text("""
         UPDATE graph_search
-           SET embed_attempts = 1, embed_error = 'fixture', embed_input = 'text'
+           SET embedding = (ARRAY[1::real] || array_fill(0::real, ARRAY[2047]))::halfvec(2048),
+               embedding_model = 'generated', embedded_at = 1760000000000,
+               embed_attempts = 1, embed_error = 'fixture', embed_input = 'text'
          WHERE graph_id IN (SELECT graph_id FROM graph_search ORDER BY graph_id LIMIT 500)
     """))

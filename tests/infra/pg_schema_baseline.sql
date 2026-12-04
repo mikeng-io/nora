@@ -261,6 +261,9 @@ $_$;
 );
 );
 );
+);
+);
+);
 ADD CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num);
 ADD CONSTRAINT analytics_watermark_pkey PRIMARY KEY (deriver_name, subject_id);
 ADD CONSTRAINT artifacts_pkey PRIMARY KEY (id);
@@ -383,6 +386,7 @@ ADD CONSTRAINT fk_fetched_pages_graph_registry FOREIGN KEY (graph_id, unit, kind
 ADD CONSTRAINT fk_fetched_pages_graph_replaces FOREIGN KEY (replaces, unit, kind) REFERENCES public.registry(id, unit, kind);
 ADD CONSTRAINT fk_forget_request_graph_registry FOREIGN KEY (graph_id, unit, kind) REFERENCES public.registry(id, unit, kind);
 ADD CONSTRAINT fk_forget_request_graph_replaces FOREIGN KEY (replaces, unit, kind) REFERENCES public.registry(id, unit, kind);
+ADD CONSTRAINT fk_graph_replay_receipt_input_parent FOREIGN KEY (unit, pass_id) REFERENCES public.graph_replay_receipt(unit, pass_id) ON DELETE CASCADE;
 ADD CONSTRAINT fk_graph_search_registry FOREIGN KEY (graph_id, unit) REFERENCES public.registry(id, unit);
 ADD CONSTRAINT fk_graph_stimulus_claim_stimulus FOREIGN KEY (unit, kind, graph_id, occurrence) REFERENCES public.graph_stimulus(unit, kind, graph_id, occurrence);
 ADD CONSTRAINT fk_graph_stimulus_revision FOREIGN KEY (revision_id, unit) REFERENCES public.registry(id, unit);
@@ -460,6 +464,7 @@ ADD CONSTRAINT forget_request_pkey PRIMARY KEY (id);
 ADD CONSTRAINT geocode_cache_pkey PRIMARY KEY (lat_rounded, lng_rounded);
 ADD CONSTRAINT graph_arrival_pkey PRIMARY KEY (unit, message_id, revision);
 ADD CONSTRAINT graph_refusal_pkey PRIMARY KEY (id);
+ADD CONSTRAINT graph_replay_ready_state_pkey PRIMARY KEY (unit);
 ADD CONSTRAINT graph_restore_revocation_pkey PRIMARY KEY (unit, key_kind, key_value);
 ADD CONSTRAINT instagram_summons_comment_id_key UNIQUE (comment_id);
 ADD CONSTRAINT instagram_summons_message_id_key UNIQUE (message_id);
@@ -532,7 +537,9 @@ ADD CONSTRAINT pk_claim PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_document_revision PRIMARY KEY (document_id, revision);
 ADD CONSTRAINT pk_edge PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_entity PRIMARY KEY (id, unit);
+ADD CONSTRAINT pk_graph_replay_ready_input PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_replay_receipt PRIMARY KEY (unit, pass_id);
+ADD CONSTRAINT pk_graph_replay_receipt_input PRIMARY KEY (unit, graph_id, pass_id);
 ADD CONSTRAINT pk_graph_search PRIMARY KEY (graph_id, unit);
 ADD CONSTRAINT pk_graph_stimulus PRIMARY KEY (unit, kind, graph_id, occurrence);
 ADD CONSTRAINT pk_graph_stimulus_claim PRIMARY KEY (unit, kind, graph_id, occurrence, claimant);
@@ -780,7 +787,11 @@ ALTER TABLE ONLY public.forget_request
 ALTER TABLE ONLY public.forget_request
 ALTER TABLE ONLY public.forget_request
 ALTER TABLE ONLY public.geocode_cache
+ALTER TABLE ONLY public.graph_replay_ready_input
+ALTER TABLE ONLY public.graph_replay_ready_state
 ALTER TABLE ONLY public.graph_replay_receipt
+ALTER TABLE ONLY public.graph_replay_receipt_input
+ALTER TABLE ONLY public.graph_replay_receipt_input
 ALTER TABLE ONLY public.graph_restore_revocation
 ALTER TABLE ONLY public.graph_search
 ALTER TABLE ONLY public.graph_search
@@ -1962,6 +1973,8 @@ CREATE INDEX idx_fact_premise_premise_fact_id ON public.fact_premise USING btree
 CREATE INDEX idx_fact_standing ON public.fact USING btree (unit, subject_id) WHERE (superseded_at IS NULL);
 CREATE INDEX idx_forget_request_targets ON public.forget_request USING gin (targets);
 CREATE INDEX idx_graph_arrival_pending ON public.legacy_graph_arrival USING btree (unit, room, queued_at) WHERE (batched IS FALSE);
+CREATE INDEX idx_graph_replay_ready_input_order ON public.graph_replay_ready_input USING btree (unit, event_time, graph_id);
+CREATE INDEX idx_graph_replay_receipt_input_parent ON public.graph_replay_receipt_input USING btree (unit, pass_id);
 CREATE INDEX idx_graph_search_embedding_256 ON public.graph_search USING hnsw (((public.subvector(embedding, 1, 256))::public.halfvec(256)) public.halfvec_cosine_ops);
 CREATE INDEX idx_graph_search_scope ON public.graph_search USING btree (unit, exposure, origin_room, occurred_at, graph_id);
 CREATE INDEX idx_graph_search_text_trgm ON public.graph_search USING gin (text public.gin_trgm_ops);
@@ -2165,7 +2178,10 @@ CREATE TABLE public.fact_premise (
 CREATE TABLE public.fetched_pages (
 CREATE TABLE public.forget_request (
 CREATE TABLE public.geocode_cache (
+CREATE TABLE public.graph_replay_ready_input (
+CREATE TABLE public.graph_replay_ready_state (
 CREATE TABLE public.graph_replay_receipt (
+CREATE TABLE public.graph_replay_receipt_input (
 CREATE TABLE public.graph_restore_revocation (
 CREATE TABLE public.graph_search (
 CREATE TABLE public.graph_stimulus (
@@ -2998,6 +3014,7 @@ as_of bigint,
 as_of bigint,
 as_of bigint,
 as_of timestamp with time zone CONSTRAINT memory_work_item_as_of_not_null NOT NULL,
+as_of timestamp with time zone NOT NULL,
 as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
@@ -3522,6 +3539,7 @@ event_id uuid NOT NULL,
 event_id uuid NOT NULL,
 event_id uuid,
 event_ref text NOT NULL
+event_time timestamp with time zone NOT NULL,
 evidence jsonb NOT NULL,
 examples jsonb DEFAULT '[]'::jsonb NOT NULL,
 examples jsonb DEFAULT '[]'::jsonb NOT NULL,
@@ -3675,6 +3693,8 @@ frontier_ts bigint NOT NULL,
 generation integer DEFAULT 0 NOT NULL,
 git_sha text,
 grade text,
+graph_id text NOT NULL,
+graph_id text NOT NULL,
 graph_id text NOT NULL,
 graph_id text NOT NULL,
 graph_id text NOT NULL,
@@ -4530,6 +4550,7 @@ pass text,
 pass text,
 pass text,
 pass text,
+pass_id text NOT NULL
 pass_id text NOT NULL,
 pass_id text NOT NULL,
 pass_id text NOT NULL,
@@ -5248,6 +5269,7 @@ snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
 snapshot jsonb NOT NULL
 snapshot jsonb NOT NULL,
 source text DEFAULT 'fold'::text NOT NULL,
+source text NOT NULL
 source text NOT NULL,
 source text NOT NULL,
 source text NOT NULL,
@@ -5558,6 +5580,7 @@ ts bigint NOT NULL,
 ts bigint NOT NULL,
 turn_id bigint NOT NULL,
 type text NOT NULL,
+unavailable_inputs bigint NOT NULL
 uncertainty text NOT NULL,
 unit text
 unit text CONSTRAINT entity_unit_not_null NOT NULL,
@@ -5567,6 +5590,9 @@ unit text CONSTRAINT memory_work_item_unit_not_null NOT NULL,
 unit text CONSTRAINT relation_unit_not_null NOT NULL,
 unit text CONSTRAINT signal_unit_not_null NOT NULL,
 unit text DEFAULT ''::text NOT NULL,
+unit text NOT NULL,
+unit text NOT NULL,
+unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,

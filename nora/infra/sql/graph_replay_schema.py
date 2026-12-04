@@ -16,3 +16,35 @@ GRAPH_REPLAY_RECEIPT = sa.Table(
     ),
     sa.PrimaryKeyConstraint("unit", "pass_id", name="pk_graph_replay_receipt"),
 )
+
+GRAPH_REPLAY_RECEIPT_INPUT = sa.Table(
+    "graph_replay_receipt_input", METADATA,
+    sa.Column("unit", sa.Text, nullable=False),
+    sa.Column("graph_id", sa.Text, nullable=False),
+    sa.Column("pass_id", sa.Text, nullable=False),
+    sa.PrimaryKeyConstraint("unit", "graph_id", "pass_id", name="pk_graph_replay_receipt_input"),
+    sa.ForeignKeyConstraint(
+        ["unit", "pass_id"], ["graph_replay_receipt.unit", "graph_replay_receipt.pass_id"],
+        ondelete="CASCADE", name="fk_graph_replay_receipt_input_parent",
+    ),
+)
+sa.Index("idx_graph_replay_receipt_input_parent",
+         GRAPH_REPLAY_RECEIPT_INPUT.c.unit, GRAPH_REPLAY_RECEIPT_INPUT.c.pass_id)
+
+GRAPH_REPLAY_READY_INPUT = sa.Table(
+    "graph_replay_ready_input", METADATA,
+    sa.Column("unit", sa.Text, nullable=False),
+    sa.Column("graph_id", sa.Text, nullable=False),
+    sa.Column("event_time", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("source", sa.Text, nullable=False),
+    sa.PrimaryKeyConstraint("unit", "graph_id", name="pk_graph_replay_ready_input"),
+)
+sa.Index("idx_graph_replay_ready_input_order", GRAPH_REPLAY_READY_INPUT.c.unit,
+         GRAPH_REPLAY_READY_INPUT.c.event_time, GRAPH_REPLAY_READY_INPUT.c.graph_id)
+
+GRAPH_REPLAY_READY_STATE = sa.Table(
+    "graph_replay_ready_state", METADATA,
+    sa.Column("unit", sa.Text, primary_key=True),
+    sa.Column("as_of", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("unavailable_inputs", sa.BigInteger, nullable=False),
+)

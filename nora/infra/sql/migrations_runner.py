@@ -271,6 +271,7 @@ def prepare_graph_query_schema(url: str) -> tuple[float, float, float, int]:
     import asyncio
 
     from nora.infra.sql.engine import create_sql_engine
+    from nora.infra.sql.graph_replay_prepare import backfill_receipt_inputs, bootstrap_ready
     from nora.infra.sql.registry_routes import backfill_routes, backfill_search_planes
 
     async def repair(backfill: Callable[[AsyncEngine], Awaitable[_Repair]]) -> _Repair:
@@ -299,8 +300,14 @@ def prepare_graph_query_schema(url: str) -> tuple[float, float, float, int]:
         scope_indexed = time.monotonic()
         asyncio.run(repair(backfill_search_planes))
         search_backfilled = time.monotonic()
+        advance("0191_replay_membership")
+        replay_expanded = time.monotonic()
+        asyncio.run(repair(backfill_receipt_inputs))
+        asyncio.run(repair(bootstrap_ready))
+        replay_ready = time.monotonic()
     return (
-        expanded - started, backfilled - expanded + search_backfilled - scope_indexed,
+        expanded - started + replay_expanded - search_backfilled,
+        backfilled - expanded + search_backfilled - scope_indexed + replay_ready - replay_expanded,
         scope_indexed - backfilled, changed,
     )
 

@@ -78,6 +78,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.infra.sql.aggregate_writes import AggregateWrites, rollup_key
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.graph_replay_prepare import restore_receipt_inputs
 from nora.infra.sql.graph_revocations import (
     RestoreRevocations,
     RevocationsUnavailableError,
@@ -672,6 +673,7 @@ async def seed(
             await restore_routes(dst)
         except RegistryRoutesUnavailableError as exc:
             raise SnapshotRefusedError(str(exc)) from exc
+        await restore_receipt_inputs(dst)
         await _rebuild_derived(dst)
     return SeedReport(at=at, copied=copied, orphaned=orphaned, history_rows=history_rows)
 

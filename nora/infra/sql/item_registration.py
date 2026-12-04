@@ -43,6 +43,10 @@ _PER_UNIT_SOURCES = frozenset({
 })
 
 
+def stimulates_graph_item(source: str, *, own: bool = False, failed: bool = False) -> bool:
+    return failed or (not own and source not in _OWN_ITEMS | _CONTEXT_ITEMS)
+
+
 def epoch_ms(value: int | None) -> datetime | None:
     return None if value is None else _EPOCH + timedelta(milliseconds=value)
 
@@ -335,7 +339,7 @@ class SqlItemRegistration:
         graph_id = item_graph_id(table.name, key, unit)
         await _register_item(conn, table, graph_id, unit)
         values["graph_id"] = graph_id
-        if failed or (not own and table.name not in _OWN_ITEMS | _CONTEXT_ITEMS):
+        if stimulates_graph_item(table.name, own=own, failed=failed):
             at = occurred_at or asserted_at
             if at is None:
                 at = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()

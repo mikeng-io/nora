@@ -1,0 +1,183 @@
+"""Backfill replay receipt membership and bootstrap per-unit ready keys."""
+
+from collections import defaultdict
+from collections.abc import Sequence
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, REGISTRY
+from nora.infra.sql.graph_replay_schema import (
+    GRAPH_REPLAY_READY_INPUT,
+    GRAPH_REPLAY_READY_STATE,
+    GRAPH_REPLAY_RECEIPT,
+    GRAPH_REPLAY_RECEIPT_INPUT,
+)
+from nora.infra.sql.item_registration import stimulates_graph_item
+from nora.infra.sql.schema import METADATA
+from nora.memory import ITEM_SOURCES
+
+_BATCH = 512
+_STIMULATING = ("new_item", "strong_cue", "failed_act", "watched_source_changed")
+
+
+async def receipt_batch(
+    conn: AsyncConnection, cursor: tuple[str, str] | None, *, unit: str | None = None,
+) -> tuple[str, str] | None:
+    receipt = GRAPH_REPLAY_RECEIPT.c
+    page = sa.select(receipt.unit, receipt.pass_id, receipt.inputs)
+    if unit is not None:
+        page = page.where(receipt.unit == unit)
+    if cursor is not None:
+        page = page.where(sa.tuple_(receipt.unit, receipt.pass_id) > cursor)
+    batch = page.order_by(receipt.unit, receipt.pass_id).limit(_BATCH).cte("receipt_page")
+    keys = sa.func.jsonb_object_keys(batch.c.inputs).column_valued(
+        "graph_id", joins_implicitly=True,
+    )
+    written = insert(GRAPH_REPLAY_RECEIPT_INPUT).from_select(
+        ("unit", "graph_id", "pass_id"), sa.select(batch.c.unit, keys, batch.c.pass_id),
+    ).on_conflict_do_nothing().cte("written")
+    end = (await conn.execute(sa.select(batch.c.unit, batch.c.pass_id).add_cte(written)
+                              .order_by(batch.c.unit.desc(), batch.c.pass_id.desc()).limit(1)
+                              )).one_or_none()
+    return None if end is None else (end.unit, end.pass_id)
+
+
+async def restore_receipt_inputs(conn: AsyncConnection, *, unit: str | None = None) -> None:
+    cursor = await receipt_batch(conn, None, unit=unit)
+    while cursor is not None:
+        cursor = await receipt_batch(conn, cursor, unit=unit)
+
+
+async def backfill_receipt_inputs(engine: AsyncEngine) -> int:
+    cursor = None
+    batches = 0
+    while True:
+        async with engine.begin() as conn:
+            cursor = await receipt_batch(conn, cursor)
+        if cursor is None:
+            return batches
+        batches += 1
+
+
+def _recorded_role(source: str, row: sa.RowMapping) -> bool | None:
+    if source in {"messages", "message_edit"} and row["is_nora"] is not None:
+        return stimulates_graph_item(source, own=bool(row["is_nora"]))
+    if source == "nora_act_outcome":
+        return stimulates_graph_item(source, failed=row["verdict"] == "failed")
+    if not stimulates_graph_item(source):
+        return False
+    return None
+
+
+async def _source_rows(
+    conn: AsyncConnection, unit: str, source: str, ids: Sequence[str],
+) -> list[sa.RowMapping]:
+    table = METADATA.tables[source]
+    c = table.c
+    event_time = sa.func.coalesce(c.occurred_at, c.asserted_at)
+    query = sa.select(
+        c.graph_id, event_time.label("event_time"),
+        (c.state == "live").label("live"), (c.exposure != "operator").label("allowed"),
+        sa.func.nora_graph_revoked(unit, c.graph_id).label("revoked"),
+    )
+    if source == "messages":
+        query = query.add_columns(c.is_nora)
+    elif source == "message_edit":
+        parent = METADATA.tables["messages"].c
+        query = query.add_columns(parent.is_nora).outerjoin(
+            METADATA.tables["messages"], (parent.id == c.message_id) & (parent.unit == c.unit),
+        )
+    elif source == "nora_act_outcome":
+        query = query.add_columns(c.verdict)
+    result = await conn.execute(query.where(c.unit == unit, c.graph_id.in_(ids)))
+    return list(result.mappings())
+
+
+async def _ready_page(
+    conn: AsyncConnection, unit: str, candidates: Sequence[sa.Row[Any, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    by_source: dict[str, list[str]] = defaultdict(list)
+    unknown = 0
+    for graph_id, source in candidates:
+        if source not in ITEM_SOURCES:
+            unknown += 1
+        elif source != "source_health":
+            by_source[source].append(graph_id)
+    ids = [gid for group in by_source.values() for gid in group]
+    s = GRAPH_STIMULUS.c
+    observed = set(await conn.scalars(sa.select(s.graph_id).where(
+        s.unit == unit, s.kind.in_(_STIMULATING), s.graph_id.in_(ids),
+    ))) if ids else set()
+    rows = []
+    for source, group in by_source.items():
+        source_rows = await _source_rows(conn, unit, source, group)
+        unknown += len(set(group) - {row["graph_id"] for row in source_rows})
+        for row in source_rows:
+            if not row["live"] or not row["allowed"] or row["revoked"]:
+                continue
+            eligible = True if row["graph_id"] in observed else _recorded_role(source, row)
+            if eligible is None or (eligible and row["event_time"] is None):
+                unknown += 1
+            elif eligible:
+                rows.append({
+                    "unit": unit, "graph_id": row["graph_id"], "event_time": row["event_time"],
+                    "source": source,
+                })
+    return rows, unknown
+
+
+async def _ready_unit(conn: AsyncConnection, unit: str) -> int:
+    await restore_receipt_inputs(conn, unit=unit)
+    await conn.execute(sa.delete(GRAPH_REPLAY_READY_INPUT).where(
+        GRAPH_REPLAY_READY_INPUT.c.unit == unit,
+    ))
+    r = REGISTRY.c
+    m = GRAPH_REPLAY_RECEIPT_INPUT.c
+    statement = sa.select(r.id, r.table_name).where(
+        r.unit == unit, r.kind == "item", r.state == "live",
+        r.table_name.is_distinct_from("source_health"),
+        ~sa.exists().where(m.unit == unit, m.graph_id == r.id),
+    ).order_by(r.id).limit(_BATCH)
+    cursor = None
+    unavailable = 0
+    while True:
+        page = (await conn.execute(
+            statement if cursor is None else statement.where(r.id > cursor),
+        )).all()
+        if not page:
+            break
+        cursor = page[-1].id
+        rows, unknown = await _ready_page(conn, unit, page)
+        unavailable += unknown
+        if rows:
+            await conn.execute(sa.insert(GRAPH_REPLAY_READY_INPUT), rows)
+    state = insert(GRAPH_REPLAY_READY_STATE).values(
+        unit=unit, as_of=sa.func.transaction_timestamp(), unavailable_inputs=unavailable,
+    )
+    await conn.execute(state.on_conflict_do_update(
+        index_elements=["unit"], set_={
+            "as_of": state.excluded.as_of,
+            "unavailable_inputs": state.excluded.unavailable_inputs,
+        },
+    ))
+    return unavailable
+
+
+async def bootstrap_ready(engine: AsyncEngine) -> dict[str, int]:
+    """Build one REPEATABLE READ projection per unit after membership catch-up."""
+    async with engine.connect() as raw:
+        conn = await raw.execution_options(isolation_level="REPEATABLE READ")
+        async with conn.begin():
+            units = tuple(await conn.scalars(sa.select(REGISTRY.c.unit).distinct()))
+        results = {}
+        for unit in sorted(units):
+            key = sa.func.hashtextextended(f"graph-replay:{unit}", 0)
+            async with engine.begin() as admission:
+                await admission.execute(sa.select(sa.func.pg_advisory_xact_lock(key)))
+                # Take the ready snapshot after admission has drained.
+                async with conn.begin():
+                    results[unit] = await _ready_unit(conn, unit)
+        return results

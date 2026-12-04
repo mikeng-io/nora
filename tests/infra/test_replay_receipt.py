@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import timedelta
 
+import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
@@ -12,7 +13,13 @@ from nora.app.graph_replay import GraphReplay
 from nora.domain.lineage import room_key
 from nora.infra.sql.cognitive_graph_schema import GRAPH_REPLAY_RECEIPT, REGISTRY, WATCH_RESULT
 from nora.infra.sql.cognitive_graph_store import content_digest
-from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.graph_replay_prepare import (
+    backfill_receipt_inputs,
+    bootstrap_ready,
+    receipt_batch,
+)
+from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT, GRAPH_REPLAY_RECEIPT_INPUT
+from nora.infra.sql.schema import MESSAGES, SOURCE_HEALTH
 from nora.memory import wire
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT, write_edge
@@ -57,6 +64,67 @@ async def receipt_rows(scenario):
         return (await conn.execute(sa.select(table).order_by(
             table.c.clock, table.c.recorded_at,
         ))).mappings().all()
+
+
+async def test_replay_receipt_input_backfill_parity(scenario):
+    table = GRAPH_REPLAY_RECEIPT_INPUT
+    store = receipts(scenario)
+    await store.record(UNIT, "one", AT, {"shared": "messages", "first": "messages"})
+    await store.record(UNIT, "two", LATER, {"shared": "messages"})
+    await store.record("other-unit", "one", AT, {"shared": "messages"})
+    async with scenario.engine.begin() as conn:
+        failed_batch = await conn.begin_nested()
+        await receipt_batch(conn, None)
+        await failed_batch.rollback()
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(table)) == 0
+    assert await backfill_receipt_inputs(scenario.engine) == 1
+    await backfill_receipt_inputs(scenario.engine)
+    async with scenario.engine.connect() as conn:
+        assert set((await conn.execute(sa.select(table))).all()) == {
+            (UNIT, "shared", "one"), (UNIT, "shared", "two"), (UNIT, "first", "one"),
+            ("other-unit", "shared", "one"),
+        }
+    with pytest.raises(sa.exc.IntegrityError):
+        async with scenario.engine.begin() as conn:
+            await conn.execute(sa.insert(table).values(
+                unit="unregistered-unit", graph_id="shared", pass_id="one",  # noqa: S106
+            ))
+
+
+async def test_replay_ready_index_bootstrap(scenario):
+    engine = scenario.engine
+    ready = GRAPH_REPLAY_READY_INPUT
+    ids = [f"covered-{n:04}" for n in range(1400)]
+    later = ("later", "last")
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY), [
+            {"id": gid, "unit": UNIT, "kind": "item", "table_name": "messages"}
+            for gid in (*ids, *later, "own")
+        ])
+        await conn.execute(sa.insert(MESSAGES), [
+            {
+                "platform": "signal", "conversation_id": ROOM, "conversation_type": "group",
+                "sender_id": "synthetic", "ts": n, "body": "generated",
+                "unit": UNIT, "graph_id": gid, "is_nora": int(gid == "own"),
+                "occurred_at": AT + timedelta(seconds=n),
+            }
+            for n, gid in enumerate((*ids, *later, "own"))
+        ])
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="health", unit=UNIT, kind="item", table_name="source_health",
+        ))
+        await conn.execute(sa.insert(SOURCE_HEALTH).values(
+            source="presence", scope="generated", event="poll", outcome="ok", at_ms=1,
+            graph_id="health", unit=UNIT, occurred_at=AT,
+        ))
+    await receipts(scenario).record(UNIT, "historical", AT, dict.fromkeys(ids, "messages"))
+    await backfill_receipt_inputs(engine)
+    assert await bootstrap_ready(engine) == {UNIT: 0}
+    assert await bootstrap_ready(engine) == {UNIT: 0}
+    async with engine.connect() as conn:
+        result = await conn.scalars(sa.select(ready.c.graph_id).where(ready.c.unit == UNIT)
+                                    .order_by(ready.c.event_time, ready.c.graph_id))
+        assert result.all() == list(later)
 
 
 async def test_a_closed_replay_records_the_exact_inputs_and_a_failed_replay_records_none(scenario):

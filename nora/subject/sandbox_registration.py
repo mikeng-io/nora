@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from nora import memory as memory_area
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.graph_revocations import (
     RestoreRevocations,
     RevocationsUnavailableError,
@@ -75,6 +76,7 @@ async def _register(url: str, cut: datetime, policy: Policy, persons: Persons,
     engine = create_sql_engine(url)
     try:
         counts = await memory_area.wire.register_rows(engine, policy=policy, persons=persons)
+        unavailable = await bootstrap_ready(engine)
         async with engine.connect() as conn:
             rows = await conn.execute(sa.select(
                 REGISTRY.c.kind, sa.func.count(),
@@ -91,6 +93,7 @@ async def _register(url: str, cut: datetime, policy: Policy, persons: Persons,
         registered={family: report.registered for family, report in counts.items()},
         items=totals.get("item", 0), aggregates=totals.get("aggregate", 0),
         messages_with_unit=messages_with_unit, seconds=time.monotonic() - started,
+        replay_unavailable=sum(unavailable.values()),
     )
 
 

@@ -324,7 +324,9 @@ async def _adoptable_state(
     text_matches = row.text == sa.any_(sa.bindparam("eligible_text", type_=sa.ARRAY(sa.Text)))
     params = {"eligible_text": sorted(eligible_text)}
     visibility = await _source_visibility(conn)
-    eligible = (row.unit == unit, sa.or_(current, row.embedding.is_(None)), visibility, text_matches)
+    eligible = (
+        row.unit == unit, sa.or_(current, row.embedding.is_(None)), visibility, text_matches,
+    )
     if await conn.scalar(sa.text(
         "SELECT to_regprocedure('nora_graph_visibility_lock(text,text)') IS NOT NULL"
     )):
