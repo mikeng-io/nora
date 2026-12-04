@@ -1,7 +1,8 @@
 """Claim and settle reflection input in Postgres."""
 
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
@@ -9,7 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, GRAPH_STIMULUS_CLAIM
+from nora.memory.adapters.graph_clock import next_clock_publication
 from nora.memory.domain.wake import (
+    WAKE_CLOCK_KINDS,
     WakeClaim,
     WakeGroup,
     WakeHistory,
@@ -57,16 +60,44 @@ async def _history(conn: AsyncConnection, unit: str) -> WakeHistory:
     return WakeHistory(bool(active), in_flight or 0, claimed, closed, settled)
 
 
+async def _lock_claims(conn: AsyncConnection, unit: str) -> None:
+    for key in (f"wake:unit:{unit}", "wake:global"):
+        await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
+            sa.func.hashtextextended(key, 0),
+        )))
+
+
+def _first_admission(
+    rows: Sequence[tuple[GraphStimulus, int]], target: str, room: str | None,
+    history: WakeHistory, now: datetime, policy: WakePolicy, *, has_home: bool,
+) -> tuple[datetime, str]:
+    own = tuple(row for row in rows if row[0].room == room or row[0].kind == "aggregate_crossing")
+    admission = next_wake(own, history, now, policy, target=target)
+    if admission is None:
+        raise ValueError("target is outside the next admissible batch")
+    clock_rooms = {
+        s.room for s, _ in rows if s.kind in WAKE_CLOCK_KINDS and s.room != room
+        and (s.room is not None or has_home)
+    }
+    for other in clock_rooms:
+        pending = tuple(row for row in rows if row[0].room == other)
+        earlier = next_wake(pending, history, now, policy, target=None)
+        if earlier is not None and earlier[0] < admission[0]:
+            admission = earlier
+    return admission
+
+
 class SqlWakeClaims:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def next_admission(
-        self, unit: str, target: str, now: datetime, policy: WakePolicy,
-    ) -> tuple[datetime, str] | Literal["busy"] | None:
-        """Read the next batch admission without taking a claim."""
-        async with self._engine.connect() as conn:
-            conn = await conn.execution_options(isolation_level="REPEATABLE READ")
+    async def advance_to_admission(
+        self, unit: str, target: str, clock: Callable[[], datetime], policy: WakePolicy,
+        advance: Callable[[datetime, str], None], *, has_home: bool,
+    ) -> bool:
+        """Advance one admission step, or report that production owns the target."""
+        async with self._engine.begin() as conn:
+            await _lock_claims(conn, unit)
             owners = (await conn.execute(
                 sa.select(S.room, C.state)
                 .select_from(GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH))
@@ -78,22 +109,25 @@ class SqlWakeClaims:
             if any(row.state in ("parked", "released") for row in owners):
                 raise ValueError("target wake claim is parked or released")
             if any(row.state in ("claimed", "closed") for row in owners):
-                return None
+                return True
             rooms = {row.room for row in owners}
             if len(rooms) != 1:
                 raise ValueError("message has multiple wake groups")
             history = await _history(conn, unit)
             if history.unit_in_flight or history.in_flight >= policy.max_concurrent_sessions:
-                return "busy"
-            rows = (await conn.execute(_available(
-                None, S.unit == unit,
-                S.room.is_not_distinct_from(rooms.pop()) | (S.kind == "aggregate_crossing"),
-            ).order_by(*_ORDER))).all()
-        pending = tuple((_stimulus(row), row.attempts or 0) for row in rows)
-        admission = next_wake(pending, history, now, policy, target=target)
-        if admission is None:
-            raise ValueError("target is outside the next admissible batch")
-        return admission
+                return False
+            # Read schedules first so each clock occurrence is seen here or in the later batch read.
+            publication = await next_clock_publication(conn, unit)
+            rows = (await conn.execute(_available(None, S.unit == unit).order_by(*_ORDER))).all()
+            pending = tuple((_stimulus(row), row.attempts or 0) for row in rows)
+            now = clock()
+            at, rule = _first_admission(
+                pending, target, rooms.pop(), history, now, policy, has_home=has_home)
+            if publication is not None and publication <= at:
+                at, rule = publication, "clock_publication"
+            if at > now:
+                advance(at, rule)
+            return False
 
     async def groups(self, now: datetime) -> tuple[WakeGroup, ...]:
         groups = (_available(now, S.kind != "aggregate_crossing")
@@ -107,13 +141,7 @@ class SqlWakeClaims:
         self, group: WakeGroup, reading_room: str, now: datetime, policy: WakePolicy,
     ) -> WakeClaim | None:
         async with self._engine.begin() as conn:
-            await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
-                sa.func.hashtextextended(f"wake:unit:{group.unit}", 0),
-            )))
-            # Claim transactions share capacity across pollers.
-            await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
-                sa.func.hashtextextended("wake:global", 0),
-            )))
+            await _lock_claims(conn, group.unit)
             history = await _history(conn, group.unit)
             origin = S.room.is_not_distinct_from(group.room)
             starter = origin & (S.kind != "aggregate_crossing")

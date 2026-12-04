@@ -86,6 +86,9 @@ class WakePoller:
     async def recover(self) -> None:
         await self._recover_at(self._clock())
 
+    def has_home(self, unit: str) -> bool:
+        return unit in self._policy.home_rooms()
+
     async def _recover_at(self, now: datetime) -> None:
         await self._store.recover(now, timedelta(seconds=self._timeout))
 

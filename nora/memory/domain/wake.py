@@ -12,6 +12,7 @@ from nora.domain.graph_stimuli import GraphStimulus
 WakeReason = Literal["settled", "strong_cue", "batch", "max_age", "clock"]
 WakeBrake = Literal["single_flight", "concurrency", "cooldown", "backoff", "empty", "waiting"]
 WakeFailure = Literal["error", "cancelled", "timeout", "bound", "room_busy"]
+WAKE_CLOCK_KINDS = ("review_time", "valid_to", "deadline")
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,16 +119,16 @@ def decide_wake(
         return WakeDecision(reason="batch")
     if max(ages) > policy.max_age_seconds:
         return WakeDecision(reason="max_age")
-    if any(s.kind in ("review_time", "valid_to", "deadline") for s in eligible):
+    if any(s.kind in WAKE_CLOCK_KINDS for s in eligible):
         return WakeDecision(reason="clock")
     return WakeDecision(brake="waiting")
 
 
 def next_wake(
     pending: Sequence[tuple[GraphStimulus, int]], history: WakeHistory, now: datetime,
-    policy: WakePolicy, *, target: str,
+    policy: WakePolicy, *, target: str | None,
 ) -> tuple[datetime, str] | None:
-    """Find the first instant the pending group can admit a batch containing target."""
+    """Find the first admission in claim order, requiring the target when given."""
     if history.unit_in_flight or history.in_flight >= policy.max_concurrent_sessions:
         return None
     # These are the instants at which the inputs to decide_wake can change.
@@ -141,7 +142,7 @@ def next_wake(
         candidates.add(at)
         if stimulus.kind == "aggregate_crossing":
             continue
-        delays = (policy.quiet_seconds, policy.max_age_seconds)
+        delays: tuple[float, ...] = (policy.quiet_seconds, policy.max_age_seconds)
         if stimulus.kind == "strong_cue":
             delays += (policy.cue_quiet_seconds,)
         for delay in delays:
@@ -157,7 +158,9 @@ def next_wake(
             candidates.add(settled + elapsed)
     for at in sorted(candidate for candidate in candidates if candidate >= now):
         batch = tuple((s, attempts) for s, attempts in pending if s.eligible_at <= at)
-        if not any(s.graph_id == target for s, _ in batch[:policy.batch_max]):
+        if target is not None and not any(
+            s.graph_id == target for s, _ in batch[:policy.batch_max]
+        ):
             continue
         eligible = tuple((s, n) for s, n in batch if s.kind != "aggregate_crossing")
         decision = decide_wake(

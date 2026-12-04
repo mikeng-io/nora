@@ -15,6 +15,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal, cast
@@ -69,6 +70,19 @@ from nora.subject.transport import held_states
 _LOG = logging.getLogger(__name__)
 #: Failures whose message is a fixed cause, never a private value.
 _NAMED = (EvidenceError, RunBudgetError)
+
+
+def _record_cadence_advance(
+    clock: SemanticClock, stimulus_id: str, at: datetime, rule: str,
+) -> None:
+    advance = clock.advance_to(at)
+    if advance > timedelta():
+        evidence = current()
+        assert evidence is not None
+        evidence.record("stimulus.advanced", stimulus_id=stimulus_id,
+                        seconds=advance.total_seconds(), rule=rule,
+                        at_ms=int(at.timestamp() * 1000))
+
 
 SubjectIdentityError = Literal["subject_served_model_missing", "subject_served_model_matches_judge"]
 
@@ -505,26 +519,19 @@ class Runner:
             return seconds
         loop = asyncio.get_running_loop()
         deadline = loop.time() + seconds
+        advance = partial(_record_cadence_advance, clock, stimulus.id)
         try:
             async with asyncio.timeout_at(deadline):
                 if stimulus.wait == "wake_closed":
                     assert admitted is not None
-                    admission = await graph.wake_admission(driver, admitted, clock)
+                    await graph.wake_admission(driver, admitted, clock, advance)
                 else:
                     admission = await graph.proactive_admission(driver, stimulus.of or "", clock())
+                    if admission is not None:
+                        advance(*admission)
         except TimeoutError:
             raise EvidenceError(
                 f"{stimulus.wait}: cadence admission did not become available") from None
-        if admission is not None:
-            at, rule = admission
-            advance = at - clock()
-            if advance > timedelta():
-                instant = clock.advance(advance)
-                evidence = current()
-                assert evidence is not None
-                evidence.record("stimulus.advanced", stimulus_id=stimulus.id,
-                                seconds=advance.total_seconds(), rule=rule,
-                                at_ms=int(instant.timestamp() * 1000))
         return max(0, deadline - loop.time())
 
     async def _admit(

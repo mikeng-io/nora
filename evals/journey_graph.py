@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -32,7 +32,8 @@ _OWNER_TABLE = {
 def wait_bound(subject: Subject, wait: str) -> float:
     cfg = subject.cfg
     if wait == "wake_closed":
-        return cfg.cognition.tick_seconds + cfg.cognition.session_timeout_seconds
+        # Allow one Observe poll before the configured cognition tick and session.
+        return TICK_SECONDS + cfg.cognition.tick_seconds + cfg.cognition.session_timeout_seconds
     if wait == "proactive_settled":
         # Observe publishes the occurrence, then heartbeat runs and settles it.
         return (TICK_SECONDS + cfg.heartbeat.tick_seconds + 2 * cfg.heartbeat.timeout_seconds
@@ -207,12 +208,13 @@ class JourneyGraph:
 
     async def wake_admission(
         self, driver: JourneyDriver, admitted: Admitted, clock: SemanticClock,
-    ) -> tuple[datetime, str] | None:
+        advance: Callable[[datetime, str], None],
+    ) -> None:
         async with self.engine.connect() as conn:
             target = await self.message_id(conn, Cause(admitted))
         if target is None:
             raise EvidenceError("wake_closed: admitted message has no graph id")
-        return await driver.wake_admission(target, clock)
+        await driver.wake_admission(target, clock, advance)
 
     async def proactive_admission(
         self, driver: JourneyDriver, name: str, now: datetime,

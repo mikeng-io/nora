@@ -64,9 +64,12 @@ decide when work is due. The subject's graph admissions, acts and intention
 endings use that clock for their domain timestamps.
 
 Journey waits keep the composed subject's cognition and heartbeat settings.
-`wake_closed` advances to the first instant the wake policy admits the
-pending batch that contains the message, then waits one configured cognition
-tick plus the session bound for that claim to close.
+`wake_closed` advances toward admission of the message's wake batch, stopping
+at each earlier unpublished clock occurrence so Observe can publish it and the
+wake poller can admit it under the same policy. Each probe and advance holds
+the wake claim lock and waits when a pass is in flight. Publication, admission
+and closure share one bound for the Observe tick, configured cognition tick
+and session.
 `proactive_settled` requires the intention's due time to have arrived, advances
 to its production due tick when needed, and allows Observe to publish it and
 the configured heartbeat and pass budgets to settle it.

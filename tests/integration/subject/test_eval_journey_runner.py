@@ -194,11 +194,12 @@ def _observation(prompt, value):
 class _CognitionModel(GeneratedModel):
     """Return generated tool operations specifically for the stimulus the pass saw."""
 
-    def __init__(self):
+    def __init__(self, *, review_at=None):
         super().__init__()
         self.original_claim = None
         self.current_claim = None
         self.reminder = None
+        self.review_at = review_at
 
     async def __call__(self, request):
         body = await request.json()
@@ -251,6 +252,8 @@ class _CognitionModel(GeneratedModel):
                 "trigger": {"kind": "time", "at": _DUE.isoformat(), "zone": "UTC"},
                 "citations": [_observation(agenda, _REMINDER)],
             }
+            if self.review_at is not None:
+                operation["review_time"] = self.review_at.isoformat()
             return await self._tool_call(
                 request, body, "intention_commit", {"operations": [operation]})
         for value in (_CORRECTION, _FACT):
@@ -336,6 +339,47 @@ async def test_wake_wait_advances_configured_quiet_and_cooldown(
     ]
     assert advances[0]["seconds"] == pytest.approx(120, abs=10)
     assert advances[1]["seconds"] == pytest.approx(180, abs=10)
+
+
+async def test_wake_wait_runs_clock_wake_before_configured_quiet(
+    clean_pg_url, pg_template, tmp_path, example_config_path,
+):
+    cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+    review_at = cut.replace(second=30) + timedelta(minutes=15)
+    boundary = review_at + timedelta(seconds=30)
+    config = tomllib.loads(example_config_path.read_text())
+    config["cognition"].update(
+        tick_seconds=0.25, quiet_seconds=600, cooldown_seconds=20,
+        session_timeout_seconds=10, time_floors=[],
+    )
+    example_config_path.write_text(tomli_w.dumps(config))
+    row = declared_case("generated-review-clock-wake")
+    row["stimuli"] = [
+        _message("request", _REMINDER),
+        {"id": "opening", "wait": "wake_closed", "capture": {"reminder": "intention"}},
+        _message("fact", _FACT),
+        {"id": "review_wake", "wait": "wake_closed", "capture": {"fact_ref": "claim"}},
+    ]
+    row["expect"] = []
+    _, case = _load(tmp_path, row)
+    model = _CognitionModel(review_at=review_at)
+    with evidence_run(tmp_path) as evidence:
+        trial = await runner(
+            clean_pg_url, pg_template, model, tmp_path, config=example_config_path,
+        ).run(case)
+    assert trial.verdict == PASS, (trial.error, trial.checks)
+    assert _receipt(trial.projections[-1])["captures"]["fact_ref"] == model.original_claim
+    events = read_events(evidence.path)
+    steps = [e for e in events
+             if e["kind"] == "stimulus.advanced" and e["stimulus_id"] == "review_wake"]
+    assert [e["rule"] for e in steps] == ["clock_publication", "settled"]
+    clock_step, quiet_step = steps
+    assert clock_step["at_ms"] == int(boundary.timestamp() * 1000)
+    assert 0 < clock_step["seconds"] < config["cognition"]["quiet_seconds"]
+    clock_wake, = [e for e in events if e["kind"] == "span_finished" and e["name"] == "wake"
+                   and clock_step["order"] < e["order"] < quiet_step["order"]]
+    assert clock_wake["attributes"]["nora.outcome"] == "closed"
+    assert any('kind="review_time"' in _prompt(body) for body in model.requests)
 
 
 def _reminder_case():

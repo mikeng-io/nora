@@ -19,6 +19,7 @@ import contextlib
 import json
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -462,20 +463,25 @@ class JourneyDriver:
                 await asyncio.sleep(0.05)
 
     async def wake_admission(
-        self, target: str, clock: SemanticClock,
-    ) -> tuple[datetime, str] | None:
-        """Read the time at which the subject admits the message's wake batch."""
-        if self.subject.deps.wake_poller is None:
+        self, target: str, clock: SemanticClock, advance: Callable[[datetime, str], None],
+    ) -> None:
+        """Advance between publication stops until production owns the target wake."""
+        poller = self.subject.deps.wake_poller
+        if poller is None:
             raise EvidenceError("wake_closed: wake poller unavailable")
+        unit = self.subject.unit
         claims = memory.wire.wake_claims(self.engine)
-        policy = wake_policy(self.subject.cfg.cognition)
+        config = self.subject.cfg.cognition
+        policy = wake_policy(config)
+        has_home = poller.has_home(unit)
         try:
             while True:
                 self._require_running()
-                admission = await claims.next_admission(self.subject.unit, target, clock(), policy)
-                if admission != "busy":
-                    return admission
-                await asyncio.sleep(0.05)
+                if await claims.advance_to_admission(
+                    unit, target, clock, policy, advance, has_home=has_home,
+                ):
+                    return
+                await asyncio.sleep(min(config.tick_seconds, 1.0))
         except ValueError as exc:
             raise EvidenceError(f"wake_closed: {exc}") from exc
 

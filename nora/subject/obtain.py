@@ -251,14 +251,25 @@ class SemanticClock:
         return self._start + timedelta(seconds=monotonic() - self._started)
 
     def advance(self, target: datetime | timedelta) -> datetime:
+        return self._move(target, allow_elapsed=False)[0]
+
+    def advance_to(self, target: datetime) -> timedelta:
+        """Reach the target exactly, returning the jump and leaving elapsed targets alone."""
+        return self._move(target, allow_elapsed=True)[1]
+
+    def _move(
+        self, target: datetime | timedelta, *, allow_elapsed: bool,
+    ) -> tuple[datetime, timedelta]:
         instant = monotonic()
         now = self._start + timedelta(seconds=instant - self._started)
         at = now + target if isinstance(target, timedelta) else target
         if at < now:
+            if allow_elapsed:
+                return now, timedelta()
             raise ValueError("semantic clock cannot move backwards")
         self._start = at
         self._started = instant
-        return at
+        return at, at - now
 
 
 def moving_semantic_clock(start: datetime) -> SemanticClock:
