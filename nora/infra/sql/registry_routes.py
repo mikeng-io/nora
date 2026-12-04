@@ -1,5 +1,7 @@
 """Repair registry routes from held rows or retained tombstone provenance."""
 
+from collections.abc import Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 import sqlalchemy as sa
@@ -15,6 +17,7 @@ _ROUTES = {
     **dict.fromkeys(AGGREGATE_FAMILIES, ("aggregate", "graph_id")),
 }
 _BATCH_SIZE = 500
+_STAGE_SIZE = 8192
 
 
 @dataclass(frozen=True)
@@ -30,50 +33,91 @@ class RegistryRoutesUnavailableError(ValueError):
         )
 
 
-async def _stage(conn: AsyncConnection) -> bool:
-    if not await conn.scalar(sa.text(
-        "SELECT EXISTS (SELECT 1 FROM registry WHERE table_name IS NULL)"
-    )):
-        return False
-    await conn.execute(sa.text("""
-        CREATE TEMP TABLE registry_route_candidates (
-            id text NOT NULL, unit text NOT NULL, table_name text NOT NULL,
-            PRIMARY KEY (id, unit, table_name)
-        )
-    """))
+async def _stage_page(
+    conn: AsyncConnection, query: str, params: Mapping[str, object], *, seek: str, online: bool,
+) -> None:
+    first = sa.text(query.replace("/* seek */", ""))
+    next_page = sa.text(query.replace("/* seek */", seek))
+    cursor = None
+    tx = conn.begin if online else nullcontext
+    while True:
+        async with tx():
+            bindings = {**params, "size": _STAGE_SIZE}
+            if cursor is not None:
+                bindings.update(after_first=cursor[0], after_second=cursor[1])
+            page = (await conn.execute(first if cursor is None else next_page,
+                                       bindings)).one_or_none()
+        if page is None:
+            return
+        cursor = tuple(page)
+
+
+async def _stage(conn: AsyncConnection, *, online: bool = False) -> bool:
+    tx = conn.begin if online else nullcontext
+    async with tx():
+        if not await conn.scalar(sa.text(
+            "SELECT EXISTS (SELECT 1 FROM registry WHERE table_name IS NULL)"
+        )):
+            return False
+        await conn.execute(sa.text("""
+            CREATE TEMP TABLE registry_route_candidates (
+                id text NOT NULL, unit text NOT NULL, table_name text NOT NULL,
+                PRIMARY KEY (id, unit, table_name)
+            )
+        """))
     for table, (kind, key) in _ROUTES.items():
-        await conn.execute(sa.text(
-            f"""INSERT INTO pg_temp.registry_route_candidates (id, unit, table_name)
-                SELECT s."{key}", s.unit, :table_name FROM "{table}" s
-                JOIN registry r ON (r.id, r.unit) = (s."{key}", s.unit)
-                WHERE r.kind = :kind AND r.table_name IS NULL
-                ON CONFLICT DO NOTHING"""  # noqa: S608 -- closed registration catalog
-        ), {"table_name": table, "kind": kind})
-    # A pruned source can survive only in history. Use the typed image identity
-    # and table together; absence or multiple source tables is an error.
-    await conn.execute(sa.text("""
-        INSERT INTO pg_temp.registry_route_candidates (id, unit, table_name)
-        SELECT r.id, r.unit, h.table_name
-          FROM row_history h
-          JOIN registry r ON (r.id, r.unit) = (h.image->>'graph_id', h.image->>'unit')
-         WHERE r.table_name IS NULL AND r.state = 'tombstoned'
-           AND ((r.kind = 'item' AND h.table_name = ANY(:items))
-             OR (r.kind = 'aggregate' AND h.table_name = ANY(:aggregates)))
-        ON CONFLICT DO NOTHING
-    """), {"items": list(ITEM_SOURCES), "aggregates": list(AGGREGATE_FAMILIES)})
-    row = (await conn.execute(sa.text("""
-        SELECT count(*) FILTER (WHERE c.routes IS NULL) AS missing,
-               count(*) FILTER (WHERE c.routes > 1) AS ambiguous
-          FROM registry r
-          LEFT JOIN (
-              SELECT id, unit, count(*) AS routes FROM pg_temp.registry_route_candidates
-               GROUP BY id, unit
-          ) c USING (id, unit)
-         WHERE r.table_name IS NULL
-    """))).one()
-    if row.missing or row.ambiguous:
-        raise RegistryRoutesUnavailableError(RouteCounts(row.missing, row.ambiguous))
-    return True
+        query = f"""
+            WITH page AS MATERIALIZED (
+                SELECT DISTINCT unit, "{key}" AS id FROM "{table}"
+                 WHERE unit IS NOT NULL AND "{key}" IS NOT NULL
+                   /* seek */
+                 ORDER BY unit, id LIMIT :size
+            ), staged AS (
+                INSERT INTO pg_temp.registry_route_candidates (id, unit, table_name)
+                SELECT p.id, p.unit, :table_name FROM page p JOIN registry r USING (id, unit)
+                 WHERE r.kind = :kind AND r.table_name IS NULL
+                ON CONFLICT DO NOTHING
+            )
+            SELECT unit, id FROM page ORDER BY unit DESC, id DESC LIMIT 1
+        """  # noqa: S608 -- closed registration catalog
+        await _stage_page(conn, query, {"table_name": table, "kind": kind},
+                          seek=f'AND (unit, "{key}") > (:after_first, :after_second)',
+                          online=online)
+
+    # A pruned source can survive only in history. Retain the unit and typed graph ID.
+    await _stage_page(conn, """
+        WITH page AS MATERIALIZED (
+            SELECT id, unit, kind FROM registry
+             WHERE table_name IS NULL AND state = 'tombstoned'
+               /* seek */
+             ORDER BY id, unit LIMIT :size
+        ), staged AS (
+            INSERT INTO pg_temp.registry_route_candidates (id, unit, table_name)
+            SELECT r.id, r.unit, h.table_name FROM page r JOIN row_history h
+              ON (h.image->>'unit', coalesce(h.image->>'graph_id', h.image->>'id')) =
+                 (r.unit, r.id)
+             AND h.image->>'graph_id' = r.id
+             AND ((r.kind = 'item' AND h.table_name = ANY(:items))
+               OR (r.kind = 'aggregate' AND h.table_name = ANY(:aggregates)))
+            ON CONFLICT DO NOTHING
+        )
+        SELECT id, unit FROM page ORDER BY id DESC, unit DESC LIMIT 1
+    """, {"items": list(ITEM_SOURCES), "aggregates": list(AGGREGATE_FAMILIES)},
+        seek="AND (id, unit) > (:after_first, :after_second)", online=online)
+    async with tx():
+        row = (await conn.execute(sa.text("""
+            SELECT count(*) FILTER (WHERE c.routes IS NULL) AS missing,
+                   count(*) FILTER (WHERE c.routes > 1) AS ambiguous
+              FROM registry r
+              LEFT JOIN (
+                  SELECT id, unit, count(*) AS routes FROM pg_temp.registry_route_candidates
+                   GROUP BY id, unit
+              ) c USING (id, unit)
+             WHERE r.table_name IS NULL
+        """))).one()
+        if row.missing or row.ambiguous:
+            raise RegistryRoutesUnavailableError(RouteCounts(row.missing, row.ambiguous))
+        return True
 
 
 async def _apply_batch(
@@ -119,10 +163,8 @@ async def backfill_routes(engine: AsyncEngine) -> int:
     changed = 0
     async with engine.connect() as conn:
         try:
-            async with conn.begin():
-                await conn.execute(sa.text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
-                if not await _stage(conn):
-                    return changed
+            if not await _stage(conn, online=True):
+                return changed
             cursor = None
             while True:
                 async with conn.begin():
@@ -143,6 +185,7 @@ async def backfill_search_planes(engine: AsyncEngine) -> int:
     async with engine.connect() as conn:
         while True:
             async with conn.begin():
+                await conn.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
                 updated = await conn.scalar(sa.text("""
                     SELECT count(nora_graph_search_refresh(unit, graph_id, route))
                       FROM (

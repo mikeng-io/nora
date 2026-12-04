@@ -32,7 +32,8 @@ async def receipt_batch(
         page = page.where(receipt.unit == unit)
     if cursor is not None:
         page = page.where(sa.tuple_(receipt.unit, receipt.pass_id) > cursor)
-    batch = page.order_by(receipt.unit, receipt.pass_id).limit(_BATCH).cte("receipt_page")
+    batch = (page.order_by(receipt.unit, receipt.pass_id).limit(_BATCH)
+             .with_for_update(read=True).cte("receipt_page"))
     keys = sa.func.jsonb_object_keys(batch.c.inputs).column_valued(
         "graph_id", joins_implicitly=True,
     )
@@ -130,15 +131,16 @@ async def _ready_page(
 
 
 async def _ready_unit(conn: AsyncConnection, unit: str) -> int:
-    await restore_receipt_inputs(conn, unit=unit)
     await conn.execute(sa.delete(GRAPH_REPLAY_READY_INPUT).where(
         GRAPH_REPLAY_READY_INPUT.c.unit == unit,
     ))
     r = REGISTRY.c
     m = GRAPH_REPLAY_RECEIPT_INPUT.c
     statement = sa.select(r.id, r.table_name).where(
-        r.unit == unit, r.kind == "item", r.state == "live",
-        r.table_name.is_distinct_from("source_health"),
+        r.unit == unit, sa.text(
+            "registry.kind = 'item' AND registry.state = 'live' "
+            "AND registry.table_name IS DISTINCT FROM 'source_health'"
+        ),
         ~sa.exists().where(m.unit == unit, m.graph_id == r.id),
     ).order_by(r.id).limit(_BATCH)
     cursor = None
@@ -167,7 +169,7 @@ async def _ready_unit(conn: AsyncConnection, unit: str) -> int:
 
 
 async def bootstrap_ready(engine: AsyncEngine) -> dict[str, int]:
-    """Build one REPEATABLE READ projection per unit after membership catch-up."""
+    """Build one projection per unit without holding the replay writer lock during the scan."""
     async with engine.connect() as raw:
         conn = await raw.execution_options(isolation_level="REPEATABLE READ")
         async with conn.begin():
@@ -175,9 +177,16 @@ async def bootstrap_ready(engine: AsyncEngine) -> dict[str, int]:
         results = {}
         for unit in sorted(units):
             key = sa.func.hashtextextended(f"graph-replay:{unit}", 0)
-            async with engine.begin() as admission:
-                await admission.execute(sa.select(sa.func.pg_advisory_xact_lock(key)))
-                # Take the ready snapshot after admission has drained.
+            rebuild_key = sa.func.hashtextextended(f"graph-ready-bootstrap:{unit}", 0)
+            async with engine.begin() as rebuild:
+                await rebuild.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
+                await rebuild.execute(sa.select(sa.func.pg_advisory_xact_lock(rebuild_key)))
                 async with conn.begin():
+                    await conn.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
+                    async with engine.begin() as admission:
+                        await admission.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
+                        await admission.execute(sa.select(sa.func.pg_advisory_xact_lock(key)))
+                        # Take the stable snapshot before releasing admission.
+                        await conn.execute(sa.select(sa.func.pg_current_snapshot()))
                     results[unit] = await _ready_unit(conn, unit)
         return results

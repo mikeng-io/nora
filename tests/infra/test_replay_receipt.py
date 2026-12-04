@@ -11,6 +11,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.app.composition_wake_history import WakeHistoryRooms
 from nora.app.graph_replay import GraphReplay
 from nora.domain.lineage import room_key
+from nora.infra.sql import graph_replay_prepare
 from nora.infra.sql.cognitive_graph_schema import GRAPH_REPLAY_RECEIPT, REGISTRY, WATCH_RESULT
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.infra.sql.graph_replay_prepare import (
@@ -127,6 +128,20 @@ async def test_replay_ready_index_bootstrap(scenario):
         result = await conn.scalars(sa.select(ready.c.graph_id).where(ready.c.unit == UNIT)
                                     .order_by(ready.c.event_time, ready.c.graph_id))
         assert result.all() == list(later)
+
+
+async def test_replay_ready_scan_releases_writer_lock(scenario, monkeypatch):
+    await scenario.item("generated-ready")
+    rebuild = graph_replay_prepare._ready_unit
+
+    async def observe(conn, unit):
+        async with scenario.engine.begin() as writer:
+            key = sa.func.hashtextextended(f"graph-replay:{unit}", 0)
+            assert await writer.scalar(sa.select(sa.func.pg_try_advisory_xact_lock(key)))
+        return await rebuild(conn, unit)
+
+    monkeypatch.setattr(graph_replay_prepare, "_ready_unit", observe)
+    assert await bootstrap_ready(scenario.engine) == {UNIT: 0}
 
 
 async def test_a_closed_replay_records_the_exact_inputs_and_a_failed_replay_records_none(scenario):

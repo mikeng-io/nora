@@ -2073,6 +2073,7 @@ CREATE INDEX idx_q_presence_place_rhythm_graph ON public.presence_place_rhythm U
 CREATE INDEX idx_q_presence_places_graph ON public.presence_places USING btree (unit, graph_id);
 CREATE INDEX idx_q_presence_stays_graph ON public.presence_stays USING btree (unit, graph_id);
 CREATE INDEX idx_q_presence_trips_graph ON public.presence_trips USING btree (unit, graph_id);
+CREATE INDEX idx_q_registry_ready ON public.registry USING btree (unit, id) WHERE ((kind = 'item'::text) AND (state = 'live'::text) AND (table_name IS DISTINCT FROM 'source_health'::text));
 CREATE INDEX idx_q_rollup_colocation_graph ON public.rollup_colocation USING btree (unit, graph_id);
 CREATE INDEX idx_q_rollup_daybook_graph ON public.rollup_daybook USING btree (unit, graph_id);
 CREATE INDEX idx_q_rollup_outing_graph ON public.rollup_outing USING btree (unit, graph_id);

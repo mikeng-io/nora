@@ -282,31 +282,31 @@ def prepare_graph_query_schema(url: str) -> tuple[float, float, float, int]:
             await engine.dispose()
 
     def advance(target: str) -> None:
-        history = [r.revision for r in directory.iterate_revisions("heads", "base")]
-        current = current_revision(url)
-        if current is None or history.index(current) > history.index(target):
-            command.upgrade(config, target)
+        with _migration_lock(url):
+            history = [r.revision for r in directory.iterate_revisions("heads", "base")]
+            current = current_revision(url)
+            if current is None or history.index(current) > history.index(target):
+                command.upgrade(config, target)
 
     config = alembic_config(url)
     directory = ScriptDirectory.from_config(config)
-    with _migration_lock(url):
-        started = time.monotonic()
-        advance("0185_registry_route")
-        expanded = time.monotonic()
-        advance("0186_query_access")
-        advance("0187_query_validate")
-        access_indexed = time.monotonic()
-        changed = asyncio.run(repair(backfill_routes))
-        backfilled = time.monotonic()
-        advance("0189_search_scope_index")
-        scope_indexed = time.monotonic()
-        asyncio.run(repair(backfill_search_planes))
-        search_backfilled = time.monotonic()
-        advance("0191_replay_membership")
-        replay_expanded = time.monotonic()
-        asyncio.run(repair(backfill_receipt_inputs))
-        asyncio.run(repair(bootstrap_ready))
-        replay_ready = time.monotonic()
+    started = time.monotonic()
+    advance("0185_registry_route")
+    expanded = time.monotonic()
+    advance("0186_query_access")
+    advance("0187_query_validate")
+    access_indexed = time.monotonic()
+    changed = asyncio.run(repair(backfill_routes))
+    backfilled = time.monotonic()
+    advance("0189_search_scope_index")
+    scope_indexed = time.monotonic()
+    asyncio.run(repair(backfill_search_planes))
+    search_backfilled = time.monotonic()
+    advance("0191_replay_membership")
+    replay_expanded = time.monotonic()
+    asyncio.run(repair(backfill_receipt_inputs))
+    asyncio.run(repair(bootstrap_ready))
+    replay_ready = time.monotonic()
     return (
         expanded - started + replay_expanded - search_backfilled,
         (backfilled - access_indexed + search_backfilled - scope_indexed

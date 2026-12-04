@@ -13,6 +13,9 @@ async def test_registry_routes_every_registered_family(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     try:
         async with engine.begin() as conn:
+            # These rows model the data that was present before compatibility routing.
+            await conn.execute(sa.text("ALTER TABLE registry DISABLE TRIGGER "
+                                       "graph_route_compatible_insert"))
             entity = ROWS["entity"](0)
             await conn.execute(sa.text(
                 "INSERT INTO registry (id, unit, kind) VALUES "
@@ -31,6 +34,8 @@ async def test_registry_routes_every_registered_family(clean_pg_url):
             before = (await conn.scalars(sa.text(
                 "SELECT image::text FROM row_history WHERE table_name = 'registry' ORDER BY id"
             ))).all()
+            await conn.execute(sa.text("ALTER TABLE registry ENABLE TRIGGER "
+                                       "graph_route_compatible_insert"))
         assert await backfill_routes(engine) == 3
         assert await backfill_routes(engine) == 0
         async with engine.begin() as conn:
