@@ -63,9 +63,17 @@ is in.
 
 ## Access
 
-- Retrieval walks the edge table from scoped anchors and loads current rows
-  from their tables ([loop](loop.md)).
+- Retrieval reaches rows by three paths: the registry by id, the edge table
+  by endpoint and type, and the search index by text and vector. It walks from
+  scoped anchors and loads current rows from their tables
+  ([retrieval](retrieval.md)).
+- A table's planes are read as its own columns; a row's content is read only
+  once it is selected.
 - The unit is applied before any ranking or walk.
+- Code's evidence reads (compute, condition matching, verify, grade admission,
+  delivery arbitration) open the rows they name and the bounded ranges they
+  need, such as one source's health over a window or the intentions now due.
+  They never assemble a subgraph.
 - Only code writes. Model proposals reach a table only through admission.
 
 ## Why this shape
