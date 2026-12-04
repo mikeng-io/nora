@@ -252,6 +252,8 @@ def preflight_spec(source, evaluation_config, clean_pg_url, tmp_path, exit_mode)
             "media.encryption_key_env": "MEDIA_ENCRYPTION_KEY",
             "obs.tracing.endpoint": "http://127.0.0.1:14318/v1/traces",
             "media.rustfs.endpoint": "http://rustfs.generated:9000",
+            # The world owns these issuers, so the lanes may keep their logins alive.
+            "image_gen.xai.keepalive": True, "image_gen.openai_codex.keepalive": True,
             **{f"platforms.{name}.enabled": True for name in
                ("signal", "discord", "whatsapp", "instagram")},
             **{f"platforms.{name}.mode": "bridge" for name in

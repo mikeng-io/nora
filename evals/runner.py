@@ -178,6 +178,23 @@ def _require(case: Case, subject: Subject) -> None:
         raise EvidenceError("case requires an unknown or unavailable feature")
 
 
+IMAGE_ENDPOINTS = (
+    "image_gen.openai.base_url", "image_gen.xai.base_url", "image_gen.xai.issuer_url",
+    "image_gen.openai_codex.base_url", "image_gen.openai_codex.issuer_url",
+)
+
+
+async def _image_provider_unavailable(_request: web.Request) -> web.Response:
+    return web.Response(status=503, text="no image provider in evaluation")
+
+
+async def _image_issuer_discovery(request: web.Request) -> web.Response:
+    # Discovery names this stand-in's own token endpoint: an unreachable
+    # discovery would make the lane fall back to the provider's real one.
+    return web.json_response(
+        {"token_endpoint": f"{request.scheme}://{request.host}/oauth2/token"})
+
+
 def _applications(
     case: Case, cfg: Any, bridge: BridgeStubs,
     model: Callable[..., Awaitable[web.StreamResponse]] | None,
@@ -208,6 +225,14 @@ def _applications(
             apps[path] = app = web.Application()
             routes(platform, app, fallback_handle=situation.LIVE_HANDLE_STANDINS.get(
                 platform, f"eval-self-{platform}"))
+    # The deployment's image providers and their OAuth issuers answer `unavailable`
+    # unless the case world records them: a trial never spends production's
+    # image quota or rotates its logins.
+    unavailable = web.Application()
+    unavailable.router.add_get("/.well-known/openid-configuration", _image_issuer_discovery)
+    unavailable.router.add_route("*", "/{tail:.*}", _image_provider_unavailable)
+    for path in IMAGE_ENDPOINTS:
+        apps.setdefault(path, unavailable)
     model_paths = ("llm.base_url", *(f"providers.{name}.base_url" for name in cfg.providers))
     if model is not None:
         llm = web.Application()
