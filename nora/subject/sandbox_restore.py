@@ -26,6 +26,15 @@ from nora.infra.sql.snapshot_at import SeedReport
 from nora.subject.eval_evidence import current
 
 
+async def require_renumberable_cut(source_url: str, unit: str) -> None:
+    overlay = await capture_restore_revocations(authority_url(source_url))
+    if (evidence := current()) is not None:
+        evidence.record("revocation.acquired", acquisition="renumbered_snapshot",
+                        **overlay.mark.as_revocation_receipt())
+    if any(scope in {"", unit} for scope, _, _ in overlay.keys):
+        raise ValueError("renumbered snapshot cannot apply current revocations; use a full restore")
+
+
 @contextlib.asynccontextmanager
 async def _same_schema_copy(source_url: str) -> AsyncGenerator[str]:
     revision = await asyncio.to_thread(current_revision, source_url)

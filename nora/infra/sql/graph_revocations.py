@@ -165,7 +165,7 @@ async def _graph_keys(conn: AsyncConnection) -> tuple[tuple[str, str, str], ...]
             SELECT child.unit, child.id FROM claim child
             JOIN revoked r ON (child.unit, child.replaces) = (r.unit, r.id)
         ), messages_denied(unit, id, media) AS (
-            SELECT m.unit, m.id::text, m.media_json FROM messages m
+            SELECT coalesce(m.unit, ''), m.id::text, m.media_json FROM messages m
                 WHERE m.hidden_at IS NOT NULL
             UNION
             SELECT m.unit, m.id::text, m.media_json FROM messages m
@@ -187,7 +187,7 @@ async def _graph_keys(conn: AsyncConnection) -> tuple[tuple[str, str, str], ...]
              WHERE attachment->>'sha256' IS NOT NULL
         ORDER BY 1, 2, 3 LIMIT :limit
     """), {"limit": _BOUND + 1, "native_sources": [*ITEM_SOURCES, *AGGREGATE_FAMILIES]})).all()
-    if len(rows) > _BOUND or any(not key for row in rows for key in row):
+    if len(rows) > _BOUND or any(unit is None or not kind or not key for unit, kind, key in rows):
         raise RevocationsUnavailableError("the current revocation targets are incomplete")
     return tuple((str(row[0]), str(row[1]), str(row[2])) for row in rows)
 

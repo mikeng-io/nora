@@ -138,6 +138,7 @@ from nora.persons import Persons
 from .knowledge import AccountSeed, Knowledge, Message, NoteSeed, ReminderSeed, know
 from .obtain import Subject
 from .run_id import new_run_id
+from .sandbox_restore import require_renumberable_cut
 from .sandbox_restore import sandbox_as_of as sandbox_as_of
 
 __all__ = [
@@ -901,6 +902,7 @@ async def sandbox_from_snapshot(
             "every age the model sees is measured against the wrong instant"
         )
     platform, conversation_id = subject.room
+    await require_renumberable_cut(source_url, subject.unit)
     engine = create_readonly_sql_engine(source_url)
     try:
         shot = await snapshot(
