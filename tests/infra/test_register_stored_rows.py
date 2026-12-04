@@ -136,6 +136,9 @@ async def test_stored_rows_match_live_planes_leave_unscoped_out_and_validate(eng
             table = METADATA.tables[name]
             rows = sa.select(table).where(table.c.graph_id.is_not(None))
             for row in (await conn.execute(rows)).mappings():
+                assert await conn.scalar(sa.select(REGISTRY.c.table_name).where(
+                    REGISTRY.c.id == row["graph_id"], REGISTRY.c.unit == row["unit"],
+                )) == name
                 assert row["asserted_at"] == _stored_assertion(name, row), name
                 assert all(
                     row[revision] is None for revision in PLANES - COMPARED - {"asserted_at"}

@@ -235,7 +235,8 @@ async def _additional_deliveries(
 
 async def _register(conn: AsyncConnection, rows: list[dict[str, Any]]) -> None:
     await conn.execute(sa.insert(REGISTRY), [
-        {name: row[name] for name in ("id", "unit", "kind")} for row in rows
+        {**{name: row[name] for name in ("id", "unit", "kind")}, "table_name": row["kind"]}
+        for row in rows
     ])
 
 

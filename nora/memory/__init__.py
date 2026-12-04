@@ -84,6 +84,7 @@ from nora.memory.domain.presentations import GraphProfileReader as GraphProfileR
 from nora.memory.domain.proactive import RECHECK_UNAVAILABLE as RECHECK_UNAVAILABLE
 from nora.memory.domain.proactive import DueIntention as DueIntention
 from nora.memory.domain.proactive import ProactiveClaim as ProactiveClaim
+from nora.memory.domain.registration import AGGREGATE_FAMILIES as AGGREGATE_FAMILIES
 from nora.memory.domain.registration import ITEM_SOURCES as ITEM_SOURCES
 from nora.memory.domain.registration import (
     PROTECTED_ITEM_SOURCES as PROTECTED_ITEM_SOURCES,

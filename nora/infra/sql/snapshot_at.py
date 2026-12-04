@@ -86,6 +86,7 @@ from nora.infra.sql.history import (
     append_only_as_of,
     as_of,
 )
+from nora.infra.sql.registry_routes import RegistryRoutesUnavailableError, restore_routes
 from nora.infra.sql.schema import (
     CONFIG_REVISION,
     DEPLOY_REVISION,
@@ -653,6 +654,10 @@ async def seed(source: AsyncEngine, target: AsyncEngine, at: datetime) -> SeedRe
                 orphaned[table] = offered - inserted
             await _reset_sequences(dst, table)
         history_rows = await _copy_history(src, dst, at)
+        try:
+            await restore_routes(dst)
+        except RegistryRoutesUnavailableError as exc:
+            raise SnapshotRefusedError(str(exc)) from exc
         await _rebuild_derived(dst)
     return SeedReport(at=at, copied=copied, orphaned=orphaned, history_rows=history_rows)
 

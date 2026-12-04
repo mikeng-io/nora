@@ -120,6 +120,7 @@ REGISTRY = sa.Table(
     sa.Column("content_hash", sa.Text),
     sa.Column("tombstoned_at", sa.DateTime(timezone=True)),
     sa.Column("occurred_at", sa.DateTime(timezone=True)),
+    sa.Column("table_name", sa.Text),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_registry"),
     sa.UniqueConstraint("id", "unit", "kind", name="uq_registry_id_unit_kind"),
     sa.CheckConstraint(

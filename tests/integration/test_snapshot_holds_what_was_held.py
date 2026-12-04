@@ -34,9 +34,11 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from alembic import command
 
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
+from nora.infra.sql.migrations_runner import alembic_config, run_migrations
 from nora.infra.sql.snapshot_at import copied_tables
 from nora.subject import sandbox_as_of
 from tests.integration.snapshot_rows import APPEND, DERIVED, MS0, REVISE, ROWS
@@ -68,32 +70,34 @@ _GRAPH_TABLES = ("entity", "claim", "intention", "edge")
 async def _write(conn: Any, table: str, i: int) -> None:
     row = ROWS[table](i)
     if table in _GRAPH_TABLES:
-        parents = [{"id": row["id"], "unit": row["unit"], "kind": row["kind"]}]
-        parents += [{"id": row[e], "unit": row["unit"], "kind": "entity"}
+        parents = [{"id": row["id"], "unit": row["unit"], "kind": row["kind"], "table_name": table}]
+        parents += [{
+            "id": row[e], "unit": row["unit"], "kind": "entity", "table_name": "entity",
+        }
                     for e in ("src_id", "dst_id") if table == "edge"]
         await conn.execute(sa.insert(_table("registry")).values(parents))
     if table.startswith("rollup_") and "unit" in row:
         graph_id = f"generated:{table}:{i}"
         await conn.execute(sa.insert(_table("registry")).values(
-            id=graph_id, unit=row["unit"], kind="aggregate",
+            id=graph_id, unit=row["unit"], kind="aggregate", table_name=table,
         ))
         row["graph_id"] = graph_id
     if table in {"claim_support", "lesson_tally"}:
         claim = {**ROWS["claim"](i), "id": row["claim_id"]}
         await conn.execute(sa.insert(_table("registry")).values(
-            id=claim["id"], unit=claim["unit"], kind="claim",
+            id=claim["id"], unit=claim["unit"], kind="claim", table_name="claim",
         ))
         await conn.execute(sa.insert(_table("claim")).values(claim))
     if table == "intention_verdict":
         intention = dict(ROWS["intention"](i), id=row["intention_id"], state="ended",
                          ending=row["ending"], ended_at=row["ended_at"])
         await conn.execute(sa.insert(_table("registry")).values(
-            id=intention["id"], unit=intention["unit"], kind="intention",
+            id=intention["id"], unit=intention["unit"], kind="intention", table_name="intention",
         ))
         await conn.execute(sa.insert(_table("intention")).values(intention))
     if table == "graph_stimulus_claim":
         await conn.execute(sa.insert(_table("registry")).values(
-            id=row["graph_id"], unit=row["unit"], kind="intention",
+            id=row["graph_id"], unit=row["unit"], kind="intention", table_name="intention",
         ))
         await conn.execute(sa.insert(_table("graph_stimulus")).values(
             **{key: row[key] for key in ("unit", "kind", "graph_id", "occurrence")},
@@ -105,7 +109,7 @@ async def _write(conn: Any, table: str, i: int) -> None:
     if table in aggregates | {"forget_request", "dispute", "watch_result"}:
         await conn.execute(sa.insert(_table("registry")).values(
             id=row["graph_id"], unit=row["unit"],
-            kind="aggregate" if table in aggregates else "item",
+            kind="aggregate" if table in aggregates else "item", table_name=table,
         ))
     await conn.execute(sa.insert(_table(table)).values(row))
 
@@ -125,7 +129,7 @@ async def _append(conn: Any, table: str, n: int) -> None:
     row = APPEND[table](n)
     if graph_id := row.get("graph_id"):
         await conn.execute(sa.insert(_table("registry")).values(
-            id=graph_id, unit=row["unit"], kind="item",
+            id=graph_id, unit=row["unit"], kind="item", table_name=table,
         ))
     await conn.execute(sa.insert(_table(table)).values(row))
 
@@ -146,7 +150,8 @@ async def _seed_watch(conn: Any, edge_id: str, n: int) -> None:
         },
     }
     await conn.execute(sa.insert(_table("registry")).values([
-        {key: row[key] for key in ("id", "unit", "kind")} for row in parents.values()
+        {**{key: row[key] for key in ("id", "unit", "kind")}, "table_name": table}
+        for table, row in parents.items()
     ]))
     for table, row in parents.items():
         await conn.execute(sa.insert(_table(table)).values(row))
@@ -295,6 +300,51 @@ async def test_a_history_version_missing_a_later_column_restores_it_as_null(
             await restored_engine.dispose()
     assert report.orphaned == {}
     assert hidden_at is None
+
+
+async def test_restore_routes_pre_column_registry(pg_url: str, pg_template: str) -> None:
+    command.downgrade(alembic_config(pg_url), "0184_presence_fix_unit")
+    engine = create_sql_engine(pg_url)
+    message = ROWS["messages"](0)
+    rollup = ROWS["rollup_tie"](0)
+    entity = ROWS["entity"](0)
+    item_id = "generated:pre-route-message"
+    aggregate_id = "generated:pre-route-rollup"
+    expected = {entity["id"]: "entity", item_id: "messages", aggregate_id: "rollup_tie"}
+    try:
+        async with engine.begin() as conn:
+            for graph_id, kind in ((entity["id"], "entity"), (item_id, "item"),
+                                   (aggregate_id, "aggregate")):
+                await conn.execute(sa.insert(_table("registry")).values(
+                    id=graph_id, unit="u", kind=kind,
+                ))
+            await conn.execute(sa.insert(_table("entity")).values(entity))
+            await conn.execute(sa.insert(_table("messages")).values(
+                {**message, "unit": "u", "graph_id": item_id},
+            ))
+            await conn.execute(sa.insert(_table("rollup_build")).values(ROWS["rollup_build"](0)))
+            await conn.execute(sa.insert(_table("rollup_tie")).values(
+                {**rollup, "unit": "u", "graph_id": aggregate_id},
+            ))
+        cut = await _clock(engine)
+    finally:
+        await engine.dispose()
+    run_migrations(pg_url)
+
+    async with sandbox_as_of(pg_url, cut, template=pg_template) as (url, report):
+        restored = create_sql_engine(url)
+        try:
+            async with restored.connect() as conn:
+                assert dict((await conn.execute(sa.text(
+                    "SELECT id, table_name FROM registry WHERE unit = 'u'"
+                ))).all()) == expected
+                assert await conn.scalar(sa.text(
+                    "SELECT count(*) FROM row_history WHERE table_name = 'registry' "
+                    "AND NOT jsonb_exists(image, 'table_name')"
+                )) == len(expected)
+        finally:
+            await restored.dispose()
+    assert report.orphaned == {}
 
 
 async def test_snapshot_restores_scoped_rollup_written_before_graph_planes(

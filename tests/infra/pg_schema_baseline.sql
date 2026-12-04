@@ -5292,6 +5292,7 @@ survivor_title text NOT NULL,
 switched_at timestamp with time zone,
 synthesized_at bigint NOT NULL
 table_name text NOT NULL,
+table_name text,
 tag_id text NOT NULL,
 tag_id text NOT NULL,
 tag_id text NOT NULL,

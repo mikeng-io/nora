@@ -121,7 +121,7 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
     # nothing references; the kind tables' registry parents are seeded by
     # `_write` — the same registry+row write the store makes.
     "registry": lambda i: {
-        "id": f"cg-spare-{i}", "unit": "u", "kind": "entity",
+        "id": f"cg-spare-{i}", "unit": "u", "kind": "entity", "table_name": "entity",
     },
     "entity": lambda i: {
         "id": f"cg-entity-{i}", "kind": "entity", "basis": "computed", "unit": "u",

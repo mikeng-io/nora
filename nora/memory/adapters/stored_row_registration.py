@@ -40,7 +40,8 @@ async def _write_items(
         sa.bindparam("units", type_=ARRAY(sa.Text)),
     ).table_valued("id", "unit").render_derived()
     registry = pg_insert(REGISTRY).from_select(
-        ("id", "unit", "kind"), sa.select(records.c.id, records.c.unit, sa.literal("item")),
+        ("id", "unit", "kind", "table_name"),
+        sa.select(records.c.id, records.c.unit, sa.literal("item"), sa.literal(table.name)),
     ).on_conflict_do_nothing(index_elements=["id", "unit"])
     all_rows = (*rows, *copies)
     # The registry's history must predate the source row that references it.
