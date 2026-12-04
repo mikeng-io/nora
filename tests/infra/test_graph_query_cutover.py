@@ -21,7 +21,12 @@ from nora.infra.sql.migrations_runner import (
     prepare_graph_query_schema,
 )
 from nora.subject.sandbox import sandbox_database
-from tests.fixtures.graph_query_shapes import HEALTH_ROWS, REGISTRY_ROWS, populate_cutover_fixture
+from tests.fixtures.graph_query_shapes import (
+    HEALTH_ROWS,
+    MESSAGE_ROWS,
+    REGISTRY_ROWS,
+    populate_cutover_fixture,
+)
 from tests.test_composition import cfg as cfg
 from tests.test_composition import owned_dependencies as owned_dependencies
 
@@ -34,27 +39,36 @@ async def _revision(url, revision):
 
 
 async def _compatible_insert(conn, sequence):
-    key = {"key": str(sequence), "stamp": 1760100000000 + sequence}
+    # Strides spread inserts across the existing health and message ID ranges.
+    health_slot = 1 + (sequence * 1_002_023) % HEALTH_ROWS
+    message_slot = 1 + (sequence * 9_973) % MESSAGE_ROWS
+    health_residue = health_slot % 10
+    health_unit = 1 if health_residue < 6 else 2 if health_residue < 9 else 3
+    key = {
+        "receipt": f"writer:{sequence}", "stamp": 1760100000000 + sequence,
+        "health": f"health:{health_slot}:concurrent:{sequence}",
+        "health_unit": f"cutover-{health_unit}",
+        "message": f"message:{message_slot}:concurrent:{sequence}",
+        "message_unit": f"cutover-{1 + message_slot % 3}",
+    }
     await conn.execute(sa.text("""
         INSERT INTO registry (id, unit, kind)
-        VALUES ('writer:health:' || :key, 'cutover-1', 'item'),
-               ('writer:message:' || :key, 'cutover-1', 'item')
+        VALUES (:health, :health_unit, 'item'), (:message, :message_unit, 'item')
     """), key)
     await conn.execute(sa.text("""
         INSERT INTO source_health (source, scope, event, outcome, at_ms, graph_id, unit)
-        VALUES ('presence', 'concurrent', 'poll', 'ok', :stamp,
-                'writer:health:' || :key, 'cutover-1')
+        VALUES ('presence', 'concurrent', 'poll', 'ok', :stamp, :health, :health_unit)
     """), key)
     await conn.execute(sa.text("""
         INSERT INTO messages (platform, conversation_id, conversation_type, sender_id, body,
                               ts, graph_id, unit, occurred_at)
         VALUES ('signal', 'concurrent', 'group', 'fixture-sender', 'concurrent message', :stamp,
-                'writer:message:' || :key, 'cutover-1', clock_timestamp())
+                :message, :message_unit, clock_timestamp())
     """), key)
     await conn.execute(sa.text("""
         INSERT INTO graph_replay_receipt (unit, pass_id, clock, inputs)
-        VALUES ('cutover-1', 'writer:' || :key, clock_timestamp(),
-                jsonb_build_object('writer:message:' || :key, 'messages'))
+        VALUES (:message_unit, :receipt, clock_timestamp(),
+                jsonb_build_object(CAST(:message AS text), 'messages'))
     """), key)
 
 
@@ -75,7 +89,7 @@ class Cutover:
     expansion: float
     backfill: float
     indexes: float
-    application_ready: float
+    post_prepare_ready: float
     max_writer_wait: float
     max_writer_transaction: float
     writes: int
@@ -136,7 +150,7 @@ async def _sample(url, stop):
         await engine.dispose()
 
 
-async def _application_ready(url, cfg, monkeypatch):
+async def _post_prepare_ready(url, cfg, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setenv(cfg.store.database_url_env, url)
         started = monotonic()
@@ -177,7 +191,7 @@ async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
             if loaded:
                 transactions.append(await _insert_after_preparation(url))
             ready, unknown = await asyncio.to_thread(
-                lambda: asyncio.run(_application_ready(url, cfg, monkeypatch)),
+                lambda: asyncio.run(_post_prepare_ready(url, cfg, monkeypatch)),
             )
         finally:
             stop.set()
@@ -229,7 +243,7 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
         async with sandbox_database(pg_url, template=template, name=name) as url:
             runs.append(await _run_cutover(url, cfg, monkeypatch, history_before, loaded=loaded))
     _, *loaded_runs = runs
-    phases = ("expansion", "backfill", "indexes", "application_ready")
+    phases = ("expansion", "backfill", "indexes", "post_prepare_ready")
     measurements = {
         phase: [min(values), median(values), max(values)]
         for phase in phases if (values := [getattr(run, phase) for run in loaded_runs])
@@ -243,8 +257,9 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
     record_property("graph_query_cutover", json.dumps(receipt))
     print(json.dumps(receipt))  # retained by the named timing gate
     assert all(run.writes > 0 and run.index_progress_samples > 0 for run in loaded_runs)
-    assert max(run.application_ready for run in loaded_runs) <= 300
+    assert max(run.post_prepare_ready for run in loaded_runs) <= 300
     assert max(run.max_writer_wait for run in loaded_runs) <= 1
+    assert max(run.max_writer_transaction for run in loaded_runs) <= 1
     assert all(not run.preparation_history_delta for run in runs)
     assert all(run.replay_unavailable == {"message_reaction": 20, "message_delete": 20}
                for run in loaded_runs)

@@ -428,7 +428,7 @@ async def index_sandbox(
             if installed is None:
                 await install_revocations_in(dst, overlay)
             elif installed != overlay.digest:
-                raise GraphIndexRefusedError("source revocations changed during restore acquisition")
+                raise GraphIndexRefusedError("source revocations changed before indexing")
         cache_key: Hashable = None
         built = None
         seeded_expected: tuple[tuple[object, ...], ...] = ()

@@ -14,6 +14,8 @@ from nora.infra.sql.migrations_runner import (
     prepare_graph_query_schema,
     run_migrations,
 )
+from tests.fixtures.graph_query_shapes import HEALTH_ROWS, MESSAGE_ROWS
+from tests.infra.test_graph_query_cutover import _compatible_insert
 
 _BASE = "0184_presence_fix_unit"
 
@@ -105,6 +107,24 @@ async def test_online_preparation_retries_a_contended_index(pg_url):
             await asyncio.sleep(0.9)
         await asyncio.to_thread(run_migrations, pg_url)
         assert await asyncio.to_thread(current_revision, pg_url) == "0192_replay_ready"
+    finally:
+        await engine.dispose()
+
+
+async def test_cutover_writer_keys_span_the_fixture_keyspace(pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            for sequence in range(20):
+                await _compatible_insert(conn, sequence)
+            rows = (await conn.execute(sa.text("SELECT id, unit FROM registry"))).all()
+        assert {row.unit for row in rows} == {"cutover-1", "cutover-2", "cutover-3"}
+        for prefix, count in (("health:", HEALTH_ROWS), ("message:", MESSAGE_ROWS)):
+            keys = [int(row.id.split(":")[1]) for row in rows if row.id.startswith(prefix)]
+            assert len(set(keys)) == 20
+            assert min(keys) <= count // 5
+            assert max(keys) >= 4 * count // 5
     finally:
         await engine.dispose()
 

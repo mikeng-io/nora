@@ -10,6 +10,7 @@ from tests.integration.snapshot_rows import ROWS
 
 HEALTH_ROWS = 2_340_000
 REGISTRY_ROWS = 2_400_000
+MESSAGE_ROWS = 29_960
 
 
 async def _registered_health(conn: AsyncConnection, rows: int) -> None:
@@ -97,7 +98,7 @@ async def _aggregates(conn: AsyncConnection, count: int) -> None:
 async def populate_cutover_fixture(conn: AsyncConnection) -> None:
     """A skewed 2.4M-row registry, with matching held source rows and history."""
     await _registered_health(conn, HEALTH_ROWS)
-    await _messages(conn, 29_960)
+    await _messages(conn, MESSAGE_ROWS)
     await _legacy_touches(conn)
     await _kind_rows(conn, "claim", 5_000)
     await _kind_rows(conn, "entity", 5_000)
