@@ -66,7 +66,8 @@ async def sandbox_as_of(
     overlay = (revocations if revocations is not None
                else await capture_restore_revocations(authority_url(source_url)))
     if (evidence := current()) is not None:
-        evidence.record("revocation.acquired", acquisition="sandbox_open", **overlay.mark.receipt())
+        evidence.record("revocation.acquired", acquisition="sandbox_open",
+                        **overlay.mark.as_revocation_receipt())
     async with sandbox_database(source_url, template=template, name=name) as url:
         async with _same_schema_copy(source_url) as copy:
             source = create_readonly_sql_engine(copy)

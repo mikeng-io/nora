@@ -164,7 +164,7 @@ class RegisteredTemplates:
             self._revocations[authority] = overlay
             if (evidence := current()) is not None:
                 evidence.record("revocation.acquired", acquisition="registered_template",
-                                **overlay.mark.receipt())
+                                **overlay.mark.as_revocation_receipt())
             key = (source_url, self._source_cut, cut, self._code_sha,
                    _digest(policy), _digest(identity), _digest(snapshot), overlay.digest)
             if key not in self._templates:

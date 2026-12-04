@@ -23,8 +23,8 @@
   {
     "name": "a current withdrawal stays absent at an as-of read",
     "file": "nora/infra/sql/audit.py",
-    "old": "    hidden: sa.ColumnElement[bool] = MESSAGES.c.hidden_at.is_(None)",
-    "new": "    hidden: sa.ColumnElement[bool] = sa.true()",
+    "old": "    hidden = sa.and_(MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))",
+    "new": "    hidden = graph_visible(MESSAGES)",
     "target": "tests/infra/test_record_query.py::test_by_refs_at_an_as_of_cut_still_never_returns_a_current_withdrawal"
   },
   {

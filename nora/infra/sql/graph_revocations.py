@@ -30,7 +30,7 @@ class RevocationMark:
     count: int
     latest: datetime | None
 
-    def receipt(self) -> dict[str, object]:
+    def as_revocation_receipt(self) -> dict[str, object]:
         return {
             "revision": self.revision, "count": self.count,
             "latest": self.latest.isoformat() if self.latest is not None else None,
@@ -44,7 +44,7 @@ class RestoreRevocations:
     digest: str = field(init=False)
 
     def __post_init__(self) -> None:
-        data = json.dumps([self.mark.receipt(), self.keys], separators=(",", ":"))
+        data = json.dumps([self.mark.as_revocation_receipt(), self.keys], separators=(",", ":"))
         object.__setattr__(self, "digest", hashlib.sha256(data.encode()).hexdigest())
 
 
@@ -170,10 +170,9 @@ async def restore_mark_in(conn: AsyncConnection) -> str | None:
 
 async def install_revocations_in(conn: AsyncConnection, overlay: RestoreRevocations) -> None:
     """Replace the restore overlay on a private target before content is read."""
-    table = GRAPH_RESTORE_REVOCATION
-    await conn.execute(sa.delete(table))
-    mark = json.dumps({"digest": overlay.digest, **overlay.mark.receipt()})
-    await conn.execute(sa.insert(table), [
+    await conn.execute(sa.delete(GRAPH_RESTORE_REVOCATION))
+    mark = json.dumps({"digest": overlay.digest, **overlay.mark.as_revocation_receipt()})
+    await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION), [
         {"unit": unit, "key_kind": kind, "key_value": key}
         for unit, kind, key in (*overlay.keys, ("", _MARK, mark))
     ])

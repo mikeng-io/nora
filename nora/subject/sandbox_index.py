@@ -263,8 +263,6 @@ async def source_coverage(
     try:
         async with engine.connect() as conn:
             if not await _has_vectors(conn):
-                if not require_vectors:
-                    return Coverage(0, 0, 0)
                 raise GraphIndexRefusedError(
                     "the eval source holds no Cognitive Graph search index with vectors "
                     "(it predates migration 0175_graph_search); refresh it with "
@@ -417,7 +415,7 @@ async def index_sandbox(
         raise GraphIndexRefusedError(str(exc)) from None
     if (evidence := current()) is not None:
         evidence.record("revocation.acquired", acquisition="graph_search_index",
-                        **overlay.mark.receipt())
+                        **overlay.mark.as_revocation_receipt())
     source_cov = await source_coverage(source_url, model_id, require_vectors=require_vectors)
     target = create_sql_engine(database_url)
     source = create_readonly_sql_engine(source_url)

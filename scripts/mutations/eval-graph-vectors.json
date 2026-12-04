@@ -2,22 +2,22 @@
   {
     "name": "identity: a text adopts only a vector made from the same text",
     "file": "nora/subject/sandbox_index.py",
-    "old": "        adopted = source_rows.get(str(t.text))\n",
-    "new": "        adopted = source_rows.get(str(t.unit))\n",
+    "old": "        adopted = source_rows.get((str(t.unit), str(t.text)))\n",
+    "new": "        adopted = source_rows.get((str(t.unit), str(t.unit)))\n",
     "target": "tests/integration/test_eval_sandbox_vectors.py::test_an_identical_text_adopts_its_vector_and_a_changed_one_does_not"
   },
   {
     "name": "verification: the reuse readback compares the persisted rows, not the cached tuple",
     "file": "nora/subject/sandbox_index.py",
-    "old": "                if (persisted != built.image or applied != set(expected)\n                        or set(expected) != set(built.expected)):",
-    "new": "                if (applied != set(expected)\n                        or set(expected) != set(built.expected)):",
+    "old": "                if persisted != built.image or applied != expected or expected != built.expected:",
+    "new": "                if applied != expected or expected != built.expected:",
     "target": "tests/integration/test_eval_sandbox_index_reuse.py::test_a_reuse_whose_written_rows_differ_from_the_image_is_rolled_back"
   },
   {
     "name": "identity: another model's vector is never adopted",
     "file": "nora/subject/sandbox_index.py",
-    "old": "    current = sa.and_(row.embedding.isnot(None), row.embedding_model == model)\n    result = await conn.execute(sa.select(\n",
-    "new": "    current = sa.and_(row.embedding.isnot(None), row.embedding_model.isnot(None))\n    result = await conn.execute(sa.select(\n",
+    "old": "    current = sa.and_(row.embedding.isnot(None), row.embedding_model == model)\n    text_matches =",
+    "new": "    current = sa.and_(row.embedding.isnot(None), row.embedding_model.isnot(None))\n    text_matches =",
     "target": "tests/integration/test_eval_sandbox_vectors.py::test_another_models_vector_is_never_adopted"
   },
   {

@@ -114,11 +114,24 @@ async def test_post_cut_revocation_blocks_registration_indexing(pg_url, pg_templ
 
 async def test_restored_floor_and_evidence_apply_revocations(pg_url, pg_template, tmp_path):
     await _source_message(pg_url)
-    await _deferred_forget(pg_url)
     cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+    scope = RecordQuery((ROOM,), CUT_MS - 2000, CUT_MS + 1, text="copper lens")
     async with AsyncExitStack() as stack:
+        templates = RegisteredTemplates(stack)
         with evidence_run(tmp_path):
-            template = await _request_template(RegisteredTemplates(stack), pg_url, pg_template)
+            first = await _request_template(templates, pg_url, pg_template)
+        before_forget = create_sql_engine(_sibling(pg_url, first))
+        try:
+            (allowed,), more, _ = await SqlRecordQuery(before_forget).query(scope, as_of_ms=CUT_MS)
+            assert allowed.row.body == BODY and not more
+            subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=_sibling(pg_url, first))
+            allowed_evidence = await evidence_at(subject, at=cut, messages=(MESSAGE_ID,))
+            assert [row.body for row in allowed_evidence.messages] == [BODY]
+        finally:
+            await before_forget.dispose()
+        await _deferred_forget(pg_url)
+        with evidence_run(tmp_path):
+            template = await _request_template(templates, pg_url, pg_template)
         target = _sibling(pg_url, template)
         restored = create_sql_engine(target)
         restored.update_execution_options(item_registration=_registration())
@@ -128,7 +141,6 @@ async def test_restored_floor_and_evidence_apply_revocations(pg_url, pg_template
                 first_message_id=MESSAGE_ID, last_message_id=MESSAGE_ID,
             )
             assert await memory_area.wire.debrief_store(restored).room_messages(obligation) == ()
-            scope = RecordQuery((ROOM,), CUT_MS - 2000, CUT_MS + 1, text="copper lens")
             hits, more, near = await SqlRecordQuery(restored).query(scope, as_of_ms=CUT_MS)
             assert (hits, more, near) == ((), False, frozenset())
             subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=target)
