@@ -44,10 +44,30 @@ def upgrade() -> None:
         sa.Column("as_of", sa.DateTime(timezone=True), nullable=False),
         sa.Column("unavailable_inputs", sa.BigInteger, nullable=False),
     )
+    op.execute("""
+        CREATE FUNCTION nora_graph_receipt_membership() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF TG_OP = 'UPDATE' THEN
+                DELETE FROM graph_replay_receipt_input
+                 WHERE unit = NEW.unit AND pass_id = NEW.pass_id AND NOT (NEW.inputs ? graph_id);
+            END IF;
+            INSERT INTO graph_replay_receipt_input (unit, graph_id, pass_id)
+                SELECT NEW.unit, key, NEW.pass_id FROM jsonb_object_keys(NEW.inputs) key
+                ON CONFLICT DO NOTHING;
+            RETURN NULL;
+        END
+        $$
+    """)
+    op.execute("""
+        CREATE TRIGGER graph_receipt_membership AFTER INSERT OR UPDATE OF inputs
+            ON graph_replay_receipt FOR EACH ROW EXECUTE FUNCTION nora_graph_receipt_membership()
+    """)
 
 
 def downgrade() -> None:
     op.execute("SET LOCAL lock_timeout = '750ms'")
+    op.execute("DROP TRIGGER graph_receipt_membership ON graph_replay_receipt")
+    op.execute("DROP FUNCTION nora_graph_receipt_membership()")
     op.drop_table("graph_replay_ready_state")
     op.drop_table("graph_replay_ready_input")
     op.drop_table("graph_replay_receipt_input")

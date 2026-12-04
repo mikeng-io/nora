@@ -293,9 +293,11 @@ def prepare_graph_query_schema(url: str) -> tuple[float, float, float, int]:
         started = time.monotonic()
         advance("0185_registry_route")
         expanded = time.monotonic()
+        advance("0186_query_access")
+        advance("0187_query_validate")
+        access_indexed = time.monotonic()
         changed = asyncio.run(repair(backfill_routes))
         backfilled = time.monotonic()
-        advance("0186_query_access")
         advance("0189_search_scope_index")
         scope_indexed = time.monotonic()
         asyncio.run(repair(backfill_search_planes))
@@ -307,8 +309,9 @@ def prepare_graph_query_schema(url: str) -> tuple[float, float, float, int]:
         replay_ready = time.monotonic()
     return (
         expanded - started + replay_expanded - search_backfilled,
-        backfilled - expanded + search_backfilled - scope_indexed + replay_ready - replay_expanded,
-        scope_indexed - backfilled, changed,
+        (backfilled - access_indexed + search_backfilled - scope_indexed
+         + replay_ready - replay_expanded),
+        access_indexed - expanded + scope_indexed - backfilled, changed,
     )
 
 

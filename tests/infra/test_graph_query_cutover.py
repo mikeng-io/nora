@@ -33,6 +33,40 @@ async def _revision(url, revision):
     await asyncio.to_thread(command.downgrade, alembic_config(url), revision)
 
 
+async def _compatible_insert(conn, sequence):
+    key = {"key": str(sequence), "stamp": 1760100000000 + sequence}
+    await conn.execute(sa.text("""
+        INSERT INTO registry (id, unit, kind)
+        VALUES ('writer:health:' || :key, 'cutover-1', 'item'),
+               ('writer:message:' || :key, 'cutover-1', 'item')
+    """), key)
+    await conn.execute(sa.text("""
+        INSERT INTO source_health (source, scope, event, outcome, at_ms, graph_id, unit)
+        VALUES ('presence', 'concurrent', 'poll', 'ok', :stamp,
+                'writer:health:' || :key, 'cutover-1')
+    """), key)
+    await conn.execute(sa.text("""
+        INSERT INTO messages (platform, conversation_id, conversation_type, sender_id, body,
+                              ts, graph_id, unit, occurred_at)
+        VALUES ('signal', 'concurrent', 'group', 'fixture-sender', 'concurrent message', :stamp,
+                'writer:message:' || :key, 'cutover-1', clock_timestamp())
+    """), key)
+    await conn.execute(sa.text("""
+        INSERT INTO graph_replay_receipt (unit, pass_id, clock, inputs)
+        VALUES ('cutover-1', 'writer:' || :key, clock_timestamp(),
+                jsonb_build_object('writer:message:' || :key, 'messages'))
+    """), key)
+
+
+async def _insert_after_preparation(url):
+    engine = create_sql_engine(url)
+    try:
+        async with engine.begin() as conn:
+            await _compatible_insert(conn, 0)
+    finally:
+        await engine.dispose()
+
+
 @dataclass(frozen=True)
 class Cutover:
     expansion: float
@@ -55,16 +89,7 @@ async def _writer(url, stop, first, durations):
             while not stop.is_set():
                 started = monotonic()
                 async with conn.begin():
-                    # A compatible writer can touch existing registered data while the
-                    # nullable column is being expanded and the old rows are backfilled.
-                    await conn.execute(sa.text("""
-                        UPDATE source_health SET detail = 'concurrent synthetic write'
-                         WHERE id = 1
-                    """))
-                    await conn.execute(sa.text("""
-                        UPDATE registry SET occurred_at = clock_timestamp()
-                         WHERE id = 'health:1' AND unit = 'cutover-1'
-                    """))
+                    await _compatible_insert(conn, len(durations) + 1)
                 durations.append(monotonic() - started)
                 first.set()
                 await asyncio.sleep(0.02)
@@ -130,7 +155,9 @@ async def _run_cutover(url, cfg, monkeypatch, *, loaded):
             expand, backfill, indexes, updated = await asyncio.to_thread(
                 prepare_graph_query_schema, url,
             )
-            assert updated == REGISTRY_ROWS
+            assert updated >= REGISTRY_ROWS
+            if loaded:
+                await _insert_after_preparation(url)
             ready, unknown = await asyncio.to_thread(
                 lambda: asyncio.run(_application_ready(url, cfg, monkeypatch)),
             )

@@ -30,6 +30,11 @@ async def test_graph_query_cutover_order(pg_url):
             assert monotonic() - started < 5
         assert await asyncio.to_thread(current_revision, pg_url) == _BASE
         await _cancel_concurrent_index(engine, pg_url)
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("""
+                INSERT INTO graph_replay_receipt (unit, pass_id, clock, inputs)
+                VALUES ('cutover-1', 'original', now(), '{"prior":"messages"}')
+            """))
         await asyncio.to_thread(prepare_graph_query_schema, pg_url)
         assert await asyncio.to_thread(current_revision, pg_url) == "0191_replay_membership"
         async with engine.begin() as conn:
@@ -41,14 +46,20 @@ async def test_graph_query_cutover_order(pg_url):
                 VALUES ('late', 'cutover-1', 'entity', 'computed', 'admitted',
                         'Synthetic entity', 'internal', 'fixture')
             """))
-        with pytest.raises(RuntimeError, match="1 missing routes"):
-            await asyncio.to_thread(run_migrations, pg_url)
-        assert (await asyncio.to_thread(prepare_graph_query_schema, pg_url))[-1] == 1
+            await conn.execute(sa.text("""
+                INSERT INTO graph_replay_receipt (unit, pass_id, clock, inputs)
+                VALUES ('cutover-1', 'late', now(), '{"new":"messages"}')
+            """))
         await asyncio.to_thread(run_migrations, pg_url)
         async with engine.connect() as conn:
             assert await conn.scalar(sa.text(
                 "SELECT table_name FROM registry WHERE id = 'late' AND unit = 'cutover-1'"
             )) == "entity"
+            memberships = await conn.scalars(sa.text("""
+                SELECT graph_id FROM graph_replay_receipt_input
+                 WHERE unit = 'cutover-1' ORDER BY graph_id
+            """))
+            assert memberships.all() == ["new", "prior"]
     finally:
         await engine.dispose()
 

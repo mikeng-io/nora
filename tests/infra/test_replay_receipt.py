@@ -73,6 +73,8 @@ async def test_replay_receipt_input_backfill_parity(scenario):
     await store.record(UNIT, "two", LATER, {"shared": "messages"})
     await store.record("other-unit", "one", AT, {"shared": "messages"})
     async with scenario.engine.begin() as conn:
+        # A pre-expansion receipt has no materialized members.
+        await conn.execute(sa.delete(table))
         failed_batch = await conn.begin_nested()
         await receipt_batch(conn, None)
         await failed_batch.rollback()

@@ -12,7 +12,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    import_module("nora.infra.sql.migrations.versions.0187_query_validate").upgrade()
+    import_module("nora.infra.sql.migrations.versions.0187_query_validate").validate()
     import_module("nora.infra.sql.migrations.versions.0190_search_scope_ready").upgrade()
     conn = op.get_bind()
     if not conn.scalar(sa.text("""

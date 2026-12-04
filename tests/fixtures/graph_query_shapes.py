@@ -103,6 +103,12 @@ async def populate_cutover_fixture(conn: AsyncConnection) -> None:
     await _kind_rows(conn, "entity", 5_000)
     await _aggregates(conn, 20_000)
     await conn.execute(sa.text("""
+        INSERT INTO graph_replay_receipt (unit, pass_id, clock, inputs)
+        SELECT 'cutover-' || (1 + n % 3), 'initial:' || n, clock_timestamp(),
+               jsonb_build_object('message:' || n, 'messages')
+          FROM generate_series(1, 2000) n
+    """))
+    await conn.execute(sa.text("""
         UPDATE claim SET state = 'retired'
          WHERE id IN (SELECT id FROM claim ORDER BY id LIMIT 500)
     """))
