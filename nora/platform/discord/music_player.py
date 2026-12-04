@@ -36,6 +36,7 @@ from nora.domain.music import (
     QueuedTrack,
 )
 from nora.domain.ports import ResolvedTrack, TrackSource
+from nora.domain.prompt import one_line
 
 log = logging.getLogger("nora.music")
 
@@ -684,7 +685,7 @@ class MusicPlayer:
                 )
             log.warning(
                 "queued track no longer resolves, skipping: %s (%s)",
-                self._now_playing.title, self._now_playing.url,
+                one_line(self._now_playing.title), one_line(self._now_playing.url),
             )
 
     async def commit_pending(self, pending: _PendingPlay) -> tuple[bool, str | None, int]:
