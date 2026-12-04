@@ -222,6 +222,16 @@ def graph_visible(table: sa.Table, *, unit: Any = None) -> sa.ColumnElement[bool
     )
 
 
+def visible_unregistered_row(table: sa.Table) -> sa.ColumnElement[bool]:
+    """Reject native revocations in a scan restricted to rows without a graph ID."""
+    overlay = GRAPH_RESTORE_REVOCATION.c
+    row = table.c
+    return ~sa.exists().where(
+        overlay.key_kind == table.name, overlay.key_value == sa.cast(row.id, sa.Text),
+        sa.or_(overlay.unit == row.unit, overlay.unit == "", row.unit.is_(None)),
+    )
+
+
 def visible_message_parent() -> sa.ColumnElement[bool]:
     """A touch can only refer to an existing, live and visible message."""
     message = MESSAGES.c
