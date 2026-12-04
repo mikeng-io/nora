@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.13](https://github.com/mikeng-io/nora/compare/v7.21.12...v7.21.13) (2026-12-04)
+
+
+### Security
+
+* **deps:** Bump the npm-security group across 3 directories with 1 update ([33fbcac](https://github.com/mikeng-io/nora/commit/33fbcac41beb5c9865b3cb3c9af82440a3fa6c24))
+
 ## [7.21.12](https://github.com/mikeng-io/nora/compare/v7.21.11...v7.21.12) (2026-12-02)
 
 
