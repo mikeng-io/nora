@@ -122,7 +122,7 @@ from nora.domain.media_join import MediaJoin
 from nora.domain.models import TranscriptRow
 from nora.domain.notes import Note, NoteRevision
 from nora.domain.reminders import Reminder, ReminderState
-from nora.infra.sql import create_readonly_sql_engine, history, snapshot_at
+from nora.infra.sql import create_readonly_sql_engine, history
 from nora.infra.sql.migrations_runner import (
     SourceRevisionMismatchError,
     current_revision,
@@ -133,12 +133,12 @@ from nora.infra.sql.migrations_runner import (
 )
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.snapshot import Snapshot, snapshot
-from nora.infra.sql.snapshot_at import SeedReport
 from nora.persons import Persons
 
 from .knowledge import AccountSeed, Knowledge, Message, NoteSeed, ReminderSeed, know
 from .obtain import Subject
 from .run_id import new_run_id
+from .sandbox_restore import sandbox_as_of as sandbox_as_of
 
 __all__ = [
     "EVAL_HOST_LOCK", "EvalLockHeldError", "Sandboxed", "SharedDatabaseMutatedError",
@@ -570,6 +570,7 @@ def refuse_if_source_diverges_from_head(source_url: str) -> None:
 @contextlib.asynccontextmanager
 async def sandbox_database(
     source_url: str, *, template: str | None = None, name: str | None = None,
+    disconnect_template: bool = True,
 ) -> AsyncGenerator[str]:
     """Clone a migrated template beside the source and attempt a drop on exit."""
     if template is None:
@@ -581,10 +582,11 @@ async def sandbox_database(
     try:
         # A pooled connection prevents Postgres from cloning a template.
         async with admin.connect() as conn:
-            await conn.execute(sa.text(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = :t AND pid <> pg_backend_pid()"
-            ), {"t": template})
+            if disconnect_template:
+                await conn.execute(sa.text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE datname = :t AND pid <> pg_backend_pid()"
+                ), {"t": template})
             await conn.execute(sa.text(f"CREATE DATABASE {quote(name)} TEMPLATE {quote(template)}"))
             created = True
         yield _sibling(source_url, name)
@@ -601,33 +603,6 @@ async def sandbox_database(
             logging.getLogger(__name__).warning("eval sandbox drop failed (%s)", type(exc).__name__)
         finally:
             await admin.dispose()
-
-
-@contextlib.asynccontextmanager
-async def sandbox_as_of(
-    source_url: str, at: datetime, *, template: str | None = None, name: str | None = None,
-) -> AsyncGenerator[tuple[str, SeedReport]]:
-    """A fresh sandbox (`sandbox_database`) holding EVERY restorable store as
-    it stood at `at` in the source — `nora snapshot --at T`'s seeding, into
-    the per-case database the harness clones from the blank template.
-
-    Unlike `sandbox_from_snapshot`, which reconstructs one room's four tiers
-    and rewrites them through the stores, this copies every row with its own
-    ids, sender ids included, so a subject composed against the result reads
-    what Nora read then. Seeded BEFORE any subject is composed against it, so
-    the target is empty (`snapshot_at.seed` refuses one that is not).
-    Memory, the Rollup before migration 0071 and events before 0074 are not
-    restored; `snapshot_at.EXCEPTED` says why. Yields the sandbox's URL and what was copied.
-    """
-    async with sandbox_database(source_url, template=template, name=name) as url:
-        source = create_readonly_sql_engine(source_url)
-        target = create_async_engine(url)
-        try:
-            report = await snapshot_at.seed(source, target, at)
-        finally:
-            await source.dispose()
-            await target.dispose()
-        yield url, report
 
 
 def _collapse_duplicate_proactive_notes(

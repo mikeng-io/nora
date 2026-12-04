@@ -49,6 +49,7 @@ from nora.infra.sql.audit import (
     transcript_select,
     with_reactions,
 )
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
 
 __all__ = ["WORD_SIMILARITY_MIN", "SqlRecordQuery"]
@@ -139,8 +140,14 @@ class SqlRecordQuery:
             # So the current text is the newest
             # edit's, or the body when there is none, and a deleted message
             # never matches.
-            edit_seen = [MESSAGE_EDIT.c.message_id == MESSAGES.c.id]
-            delete_seen = [MESSAGE_DELETE.c.message_id == MESSAGES.c.id]
+            edit_seen = [
+                MESSAGE_EDIT.c.message_id == MESSAGES.c.id,
+                graph_visible(MESSAGE_EDIT, unit=MESSAGES.c.unit),
+            ]
+            delete_seen = [
+                MESSAGE_DELETE.c.message_id == MESSAGES.c.id,
+                graph_visible(MESSAGE_DELETE, unit=MESSAGES.c.unit),
+            ]
             if as_of_ms is not None:
                 edit_seen.append(MESSAGE_EDIT.c.ts <= as_of_ms)
                 delete_seen.append(MESSAGE_DELETE.c.ts <= as_of_ms)

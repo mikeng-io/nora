@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import RegistrationScope
-from nora.infra.sql.schema import METADATA, PRESENCE_FIXES, PRESENCE_PLACES
+from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_FIXES, PRESENCE_PLACES
 from nora.memory.adapters.stored_aggregate_planes import AggregatePlanes
 from nora.memory.adapters.stored_item_planes import ItemPlanes
 from nora.memory.app.register_stored_rows import TableRegistration
@@ -105,6 +106,12 @@ class SqlStoredRows:
             .order_by(*(table.c[name] for name in keys)).limit(batch_size)
             .with_for_update()
         )
+        if "id" in table.c:
+            stmt = stmt.where(graph_visible(table))
+        if name in {"message_edit", "message_reaction", "message_delete"}:
+            stmt = stmt.where(sa.exists().where(
+                MESSAGES.c.id == table.c.message_id, graph_visible(MESSAGES),
+            ))
         cursor = None
         registered = unscoped = 0
         while True:

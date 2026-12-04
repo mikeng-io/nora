@@ -47,8 +47,17 @@ from nora.infra.embedder import EmbedderUnavailableError, LlamaEmbedder, fingerp
 from nora.infra.sql import create_readonly_sql_engine, create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, GRAPH_SEARCH_PLANES, REGISTRY
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationsUnavailableError,
+    authority_url,
+    capture_restore_revocations,
+    install_revocations_in,
+    restore_mark_in,
+)
 from nora.infra.sql.graph_search_embed import not_revoked
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
+from nora.subject.eval_evidence import current
 
 __all__ = [
     "COVERAGE_FLOOR",
@@ -137,6 +146,7 @@ class IndexCache:
 
     size: int = 4
     _entries: OrderedDict[Hashable, _Built] = field(default_factory=OrderedDict)
+    _revocations: dict[str, RestoreRevocations] = field(default_factory=dict)
 
     def get(self, key: Hashable) -> _Built | None:
         built = self._entries.get(key)
@@ -149,6 +159,19 @@ class IndexCache:
         self._entries.move_to_end(key)
         while len(self._entries) > self.size:
             self._entries.popitem(last=False)
+
+    async def acquire_revocations(self, source: str) -> RestoreRevocations:
+        previous = self._revocations.get(source)
+        try:
+            overlay = await capture_restore_revocations(source, previous)
+        except RevocationsUnavailableError:
+            self._entries.clear()
+            raise
+        if previous is not None and previous != overlay:
+            self._entries.clear()
+        self._revocations[source] = overlay
+        return overlay
+
 
 async def _units(conn: AsyncConnection) -> tuple[str, ...]:
     return tuple(str(unit) for unit in await conn.scalars(
@@ -384,6 +407,15 @@ async def index_sandbox(
     """Build or reuse the sandbox's Cognitive Graph search index."""
     started = time.monotonic()
     model = fingerprint(model_id)
+    authority = authority_url(source_url)
+    try:
+        overlay = (await cache.acquire_revocations(authority) if cache is not None
+                   else await capture_restore_revocations(authority))
+    except RevocationsUnavailableError as exc:
+        raise GraphIndexRefusedError(str(exc)) from None
+    if (evidence := current()) is not None:
+        evidence.record("revocation.acquired", acquisition="graph_search_index",
+                        **overlay.mark.receipt())
     source_cov = await source_coverage(source_url, model_id, require_vectors=require_vectors)
     target = create_sql_engine(database_url)
     source = create_readonly_sql_engine(source_url)
@@ -391,6 +423,9 @@ async def index_sandbox(
     image: IndexImage | None = None
     coverage: Coverage | None = None
     try:
+        async with target.begin() as dst:
+            if await restore_mark_in(dst) != overlay.digest:
+                await install_revocations_in(dst, overlay)
         cache_key: Hashable = None
         built = None
         seeded_expected: tuple[tuple[object, ...], ...] = ()
@@ -399,7 +434,7 @@ async def index_sandbox(
                 seeded_expected = await _expected_rows(conn)
                 state_digest = _state_digest(await _source_adoption(src, seeded_expected, model))
             cache_key = (
-                source_url, model, key, _keys_digest(seeded_expected), state_digest,
+                source_url, model, key, overlay.digest, _keys_digest(seeded_expected), state_digest,
             )
             built = cache.get(cache_key)
         if built is not None:

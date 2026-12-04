@@ -78,6 +78,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.infra.sql.aggregate_writes import AggregateWrites, rollup_key
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationsUnavailableError,
+    install_revocations_in,
+    read_revocations_in,
+)
 from nora.infra.sql.history import (
     APPEND_ONLY,
     CAPTURE_SETTING,
@@ -603,7 +609,10 @@ async def _refuse_a_target_that_holds_rows(conn: AsyncConnection) -> None:
         )
 
 
-async def seed(source: AsyncEngine, target: AsyncEngine, at: datetime) -> SeedReport:
+async def seed(
+    source: AsyncEngine, target: AsyncEngine, at: datetime, *,
+    revocations: RestoreRevocations | None = None,
+) -> SeedReport:
     """Copy every restorable store as of `at` from `source` into `target`.
 
     `target` must be a different, migrated database whose restorable tables
@@ -631,6 +640,11 @@ async def seed(source: AsyncEngine, target: AsyncEngine, at: datetime) -> SeedRe
             )
         await dst.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
         await _refuse_a_target_that_holds_rows(dst)
+        try:
+            overlay = revocations if revocations is not None else await read_revocations_in(src)
+            await install_revocations_in(dst, overlay)
+        except RevocationsUnavailableError as exc:
+            raise SnapshotRefusedError(str(exc)) from exc
         computed = AggregateWrites(SqlCognitiveGraph(target), None)
         for table in copied_tables():
             if table in APPEND_ONLY and not await _has_table(src, table):

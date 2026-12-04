@@ -1,0 +1,191 @@
+"""Current revocation proofs for a historical cut, without exporting content."""
+
+import asyncio
+import hashlib
+import json
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, GRAPH_SEARCH
+from nora.infra.sql.engine import create_readonly_sql_engine
+from nora.memory import ITEM_SOURCES
+
+_MARK = "_source_mark"
+_BOUND = 100_000
+
+
+class RevocationsUnavailableError(ValueError):
+    """Current graph revocations could not be proved for this cut."""
+
+
+@dataclass(frozen=True, slots=True)
+class RevocationMark:
+    revision: str
+    count: int
+    latest: datetime | None
+
+    def receipt(self) -> dict[str, object]:
+        return {
+            "revision": self.revision, "count": self.count,
+            "latest": self.latest.isoformat() if self.latest is not None else None,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class RestoreRevocations:
+    mark: RevocationMark
+    keys: tuple[tuple[str, str, str], ...]
+    digest: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        data = json.dumps([self.mark.receipt(), self.keys], separators=(",", ":"))
+        object.__setattr__(self, "digest", hashlib.sha256(data.encode()).hexdigest())
+
+
+# Shares the historical-cut source's server and credentials. Production
+# sources use the *_eval convention enforced by the eval CLI.
+def authority_url(source_url: str) -> str:
+    parsed = make_url(source_url)
+    name = parsed.database or ""
+    if name.endswith("_eval"):
+        return parsed.set(database=name.removesuffix("_eval")).render_as_string(
+            hide_password=False,
+        )
+    return source_url
+
+
+async def capture_restore_revocations(
+    source_url: str, previous: RestoreRevocations | None = None,
+) -> RestoreRevocations:
+    engine = create_readonly_sql_engine(source_url)
+    try:
+        async with asyncio.timeout(15), engine.begin() as conn:
+            await conn.execute(sa.text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
+            return await read_revocations_in(conn, previous)
+    except (SQLAlchemyError, OSError, TimeoutError) as exc:
+        raise RevocationsUnavailableError("the current revocation source is unavailable") from exc
+    finally:
+        await engine.dispose()
+
+
+async def read_revocations_in(
+    conn: AsyncConnection, previous: RestoreRevocations | None = None,
+) -> RestoreRevocations:
+    revision = (await conn.scalars(sa.text("SELECT version_num FROM alembic_version"))).one()
+    modern = await conn.scalar(sa.text("SELECT to_regclass('forget_request') IS NOT NULL"))
+    if not modern:
+        row = (await conn.execute(sa.text(
+            "SELECT count(*), max(recorded_at) FROM profile_dispute"
+        ))).one()
+        mark = RevocationMark(revision, *row)
+        if mark.count or (previous is not None and previous.mark != mark):
+            raise RevocationsUnavailableError(
+                "the legacy profile dispute mark changed or has rows; the cut is unavailable"
+            )
+        return previous or RestoreRevocations(mark, ())
+
+    mark = await _graph_mark(conn, revision)
+    if previous is not None and previous.mark == mark:
+        return previous
+    if mark.count > _BOUND:
+        raise RevocationsUnavailableError("the current revocation set exceeds the restore bound")
+    keys = await _graph_keys(conn) if mark.count else ()
+    return RestoreRevocations(mark, keys)
+
+
+async def _graph_mark(conn: AsyncConnection, revision: str) -> RevocationMark:
+    row = (await conn.execute(sa.text("""
+        SELECT count(*), max(revoked_at) FROM (
+            SELECT coalesce(h.recorded_at, f.asserted_at) AS revoked_at FROM forget_request f
+            LEFT JOIN row_history h ON h.table_name = 'forget_request' AND h.superseded_at IS NULL
+                AND h.row_key = jsonb_build_object('id', f.id)
+            WHERE f.state = 'live'
+            UNION ALL
+            SELECT coalesce(h.recorded_at, c.asserted_at) FROM claim c
+            LEFT JOIN row_history h ON h.table_name = 'claim' AND h.superseded_at IS NULL
+                AND h.row_key = jsonb_build_object('id', c.id, 'unit', c.unit)
+            WHERE c.state = 'hidden'
+            UNION ALL
+            SELECT to_timestamp(hidden_at / 1000.0) FROM messages WHERE hidden_at IS NOT NULL
+        ) marks
+    """))).one()
+    return RevocationMark(revision, *row)
+
+
+async def _graph_keys(conn: AsyncConnection) -> tuple[tuple[str, str, str], ...]:
+    rows = (await conn.execute(sa.text("""
+        WITH RECURSIVE target(unit, id) AS (
+            (SELECT unit, unnest(targets) FROM forget_request WHERE state = 'live'
+             UNION SELECT unit, id FROM claim WHERE state = 'hidden')
+            UNION
+            SELECT parent.unit, parent.replaces FROM claim parent
+            JOIN target t ON (parent.unit, parent.id) = (t.unit, t.id)
+            WHERE parent.replaces IS NOT NULL
+        ), revoked(unit, id) AS (
+            SELECT unit, id FROM target
+            UNION
+            SELECT child.unit, child.id FROM claim child
+            JOIN revoked r ON (child.unit, child.replaces) = (r.unit, r.id)
+        ), messages_denied(unit, id, media) AS (
+            SELECT m.unit, m.id::text, m.media_json FROM messages m
+                WHERE m.hidden_at IS NOT NULL
+            UNION
+            SELECT m.unit, m.id::text, m.media_json FROM messages m
+            JOIN revoked r ON (m.unit, m.graph_id) = (r.unit, r.id)
+            UNION
+            SELECT r.unit, h.image->>'id', h.image->>'media_json' FROM revoked r
+            JOIN row_history h ON h.table_name = 'messages'
+              AND (h.image->>'unit', h.image->>'graph_id') = (r.unit, r.id)
+        )
+        SELECT unit, 'graph' AS key_kind, id AS key_value FROM revoked
+        UNION SELECT unit, 'messages', id FROM messages_denied
+        UNION SELECT r.unit, h.table_name, h.image->>'id' FROM revoked r
+             JOIN row_history h ON h.table_name = ANY(:native_sources)
+              AND (h.image->>'unit', h.image->>'graph_id') = (r.unit, r.id)
+             WHERE h.image->>'id' IS NOT NULL
+        UNION SELECT unit, 'media_objects', attachment->>'sha256' FROM messages_denied
+             JOIN LATERAL jsonb_array_elements(coalesce(nullif(media, ''), '[]')::jsonb)
+                 attachment ON jsonb_typeof(attachment) = 'object'
+             WHERE attachment->>'sha256' IS NOT NULL
+        ORDER BY 1, 2, 3 LIMIT :limit
+    """), {"limit": _BOUND + 1, "native_sources": list(ITEM_SOURCES)})).all()
+    if len(rows) > _BOUND or any(not key for row in rows for key in row):
+        raise RevocationsUnavailableError("the current revocation targets are incomplete")
+    return tuple((str(row[0]), str(row[1]), str(row[2])) for row in rows)
+
+
+async def restore_mark_in(conn: AsyncConnection) -> str | None:
+    rows = GRAPH_RESTORE_REVOCATION.c
+    value = await conn.scalar(sa.select(rows.key_value).where(
+        rows.unit == "", rows.key_kind == _MARK,
+    ))
+    return None if value is None else str(json.loads(value)["digest"])
+
+
+async def install_revocations_in(conn: AsyncConnection, overlay: RestoreRevocations) -> None:
+    """Replace the restore overlay on a private target before content is read."""
+    table = GRAPH_RESTORE_REVOCATION
+    await conn.execute(sa.delete(table))
+    mark = json.dumps({"digest": overlay.digest, **overlay.mark.receipt()})
+    await conn.execute(sa.insert(table), [
+        {"unit": unit, "key_kind": kind, "key_value": key}
+        for unit, kind, key in (*overlay.keys, ("", _MARK, mark))
+    ])
+    await conn.execute(sa.delete(GRAPH_SEARCH).where(sa.func.nora_graph_revoked(
+        GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.graph_id,
+    )))
+
+
+def graph_visible(table: sa.Table, *, unit: Any = None) -> sa.ColumnElement[bool]:
+    """Guard a held or current native row even when it had no graph identity at the cut."""
+    columns = table.c
+    scope = columns.unit if unit is None else sa.func.coalesce(columns.unit, unit)
+    return ~sa.func.nora_graph_revoked(
+        scope, columns.graph_id, table.name, sa.cast(columns.id, sa.Text),
+    )

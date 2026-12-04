@@ -150,6 +150,8 @@ _HELD = sa.text(
     "SELECT image FROM row_history WHERE table_name = :t "
     "AND row_key = CAST(:k AS jsonb) AND recorded_at <= :at "
     "AND (superseded_at IS NULL OR superseded_at > :at) AND op <> 'delete' "
+    "AND NOT nora_graph_revoked(:unit, image->>'graph_id', :t, "
+    "coalesce(image->>'id', image->>'sha256')) "
     "ORDER BY recorded_at DESC, id DESC LIMIT 1"
 )
 #: Every version of a table open at `:at` whose image matches a predicate on
@@ -199,7 +201,7 @@ async def evidence_at(
 
             async def held(table: str, key: dict[str, Any]) -> dict[str, Any]:
                 image = (await conn.execute(_HELD, {
-                    "t": table, "k": json.dumps(key), "at": at,
+                    "t": table, "k": json.dumps(key), "at": at, "unit": subject.unit,
                 })).scalar_one_or_none()
                 if image is None:
                     raise EvidenceUnavailableError(
@@ -321,7 +323,8 @@ async def _window(conn: Any, *, unit: str, at: datetime, days: int) -> tuple[Hel
     build_id = await _current_build(conn, at=at)
     since = _ms(at) - days * _DAY_MS
     rows = (await conn.execute(sa.text(
-        _OPEN_VERSIONS + "image->>'unit' = :u AND (image->>'build_id')::bigint = :b"
+        _OPEN_VERSIONS + "image->>'unit' = :u AND (image->>'build_id')::bigint = :b "
+        "AND NOT nora_graph_revoked(:u, image->>'graph_id', :t, image->>'id')"
     ), {"t": "rollup_outing", "at": at, "u": unit, "b": build_id})).scalars().all()
     held = [_outing(dict(r)) for r in rows]
     return tuple(sorted(

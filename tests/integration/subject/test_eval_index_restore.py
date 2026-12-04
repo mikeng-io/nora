@@ -2,28 +2,40 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from contextlib import AsyncExitStack
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
+from alembic import command
+from sqlalchemy.engine import make_url
 
 from evals.case import World
 from evals.outcome import ERROR, PASS
 from evals.plan import read_source_cut
 from nora import memory as memory_area
+from nora.domain.record_query import RecordQuery
 from nora.infra.embedder import DIMENSIONS, fingerprint
 from nora.infra.sql import create_sql_engine, graph_search_embed
-from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, GRAPH_SEARCH, REGISTRY
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.item_registration import item_graph_id
-from nora.infra.sql.schema import MESSAGES, ROW_HISTORY
+from nora.infra.sql.migrations_runner import alembic_config
+from nora.infra.sql.record_query import SqlRecordQuery
+from nora.infra.sql.schema import MESSAGES, PROFILE_DISPUTE, ROW_HISTORY
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.persons import load_persons
 from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency
-from nora.subject.eval_evidence import read_events
-from nora.subject.sandbox import eval_host_lock, sandbox_database
+from nora.subject.eval_evidence import EvidenceError, read_events
+from nora.subject.evidence import EvidenceUnavailableError, evidence_at
+from nora.subject.sandbox import _sibling, eval_host_lock, sandbox_database
 from nora.subject.sandbox_registration import RegisteredTemplates
+from tests.infra.test_item_registration import _registration
 from tests.integration.subject.eval_runner_support import (
     ADA,
     CUT_MS,
@@ -47,6 +59,144 @@ MESSAGE_ID = 1
 GRAPH_ID = item_graph_id("messages", (MESSAGE_ID,), UNIT)
 BODY = "The generated telescope has a copper lens."
 VECTOR = [1.0, *([0.0] * (DIMENSIONS - 1))]
+
+
+def _request_template(templates, source_url, pg_template):
+    at = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+    return templates.get(
+        source_url, at, blank=pg_template, policy=POLICY, identity=IDENTITY, channels=None,
+    )
+
+
+async def _deferred_forget(url):
+    engine = create_sql_engine(url)
+    try:
+        intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+        await intake.forget(
+            unit=UNIT, author="miles_novak", targets=(GRAPH_ID,), at=datetime.now(UTC),
+        )
+    finally:
+        await engine.dispose()
+
+
+async def test_post_cut_revocation_blocks_registration_indexing(pg_url, pg_template, tmp_path):
+    await _cut_before_registration(pg_url, tmp_path)
+    name = make_url(pg_url).database
+    async with AsyncExitStack() as stack:
+        clone = await stack.enter_async_context(sandbox_database(
+            pg_url, template=name, name=f"{name}_eval", disconnect_template=False,
+        ))
+        templates = RegisteredTemplates(stack)
+        with evidence_run(tmp_path) as evidence:
+            older = await _request_template(templates, clone, pg_template)
+            await _deferred_forget(pg_url)
+            current = await _request_template(templates, clone, pg_template)
+            again = await _request_template(templates, clone, pg_template)
+        assert older != current == again
+        marks = [r for r in read_events(evidence.path)
+                 if r.get("acquisition") == "registered_template"]
+        assert [r["count"] for r in marks] == [0, 1, 1]
+        assert GRAPH_ID not in json.dumps(marks)
+        restored = create_sql_engine(_sibling(clone, current))
+        try:
+            async with restored.connect() as conn:
+                native = (await conn.execute(sa.select(
+                    MESSAGES.c.graph_id, MESSAGES.c.body,
+                ).where(MESSAGES.c.id == MESSAGE_ID))).one()
+                assert tuple(native) == (None, BODY)
+                assert not await graph_search_embed.pick(conn, limit=2, now_ms=CUT_MS)
+                assert not await conn.scalar(sa.select(sa.exists().where(
+                    GRAPH_SEARCH.c.text.contains(BODY),
+                )))
+        finally:
+            await restored.dispose()
+
+
+async def test_restored_floor_and_evidence_apply_revocations(pg_url, pg_template, tmp_path):
+    await _source_message(pg_url)
+    await _deferred_forget(pg_url)
+    cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+    async with AsyncExitStack() as stack:
+        with evidence_run(tmp_path):
+            template = await _request_template(RegisteredTemplates(stack), pg_url, pg_template)
+        target = _sibling(pg_url, template)
+        restored = create_sql_engine(target)
+        restored.update_execution_options(item_registration=_registration())
+        try:
+            obligation = memory_area.DebriefObligation(
+                UNIT, ":".join(ROOM), "generated-pass", "wake", None, cut,
+                first_message_id=MESSAGE_ID, last_message_id=MESSAGE_ID,
+            )
+            assert await memory_area.wire.debrief_store(restored).room_messages(obligation) == ()
+            scope = RecordQuery((ROOM,), CUT_MS - 2000, CUT_MS + 1, text="copper lens")
+            hits, more, near = await SqlRecordQuery(restored).query(scope, as_of_ms=CUT_MS)
+            assert (hits, more, near) == ((), False, frozenset())
+            subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=target)
+            with pytest.raises(EvidenceUnavailableError, match="held no messages row"):
+                await evidence_at(subject, at=cut, messages=(MESSAGE_ID,))
+        finally:
+            await restored.dispose()
+
+
+async def _pre_cutover_source(url):
+    await asyncio.to_thread(command.downgrade, alembic_config(url), "0163_managed_history")
+
+
+async def test_zero_legacy_disputes_reuse_an_empty_overlay(pg_url, pg_template, tmp_path):
+    await _pre_cutover_source(pg_url)
+    async with AsyncExitStack() as stack:
+        templates = RegisteredTemplates(stack)
+        with evidence_run(tmp_path) as evidence:
+            first = await _request_template(templates, pg_url, pg_template)
+            assert await _request_template(templates, pg_url, pg_template) == first
+        assert [r["count"] for r in read_events(evidence.path)
+                if r.get("acquisition") == "registered_template"] == [0, 0]
+        restored = create_sql_engine(_sibling(pg_url, first))
+        try:
+            async with restored.connect() as conn:
+                assert not await conn.scalar(sa.select(sa.exists().where(
+                    GRAPH_RESTORE_REVOCATION.c.unit != "",
+                )))
+        finally:
+            await restored.dispose()
+
+
+async def test_late_legacy_dispute_refuses_acquisition(pg_url, pg_template, tmp_path):
+    await _pre_cutover_source(pg_url)
+    async with AsyncExitStack() as stack:
+        templates = RegisteredTemplates(stack)
+        with evidence_run(tmp_path) as evidence:
+            await _request_template(templates, pg_url, pg_template)
+            engine = create_sql_engine(pg_url)
+            try:
+                async with engine.begin() as conn:
+                    await conn.execute(PROFILE_DISPUTE.insert().values(
+                        id=str(uuid4()), profile_key="generated", disputed_by="generated",
+                        kind="forget", claim="synthetic dispute", message_id=1,
+                        unit=UNIT, written_at=CUT_MS + 1,
+                    ))
+            finally:
+                await engine.dispose()
+            with pytest.raises(EvidenceError, match="legacy profile dispute mark"):
+                await _request_template(templates, pg_url, pg_template)
+        assert [r["kind"] for r in read_events(evidence.path)].count("registration.restored") == 1
+
+
+async def test_unreachable_revocation_source_refuses_cached_cut(
+    pg_url, pg_template, tmp_path, monkeypatch,
+):
+    async with AsyncExitStack() as stack:
+        templates = RegisteredTemplates(stack)
+        with evidence_run(tmp_path):
+            await _request_template(templates, pg_url, pg_template)
+            unreadable = make_url(pg_url).set(database=f"missing_{uuid4().hex}").render_as_string(
+                hide_password=False,
+            )
+            monkeypatch.setattr(
+                "nora.subject.sandbox_registration.authority_url", lambda _: unreadable,
+            )
+            with pytest.raises(EvidenceError, match="current revocation source is unavailable"):
+                await _request_template(templates, pg_url, pg_template)
 
 
 @pytest.fixture(autouse=True)

@@ -209,6 +209,7 @@ def visible_to_reads(
             request.unit == c.unit, request.state == "live",
             request.targets.overlap(array(targets)),
         ),
+        ~sa.func.nora_graph_revoked(c.unit, identity),
     )
 
 
