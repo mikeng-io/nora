@@ -35,8 +35,8 @@ from nora.domain.music import (
     MusicSessionStore,
     QueuedTrack,
 )
-from nora.domain.prompt import one_line
 from nora.domain.ports import ResolvedTrack, TrackSource
+from nora.domain.prompt import one_line
 
 log = logging.getLogger("nora.music")
 

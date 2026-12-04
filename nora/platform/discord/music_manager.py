@@ -37,8 +37,8 @@ from nora.domain.playback_liveness import (
     PlaybackVerdict,
     judge_playback,
 )
-from nora.domain.prompt import one_line
 from nora.domain.ports import TrackSource
+from nora.domain.prompt import one_line
 from nora.platform.discord import music_messages as m
 from nora.platform.discord.music_player import (
     MusicPlayer,
