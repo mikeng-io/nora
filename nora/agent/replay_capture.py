@@ -349,6 +349,24 @@ def record_served_headers(response: Any) -> dict[str, Any]:
     return headers
 
 
+def _served_model(
+    headers: dict[str, Any], payloads: list[Any], *, stream: bool,
+) -> tuple[str | None, str | None]:
+    """The gateway's served model: its header, else the one model a stream's chunks name.
+
+    The gateway omits `x-omniroute-model` on streamed responses; its chunks carry
+    the served `model`, beside `keepalive` chunks that name none. More than one
+    named model is ambiguous and reads as unknown.
+    """
+    if value := headers.get("x-omniroute-model"):
+        return str(value), "header"
+    if not stream:
+        return None, None
+    named = {str(p["model"]) for p in payloads
+             if isinstance(p, dict) and p.get("model") and p.get("model") != "keepalive"}
+    return (named.pop(), "stream") if len(named) == 1 else (None, None)
+
+
 class WireAttempt:
     """One physical dispatch, bound to its span and private recorder at dispatch."""
 
@@ -422,9 +440,12 @@ class WireAttempt:
         except UnicodeError:
             pass
         latency_ns = time.monotonic_ns() - self.started
+        served, served_source = _served_model(self.headers, payloads, stream=self.stream)
         common = {
             "headers": self.headers,
-            "identity_availability": "observed" if all(self.headers.values()) else "unavailable",
+            "served_model": served,
+            "served_source": served_source,
+            "identity_availability": "observed" if served else "unavailable",
             "latency_ns": latency_ns,
             "model_role": self.role,
             "status": self.status,
