@@ -1,6 +1,7 @@
 """Search projection and downstream text custody for live graph writes."""
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import sqlalchemy as sa
 
@@ -107,3 +108,29 @@ async def test_deferred_forget_evicts_search_and_blocks_worker_inputs(engine, ll
     good = await _message(engine, "synthetic permitted control")
     assert await worker(engine, url).run_once() == 1
     assert (await _graph_row(engine, good))["embedding"] is not None
+
+
+async def test_forget_can_commit_while_embedder_is_running(engine, llama):
+    _, url = llama
+    gid = await _message(engine, "synthetic embedder in flight")
+    async with engine.connect() as conn:
+        picked, = await graph_search_embed.pick(conn, limit=10, now_ms=1_800_000_000_000)
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+
+    async def embed_document(text):
+        assert text == picked.text
+        async with engine.begin() as conn:
+            # Check the actual visibility lock key used by the migration.
+            lock = await conn.scalar(sa.text("""
+                SELECT pg_try_advisory_xact_lock(hashtextextended(
+                    jsonb_build_array(CAST(:unit AS text), CAST(:id AS text))::text, 781507
+                ))
+            """), {"unit": _UNIT, "id": gid})
+            assert lock
+        await intake.forget(unit=_UNIT, author=_PERSON, targets=(gid,), at=datetime.now(UTC))
+        return SimpleNamespace(vector=_WORKER_STATE["embedding"], truncated=False)
+
+    job = worker(engine, url)
+    job._embedder = SimpleNamespace(embed_document=embed_document)
+    assert await job._one(picked) is None
+    assert gid not in await _indexed(engine)
