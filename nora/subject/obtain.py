@@ -477,6 +477,10 @@ def _baseline(cfg: Config, workdir: Path) -> Config:
     cfg = _with(cfg, "store.data_dir", workdir)
     # Nor in the deployment's object bucket: blobs stay in that directory.
     cfg = _with(cfg, "media.rustfs.enabled", False)
+    # A subject never refreshes the deployment's media logins on a schedule:
+    # the issuer rotates the refresh token production holds.
+    cfg = _with(cfg, "image_gen.xai.keepalive", False)
+    cfg = _with(cfg, "image_gen.openai_codex.keepalive", False)
     # Each composed subject owns its journal lock, just like its database
     # and media. The deployment's computer state cannot be shared by draws.
     cfg = _with(cfg, "computer.state_dir", str(workdir / "state"))

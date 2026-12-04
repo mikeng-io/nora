@@ -77,6 +77,9 @@ def test_image_oauth_issuers_and_state_reach_both_kept_lanes(
             "image_gen.state_dir": str(state),
             "image_gen.xai.issuer_url": "http://xai.generated.invalid",
             "image_gen.openai_codex.issuer_url": "http://codex.generated.invalid",
+            # Off in the baseline; a caller that owns the issuers turns it back on.
+            "image_gen.xai.keepalive": True,
+            "image_gen.openai_codex.keepalive": True,
         },
     ))
     wiring = images(cfg, Metrics())
@@ -101,3 +104,10 @@ def test_a_subject_never_writes_the_deployments_object_bucket(example_config_pat
         database_url="sqlite://", workdir=tmp_path / "subject", config=config))
     assert cfg.media.rustfs.enabled is False
     assert cfg.store.data_dir == tmp_path / "subject"
+
+
+def test_a_subject_never_keeps_the_deployments_media_logins_alive(example_config_path, tmp_path):
+    cfg = build_config(SubjectSpec(
+        database_url="sqlite://", workdir=tmp_path / "subject", config=example_config_path))
+    assert cfg.image_gen.xai.keepalive is False
+    assert cfg.image_gen.openai_codex.keepalive is False
