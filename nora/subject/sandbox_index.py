@@ -424,8 +424,11 @@ async def index_sandbox(
     coverage: Coverage | None = None
     try:
         async with target.begin() as dst:
-            if await restore_mark_in(dst) != overlay.digest:
+            installed = await restore_mark_in(dst)
+            if installed is None:
                 await install_revocations_in(dst, overlay)
+            elif installed != overlay.digest:
+                raise GraphIndexRefusedError("source revocations changed during restore acquisition")
         cache_key: Hashable = None
         built = None
         seeded_expected: tuple[tuple[object, ...], ...] = ()

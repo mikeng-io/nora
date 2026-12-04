@@ -35,6 +35,7 @@ from nora.policy import Policy
 from nora.subject.bridge_stubs import GuildChannels
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox import _maintenance, sandbox_as_of
+from nora.subject.sandbox_restore import verify_restored_cut
 
 _LOG = logging.getLogger(__name__)
 
@@ -168,18 +169,31 @@ class RegisteredTemplates:
             key = (source_url, self._source_cut, cut, self._code_sha,
                    _digest(policy), _digest(identity), _digest(snapshot), overlay.digest)
             if key not in self._templates:
-                started = time.monotonic()
-                name = self.database_name(source_url, registered=True)
-                async with AsyncExitStack() as pending:
-                    url, _ = await pending.enter_async_context(
-                        sandbox_as_of(
-                            source_url, cut, template=blank, name=name, revocations=overlay,
-                        ))
-                    await _register(url, cut, loaded_policy, persons, started=started)
-                    owner = pending.pop_all()
-                    self._stack.push_async_callback(owner.aclose)
-                    self._templates[key] = (name, owner)
+                try:
+                    started = time.monotonic()
+                    name = self.database_name(source_url, registered=True)
+                    async with AsyncExitStack() as pending:
+                        url, _ = await pending.enter_async_context(
+                            sandbox_as_of(
+                                source_url, cut, template=blank, name=name, revocations=overlay,
+                            ))
+                        await _register(url, cut, loaded_policy, persons, started=started)
+                        owner = pending.pop_all()
+                        self._stack.push_async_callback(owner.aclose)
+                        self._templates[key] = (name, owner)
+                except RevocationsUnavailableError as exc:
+                    await self._evict(source_url)
+                    raise EvidenceError(str(exc)) from None
             return self._templates[key][0]
+
+    async def verify_trial(self, source_url: str, database_url: str) -> None:
+        async with self._lock:
+            try:
+                await verify_restored_cut(source_url, database_url, acquisition="registered_trial",
+                                          previous=self._revocations.get(authority_url(source_url)))
+            except RevocationsUnavailableError as exc:
+                await self._evict(source_url)
+                raise EvidenceError(str(exc)) from None
 
     async def _evict(self, source_url: str) -> None:
         for key in tuple(self._templates):

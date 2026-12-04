@@ -368,6 +368,7 @@ class Runner:
             url = await stack.enter_async_context(
                 sandbox_database(self.source_url, template=template,
                                  name=templates.database_name(self.source_url)))
+            await templates.verify_trial(self.source_url, url)
             workdir = stack.enter_context(TemporaryDirectory(prefix="nora-eval-trial-"))
             pins = SUBJECT_PINS.overrides()
             overrides = {key: value for key, value in (self.spec.overrides or {}).items()

@@ -9,6 +9,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.infra.sql import create_readonly_sql_engine, snapshot_at
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_revocations import (
     RestoreRevocations as RestoreRevocations,
 )
@@ -16,6 +17,8 @@ from nora.infra.sql.graph_revocations import (
     RevocationsUnavailableError,
     authority_url,
     capture_restore_revocations,
+    install_revocations_in,
+    restore_mark_in,
 )
 from nora.infra.sql.migrations_runner import (
     SourceRevisionMismatchError,
@@ -41,13 +44,52 @@ async def acquire_replay_revocations(source_url: str) -> RestoreRevocations:
     return overlay
 
 
-async def require_renumberable_cut(source_url: str, unit: str) -> None:
+async def require_renumberable_cut(source_url: str, unit: str) -> RestoreRevocations:
     overlay = await capture_restore_revocations(authority_url(source_url))
     if (evidence := current()) is not None:
         evidence.record("revocation.acquired", acquisition="renumbered_snapshot",
                         **overlay.mark.as_revocation_receipt())
     if any(scope in {"", unit} for scope, _, _ in overlay.keys):
         raise ValueError("renumbered snapshot cannot apply current revocations; use a full restore")
+    return overlay
+
+
+async def _fresh_overlay(source_url: str, previous: RestoreRevocations) -> RestoreRevocations:
+    overlay = await capture_restore_revocations(authority_url(source_url), previous)
+    if overlay != previous:
+        raise RevocationsUnavailableError("source revocations changed while acquiring the restore")
+    return overlay
+
+
+async def bind_renumbered_cut(
+    source_url: str, database_url: str, previous: RestoreRevocations,
+) -> None:
+    overlay = await _fresh_overlay(source_url, previous)
+    target = create_sql_engine(database_url)
+    try:
+        async with target.begin() as conn:
+            await install_revocations_in(conn, overlay)
+    finally:
+        await target.dispose()
+
+
+async def verify_restored_cut(
+    source_url: str, database_url: str, *, acquisition: str,
+    previous: RestoreRevocations | None = None,
+) -> None:
+    """Refuse a copied artifact when its installed source proof is no longer current."""
+    target = create_readonly_sql_engine(database_url)
+    try:
+        async with target.connect() as conn:
+            installed = await restore_mark_in(conn)
+    finally:
+        await target.dispose()
+    overlay = await capture_restore_revocations(authority_url(source_url), previous)
+    if overlay.digest != installed:
+        raise RevocationsUnavailableError("source revocations changed while acquiring the restore")
+    if (evidence := current()) is not None:
+        evidence.record("revocation.acquired", acquisition=acquisition,
+                        **overlay.mark.as_revocation_receipt())
 
 
 @contextlib.asynccontextmanager
@@ -101,4 +143,5 @@ async def sandbox_as_of(
             finally:
                 await source.dispose()
                 await target.dispose()
+        await verify_restored_cut(source_url, url, acquisition="sandbox_copy", previous=overlay)
         yield url, report

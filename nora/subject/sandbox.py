@@ -138,7 +138,7 @@ from nora.persons import Persons
 from .knowledge import AccountSeed, Knowledge, Message, NoteSeed, ReminderSeed, know
 from .obtain import Subject
 from .run_id import new_run_id
-from .sandbox_restore import require_renumberable_cut
+from .sandbox_restore import bind_renumbered_cut, require_renumberable_cut, verify_restored_cut
 from .sandbox_restore import sandbox_as_of as sandbox_as_of
 
 __all__ = [
@@ -902,7 +902,7 @@ async def sandbox_from_snapshot(
             "every age the model sees is measured against the wrong instant"
         )
     platform, conversation_id = subject.room
-    await require_renumberable_cut(source_url, subject.unit)
+    revocations = await require_renumberable_cut(source_url, subject.unit)
     engine = create_readonly_sql_engine(source_url)
     try:
         shot = await snapshot(
@@ -927,6 +927,7 @@ async def sandbox_from_snapshot(
             f"before {before_ms}; a moment before the room's first line is "
             "not a moment, and an unknown id reads exactly the same"
         )
+    await bind_renumbered_cut(source_url, subject.database_url, revocations)
     written = await know(
         subject, as_knowledge(shot), now_ms=before_ms,
         leave_room_for_arrival=leave_room_for_arrival,
@@ -1037,6 +1038,7 @@ async def restored_room(
             f"{len(held - restored)} missing); a full restore copies ids "
             "verbatim, so the row map is the identity only when the two agree"
         )
+    await verify_restored_cut(source_url, subject.database_url, acquisition="restored_room")
     join: MediaJoin = subject.deps.media_join
     shown = await join.enrich(
         await subject.deps.audit.recent(conversation_id=conversation_id, limit=len(held)),

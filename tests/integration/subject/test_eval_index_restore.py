@@ -34,7 +34,13 @@ from nora.persons import load_persons
 from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.evidence import EvidenceUnavailableError, evidence_at
-from nora.subject.sandbox import _sibling, eval_host_lock, sandbox_as_of, sandbox_database
+from nora.subject.sandbox import (
+    _sibling,
+    eval_host_lock,
+    restored_room,
+    sandbox_as_of,
+    sandbox_database,
+)
 from nora.subject.sandbox_index import GraphIndexRefusedError, IndexCache, index_sandbox
 from nora.subject.sandbox_registration import RegisteredTemplates
 from tests.infra.test_item_registration import _registration
@@ -115,7 +121,58 @@ async def test_post_cut_revocation_blocks_registration_indexing(pg_url, pg_templ
             await restored.dispose()
 
 
-async def test_index_cache_rechecks_revocation_before_reusing_a_cut(pg_url, monkeypatch):
+async def test_forget_during_copy_refuses_before_registration(pg_url, pg_template, tmp_path,
+                                                             monkeypatch):
+    from nora.subject import sandbox_restore
+
+    await _cut_before_registration(pg_url, tmp_path)
+    seed = sandbox_restore.snapshot_at.seed
+    copies = []
+
+    async def forget_after_copy(source, target, at, **kwargs):
+        report = await seed(source, target, at, **kwargs)
+        copies.append(target.url.database)
+        await _deferred_forget(pg_url)
+        return report
+
+    monkeypatch.setattr(sandbox_restore.snapshot_at, "seed", forget_after_copy)
+    async with AsyncExitStack() as stack:
+        templates = RegisteredTemplates(stack)
+        with evidence_run(tmp_path) as evidence, pytest.raises(
+            EvidenceError, match="revocations changed",
+        ):
+            await _request_template(templates, pg_url, pg_template)
+        assert not templates._templates
+        assert not any(r["kind"] == "registration.restored" for r in read_events(evidence.path))
+    (database,) = copies
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.connect() as conn:
+            assert not await conn.scalar(sa.text(
+                "SELECT EXISTS (SELECT FROM pg_database WHERE datname = :name)"
+            ), {"name": database})
+    finally:
+        await engine.dispose()
+
+
+async def test_restored_room_rechecks_authority_before_transcript_read(pg_url, pg_template):
+    await _source_message(pg_url)
+    cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+
+    async def stale_transcript(**kwargs):
+        pytest.fail("read the restored transcript after its source revocations moved")
+
+    async with sandbox_as_of(pg_url, cut, template=pg_template) as (url, _):
+        await _deferred_forget(pg_url)
+        deps = SimpleNamespace(clock=lambda: cut, audit=SimpleNamespace(recent=stale_transcript),
+                               media_join=SimpleNamespace(enrich=None))
+        subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=url, deps=deps)
+        with pytest.raises(ValueError, match="revocations changed"):
+            await restored_room(subject, source_url=pg_url, before_ms=CUT_MS)
+
+
+async def test_index_cache_rechecks_revocation_before_reusing_a_cut(pg_url, pg_template,
+                                                                  monkeypatch):
     await _source_message(pg_url)
     name = make_url(pg_url).database
     cache = IndexCache()
@@ -135,6 +192,12 @@ async def test_index_cache_rechecks_revocation_before_reusing_a_cut(pg_url, monk
         assert first.coverage.embedded == 1 and not first.reused
         assert (await acquire()).reused
         await _deferred_forget(pg_url)
+        with pytest.raises(GraphIndexRefusedError, match="revocations changed"):
+            await acquire()
+        assert not cache._entries
+        target, _ = await stack.enter_async_context(sandbox_as_of(
+            cut, datetime.fromtimestamp(CUT_MS / 1000, UTC), template=pg_template,
+        ))
         after = await acquire()
         assert not after.reused
         assert (after.coverage.embedded, after.coverage.owed, after.coverage.given_up) == (0, 0, 0)
