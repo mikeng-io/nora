@@ -111,7 +111,7 @@ def _subject_identities(events: list[dict[str, Any]]) -> set[str | None]:
                 or row.get("transport_attempt_id") not in finished
                 or not 200 <= row["status"] < 300):
             continue
-        value = row["headers"].get("x-omniroute-model")
+        value = row.get("served_model")
         served.add(value if isinstance(value, str) and value.strip() else None)
     return served
 

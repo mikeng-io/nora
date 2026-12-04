@@ -732,3 +732,64 @@ async def test_canonical_judge_captures_one_physical_attempt(evidence_root):
     recorded, = [e for e in chat["events"] if e["name"] == "nora.model.request"]
     assert recorded["attributes"]["nora.model.request.body"] == request.content.decode()
     assert sum(e.get("name") == "nora.model.request" for e in events) == 1
+
+
+@pytest.mark.parametrize(("headers", "expected"), [
+    ({}, ("generated-served", "stream")),
+    ({"x-omniroute-model": "generated-header"}, ("generated-header", "header")),
+])
+async def test_a_streamed_response_names_its_served_model_without_the_header(
+    evidence_root, headers, expected,
+):
+    from pydantic import BaseModel
+
+    from evals.runner import _subject_identities
+    from nora.agent.structured import ask_structured
+    from nora.subject.eval_evidence import read_events
+
+    class GeneratedResult(BaseModel):
+        value: int
+
+    async def respond(request):
+        body = json.loads(request.content)
+        if "response_format" in body:
+            return httpx.Response(200, headers={"x-omniroute-model": "generated-header"}, json={
+                "id": "generated", "object": "chat.completion", "created": 0,
+                "model": "generated-model", "choices": [{"index": 0, "finish_reason": "stop",
+                    "message": {"role": "assistant", "content": '{"value":6}'}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15}})
+        delta = {"role": "assistant", "tool_calls": [{
+            "index": 0, "id": "generated-schema", "type": "function", "function": {
+                "name": body["tools"][0]["function"]["name"], "arguments": '{"value":6}'}}]}
+        chunks = [
+            {"id": "generated", "object": "chat.completion.chunk", "model": "keepalive",
+             "choices": []},
+            {"id": "generated", "object": "chat.completion.chunk", "model": "generated-served",
+             "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+            {"id": "generated", "object": "chat.completion.chunk", "model": "generated-served",
+             "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+             "usage": {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15}},
+        ]
+        data = "".join("data: " + json.dumps(chunk) + "\n\n" for chunk in chunks)
+        return httpx.Response(200, headers={"content-type": "text/event-stream", **headers},
+                              content=data + "data: [DONE]\n\n")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+        client = factory.create_client(base_url="https://generated.invalid/v1",
+                                       api_key="generated", http_client=transport)
+        model = factory.create_model_provider(model="generated-model", max_tokens=100,
+                                              temperature=0, client=client, tool_choice="auto")
+        with eval_host_lock() as fd:
+            evidence = capture(fd)
+            with evidence.capture(trace.get_tracer_provider()):
+                await ask_structured(
+                    model=model, prompt="Generated question", schema=GeneratedResult,
+                    system_prompt="Generated instruction", timeout_seconds=5)
+        await client.close()
+    events = read_events(evidence.path)
+    streamed = [e for e in events if e["kind"] == "transport_response"
+                and e["response"].get("object") == "chat.completion.chunk"]
+    assert streamed
+    assert {(e["served_model"], e["served_source"]) for e in streamed} == {expected}
+    assert {e["identity_availability"] for e in streamed} == {"observed"}
+    assert expected[0] in _subject_identities(events)
