@@ -1,28 +1,28 @@
 {
-  "version": "v7.21.12",
-  "commit": "0789e5a7cf5435246411057caa4a4d6407073bb3",
+  "version": "v7.21.13",
+  "commit": "bc44d3d08c92a2329bc60ac37feccc3f21e5e008",
   "channel": "release",
   "services": {
-    "http-egress": "ghcr.io/mikeng-io/nora-http-egress@sha256:187625c4b6e1db78bd386306a44a2cd4063b3580d4ac52f5087551c342f5a3fa",
-    "nora": "ghcr.io/mikeng-io/nora-nora@sha256:481c42b2e3d2260b5a6ceed4178706d71d20b0939f8d9d5a824a6b1f938bcd51",
+    "http-egress": "ghcr.io/mikeng-io/nora-http-egress@sha256:10e9b0153ff6ea7745b3f654f497f92d7163b597ce6aa7ed451ed05c062a6c99",
+    "nora": "ghcr.io/mikeng-io/nora-nora@sha256:1f9ac7eb30fb4f9f366a15bd83007e1ee96c6e1ef8a1c4574d981f094fd520d6",
     "app": "ghcr.io/mikeng-io/nora-app@sha256:cbdfbe8112d345a80595627963308b8a52256e0d2d16103097e4befb7931f29a",
-    "stt": "ghcr.io/mikeng-io/nora-stt@sha256:0f34fe4cbab615d0d2b2e4787a07b35e314c2386e8b42d852e5b128b4905a4d1",
-    "voice-sidecar": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:dc0b41b45ba89565639aa4a501c2c4a1a0ef1cc1cd66c93f1086512c88bcc1d2",
+    "stt": "ghcr.io/mikeng-io/nora-stt@sha256:653d66d50d52405f1c45f46c2b02f82508c0389cd6c3c2f5118912f97d1db8bb",
+    "voice-sidecar": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:2b79894d17f1fe038232c353f5e1f44634be5aafa1601673c0d8284ce3f157d7",
     "voice-wake": "ghcr.io/mikeng-io/nora-voice-wake@sha256:6cae0a3aec08cea48624a9a9d25832f4d87a28f86657ed8dba682ac9445d899e",
     "signal-bridge": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:69df19222a4f29e812ee953a459cce7ad0c067d0577842da672e3e7c9d7ed339",
     "discord-bridge": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:ec06c16f3057a829d2e37a0e881011e4cbe163585736bc5d78dcda05ba189635",
-    "whatsapp-bridge": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:7cfcc59788ef15ca95d0d5d9e8e42fffe87e2ae5d5d0d74bacf68c1405f59b84",
-    "instagram-bridge": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:32d14eb4dea546ec1a28ea925b7cf2da7da7a1a680bb92b84b9c6f57df4b1a23",
+    "whatsapp-bridge": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:55fecd34028718bef9f747819dcccea407888ecc6344e8c3649ba64be95227bf",
+    "instagram-bridge": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:655c9aaf518ed93d7e9660bfc08500c978642dc74b6c4441366173d57665661e",
     "bridge-projection": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:0da0f3fb45af1a8098bcb10cdc833b458e3e425cd6524f28adc7beefc697b736",
-    "presence": "ghcr.io/mikeng-io/nora-nora@sha256:481c42b2e3d2260b5a6ceed4178706d71d20b0939f8d9d5a824a6b1f938bcd51",
-    "analytics": "ghcr.io/mikeng-io/nora-nora@sha256:481c42b2e3d2260b5a6ceed4178706d71d20b0939f8d9d5a824a6b1f938bcd51"
+    "presence": "ghcr.io/mikeng-io/nora-nora@sha256:1f9ac7eb30fb4f9f366a15bd83007e1ee96c6e1ef8a1c4574d981f094fd520d6",
+    "analytics": "ghcr.io/mikeng-io/nora-nora@sha256:1f9ac7eb30fb4f9f366a15bd83007e1ee96c6e1ef8a1c4574d981f094fd520d6"
   },
   "artifacts": {
     "http-egress": {
       "name": "http-egress",
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:187625c4b6e1db78bd386306a44a2cd4063b3580d4ac52f5087551c342f5a3fa",
-      "commit": "0789e5a7cf5435246411057caa4a4d6407073bb3",
-      "version": "v7.21.12",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:10e9b0153ff6ea7745b3f654f497f92d7163b597ce6aa7ed451ed05c062a6c99",
+      "commit": "bc44d3d08c92a2329bc60ac37feccc3f21e5e008",
+      "version": "v7.21.13",
       "channel": "release",
       "inputs": {
         "context": "e085ed536ae6f506d0f9955ccee0e83c59220723",
@@ -36,12 +36,12 @@
     },
     "nora": {
       "name": "nora",
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:481c42b2e3d2260b5a6ceed4178706d71d20b0939f8d9d5a824a6b1f938bcd51",
-      "commit": "0789e5a7cf5435246411057caa4a4d6407073bb3",
-      "version": "v7.21.12",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:1f9ac7eb30fb4f9f366a15bd83007e1ee96c6e1ef8a1c4574d981f094fd520d6",
+      "commit": "bc44d3d08c92a2329bc60ac37feccc3f21e5e008",
+      "version": "v7.21.13",
       "channel": "release",
       "inputs": {
-        "context": "1b07fb8af24610ad8ce42d319bda05f53de75acc",
+        "context": "10add96be08f1b1645e79af95ecff468b6373912",
         "dockerfile": "191017e26e7ee14c6038aebc048f59e8ed3e5935de284b2107274028301ac134",
         "publisher": "4322ff6bdfff3c3772edb05490a8a6c05aac684f430251a39e06566de62bd90c",
         "workflow": "cd15553ca6a10401fa816ffb5ec21f079bfcaeb1",
@@ -68,9 +68,9 @@
     },
     "stt": {
       "name": "stt",
-      "image": "ghcr.io/mikeng-io/nora-stt@sha256:0f34fe4cbab615d0d2b2e4787a07b35e314c2386e8b42d852e5b128b4905a4d1",
-      "commit": "0789e5a7cf5435246411057caa4a4d6407073bb3",
-      "version": "v7.21.12",
+      "image": "ghcr.io/mikeng-io/nora-stt@sha256:653d66d50d52405f1c45f46c2b02f82508c0389cd6c3c2f5118912f97d1db8bb",
+      "commit": "bc44d3d08c92a2329bc60ac37feccc3f21e5e008",
+      "version": "v7.21.13",
       "channel": "release",
       "inputs": {
         "context": "c242c011cca85628191f7526df69a956f36049e2",
@@ -84,12 +84,12 @@
     },
     "voice-sidecar": {
       "name": "voice-sidecar",
-      "image": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:dc0b41b45ba89565639aa4a501c2c4a1a0ef1cc1cd66c93f1086512c88bcc1d2",
-      "commit": "0789e5a7cf5435246411057caa4a4d6407073bb3",
-      "version": "v7.21.12",
+      "image": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:2b79894d17f1fe038232c353f5e1f44634be5aafa1601673c0d8284ce3f157d7",
+      "commit": "bc44d3d08c92a2329bc60ac37feccc3f21e5e008",
+      "version": "v7.21.13",
       "channel": "release",
       "inputs": {
-        "context": "55b009e929ddcb8d75c89057cbd624af8b8d2036",
+        "context": "8453af6f4ec2b48aea0779b09cbe326fb71ef9b3",
         "dockerfile": "a8ad3f46f85e01df6ace3e0d489e44ca985c44e805172e941c6f1fa8709d0d21",
         "publisher": "4322ff6bdfff3c3772edb05490a8a6c05aac684f430251a39e06566de62bd90c",
         "workflow": "cd15553ca6a10401fa816ffb5ec21f079bfcaeb1",
@@ -151,9 +151,9 @@
     },
     "whatsapp-bridge": {
       "name": "whatsapp-bridge",
-      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:7cfcc59788ef15ca95d0d5d9e8e42fffe87e2ae5d5d0d74bacf68c1405f59b84",
-      "commit": "0789e5a7cf5435246411057caa4a4d6407073bb3",
-      "version": "v7.21.12",
+      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:55fecd34028718bef9f747819dcccea407888ecc6344e8c3649ba64be95227bf",
+      "commit": "bc44d3d08c92a2329bc60ac37feccc3f21e5e008",
+      "version": "v7.21.13",
       "channel": "release",
       "inputs": {
         "context": "a558c0eb805e5bffbd5772d73c276c9a1dfb41e0",
@@ -167,9 +167,9 @@
     },
     "instagram-bridge": {
       "name": "instagram-bridge",
-      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:32d14eb4dea546ec1a28ea925b7cf2da7da7a1a680bb92b84b9c6f57df4b1a23",
-      "commit": "0789e5a7cf5435246411057caa4a4d6407073bb3",
-      "version": "v7.21.12",
+      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:655c9aaf518ed93d7e9660bfc08500c978642dc74b6c4441366173d57665661e",
+      "commit": "bc44d3d08c92a2329bc60ac37feccc3f21e5e008",
+      "version": "v7.21.13",
       "channel": "release",
       "inputs": {
         "context": "7880c86764c4cf9de014c3c8c12882f923658c58",
