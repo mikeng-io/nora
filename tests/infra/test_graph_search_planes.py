@@ -131,5 +131,5 @@ async def test_forget_can_commit_while_embedder_is_running(engine, llama):
 
     job = worker(engine, url)
     job._embedder = SimpleNamespace(embed_document=embed_document)
-    assert await job._one(picked) is None
+    assert await job._one(picked) == "ok"
     assert gid not in await _indexed(engine)

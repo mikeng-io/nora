@@ -51,8 +51,8 @@
   {
     "name": "graph embed truncation counts only a stored vector",
     "file": "nora/infra/sql/memory_embed.py",
-    "old": "            if truncated and stored and self._metrics is not None:",
-    "new": "            if truncated and self._metrics is not None:",
+    "old": "            if embedded.truncated and stored and self._metrics is not None:",
+    "new": "            if embedded.truncated and self._metrics is not None:",
     "target": "tests/infra/test_graph_search.py::test_truncation_is_counted_only_when_the_vector_is_stored"
   },
   {

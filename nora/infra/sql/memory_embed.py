@@ -119,15 +119,14 @@ class MemoryEmbedWorker:
                     return "empty"
             embedded = await self._embedder.embed_document(item.text)
             async with self._engine.begin() as conn:
-                if not await graph_search_embed.lock_current(conn, item):
-                    return None
-                stored = await graph_search_embed.store(
+                current = await graph_search_embed.lock_current(conn, item)
+                stored = current and await graph_search_embed.store(
                     conn, item, vector=embedded.vector, model=self._model,
                     now_ms=int(self._clock() * 1000),
                 )
             if embedded.truncated and stored and self._metrics is not None:
                 self._metrics.inc("nora_memory_embed_truncated_total", kind=item.kind)
-            return "ok" if stored else None
+            return "ok"
         except EmbedderUnavailableError as exc:
             log.warning("memory embed: unavailable (%s)", exc)
             await self._failed(item, f"unavailable:{exc}", counts=False)
