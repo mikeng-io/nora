@@ -127,7 +127,7 @@ def _names(path: Path, field: str) -> bool:
 
 
 def test_eval_turns_and_journeys_never_set_the_graph_read_deadline() -> None:
-    """The offline allowance belongs to the block gate's two renders alone."""
+    """Only the offline snapshot comparisons can set their own deadline."""
     assert not {
         path.relative_to(ROOT) for path in (ROOT / "evals").rglob("*.py")
         if _names(path, "graph_read_timeout_seconds")
@@ -135,6 +135,7 @@ def test_eval_turns_and_journeys_never_set_the_graph_read_deadline() -> None:
     assert _subject_spec_field_users("graph_read_timeout_seconds") == {
         Path("scripts/snapshot_block_equivalence.py"),
         Path("tests/integration/test_snapshot_block_equivalence.py"),
+        Path("tests/integration/test_snapshot_renders_the_recorded_blocks.py"),
     }, (
         "graph_read_timeout_seconds is a content comparison's measurement "
         "condition. An eval turn or journey measures her real budget and "
