@@ -309,7 +309,9 @@ async def test_wake_wait_advances_configured_quiet_and_cooldown(
     config = tomllib.loads(example_config_path.read_text())
     config["cognition"].update(
         tick_seconds=0.25, quiet_seconds=120, cooldown_seconds=180,
-        session_timeout_seconds=5, time_floors=[],
+        # The simulated cadence is under test. Leave room for hosted I/O
+        # before the runner's 30-second wait for the wake to close.
+        session_timeout_seconds=20, time_floors=[],
     )
     example_config_path.write_text(tomli_w.dumps(config))
     row = declared_case("generated-deployment-cadence")
