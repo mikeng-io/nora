@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.21.12](https://github.com/mikeng-io/nora/compare/v7.21.11...v7.21.12) (2026-12-02)
+
+
+### Bug Fixes
+
+* **whatsapp:** back off repeated socket closes ([22a71ea](https://github.com/mikeng-io/nora/commit/22a71eabc7b9afa69938e3197d430db2739243ab))
+* **whatsapp:** report the bundled fallback version ([4ec1f56](https://github.com/mikeng-io/nora/commit/4ec1f56243f6b56332c26c30a84ceffcc68896b1))
+
 ## [7.21.11](https://github.com/mikeng-io/nora/compare/v7.21.10...v7.21.11) (2026-12-01)
 
 
