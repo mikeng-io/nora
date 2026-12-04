@@ -18,6 +18,14 @@ from nora.policy import Policy
 log = logging.getLogger(__name__)
 
 
+def wake_policy(config: CognitionConfig) -> WakePolicy:
+    return WakePolicy(
+        config.quiet_seconds, config.cue_quiet_seconds, config.batch_max,
+        config.max_age_seconds, config.cooldown_seconds,
+        config.max_concurrent_sessions, config.backoff_max_seconds,
+    )
+
+
 class WakeClaimStore(Protocol):
     async def groups(self, now: datetime) -> tuple[WakeGroup, ...]: ...
     async def recover(self, now: datetime, bound: timedelta) -> None: ...
@@ -52,11 +60,7 @@ class WakePoller:
         self._review = review
         self._tick_seconds = config.tick_seconds
         self._timeout = config.session_timeout_seconds
-        self._admission = WakePolicy(
-            config.quiet_seconds, config.cue_quiet_seconds, config.batch_max,
-            config.max_age_seconds,
-            config.cooldown_seconds, config.max_concurrent_sessions, config.backoff_max_seconds,
-        )
+        self._admission = wake_policy(config)
         self._running: dict[str, asyncio.Task[None]] = {}
 
     async def run(self) -> None:

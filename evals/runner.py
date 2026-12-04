@@ -29,7 +29,7 @@ from evals.checks import CheckResult
 from evals.checks import graph as graph_check
 from evals.dispatch import Measured, dispatch, whole_trial
 from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
-from evals.journey_graph import Cause, JourneyGraph
+from evals.journey_graph import Cause, JourneyGraph, wait_bound
 from evals.judge import CanonicalJudge, JudgeResult
 from evals.outcome import ERROR
 from evals.plan import SUBJECT_PINS
@@ -401,17 +401,19 @@ class Runner:
             scope = effect_scope(driver.subject)
             trial_cursor = evidence.cursor()
             for index, stimulus in enumerate(case.stimuli):
+                seconds = (wait_bound(driver.subject, stimulus.wait) if stimulus.wait
+                           else self.wait_seconds)
                 cursor = (seed_cursor if index == 0 and seed_cursor is not None
                           else evidence.cursor())
                 boundary = await effect_boundary(driver.engine)
                 with tracer.start_as_current_span("eval.stimulus") as span:
                     owner, settled = await self._stimulus(
-                        case, driver, stimulus, index, admitted, graph, clock)
+                        case, driver, stimulus, index, admitted, graph, clock, seconds)
                     if owner is not None:
                         admitted = owner
                     cause = Cause.from_receipt(owner, settled)
                     captured_passes = await graph.record(
-                        stimulus.id, cause, stimulus.capture, self.wait_seconds)
+                        stimulus.id, cause, stimulus.capture, seconds)
                     captured = {name: graph.ref(name).id for name in stimulus.capture}
                     if captured:
                         receipt = {**settled.receipt, "captures": captured}
@@ -425,19 +427,19 @@ class Runner:
                     tags["nora.tag_id"] = tags["wake.pass_id"] = captured_passes
                 projection = await self._project(
                     driver, cursor, span.get_span_context(), boundary, scope, facts,
-                    tags, trial_cursor if stimulus.wait in OWNER_WAITS else None)
+                    tags, trial_cursor if stimulus.wait in OWNER_WAITS else None, seconds=seconds)
                 measured[stimulus.id] = Measured(projection, driver.semantic_now_ms(), checks)
         return measured
 
     async def _project(
         self, driver: JourneyDriver, cursor: tuple[int, int], root: Any, boundary: Any,
         scope: Any, facts: tuple[EvidenceItem, ...], bind: dict[str, str | tuple[str, ...]],
-        span_cursor: tuple[int, int] | None = None,
+        span_cursor: tuple[int, int] | None = None, *, seconds: float | None = None,
     ) -> TrialProjection:
         """Project a settled stimulus; work rows settle just before their own spans end."""
         evidence = current()
         assert evidence is not None
-        async with asyncio.timeout(self.wait_seconds):
+        async with asyncio.timeout(self.wait_seconds if seconds is None else seconds):
             while True:
                 try:
                     return await project(
@@ -451,7 +453,7 @@ class Runner:
 
     async def _stimulus(
         self, case: Case, driver: JourneyDriver, stimulus: Stimulus, index: int,
-        admitted: Admitted | None, graph: JourneyGraph, clock: SemanticClock,
+        admitted: Admitted | None, graph: JourneyGraph, clock: SemanticClock, seconds: float,
     ) -> tuple[Admitted | None, Settled]:
         """Start, enter or wait, and settle one stimulus; the caller holds its span."""
         evidence = current()
@@ -481,11 +483,49 @@ class Runner:
         wait = str(stimulus.wait)
         evidence.record("stimulus.started", stimulus_id=stimulus.id,
                         input={"wait": wait, "of": stimulus.of}, at_ms=stamp)
+        seconds = await self._advance_for_wait(
+            driver, stimulus, admitted, graph, clock, seconds)
         if wait in OWNER_WAITS:
-            return None, await graph.wait(driver, wait, stimulus.of or "", self.wait_seconds)
+            return None, await graph.wait(driver, wait, stimulus.of or "", seconds)
         if admitted is None:
             raise EvidenceError("a wait requires a message before it")
-        return admitted, await SETTLERS[wait](driver, admitted, self.wait_seconds)
+        try:
+            return admitted, await SETTLERS[wait](driver, admitted, seconds)
+        except TimeoutError as exc:
+            raise EvidenceError(f"{wait}: settlement exceeded the configured bound") from exc
+
+    @staticmethod
+    async def _advance_for_wait(
+        driver: JourneyDriver, stimulus: Stimulus, admitted: Admitted | None,
+        graph: JourneyGraph, clock: SemanticClock, seconds: float,
+    ) -> float:
+        if stimulus.wait == "wake_closed" and admitted is None:
+            raise EvidenceError("wake_closed: a wait requires a message before it")
+        if stimulus.wait not in ("wake_closed", "proactive_settled"):
+            return seconds
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + seconds
+        try:
+            async with asyncio.timeout_at(deadline):
+                if stimulus.wait == "wake_closed":
+                    assert admitted is not None
+                    admission = await graph.wake_admission(driver, admitted, clock)
+                else:
+                    admission = await graph.proactive_admission(driver, stimulus.of or "", clock())
+        except TimeoutError:
+            raise EvidenceError(
+                f"{stimulus.wait}: cadence admission did not become available") from None
+        if admission is not None:
+            at, rule = admission
+            advance = at - clock()
+            if advance > timedelta():
+                instant = clock.advance(advance)
+                evidence = current()
+                assert evidence is not None
+                evidence.record("stimulus.advanced", stimulus_id=stimulus.id,
+                                seconds=advance.total_seconds(), rule=rule,
+                                at_ms=int(instant.timestamp() * 1000))
+        return max(0, deadline - loop.time())
 
     async def _admit(
         self, case: Case, driver: JourneyDriver, stimulus: Stimulus,

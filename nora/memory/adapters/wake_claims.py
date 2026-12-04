@@ -1,7 +1,7 @@
 """Claim and settle reflection input in Postgres."""
 
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
@@ -16,6 +16,7 @@ from nora.memory.domain.wake import (
     WakeOutcome,
     WakePolicy,
     decide_wake,
+    next_wake,
 )
 
 S = GRAPH_STIMULUS.c
@@ -25,12 +26,15 @@ _ATTEMPT_LIMIT = 3  # Provisional until there is runtime evidence.
 _ORDER = (S.eligible_at, S.kind, S.graph_id, S.occurrence)
 
 
-def _available(now: datetime, *where: sa.ColumnElement[bool]) -> sa.Select:
-    match = sa.and_(*(C[key] == S[key] for key in KEY), C.claimant == "wake")
-    return (sa.select(*S, C.attempts)
-            .select_from(GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, match))
-            .where(S.kind != "intention_due", S.eligible_at <= now,
+_MATCH = sa.and_(*(C[key] == S[key] for key in KEY), C.claimant == "wake")
+
+
+def _available(now: datetime | None, *where: sa.ColumnElement[bool]) -> sa.Select:
+    available = (sa.select(*S, C.attempts)
+            .select_from(GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH))
+            .where(S.kind != "intention_due",
                    sa.or_(C.state.is_(None), C.state == "released"), *where))
+    return available if now is None else available.where(S.eligible_at <= now)
 
 
 def _stimulus(row: Any) -> GraphStimulus:
@@ -56,6 +60,40 @@ async def _history(conn: AsyncConnection, unit: str) -> WakeHistory:
 class SqlWakeClaims:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
+
+    async def next_admission(
+        self, unit: str, target: str, now: datetime, policy: WakePolicy,
+    ) -> tuple[datetime, str] | Literal["busy"] | None:
+        """Read the next batch admission without taking a claim."""
+        async with self._engine.connect() as conn:
+            conn = await conn.execution_options(isolation_level="REPEATABLE READ")
+            owners = (await conn.execute(
+                sa.select(S.room, C.state)
+                .select_from(GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH))
+                .where(S.unit == unit, S.graph_id == target,
+                       S.kind.not_in(("aggregate_crossing", "intention_due"))),
+            )).all()
+            if not owners:
+                raise ValueError("message has no wake stimulus")
+            if any(row.state in ("parked", "released") for row in owners):
+                raise ValueError("target wake claim is parked or released")
+            if any(row.state in ("claimed", "closed") for row in owners):
+                return None
+            rooms = {row.room for row in owners}
+            if len(rooms) != 1:
+                raise ValueError("message has multiple wake groups")
+            history = await _history(conn, unit)
+            if history.unit_in_flight or history.in_flight >= policy.max_concurrent_sessions:
+                return "busy"
+            rows = (await conn.execute(_available(
+                None, S.unit == unit,
+                S.room.is_not_distinct_from(rooms.pop()) | (S.kind == "aggregate_crossing"),
+            ).order_by(*_ORDER))).all()
+        pending = tuple((_stimulus(row), row.attempts or 0) for row in rows)
+        admission = next_wake(pending, history, now, policy, target=target)
+        if admission is None:
+            raise ValueError("target is outside the next admissible batch")
+        return admission
 
     async def groups(self, now: datetime) -> tuple[WakeGroup, ...]:
         groups = (_available(now, S.kind != "aggregate_crossing")

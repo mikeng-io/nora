@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tomllib
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -11,11 +12,11 @@ from html import unescape
 
 import pytest
 import sqlalchemy as sa
+import tomli_w
 import yaml
 
 from evals.case import load_corpus
 from evals.dispatch import Measured, _window
-from evals.journey_graph import JourneyGraph
 from evals.outcome import ERROR, PASS
 from evals.projection import MAX_PROJECTION_BYTES, evidence_text, projection_size
 from evals.projection_schema import EvidenceItem
@@ -168,7 +169,7 @@ class _FullToolModel(GeneratedModel):
         return await self._text(request, body)
 
 _REMINDER = "Please remind me in two days to check the generated exhibit."
-_DUE = datetime.fromtimestamp(CUT_MS / 1000, UTC).replace(second=0) + timedelta(days=2, minutes=1)
+_DUE = datetime.fromtimestamp(CUT_MS / 1000, UTC).replace(second=30) + timedelta(days=2, minutes=1)
 _DELIVERY = "It's time to check the generated exhibit."
 _FACT = "The generated exhibit is in Birch Hall."
 _CORRECTION = "Correction: the generated exhibit is in Cedar Hall."
@@ -299,6 +300,44 @@ def _receipt(projection):
     return json.loads(evidence_text(projection.outcome, projection))["receipt"]
 
 
+async def test_wake_wait_advances_configured_quiet_and_cooldown(
+    clean_pg_url, pg_template, tmp_path, example_config_path,
+):
+    config = tomllib.loads(example_config_path.read_text())
+    config["cognition"].update(
+        tick_seconds=0.25, quiet_seconds=120, cooldown_seconds=180,
+        session_timeout_seconds=5, time_floors=[],
+    )
+    example_config_path.write_text(tomli_w.dumps(config))
+    row = declared_case("generated-deployment-cadence")
+    row["stimuli"] = [
+        _message("fact", _FACT),
+        {"id": "first_wake", "wait": "wake_closed", "capture": {"fact_ref": "claim"}},
+        _message("correction", _CORRECTION),
+        {"id": "second_wake", "wait": "wake_closed"},
+    ]
+    row["expect"] = [{"at": "second_wake", "check": "graph", "claim": {
+        "ref": "fact_ref", "current_cites": "correction",
+    }}]
+    _, case = _load(tmp_path, row)
+    model = _CognitionModel()
+    with evidence_run(tmp_path) as evidence:
+        trial = await runner(
+            clean_pg_url, pg_template, model, tmp_path, config=example_config_path,
+        ).run(case)
+    assert trial.verdict == PASS, (trial.error, trial.checks)
+    first, second = (_receipt(trial.projections[index]) for index in (1, 3))
+    assert first["captures"]["fact_ref"] == model.original_claim
+    assert first["wake"] != second["wake"]
+    events = read_events(evidence.path)
+    advances = [event for event in events if event["kind"] == "stimulus.advanced"]
+    assert [(event["stimulus_id"], event["rule"]) for event in advances] == [
+        ("first_wake", "settled"), ("second_wake", "cooldown"),
+    ]
+    assert advances[0]["seconds"] == pytest.approx(120, abs=10)
+    assert advances[1]["seconds"] == pytest.approx(180, abs=10)
+
+
 def _reminder_case():
     row = declared_case("generated-commitment")
     row["expect"] = []
@@ -345,12 +384,16 @@ async def test_commitment_comes_due_and_the_proactive_pass_settles(
     _, case = _load(tmp_path, row)
     model = _CognitionModel()
     run = _proactive_runner(clean_pg_url, pg_template, model, tmp_path)
-    with evidence_run(tmp_path):
+    with evidence_run(tmp_path) as evidence:
         trial = await run.run(case)
     assert trial.verdict == PASS, (trial.error, trial.checks)
     request, due, delivery, debrief, closed = map(_receipt, trial.projections)
     assert request["captures"]["reminder"] == model.reminder
     assert due["advanced_to"] == _DUE.isoformat()
+    events = read_events(evidence.path)
+    advanced, = [event for event in events if event["kind"] == "stimulus.advanced"]
+    assert (advanced["stimulus_id"], advanced["rule"]) == ("delivery", "intention_due_tick")
+    assert datetime.fromtimestamp(advanced["at_ms"] / 1000, UTC) >= _DUE + timedelta(seconds=30)
     assert delivery["state"] == "closed"
     assert [item["verdict"] for item in delivery["acts"]] == ["done"]
     assert debrief["pass"] == delivery["pass"] and debrief["state"] == "settled"
@@ -429,7 +472,7 @@ async def test_failed_act_leaves_the_intention_open(clean_pg_url, pg_template, t
 
 
 async def test_without_advance_the_future_intention_wait_errors(
-    clean_pg_url, pg_template, tmp_path, monkeypatch,
+    clean_pg_url, pg_template, tmp_path,
 ):
     row = _reminder_case()
     row["stimuli"][-1] = {"id": "delivery", "wait": "proactive_settled", "of": "reminder"}
@@ -437,20 +480,11 @@ async def test_without_advance_the_future_intention_wait_errors(
     _, case = _load(tmp_path, row)
     model = _CognitionModel()
     run = _proactive_runner(clean_pg_url, pg_template, model, tmp_path)
-    wait_owner = JourneyGraph.wait
-
-    async def wait_for_future_intention(graph, driver, kind, name, seconds):
-        # Give the real poller four ticks after the opening pass has settled.
-        bound = 4 * driver.subject.cfg.heartbeat.tick_seconds
-        return await wait_owner(graph, driver, kind, name, bound)
-
-    monkeypatch.setattr(JourneyGraph, "wait", wait_for_future_intention)
     with evidence_run(tmp_path) as evidence:
         trial = await run.run(case)
     assert model.reminder and trial.verdict == ERROR
-    assert trial.error and trial.error.startswith(
-        "EvidenceError: proactive_settled did not settle within the case bound "
-        "(graph_stimulus_claim "
+    assert trial.error == (
+        "EvidenceError: proactive_settled: intention due time has not been reached"
     )
     assert validate_events(read_events(evidence.path))["status"] == PASS
 
