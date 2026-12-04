@@ -87,12 +87,13 @@ async def _source_rows(
     )
     if source == "messages":
         query = query.add_columns(c.is_nora)
-    elif source == "message_edit":
+    elif source in {"message_edit", "message_reaction", "message_delete"}:
         parent = METADATA.tables["messages"].c
-        query = query.add_columns(parent.is_nora, visible_message_parent().label("parent_live"))
-        query = query.outerjoin(
+        query = query.add_columns(visible_message_parent().label("parent_live")).outerjoin(
             METADATA.tables["messages"], (parent.id == c.message_id) & (parent.unit == c.unit),
         )
+        if source == "message_edit":
+            query = query.add_columns(parent.is_nora)
     elif source == "nora_act_outcome":
         query = query.add_columns(c.verdict)
     result = await conn.execute(query.where(c.unit == unit, c.graph_id.in_(ids)))

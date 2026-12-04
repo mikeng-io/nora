@@ -12,7 +12,12 @@ from nora.app.composition_wake_history import WakeHistoryRooms
 from nora.app.graph_replay import GraphReplay
 from nora.domain.lineage import room_key
 from nora.infra.sql import graph_replay_prepare
-from nora.infra.sql.cognitive_graph_schema import GRAPH_REPLAY_RECEIPT, REGISTRY, WATCH_RESULT
+from nora.infra.sql.cognitive_graph_schema import (
+    GRAPH_REPLAY_RECEIPT,
+    GRAPH_STIMULUS,
+    REGISTRY,
+    WATCH_RESULT,
+)
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.infra.sql.graph_replay_prepare import (
     backfill_receipt_inputs,
@@ -180,11 +185,56 @@ async def test_ready_replay_edit_requires_a_visible_live_parent(scenario):
         assert ready_edits.all() == ["synthetic-edit-2"]
 
 
+async def test_ready_replay_reaction_and_delete_require_a_visible_live_parent(scenario):
+    async with scenario.engine.begin() as conn:
+        for number, visibility in enumerate(("visible", "hidden", "revoked"), start=1):
+            parent_id = f"synthetic-parent-{visibility}"
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=parent_id, unit=UNIT, kind="item", table_name="messages",
+            ))
+            parent = await conn.scalar(sa.insert(MESSAGES).values(
+                platform="signal", conversation_id=ROOM, conversation_type="group",
+                sender_id="generated", ts=number, hidden_at=number if visibility == "hidden" else None,
+                body="generated parent", unit=UNIT, graph_id=parent_id,
+            ).returning(MESSAGES.c.id))
+            for table, extras in ((MESSAGE_REACTION, {"emoji": "ok"}), (MESSAGE_DELETE, {})):
+                graph_id = f"{table.name}-{visibility}"
+                await conn.execute(sa.insert(REGISTRY).values(
+                    id=graph_id, unit=UNIT, kind="item", table_name=table.name,
+                ))
+                await conn.execute(sa.insert(table).values(
+                    **extras, message_id=parent, sender_id="generated", ts=number,
+                    graph_id=graph_id, unit=UNIT, occurred_at=AT,
+                ))
+                await conn.execute(sa.insert(GRAPH_STIMULUS).values(
+                    unit=UNIT, graph_id=graph_id, kind="new_item", eligible_at=AT,
+                    source=table.name,
+                ))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="synthetic-forget", unit=UNIT, kind="item", table_name="forget_request",
+        ))
+        await conn.execute(sa.text("""
+            INSERT INTO forget_request (author, targets, delete_now, graph_id, unit)
+            VALUES ('fixture', ARRAY['synthetic-parent-revoked'], false, 'synthetic-forget', :unit)
+        """), {"unit": UNIT})
+    await bootstrap_ready(scenario.engine)
+    async with scenario.engine.connect() as conn:
+        ready = GRAPH_REPLAY_READY_INPUT.c
+        ids = await conn.scalars(sa.select(ready.graph_id).where(
+            ready.source.in_(("message_reaction", "message_delete")),
+        ))
+        assert set(ids) == {"message_reaction-visible", "message_delete-visible"}
+
+
 async def test_replay_readiness_records_unprovable_inputs_per_source(scenario):
     async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="synthetic-parent", unit=UNIT, kind="item", table_name="messages",
+        ))
         parent = await conn.scalar(sa.insert(MESSAGES).values(
             platform="signal", conversation_id=ROOM, conversation_type="group",
-            sender_id="generated", ts=1, body="generated parent",
+            sender_id="generated", ts=1, body="generated parent", unit=UNIT,
+            graph_id="synthetic-parent",
         ).returning(MESSAGES.c.id))
         for table, extras in ((MESSAGE_REACTION, {"emoji": "ok"}), (MESSAGE_DELETE, {})):
             await conn.execute(sa.insert(REGISTRY).values(
