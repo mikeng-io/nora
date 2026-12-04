@@ -49,6 +49,7 @@ from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -58,6 +59,7 @@ _Repair = TypeVar("_Repair")
 log = logging.getLogger("nora.infra.sql.migrations_runner")
 
 _MIGRATIONS = Path(__file__).resolve().parent / "migrations"
+_ONLINE_INDEX_RETRY_SECONDS = 120.0
 
 #: Session-level advisory lock key serializing `run_migrations`/`stamp_head`
 #: across concurrent processes racing Alembic against the same database (see
@@ -288,17 +290,31 @@ def prepare_graph_query_schema(url: str) -> tuple[float, float, float, int]:
             if current is None or history.index(current) > history.index(target):
                 command.upgrade(config, target)
 
+    def build_online_indexes(target: str) -> None:
+        deadline = time.monotonic() + _ONLINE_INDEX_RETRY_SECONDS
+        while True:
+            try:
+                advance(target)
+                return
+            except OperationalError as exc:
+                # Concurrent index DDL can wait behind autovacuum. Retry the
+                # same revision after releasing the migration lock. Each DDL
+                # attempt keeps its own short lock timeout.
+                if getattr(exc.orig, "sqlstate", None) != "55P03" or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.25)
+
     config = alembic_config(url)
     directory = ScriptDirectory.from_config(config)
     started = time.monotonic()
     advance("0185_registry_route")
     expanded = time.monotonic()
-    advance("0186_query_access")
+    build_online_indexes("0186_query_access")
     advance("0187_query_validate")
     access_indexed = time.monotonic()
     changed = asyncio.run(repair(backfill_routes))
     backfilled = time.monotonic()
-    advance("0189_search_scope_index")
+    build_online_indexes("0189_search_scope_index")
     scope_indexed = time.monotonic()
     asyncio.run(repair(backfill_search_planes))
     search_backfilled = time.monotonic()

@@ -82,6 +82,33 @@ async def test_search_forget_eviction_activates_only_at_cutover(pg_url):
         await engine.dispose()
 
 
+async def test_online_preparation_retries_a_contended_index(pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
+    await asyncio.to_thread(command.upgrade, alembic_config(pg_url), "0188_graph_search_scope")
+    engine = create_sql_engine(pg_url)
+    try:
+        async with asyncio.TaskGroup() as tasks, engine.begin() as holder:
+            await holder.execute(sa.text("LOCK TABLE registry IN SHARE UPDATE EXCLUSIVE MODE"))
+            tasks.create_task(asyncio.to_thread(prepare_graph_query_schema, pg_url))
+            async with asyncio.timeout(5), engine.connect() as observer:
+                while True:
+                    async with observer.begin():
+                        index_waiting = await observer.scalar(sa.text("""
+                                SELECT EXISTS (SELECT FROM pg_stat_activity
+                                 WHERE query LIKE 'CREATE INDEX CONCURRENTLY idx_q_registry_ready%'
+                                   AND wait_event_type = 'Lock')
+                            """))
+                    if index_waiting:
+                        break
+                    await asyncio.sleep(0.02)
+            # A single DDL attempt permits at most 750ms of lock waiting.
+            await asyncio.sleep(0.9)
+        await asyncio.to_thread(run_migrations, pg_url)
+        assert await asyncio.to_thread(current_revision, pg_url) == "0192_replay_ready"
+    finally:
+        await engine.dispose()
+
+
 async def _cancel_concurrent_index(engine, url):
     await asyncio.to_thread(command.upgrade, alembic_config(url), "0185_registry_route")
     async with engine.begin() as writer:
