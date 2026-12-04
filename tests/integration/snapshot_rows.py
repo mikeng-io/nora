@@ -217,9 +217,6 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
         "version": f"V{i}", "platform": "signal", "conversation_id": "g1",
         "announced_at": T0, "state": "announcing",
     },
-    "participation_window_state": lambda i: {
-        "platform": "signal", "conversation_id": f"g{i}", "last_window_end_at": MS0,
-    },
     "dream_schedule_state": lambda i: {
         "adaptor_name": "a", "scope_id": f"s{i}", "last_fired_at": MS0,
     },
@@ -451,7 +448,6 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "compute_jobs": ("state", lambda i: "firing"),
     "instagram_summons": ("state", lambda i: "published"),
     "version_announcements": ("state", lambda i: "done"),
-    "participation_window_state": ("last_window_end_at", lambda i: MS0 + 5 + i),
     "dream_schedule_state": ("last_fired_at", lambda i: MS0 + 5 + i),
     "consolidation_watermark": ("last_message_id", lambda i: 100 + i),
     "analytics_watermark": ("last_fix_id", lambda i: 100 + i),

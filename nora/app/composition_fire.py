@@ -1,3 +1,5 @@
+"""Fire path wiring and compute-job recovery."""
+
 from __future__ import annotations
 
 import logging
@@ -14,9 +16,6 @@ from nora.obs.metrics import Metrics
 from nora.policy import Policy
 
 from .fire import FAILED_POLICY, lost_job_occasion
-
-"""Fire path, gate and trigger wiring."""
-
 
 log = logging.getLogger("nora.app.composition")
 
@@ -69,10 +68,6 @@ class RecoverWiring:
 async def build_recover(
     clock: Any, compute_backends: Any, compute_jobs: Any, metrics: Any,
 ) -> RecoverWiring:
-
-    # The Dispatcher is built LATE, below the fire path — the participation
-    # trigger it may carry needs `fire_path.speak`, which does not exist yet
-    # here. Nothing between here and there consumes it.
 
     # Compute-job boot recovery, ALSO unconditional, and for the SAME reason — deliberately
     # NOT behind `cfg.compute.enabled`: a deployment that crashes mid-delivery and then

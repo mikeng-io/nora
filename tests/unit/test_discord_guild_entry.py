@@ -300,11 +300,12 @@ def test_a_server_entry_refuses_per_channel_keys(tmp_path, toml, frag):
         load_policy(_write(tmp_path, body))
 
 
-def test_ignore_or_ambient_on_a_per_channel_entry_is_refused(tmp_path):
+@pytest.mark.parametrize("key", ["ignore", "ambient"])
+def test_a_channel_list_on_a_per_channel_entry_is_refused(tmp_path, key):
     body = (
         'default = "deny"\n[[conversations]]\nplatform = "discord"\n'
         f'id = "{GUILD}/{CHANNEL_A}"\nlabel = "Zone 9"\npersons = "*"\n'
-        'ignore = ["general"]\n'
+        f'{key} = ["general"]\n'
     )
     with pytest.raises(PolicyError, match="ignore/ambient"):
         load_policy(_write(tmp_path, body))

@@ -511,7 +511,7 @@
   "tests/infra/test_tag_debounce_store.py": 1,
   "tests/infra/test_version_manifest.py": 4,
   "tests/integration/harness.py": 4,
-  "tests/integration/test_ambient.py": 3,
+  "tests/integration/test_ambient.py": 2,
   "tests/integration/test_bridge_observability.py": 1,
   "tests/integration/test_guards_reply_more.py": 4,
   "tests/integration/test_mentions.py": 2,
