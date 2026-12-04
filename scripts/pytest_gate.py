@@ -38,6 +38,7 @@ TIMING_TESTS = (
     "tests/integration/subject/test_autonomous_journey_sdk.py",
     "tests/integration/test_managed_circle_cost.py",
     "tests/infra/test_room_busy.py",
+    "tests/infra/test_graph_query_cutover.py",
 )
 
 

@@ -28,6 +28,7 @@ t1, gone at t2, and kept in history as hidden.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime
 from typing import Any
@@ -38,7 +39,11 @@ from alembic import command
 
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
-from nora.infra.sql.migrations_runner import alembic_config, run_migrations
+from nora.infra.sql.migrations_runner import (
+    alembic_config,
+    prepare_graph_query_schema,
+    run_migrations,
+)
 from nora.infra.sql.snapshot_at import copied_tables
 from nora.subject import sandbox_as_of
 from tests.integration.snapshot_rows import APPEND, DERIVED, MS0, REVISE, ROWS
@@ -329,6 +334,7 @@ async def test_restore_routes_pre_column_registry(pg_url: str, pg_template: str)
         cut = await _clock(engine)
     finally:
         await engine.dispose()
+    await asyncio.to_thread(prepare_graph_query_schema, pg_url)
     run_migrations(pg_url)
 
     async with sandbox_as_of(pg_url, cut, template=pg_template) as (url, report):

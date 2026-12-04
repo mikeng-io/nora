@@ -93,6 +93,7 @@ async def _apply_batch(
         ), changed AS (
             UPDATE registry r SET table_name = b.table_name FROM batch b
              WHERE (r.id, r.unit) = (b.id, b.unit) AND r.table_name IS NULL
+               AND r.id = ANY(ARRAY(SELECT id FROM batch))
             RETURNING r.id
         )
         SELECT id, unit, (SELECT count(*) FROM changed) AS changed

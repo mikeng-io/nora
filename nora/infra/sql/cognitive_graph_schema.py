@@ -592,6 +592,32 @@ for _log in ("computer_events", "tool_call_log"):
     METADATA.tables[_log].append_column(sa.Column("act_id", sa.Text))
 
 _attach_registration_planes()
+
+for _table, *_definition in _observed_tables():
+    _source = METADATA.tables[_table]
+    sa.Index(f"idx_q_{_table}_graph", _source.c.unit, _source.c.graph_id)
+
+for _endpoint in ("src_id", "dst_id"):
+    sa.Index(f"idx_q_edge_{_endpoint}_time", EDGE.c.unit, EDGE.c[_endpoint],
+             EDGE.c.type, EDGE.c.occurred_at, EDGE.c.id)
+
+for _table in ("messages", "nora_pass_output", "intention", "claim", "watch_result"):
+    _source = METADATA.tables[_table]
+    _id = _source.c.graph_id if "graph_id" in _source.c else _source.c.id
+    sa.Index(f"idx_q_{_table}_room_time", _source.c.unit, _source.c.origin_room,
+             _source.c.occurred_at, _id)
+
+sa.Index(
+    "idx_q_messages_subjects", METADATA.tables["messages"].c.identities, postgresql_using="gin",
+)
+sa.Index("idx_q_source_health_time", METADATA.tables["source_health"].c.unit,
+         METADATA.tables["source_health"].c.source, METADATA.tables["source_health"].c.scope,
+         METADATA.tables["source_health"].c.occurred_at)
+sa.Index("idx_q_claim_review", CLAIM.c.unit, CLAIM.c.state, CLAIM.c.valid_to, CLAIM.c.id)
+sa.Index("idx_q_intention_review", INTENTION.c.unit, INTENTION.c.state,
+         INTENTION.c.review_time, INTENTION.c.id)
+sa.Index("idx_q_entity_pointer", ENTITY.c.unit, ENTITY.c.pointer_kind, ENTITY.c.pointer_ref)
+
 attach_verdict_constraints(INTENTION_VERDICT)
 attach_lesson_tally_constraints(LESSON_TALLY)
 

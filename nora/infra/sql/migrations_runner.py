@@ -260,6 +260,39 @@ def run_migrations(url: str) -> None:
         command.upgrade(alembic_config(url), "head")
 
 
+def prepare_graph_query_schema(url: str) -> tuple[float, float, float, int]:
+    """Run online expansion before startup. Return phase seconds and updated rows."""
+    import asyncio
+
+    from nora.infra.sql.engine import create_sql_engine
+    from nora.infra.sql.registry_routes import backfill_routes
+
+    async def repair() -> int:
+        engine = create_sql_engine(url)
+        try:
+            return await backfill_routes(engine)
+        finally:
+            await engine.dispose()
+
+    def advance(target: str) -> None:
+        history = [r.revision for r in directory.iterate_revisions("heads", "base")]
+        current = current_revision(url)
+        if current is None or history.index(current) > history.index(target):
+            command.upgrade(config, target)
+
+    config = alembic_config(url)
+    directory = ScriptDirectory.from_config(config)
+    with _migration_lock(url):
+        started = time.monotonic()
+        advance("0185_registry_route")
+        expanded = time.monotonic()
+        changed = asyncio.run(repair())
+        backfilled = time.monotonic()
+        advance("0186_query_access")
+        indexed = time.monotonic()
+    return expanded - started, backfilled - expanded, indexed - backfilled, changed
+
+
 def stamp_head(url: str) -> None:
     """Mark an already-correct database as being at head without running any
     migration. Serialized the same way as `run_migrations`, against the same lock key —
