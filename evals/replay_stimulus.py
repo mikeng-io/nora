@@ -12,14 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from evals.case import Anchor, Replay
 from nora.domain.models import NormalizedMessage, Quote
-from nora.infra.sql.graph_revocations import (
-    RestoreRevocations,
-    RevocationsUnavailableError,
-    authority_url,
-    capture_restore_revocations,
-)
-from nora.subject.eval_evidence import EvidenceError, current
+from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import Envelope, JourneyDriver, message_from_dict, message_to_dict
+from nora.subject.sandbox_restore import RestoreRevocations, acquire_replay_revocations
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,13 +96,7 @@ async def _stored_message(
 
 async def read_replay(source_url: str, anchor: Anchor, replay: Replay) -> RecordedInput:
     """Read one visible post-cut inbound message, keeping source content private."""
-    try:
-        overlay = await capture_restore_revocations(authority_url(source_url))
-    except RevocationsUnavailableError as exc:
-        raise EvidenceError(str(exc)) from None
-    if (evidence := current()) is not None:
-        evidence.record("revocation.acquired", acquisition="replay_stimulus",
-                        **overlay.mark.as_revocation_receipt())
+    overlay = await acquire_replay_revocations(source_url)
     engine = create_async_engine(source_url)
     try:
         async with engine.connect() as conn:

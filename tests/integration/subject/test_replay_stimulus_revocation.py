@@ -46,8 +46,8 @@ async def test_replay_reads_current_authority_before_releasing_input(pg_url, mon
         if refuse == "authority":
             unreachable = make_url(pg_url).set(database=f"missing_{uuid4().hex}")
             monkeypatch.setattr(
-                "evals.replay_stimulus.authority_url",
-                lambda _: unreachable.render_as_string(hide_password=False), raising=False,
+                "nora.subject.sandbox_restore.authority_url",
+                lambda _: unreachable.render_as_string(hide_password=False),
             )
         else:
             await _deferred_forget(pg_url, refuse)

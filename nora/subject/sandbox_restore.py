@@ -10,7 +10,10 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.infra.sql import create_readonly_sql_engine, snapshot_at
 from nora.infra.sql.graph_revocations import (
-    RestoreRevocations,
+    RestoreRevocations as RestoreRevocations,
+)
+from nora.infra.sql.graph_revocations import (
+    RevocationsUnavailableError,
     authority_url,
     capture_restore_revocations,
 )
@@ -23,7 +26,19 @@ from nora.infra.sql.migrations_runner import (
     run_migrations,
 )
 from nora.infra.sql.snapshot_at import SeedReport
-from nora.subject.eval_evidence import current
+from nora.subject.eval_evidence import EvidenceError, current
+
+
+async def acquire_replay_revocations(source_url: str) -> RestoreRevocations:
+    """Acquire the source proof for a replay without giving evals an infra dependency."""
+    try:
+        overlay = await capture_restore_revocations(authority_url(source_url))
+    except RevocationsUnavailableError as exc:
+        raise EvidenceError(str(exc)) from None
+    if (evidence := current()) is not None:
+        evidence.record("revocation.acquired", acquisition="replay_stimulus",
+                        **overlay.mark.as_revocation_receipt())
+    return overlay
 
 
 async def require_renumberable_cut(source_url: str, unit: str) -> None:
