@@ -25,7 +25,7 @@ share one read snapshot.
 | part | holds |
 |---|---|
 | **read context** | the authority, the scope it allows, the time domain and the work budget |
-| **operations** | open rows by id; follow edges by endpoint, type and time; search text and vectors; look up keys and ranges, test existence and count or aggregate over an indexed range of a kind's, item source's or aggregate family's table; trace a row's revisions and merges; open history as of a system time; page a declared job's range by cursor |
+| **operations** | open rows by id; follow edges by endpoint, type and time; search text and vectors; look up keys and ranges, test existence and count or aggregate over an indexed range of a kind's, item source's or aggregate family's table; trace a row's revisions and merges; open history as of a system time or over a system-time range; page a declared job's range by cursor |
 | **answer** | rows, a count or aggregate, an existence result or a page, with a status: ok (possibly empty, which a tool reports as nothing found), partial (naming the operation and bound that stopped it) or unavailable |
 
 Each operation runs on its own indexed path ([storage](storage.md#access)).
@@ -67,7 +67,8 @@ revisions or sources unrelated to the request.
   request; rows never are.
 - Every operation runs under its own work bound. Candidates left unexamined
   when a bound is reached make the answer partial, never a silent omission and
-  never a scan of the unit.
+  never a scan of the unit. A count stopped by its bound is partial and a lower
+  bound, never an exact-looking number.
 - A read's content is serialised only for the rows it selects.
 
 ## Past time

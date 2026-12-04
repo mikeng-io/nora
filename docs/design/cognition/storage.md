@@ -71,8 +71,9 @@ is in.
     lifecycle and time planes that narrow its candidates;
   - keyed lookups and ranges on a kind's or a source's table, such as
     admitted entity pointers, a room's open intentions, the reviews now due,
-    earlier verdicts of the same class, a revision's successor, or a
-    subject's or room's items over a time range;
+    earlier verdicts of the same class, a revision's successor, a subject's
+    or room's items over a time range, or the inputs no replay receipt covers
+    yet;
   - recorded history by unit, row identity and the system time each version
     was held, for a read as of a past moment.
 - A table's planes are read as its own columns; a row's content is read only
