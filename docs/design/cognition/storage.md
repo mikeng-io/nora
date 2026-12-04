@@ -75,7 +75,7 @@ is in.
     or room's items over a time range, or the inputs no replay receipt covers
     yet;
   - recorded history by unit, row identity and the system time each version
-    was held, for a read as of a past moment.
+    was held, for a read as of a past moment or over a system-time range.
 - A table's planes are read as its own columns; a row's content is read only
   once it is selected. The search index is derived; the canonical tables stay
   the truth for full scope checks and content.

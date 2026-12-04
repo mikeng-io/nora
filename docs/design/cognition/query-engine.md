@@ -39,14 +39,20 @@ chooses or widens its authority.
 |---|---|---|
 | **audience** | what one room may see | passes and read tools |
 | **subject** | what is held about one person, for that person | the portal and the service API |
-| **mechanical** | across rooms, within one unit or across units | verify, condition matching, admission, delivery arbitration, waking and the clock |
+| **mechanical** | across the rooms of one unit | verify, condition matching, admission, delivery arbitration, waking and the clock |
 | **operator** | what the operator may inspect | operator tooling and evals |
 
-- No authority receives content a forget request or a hide removed. Mechanical
-  and operator reads still see a forgotten row's identity, lifecycle and
-  structural edges (closed-by, cites, replaces, merged-into), so a closure,
-  a uniqueness check or a deleted-source citation still holds; where they need
-  more, the answer is unavailable, never false.
+- Every context is inside one unit, the read boundary
+  ([graph](graph.md)). Work that spans units opens one context per unit.
+- No authority receives content that a forget request, a hide or retention
+  removed. A retention tombstone keeps its identity and its citations for
+  every authority, so a citation of it reads as a deleted source
+  ([storage](storage.md#retention-and-forgetting)).
+- A row a forget request or a hide removed is absent for audience and subject
+  reads. Mechanical and operator reads still see its identity, lifecycle and
+  structural edges (closed-by, cites, replaces, merged-into), so a closure, a
+  uniqueness check or a lineage proof still holds; where they need more, the
+  answer is unavailable, never false.
 - A read that seeks the current state resolves each row forward to its
   current revision. A read may instead open an exact revision or trace a
   row's lineage.
@@ -91,8 +97,11 @@ Every past-time read applies the forget requests and hides in force today.
   their in-transaction row locks and base checks are write-side concurrency
   control, never a read surface. A mechanical worker may run engine operations
   inside its own write transaction.
-- Intake reads its own inputs before they are registered, such as raw
-  location fixes and unplaced messages; those are not graph reads.
+- A read of a graph table is a graph read, operational metadata included,
+  with two exceptions: intake reading its own inputs before they are
+  registered (raw location fixes, unplaced messages), and a write path's lock
+  and base check on the row it is about to write. Anything such a path reads
+  beyond that row goes through the engine.
 - The engine is not a view that unions every table and not a query language.
 
 ## Why
