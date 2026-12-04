@@ -242,10 +242,19 @@ def case_version(case: Case) -> str:
     return f"{case.id}@{case.version}"
 
 
-def _selection(selector: str, corpora: list[Corpus]) -> tuple[list[PlannedCorpus], int]:
-    selected = {id(case) for case, _ in select_cases(selector, corpora, suites=load_suites())}
+def _selection(
+    selector: str, corpora: list[Corpus], exclude: Sequence[str] = (),
+) -> tuple[list[PlannedCorpus], int]:
+    suites = load_suites()
+    selected = {id(case) for case, _ in select_cases(selector, corpora, suites=suites)}
+    for name in exclude:
+        dropped = {id(case) for case, _ in select_cases(name, corpora, suites=suites)}
+        if not dropped & selected:
+            raise ValueError(f"--exclude {name} matches no selected case")
+        selected -= dropped
     if not selected:
-        raise ValueError("selector matches no v1 cases")
+        raise ValueError("exclusions remove every selected case" if exclude
+                         else "selector matches no v1 cases")
     planned, estimate = [], 0
     for corpus in sorted(corpora, key=lambda item: item.corpus):
         cases = [case for case in corpus.cases if id(case) in selected]
@@ -276,6 +285,9 @@ def plan_main(
 ) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals plan")
     parser.add_argument("selector")
+    parser.add_argument(
+        "--exclude", action="append", default=[], metavar="SELECTOR",
+        help="drop the cases another selector names; repeatable")
     parser.add_argument("--out", type=Path, required=True)
     source_option(parser)
     config_option(parser)
@@ -288,7 +300,8 @@ def plan_main(
         if args.live and args.max_requests is None:
             raise ValueError("--live requires an explicit --max-requests")
         sha = clean_head(root)
-        planned, estimate = _selection(args.selector, discover_corpora(corpora))
+        planned, estimate = _selection(
+            args.selector, discover_corpora(corpora), args.exclude)
         lock = load_lock(lock_path) if lock_path is not None else load_lock()
         cfg = read_eval_model_config(args.config, lock.subject_model)
         gateway = live_gateway(cfg, lock) if args.live else None

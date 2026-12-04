@@ -522,3 +522,14 @@ async def test_smoke_receipt_checks_subject_served_identity(tmp_path, inputs_for
     else:
         assert receipt["stopped"] is None
         assert len(receipt["trials"]) == 2
+
+
+def test_plan_excludes_the_cases_another_selector_names(inputs_for, capsys):
+    inputs = inputs_for(declared_case("z"), declared_case("a"), declared_case("m"))
+    options = ("--config", str(inputs.config))
+    assert prepare(inputs, *options, "--exclude", "z", "--exclude", "m") == 0
+    assert json.loads(inputs.plan.read_bytes())["corpora"][0]["cases"] == ["a@1"]
+    capsys.readouterr()
+    assert prepare(inputs, *options, "--exclude", "generated-unknown") == 2
+    assert prepare(inputs, *options, "--exclude", "generated") == 2
+    assert "exclusions remove every selected case" in capsys.readouterr().err
