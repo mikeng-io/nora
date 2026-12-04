@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, GRAPH_SEARCH
 from nora.infra.sql.engine import create_readonly_sql_engine
-from nora.memory import ITEM_SOURCES
+from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 _MARK = "_source_mark"
 _BOUND = 100_000
@@ -185,7 +185,7 @@ async def _graph_keys(conn: AsyncConnection) -> tuple[tuple[str, str, str], ...]
                  attachment ON jsonb_typeof(attachment) = 'object'
              WHERE attachment->>'sha256' IS NOT NULL
         ORDER BY 1, 2, 3 LIMIT :limit
-    """), {"limit": _BOUND + 1, "native_sources": list(ITEM_SOURCES)})).all()
+    """), {"limit": _BOUND + 1, "native_sources": [*ITEM_SOURCES, *AGGREGATE_FAMILIES]})).all()
     if len(rows) > _BOUND or any(not key for row in rows for key in row):
         raise RevocationsUnavailableError("the current revocation targets are incomplete")
     return tuple((str(row[0]), str(row[1]), str(row[2])) for row in rows)

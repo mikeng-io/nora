@@ -6,7 +6,7 @@ import asyncio
 import json
 from contextlib import AsyncExitStack
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -28,15 +28,16 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.migrations_runner import alembic_config
 from nora.infra.sql.record_query import SqlRecordQuery
-from nora.infra.sql.schema import MESSAGES, PROFILE_DISPUTE, ROW_HISTORY
+from nora.infra.sql.schema import MESSAGES, METADATA, PROFILE_DISPUTE, ROW_HISTORY
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.persons import load_persons
 from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.evidence import EvidenceUnavailableError, evidence_at
-from nora.subject.sandbox import _sibling, eval_host_lock, sandbox_database
+from nora.subject.sandbox import _sibling, eval_host_lock, sandbox_as_of, sandbox_database
 from nora.subject.sandbox_registration import RegisteredTemplates
 from tests.infra.test_item_registration import _registration
+from tests.integration.snapshot_rows import ROWS
 from tests.integration.subject.eval_runner_support import (
     ADA,
     CUT_MS,
@@ -69,12 +70,12 @@ def _request_template(templates, source_url, pg_template):
     )
 
 
-async def _deferred_forget(url):
+async def _deferred_forget(url, graph_id=GRAPH_ID):
     engine = create_sql_engine(url)
     try:
         intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
         await intake.forget(
-            unit=UNIT, author="miles_novak", targets=(GRAPH_ID,), at=datetime.now(UTC),
+            unit=UNIT, author="miles_novak", targets=(graph_id,), at=datetime.now(UTC),
         )
     finally:
         await engine.dispose()
@@ -153,6 +154,48 @@ async def test_restored_floor_and_evidence_apply_revocations(pg_url, pg_template
 
 async def _pre_cutover_source(url):
     await asyncio.to_thread(command.downgrade, alembic_config(url), "0163_managed_history")
+
+
+async def test_forgotten_outing_before_graph_registration_is_unavailable(pg_url, pg_template):
+    cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+    outing = METADATA.tables["rollup_outing"]
+    graph_id = "synthetic-outing"
+    held = ROWS["rollup_outing"](0)
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(METADATA.tables["rollup_build"].insert().values(
+                {**ROWS["rollup_build"](0), "status": "current"},
+            ))
+            await conn.execute(REGISTRY.insert().values(
+                id=graph_id, unit=UNIT, kind="aggregate", table_name="rollup_outing",
+            ))
+            await conn.execute(outing.insert().values({
+                **held, "unit": UNIT, "graph_id": graph_id,
+                "valid_from_ms": CUT_MS - 1000, "valid_to_ms": CUT_MS,
+            }))
+            await conn.execute(ROW_HISTORY.update().where(ROW_HISTORY.c.table_name.in_((
+                "rollup_outing", "rollup_build",
+            ))).values(recorded_at=cut - timedelta(seconds=1)))
+            # The pre-0165 image had its original rollup unit and no graph ID.
+            await conn.execute(sa.text("""
+                UPDATE row_history SET image = image - 'graph_id'
+                 WHERE table_name = 'rollup_outing'
+            """))
+            await conn.execute(outing.update().where(outing.c.id == held["id"])
+                               .values(valid_to_ms=CUT_MS + 1))
+        await engine.dispose()
+        async with sandbox_as_of(pg_url, cut, template=pg_template) as (url, _):
+            subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=url)
+            assert len((await evidence_at(subject, at=cut, outings=(held["id"],))).outings) == 1
+        await _deferred_forget(pg_url, graph_id)
+        async with sandbox_as_of(pg_url, cut, template=pg_template) as (url, _):
+            subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=url)
+            with pytest.raises(EvidenceUnavailableError, match="held no rollup_outing row"):
+                await evidence_at(subject, at=cut, outings=(held["id"],))
+            assert (await evidence_at(subject, at=cut, window_days=1)).window_outings == ()
+    finally:
+        await engine.dispose()
 
 
 async def test_legacy_withdrawal_after_cut_stays_absent(pg_url, pg_template, tmp_path):
