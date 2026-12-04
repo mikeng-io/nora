@@ -79,6 +79,14 @@ async def test_a_trial_without_a_capturing_evidence_run_is_an_error(tmp_path):
     assert (trial.verdict, trial.error) == (ERROR, "no evidence run is capturing")
 
 
+async def test_managed_identity_is_a_named_error_before_restore(tmp_path):
+    with evidence_run(tmp_path):
+        trial = await _runner(tmp_path, overrides={"identity.backend": "managed"}).run(
+            case(ASK, DELIVERED))
+    assert (trial.verdict, trial.error) == (
+        ERROR, "EvidenceError: cutover registration: identity.backend=managed is unsupported")
+
+
 @pytest.mark.parametrize("rubric", ["generated-rubric"])
 async def test_the_refusals_do_not_fire_on_a_valid_case(tmp_path, rubric):
     """Control: the same runner passes the guards and fails only at the unreachable source."""

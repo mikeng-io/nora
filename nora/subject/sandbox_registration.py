@@ -5,48 +5,70 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import time
 from contextlib import AsyncExitStack
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora import memory as memory_area
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
-from nora.persons import load_persons
+from nora.persons import Persons, load_persons
 from nora.platform.discord.channels import StaticChannelDirectory
+from nora.policy import Policy
 from nora.subject.bridge_stubs import GuildChannels
 from nora.subject.eval_evidence import EvidenceError, current
-from nora.subject.sandbox import sandbox_as_of
+from nora.subject.sandbox import _maintenance, sandbox_as_of
+
+_LOG = logging.getLogger(__name__)
 
 
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-async def _register(
-    url: str, cut: datetime, policy: str, identity: str, channels: GuildChannels | None,
-    *, started: float,
-) -> None:
-    evidence = current()
-    if evidence is None:
-        raise EvidenceError("cutover registration requires a capturing run")
-    engine = create_sql_engine(url)
+def require_file_identity(backend: str) -> None:
+    if backend == "managed":
+        raise EvidenceError("cutover registration: identity.backend=managed is unsupported")
+
+
+def _registration_inputs(
+    policy: str, identity: str, channels: GuildChannels | None,
+) -> tuple[Policy, Persons]:
     try:
         with TemporaryDirectory(prefix="nora-eval-registration-") as directory:
             policy_path = Path(directory) / "policy.toml"
             identity_path = Path(directory) / "identity.toml"
             policy_path.write_text(policy, encoding="utf-8")
             identity_path.write_text(identity, encoding="utf-8")
-            counts = await memory_area.wire.register_with_policy(
-                engine, policy_path=policy_path, persons=load_persons(identity_path),
-                channel_directory=StaticChannelDirectory(channels=channels),
-            )
+            loaded = memory_area.wire.load_registration_policy(
+                policy_path, StaticChannelDirectory(channels=channels))
+            return loaded, load_persons(identity_path)
+    except memory_area.wire.MissingRegistrationGuildError:
+        raise EvidenceError(
+            "cutover registration: Discord channel snapshot is missing a guild",
+        ) from None
+    except Exception as exc:  # noqa: BLE001 -- policy and identity details are private
+        raise EvidenceError(f"cutover registration failed ({type(exc).__name__})") from None
+
+
+async def _register(url: str, cut: datetime, policy: Policy, persons: Persons,
+                    *, started: float) -> None:
+    evidence = current()
+    if evidence is None:
+        raise EvidenceError("cutover registration requires a capturing run")
+    engine = create_sql_engine(url)
+    try:
+        counts = await memory_area.wire.register_rows(engine, policy=policy, persons=persons)
         async with engine.connect() as conn:
             rows = await conn.execute(sa.select(
                 REGISTRY.c.kind, sa.func.count(),
@@ -54,11 +76,6 @@ async def _register(
             totals: dict[str, int] = dict(rows.all())
             messages_with_unit = await conn.scalar(
                 sa.select(sa.func.count()).where(MESSAGES.c.unit.is_not(None)))
-    except SystemExit:
-        # The cutover command's missing-guild refusal carries private guild IDs.
-        raise EvidenceError(
-            "cutover registration: Discord channel snapshot is missing a guild",
-        ) from None
     except Exception as exc:  # noqa: BLE001 -- private SQL parameters and identity stay out of evidence
         raise EvidenceError(f"cutover registration failed ({type(exc).__name__})") from None
     finally:
@@ -80,8 +97,41 @@ class RegisteredTemplates:
         self._stack = stack
         self._source_cut = source_cut
         self._code_sha = code_sha
+        self._owner = uuid4().hex[:12]
         self._templates: dict[tuple[str, str, datetime, str, str, str, str], str] = {}
         self._lock = asyncio.Lock()
+
+    def database_name(self, source_url: str, *, registered: bool = False) -> str:
+        kind = "template" if registered else "trial"
+        source = _digest(make_url(source_url).database or "")[:12]
+        return f"nora_e6_{kind}_{source}_{self._owner}_{uuid4().hex[:12]}"
+
+    async def sweep(self, source_url: str) -> tuple[str, ...]:
+        """Drop disconnected E6 databases for this source under the eval host lock."""
+        source = _digest(make_url(source_url).database or "")[:12]
+        pattern = f"^nora_e6_(template|trial)_{source}_[0-9a-f]{{12}}_[0-9a-f]{{12}}$"
+        admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+        dropped = []
+        try:
+            async with admin.connect() as conn:
+                names = await conn.scalars(sa.text(
+                    "SELECT datname FROM pg_database WHERE datname ~ :pattern "
+                    "AND NOT EXISTS (SELECT 1 FROM pg_stat_activity "
+                    "WHERE datname = pg_database.datname) ORDER BY datname"
+                ), {"pattern": pattern})
+                for name in names:
+                    if name.rsplit("_", 2)[1] == self._owner:
+                        continue
+                    try:
+                        # Without FORCE, Postgres also refuses a connection that races the scan.
+                        await conn.execute(sa.text(f'DROP DATABASE "{name}"'))
+                    except DBAPIError as exc:
+                        _LOG.warning("eval orphan drop failed (%s)", type(exc).__name__)
+                    else:
+                        dropped.append(name)
+        finally:
+            await admin.dispose()
+        return tuple(dropped)
 
     async def get(
         self, source_url: str, cut: datetime, *, blank: str | None,
@@ -93,13 +143,12 @@ class RegisteredTemplates:
         async with self._lock:
             if key not in self._templates:
                 started = time.monotonic()
+                loaded_policy, persons = _registration_inputs(policy, identity, channels)
+                name = self.database_name(source_url, registered=True)
                 async with AsyncExitStack() as pending:
                     url, _ = await pending.enter_async_context(
-                        sandbox_as_of(source_url, cut, template=blank))
-                    await _register(url, cut, policy, identity, channels, started=started)
-                    name = make_url(url).database
-                    if name is None:
-                        raise EvidenceError("cutover registration: template database name missing")
+                        sandbox_as_of(source_url, cut, template=blank, name=name))
+                    await _register(url, cut, loaded_policy, persons, started=started)
                     self._stack.push_async_callback(pending.pop_all().aclose)
                     self._templates[key] = name
             return self._templates[key]

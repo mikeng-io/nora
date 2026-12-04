@@ -57,7 +57,7 @@ from nora.subject.case_identity import case_room_member
 from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.eval_evidence import CredentialRedactor, EvidenceError, RunEvidence
 from nora.subject.obtain import SubjectSpec, read_eval_credentials, read_eval_model_config
-from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
+from nora.subject.sandbox import EvalLockHeldError, close_private_blank_templates, eval_host_lock
 from nora.subject.sandbox_registration import RegisteredTemplates
 
 Model = Callable[[web.Request], Awaitable[web.StreamResponse]]
@@ -92,6 +92,7 @@ class _Preflight:
     lock: JudgeLock
     subject: SubjectSpec
     trials: list[tuple[str, Case, int]]
+    identity_backend: str
 
 
 class OfflineRun:
@@ -151,7 +152,7 @@ class OfflineRun:
         if calibrated != lock:
             raise LockError("judge lock changed during preflight")
         trials.sort(key=lambda trial: "smoke" not in trial[1].tags)
-        return _Preflight(plan, lock, subject, trials)
+        return _Preflight(plan, lock, subject, trials, cfg.identity.backend)
 
     def _load_trials(
         self, plan: Plan, args: argparse.Namespace,
@@ -191,8 +192,15 @@ class OfflineRun:
         prepared = await self.preflight(args)
         plan = prepared.plan
         directory = ReceiptDirectory(args.evidence_root)
+        stack = AsyncExitStack()
+        templates = RegisteredTemplates(
+            stack, source_cut=plan.source_cut.model_dump_json(), code_sha=plan.subject_sha)
+        # The restore diagnostic takes its own eval host lock in a subprocess.
+        with eval_host_lock():
+            directory.record_sweep(await templates.sweep(args.source_url))
         restore_status, stopped, records = "not_run", None, []
-        if plan.restore_check is not None:
+        # The runner records the named identity refusal without restoring a database.
+        if plan.restore_check is not None and prepared.identity_backend != "managed":
             try:
                 restored = (self.diagnose(plan.restore_check, args.source_url, directory.path)
                             if self.diagnose is not None else _diagnose(
@@ -205,7 +213,8 @@ class OfflineRun:
                 stopped = {"reason": "restore_check_failed", "trial": trial_name(case, number)}
         if stopped is None:
             records, stopped = await self._run_trials(
-                prepared, args.source_url, directory.path, getattr(args, "computer_scope", None))
+                prepared, args.source_url, directory.path, stack, templates,
+                getattr(args, "computer_scope", None))
         receipt = directory.write(plan, records, restore_check=restore_status, stopped=stopped)
         print(f"receipt: {directory.path / 'receipt.json'}")
         return int(stopped is not None
@@ -214,6 +223,7 @@ class OfflineRun:
 
     async def _run_trials(
         self, prepared: _Preflight, source_url: str, directory: Path,
+        stack: AsyncExitStack, templates: RegisteredTemplates,
         computer_scope: str | None = None,
     ) -> tuple[list[RecordedTrial], dict[str, str] | None]:
         plan, lock = prepared.plan, prepared.lock
@@ -234,17 +244,15 @@ class OfflineRun:
             records: list[RecordedTrial] = []
             try:
                 with evidence.capture(trace.get_tracer_provider()):
-                    async with AsyncExitStack() as stack:
+                    async with stack:
+                        stack.push_async_callback(close_private_blank_templates)
                         runner = Runner(
                             source_url=source_url, subject=spec, model=self.model,
                             judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
                             template=self.template, served_judge_model=lock.served_model,
                             model_gateway=gateway,
                             embedder=plan.embedder, computer_scope=computer_scope,
-                            registered_templates=RegisteredTemplates(
-                                stack, source_cut=plan.source_cut.model_dump_json(),
-                                code_sha=plan.subject_sha,
-                            ),
+                            registered_templates=templates,
                         )
                         records, stopped = await _execute(runner, smoke, rest)
             except EvidenceError as exc:

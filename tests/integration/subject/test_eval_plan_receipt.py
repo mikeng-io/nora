@@ -6,10 +6,13 @@ import asyncio
 import hashlib
 import importlib
 import json
+import signal
+import sys
 import tomllib
 from uuid import UUID
 
 import pytest
+import sqlalchemy as sa
 import tomli_w
 from aiohttp import web
 
@@ -22,6 +25,7 @@ from evals.runner import Runner
 from evals.runner_cli import OfflineRun, run_main
 from nora.app import composition_stores
 from nora.domain.run_budget import RunBudget
+from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import SubjectSpec
@@ -45,7 +49,9 @@ from tests.integration.subject.test_eval_journey_runner import _REPLAY_TEXT, _so
 pytestmark = pytest.mark.fresh_database
 
 
-async def _run(inputs, source, template, *, max_requests=20, live=False, expected_upstream=None):
+async def _approve_plan(
+    inputs, source, *, max_requests=20, live=False, expected_upstream=None, prefill=None,
+):
     plan_argv = [
         "generated", "--out", str(inputs.plan), "--source-url", source,
         "--config", str(inputs.config),
@@ -53,6 +59,8 @@ async def _run(inputs, source, template, *, max_requests=20, live=False, expecte
     ]
     if live:
         plan_argv.append("--live")
+    if prefill is not None:
+        plan_argv.extend(["--restore-check", "--prefill", str(prefill)])
     assert await asyncio.to_thread(plan_main, plan_argv, root=inputs.root, corpora=inputs.corpora,
                                    lock_path=inputs.lock_path) == 0
     if expected_upstream is not None:
@@ -60,22 +68,129 @@ async def _run(inputs, source, template, *, max_requests=20, live=False, expecte
         assert gateway["upstream"] == expected_upstream
     append_approval("plan", hashlib.sha256(inputs.plan.read_bytes()).hexdigest(),
                     path=inputs.approvals)
+
+
+def _run_args(inputs, source):
+    return ["--plan", str(inputs.plan), "--source-url", source, "--config", str(inputs.config),
+            "--identity", str(inputs.identity), "--policy", str(inputs.policy),
+            "--evidence-root", str(inputs.evidence)]
+
+
+async def _run(
+    inputs, source, template, *, max_requests=20, live=False, expected_upstream=None,
+    prefill=None, diagnose=None,
+):
+    await _approve_plan(inputs, source, max_requests=max_requests, live=live,
+                        expected_upstream=expected_upstream, prefill=prefill)
     model = GeneratedModel()
     runner = OfflineRun(
         model=model, root=inputs.root, corpora=inputs.corpora, rubrics=inputs.rubrics,
         lock_path=inputs.lock_path, calibration_path=inputs.calibration,
-        approvals_path=inputs.approvals, template=template)
-    rc = await asyncio.to_thread(
-        run_main,
-        ["--plan", str(inputs.plan), "--source-url", source, "--config", str(inputs.config),
-         "--identity", str(inputs.identity), "--policy", str(inputs.policy),
-         "--evidence-root", str(inputs.evidence)], offline=runner)
+        approvals_path=inputs.approvals, template=template, diagnose=diagnose)
+    rc = await asyncio.to_thread(run_main, _run_args(inputs, source), offline=runner)
     [receipt_path] = inputs.evidence.glob("run-*/receipt.json")
     [evidence] = receipt_path.parent.glob("*/events.jsonl")
     events = read_events(evidence.parent)
     started = [row["name"] for row in events if row["kind"] == "case_started"]
     stimuli = [row["input"].get("text") for row in events if row["kind"] == "stimulus.started"]
     return rc, json.loads(receipt_path.read_bytes()), model.requests, started, stimuli
+
+
+_PAUSE_IN_TRIAL = """
+import asyncio
+import sys
+from functools import partial
+from pathlib import Path
+
+from evals import runner_cli
+from evals.__main__ import main
+from nora.subject import sandbox
+
+lock, template, *paths = sys.argv[1:9]
+root, corpora, rubrics, lock_path, calibration, approvals = map(Path, paths)
+sandbox.EVAL_HOST_LOCK = Path(lock)
+offline = runner_cli.OfflineRun(
+    root=root, corpora=corpora, rubrics=rubrics, lock_path=lock_path,
+    calibration_path=calibration, approvals_path=approvals, template=template,
+)
+runner_cli.run_main = partial(runner_cli.run_main, offline=offline)
+execute = runner_cli._execute
+
+async def pause(runner, smoke, rest):
+    async def hold(*args):
+        print("restore-ready", flush=True)
+        await asyncio.Event().wait()
+
+    runner._compose = hold
+    return await execute(runner, smoke, rest)
+
+runner_cli._execute = pause
+sys.argv[1:] = ["run", *sys.argv[9:]]
+raise SystemExit(main())
+"""
+
+
+async def _eval_databases(source):
+    engine = create_readonly_sql_engine(source)
+    try:
+        async with engine.connect() as conn:
+            return set(await conn.scalars(sa.text(
+                "SELECT datname FROM pg_database WHERE starts_with(datname, 'nora_e6_')"
+            )))
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGKILL], ids=["term", "kill"])
+async def test_interrupted_restore_releases_its_databases(
+    clean_pg_url, pg_template, inputs_for, tmp_path, signum,
+):
+    inputs = inputs_for(declared_case("interrupted"))
+    await _approve_plan(inputs, clean_pg_url)
+    before = await _eval_databases(clean_pg_url)
+    child = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", _PAUSE_IN_TRIAL, str(tmp_path / "nora-eval-run.lock"), pg_template,
+        *(str(path) for path in (inputs.root, inputs.corpora, inputs.rubrics, inputs.lock_path,
+                                 inputs.calibration, inputs.approvals)),
+        *_run_args(inputs, clean_pg_url),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        assert child.stdout is not None
+        ready = await asyncio.wait_for(child.stdout.readline(), timeout=30)
+        assert ready == b"restore-ready\n"
+        owned = await _eval_databases(clean_pg_url) - before
+        assert len(owned) == 2
+        assert {name.split("_")[2] for name in owned} == {"template", "trial"}
+        child.send_signal(signum)
+        await asyncio.wait_for(child.communicate(), timeout=30)
+    finally:
+        if child.returncode is None:
+            child.kill()
+            await child.wait()
+
+    if signum == signal.SIGTERM:
+        assert child.returncode == 143
+        assert await _eval_databases(clean_pg_url) == before
+        return
+
+    assert child.returncode == -signal.SIGKILL
+    assert owned <= await _eval_databases(clean_pg_url)
+    inputs.evidence = tmp_path / "next-run"
+    inputs.evidence.mkdir(mode=0o700)
+    prefill = tmp_path / "prefill.txt"
+    prefill.write_text("generated restore check", encoding="utf-8")
+
+    def diagnose(_check, _source, directory):
+        sweep = json.loads((directory / "registration-sweep.json").read_bytes())
+        assert set(sweep["dropped"]) == owned
+        return True
+
+    rc, receipt, *_ = await _run(
+        inputs, clean_pg_url, pg_template, prefill=prefill, diagnose=diagnose)
+    assert rc == 0
+    assert receipt["validity"] == {"restore_check": "pass"}
+    assert await _eval_databases(clean_pg_url) == before
 
 
 @pytest.fixture(autouse=True)

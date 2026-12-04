@@ -22,6 +22,7 @@ from nora.infra.sql.schema import MESSAGES, ROW_HISTORY
 from nora.persons import load_persons
 from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency
 from nora.subject.eval_evidence import read_events
+from nora.subject.sandbox import eval_host_lock, sandbox_database
 from nora.subject.sandbox_registration import RegisteredTemplates
 from tests.integration.subject.eval_runner_support import (
     ADA,
@@ -217,11 +218,11 @@ async def test_cutover_registration_restores_debrief_transcript_and_reuses_templ
 
 
 async def test_missing_discord_directory_errors_before_ingress(
-    clean_pg_url, pg_template, tmp_path, monkeypatch,
+    tmp_path, monkeypatch,
 ):
     monkeypatch.delenv("NORA_EVAL_DISCORD_CHANNELS", raising=False)
     model = GeneratedModel()
-    run = runner(clean_pg_url, pg_template, model, tmp_path)
+    run = runner("postgresql+asyncpg://127.0.0.1:1/never-opened", "", model, tmp_path)
     policy = (
         POLICY + '\n[[conversations]]\nplatform = "discord"\nguild = "100000000000000101"\n'
         'unit = "generated-discord"\nlabel = "Generated Guild"\npersons = "*"\n'
@@ -238,6 +239,26 @@ async def test_missing_discord_directory_errors_before_ingress(
     assert {"registration.restored", "stimulus.started"}.isdisjoint(
         event["kind"] for event in events)
     assert not model.requests
+
+
+async def test_startup_sweep_preserves_connected_and_current_databases(clean_pg_url, pg_template):
+    async with AsyncExitStack() as stack:
+        current = RegisteredTemplates(stack)
+        previous = RegisteredTemplates(stack)
+        active = previous.database_name(clean_pg_url, registered=True)
+        owned = current.database_name(clean_pg_url)
+        active_url = await stack.enter_async_context(
+            sandbox_database(clean_pg_url, template=pg_template, name=active))
+        await stack.enter_async_context(
+            sandbox_database(clean_pg_url, template=pg_template, name=owned))
+        engine = create_sql_engine(active_url)
+        with eval_host_lock():
+            try:
+                async with engine.connect():
+                    assert await current.sweep(clean_pg_url) == ()
+            finally:
+                await engine.dispose()
+            assert await current.sweep(clean_pg_url) == (active,)
 
 
 async def test_index_is_ready_before_ingress_and_reused_for_the_same_anchor(

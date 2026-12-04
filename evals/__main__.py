@@ -388,7 +388,11 @@ def main() -> int:
         return plan_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "run":
         from evals.runner_cli import run_main
-        return run_main(sys.argv[2:])
+        previous_sigterm = signal.signal(signal.SIGTERM, _raise_on_sigterm)
+        try:
+            return run_main(sys.argv[2:])
+        finally:
+            signal.signal(signal.SIGTERM, previous_sigterm)
     if len(sys.argv) > 1 and sys.argv[1] == "compare":
         from evals.compare import compare_main
         return compare_main(sys.argv[2:])

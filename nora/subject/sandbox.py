@@ -100,6 +100,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import logging
 import os
 import re
 import uuid
@@ -568,54 +569,43 @@ def refuse_if_source_diverges_from_head(source_url: str) -> None:
 
 @contextlib.asynccontextmanager
 async def sandbox_database(
-    source_url: str, *, template: str | None = None,
+    source_url: str, *, template: str | None = None, name: str | None = None,
 ) -> AsyncGenerator[str]:
-    """A fresh migrated database beside `source_url`, dropped on exit.
-
-    `template` names an already-migrated blank database on the same server
-    to clone from — the test suite's session-scoped `pg_template` — so a test
-    does not pay the migration chain per case. `None` builds and reuses
-    `<source>_blank` (`_blank_template`), which is what a run on the deploy
-    host does.
-
-    `CREATE DATABASE ... TEMPLATE <blank>` is a file-level clone inside
-    Postgres — the mechanism `tests/conftest.py`'s `pg_url` already uses per
-    test, and the reason `obtain()` is cheap against one. Stragglers on the template are terminated
-    first, because Postgres refuses to copy a database with any other
-    session connected and a pooled handle is exactly what lingers.
-
-    The name carries the source's, so a `\\l` on the server says what a
-    leftover was for; dropping is best-effort, because a case's RESULT must
-    not depend on whether its cleanup worked.
-    """
+    """Clone a migrated template beside the source and attempt a drop on exit."""
     if template is None:
         template = await _blank_template(source_url)
-    name = f"{make_url(source_url).database}_sb_{uuid.uuid4().hex[:12]}"
+    name = name or f"{make_url(source_url).database}_sb_{uuid.uuid4().hex[:12]}"
     admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    quote = admin.dialect.identifier_preparer.quote_identifier
+    created = False
     try:
+        # A pooled connection prevents Postgres from cloning a template.
         async with admin.connect() as conn:
             await conn.execute(sa.text(
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                 "WHERE datname = :t AND pid <> pg_backend_pid()"
             ), {"t": template})
-            await conn.execute(sa.text(f'CREATE DATABASE "{name}" TEMPLATE "{template}"'))
+            await conn.execute(sa.text(f"CREATE DATABASE {quote(name)} TEMPLATE {quote(template)}"))
+            created = True
+        yield _sibling(source_url, name)
+    finally:
         try:
-            yield _sibling(source_url, name)
-        finally:
-            with contextlib.suppress(Exception):
+            if created:
                 async with admin.connect() as conn:
                     await conn.execute(sa.text(
                         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                         "WHERE datname = :t AND pid <> pg_backend_pid()"
                     ), {"t": name})
-                    await conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}"'))
-    finally:
-        await admin.dispose()
+                    await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quote(name)}"))
+        except Exception as exc:  # noqa: BLE001 -- the next eval startup can retry teardown
+            logging.getLogger(__name__).warning("eval sandbox drop failed (%s)", type(exc).__name__)
+        finally:
+            await admin.dispose()
 
 
 @contextlib.asynccontextmanager
 async def sandbox_as_of(
-    source_url: str, at: datetime, *, template: str | None = None,
+    source_url: str, at: datetime, *, template: str | None = None, name: str | None = None,
 ) -> AsyncGenerator[tuple[str, SeedReport]]:
     """A fresh sandbox (`sandbox_database`) holding EVERY restorable store as
     it stood at `at` in the source — `nora snapshot --at T`'s seeding, into
@@ -629,7 +619,7 @@ async def sandbox_as_of(
     Memory, the Rollup before migration 0071 and events before 0074 are not
     restored; `snapshot_at.EXCEPTED` says why. Yields the sandbox's URL and what was copied.
     """
-    async with sandbox_database(source_url, template=template) as url:
+    async with sandbox_database(source_url, template=template, name=name) as url:
         source = create_readonly_sql_engine(source_url)
         target = create_async_engine(url)
         try:

@@ -45,6 +45,14 @@ SOURCE = "postgresql+asyncpg://generated:generated@127.0.0.1:1/generated_eval"
 CUT = SourceCut(source="generated_eval", alembic_head="revision", watermark_ms=42)
 
 
+@pytest.fixture(autouse=True)
+def _offline_startup_sweep(monkeypatch):
+    async def sweep(_templates, _source):
+        return ()
+
+    monkeypatch.setattr(runner_cli.RegisteredTemplates, "sweep", sweep)
+
+
 async def source_cut(source):
     if source != SOURCE:
         raise ValueError("source cut unavailable")

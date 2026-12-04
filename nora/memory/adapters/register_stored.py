@@ -37,11 +37,11 @@ def _directory(path: Path | None) -> StaticChannelDirectory:
     return StaticChannelDirectory(channels=snapshot)
 
 
-def _registration_policy(
-    policy_path: Path, channel_directory: Path | StaticChannelDirectory | None,
-) -> Policy:
-    directory = (channel_directory if isinstance(channel_directory, StaticChannelDirectory)
-                 else _directory(channel_directory))
+class MissingRegistrationGuildError(ValueError):
+    """A guild named by policy is absent from the offline channel directory."""
+
+
+def load_registration_policy(policy_path: Path, directory: StaticChannelDirectory) -> Policy:
     policy = load_policy(policy_path, channels=directory)
     missing = sorted({
         conversation.guild
@@ -50,16 +50,30 @@ def _registration_policy(
     })
     if missing:
         names = ", ".join(missing)
-        raise SystemExit(f"unavailable: Discord channel-directory missing guilds {names}")
+        raise MissingRegistrationGuildError(
+            f"unavailable: Discord channel-directory missing guilds {names}")
     return policy
+
+
+def _registration_policy(policy_path: Path, channel_directory: Path | None) -> Policy:
+    try:
+        return load_registration_policy(policy_path, _directory(channel_directory))
+    except MissingRegistrationGuildError as exc:
+        raise SystemExit(str(exc)) from None
+
+
+async def register_rows(
+    engine: AsyncEngine, *, policy: Policy, persons: Persons,
+) -> dict[str, TableRegistration]:
+    return await RegisterStoredRows(SqlStoredRows(engine, RegistrationScope(policy, persons))).run()
 
 
 async def register_with_policy(
     engine: AsyncEngine, *, policy_path: Path, persons: Persons,
-    channel_directory: Path | StaticChannelDirectory | None,
+    channel_directory: Path | None,
 ) -> dict[str, TableRegistration]:
     policy = _registration_policy(policy_path, channel_directory)
-    return await RegisterStoredRows(SqlStoredRows(engine, RegistrationScope(policy, persons))).run()
+    return await register_rows(engine, policy=policy, persons=persons)
 
 
 async def _register(path: Path, channel_directory: Path | None) -> None:

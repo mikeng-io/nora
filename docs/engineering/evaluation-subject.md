@@ -61,10 +61,15 @@ policy and identity and the channel directory from `NORA_EVAL_DISCORD_CHANNELS`.
 The run caches the template by source cut, historical cut, subject commit,
 and digests of policy, identity and the channel snapshot. A template build
 records the cut, registered counts per family, item and aggregate counts,
-messages with a unit, and elapsed build seconds. A missing Discord
-guild snapshot or failed registration makes the trial ERROR with a named
-reason. Each trial clones its registered template and prepares its search
-index using vectors from the source. The run drops its templates on exit.
+messages with a unit, and elapsed build seconds. The runner checks Discord
+guild coverage before restoring the database. Missing coverage or failed
+registration makes the trial ERROR with a named reason. Each trial clones
+its registered template and prepares its search index using vectors from the
+source. The run drops its templates on exit.
+Under the eval host lock, startup removes disconnected E6 databases owned by
+earlier runs and records their names in `registration-sweep.json` before the
+restore diagnostic. Managed identity returns a named trial error before
+restoration.
 
 ## Time
 

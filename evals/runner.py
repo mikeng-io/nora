@@ -60,12 +60,13 @@ from nora.subject.obtain import (
     default_policy,
     moving_semantic_clock,
     obtain,
+    subject_identity_backend,
     surface_tool_names,
 )
 from nora.subject.run_budget_transport import bounded_http_client
 from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_index import IndexCache, index_sandbox
-from nora.subject.sandbox_registration import RegisteredTemplates
+from nora.subject.sandbox_registration import RegisteredTemplates, require_file_identity
 from nora.subject.sandbox_roster import RecordedRoster
 from nora.subject.seed import seed_compute_job, seed_document
 from nora.subject.transport import held_states
@@ -352,6 +353,7 @@ class Runner:
         for row in case.expect:
             if row.judge is not None:
                 rubric_for(rubrics, row.judge)
+        require_file_identity(subject_identity_backend(self.spec))
         cut = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
         room = (case.anchor.platform, case.anchor.conversation_id)
         channels = self._discord_channels
@@ -364,7 +366,8 @@ class Runner:
                 identity=self.spec.identity, channels=channels,
             )
             url = await stack.enter_async_context(
-                sandbox_database(self.source_url, template=template))
+                sandbox_database(self.source_url, template=template,
+                                 name=templates.database_name(self.source_url)))
             workdir = stack.enter_context(TemporaryDirectory(prefix="nora-eval-trial-"))
             pins = SUBJECT_PINS.overrides()
             overrides = {key: value for key, value in (self.spec.overrides or {}).items()
