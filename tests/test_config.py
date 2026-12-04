@@ -1139,6 +1139,24 @@ def test_a_retired_relevance_gate_table_names_the_config_correction(toml_path):
         load(toml_path)
 
 
+def test_the_retired_relevance_gate_model_route_is_refused(toml_path):
+    assert load(toml_path).llm.model
+    with toml_path.open("a") as f:
+        f.write('\n[model_routes.relevance_gate]\nmodel = "generated-model"\n')
+    with pytest.raises(ConfigError, match="unknown model route purpose"):
+        load(toml_path)
+
+
+@pytest.mark.parametrize("key", ["settle_seconds", "max_window_messages", "cooldown_minutes"])
+def test_retired_participation_window_keys_are_refused_by_name(toml_path, key):
+    assert load(toml_path).llm.model
+    config = tomlkit.parse(toml_path.read_text())
+    config["participation"][key] = 10
+    toml_path.write_text(tomlkit.dumps(config))
+    with pytest.raises(ConfigError, match=rf"\[participation\] {key} has been removed"):
+        load(toml_path)
+
+
 def test_an_unknown_reasoning_effort_refuses_to_start():
     """Narrowed at composition, so a typo cannot reach the provider and come
     back a 400 on the first window that closes."""

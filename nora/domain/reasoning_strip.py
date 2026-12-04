@@ -77,8 +77,7 @@ emitting no reasoning at all cannot be stripped, so `strip_calls = 0` there
 means «impossible», not «fine». The column is what separates those.
 
 ABSENCE IS REPRESENTABLE PER ROW. `tag_id` is NULL for a Dreamer run because a
-Dreamer run has no tag — not "" and not a synthesised one. The same rule
-`participation_window_state.last_send_at` follows one table over.
+Dreamer run has no tag.
 """
 
 from __future__ import annotations

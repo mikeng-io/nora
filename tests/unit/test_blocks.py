@@ -13,7 +13,7 @@ from unittest import mock
 
 import pytest
 
-from nora.app.fire import _MIRROR_STYLE, _VERDICT_STYLE
+from nora.app.fire import _MIRROR_STYLE
 from nora.domain.block_types import BLOCK_TYPES, BlockType
 from nora.domain.blocks import (
     ContextBlock,
@@ -50,16 +50,8 @@ def _render(style: RowStyle, **extra) -> str:
 
 #: EVERY live `RowStyle` in the tree, with the line each one produces.
 #:
-#: The three styles here are the ones that are not transcripts: a room listing
-#: and the operator's two Discord surfaces, rows that are genuinely lines,
-#: addressed to a human or describing something other than a message. A
-#: builder that renders a MESSAGE renders an element per message, so its
-#: grammar is not a `RowStyle` and does not belong in a table of lines.
-#:
-#: The styles are IMPORTED, not retyped: the table is keyed on the real
-#: objects, so deleting a style breaks the import, and
-#: `test_every_live_rowstyle_is_in_this_table` closes the other direction by
-#: DISCOVERING the styles from the source.
+#: The participation review uses the imported style. Graph rows construct
+#: the default style inline. The source scan below checks both grammars.
 #:
 #: The two safety loops under this table iterate `PARITY`, so "no row can forge
 #: a row under any style" means exactly the styles listed here.
@@ -67,12 +59,9 @@ def _render(style: RowStyle, **extra) -> str:
 #: This table is NOT the proof of a renderer migration: a migrated renderer
 #: calls `render_rows`, so asserting the two agree is circular. It documents
 #: the grammars and pins that a `RowStyle` can still express each one.
-#: `nora.language.culture._BATCH_STYLE`.
-_CULTURE_STYLE = RowStyle(handle="none", time="none")
-
 PARITY = [
     ("shadow mirror window", "- Grant: 去邊食", _MIRROR_STYLE, {}),
-    ("gate verdict line", "Grant: 去邊食", _VERDICT_STYLE, {}),
+    ("graph row", "Grant: 去邊食", RowStyle(), {}),
 ]
 
 
@@ -126,9 +115,6 @@ def _normalise(expr: str) -> frozenset[str]:
     field-by-field against `RowStyle()`) reduces it to the empty set, and this
     function must too or the two could never match.
 
-    The explicit spelling stays in `nora/`, deliberately: it documents the
-    grammar at the call site, and it is what keeps that renderer correct if the
-    dataclass's defaults ever move.
     """
     inner = expr[len("RowStyle("):-1].strip()
     written = {

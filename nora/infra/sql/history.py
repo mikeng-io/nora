@@ -122,7 +122,6 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "compute_jobs": ("id",),
     "instagram_summons": ("id",),
     "version_announcements": ("version", "platform", "conversation_id"),
-    "participation_window_state": ("platform", "conversation_id"),
     "dream_schedule_state": ("adaptor_name", "scope_id"),
     "consolidation_watermark": ("consolidator_name", "scope_id"),
     "analytics_watermark": ("deriver_name", "subject_id"),

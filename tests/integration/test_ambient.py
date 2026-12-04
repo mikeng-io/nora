@@ -10,18 +10,11 @@ async def test_every_message_is_appended_to_the_audit(harness):
 
 
 async def test_untagged_ambient_traffic_is_recorded_without_a_turn(harness):
-    """R-1, clause 2: ambient traffic reaches no agent, except through the participation
-    occasion.
-
-    An untagged message in an OPERATOR-OPTED-IN room may reach the agent, once per
-    quiescence-closed window, through `FirePath.speak`. Ordinary ambient traffic, in rooms
-    without a direct call, constructs ZERO agents and sends nothing, and this test
-    pins exactly that. The exception's own gating is pinned beside it, below and in
-    `tests/integration/test_silent_failures.py`'s participation rows.
-    """
+    """Ingress records untagged ambient traffic without opening a tag turn."""
     for i in range(10):
         await harness.handler.on_event(group_event(body=f"m{i}"))
     await harness.drain()
+    assert len(await harness.store.recent(conversation_id="g1", limit=10)) == 10
     assert harness.agents_constructed == 0
     assert harness.sink.sent == []
 

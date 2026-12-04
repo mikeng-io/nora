@@ -181,9 +181,7 @@ class Harness:
     _tmp_path: Path
     _identity_toml: str
     _register: Callable[[Harness], None] | None = None
-    # The participation occasion's quiescence trigger, None unless
-    # `participation_script` was given. Tests drive `close_due_windows()`
-    # directly against the injected clock — never a sleep.
+    # Tests supply `participation_script` to drive the composed fire path directly.
     fire_path: FirePath | None = None
 
     async def aclose(self) -> None:
@@ -456,11 +454,8 @@ async def build_handler(
         doctrine_store.get(applies_to="tag")     # warm the last-good cache before corrupting
         (doctrine_copy_dir / "core" / "constraints.md").write_text("not valid doctrine content\n")
 
-    # The participation occasion's runner: built BEFORE the pipeline so it can
-    # be threaded into `build_offline_pipeline`, which then builds the real
-    # FirePath + quiescence trigger itself — the one definition of that wiring,
-    # shared with `evals/` (which may not import `nora.app.fire` to build its
-    # own).
+    # The offline pipeline composes the fire path with this runner, using the
+    # same wiring as the eval harness.
     participation_runner = None
     if participation_script is not None:
         participation_runner = (

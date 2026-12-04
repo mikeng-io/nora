@@ -1323,8 +1323,7 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
             )
             _dump_exchanges(exporter, case.name)
             shown_now = _shown_now(exporter)
-            # `agent=agent_name`: the turn's own render, never the relevance
-            # gate's (`_shown_transcript`'s own docstring).
+            # Scope the captured input to the subject turn's agent.
             shown_transcript = _shown_transcript(exporter, agent=agent_name or None)
             shown_blocks = _shown_blocks(exporter, agent=agent_name or None)
             if port.public_audience:

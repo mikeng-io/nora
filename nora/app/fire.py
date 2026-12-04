@@ -371,11 +371,7 @@ def participation_occasion(
     )
 
 
-#: The shadow review post's line: `{who}: {body}`, no handle, no clock. An
-#: operator surface — the room and the score sit around it on the same line.
-_VERDICT_STYLE = RowStyle()
-
-#: The window beside a shadow verdict: `- Grant: …`, clipped.
+#: The window in a participation review message: `- Grant: …`, clipped.
 _MIRROR_STYLE = RowStyle(handle="bullet")
 
 
