@@ -89,3 +89,15 @@ def test_image_oauth_issuers_and_state_reach_both_kept_lanes(
         "http://codex.generated.invalid/oauth/token")  # noqa: S105
     assert lanes["xai"]._state_file == Path(state / "xai-oauth.json")
     assert lanes["openai_codex"]._state_file == Path(state / "openai-codex-oauth.json")
+
+
+def test_a_subject_never_writes_the_deployments_object_bucket(example_config_path, tmp_path):
+    deployment = tomlkit.parse(example_config_path.read_text(encoding="utf-8"))
+    deployment["media"]["rustfs"]["enabled"] = True
+    deployment["media"]["rustfs"]["endpoint"] = "http://rustfs.generated.invalid:9000"
+    config = tmp_path / "deployment.toml"
+    config.write_text(tomlkit.dumps(deployment), encoding="utf-8")
+    cfg = build_config(SubjectSpec(
+        database_url="sqlite://", workdir=tmp_path / "subject", config=config))
+    assert cfg.media.rustfs.enabled is False
+    assert cfg.store.data_dir == tmp_path / "subject"

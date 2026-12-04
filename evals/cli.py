@@ -266,13 +266,17 @@ def subject_config_main(argv: list[str]) -> int:
     parser.add_argument("--deployment-identity", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--judge-model", metavar="ALIAS")
+    parser.add_argument(
+        "--embedder-url", metavar="URL",
+        help="the embedder as published to this host, when the deployment's URL names "
+             "a container network")
     args = parser.parse_args(argv)
     try:
         lock = load_lock(LOCK_PATH)
         changed, digests = materialise_cutover(
             example=Path(__file__).resolve().parents[1] / "config.example.toml",
             deployment=args.deployment_config, identity=args.deployment_identity,
-            out=args.out, judge_model=args.judge_model,
+            out=args.out, judge_model=args.judge_model, embedder_url=args.embedder_url,
             subject_model=lock.subject_model if lock.receipt_id is not None else None,
         )
     except (ApprovalError, OSError, UnicodeError):

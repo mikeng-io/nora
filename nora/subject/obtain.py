@@ -475,6 +475,8 @@ def _baseline(cfg: Config, workdir: Path) -> Config:
     # `store.data_dir` — media custody lands in the caller's directory, never a
     # shared one.
     cfg = _with(cfg, "store.data_dir", workdir)
+    # Nor in the deployment's object bucket: blobs stay in that directory.
+    cfg = _with(cfg, "media.rustfs.enabled", False)
     # Each composed subject owns its journal lock, just like its database
     # and media. The deployment's computer state cannot be shared by draws.
     cfg = _with(cfg, "computer.state_dir", str(workdir / "state"))

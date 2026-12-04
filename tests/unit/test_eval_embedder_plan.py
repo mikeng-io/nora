@@ -71,3 +71,36 @@ def test_run_plan_refuses_embedder_fingerprint_drift_before_reading_the_source(
     assert runner_cli.run_main(run_args, offline=runner) == 2
     assert "embedder dependency changed" in capsys.readouterr().err
     assert calls == [source, source]
+
+
+def test_a_live_plan_refuses_an_embedder_this_host_cannot_resolve(
+    tmp_path, example_config_path, monkeypatch, capsys,
+):
+    samples = tmp_path / "corpora"
+    samples.mkdir()
+    (samples / "generated.yaml").write_text(yaml.safe_dump({
+        "schema_version": 1, "corpus": "generated",
+        "defaults": {"k": 1, "bind": "pass@k"},
+        "cases": [declared_case("generated")],
+    }))
+    lock = tmp_path / "judge.lock"
+    write_lock(JudgeLock(1, "generated", "judge", "served", "subject", "generated",
+                         1024, None, None), lock)
+    text = example_config_path.read_text().replace("embed = false", "embed = true", 1)
+    old_url = next(line for line in text.splitlines() if line.startswith("embedder_url = "))
+    monkeypatch.setattr("evals.plan.clean_head", lambda _: "a" * 40)
+    monkeypatch.setattr("evals.plan.live_gateway", lambda cfg, lock: None)
+    reached = []
+
+    async def read_cut(url: str) -> SourceCut:
+        reached.append(url)
+        raise ValueError("generated source boundary reached")
+
+    args = ["generated", "--out", str(tmp_path / "plan.json"), "--source-url", "generated",
+            "--config", str(example_config_path), "--live", "--max-requests", "1"]
+    for url, expected in (("http://embedder.generated.invalid:8080", "--embedder-url"),
+                          ("http://127.0.0.1:18080", "generated source boundary reached")):
+        example_config_path.write_text(text.replace(old_url, f'embedder_url = "{url}"', 1))
+        assert plan_main(args, corpora=samples, lock_path=lock, read_cut=read_cut) == 2
+        assert expected in capsys.readouterr().err
+    assert reached == ["generated"]

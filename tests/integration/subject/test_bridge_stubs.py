@@ -121,3 +121,100 @@ def test_a_declaration_outside_the_known_transports_is_refused():
         BridgeStubs({"unknown-platform": "up"}, {})
     assert BridgeStubs({"discord": "not_running"}, {}).overrides() == {
         "platforms.discord.enabled": False}
+
+
+async def test_discord_channel_reads_answer_from_the_private_snapshot(
+    clean_pg_url, monkeypatch, tmp_path,
+):
+    from nora.platform.bridge.client import BridgeEndpoint
+    from nora.platform.discord.bridge_control import BridgeChannelDirectory, BridgeControlClient
+    from nora.subject.bridge_stubs import DISCORD_CHANNELS_ENV, discord_channels
+
+    snapshot = tmp_path / "channels.json"
+    snapshot.write_text('{"100": {"200": "generated-room"}}', encoding="utf-8")
+    monkeypatch.setenv(DISCORD_CHANNELS_ENV, str(snapshot))
+    stubs = BridgeStubs({"discord": "up"}, {}, discord_channels())
+    async with IsolatedServices(
+        database_url=clean_pg_url,
+        applications={"platforms.discord.base_url": _app(stubs, "discord")},
+        promote_denials=True,
+    ) as env:
+        control = BridgeControlClient(BridgeEndpoint(env.urls["platforms.discord.base_url"], "t"))
+        directory = BridgeChannelDirectory(control=control, guild_ids=("100", "999"))
+        try:
+            await directory.refresh()
+        finally:
+            await control.close()
+        assert directory.guild_channels(guild_id="100") == {"200": "generated-room"}
+        # A guild the snapshot does not hold reads unavailable, never empty.
+        assert directory.guild_channels(guild_id="999") is None
+
+
+async def test_without_a_snapshot_discord_channels_read_unavailable(clean_pg_url, monkeypatch):
+    from nora.subject.bridge_stubs import DISCORD_CHANNELS_ENV, discord_channels
+
+    monkeypatch.delenv(DISCORD_CHANNELS_ENV, raising=False)
+    stubs = BridgeStubs({"discord": "up"}, {}, discord_channels())
+    env = IsolatedServices(
+        database_url=clean_pg_url,
+        applications={"platforms.discord.base_url": _app(stubs, "discord")},
+        promote_denials=True)
+    async with env, aiohttp.ClientSession() as session, session.post(
+            env.urls["platforms.discord.base_url"] + "/v1/reads",
+            json={"op": "channels", "params": {"guild_id": "100"}}) as response:
+        body = await response.json()
+    assert body == {"available": False, "value": None, "reason": "cache_unavailable"}
+
+
+async def test_any_other_discord_read_is_an_undeclared_world_call(clean_pg_url):
+    stubs = BridgeStubs({"discord": "up"}, {}, {"100": {}})
+    env = IsolatedServices(
+        database_url=clean_pg_url,
+        applications={"platforms.discord.base_url": _app(stubs, "discord")},
+        promote_denials=True)
+    stubs.environment = env
+    with pytest.raises(BoundaryEvidenceError, match="external_response_not_recorded"):
+        async with env, aiohttp.ClientSession() as session, session.post(
+                env.urls["platforms.discord.base_url"] + "/v1/reads",
+                json={"op": "members", "params": {"guild_id": "100"}}) as response:
+            assert response.status == 400
+
+
+def test_a_snapshot_that_is_not_a_channel_map_is_refused(monkeypatch, tmp_path):
+    from nora.subject.bridge_stubs import DISCORD_CHANNELS_ENV, discord_channels
+
+    snapshot = tmp_path / "channels.json"
+    snapshot.write_text('{"100": ["200"]}', encoding="utf-8")
+    monkeypatch.setenv(DISCORD_CHANNELS_ENV, str(snapshot))
+    with pytest.raises(ValueError, match=DISCORD_CHANNELS_ENV):
+        discord_channels()
+
+
+async def test_a_recorded_discord_read_wins_over_the_snapshot(clean_pg_url):
+    from nora.platform.bridge.client import BridgeEndpoint
+    from nora.platform.discord.bridge_control import BridgeChannelDirectory, BridgeControlClient
+    from nora.subject.case_world import CaseWorld
+
+    playback = CaseWorld({
+        "bindings": {"platforms.discord.base_url": "discord"},
+        "endpoints": {"discord": [{
+            "method": "POST", "path": "/v1/reads",
+            "match": {"op": "channels", "params": {"guild_id": "100"}},
+            "response": {"status": 200, "json": {
+                "available": True,
+                "value": {"channels": {"300": "recorded-room"}, "threads": {}}}},
+        }]},
+    }).playback()
+    stubs = BridgeStubs({"discord": "up"}, {}, {"100": {"200": "snapshot-room"}})
+    apps = playback.applications(before=lambda _service, app: stubs.add_routes(
+        "discord", app, direct=False, recorded=True))
+    env = IsolatedServices(database_url=clean_pg_url, applications=apps, promote_denials=True)
+    playback.bind(env)
+    async with env:
+        control = BridgeControlClient(BridgeEndpoint(env.urls["platforms.discord.base_url"], "t"))
+        directory = BridgeChannelDirectory(control=control, guild_ids=("100",))
+        try:
+            await directory.refresh()
+        finally:
+            await control.close()
+    assert directory.guild_channels(guild_id="100") == {"300": "recorded-room"}
