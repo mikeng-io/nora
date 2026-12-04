@@ -56,7 +56,7 @@ part is [emergence](emergence.md).
 | [loops](loop.md) | OODAS, the engagement and reflection loops, actions, passes, the debrief, what keeps them open |
 | [context](context.md) | the four context layers and the presentation blocks for both loops |
 | [observation](observation.md) | sources, aggregates, stimuli |
-| [retrieval](retrieval.md) | one read semantics for prefetch and read tools |
+| [retrieval](retrieval.md) | the query engine every graph read goes through, and retrieval, its read for prefetch and read tools |
 | [surface](surface.md) | the instruction, tools per pass, admission |
 | [execution](execution.md) | executors, tool calls and their wait window, waking, replay, time, settlement, tracing |
 | [boundaries](boundaries.md) | authority of authored text, scope, egress |

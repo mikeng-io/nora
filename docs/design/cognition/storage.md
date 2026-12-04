@@ -78,9 +78,10 @@ is in.
 - A table's planes are read as its own columns; a row's content is read only
   once it is selected. The search index is derived; the canonical tables stay
   the truth for full scope checks and content.
-- Code's operational and evidence reads (compute, condition matching, waking
-  and schedule admission, verify, grade admission, delivery arbitration) open
-  the rows they name and the bounded ranges they need, such as one source's
+- Every read goes through the [query engine](retrieval.md#query-engine). Code's
+  operational and evidence reads (compute, condition matching, waking and
+  schedule admission, verify, grade admission, delivery arbitration) open the
+  rows they name and the bounded ranges they need, such as one source's
   health over a window. They never assemble a subgraph.
 - Work over a whole range (backfill, rebuild, restore, retention, export,
   replay coverage) is a declared job outside any pass, paged and measured as
