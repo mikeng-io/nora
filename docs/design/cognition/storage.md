@@ -63,22 +63,27 @@ is in.
 
 ## Access
 
-- Reads reach rows by four indexed paths: the registry by id, which names the
-  row's kind and table; the edge table by endpoint, type and time; the search
-  index by text and vector, carrying the unit and the scope and time planes
-  that narrow its candidates; and keyed plane ranges on a kind's table, such
-  as a room's open intentions, the reviews now due, a revision's successor, or
-  a subject's or room's items over a time range.
+- Reads reach rows by five indexed paths:
+  - the registry by id, which names the row's kind and table;
+  - the edge table by endpoint, type and time;
+  - the search index by text and vector, carrying the unit and the scope,
+    lifecycle and time planes that narrow its candidates;
+  - keyed lookups and ranges on a kind's or a source's table, such as
+    admitted entity pointers, a room's open intentions, the reviews now due,
+    earlier verdicts of the same class, a revision's successor, or a
+    subject's or room's items over a time range;
+  - recorded history by unit, row identity and the system time each version
+    was held, for a read as of a past moment.
 - A table's planes are read as its own columns; a row's content is read only
   once it is selected. The search index is derived; the canonical tables stay
   the truth for full scope checks and content.
-- Code's evidence reads (compute, condition matching, verify, grade admission,
-  delivery arbitration) open the rows they name and the bounded ranges they
-  need, such as one source's health over a window. They never assemble a
-  subgraph.
-- Work over a whole range (backfill, rebuild, retention, export, replay
-  coverage) is a declared job outside any pass, paged and measured as one; no
-  pass invokes it.
+- Code's operational and evidence reads (compute, condition matching, waking
+  and schedule admission, verify, grade admission, delivery arbitration) open
+  the rows they name and the bounded ranges they need, such as one source's
+  health over a window. They never assemble a subgraph.
+- Work over a whole range (backfill, rebuild, restore, retention, export,
+  replay coverage) is a declared job outside any pass, paged and measured as
+  one; no pass invokes it.
 - Only code writes. Model proposals reach a table only through admission.
 
 ## Why this shape
