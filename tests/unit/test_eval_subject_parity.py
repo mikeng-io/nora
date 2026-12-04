@@ -106,8 +106,16 @@ def test_a_subject_never_writes_the_deployments_object_bucket(example_config_pat
     assert cfg.store.data_dir == tmp_path / "subject"
 
 
-def test_a_subject_never_keeps_the_deployments_media_logins_alive(example_config_path, tmp_path):
+def test_a_subject_never_keeps_the_deployments_media_logins_alive(
+    example_config_path, tmp_path, monkeypatch,
+):
+    from nora.media.wire import images
+    from nora.obs.metrics import Metrics
+
+    for name in ("XAI_OAUTH_REFRESH_TOKEN", "OPENAI_CODEX_REFRESH_TOKEN"):
+        monkeypatch.setenv(name, "generated-refresh-token")
     cfg = build_config(SubjectSpec(
-        database_url="sqlite://", workdir=tmp_path / "subject", config=example_config_path))
-    assert cfg.image_gen.xai.keepalive is False
-    assert cfg.image_gen.openai_codex.keepalive is False
+        database_url="sqlite://", workdir=tmp_path / "subject", config=example_config_path,
+        overrides={"image_gen.enabled": True}))
+    keeper = images(cfg, Metrics()).oauth_keepalive
+    assert keeper is None or not keeper.lanes

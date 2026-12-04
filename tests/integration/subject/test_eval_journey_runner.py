@@ -594,3 +594,37 @@ async def test_correction_supersedes_and_later_recall_uses_it(
     wire_size = len(json.dumps(body, ensure_ascii=False).encode())
     print(f"journey projection={size} judge_input={wire_size}")
     assert size <= MAX_PROJECTION_BYTES and wire_size <= MAX_PROJECTION_BYTES
+
+
+async def test_image_providers_answer_unavailable_and_never_reach_the_deployment(
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    import aiohttp
+
+    from nora.media.wire import images
+    from nora.obs.metrics import Metrics
+
+    _, case = _load(tmp_path, _reminder_case())
+    model = GeneratedModel()
+    # The scheduled refresh switched back on, as a subject override could.
+    run = runner(clean_pg_url, pg_template, model, tmp_path, overrides={
+        "image_gen.enabled": True, "image_gen.provider": "openai",
+        "image_gen.xai.keepalive": True,
+    })
+    monkeypatch.setenv("XAI_OAUTH_REFRESH_TOKEN", "generated-refresh-token")
+    monkeypatch.setenv("OPENAI_IMAGE_API_KEY", "generated-image-key")
+    spec = replace(run.spec, database_url=clean_pg_url, room=ROOM)
+    bridge = BridgeStubs(case.world.transports, case.world.handles)
+    cfg = build_config(replace(spec, environment=IsolatedServices(
+        database_url=clean_pg_url, applications={})))
+    apps, _ = _applications(case, cfg, bridge, model)
+    env = IsolatedServices(database_url=clean_pg_url, applications=apps, promote_denials=True)
+    async with env:
+        bound = env.bind_config(cfg)
+        wiring = images(bound, Metrics())
+        lane, = [lane for lane, _ in wiring.oauth_keepalive._lanes if lane.lane == "xai"]
+        assert isinstance(await lane.refresh(unless_refreshed_since=0.0), str)
+        async with aiohttp.ClientSession() as session, session.post(
+                bound.image_gen.openai.base_url + "/images/generations", json={}) as response:
+            assert response.status == 503
+    assert env.denied == []
