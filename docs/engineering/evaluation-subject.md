@@ -63,6 +63,24 @@ advance moves the same clock forward. Production timers and graph readers still
 decide when work is due. The subject's graph admissions, acts and intention
 endings use that clock for their domain timestamps.
 
+Journey waits keep the composed subject's cognition and heartbeat settings.
+`wake_closed` advances toward admission of the message's wake batch, stopping
+at each earlier unpublished clock occurrence so Observe can publish it and the
+wake poller can admit it under the same policy. Each probe and advance holds
+the wake claim lock and waits when a pass is in flight. Publication, admission
+and closure share one bound for the Observe tick, configured cognition tick
+and session.
+`proactive_settled` requires the intention's due time to have arrived, advances
+to its production due tick when needed, and allows Observe to publish it and
+the configured heartbeat and pass budgets to settle it.
+`debrief_settled` observes the owning pass's debrief, which is scheduled by
+slot availability and the wake poller, with bounds from their settings.
+`intention_ended` observes the committed ending within those work and
+verification bounds. Neither owner has a semantic delay to advance.
+The evidence records the stimulus id, elapsed semantic seconds and admission
+rule for each automatic advance. A wait that cannot settle returns ERROR
+with its cause.
+
 Leases and database-internal deadlines use operational time. Wake polling,
 the participation gate and trigger, bridge queue timestamps, reminder
 publication and envelope stamping receive the semantic clock through their

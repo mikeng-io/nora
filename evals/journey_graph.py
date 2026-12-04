@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from evals.frontdoor import Admitted, Settled
+from nora.app.wake_debrief import debrief_wait_bound
 from nora.domain.rollup import room_key
+from nora.domain.ticks import TICK_SECONDS, due_tick_of_at, tick_start_ms
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import JourneyDriver, message_from_dict
+from nora.subject.obtain import SemanticClock, Subject
 
 _PROACTIVE_TERMINAL = {"closed", "parked"}
 _DEBRIEF_TERMINAL = {"settled", "parked"}
@@ -24,6 +27,22 @@ _OWNER_TABLE = {
     "debrief_settled": "debrief_obligation",
     "intention_ended": "intention",
 }
+
+
+def wait_bound(subject: Subject, wait: str) -> float:
+    cfg = subject.cfg
+    if wait == "wake_closed":
+        # Allow one Observe poll before the configured cognition tick and session.
+        return TICK_SECONDS + cfg.cognition.tick_seconds + cfg.cognition.session_timeout_seconds
+    if wait == "proactive_settled":
+        # Observe publishes the occurrence, then heartbeat runs and settles it.
+        return (TICK_SECONDS + cfg.heartbeat.tick_seconds + 2 * cfg.heartbeat.timeout_seconds
+                + cfg.standing.max_slot_hold_seconds)
+    if wait == "turn_settled":
+        return cfg.llm.timeout_seconds
+    debrief = debrief_wait_bound(cfg.cognition, cfg.standing)
+    return debrief + TICK_SECONDS if wait == "intention_ended" else debrief
+
 
 @dataclass(frozen=True, slots=True)
 class Cause:
@@ -186,6 +205,34 @@ class JourneyGraph:
         if at.utcoffset() is None:
             raise EvidenceError("intention has no valid due time")
         return at
+
+    async def wake_admission(
+        self, driver: JourneyDriver, admitted: Admitted, clock: SemanticClock,
+        advance: Callable[[datetime, str], None],
+    ) -> None:
+        async with self.engine.connect() as conn:
+            target = await self.message_id(conn, Cause(admitted))
+        if target is None:
+            raise EvidenceError("wake_closed: admitted message has no graph id")
+        await driver.wake_admission(target, clock, advance)
+
+    async def proactive_admission(
+        self, driver: JourneyDriver, name: str, now: datetime,
+    ) -> tuple[datetime, str] | None:
+        ref = self.ref(name, "intention")
+        async with self.engine.connect() as conn:
+            row, terminal = await self._read_owner(conn, "proactive_settled", (ref.id,))
+        if row is not None and row["state"] in terminal:
+            return None
+        if not driver.subject.cfg.heartbeat.enabled:
+            raise EvidenceError("proactive_settled: heartbeat disabled")
+        if row is not None:
+            return None
+        due = await self.due_of(name)
+        if due > now:
+            raise EvidenceError("proactive_settled: intention due time has not been reached")
+        boundary = datetime.fromtimestamp(tick_start_ms(due_tick_of_at(due)) / 1000, UTC)
+        return boundary, "intention_due_tick"
 
     async def _read_owner(
         self, conn: AsyncConnection, wait: str, ids: tuple[str, ...],

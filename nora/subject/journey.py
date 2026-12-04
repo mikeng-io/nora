@@ -19,12 +19,16 @@ import contextlib
 import json
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import replace
-from typing import Any
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
+import nora.memory as memory
+from nora.app.wake_poller import wake_policy
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.engine import create_sql_engine
@@ -43,6 +47,9 @@ from nora.platform.bridge.rehydrate import message_from_dict, message_to_dict
 from nora.subject.effects import graph_wake_passes, prepare_effect_reads
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.wake_census import wake_wait_diagnostic
+
+if TYPE_CHECKING:
+    from nora.subject.obtain import SemanticClock
 
 log = logging.getLogger(__name__)
 # Bound on the census read that explains a claim-wait timeout; it must not hang the timeout.
@@ -454,6 +461,29 @@ class JourneyDriver:
                         return {"candidate_id": work_id, "window_end_ms": folded_ms,
                                 "fire": fire, "actions": actions}
                 await asyncio.sleep(0.05)
+
+    async def wake_admission(
+        self, target: str, clock: SemanticClock, advance: Callable[[datetime, str], None],
+    ) -> None:
+        """Advance between publication stops until production owns the target wake."""
+        poller = self.subject.deps.wake_poller
+        if poller is None:
+            raise EvidenceError("wake_closed: wake poller unavailable")
+        unit = self.subject.unit
+        claims = memory.wire.wake_claims(self.engine)
+        config = self.subject.cfg.cognition
+        policy = wake_policy(config)
+        has_home = poller.has_home(unit)
+        try:
+            while True:
+                self._require_running()
+                if await claims.advance_to_admission(
+                    unit, target, clock, policy, advance, has_home=has_home,
+                ):
+                    return
+                await asyncio.sleep(min(config.tick_seconds, 1.0))
+        except ValueError as exc:
+            raise EvidenceError(f"wake_closed: {exc}") from exc
 
     async def wait_graph_claim_closed(
         self, *, unit: str, platform: str, conversation_id: str,
