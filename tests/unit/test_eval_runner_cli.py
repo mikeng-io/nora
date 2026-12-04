@@ -95,8 +95,7 @@ def declare_restore(tmp_path):
 def test_plan_is_canonical_and_keeps_the_corpus_without_dispatch(tmp_path, inputs_for, capsys):
     inputs = inputs_for(declared_case("z"), declared_case("a", judge=True), k=2)
     config = tomllib.loads(inputs.config.read_text())
-    config["relevance_gate"]["enabled"] = config["participation"]["enabled"] = True
-    config["relevance_gate"]["shadow"] = False
+    config["participation"]["enabled"] = True
     inputs.config.write_text(tomli_w.dumps(config))
     alt = tmp_path / "another.json"
     options = ("--config", str(inputs.config))
@@ -109,7 +108,7 @@ def test_plan_is_canonical_and_keeps_the_corpus_without_dispatch(tmp_path, input
     assert set(plan) == {"schema_version", "subject_sha", "subject_pins", "lock_hash", "source_cut",
                          "budget", "model_gateway", "corpora", "restore_check"}
     assert plan["schema_version"] == 2 and plan["model_gateway"] is plan["restore_check"] is None
-    assert plan["subject_pins"] == {"relevance_gate": False, "participation": False}
+    assert plan["subject_pins"] == {"participation": False}
     assert plan["source_cut"] == CUT.model_dump()
     assert plan["budget"] == {
         "estimated_requests": 6, "max_requests": 6, "max_output_tokens": 40_000}
@@ -255,7 +254,7 @@ def test_run_refuses_a_plan_nobody_approved(inputs_for, capsys, approval):
 @pytest.mark.parametrize(("changes", "error"), [
     ({"lock_hash": "f" * 64}, "lock hash changed"),
     ({"subject_sha": "f" * 40}, "subject SHA changed"),
-    ({"subject_pins": {"relevance_gate": True, "participation": False}}, "subject pins changed"),
+    ({"subject_pins": {"participation": True}}, "subject pins changed"),
     ({"source_cut": CUT.model_dump() | {"watermark_ms": 43}}, "source cut changed"),
     ({"source_cut": CUT.model_dump() | {"alembic_head": "other"}}, "source cut changed"),
     ({"model_gateway": {"upstream": "generated", "models": {}}},

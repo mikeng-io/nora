@@ -115,18 +115,6 @@ def _foreground_declarations(cfg, request, tool_spec):
                 {"operations": []},
             ),
         ],
-        "nora/ingest/relevance_gate.py": [
-            (
-                request(
-                    "relevance_gate",
-                    cfg.relevance_gate.model,
-                    '<transcript window="1"/>\n{"verdict": "go" | "no_go", "relevance_score": 0.0}',
-                    raw=True,
-                ),
-                "relevance_gate",
-                {"verdict": "no_go", "relevance_score": 0},
-            ),
-        ],
     }
 
 

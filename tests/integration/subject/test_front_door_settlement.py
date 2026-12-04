@@ -6,7 +6,6 @@ from types import SimpleNamespace
 import pytest
 import sqlalchemy as sa
 
-from evals.rebuilt.journey_turns import observed_turn
 from evals.rebuilt.journey_wakes import _await_wake
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
@@ -18,12 +17,9 @@ from nora.infra.sql.schema import (
     BRIDGE_ACTION,
     BRIDGE_WORK,
     MESSAGES,
-    PARTICIPATION_WINDOW_STATE,
 )
-from nora.subject.effects import effect_boundary
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import JourneyDriver, envelope
-from scripts.cognition_loop import state
 
 pytestmark = pytest.mark.integration
 
@@ -174,73 +170,5 @@ async def test_a_restored_same_body_closure_does_not_close_the_expected_graph_cl
                 settled=at + timedelta(seconds=2)))
         assert await wait(1) == ("generated-unit", "wake:expected")
         assert pending[0]["wake"]["id"] == pending[0]["pass_id"] == "wake:expected"
-    finally:
-        await driver.engine.dispose()
-
-
-async def test_participation_settlement_binds_the_stimulus_window_and_owner(
-    clean_pg_url, tmp_path,
-):
-    """The turn observation waits through a noted candidate and then its exact fire."""
-    driver = _driver(clean_pg_url)
-    scope = SimpleNamespace(unit=driver.subject.unit, rooms=(("signal", "g1"),), profile_keys=())
-    try:
-        boundary = await effect_boundary(driver.engine)
-        before = await state.snapshot(
-            driver.engine, unit=scope.unit, rooms=scope.rooms, profile_keys=scope.profile_keys,
-            now_ms=driver.semantic_now_ms(), metrics=None)
-        async with driver.engine.begin() as conn:
-            candidate = await _work(
-                conn, kind="participation", result={"candidate": {"noted_ms": 900}})
-            foreign = await _work(
-                conn, kind="participation_fire",
-                payload={"window_end_ms": 2000}, result={"outcome": "sent"})
-            await _action(conn, foreign)
-
-        candidate_row = {"id": candidate, "kind": "participation", "state": "done",
-                         "platform": "signal", "conversation_id": "g1",
-                         "result": {"candidate": {"noted_ms": 900}}}
-        ctx = {"index": 0, "input": "quiet candidate", "at_ms": 900, "event_id": "generated",
-               "event": {"state": "done", "admission": {"engage": False}},
-               "work": [candidate_row], "engine": driver.engine, "boundary": boundary, "cursor": 0}
-
-        async def observe(seconds):
-            return await observed_turn(
-                ctx, subject=driver.subject, driver=driver,
-                evidence=SimpleNamespace(since=lambda _: []),
-                scope=scope, output=tmp_path, judges=None, models=("a", "b"),
-                expectations=[], earlier_wakes=(), fire_seconds=seconds, before=before)
-
-        with pytest.raises(TimeoutError):
-            await observe(.2)
-        async with driver.engine.begin() as conn:
-            await conn.execute(sa.update(BRIDGE_WORK).where(BRIDGE_WORK.c.id == candidate).values(
-                result={"candidate": {"noted_ms": 900, "folded_ms": 1000}}))
-            await conn.execute(sa.insert(PARTICIPATION_WINDOW_STATE).values(
-                platform="signal", conversation_id="g1", last_window_end_at=2000))
-            correct = await _work(
-                conn, kind="participation_fire", state="running",
-                payload={"window_end_ms": 1000}, result={})
-
-        with pytest.raises(TimeoutError):
-            await observe(.2)
-
-        async with driver.engine.begin() as conn:
-            await _action(conn, correct)
-            await conn.execute(sa.update(PARTICIPATION_WINDOW_STATE).values(
-                last_window_end_at=999))
-            await conn.execute(sa.update(BRIDGE_WORK).where(
-                BRIDGE_WORK.c.id == correct).values(state="done", result={"outcome": "sent"}))
-        with pytest.raises(TimeoutError):
-            await observe(.2)
-        async with driver.engine.begin() as conn:
-            await conn.execute(sa.update(PARTICIPATION_WINDOW_STATE).values(
-                last_window_end_at=2000))
-        row, _ = await observe(1)
-        assert row["trajectory"]["settlement"]["participation"] == {
-            "candidate_id": candidate, "window_end_ms": 1000, "fire_id": correct,
-            "state": "done", "result": {"outcome": "sent"},
-            "actions": [{"id": f"action-{correct}", "state": "confirmed"}],
-        }
     finally:
         await driver.engine.dispose()

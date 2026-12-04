@@ -1,12 +1,4 @@
-"""`Dispatcher`'s room-verdict branch.
-
-An untagged message in an opted-in room arrives with
-`EngageDecision(engage=False, relevance_gate=True)`. It is NOT a tag admission:
-the dispatcher only NOTES it with the quiescence trigger — no R-9 debounce, no
-`EngagementRequest`, no spawned turn. These fakes are the narrow seam the
-class declares (`ingest.run`, `engagement.run`, `background.spawn`,
-`trigger.note_message`), which is all the branch touches.
-"""
+"""Dispatch admits direct calls and room commands."""
 
 from __future__ import annotations
 
@@ -47,63 +39,23 @@ class _Background:
         self.spawned.append(coro)
 
 
-class _Trigger:
-    def __init__(self) -> None:
-        self.noted: list = []
-
-    def note_message(self, message: NormalizedMessage) -> None:
-        self.noted.append(message)
-
-
-def _dispatcher(decision: EngageDecision, *, trigger=None):
+def _dispatcher(decision: EngageDecision):
     engagement, background = _Engagement(), _Background()
     dispatcher = Dispatcher(
         ingest=_Ingest(decision), engagement=engagement,
-        background=background, participation=trigger,
+        background=background,
     )
     return dispatcher, engagement, background
 
 
-async def test_a_relevance_gate_verdict_is_noted_not_admitted() -> None:
-    trigger = _Trigger()
+async def test_an_ambient_grant_does_not_route_a_message_as_a_tag() -> None:
     dispatcher, engagement, background = _dispatcher(
-        EngageDecision(engage=False, reason="relevance_gate_room", relevance_gate=True),
-        trigger=trigger,
-    )
-
-    await dispatcher.on_message(_msg())
-
-    assert [m.body for m in trigger.noted] == ["hi"]
-    assert engagement.requests == []
-    assert background.spawned == []
-
-
-async def test_a_relevance_gate_verdict_without_a_trigger_is_a_no_op() -> None:
-    """The `[relevance_gate] enabled = false` shape: the verdict can only exist
-    when the policy surface is on, but the dispatcher stays safe if it ever
-    sees one with no trigger wired."""
-    dispatcher, engagement, background = _dispatcher(
-        EngageDecision(engage=False, reason="relevance_gate_room", relevance_gate=True),
+        EngageDecision(engage=False, reason="no_trigger", ambient=True),
     )
 
     await dispatcher.on_message(_msg())
 
     assert engagement.requests == []
-    assert background.spawned == []
-
-
-async def test_an_ordinary_ambient_message_is_never_noted() -> None:
-    """R-1 clause 2, from the dispatcher's side: only the
-    room VERDICT reaches the trigger — the rest of the room's traffic
-    is recorded by ingest and goes no further."""
-    trigger = _Trigger()
-    dispatcher, _, background = _dispatcher(
-        EngageDecision(engage=False, reason="no_trigger"), trigger=trigger,
-    )
-
-    await dispatcher.on_message(_msg())
-
-    assert trigger.noted == []
     assert background.spawned == []
 
 
@@ -130,15 +82,13 @@ async def test_a_room_command_spawns_the_command_occasion_before_the_engage_gate
 async def test_a_tag_still_spawns_the_engagement_turn() -> None:
     """The control: the room-verdict branch must not disturb the one path
     that existed before it."""
-    trigger = _Trigger()
     dispatcher, engagement, background = _dispatcher(
-        EngageDecision(engage=True, reason="trigger_text"), trigger=trigger,
+        EngageDecision(engage=True, reason="trigger_text"),
     )
 
     await dispatcher.on_message(_msg(body="nora.000 ?"))
 
     assert len(background.spawned) == 1
-    assert trigger.noted == []
     await background.spawned[0]   # the spawned engagement turn itself
     assert len(engagement.requests) == 1
     assert engagement.requests[0].decision.engage is True

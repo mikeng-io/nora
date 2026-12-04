@@ -496,12 +496,9 @@ class EngageDecision:
     """See module docstring for why `rationale` and `threshold` ride along
     with `confidence` instead of a bare bool or a bare number.
 
-    `relevance_gate` is the Relevance Gate's verdict, deliberately NOT a third value of
-    `engage`: `engage=True` means "a tag admitted, route to the engagement
-    pipeline" and nothing else may mean that. A `relevance_gate=True` decision
-    always has `engage=False`; it marks an untagged message in an opted-in
-    room as a candidate for the quiescence trigger, and the dispatcher routes
-    it there rather than to the tag path."""
+    `ambient` records the room's ambient grant for an untagged message.
+    Only `engage` admits the explicit engagement path.
+    """
 
     engage: bool
     reason: str
@@ -509,7 +506,7 @@ class EngageDecision:
     confidence: float | None = None
     threshold: float | None = None
     allow_episode: bool = False
-    relevance_gate: bool = False
+    ambient: bool = False
 
 
 @dataclass(frozen=True)

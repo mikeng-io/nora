@@ -443,7 +443,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "memory_graph.py",
         "music_queue.py", "music_session.py", "notes.py", "observations.py",
         "otp.py",
-        "participation_state.py", "profile.py", "presence.py",
+        "profile.py", "presence.py",
         "reasoning_strip.py", "record_query.py",
         "reminders.py", "revisions.py", "rollup_read.py", "rollups.py",
         "snapshot_at.py", "social_stream.py",

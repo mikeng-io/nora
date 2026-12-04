@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from openai import AsyncOpenAI
@@ -20,50 +21,18 @@ from nora.agent.telemetry import (
 from nora.agent.telemetry import timed as telemetry_timed
 from nora.domain.speech_markup import normalise as normalise_for_speech
 from nora.engagement.stages.debrief import Completion as DebriefCompletion
-from nora.ingest.relevance_gate import Completion as GateCompletion
 
 """Raw chat-completions model clients used by ports above the agent."""
 
 
-class _RelevanceGateModelClient:
-    """Satisfies `nora.ingest.relevance_gate.ModelClient` — ONE RAW
-    `json_object` COMPLETION.
+@dataclass(frozen=True)
+class _StructuredCompletion:
+    content: str
+    finish_reason: str
 
-    **The gate is the exception `nora/agent/structured.py` warns about.** Its
-    verdict decides whether Nora may speak into a room she was not invited
-    into, so it does not go through the SDK's `structured_output`: Strands
-    converts the schema into a TOOL SPECIFICATION and feeds the result back, so
-    one logical call becomes three messages, and against OmniRoute's Chat
-    Completions transport the SDK drops the assistant turn's reasoning before
-    the verdict is formed. A member who can forge Nora's side of a transcript
-    (a `[assistant]:` row inside a message) would then steer the admission
-    decision, which is an unauthenticated turn. The gate is
-    `tests/architecture/test_the_gate_does_not_form_its_verdict_through_the_sdk.py`.
 
-    The instruction goes in the SYSTEM role and the room in the USER role.
-
-    A raw `json_object` completion sends no tools or `tool_choice`.
-    Production and isolated evaluation use these same request parameters;
-    canonical capture observes the call without changing its model input.
-
-    What a raw client owes
-    (`tests/architecture/test_raw_model_calls_carry_their_own_machinery.py` is
-    the gate): an explicit `asyncio.wait_for`, because the bare `AsyncOpenAI`
-    default is 600s x retries and this call runs while the conversation's slot
-    is HELD, so an unbounded one is a room that stops answering; a
-    `finish_reason` read, because a raw completion does not raise on a cut-off
-    the way `MaxTokensReachedException` does, it returns `"length"` and a
-    silently truncated body that can still parse as JSON into something shorter
-    and wrong; and a usage annotation, because Strands emits `gen_ai.usage.*`
-    itself and a raw call emits nothing, so without it the call exports to
-    Langfuse costing zero.
-
-    It PINS `reasoning_effort` rather than leaving it to the route: a setting
-    left to the route is a setting nobody chose. `max_tokens` and
-    `temperature` are the gate's own — a gate with room to write paragraphs
-    has room to start drafting the reply it must never draft — and its model
-    is its OWN combo (`nora-gate`), never the tag lane's.
-    """
+class _StructuredCompletionClient:
+    """A bounded JSON-object completion with no tools and its own model span."""
 
     def __init__(
         self,
@@ -86,7 +55,7 @@ class _RelevanceGateModelClient:
     def model(self) -> str:
         return self._model
 
-    async def complete(self, *, system: str, prompt: str) -> GateCompletion:
+    async def complete(self, *, system: str, prompt: str) -> _StructuredCompletion:
         request: dict[str, Any] = {
             "model": self._model, "messages": [
                 {"role": "system", "content": system}, {"role": "user", "content": prompt}],
@@ -132,7 +101,7 @@ class _RelevanceGateModelClient:
             total_tokens=getattr(usage, "total_tokens", None),
             latency_seconds=latency_seconds,
         )
-        return GateCompletion(content=content, finish_reason=finish_reason)
+        return _StructuredCompletion(content=content, finish_reason=finish_reason)
 
 
 class _DebriefModelClient:

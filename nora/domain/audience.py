@@ -48,14 +48,12 @@ SPEAKING_AUDIENCES: tuple[str, ...] = get_args(SpeakingAudience)
 #: The participation shadow mirror: operator review traffic, never room
 #: speech, so its failures must not read as the tag path's.
 SHADOW = "participation-shadow"
-#: The relevance gate's shadow channel, same posture.
-GATE_SHADOW = "relevance-gate-shadow"
 
 #: Audiences that pass through `deliver.build` but never invoke an agent. Their
 #: `ReasoningStripWatch` is constructed and never fires — named here so that a
 #: row carrying one is legible as «the mirror grew a model call» rather than as
 #: an unknown string.
-SHADOW_AUDIENCES: tuple[str, ...] = (SHADOW, GATE_SHADOW)
+SHADOW_AUDIENCES: tuple[str, ...] = (SHADOW,)
 
 #: A one-time code sent to one person (`nora.app.otp`): a fixed template, no
 #: model, into a direct message. It goes through `deliver.build` so every guard

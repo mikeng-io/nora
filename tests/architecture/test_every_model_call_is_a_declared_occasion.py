@@ -109,8 +109,8 @@ MECHANISM = {
         "debrief client composition.py constructs"
     ),
     "nora/app/raw_clients.py": (
-        "the raw gate client and the debrief's ask_text client; the text "
-        "each sends is built by relevance_gate and the debrief renderer"
+        "the structured lesson-check and debrief transports forward input "
+        "assembled by the respective occasions to the two model endpoints"
     ),
     "nora/infra/vision/client.py": (
         "the raw vision transport; the question it sends is authored in "
@@ -447,7 +447,7 @@ def test_discovery_sees_the_known_call_sites_and_occasions(modules):
     callers = {rel for rel, tree in modules.items() if calls_a_model(tree)}
     for known in (
         "nora/agent/factory.py", "nora/app/raw_clients.py",
-        "nora/ingest/relevance_gate.py", "nora/app/cognition_agent_runner.py",
+        "nora/app/cognition_agent_runner.py",
         "nora/agent/reaction.py", "nora/engagement/stages/debrief.py",
     ):
         assert known in callers, f"discovery missed {known}"

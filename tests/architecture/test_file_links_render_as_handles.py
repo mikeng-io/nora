@@ -252,7 +252,6 @@ BUILDERS: dict[str, str | tuple[str, ...]] = {
     "nora/app/wake_floor.py": "blocks: shared context_render through render_messages",
     "nora/engagement/stages/debrief.py": "blocks: debrief_render.render_elements",
     "nora/memory/adapters/debrief_store.py": "graph_debrief._evidence_body (HAND_BUILT)",
-    "nora/ingest/relevance_gate.py": "blocks: render_messages",
     "nora/subject/sandbox.py": "blocks: prefill.render_transcript (render_messages)",
     "nora/infra/sql/snapshot.py": "blocks: the snapshot's rows reach the eval subject's renderers",
 }

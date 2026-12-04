@@ -96,9 +96,6 @@ from .room import Room
 from .shelf_hook import ShelfLoader
 from .subagent_desk import SubagentDesk
 from .surface import (
-    DREAMER_LOOP_TOOLS,
-    TAG_ONLY_TOOLS,
-    TAG_READABLE_LOOP_TOOLS,
     ToolScope,
     ToolShelf,
     ToolSurface,
@@ -708,42 +705,11 @@ class ToolRegistry:
         the gate's list either."""
         return tuple(name for name, spec in NATIVE_TOOLS.items() if not spec.plugin)
 
-    def capability_digest(self) -> str:
-        """The read-only tool surface as one line each, for a reader that has
-        to judge what Nora can answer WITHOUT being able to call anything.
-
-        That reader is the Relevance Gate, which decides «is there something
-        in this room she can actually serve?», a question about her
-        capabilities. DEC-150 deleted `kind: capability` because tools are the
-        source of truth and an authored copy is a cache that goes stale
-        silently; this is derived for the same reason.
-
-        DERIVED, so it cannot go stale: a tool added to `NATIVE_TOOLS` appears
-        here on the next start with nothing to edit.
-
-        READ-ONLY tools only (`read_only_tools`). The gate is asking whether an
-        ANSWER exists, and a verb that acts (`send_reply`, `intention_commit`,
-        `play_music`) is never the reason a window is worth a turn.
-
-        FIRST SENTENCE only. The full descriptions are written for a model that
-        is about to CALL the tool and carry long when-to-use guidance; a reader
-        deciding whether an answer could exist needs the verb and its subject,
-        not its usage rules.
-        """
-        return "\n".join(self._digest_lines(
-            self.read_only_tools() - {LOADER_TOOL} - TAG_ONLY_TOOLS
-            - self._withheld - (DREAMER_LOOP_TOOLS - TAG_READABLE_LOOP_TOOLS),
-        ))
-
     def _digest_lines(
         self, names: Iterable[str], *, hot: Container[str] = frozenset()
     ) -> list[str]:
         """`- name — first sentence`, one line per name, sorted.
 
-        Extracted so `capability_digest` and `tool_catalogue` cannot drift into
-        two renderings of the same thing. They differ only in WHICH names and
-        whether a name is marked resident; the line itself has one
-        implementation.
         """
         described = self._descriptions()
         lines = []
@@ -756,19 +722,13 @@ class ToolRegistry:
     def tool_catalogue(self, *, hot: Container[str] = HOT_TOOLS) -> str:
         """EVERY tool, one line each: the index the model selects from.
 
-        The difference from `capability_digest` is the reader and therefore the
-        scope. The Relevance Gate asks «could an answer exist here?», so it
-        gets READ-ONLY tools. This is read by the model that is about to
-        CHOOSE, so it gets all of them; leaving `send_reply` or `intention_commit` out
-        would leave out a thing she can do.
-
         A line answers ONE question: is this the tool I want, or not? It
         carries the capability and, where a confusable sibling exists, the
         discriminator against it (`where_is` says RIGHT NOW, `where_been` says
         HAS BEEN). It carries no parameters, no arms, no `status` values and no
         reporting rules; those are answered by the schema and by the result.
 
-        DERIVED, like `capability_digest` and for the same reason: a tool added
+        DERIVED: a tool added
         to `NATIVE_TOOLS` appears here on the next start with nothing to edit.
 
         FIRST SENTENCE, not a separate authored field: the first sentences

@@ -27,7 +27,7 @@ def test_config_example_exists_and_parses():
         "search", "online", "weather", "preview", "heartbeat",
         "speech", "social",
         "lessons", "judge", "standing", "music", "image_gen", "video_gen",
-        "engagement", "participation", "proactive", "relevance_gate", "reaction",
+        "engagement", "participation", "proactive", "reaction",
         "doctrine", "dreamer", "cognition", "subagent", "assess", "lineage", "record_query",
         "documents", "external_files", "google",
         "identity_file", "policy_file",
@@ -162,14 +162,13 @@ _MAY_DIFFER = {
     # default (DEC-43 posture) so a fresh deployment is inert by default.
     "image_gen.enabled",
     # The LIVE operator's ON/OFF decisions: obs error reporting,
-    # online/participation/relevance-gate/whatsapp/tts are all enabled in the deployment
+    # online/participation/whatsapp/tts are all enabled in the deployment
     # while the template ships every one OFF (DEC-43 posture: a copied config must never
     # start speaking, reporting or participating on its own). Same class as
     # image_gen.enabled above.
     "obs.errors.enabled",
     "obs.errors.environment", "online.enabled", "participation.enabled",
-    "platforms.whatsapp.enabled", "relevance_gate.enabled",
-    "relevance_gate.shadow", "speech.tts.enabled",
+    "platforms.whatsapp.enabled", "speech.tts.enabled",
     # Voice tuning is the LIVE operator's ear; the template ships vendor defaults so a
     # copied config sounds neutral, the same DEC-43 posture as speech.tts.enabled above.
     "speech.tts.speed", "speech.tts.pitch", "speech.tts.vol",
@@ -301,8 +300,7 @@ _MAY_BE_ABSENT = {"store.prune_enabled"}
 _MAY_BE_ABSENT |= {
     "online.timeout_seconds",
     "participation.shadow_channel", "participation.shadow_platform",
-    "relevance_gate.shadow_channel", "relevance_gate.shadow_platform",
-}
+    }
 
 
 def test_config_example_declares_every_key_the_deployment_sets():

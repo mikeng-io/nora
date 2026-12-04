@@ -329,15 +329,7 @@ def drain_spend() -> dict[str, Any]:
 def _under_agent(spans: Sequence[Any], agent: str) -> list[Any]:
     """Every span in `spans` reachable, through `parent`, from an
     `invoke_agent` span named `agent` — THIS TURN's own calls, without a
-    background pass the same drive spawns under a DIFFERENT agent (the
-    standing fold's) or under NO agent at all: the relevance gate's own
-    model call (`nora.ingest.relevance_gate.RelevanceGate`, "never
-    constructs an agent" by its own docstring) goes through
-    `nora.agent.telemetry.start_raw_model_span` — the same `chat` span shape
-    a real turn's call has, `gen_ai.operation.name == "chat"` included — but
-    with no `invoke_agent` ancestor to match, so it is never "under" any
-    named agent and this walk excludes it by construction rather than by
-    guessing at a span name.
+    background pass running as another agent or a raw model call with no agent.
 
     Shared by `_model_calls` (spend, per-turn) and `_shown_transcript`
     (the rendered window, per-turn) — both need "this turn's own
@@ -778,20 +770,7 @@ def _shown_transcript(
     row up to the instant, unbounded, so a judge could be handed a line she was
     never shown).
 
-    **`agent` scopes this to the TURN's own calls (`_under_agent`), and that
-    is load-bearing, not a nicety.** The relevance gate renders its OWN
-    `<transcript>` too (`nora.ingest.relevance_gate.RelevanceGate`,
-    on a raw model call — see `_under_agent`'s docstring), and `[participation]`
-    and `[relevance_gate]` are one subsystem (`ENTRY_POINTS["participation"]`'s
-    own comment): a `participation` drive can carry the gate's admission call
-    BEFORE the turn's own reply call, both as `chat`-operation spans. Scanning
-    every captured span with no filter, earliest first, would hand the judge
-    the GATE's window — read at a different bound, answering a different
-    question — instead of the turn's. Caller passes the subject's own agent
-    name (`subject.cfg.agent.name`, the same value `_model_calls(exporter,
-    agent=...)` already scopes spend to); `None` scans unfiltered, which is
-    only correct for an entry point with no gate ahead of it or a test fixture
-    with no `invoke_agent` span at all.
+    `agent` scopes this to the turn's own calls and excludes background passes.
 
     Same scan `_shown_now` runs for the clock line otherwise: every string on
     every captured `chat`-operation span (decoded through `_texts_in`),
@@ -859,8 +838,7 @@ def _shown_blocks(
     that carried the turn's `<transcript>` — `build_prefill`'s volatile
     message, the clock line plus `assemble(declared)` — read off the turn's own
     first model call exactly as `_shown_transcript` reads the window, and
-    scoped by `agent` for the same reason (the relevance gate renders a
-    `<transcript>` of its own).
+    scoped by `agent` to the same turn.
 
     Anchored on the transcript block rather than on any message with a tag in
     it: the tag message (`<tag_message>`, `<replying_to>`) is the judge's

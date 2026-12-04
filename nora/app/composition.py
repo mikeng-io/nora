@@ -45,11 +45,9 @@ from nora.app.composition_computer import build_computer
 from nora.app.composition_documents import service
 from nora.app.composition_dreamer import enabled
 from nora.app.composition_fire import (
-    build_gate,
     build_recover,
     compute_poller,
     path,
-    trigger,
 )
 from nora.app.composition_models import build_runner, lane, runners, source
 from nora.app.composition_onboarding import onboarding
@@ -132,7 +130,6 @@ from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.ingest.pipeline import IngestPipeline
-from nora.ingest.relevance_gate import RelevanceGate
 from nora.instructions.dreamer import DreamerInstructions
 from nora.obs.health import LLMState
 from nora.obs.metrics import Metrics
@@ -151,7 +148,6 @@ from .dispatch import Dispatcher
 from .fire import (
     FirePath,
 )
-from .participation import ParticipationTrigger
 from .runtime import BackgroundTasks, ComputerLifecycle
 
 log = logging.getLogger("nora.app.composition")
@@ -237,26 +233,7 @@ class Dependencies:
     bridge_runtime: BridgeRuntime | None
     #: Managed-identity reconciler — None unless managed + collections declared.
     onboarding: Any
-    # The participation occasion's quiescence trigger, None unless
-    # `[participation] enabled` AND a fire path was
-    # built. `nora/__main__.py` spawns `runtime.participation_loop` on it —
-    # the same "dependencies, not config" split every other loop uses.
-    participation_trigger: ParticipationTrigger | None
-    #: The deployed gate, named so it can be reached without a private.
-    #:
-    #: It is BUILT below beside `participation_trigger` and held by it
-    #: (`ParticipationTrigger._gate`); one branch constructs both, so the two
-    #: cannot come apart. This field is not a second instance.
-    #:
-    #: The gate is an ENTRY POINT into Nora and, like every other entry point
-    #: (`dispatcher`, `engagement`, `participation_trigger`,
-    #: `dreamer_runtime`), is an attribute here, so a harness can reach the
-    #: deployed one rather than building a second.
-    relevance_gate: RelevanceGate | None
-    #: The deployed fire path, named for the same reason as `relevance_gate`
-    #: above: it is an ENTRY POINT.
-    #:
-    #: FirePath.speak handles compute results and the ambient trigger.
+    #: Deployed entry point for compute results and explicitly driven ambient passes.
     fire_path: FirePath | None
     proactive_poller: ProactivePoller
     #: The ONE `<presence>` reader the tag path's
@@ -1010,28 +987,10 @@ async def _compose_dependencies(
     social_poller = _social_poller.social_poller
     _social_expiry = expiry(blobs=blobs, cfg=cfg, engine=engine, metrics=metrics)
     story_expiry = _social_expiry.story_expiry
-    _fire_trigger = trigger()
-    participation_trigger = _fire_trigger.participation_trigger
-    _fire_gate = build_gate(
-        audit=audit,
-        cfg=cfg,
-        doctrine_store=doctrine_store,
-        engine=engine,
-        fire_path=fire_path,
-        media_join=media_join,
-        metrics=metrics,
-        model_client_for=model_client_for,
-        persons=persons_view,
-        route_model=route_model,
-        slots=slots, clock=None if clock is wall_clock else clock,
-    )
-    gate = _fire_gate.gate
-    participation_trigger = _fire_gate.participation_trigger
     _pipelines_dispatcher = build_dispatcher(
         background=background,
         engagement=engagement,
         ingest=ingest,
-        participation_trigger=participation_trigger,
         room_command=room_commands.is_command,
     )
     dispatcher = _pipelines_dispatcher.dispatcher
@@ -1041,18 +1000,15 @@ async def _compose_dependencies(
         cfg=cfg,
         engagement=engagement,
         engine=engine,
-        fire_path=fire_path,
         ingest=ingest,
         metrics=metrics,
         observation_store=observation_store,
         onboarding=onboarding_runner,
-        participation_trigger=participation_trigger,
         persons=persons,
-        policy=policy,
         registry=registry,
         slots=slots,
         owner=owner,
-        room_command=room_commands.is_command, clock=None if clock is wall_clock else clock,
+        room_command=room_commands.is_command,
     )
     bridge_runtime = _bridge_runtime.bridge_runtime
     _dreamer_wiring = enabled(
@@ -1127,8 +1083,6 @@ async def _compose_dependencies(
         registry=registry,
         bridge_runtime=bridge_runtime,
         onboarding=onboarding_runner,
-        participation_trigger=participation_trigger,
-        relevance_gate=gate,
         fire_path=fire_path,
         proactive_poller=proactive_poller,
         self_presence=presence_reader,

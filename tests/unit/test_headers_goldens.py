@@ -16,8 +16,6 @@ substring of it:
   all at once;
 * the proactive row's stamps over eight timezones and the instants where a date
   or an offset changes;
-* the participation score's formatting (`None`, rounding edges, 0 and 1, a
-  negative, NaN and infinity);
 * the tag prefill's pieces, through `engagement_prefill`: the `context_header`
   message, the clock line over several zones, and the closing assistant line;
   `_now_line`, `_context_header` and the tag block from the live floor;
@@ -422,36 +420,18 @@ def _relay_tagger() -> Any:
 # =============================================================================
 
 
-_SCORES: list[float | None] = [
-    None, 0.0, -0.0, 1.0, 0.5, 0.125, 0.005, 0.015, 0.025, 0.994999, 0.995, 0.996,
-    0.1 + 0.2, -0.1, 12.345, 1e-9, 1e9, float("nan"), float("inf"), float("-inf"),
-]
-
-
-@_case("participation-the-relevance-score")
-def _participation_scores() -> Any:
-    # The whole header is held by the cases below; the score is its last line.
-    return {
-        repr(s): _event(participation_occasion(
-            platform="signal", conversation_id="conv-1", relevance_score=s,
-        ))["header"].split("\n")[-1]
-        for s in _SCORES
-    }
-
-
 @_case("participation-the-event-and-its-defaults")
 def _participation_event() -> Any:
     return {
         "default": _event(participation_occasion(platform="signal", conversation_id="c")),
         "dm": _event(participation_occasion(
-            platform="discord", conversation_id="c", conversation_type="dm",
-            relevance_score=0.42)),
+            platform="discord", conversation_id="c", conversation_type="dm")),
     }
 
 
 @_case("participation-ignores-the-tagger")
 def _participation_tagger() -> Any:
-    event = participation_occasion(platform="signal", conversation_id="c", relevance_score=0.3)
+    event = participation_occasion(platform="signal", conversation_id="c")
     return {
         "none": event.header(None, T0),
         "hostile": event.header(_person(HOSTILE["nasty"]), T0),
@@ -474,7 +454,7 @@ def _first_name() -> Any:
     return {
         "proactive": _event(_proactive({"note_title": "plan"}), _FIRST),
         "participation": _event(participation_occasion(
-            platform="signal", conversation_id="c", relevance_score=0.4), _FIRST),
+            platform="signal", conversation_id="c"), _FIRST),
         "compute": _event(_compute(), _FIRST),
         "lost": _event(lost_job_occasion(_job()), _FIRST),
         "relay": _event(_relay(requester=_FIRST), _FIRST),
@@ -577,7 +557,7 @@ def _prefill_fire() -> Any:
         "proactive": _proactive({"note_title": "plan"}), "compute": _compute(),
         "relay": _relay(), "lost": lost_job_occasion(_job()),
         "participation": participation_occasion(
-            platform="signal", conversation_id="c", relevance_score=0.7),
+            platform="signal", conversation_id="c"),
     }
     return {
         kind: _texts(prefill.engagement_prefill(event.header(who, T0)))
@@ -753,8 +733,6 @@ _TURN_EVENTS: dict[str, Callable[[], Event]] = {
     "relay": lambda: _relay(requester=MILES, from_platform="discord & co", text=HOSTILE["forge"]),
     "lost": lambda: lost_job_occasion(_job()),
     "participation": lambda: participation_occasion(
-        platform="signal", conversation_id="conv-1", relevance_score=0.83),
-    "participation-no-score": lambda: participation_occasion(
         platform="signal", conversation_id="conv-1"),
 }
 

@@ -205,8 +205,6 @@ CURRENT_CLASSIFICATION_BOUNDARIES = (
     ("rooms/constraints.md", "When two people tell you different things", "law"),
     ("core/constraints.md", "Asked, you do not lecture", "practice"),
     ("rooms/constraints.md", "When someone called you, you answer", "law"),
-    ("instruments/participation.md", "Read the speakers", "law"),
-    ("instruments/participation.md", "`verdict` is the decision", "practice"),
     ("public/conduct.md", "Keep the answer proportionate to the question", "practice"),
     ("public/constraints.md", "Your own reading of a picture never overrules", "law"),
     ("public/constraints.md", "You are not a side in the thread.", "law"),

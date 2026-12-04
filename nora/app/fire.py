@@ -71,7 +71,6 @@ from nora.domain.ports import (
     RecordStore,
     RosterSource,
 )
-from nora.domain.prompt import one_line
 from nora.domain.quote_window import QuoteWindow
 from nora.domain.reminders import Reminder
 from nora.domain.self_presence import Presence
@@ -93,7 +92,6 @@ from nora.engagement.mentions import MentionRenderer
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.stages import deliver
 from nora.engagement.stages.invoke import AgentRunner
-from nora.ingest.relevance_gate import SCORE_ABSENT
 from nora.memory import (
     active_act_authority,
     record_pass_silence,
@@ -181,14 +179,7 @@ PROACTIVE_AUDIENCE = audience_names.PROACTIVE
 # on the live path below; the mirror has its own Deliverer and never touches
 # it).
 SHADOW_AUDIENCE = audience_names.SHADOW
-# The Relevance Gate's review surface. A
-# SECOND shadow audience and not a reuse of the one above, because the two
-# mirror different things and an operator reading a dashboard must be able to
-# tell them apart: `participation-shadow` carries what she WOULD HAVE SAID
-# (a turn ran), `relevance-gate-shadow` carries what the gate ADMITTED (no
-# turn ran at all). Collapsing them would make "the gate let 40 windows
-# through" and "she drafted 40 replies" the same number.
-GATE_SHADOW_AUDIENCE = audience_names.GATE_SHADOW
+
 
 def proactive_occasion(rows: Sequence[Reminder]) -> Event:
     """A `kind="proactive"` row — Nora's own earlier decision — coming due
@@ -352,14 +343,12 @@ def lost_job_occasion(job: ComputeJob) -> Event:
 
 def participation_occasion(
     *, platform: str, conversation_id: str, conversation_type: str = "group",
-    relevance_score: float | None = None,
 ) -> Event:
     """A room that has gone quiet, as the occasion it is.
 
     The occasion with no stored row and nobody's request behind it —
-    `person_id=None`, because the quiescence
-    trigger that fires it (`nora.app.participation.ParticipationTrigger`) owes
-    the turn to no one person. Every consequence of a `None` tagger that
+    `person_id=None`, because no person requested the turn. Every consequence
+    of a `None` tagger that
     `build_context` documents is accepted here as it is there.
 
     `body` is EMPTY on purpose, and the header says so: nothing was put to
@@ -369,8 +358,7 @@ def participation_occasion(
     it is not worth saying.
 
     NOT in the reminder-derived event registry: the registry maps a due ROW's
-    kind to its factory, and there is no row. The trigger calls
-    `FirePath.speak` with this Event directly.
+    kind to its factory, and there is no row. Driven directly through `FirePath.speak`.
     """
     return Event(
         platform=platform,
@@ -378,7 +366,7 @@ def participation_occasion(
         conversation_type=conversation_type,
         person_id=None,
         body="",
-        header=lambda tagger, now: ParticipationHeader(relevance_score).render(),
+        header=lambda tagger, now: ParticipationHeader().render(),
         kind="participation",
     )
 
@@ -463,8 +451,6 @@ class FirePath:
         proactive_runner: AgentRunner | None = None,
         shadow_channel: str | None = None,
         shadow_platform: str = "discord",
-        gate_shadow_channel: str | None = None,
-        gate_shadow_platform: str = "discord",
         decisions: DecisionLogRecorder | None = None,
         presence: PresenceReader | None = None,
         lineage: LineagePolicy | None = None,
@@ -600,8 +586,6 @@ class FirePath:
         # the participation mirror above: one deployment may want gate
         # verdicts without turn drafts, and while shadow is on there ARE no
         # turn drafts to mirror.
-        self._gate_shadow_channel = gate_shadow_channel
-        self._gate_shadow_platform = gate_shadow_platform
         # The shared decision log, written from `_determined` — the ONE method
         # all four determination exits converge on, so the writer cannot come
         # apart from the record it writes. `None` is the dormant default.
@@ -788,7 +772,6 @@ class FirePath:
 
     async def speak(
         self, occasion: Event, *, send_permitted: bool = True,
-        gate_verdict: str | None = None, gate_score: float | None = None,
         adapter: PlatformAdapter | None = None,
     ) -> str:
         """Run an occasion inside its caller's slot and return its reply outcome."""
@@ -876,22 +859,7 @@ class FirePath:
                        occasion.kind == "participation"
                        and self._shadow_channel is not None
                    ),
-                   # The gate's verdict when a participation turn runs behind
-                   # one (joins the `relevance_gate` root trace to this turn's
-                   # root — gate said go → turn said sent reads off one span).
-                   # Same absence rule as `nora.shadow`: every occasion root
-                   # carries the pair, blank when no gate ran, so the
-                   # attribute is filterable across ALL occasions.
-                   **(
-                       {"nora.relevance_gate.verdict": gate_verdict or "",
-                        "nora.relevance_gate.score": (
-                           gate_score if gate_score is not None
-                           else SCORE_ABSENT
-                       )}
-                       if occasion.kind == "participation"
-                       else {"nora.relevance_gate.verdict": "",
-                             "nora.relevance_gate.score": SCORE_ABSENT}
-                   )},
+                },
             ):
                 outcome = await self._turn(
                     occasion, ctx, send_permitted=send_permitted,
@@ -1679,185 +1647,6 @@ class FirePath:
                 "nora_errors_total", stage="participation_shadow",
                 platform=occasion.platform,
             )
-
-    async def post_gate_verdict(
-        self, *, platform: str, conversation_id: str, score: float | None,
-    ) -> None:
-        """Post ONE Relevance Gate GO verdict to the review channel. No turn ran and none will — in
-        shadow mode Nora is never involved, whatever the score.
-
-        **Why this lives in fire.py and is not its own module.** R-1b pins
-        `deliver.build`'s callers to two MODULES (`pipeline.py`, `fire.py`);
-        a gate module calling it would be a third and the rule goes red.
-        DEC-188 settled that a second call site INSIDE this module is
-        fine ("two caller modules" does not imply "two send call sites"), so
-        the gate's review post is a sibling of `_mirror`, here.
-
-        **And it is a sibling rather than a parameter on `_mirror`.** That
-        one's signature takes `ctx`, `doctrine` and the TURN'S OUTCOME
-        (`verdict`, `texts`, `held`, `stop_reason`); it exists to report what
-        she would have said. This runs when no turn happened at all, so every
-        one of those arguments would be a placeholder — and a function whose
-        arguments are mostly placeholders has two jobs.
-
-        `no_go` NEVER reaches here: only GO is delivered. The
-        no_go rate stays observable on
-        `nora_relevance_gate_total{verdict="no_go"}`, which is what keeps an
-        undelivered verdict from being an unmeasured one.
-
-        Fail-soft and counted, `_mirror`'s posture for `_mirror`'s reason:
-        review traffic must never break the path it reviews — here that means
-        a failed post must not stop the NEXT window being judged.
-        """
-        if self._gate_shadow_channel is None:
-            return
-        tag_id = uuid.uuid4().hex
-        try:
-            adapter = self._adapters.get(self._gate_shadow_platform)
-            if adapter is None:
-                raise KeyError(
-                    f"no platform adapter is wired for the relevance-gate "
-                    f"shadow platform {self._gate_shadow_platform!r} — "
-                    f"wired: {sorted(self._adapters)}"
-                )
-            identity = await adapter.resolve_identity()
-            handle = deliver.build(
-                store=self._records, adapter=adapter,
-                target=ConversationTarget(
-                    platform=self._gate_shadow_platform,
-                    conversation_id=self._gate_shadow_channel,
-                    conversation_type="group",
-                ),
-                doctrine=self._doctrine_store.get(applies_to=PARTICIPATION_AUDIENCE),
-                canary=self._canary, tag_id=tag_id,
-                nora_sender_id=identity.primary,
-                conversation_id=self._gate_shadow_channel,
-                budgets=self._registry.budgets(),
-                terminal=self._registry.terminal_tools(), metrics=self._metrics,
-                param_names=self._registry.tool_param_names(),
-                audience=GATE_SHADOW_AUDIENCE,
-                composer=None,
-                cacheable_tools=self._registry.cacheable_tools(),
-                tool_call_log_store=self._tool_call_log_store,
-                reasoning_strip_store=self._reasoning_strip_store,
-                send_permitted=True,
-                content_checks=self._registry.content_checks,
-            )
-            posted = await handle.deliverer.deliver(
-                await self._gate_verdict_text(
-                    platform=platform, conversation_id=conversation_id, score=score,
-                ),
-                source="shadow",
-            )
-            if not posted:
-                # `Deliverer.deliver` RETURNS False on an R-2/R-4/R-6/R-18
-                # refusal; it does not raise, so the `except` below never sees
-                # one. Unchecked, a review post refused by the egress screen —
-                # say, because the quoted message contains a phone number —
-                # would vanish while `nora_relevance_gate_total{verdict="go"}`
-                # had already counted it, leaving invisible holes in the GO
-                # stream the operator tunes on.
-                #
-                # It also returns False for a send that reached the wire and
-                # FAILED there; `last_outcome` separates the two. The counters
-                # do too (a refusal moves `nora_silent_failures_total`, a wire
-                # failure moves `nora_replies_total{status="failed"}`).
-                log.error(
-                    "relevance gate shadow post not delivered: %s (%s/%s) — "
-                    "the review channel is missing this GO",
-                    handle.deliverer.last_outcome or "unknown",
-                    platform, conversation_id,
-                )
-                self._metrics.inc(
-                    "nora_errors_total", stage="relevance_gate_shadow",
-                    platform=platform,
-                )
-        except Exception:
-            log.exception(
-                "relevance gate shadow post failed (%s/%s)", platform, conversation_id,
-            )
-            self._metrics.inc(
-                "nora_errors_total", stage="relevance_gate_shadow", platform=platform,
-            )
-
-    async def _gate_verdict_text(
-        self, *, platform: str, conversation_id: str, score: float | None,
-    ) -> str:
-        """The review post: which room, what was said last, the verdict, the
-        score — the four fields the operator asked for.
-
-        The room's own words go on the review channel because that is the
-        entire point of the surface: a verdict with no message beside it
-        cannot be judged right or wrong. It reaches the channel through the
-        SAME `Deliverer` and the SAME guards as any send (R-2/R-4/R-6/R-18,
-        audit-first), which is what makes this a review surface rather than a
-        second egress.
-
-        A transcript read that fails does NOT stop the post — the verdict and
-        the room are the load-bearing half, and a post saying «go, 0.8, could
-        not read the room» is more use to a reviewer than no post at all.
-        """
-        label = ""
-        if self._policy is not None:
-            convo = self._policy.conversation(platform, conversation_id)
-            label = (convo.label if convo is not None else "") or ""
-        room = f"{label} ({platform}/{conversation_id})" if label else (
-            f"{platform}/{conversation_id}"
-        )
-        last = "(transcript unavailable)"
-        try:
-            # A few rows, not one: `recent` takes the newest `limit` but
-            # returns them oldest-first, and the newest row can have an empty
-            # body (an attachment, a reaction). Scanning back from the newest
-            # finds the last thing anyone actually SAID, which is what a
-            # reviewer needs beside the verdict.
-            raw = await self._records.recent(conversation_id=conversation_id, limit=5)
-        except Exception:
-            log.exception("relevance gate shadow transcript read failed")
-        else:
-            named = await self._access.name_transcript(
-                tuple(raw), platform=platform,
-                scope=Scope(
-                    ScopeKind.ROOM, room_scope_id(platform, conversation_id)))
-            for row in reversed(named):
-                # The newest row that actually SAID something — an attachment
-                # or a reaction has no words for a reviewer to read.
-                if not one_line(row.body or ""):
-                    continue
-                # ONE ROW, ONE LINE, through the shared renderer. This
-                # builds ONE line of the review post
-                # (`{room} — {last} — go — {score}` below), so a newline in the
-                # message OR in a profile name would break the column an
-                # operator reads the verdicts off — `render_rows` collapses
-                # both by construction rather than by two calls here.
-                #
-                # `person_name or sender_name or "unknown"` is the canonical
-                # order (DEC-80). A raw `sender_id` (ACI or E.164) must never
-                # reach a delivered message: R-18 would refuse the whole post
-                # at the Deliverer.
-                #
-                # `markup=False` for `_mirror_window`'s reason: this string is
-                # posted to the operator's review channel, where an escaped
-                # `&` is noise and an escaped URL is a dead link. The COLLAPSE
-                # and the speaker-delimiter strip both still apply — they are
-                # what keeps the column one row per line and one name per row.
-                last = render_rows(
-                    [row], style=_VERDICT_STYLE,
-                    speaker=lambda r: (
-                        r.person_name or r.sender_name or "unknown"
-                    ),
-                    body=lambda r: r.body,
-                    markup=False,
-                )
-                break
-            else:
-                last = "(no message)"
-        # An ABSENT score renders as "—", never as 0.00: the operator tunes
-        # the threshold on this column, and a fabricated zero reads as a weak
-        # admission where the model simply gave no number.
-        shown = f"{score:.2f}" if score is not None else "—"
-        return f"{room} — {last} — go — {shown}"
-
 
 def _synthetic_message(
     occasion: Event, ref: PersonRef | None,

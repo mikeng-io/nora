@@ -29,7 +29,7 @@ from typing import Any
 
 from nora.access import IdentityAccess
 from nora.app.dispatch import Dispatcher
-from nora.app.participation import ParticipationTrigger
+from nora.app.fire import FirePath
 from nora.app.runtime import BackgroundTasks
 from nora.config import Config
 from nora.doctrine.loader import DoctrineStore
@@ -42,10 +42,9 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.tag_traces import SqlTagTraceStore
-from nora.ingest.policy import RelevanceGatePolicy
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
-from nora.policy import load_policy, permissive_policy
+from nora.policy import permissive_policy
 from nora.testing import FakeAgentRunner, ScriptedTurn
 from tests.builders import load_example_config, override_config
 from tests.fakes import SinkSender
@@ -185,7 +184,7 @@ class Harness:
     # The participation occasion's quiescence trigger, None unless
     # `participation_script` was given. Tests drive `close_due_windows()`
     # directly against the injected clock — never a sleep.
-    participation_trigger: ParticipationTrigger | None = None
+    fire_path: FirePath | None = None
 
     async def aclose(self) -> None:
         try:
@@ -306,7 +305,7 @@ async def build_handler(
     tool_registry=None,
     participation_script=None,
     participation_rooms: tuple[str, ...] = ("g1",),
-    participation_clock: Callable[[], float] | None = None, room_commands=None,
+    room_commands=None,
 ) -> Harness:
     """Assemble real pipelines wired to a tmp db + a tmp COPY of the real doctrine dir +
     fakes.
@@ -334,15 +333,7 @@ async def build_handler(
     matrix) into an otherwise-normal build; `fault=None` (the default) leaves every
     other caller's behavior unchanged.
 
-    `participation_script`, when given, wires the participation occasion the way
-    the composition root does: the rooms named in `participation_rooms` get
-    `relevance_gate = true` in policy.toml, a REAL `FirePath` is built with the
-    scripted model as its `participation_runner`, and a `ParticipationTrigger`
-    over the engagement pipeline's own slots is handed to the dispatcher — so an
-    untagged message in an opted-in room is NOTED, and nothing runs until the
-    test closes the window itself with
-    `harness.participation_trigger.close_due_windows()` (the clock is
-    `participation_clock`, injected for the same reason `Debounce`'s is).
+    `participation_script` builds a FirePath that tests drive directly.
     """
     identity_toml = identity_toml or _DEFAULT_IDENTITY_TOML
     persons_path = tmp_path / "identity.toml"
@@ -370,7 +361,7 @@ async def build_handler(
             + (
                 # The participation occasion's room opt-in: only present
                 # when the scenario wired a participation runner at all.
-                "relevance_gate = true\n"
+                "ambient = true\n"
                 if participation_script is not None and cid in participation_rooms
                 else ""
             )
@@ -477,7 +468,7 @@ async def build_handler(
             if isinstance(participation_script, FakeAgentRunner)
             else FakeAgentRunner(participation_script, on_call=calls.append)
         )
-    dispatcher, engagement, background, participation_trigger = build_offline_pipeline(
+    dispatcher, engagement, background, fire_path = build_offline_pipeline(
         cfg, adapter=adapter, audit=store,
         access=IdentityAccess.for_files(persons, permissive_policy()),
         doctrine_store=doctrine_store, runner=runner, metrics=metrics,
@@ -485,12 +476,7 @@ async def build_handler(
         roster_source=roster,
         tool_registry=tool_registry,
         tag_trace_store=tag_trace_store,
-        extra_engage_policies=(
-            (RelevanceGatePolicy(load_policy(policy_path)),)
-            if participation_script is not None else ()
-        ),
         participation_runner=participation_runner,
-        participation_clock=participation_clock,
         # The typed platform-observation Record — the SAME `SqlObservationStore`
         # `build_dependencies` always builds, over this harness's one engine, so
         # a scenario that appends typed source evidence sees it where production
@@ -514,7 +500,7 @@ async def build_handler(
         _tmp_path=tmp_path,
         _identity_toml=identity_toml,
         _register=register,
-        participation_trigger=participation_trigger,
+        fire_path=fire_path,
     )
     if register is not None:
         register(harness)

@@ -101,7 +101,7 @@ def _runner(store, redis_client, harness, **kw) -> WorkRunner:
         ingest=harness.handler._dispatcher._ingest,
         engagement=harness._engagement,
         slots=harness._engagement._slots, db_locks=DbSpeakingLocks(store),
-        adapters={PLATFORM: harness.sink}, gate=None,
+        adapters={PLATFORM: harness.sink},
         metrics=harness.metrics, **kw)
 
 
