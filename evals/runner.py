@@ -13,9 +13,10 @@ import hashlib
 import json
 import logging
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from functools import partial
+from functools import cached_property, partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal, cast
@@ -42,7 +43,7 @@ from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
 from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
-from nora.subject.bridge_stubs import BridgeStubs, discord_channels
+from nora.subject.bridge_stubs import BridgeStubs, GuildChannels, discord_channels
 from nora.subject.computer_dependency import EvalComputer
 from nora.subject.effects import effect_boundary, effect_scope
 from nora.subject.embedder_dependency import EmbedderDependency
@@ -56,13 +57,16 @@ from nora.subject.obtain import (
     Subject,
     SubjectSpec,
     build_config,
+    default_policy,
     moving_semantic_clock,
     obtain,
+    subject_identity_backend,
     surface_tool_names,
 )
 from nora.subject.run_budget_transport import bounded_http_client
-from nora.subject.sandbox import sandbox_as_of
+from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_index import IndexCache, index_sandbox
+from nora.subject.sandbox_registration import RegisteredTemplates, require_file_identity
 from nora.subject.sandbox_roster import RecordedRoster
 from nora.subject.seed import seed_compute_job, seed_document
 from nora.subject.transport import held_states
@@ -274,6 +278,7 @@ class Runner:
         served_judge_model: str | None = None,
         model_gateway: ModelGateway | None = None,
         embedder: EmbedderDependency | None = None, computer_scope: str | None = None,
+        registered_templates: RegisteredTemplates | None = None,
     ) -> None:
         self.source_url = source_url
         self.spec = subject
@@ -287,8 +292,15 @@ class Runner:
         self.rubrics = rubrics
         self.wait_seconds = wait_seconds
         self.template = template
+        self._registered_templates = registered_templates
         self._index_cache = IndexCache()
-        self._discord_channels = discord_channels()
+
+    @cached_property
+    def _discord_channels(self) -> GuildChannels | None:
+        try:
+            return discord_channels()
+        except ValueError:
+            raise EvidenceError("cutover registration: invalid Discord channel snapshot") from None
 
     async def run(self, case: Case) -> Trial:
         """One trial; any refusal or failure is an ERROR trial."""
@@ -341,20 +353,31 @@ class Runner:
         for row in case.expect:
             if row.judge is not None:
                 rubric_for(rubrics, row.judge)
+        require_file_identity(subject_identity_backend(self.spec))
         cut = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
-        bridge = BridgeStubs(case.world.transports, case.world.handles, self._discord_channels)
-        async with sandbox_as_of(self.source_url, cut, template=self.template) as (url, _):
-            with TemporaryDirectory(prefix="nora-eval-trial-") as workdir:
-                pins = SUBJECT_PINS.overrides()
-                overrides = {key: value for key, value in (self.spec.overrides or {}).items()
-                             if key not in pins}
-                spec = replace(
-                    self.spec, database_url=url, workdir=Path(workdir),
-                    room=(case.anchor.platform, case.anchor.conversation_id),
-                    now=None, start=cut, semantic_clock=None,
-                    overrides={**overrides, **bridge.overrides(), **pins, "obs.metrics.port": 0},
-                )
-                return await self._compose(case, spec, bridge, rubrics, cut)
+        room = (case.anchor.platform, case.anchor.conversation_id)
+        channels = self._discord_channels
+        bridge = BridgeStubs(case.world.transports, case.world.handles, channels)
+        async with AsyncExitStack() as stack:
+            templates = self._registered_templates or RegisteredTemplates(stack)
+            template = await templates.get(
+                self.source_url, cut, blank=self.template,
+                policy=self.spec.policy or default_policy(room),
+                identity=self.spec.identity, channels=channels,
+            )
+            url = await stack.enter_async_context(
+                sandbox_database(self.source_url, template=template,
+                                 name=templates.database_name(self.source_url)))
+            workdir = stack.enter_context(TemporaryDirectory(prefix="nora-eval-trial-"))
+            pins = SUBJECT_PINS.overrides()
+            overrides = {key: value for key, value in (self.spec.overrides or {}).items()
+                         if key not in pins}
+            spec = replace(
+                self.spec, database_url=url, workdir=Path(workdir), room=room,
+                now=None, start=cut, semantic_clock=None,
+                overrides={**overrides, **bridge.overrides(), **pins, "obs.metrics.port": 0},
+            )
+            return await self._compose(case, spec, bridge, rubrics, cut)
 
     async def _index_restored(
         self, case: Case, subject: Subject,

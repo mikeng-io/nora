@@ -506,6 +506,15 @@ def _baseline(cfg: Config, workdir: Path) -> Config:
     return cfg
 
 
+def subject_identity_backend(spec: SubjectSpec) -> str:
+    """Read the effective identity backend before a subject database exists."""
+    cfg = _read_eval_config(spec.config or _TEMPLATE)
+    for path, value in (spec.overrides or {}).items():
+        if path == "identity" or path.startswith("identity."):
+            cfg = _with(cfg, path, value)
+    return cfg.identity.backend
+
+
 def build_config(spec: SubjectSpec) -> Config:
     """The template, copied into `spec.workdir`, baselined, then overridden.
 

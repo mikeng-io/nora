@@ -21,6 +21,7 @@ from nora.domain.run_budget import RunBudget
 from nora.subject.eval_evidence import RunEvidence
 from nora.subject.obtain import SubjectSpec, default_policy
 from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox_registration import RegisteredTemplates
 from nora.testing.causal_protocol import completion
 
 ROOM = ("signal", "generated-room")
@@ -139,6 +140,7 @@ def runner(
     budget: RunBudget | None = None, wait_seconds: float = 30,
     overrides: dict[str, Any] | None = None, gates: str = "[controls]",
     config: Path | None = None,
+    registered_templates: RegisteredTemplates | None = None,
 ) -> Runner:
     spec = SubjectSpec(
         database_url="", workdir=tmp_path / "unused", policy=POLICY, identity=IDENTITY,
@@ -151,6 +153,7 @@ def runner(
         budget=budget or RunBudget(max_requests=12, max_output_tokens=400_000,
                                    stop_after_total_tokens=20_000),
         rubrics=rubrics(tmp_path, gates=gates), wait_seconds=wait_seconds, template=template,
+        registered_templates=registered_templates,
     )
 
 

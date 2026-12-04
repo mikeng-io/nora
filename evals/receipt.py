@@ -188,6 +188,18 @@ class ReceiptDirectory:
             raise ValueError("receipt evidence directory must be owned and private")
         self.path = Path(mkdtemp(prefix="run-", dir=root))
 
+    def record_sweep(self, dropped: tuple[str, ...]) -> None:
+        """Persist the startup cleanup before the restore diagnostic can run."""
+        self._write("registration-sweep.json", canonical_bytes({"dropped": dropped}))
+
+    def _write(self, name: str, data: bytes) -> None:
+        fd = os.open(self.path / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o600)
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+
     def write(
         self, plan: Plan, records: Sequence[RecordedTrial], *,
         restore_check: str, stopped: dict[str, str] | None,
@@ -207,10 +219,5 @@ class ReceiptDirectory:
         }
         receipt["receipt_id"] = receipt_content_id(receipt)
         for name, data in (("plan.json", plan_data), ("receipt.json", canonical_bytes(receipt))):
-            fd = os.open(self.path / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                         0o600)
-            with os.fdopen(fd, "wb") as file:
-                file.write(data)
-                file.flush()
-                os.fsync(file.fileno())
+            self._write(name, data)
         return receipt
