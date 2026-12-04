@@ -210,13 +210,10 @@ async def reaction_states(
     withheld rather than folded from a truncated set. All inputs share
     the statement's snapshot, so a concurrent append cannot pair newer
     counts with older provenance or invalidate a cap's completeness
-    check. A target with no recorded rows — on either table — stays
-    absent, so `reactions=None` keeps meaning "nothing recorded".
+    check. A target with no recorded rows keeps `reactions=None`.
 
-    `before_ms` bounds the fold by each row's own event time — the
-    as-of read a historical session makes (`record_query.by_refs`'s
-    `as_of_ms`): a reaction recorded later than T simply was not there
-    at T, on either table. Unbounded (None) is every live caller."""
+    `before_ms` bounds each input's event time for historical callers.
+    Live callers use `None`."""
     if not message_ids:
         return {}
     obs = PLATFORM_OBSERVATION

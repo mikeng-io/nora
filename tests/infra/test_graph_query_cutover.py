@@ -248,4 +248,3 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
     assert all(not run.preparation_history_delta for run in runs)
     assert all(run.replay_unavailable == {"message_reaction": 20, "message_delete": 20}
                for run in loaded_runs)
-
