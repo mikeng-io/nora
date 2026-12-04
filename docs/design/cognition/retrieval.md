@@ -9,8 +9,9 @@ links:
 
 # Retrieval
 
-Retrieval is the one read semantics behind prefetch and every read tool: scope
-first, resolve what is asked once, find seeds, walk edges, load current rows.
+Retrieval is the [query engine](query-engine.md)'s read behind prefetch and
+every read tool: scope first, resolve what is asked once, find seeds, walk
+edges, load current rows.
 A read starts at its anchors and grows outward; it never starts from
 everything it may see.
 
@@ -45,44 +46,10 @@ Declared bounds are ceilings, never targets: a read may stop short of them.
 
 ## Cost
 
-A read's work is bounded by its anchors and its ceilings (anchors, candidates
-examined, revision hops, frontier edges, evidence rows, returned rows and
-time), never by the size of the unit, the depth of its history, the number of
-revisions or sources unrelated to the anchors.
-
-- Every step enters through an indexed path ([storage](storage.md#access)).
-- **Generate, confirm, admit.** A step generates candidates through its path,
-  narrowed by the planes that path carries; it confirms full scope on each
-  candidate (lineage, exclusions, social opt-outs, forget requests and hides)
-  before the candidate is admitted to a ranked slot, the frontier or a load.
-  A search score orders candidates; it is not admission. A set of everything
-  visible is never built first.
-- Every step runs under its own work bound. Candidates left unexamined when a
-  bound is reached make the read partial, never a silent omission and never a
-  scan of the unit.
-- **Past time** keeps its domains apart:
-  - a restored cut is materialised beforehand as a declared job, then read by
-    these same steps under its own clock;
-  - a replay reads the live store behind an event-time ceiling that hides
-    later rows as not yet existing, without marking the read partial, and
-    never revives a row hidden or forgotten since; required evidence that is
-    missing makes it unavailable;
-  - a read as of a system time opens the versions held then through recorded
-    history, and returns unavailable where a version or its index is missing.
-
-  Every past-time read, a restored cut included, applies the forget requests
-  and hides in force today.
-
-**Why**: a pass has a fixed time bound. A read that grows with history misses
-that bound as the graph grows, and Nora then answers without her memory.
-Rejected: a visible set cached per pass, which still costs the whole history
-once and goes stale across audiences and forget requests; and a second
-maintained graph table, which is a second truth to keep in step. One snapshot
-of policy and authority may be reused within a read; rows never are.
-
-**The reading that would reopen this**: an interactive read whose correctness
-needs an unbounded slice of unit history that no indexed path or maintained
-aggregate can answer within a pass's bound.
+Retrieval runs on the engine's cost and past-time rules
+([query engine](query-engine.md#cost)): its anchors, candidates, revision
+hops, frontier edges, evidence rows, returned rows and time are its budget,
+and a step that stops at a bound makes the read partial.
 
 ## Rules
 

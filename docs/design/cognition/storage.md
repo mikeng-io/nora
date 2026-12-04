@@ -71,16 +71,19 @@ is in.
     lifecycle and time planes that narrow its candidates;
   - keyed lookups and ranges on a kind's or a source's table, such as
     admitted entity pointers, a room's open intentions, the reviews now due,
-    earlier verdicts of the same class, a revision's successor, or a
-    subject's or room's items over a time range;
+    earlier verdicts of the same class, a revision's successor, a subject's
+    or room's items over a time range, or the inputs no replay receipt covers
+    yet;
   - recorded history by unit, row identity and the system time each version
-    was held, for a read as of a past moment.
+    was held, for a read as of a past moment or over a system-time range.
 - A table's planes are read as its own columns; a row's content is read only
   once it is selected. The search index is derived; the canonical tables stay
   the truth for full scope checks and content.
-- Code's operational and evidence reads (compute, condition matching, waking
-  and schedule admission, verify, grade admission, delivery arbitration) open
-  the rows they name and the bounded ranges they need, such as one source's
+- Every read of registered graph state goes through the
+  [query engine](query-engine.md). Code's
+  operational and evidence reads (compute, condition matching, waking and
+  schedule admission, verify, grade admission, delivery arbitration) open the
+  rows they name and the bounded ranges they need, such as one source's
   health over a window. They never assemble a subgraph.
 - Work over a whole range (backfill, rebuild, restore, retention, export,
   replay coverage) is a declared job outside any pass, paged and measured as
