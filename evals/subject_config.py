@@ -462,7 +462,7 @@ def cutover_restored_files(directory: Path) -> None:
 
 def materialise_cutover(
     *, example: Path, deployment: Path, identity: Path, out: Path,
-    judge_model: str | None, subject_model: str | None,
+    judge_model: str | None, subject_model: str | None, embedder_url: str | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     """Generate and fingerprint the private config and identity for one subject."""
     out = out.expanduser().resolve()
@@ -479,6 +479,10 @@ def materialise_cutover(
         identity.expanduser().read_text(encoding="utf-8"))
     transformed = tomlkit.dumps(tree)
     binding_changes = {key for key, value in _TRIAL_PATHS.items() if _set(tree, key, value)}
+    # The deployment reaches its embedder on the container network; the host
+    # suite reaches it where it is published, and the plan binds that address.
+    if embedder_url is not None and _set(tree, "memory.index.embedder_url", embedder_url):
+        binding_changes.add("memory.index.embedder_url")
     generated = build(example.read_text(encoding="utf-8"), tomlkit.dumps(tree))
     rendered = _load_toml(generated, "config.toml")
     cfg = validate_config(rendered, base=out)

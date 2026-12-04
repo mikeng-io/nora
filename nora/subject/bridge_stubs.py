@@ -2,14 +2,19 @@
 
 Each stub stands at the HTTP boundary the production clients already use:
 identity at `/v1/self`, liveness at `/v1/health`, Instagram's direct-mode
-`GET /health`, and Signal's effects at `/v1/actions` through the production
-action ledger. Any other request a stub does not serve is an undeclared world
-call, which the environment records and fails the trial on.
+`GET /health`, Signal's effects at `/v1/actions` through the production
+action ledger, and the Discord bridge's `channels` read from the deployment's
+private channel snapshot (`NORA_EVAL_DISCORD_CHANNELS`). Any other request a
+stub does not serve is an undeclared world call, which the environment records
+and fails the trial on.
 """
 
 from __future__ import annotations
 
+import json
+import os
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 from aiohttp import web
@@ -28,18 +33,39 @@ from nora.subject.eval_evidence import EvidenceError
 _HEALTH = {"up": (True, False), "reconnecting": (False, False), "needs_a_person": (False, True)}
 _PLATFORMS = frozenset({"signal", "discord", "whatsapp", "instagram"})
 SIGNAL_OPS = frozenset({"send", "react"})
+DISCORD_CHANNELS_ENV = "NORA_EVAL_DISCORD_CHANNELS"
+GuildChannels = Mapping[str, Mapping[str, str]]
+
+
+def discord_channels() -> GuildChannels | None:
+    """The deploy host's private `{guild_id: {channel_id: name}}` snapshot, or None when unset."""
+    raw = os.environ.get(DISCORD_CHANNELS_ENV, "").strip()
+    if not raw:
+        return None
+    try:
+        snapshot = json.loads(Path(raw).expanduser().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ValueError(f"{DISCORD_CHANNELS_ENV} names no readable JSON file") from None
+    if not isinstance(snapshot, dict) or not all(
+        isinstance(channels, dict) and all(isinstance(v, str) for v in channels.values())
+        for channels in snapshot.values()
+    ):
+        raise ValueError(f"{DISCORD_CHANNELS_ENV} must map guild IDs to channel ID/name maps")
+    return snapshot
 
 
 class BridgeStubs:
     """Serve one case's declared bridge state; Signal's actions land in the owned ledger."""
 
-    def __init__(self, transports: Mapping[str, str], handles: Mapping[str, str]) -> None:
+    def __init__(self, transports: Mapping[str, str], handles: Mapping[str, str],
+                 channels: GuildChannels | None = None) -> None:
         if set(transports) - _PLATFORMS or set(handles) - _PLATFORMS or any(
             state not in (*_HEALTH, "not_running") for state in transports.values()
         ):
             raise ValueError("invalid world transport declaration")
         self.transports = dict(transports)
         self.handles = dict(handles)
+        self._channels = channels
         self.environment: IsolatedServices | None = None
         self._actions: DurableActionService | None = None
         self._signal_roster: tuple[str, RosterSource] | None = None
@@ -113,6 +139,22 @@ class BridgeStubs:
                 groups.append({"id": room, "isMember": True, "members": members})
         return web.json_response({"jsonrpc": "2.0", "id": body.get("id"), "result": groups})
 
+    async def _discord_reads(self, request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except ValueError:
+            return self._undeclared(request)
+        params = body.get("params") if isinstance(body, dict) else None
+        if (body.get("op") != "channels" or not isinstance(params, dict)
+                or not isinstance(params.get("guild_id"), str)):
+            return self._undeclared(request)
+        channels = (self._channels or {}).get(params["guild_id"])
+        if channels is None:
+            return web.json_response(
+                {"available": False, "value": None, "reason": "cache_unavailable"})
+        return web.json_response(
+            {"available": True, "value": {"channels": dict(channels), "threads": {}}})
+
     def _undeclared(self, request: web.Request) -> web.Response:
         if self.environment is None:
             raise EvidenceError("bridge stub is unbound")
@@ -157,6 +199,8 @@ class BridgeStubs:
                 return web.json_response({"primary": handle, "aliases": []})
 
             app.router.add_get("/v1/self", identity)
+        if platform == "discord":
+            app.router.add_post("/v1/reads", self._discord_reads)
         if platform == "signal":
             app.router.add_post("/v1/actions", self._signal_action)
             if self._signal_roster is not None:

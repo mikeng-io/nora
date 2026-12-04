@@ -293,6 +293,13 @@ def plan_main(
         cfg = read_eval_model_config(args.config, lock.subject_model)
         gateway = live_gateway(cfg, lock) if args.live else None
         embedder = EmbedderDependency.configured(cfg.memory.index, live=args.live)
+        if embedder is not None and embedder.upstream is not None:
+            try:
+                embedder.resolve()
+            except OSError:
+                raise ValueError(
+                    "the embedder upstream does not resolve on this host; generate the "
+                    "subject config with --embedder-url") from None
         if not args.source_url:
             raise ValueError("a source URL is required")
         cut = asyncio.run(read_cut(args.source_url))

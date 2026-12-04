@@ -257,3 +257,18 @@ def test_assigned_lock_subject_can_make_the_lesson_check_collide(
     assert _generate(deployment, out, monkeypatch) == 2
     assert "lesson-check independence" in capsys.readouterr().err
     assert not out.exists()
+
+
+def test_the_host_embedder_address_is_bound_and_reported(deployment, tmp_path, monkeypatch, capsys):
+    out = tmp_path / "subject"
+    assert _generate(deployment, out, monkeypatch,
+                     "--embedder-url", "http://127.0.0.1:18080") == 0
+    rendered = tomllib.loads((out / "config.toml").read_text())
+    assert rendered["memory"]["index"]["embedder_url"] == "http://127.0.0.1:18080"
+    changed = capsys.readouterr().out.splitlines()[0].removeprefix("changed paths: ")
+    assert "memory.index.embedder_url" in changed.split(", ")
+
+    plain = tmp_path / "plain"
+    assert _generate(deployment, plain, monkeypatch) == 0
+    assert tomllib.loads((plain / "config.toml").read_text())["memory"]["index"].get(
+        "embedder_url") != "http://127.0.0.1:18080"

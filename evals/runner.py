@@ -41,7 +41,7 @@ from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
 from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
-from nora.subject.bridge_stubs import BridgeStubs
+from nora.subject.bridge_stubs import BridgeStubs, discord_channels
 from nora.subject.computer_dependency import EvalComputer
 from nora.subject.effects import effect_boundary, effect_scope
 from nora.subject.embedder_dependency import EmbedderDependency
@@ -246,6 +246,7 @@ class Runner:
         self.wait_seconds = wait_seconds
         self.template = template
         self._index_cache = IndexCache()
+        self._discord_channels = discord_channels()
 
     async def run(self, case: Case) -> Trial:
         """One trial; any refusal or failure is an ERROR trial."""
@@ -299,7 +300,7 @@ class Runner:
             if row.judge is not None:
                 rubric_for(rubrics, row.judge)
         cut = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
-        bridge = BridgeStubs(case.world.transports, case.world.handles)
+        bridge = BridgeStubs(case.world.transports, case.world.handles, self._discord_channels)
         async with sandbox_as_of(self.source_url, cut, template=self.template) as (url, _):
             with TemporaryDirectory(prefix="nora-eval-trial-") as workdir:
                 pins = SUBJECT_PINS.overrides()
