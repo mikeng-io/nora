@@ -38,8 +38,9 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING, TypeVar
 
 from alembic import command
 from alembic.config import Config
@@ -48,6 +49,11 @@ from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncEngine
+
+_Repair = TypeVar("_Repair")
 
 log = logging.getLogger("nora.infra.sql.migrations_runner")
 
@@ -265,12 +271,12 @@ def prepare_graph_query_schema(url: str) -> tuple[float, float, float, int]:
     import asyncio
 
     from nora.infra.sql.engine import create_sql_engine
-    from nora.infra.sql.registry_routes import backfill_routes
+    from nora.infra.sql.registry_routes import backfill_routes, backfill_search_planes
 
-    async def repair() -> int:
+    async def repair(backfill: Callable[[AsyncEngine], Awaitable[_Repair]]) -> _Repair:
         engine = create_sql_engine(url)
         try:
-            return await backfill_routes(engine)
+            return await backfill(engine)
         finally:
             await engine.dispose()
 
@@ -286,11 +292,17 @@ def prepare_graph_query_schema(url: str) -> tuple[float, float, float, int]:
         started = time.monotonic()
         advance("0185_registry_route")
         expanded = time.monotonic()
-        changed = asyncio.run(repair())
+        changed = asyncio.run(repair(backfill_routes))
         backfilled = time.monotonic()
         advance("0186_query_access")
-        indexed = time.monotonic()
-    return expanded - started, backfilled - expanded, indexed - backfilled, changed
+        advance("0189_search_scope_index")
+        scope_indexed = time.monotonic()
+        asyncio.run(repair(backfill_search_planes))
+        search_backfilled = time.monotonic()
+    return (
+        expanded - started, backfilled - expanded + search_backfilled - scope_indexed,
+        scope_indexed - backfilled, changed,
+    )
 
 
 def stamp_head(url: str) -> None:

@@ -3958,13 +3958,6 @@ IDX_ROW_HISTORY_TABLE_RECORDED = sa.Index(
     ROW_HISTORY.c.table_name, ROW_HISTORY.c.recorded_at,
 )
 
-sa.Index(
-    "idx_q_history_graph_at", ROW_HISTORY.c.table_name,
-    sa.text("(image ->> 'unit')"), sa.text("(coalesce(image ->> 'graph_id', image ->> 'id'))"),
-    ROW_HISTORY.c.recorded_at,
-)
-
-
 #: Content-addressed text: every doctrine, Dreamer and config file body a
 #: revision below names, stored once per distinct content. Append-only
 #: (`INSERT ... ON CONFLICT DO NOTHING`, never updated): the same bytes are

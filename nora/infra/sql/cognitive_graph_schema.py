@@ -30,6 +30,7 @@ from nora.infra.sql.schema import (
     EMBEDDING_DIMENSIONS,
     EMBEDDING_INDEXED_DIMENSIONS,
     METADATA,
+    ROW_HISTORY,
 )
 
 INTENTION_VERDICT = intention_verdict_table(METADATA)
@@ -342,6 +343,12 @@ sa.Index("idx_edge_src", EDGE.c.src_id, EDGE.c.type)
 sa.Index("idx_edge_dst", EDGE.c.dst_id, EDGE.c.type)
 
 
+GRAPH_SEARCH_PLANES = (
+    "table_name", "state", "exposure", "origin_room", "identities", "excluded_identities",
+    "lineage", "occurred_at", "asserted_at", "valid_from", "valid_to",
+)
+
+
 GRAPH_SEARCH = sa.Table(
     "graph_search",
     METADATA,
@@ -354,11 +361,32 @@ GRAPH_SEARCH = sa.Table(
     sa.Column("embed_attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
     sa.Column("embed_error", sa.Text),
     sa.Column("embed_input", sa.Text),
+    sa.Column("table_name", sa.Text),
+    sa.Column("state", sa.Text),
+    sa.Column("exposure", sa.Text),
+    sa.Column("origin_room", sa.Text),
+    sa.Column("identities", pg.ARRAY(sa.Text)),
+    sa.Column("excluded_identities", pg.ARRAY(sa.Text)),
+    sa.Column("lineage", pg.JSONB),
+    sa.Column("occurred_at", sa.DateTime(timezone=True)),
+    sa.Column("asserted_at", sa.DateTime(timezone=True)),
+    sa.Column("valid_from", sa.DateTime(timezone=True)),
+    sa.Column("valid_to", sa.DateTime(timezone=True)),
     sa.PrimaryKeyConstraint("graph_id", "unit", name="pk_graph_search"),
     sa.ForeignKeyConstraint(
         ["graph_id", "unit"], ["registry.id", "registry.unit"], name="fk_graph_search_registry",
     ),
     sa.CheckConstraint("embed_input = 'text'", name="ck_graph_search_embed_input"),
+)
+sa.Index("idx_graph_search_scope", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.exposure,
+         GRAPH_SEARCH.c.origin_room, GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.graph_id)
+
+
+GRAPH_RESTORE_REVOCATION = sa.Table(
+    "graph_restore_revocation", METADATA,
+    sa.Column("unit", sa.Text, primary_key=True),
+    sa.Column("key_kind", sa.Text, primary_key=True),
+    sa.Column("key_value", sa.Text, primary_key=True),
 )
 sa.Index(
     "idx_graph_search_text_trgm", GRAPH_SEARCH.c.text,
@@ -593,18 +621,18 @@ for _log in ("computer_events", "tool_call_log"):
 
 _attach_registration_planes()
 
-for _table, *_definition in _observed_tables():
-    _source = METADATA.tables[_table]
-    sa.Index(f"idx_q_{_table}_graph", _source.c.unit, _source.c.graph_id)
+for _source_name, *_definition in _observed_tables():
+    _source = METADATA.tables[_source_name]
+    sa.Index(f"idx_q_{_source_name}_graph", _source.c.unit, _source.c.graph_id)
 
 for _endpoint in ("src_id", "dst_id"):
     sa.Index(f"idx_q_edge_{_endpoint}_time", EDGE.c.unit, EDGE.c[_endpoint],
              EDGE.c.type, EDGE.c.occurred_at, EDGE.c.id)
 
-for _table in ("messages", "nora_pass_output", "intention", "claim", "watch_result"):
-    _source = METADATA.tables[_table]
+for _source_name in ("messages", "nora_pass_output", "intention", "claim", "watch_result"):
+    _source = METADATA.tables[_source_name]
     _id = _source.c.graph_id if "graph_id" in _source.c else _source.c.id
-    sa.Index(f"idx_q_{_table}_room_time", _source.c.unit, _source.c.origin_room,
+    sa.Index(f"idx_q_{_source_name}_room_time", _source.c.unit, _source.c.origin_room,
              _source.c.occurred_at, _id)
 
 sa.Index(
@@ -617,6 +645,11 @@ sa.Index("idx_q_claim_review", CLAIM.c.unit, CLAIM.c.state, CLAIM.c.valid_to, CL
 sa.Index("idx_q_intention_review", INTENTION.c.unit, INTENTION.c.state,
          INTENTION.c.review_time, INTENTION.c.id)
 sa.Index("idx_q_entity_pointer", ENTITY.c.unit, ENTITY.c.pointer_kind, ENTITY.c.pointer_ref)
+sa.Index(
+    "idx_q_history_graph_at", ROW_HISTORY.c.table_name,
+    sa.text("(image ->> 'unit')"), sa.text("(coalesce(image ->> 'graph_id', image ->> 'id'))"),
+    ROW_HISTORY.c.recorded_at,
+)
 
 attach_verdict_constraints(INTENTION_VERDICT)
 attach_lesson_tally_constraints(LESSON_TALLY)

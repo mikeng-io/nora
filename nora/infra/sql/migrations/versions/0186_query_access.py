@@ -1,5 +1,7 @@
 """Build the graph query access indexes before the reader cutover."""
 
+from typing import cast
+
 import sqlalchemy as sa
 from alembic import op
 
@@ -36,11 +38,11 @@ INDEX_NAMES = (*tuple(name for name, _, _, _ in _ACCESS), _HISTORY_INDEX)
 
 
 def _valid(name: str) -> bool | None:
-    return op.get_bind().scalar(sa.text("""
+    return cast(bool | None, op.get_bind().scalar(sa.text("""
         SELECT i.indisvalid FROM pg_index i
         JOIN pg_class c ON c.oid = i.indexrelid
         WHERE c.oid = to_regclass(:name)
-    """), {"name": name})
+    """), {"name": name}))
 
 
 def upgrade() -> None:

@@ -135,3 +135,24 @@ async def backfill_routes(engine: AsyncEngine) -> int:
                 await conn.execute(sa.text(
                     "DROP TABLE IF EXISTS pg_temp.registry_route_candidates"
                 ))
+
+
+async def backfill_search_planes(engine: AsyncEngine) -> int:
+    """Refresh only old search entries, committing the revocation fence by batch."""
+    changed = 0
+    async with engine.connect() as conn:
+        while True:
+            async with conn.begin():
+                updated = await conn.scalar(sa.text("""
+                    SELECT count(nora_graph_search_refresh(unit, graph_id, route))
+                      FROM (
+                          SELECT s.unit, s.graph_id, r.table_name AS route
+                            FROM graph_search s
+                            JOIN registry r ON (r.id, r.unit) = (s.graph_id, s.unit)
+                           WHERE s.table_name IS NULL
+                           ORDER BY s.graph_id, s.unit LIMIT :batch_size
+                      ) batch
+                """), {"batch_size": _BATCH_SIZE})
+            if not updated:
+                return changed
+            changed += updated

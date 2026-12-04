@@ -308,6 +308,7 @@ NOT_RESTORED: dict[str, str] = {
     # 0105_memory_index: a projection of the stores above, so a restore leaves
     # it empty and `memory_index_state` reads `never` until a rebuild.
     "graph_search": "derived; rebuild_graph_search from the restored graph",
+    "graph_restore_revocation": "current revocations, refreshed independently of the held cut",
     "memory_node": "derived; nora memory rebuild",
     "memory_edge": "derived; nora memory rebuild",
     "memory_projection_queue": "derived; nora memory rebuild",

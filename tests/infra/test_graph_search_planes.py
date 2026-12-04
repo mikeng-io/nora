@@ -1,0 +1,109 @@
+"""Search projection and downstream text custody for live graph writes."""
+
+from datetime import UTC, datetime
+
+import sqlalchemy as sa
+
+from nora.infra.sql import graph_search_embed
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, GRAPH_SEARCH_PLANES
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.schema import MESSAGES
+from nora.memory.adapters.graph_search import rebuild_graph_search
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from nora.subject.sandbox_index import _adoptable_state, _apply_index_image, index_image
+from tests.infra.test_graph_search import _graph_row, _indexed, _message, worker
+from tests.infra.test_graph_search import engine as graph_test_engine
+from tests.infra.test_graph_search import llama as graph_llama
+from tests.infra.test_item_registration import _PERSON, _UNIT, _registration
+
+engine = graph_test_engine
+llama = graph_llama
+
+_WORKER_STATE = {
+    "embedding": [1.0, *([0.0] * 2047)], "embedding_model": "generated-model",
+    "embedded_at": 100, "embed_attempts": 2, "embed_error": "generated", "embed_input": "text",
+}
+
+
+async def _with_worker_state(engine):
+    gid = await _message(engine)
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.graph_id == gid, GRAPH_SEARCH.c.unit == _UNIT,
+        ).values(**_WORKER_STATE))
+    return gid
+
+
+def _worker_state(row):
+    return tuple(str(row[field]) for field in _WORKER_STATE)
+
+
+async def test_graph_search_plane_only_change_preserves_worker_state(engine):
+    gid = await _with_worker_state(engine)
+    before = await _graph_row(engine, gid)
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(MESSAGES).where(
+            MESSAGES.c.graph_id == gid, MESSAGES.c.unit == _UNIT,
+        ).values(origin_room="next-room", excluded_identities=["excluded"]))
+        await rebuild_graph_search(conn, _UNIT)
+    after = await _graph_row(engine, gid)
+    assert (after["origin_room"], after["excluded_identities"]) == ("next-room", ["excluded"])
+    assert after["text"] == before["text"]
+    assert _worker_state(after) == _worker_state(before)
+
+
+async def test_graph_search_text_change_requeues(engine):
+    gid = await _with_worker_state(engine)
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(MESSAGES).where(
+            MESSAGES.c.graph_id == gid, MESSAGES.c.unit == _UNIT,
+        ).values(body="Edited generated body"))
+    row = await _graph_row(engine, gid)
+    assert row["text"] == "Edited generated body"
+    assert row["embed_attempts"] == 0
+    assert all(row[key] is None for key in _WORKER_STATE if key != "embed_attempts")
+
+
+async def test_sandbox_index_plane_round_trip(engine):
+    gid = await _with_worker_state(engine)
+    async with engine.begin() as conn:
+        image = await index_image(conn)
+        await conn.execute(sa.update(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.graph_id == gid,
+        ).values(origin_room="stale"))
+        assert await index_image(conn) != image
+        await _apply_index_image(conn, image)
+        assert await index_image(conn) == image
+    row = await _graph_row(engine, gid)
+    assert row["table_name"] == "messages"
+    assert all(key in row for key in GRAPH_SEARCH_PLANES)
+
+
+async def test_deferred_forget_evicts_search_and_blocks_worker_inputs(engine, llama):
+    _, url = llama
+    sentinel = "synthetic revoked sentinel"
+    gid = await _message(engine, sentinel)
+    async with engine.connect() as conn:
+        picked, = await graph_search_embed.pick(conn, limit=10, now_ms=1_800_000_000_000)
+    assert picked.id == gid and picked.text == sentinel
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    await intake.forget(unit=_UNIT, author=_PERSON, targets=(gid,), at=datetime.now(UTC))
+    assert gid not in await _indexed(engine)
+    assert await worker(engine, url)._one(picked) is None  # a pick won before the commit
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(MESSAGES).where(
+            MESSAGES.c.graph_id == gid, MESSAGES.c.unit == _UNIT,
+        ).values(body=sentinel + " after edit"))
+        await rebuild_graph_search(conn, _UNIT)
+    assert gid not in await _indexed(engine)
+
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(GRAPH_SEARCH).values(graph_id=gid, unit=_UNIT, text=sentinel))
+    async with engine.connect() as conn:
+        assert not await graph_search_embed.pick(conn, limit=10, now_ms=1_800_000_000_000)
+        assert not await _adoptable_state(
+            conn, "generated-model", unit=_UNIT, eligible_text={sentinel},
+        )
+    good = await _message(engine, "synthetic permitted control")
+    assert await worker(engine, url).run_once() == 1
+    assert (await _graph_row(engine, good))["embedding"] is not None

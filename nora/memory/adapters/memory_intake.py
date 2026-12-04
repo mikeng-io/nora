@@ -64,9 +64,6 @@ class SqlMemoryIntake:
             planes = await self._registration.planes(
                 conn, FORGET_REQUEST, unit=unit, occurred_at=at, identities=(author,),
             )
-            await conn.execute(sa.insert(FORGET_REQUEST).values(
-                **planes, author=author, targets=list(targets), delete_now=delete_now,
-            ))
             graph_id: str = planes["graph_id"]
             await conn.execute(sa.update(CLAIM).where(
                 CLAIM.c.unit == unit, CLAIM.c.id.in_(targets),
@@ -82,9 +79,12 @@ class SqlMemoryIntake:
                         tombstoned.append(target)
                     else:
                         blocked.append(failure)
-                await conn.execute(sa.update(FORGET_REQUEST).where(
-                    FORGET_REQUEST.c.graph_id == graph_id, FORGET_REQUEST.c.unit == unit,
-                ).values(blocked=[asdict(target) for target in blocked]))
+            # Finish source writes before taking the search eviction locks. A
+            # searchable writer already holding its source row needs the same lock.
+            await conn.execute(sa.insert(FORGET_REQUEST).values(
+                **planes, author=author, targets=list(targets), delete_now=delete_now,
+                blocked=[asdict(target) for target in blocked],
+            ))
         return ForgetResult(graph_id, tuple(tombstoned), tuple(blocked))
 
     async def dispute(

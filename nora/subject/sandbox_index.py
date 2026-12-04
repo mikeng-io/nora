@@ -45,8 +45,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from nora import memory as memory_area
 from nora.infra.embedder import EmbedderUnavailableError, LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql import create_readonly_sql_engine, create_sql_engine
-from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, GRAPH_SEARCH_PLANES, REGISTRY
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
+from nora.infra.sql.graph_search_embed import not_revoked
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
 
 __all__ = [
@@ -126,8 +127,8 @@ class IndexImage:
 @dataclass(frozen=True, slots=True)
 class _Built:
     image: IndexImage
-    #: Exact `(graph_id, unit, text)` projection the first build indexed.
-    expected: tuple[tuple[str, str, str], ...]
+    #: Exact text and scope projection the first build indexed.
+    expected: tuple[tuple[object, ...], ...]
 
 
 @dataclass
@@ -149,22 +150,21 @@ class IndexCache:
         while len(self._entries) > self.size:
             self._entries.popitem(last=False)
 
-
 async def _units(conn: AsyncConnection) -> tuple[str, ...]:
     return tuple(str(unit) for unit in await conn.scalars(
         sa.select(REGISTRY.c.unit).distinct().order_by(REGISTRY.c.unit)
     ))
 
 
-async def _expected_rows(conn: AsyncConnection) -> tuple[tuple[str, str, str], ...]:
-    rows: list[tuple[str, str, str]] = []
+async def _expected_rows(conn: AsyncConnection) -> tuple[tuple[object, ...], ...]:
+    rows: list[tuple[object, ...]] = []
     for unit in await _units(conn):
         rows.extend(await memory_area.wire.projected_graph_search_rows(conn, unit))
-    return tuple(sorted(rows, key=lambda row: (row[1], row[0])))
+    return tuple(sorted(rows, key=lambda row: (str(row[1]), str(row[0]))))
 
 
-def _keys_digest(rows: Iterable[tuple[str, str, str]]) -> str:
-    blob = json.dumps(list(rows), sort_keys=True, separators=(",", ":"))
+def _keys_digest(rows: Iterable[tuple[object, ...]]) -> str:
+    blob = json.dumps(list(rows), sort_keys=True, default=str, separators=(",", ":"))
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
@@ -180,8 +180,8 @@ async def index_image(conn: AsyncConnection) -> IndexImage:
     result = await conn.execute(sa.select(
         row.graph_id, row.unit, row.text, sa.cast(row.embedding, sa.Text).label("vector"),
         row.embedding_model, row.embedded_at, row.embed_attempts, row.embed_error,
-        row.embed_input,
-    ).order_by(row.unit, row.graph_id))
+        row.embed_input, *(row[k] for k in GRAPH_SEARCH_PLANES),
+    ).where(not_revoked()).order_by(row.unit, row.graph_id))
     return IndexImage(tuple(tuple(r) for r in result))
 
 
@@ -196,12 +196,14 @@ async def _apply_index_image(target: AsyncConnection, image: IndexImage) -> None
         embedded_at=sa.bindparam("b_embedded_at"),
         embed_attempts=sa.bindparam("b_embed_attempts"),
         embed_error=sa.bindparam("b_embed_error"), embed_input=sa.bindparam("b_embed_input"),
+        **{k: sa.bindparam(f"b_{k}", type_=GRAPH_SEARCH.c[k].type) for k in GRAPH_SEARCH_PLANES},
     )
     params = [
         {
             "b_graph_id": r[0], "b_unit": r[1], "b_text": r[2], "b_vector": r[3],
             "b_embedding_model": r[4], "b_embedded_at": r[5], "b_embed_attempts": r[6],
             "b_embed_error": r[7], "b_embed_input": r[8],
+            **{f"b_{k}": value for k, value in zip(GRAPH_SEARCH_PLANES, r[9:], strict=True)},
         }
         for r in image.rows
     ]
@@ -217,7 +219,7 @@ async def _coverage(conn: AsyncConnection, model: str) -> Coverage:
         sa.func.count().filter(current),
         sa.func.count().filter(sa.and_(~current, row.embed_attempts < EMBED_MAX_ATTEMPTS)),
         sa.func.count().filter(given_up),
-    ))).one()
+    ).where(await _source_visibility(conn)))).one()
     return Coverage(*(int(v) for v in result))
 
 
@@ -238,6 +240,8 @@ async def source_coverage(
     try:
         async with engine.connect() as conn:
             if not await _has_vectors(conn):
+                if not require_vectors:
+                    return Coverage(0, 0, 0)
                 raise GraphIndexRefusedError(
                     "the eval source holds no Cognitive Graph search index with vectors "
                     "(it predates migration 0175_graph_search); refresh it with "
@@ -271,25 +275,68 @@ def refuse_low_coverage(sandbox: Coverage, source: Coverage) -> None:
         )
 
 
-async def _adoptable_state(conn: AsyncConnection, model: str) -> dict[str, tuple[Any, ...]]:
+async def _source_visibility(conn: AsyncConnection) -> sa.ColumnElement[bool] | sa.TextClause:
+    if await conn.scalar(sa.text(
+        "SELECT to_regprocedure('nora_graph_revoked(text,text,text,text)') IS NOT NULL"
+    )):
+        return not_revoked()
+    return sa.text(
+        "NOT EXISTS (SELECT FROM forget_request f WHERE f.unit = graph_search.unit "
+        "AND f.state = 'live' AND f.targets @> ARRAY[graph_search.graph_id]) "
+        "AND NOT EXISTS (SELECT FROM claim c WHERE c.unit = graph_search.unit "
+        "AND c.id = graph_search.graph_id AND c.state IN ('hidden', 'tombstoned')) "
+        "AND NOT EXISTS (SELECT FROM messages m WHERE m.unit = graph_search.unit "
+        "AND m.graph_id = graph_search.graph_id AND m.hidden_at IS NOT NULL)"
+    )
+
+
+async def _adoptable_state(
+    conn: AsyncConnection, model: str, *, unit: str, eligible_text: set[str],
+) -> dict[str, tuple[Any, ...]]:
     """The worker state adoption copies per exact text — the reuse key's input identity."""
+    if not await _has_vectors(conn):
+        return {}
     row = GRAPH_SEARCH.c
     current = sa.and_(row.embedding.isnot(None), row.embedding_model == model)
+    text_matches = row.text == sa.any_(sa.bindparam("eligible_text", type_=sa.ARRAY(sa.Text)))
+    params = {"eligible_text": sorted(eligible_text)}
+    visibility = await _source_visibility(conn)
+    eligible = (row.unit == unit, sa.or_(current, row.embedding.is_(None)), visibility, text_matches)
+    if await conn.scalar(sa.text(
+        "SELECT to_regprocedure('nora_graph_visibility_lock(text,text)') IS NOT NULL"
+    )):
+        keys = sa.select(row.unit, row.graph_id).where(*eligible).order_by(row.graph_id).subquery()
+        await conn.execute(sa.select(sa.func.nora_graph_visibility_lock(
+            keys.c.unit, keys.c.graph_id,
+        )), params)
     result = await conn.execute(sa.select(
         row.text, sa.cast(row.embedding, sa.Text).label("vector"), row.embedding_model,
         row.embedded_at, row.embed_attempts, row.embed_error, row.embed_input,
-    ).where(sa.or_(current, row.embedding.is_(None))).order_by(
+    ).where(*eligible).order_by(
         sa.case((current, 0), else_=1), row.unit, row.graph_id,
-    ))
+    ), params)
     state: dict[str, tuple[Any, ...]] = {}
     for r in result:
         state.setdefault(str(r.text), tuple(r)[1:])
     return state
 
 
-def _state_digest(state: dict[str, tuple[Any, ...]]) -> str:
+def _state_digest(state: dict[tuple[str, str], tuple[Any, ...]]) -> str:
     blob = json.dumps(sorted(state.items()), default=str, separators=(",", ":"))
     return hashlib.sha256(blob.encode()).hexdigest()
+
+
+async def _source_adoption(
+    source: AsyncConnection, rows: Iterable[tuple[object, ...]], model: str,
+) -> dict[tuple[str, str], tuple[Any, ...]]:
+    texts: dict[str, set[str]] = {}
+    for row in rows:
+        texts.setdefault(str(row[1]), set()).add(str(row[2]))
+    state = {}
+    for unit, eligible in texts.items():
+        found = await _adoptable_state(source, model, unit=unit, eligible_text=eligible)
+        state.update({(unit, text): worker for text, worker in found.items()})
+    return state
 
 
 async def _adopt_worker_state(
@@ -297,13 +344,13 @@ async def _adopt_worker_state(
 ) -> None:
     """Copy worker state for exactly equal indexed text."""
     row = GRAPH_SEARCH.c
-    source_rows = await _adoptable_state(source, model)
     updates = []
-    target_rows = await target.execute(sa.select(
+    target_rows = (await target.execute(sa.select(
         row.graph_id, row.unit, row.text,
-    ).where(row.embedding.is_(None), row.embed_attempts == 0))
+    ).where(row.embedding.is_(None), row.embed_attempts == 0, not_revoked()))).all()
+    source_rows = await _source_adoption(source, (tuple(r) for r in target_rows), model)
     for t in target_rows:
-        adopted = source_rows.get(str(t.text))
+        adopted = source_rows.get((str(t.unit), str(t.text)))
         if adopted is not None:
             updates.append({
                 "b_graph_id": t.graph_id, "b_unit": t.unit, "b_vector": adopted[0],
@@ -313,6 +360,7 @@ async def _adopt_worker_state(
             })
     stmt = sa.update(GRAPH_SEARCH).where(
         row.graph_id == sa.bindparam("b_graph_id"), row.unit == sa.bindparam("b_unit"),
+        not_revoked(),
     ).values(
         embedding=sa.cast(sa.bindparam("b_vector", type_=sa.Text), HALFVEC(EMBEDDING_DIMENSIONS)),
         embedding_model=sa.bindparam("b_embedding_model"),
@@ -345,21 +393,22 @@ async def index_sandbox(
     try:
         cache_key: Hashable = None
         built = None
-        seeded_expected: tuple[tuple[str, str, str], ...] = ()
+        seeded_expected: tuple[tuple[object, ...], ...] = ()
         if cache is not None:
             async with source.connect() as src, target.connect() as conn:
                 seeded_expected = await _expected_rows(conn)
-                state_digest = _state_digest(await _adoptable_state(src, model))
-            cache_key = (source_url, model, key, _keys_digest(seeded_expected), state_digest)
+                state_digest = _state_digest(await _source_adoption(src, seeded_expected, model))
+            cache_key = (
+                source_url, model, key, _keys_digest(seeded_expected), state_digest,
+            )
             built = cache.get(cache_key)
         if built is not None:
             async with target.begin() as dst:
                 await _apply_index_image(dst, built.image)
                 persisted = await index_image(dst)
                 expected = await _expected_rows(dst)
-                applied = {(str(r[0]), str(r[1]), str(r[2])) for r in persisted.rows}
-                if (persisted != built.image or applied != set(expected)
-                        or set(expected) != set(built.expected)):
+                applied = tuple((*r[:3], *r[9:]) for r in persisted.rows)
+                if persisted != built.image or applied != expected or expected != built.expected:
                     raise GraphIndexRefusedError(
                         "the graph index applied from an earlier build does not fit this "
                         "sandbox: the rows actually written differ from the build's, or "

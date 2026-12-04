@@ -174,7 +174,7 @@ async def test_graph_query_cutover_order(pg_url):
             assert monotonic() - started < 5
         assert await asyncio.to_thread(current_revision, pg_url) == _BASE
         await asyncio.to_thread(prepare_graph_query_schema, pg_url)
-        assert await asyncio.to_thread(current_revision, pg_url) == "0186_query_access"
+        assert await asyncio.to_thread(current_revision, pg_url) == "0189_search_scope_index"
         async with engine.begin() as conn:
             await conn.execute(sa.text(
                 "INSERT INTO registry (id, unit, kind) VALUES ('late', 'cutover-1', 'entity')"
