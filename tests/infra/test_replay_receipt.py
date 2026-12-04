@@ -20,7 +20,7 @@ from nora.infra.sql.graph_replay_prepare import (
     receipt_batch,
 )
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT, GRAPH_REPLAY_RECEIPT_INPUT
-from nora.infra.sql.schema import MESSAGES, SOURCE_HEALTH
+from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGES, SOURCE_HEALTH
 from nora.memory import wire
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT, write_edge
@@ -142,6 +142,32 @@ async def test_replay_ready_scan_releases_writer_lock(scenario, monkeypatch):
 
     monkeypatch.setattr(graph_replay_prepare, "_ready_unit", observe)
     assert await bootstrap_ready(scenario.engine) == {UNIT: 0}
+
+
+async def test_ready_replay_edit_requires_a_visible_live_parent(scenario):
+    async with scenario.engine.begin() as conn:
+        for number, hidden in enumerate((True, False), start=1):
+            graph_id = f"synthetic-edit-{number}"
+            parent_id = f"synthetic-parent-{number}"
+            await conn.execute(sa.insert(REGISTRY), [
+                {"id": graph_id, "unit": UNIT, "kind": "item", "table_name": "message_edit"},
+                {"id": parent_id, "unit": UNIT, "kind": "item", "table_name": "messages"},
+            ])
+            parent = await conn.scalar(sa.insert(MESSAGES).values(
+                platform="signal", conversation_id=ROOM, conversation_type="group",
+                sender_id="generated", ts=number, hidden_at=number if hidden else None,
+                body="generated parent", unit=UNIT, graph_id=parent_id,
+            ).returning(MESSAGES.c.id))
+            await conn.execute(sa.insert(MESSAGE_EDIT).values(
+                message_id=parent, ts=number, body="generated edit", occurred_at=AT,
+                unit=UNIT, graph_id=graph_id,
+            ))
+    await bootstrap_ready(scenario.engine)
+    async with scenario.engine.connect() as conn:
+        ready_edits = await conn.scalars(sa.select(GRAPH_REPLAY_READY_INPUT.c.graph_id).where(
+            GRAPH_REPLAY_READY_INPUT.c.source == "message_edit",
+        ))
+        assert ready_edits.all() == ["synthetic-edit-2"]
 
 
 async def test_a_closed_replay_records_the_exact_inputs_and_a_failed_replay_records_none(scenario):

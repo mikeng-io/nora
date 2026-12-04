@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, GRAPH_SEARCH
 from nora.infra.sql.engine import create_readonly_sql_engine
+from nora.infra.sql.schema import MESSAGES
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 _MARK = "_source_mark"
@@ -107,7 +108,7 @@ async def read_revocations_in(
         return previous
     if mark.count > _BOUND:
         raise RevocationsUnavailableError("the current revocation set exceeds the restore bound")
-    keys = ()
+    keys: tuple[tuple[str, str, str], ...] = ()
     if mark.count:
         keys = await _graph_keys(conn) if modern else await _legacy_message_keys(conn)
     return RestoreRevocations(mark, keys)
@@ -219,3 +220,10 @@ def graph_visible(table: sa.Table, *, unit: Any = None) -> sa.ColumnElement[bool
     return ~sa.func.nora_graph_revoked(
         scope, columns.graph_id, table.name, sa.cast(columns.id, sa.Text),
     )
+
+
+def visible_message_parent() -> sa.ColumnElement[bool]:
+    """A touch can only refer to an existing, live and visible message."""
+    message = MESSAGES.c
+    return sa.and_(message.id.is_not(None), message.state == "live", message.hidden_at.is_(None),
+                   graph_visible(MESSAGES))

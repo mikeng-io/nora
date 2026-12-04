@@ -15,6 +15,7 @@ from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_RECEIPT,
     GRAPH_REPLAY_RECEIPT_INPUT,
 )
+from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.item_registration import stimulates_graph_item
 from nora.infra.sql.schema import METADATA
 from nora.memory import ITEM_SOURCES
@@ -88,7 +89,8 @@ async def _source_rows(
         query = query.add_columns(c.is_nora)
     elif source == "message_edit":
         parent = METADATA.tables["messages"].c
-        query = query.add_columns(parent.is_nora).outerjoin(
+        query = query.add_columns(parent.is_nora, visible_message_parent().label("parent_live"))
+        query = query.outerjoin(
             METADATA.tables["messages"], (parent.id == c.message_id) & (parent.unit == c.unit),
         )
     elif source == "nora_act_outcome":
@@ -117,7 +119,7 @@ async def _ready_page(
         source_rows = await _source_rows(conn, unit, source, group)
         unknown += len(set(group) - {row["graph_id"] for row in source_rows})
         for row in source_rows:
-            if not row["live"] or not row["allowed"] or row["revoked"]:
+            if not (row["live"] and row["allowed"] and row.get("parent_live", True)) or row["revoked"]:
                 continue
             eligible = True if row["graph_id"] in observed else _recorded_role(source, row)
             if eligible is None or (eligible and row["event_time"] is None):
