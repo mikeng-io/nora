@@ -97,11 +97,12 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
         "language_store", "memory", "profile_cited", "unit_scopes", "wake_evaluator",
         "wake_tick_seconds", "graph_batches", "cognition_runner", "cognition_shutdown",
         "reminders", "events", "proactive_screen", "room_event_shown",
+        "participation_trigger", "relevance_gate",
     }
     assert added | {"access", "managed_services", "managed_session"} <= fields
     assert retired.isdisjoint(fields), retired & fields
     assert "proactive_poller" in fields
-    assert len(fields) == 72
+    assert len(fields) == 70
     assert isinstance(subject.deps.wake_poller, WakePoller)
     assert subject.deps.wake_poller._review is not None
     assert not requests
@@ -440,7 +441,7 @@ async def test_actual_production_composition_retains_fire_bridge_and_cognition(
                  for platform in ("signal", "discord", "whatsapp", "instagram")
                  for key, value in (("enabled", True), ("mode", "bridge"))}
     overrides.update({f"{name}.enabled": True for name in (
-        "cognition", "heartbeat", "compute", "participation", "relevance_gate", "presence")})
+        "cognition", "heartbeat", "compute", "participation", "presence")})
     overrides["memory.index.embed"] = True
     now = datetime(2026, 1, 1, tzinfo=UTC)
     spec = SubjectSpec(database_url=clean_pg_url, workdir=tmp_path,
@@ -465,7 +466,7 @@ async def test_actual_production_composition_retains_fire_bridge_and_cognition(
         assert all(getattr(subject.cfg.platforms, p).mode == "bridge"
                    for p in subject.deps.registry.adapters)
         assert all(getattr(subject.cfg, name).enabled for name in (
-            "heartbeat", "compute", "participation", "relevance_gate", "presence"))
+            "heartbeat", "compute", "participation", "presence"))
         assert assert_no_egress(subject)["isolated"]
         assert not environment.denied
         # The control uses production's composition root directly. Compare

@@ -50,20 +50,7 @@ _OWN_INJECTOR = {
         "the `<root>` shim that parses a rendered agenda back; never prompt-bound",
 }
 
-#: Tags a module NAMES without BUILDING, with the reason. The discriminator
-#: ("opens AND closes in emitted text") cannot tell a strip from a build,
-#: because a strip names both tags too.
-#:
-#: **Scoped per TAG, not per module.** Exempting a module wholesale (say
-#: `relevance_gate` for its `<nora_doctrine>` strip) would also excuse every
-#: other block in it — a module on `_OWN_INJECTOR` gets no per-module check at
-#: all, so the file that exists to stop hand-written blocks would give one
-#: module a free pass to grow them. The module is checked and only the tag is
-#: allowed.
-_NOT_BUILT_HERE = {
-    ("nora/ingest/relevance_gate.py", "nora_doctrine"):
-        "strips the wrapper doctrine/loader.py builds",
-}
+_NOT_BUILT_HERE: dict[tuple[str, str], str] = {}
 
 #: Constants that QUOTE the agenda's real elements in worked examples —
 #: module -> constant name -> the tags it legitimately quotes. The match is

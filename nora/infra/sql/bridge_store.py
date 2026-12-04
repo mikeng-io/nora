@@ -31,14 +31,11 @@ from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.infra.sql.engine import sql_clock
-
 from .schema import (
     BRIDGE_ACTION,
     BRIDGE_EVENT,
     BRIDGE_EVENT_ALIAS,
     BRIDGE_WORK,
-    PARTICIPATION_WINDOW_STATE,
 )
 
 log = logging.getLogger("nora.infra.sql.bridge_store")
@@ -150,7 +147,7 @@ class SqlBridgeStore:
         if state not in EVENT_TERMINAL | {"open"}:
             raise ValueError(f"bad event state {state!r}")
         values: dict[str, Any] = {"state": state,
-                                  "updated_at": sql_clock(conn, sa.func.now())}
+                                  "updated_at": sa.func.now()}
         if reason is not None:
             values["outcome_reason"] = reason
         if tag_id is not None:
@@ -159,14 +156,6 @@ class SqlBridgeStore:
             values["admission"] = admission
         await conn.execute(sa.update(BRIDGE_EVENT).where(
             BRIDGE_EVENT.c.id == event_id).values(**values))
-
-    async def patch_event(
-        self, conn: AsyncConnection, event_id: str, patch: dict[str, Any],
-    ) -> None:
-        await conn.execute(sa.update(BRIDGE_EVENT).where(BRIDGE_EVENT.c.id == event_id).values(
-            payload=BRIDGE_EVENT.c.payload.concat(sa.cast(patch, pg.JSONB)),
-            updated_at=sql_clock(conn, sa.func.now()),
-        ))
 
     async def event(self, event_id: str) -> sa.RowMapping | None:
         async with self._engine.connect() as conn:
@@ -223,7 +212,7 @@ class SqlBridgeStore:
             platform=platform, account_key=account_key,
             conversation_id=conversation_id, payload=payload,
             state="failed_retained", result=result or {},
-            completed_at=sql_clock(conn, sa.func.now()),
+            completed_at=sa.func.now(),
         ).on_conflict_do_nothing(constraint="uq_bridge_work_obligation"))
 
     async def claim_next(self, *, owner: str, lease_seconds: int = 300,
@@ -265,7 +254,7 @@ class SqlBridgeStore:
                 attempts=BRIDGE_WORK.c.attempts + 1, lease_owner=owner,
                 leased_until=sa.func.now() + sa.text(
                     f"interval '{int(lease_seconds)} seconds'"),
-                updated_at=sql_clock(conn, sa.func.now())))
+                updated_at=sa.func.now()))
             return _work({**row, "generation": new_generation})
 
     async def finish_work(self, conn: AsyncConnection, work_id: int, *,
@@ -288,8 +277,8 @@ class SqlBridgeStore:
             result=sa.func.coalesce(BRIDGE_WORK.c.result, sa.cast({}, pg.JSONB))
             .concat(sa.cast(result or {}, pg.JSONB)),
             lease_owner=None, leased_until=None,
-            updated_at=sql_clock(conn, sa.func.now()),
-            completed_at=sql_clock(conn, sa.func.now()) if state in WORK_TERMINAL else None))
+            updated_at=sa.func.now(),
+            completed_at=sa.func.now() if state in WORK_TERMINAL else None))
         return res.rowcount == 1
 
     async def record_admission(self, conn: AsyncConnection, work_id: int, *,
@@ -301,7 +290,7 @@ class SqlBridgeStore:
             BRIDGE_WORK.c.generation == generation).values(
             result=sa.func.coalesce(BRIDGE_WORK.c.result, sa.cast({}, pg.JSONB))
             .concat(sa.cast({"admission": admission}, pg.JSONB)),
-            updated_at=sql_clock(conn, sa.func.now())))
+            updated_at=sa.func.now()))
         return res.rowcount == 1
 
     async def nonterminal_work(self, *, limit: int = 500) -> list[BridgeWork]:
@@ -325,8 +314,7 @@ class SqlBridgeStore:
             res = await conn.execute(sa.text(
                 "UPDATE bridge_work SET state='pending',"
                 " generation = generation + 1,"
-                " lease_owner=NULL, leased_until=NULL,"
-                " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
+                " lease_owner=NULL, leased_until=NULL, updated_at=now()"
                 " WHERE state='running' AND leased_until < now()"
                 " AND NOT EXISTS ("
                 "   SELECT 1 FROM pg_locks l"
@@ -336,7 +324,7 @@ class SqlBridgeStore:
                 "     AND l.objid = hashtext("
                 "       bridge_work.platform || ':' ||"
                 "       bridge_work.conversation_id)::oid"
-                " )"), {"ns": SPEAK_LOCK_NS, "observed_at": sql_clock(conn, None)})
+                " )"), {"ns": SPEAK_LOCK_NS})
             return res.rowcount or 0
 
     async def renew_lease(self, work_id: int, *, generation: int,
@@ -355,7 +343,7 @@ class SqlBridgeStore:
                 BRIDGE_WORK.c.leased_until > sa.func.now()).values(
                 leased_until=sa.func.now() + sa.text(
                     f"interval '{int(lease_seconds)} seconds'"),
-                updated_at=sql_clock(conn, sa.func.now())))
+                updated_at=sa.func.now()))
         return res.rowcount == 1
 
     # ---- actions (bridge-side writes, app-side reads) ---------------------
@@ -398,7 +386,7 @@ class SqlBridgeStore:
             BRIDGE_ACTION.c.owner_id == owner_id,
             BRIDGE_ACTION.c.owner_generation == owner_generation,
             BRIDGE_ACTION.c.op == op,
-        ).values(state="started", started_at=sql_clock(conn, sa.func.now())))).rowcount
+        ).values(state="started", started_at=sa.func.now()))).rowcount
         if taken == 1:
             return "execute", None
         row = (await conn.execute(sa.select(BRIDGE_ACTION).where(
@@ -426,8 +414,8 @@ class SqlBridgeStore:
             state=state, platform_ref=platform_ref, platform_ms=platform_ms,
             platform_refs=platform_refs,
             error=error, started_at=sa.func.coalesce(
-                BRIDGE_ACTION.c.started_at, sql_clock(conn, sa.func.now())),
-            completed_at=sql_clock(conn, sa.func.now()) if state != "started" else None))
+                BRIDGE_ACTION.c.started_at, sa.func.now()),
+            completed_at=sa.func.now() if state != "started" else None))
         if res.rowcount:
             return state
         row = (await conn.execute(sa.select(BRIDGE_ACTION.c.state).where(
@@ -456,115 +444,6 @@ class SqlBridgeStore:
         row = (await conn.execute(sa.select(BRIDGE_WORK.c.generation).where(
             BRIDGE_WORK.c.id == int(work_id)))).one_or_none()
         return row[0] if row else None
-
-    # ---- participation candidates -------------------------------------------
-
-    async def mark_candidate(self, work_id: int, *, noted_ms: int) -> str:
-        """Stamp `result.candidate.noted_ms` on a participation work row and
-        report where the membership stands: `"fresh"` (this call committed
-        the mark), `"noted"` (already marked, not yet judged) or `"folded"`
-        (a window close already claimed the membership — counting it again
-        would seat one candidate in two windows)."""
-        async with self._engine.begin() as conn:
-            res = await conn.execute(sa.text(
-                "UPDATE bridge_work SET result = COALESCE(result, '{}'::jsonb)"
-                " || jsonb_build_object('candidate',"
-                "   COALESCE(result->'candidate', '{}'::jsonb)"
-                "   || jsonb_build_object('noted_ms', CAST(:noted AS bigint))),"
-                " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
-                " WHERE id = :id"
-                " AND NOT COALESCE(jsonb_exists("
-                "   result->'candidate', 'noted_ms'), false)"),
-                {"id": work_id, "noted": noted_ms, "observed_at": sql_clock(conn, None)})
-            if res.rowcount == 1:
-                return "fresh"
-            folded = (await conn.execute(sa.text(
-                "SELECT COALESCE(jsonb_exists("
-                "   result->'candidate', 'folded_ms'), false)"
-                " FROM bridge_work WHERE id = :id"),
-                {"id": work_id})).scalar_one()
-            return "folded" if folded else "noted"
-
-    async def close_participation_window(
-        self, platform: str, conversation_id: str, window_end_ms: int,
-        conversation_type: str,
-    ) -> None:
-        """The durable window close, ONE commit: the room's watermark, every
-        noted candidate folded into this window's identity, and the
-        `participation_fire` obligation that owns the turn. A crash before it
-        rolls all three back together — a window can never persist 'judged'
-        while its turn is unowned, and a candidate can never be judged-out
-        while its membership is unread."""
-        async with self._engine.begin() as conn:
-            stmt = pg_insert(PARTICIPATION_WINDOW_STATE).values(
-                platform=platform, conversation_id=conversation_id,
-                last_window_end_at=window_end_ms,
-            )
-            await conn.execute(stmt.on_conflict_do_update(
-                index_elements=[
-                    PARTICIPATION_WINDOW_STATE.c.platform,
-                    PARTICIPATION_WINDOW_STATE.c.conversation_id,
-                ],
-                set_={
-                    "last_window_end_at": stmt.excluded.last_window_end_at,
-                    "updated_at": sql_clock(conn, sa.func.now()),
-                },
-            ))
-            # Membership is committed truth the moment `noted_ms` lands — a
-            # work row still finishing its bookkeeping is still a member, so
-            # the fold cannot filter on `state`. Serialised on the same rows,
-            # a second concurrent close folds only what the first missed: the
-            # fold is the fence that keeps one candidate in one window.
-            folded = (await conn.execute(sa.text(
-                "UPDATE bridge_work SET result = jsonb_set(result,"
-                " '{candidate,folded_ms}', to_jsonb(CAST(:end AS bigint))),"
-                " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
-                " WHERE kind = 'participation' AND platform = :p"
-                " AND conversation_id = :c"
-                " AND COALESCE(jsonb_exists("
-                "   result->'candidate', 'noted_ms'), false)"
-                " AND NOT COALESCE(jsonb_exists("
-                "   result->'candidate', 'folded_ms'), false)"
-                " RETURNING account_key"),
-                {"end": window_end_ms, "p": platform,
-                 "c": conversation_id, "observed_at": sql_clock(conn, None)})).mappings().all()
-            if not folded:
-                # No committed membership, no owned turn: the watermark still
-                # commits (the window is spent) but a fire obligation with no
-                # candidate and no account would fabricate a turn for a room
-                # whose ledger recorded nothing to judge.
-                return
-            await self.enqueue_work(
-                conn, event_id=None, kind="participation_fire", ordinal=1,
-                platform=platform, account_key=folded[0]["account_key"],
-                conversation_id=conversation_id,
-                payload={
-                    "conversation_type": conversation_type,
-                    "window_end_ms": window_end_ms,
-                    "folded": len(folded),
-                })
-
-    async def send_cursor_upsert(
-        self, conn: AsyncConnection, *, platform: str, conversation_id: str,
-        at_ms: int,
-    ) -> None:
-        """`SqlParticipationStateStore.record_send` inside the caller's
-        transaction — a fire work finishes 'sent' and stamps the cooldown in
-        the same commit so neither outlives the other."""
-        stmt = pg_insert(PARTICIPATION_WINDOW_STATE).values(
-            platform=platform, conversation_id=conversation_id,
-            last_window_end_at=at_ms, last_send_at=at_ms,
-        )
-        await conn.execute(stmt.on_conflict_do_update(
-            index_elements=[
-                PARTICIPATION_WINDOW_STATE.c.platform,
-                PARTICIPATION_WINDOW_STATE.c.conversation_id,
-            ],
-            set_={
-                "last_send_at": stmt.excluded.last_send_at,
-                "updated_at": sql_clock(conn, sa.func.now()),
-            },
-        ))
 
     # ---- advisory locks --------------------------------------------------
 

@@ -201,14 +201,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "(audience=\"tag\" | \"heartbeat\" | \"participation\" | \"proactive\" — a kind=proactive "
         "row's act turn, docs/design/cognition/loop.md — | \"summons\" — a public "
         "Instagram summons, whose reply is held and published by its own flush, never a room "
-        "adapter — | \"participation-shadow\" — the §10.6 mirror — | \"relevance-gate-shadow\" — "
-        "the Relevance Gate's review post, which has no turn behind it at all — | "
-        "\"one-time-code\" — a sign-in code sent in a direct message, a fixed template with no "
-        "turn behind it. Both shadow audiences are operator-review traffic, never room speech, "
-        "and a refusal under either means the reviewer is missing a determination they are tuning "
-        "the flip on: read them against nora_errors_total{stage=\"participation_shadow\"} and "
-        "{stage=\"relevance_gate_shadow\"}, which now move on a guard REFUSAL as well as on an "
-        "exception).",
+        "adapter — | \"participation-shadow\" — an operator review post — | "
+        "\"one-time-code\" — a fixed sign-in message).",
         # `audience` is the ONE label the heartbeat adds to an existing series,
         # rather than the fire path getting its own silent-failure series: `Deliverer`,
         # which the fire path must use as the only caller of `adapter.send`, increments
@@ -1251,16 +1245,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     ),
     _CounterSpec("nora_wake_stimulus_parked_total",
                  "Reflection stimuli parked after repeated counted failures.", ()),
-    # The Relevance Gate has TWO series, and the split is the point: this one
-    # moves only when the gate actually decided, the one below only when it could
-    # not. Both outcomes are a `no_go` at the trigger, and folding them together
-    # would make «the room was quiet» and «the gate is down» the same reading (R-23).
-    #
-    # NEVER counted in any tag, heartbeat or participation series: the gate decides
-    # whether a turn happens and is not itself a turn, so a gate verdict landing in
-    # `nora_engagement_outcomes_total` or `nora_participation_silence_total` would
-    # corrupt the measurement the flip decision reads.
-    #
     # `nora_reaction_total`: one per TAG turn that reached `send_reply` with a picker
     # wired (`nora.agent.reaction`). `with`/`alone` are GIFs that went out with the
     # reply; `none` is the model deciding against one; the rest are the ways a pick
@@ -1286,44 +1270,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         + ". Only `formatted` speaks the model's text; every other outcome "
         "speaks her reply normalised, and none drops it.",
         ("outcome",),
-    ),
-    _CounterSpec(
-        "nora_relevance_gate_total",
-        "Relevance Gate verdicts the MODEL returned, by verdict and platform "
-        "(docs/design/cognition/loop.md). A fail-closed no_go is NOT here — it "
-        "is on nora_relevance_gate_errors_total — so go/(go+no_go) here is a "
-        "true admission rate and not a rate diluted by outages. In shadow "
-        "mode only the go verdicts are delivered anywhere; this series is the "
-        "only place the no_go rate is observable at all, which is what keeps "
-        "an undelivered verdict from being an unmeasured one.",
-        # `conversation_id` makes a REFUSAL JOINABLE TO A ROOM. Without it a `no_go`
-        # says only «somewhere on Signal», and the two measures that grade the gate
-        # against something other than its own opinion, HOLDING refusal (it refused room
-        # R while she demonstrably held something for R) and override (a human tagged her
-        # in R within minutes of a `no_go`), are uncomputable. The gate has the id in
-        # hand at every emit site.
-        #
-        # Cardinality is bounded by `Policy.conversations`, a configured roster and not
-        # user input, the same population every per-room store keys on. It does NOT touch
-        # DEC-179: the gate neither reads nor writes `decision_log`, and a counter cannot
-        # give per-verdict timing, so `override` stays approximate until something
-        # durable carries it.
-        ("verdict", "platform", "conversation_id"),
-    ),
-    _CounterSpec(
-        "nora_relevance_gate_errors_total",
-        "Gate calls that produced no usable verdict and therefore FAILED "
-        "CLOSED to no_go, by kind, platform and conversation. The vocabulary "
-        "is `nora.ingest.relevance_gate.GATE_ERROR_KINDS` and is deliberately "
-        "not restated here — a hand-copied vocabulary is what drifts. A "
-        "SUSTAINED count here is the gate being down while looking exactly "
-        "like a quiet room, which is the one failure this series exists to "
-        "make visible.",
-        # Labelled for the same reason as the verdict series above: a fail-closed
-        # no_go REFUSES THE ROOM just as a chosen one does, so a HOLDING measure blind to
-        # this series under-counts refusals by the outage rate. The two series stay
-        # SEPARATE (R-23); giving both the same join key does not weaken that.
-        ("kind", "platform", "conversation_id"),
     ),
     # The Lessons session: one per unit, by what it did; `decayed` is code
     # retiring a lesson at its horizon.
@@ -2073,28 +2019,6 @@ _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
         "One media comprehension read's latency — the model call alone for an "
         "image, the whole chunk run for a video. Excludes cache hits.",
         (1, 2, 5, 10, 20, 40, 80, 160, 300),
-    ),
-    # `nora_relevance_gate_errors_total{kind="timeout"}` says HOW OFTEN the
-    # ceiling fired; only a distribution says whether the ceiling is the wrong
-    # number.
-    #
-    # The samples are **right-censored at `[relevance_gate] timeout_seconds`**: a call
-    # cut at 20s may have wanted 45, and is recorded as 20. So this measures how long
-    # the gate WAITS, not how long the model takes, and the top bucket is the
-    # population `{kind="timeout"}` counts. Buckets are the default set (to 30)
-    # because the ceiling is 20 and nothing above it can be observed; widening them
-    # would draw buckets that can never fill.
-    #
-    # Observed on every exit including the failures, `nora_debrief_seconds`'s rule:
-    # a latency series that records only successes describes the path that already
-    # works.
-    _HistogramSpec(
-        "nora_relevance_gate_seconds",
-        "One Relevance Gate model call's latency, on every exit including the "
-        "fail-closed ones (docs/design/cognition/loop.md, issue #163). "
-        "RIGHT-CENSORED at [relevance_gate] timeout_seconds — a timed-out call "
-        "is recorded at the ceiling, so read the top bucket against "
-        "nora_relevance_gate_errors_total{kind=\"timeout\"}.",
     ),
     # Bridge queue durations (docs/design/platform/README.md): queue wait is
     # measured enqueue→attempt-start from persisted timestamps — never a span

@@ -5,7 +5,7 @@ from collections.abc import Callable
 from openai import AsyncOpenAI
 
 from nora.app.composition_helpers import _reasoning_effort
-from nora.app.raw_clients import _RelevanceGateModelClient
+from nora.app.raw_clients import _StructuredCompletionClient
 from nora.app.startup import StartupError
 from nora.config import Config
 from nora.doctrine.loader import DoctrineStore
@@ -29,7 +29,7 @@ def build_graph_lesson_check(
     if not instructions.objective_body(CHECK_OBJECTIVE).strip():
         raise StartupError(f"the {CHECK_OBJECTIVE} objective is empty")
     return DoctrineCheck(
-        client=_RelevanceGateModelClient(
+        client=_StructuredCompletionClient(
             client=model_client_for("lesson_check"), model=model,
             max_tokens=cfg.lessons.check_max_tokens, temperature=0.0,
             timeout_seconds=cfg.lessons.check_timeout_seconds + 1.0,

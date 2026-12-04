@@ -199,11 +199,8 @@ the platforms a case needs is not built speculatively.
 
 Evaluation settlement is positive and bound by owner. A message stimulus
 settles when its settled event and the actions owned by that event are
-observed. Participation settles
-on its watermark, its fire work and the actions that work owns. A wake
-settles when that wake closes. Zero actions never settle any of them.
-Participation measurement requires the relevance gate to be enabled; dropping
-the gate reopens the participation corpus rather than weakening its claims.
+observed. A direct ambient fire-path case settles on its own sent or silent outcome. A wake
+settles when that wake closes. Zero actions alone never settle a case.
 
 ## The world boundary
 

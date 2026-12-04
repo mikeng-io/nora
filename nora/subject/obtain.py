@@ -45,7 +45,7 @@ DEFAULT_ROOM = ("signal", "g1")
 #:
 #: Not `config.example.toml`, whose JOB is to be a safe template for a new
 #: deployment, so it ships with almost everything off: a different
-#: `llm.model`, `llm.reasoning_effort`, and `relevance_gate`, `participation`,
+#: `llm.model`, `llm.reasoning_effort`, and `participation`,
 #: `standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather`,
 #: `route` and `preview` all DISABLED. A case run against it would measure a
 #: different model, at a different reasoning effort, with most of Nora switched
@@ -348,7 +348,7 @@ class SubjectSpec:
 
     #: WHICH ROOMS she is in, as `policy.toml` content — the DEPLOYMENT'S OWN
     #: file, verbatim, for an eval case (`evals.backbone._drive`); every
-    #: entry's `description`, `persons`, `relevance_gate`, `home_room`,
+    #: entry's `description`, `persons`, `home_room`,
     #: `voice` and `tools` is load-bearing and reaches the model or the
     #: gate. Empty means `default_policy(room)`, so a test that does not
     #: care gets a valid, closed policy naming the room it is actually using.
@@ -409,7 +409,7 @@ class Subject:
     same fields — and
     `tests/integration/test_the_subject_is_the_deployed_graph.py` fails when
     `__main__` and the subject diverge. An entry point is an attribute of it (`deps.dispatcher`,
-    `deps.engagement`, `deps.participation_trigger`, `deps.dreamer_runtime`),
+    `deps.engagement`, `deps.fire_path`, `deps.dreamer_runtime`),
     so the entry point is a selection on a case rather than a branch in a
     runner.
     """

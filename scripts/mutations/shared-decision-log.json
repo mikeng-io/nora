@@ -1,12 +1,5 @@
 [
   {
-    "name": "DEC-179 the participation trigger records nothing to a decision log",
-    "file": "nora/app/participation.py",
-    "old": "        gate: RelevanceGate | None = None,\n        gate_shadow: Callable[..., Awaitable[None]] | None = None,\n        clock: Callable[[], float] = time.time,",
-    "new": "        gate: RelevanceGate | None = None,\n        gate_shadow: Callable[..., Awaitable[None]] | None = None,\n        decisions: object | None = None,\n        clock: Callable[[], float] = time.time,",
-    "target": "tests/unit/test_participation.py::test_the_trigger_records_nothing_to_a_decision_log"
-  },
-  {
     "name": "#199 the fire path records every determination",
     "file": "nora/app/fire.py",
     "old": "        await self._log_decision(occasion, d)",

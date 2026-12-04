@@ -190,7 +190,6 @@ def _require(case: Case, subject: Subject) -> None:
     """Each required feature is a flag this deployment holds on, or a tool she is offered."""
     features = {"subagent": subject.cfg.subagent.enabled,
                 "participation": subject.cfg.participation.enabled,
-                "relevance_gate": subject.cfg.relevance_gate.enabled,
                 "text_trigger": subject.cfg.engagement.trigger.enabled,
                 "computer": bool(subject.environment and subject.environment.computer_endpoint)}
     features.update(dict.fromkeys(surface_tool_names(subject, engagement=True), True))

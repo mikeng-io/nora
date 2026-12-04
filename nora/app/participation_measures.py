@@ -4,10 +4,8 @@ be wired wrongly and still look plausible.
 `nora.domain.participation_measures` decides; this reads. The split is in that
 module's docstring and the important half of it is here: **`refusals` comes
 from a different and much weaker instrument than everything else.** Notes,
-decisions and messages are durable rows in Postgres; gate refusals are
-reconstructed from a Prometheus counter that resets whenever the process does.
-So refusals arrive as an ARGUMENT, and
-the day a durable per-verdict row exists, only the caller changes.
+decisions and messages are durable rows in Postgres. Historical refusals come
+from a separately supplied file of counter deltas.
 
 Read-only throughout, through `create_readonly_sql_engine` — same guarantee
 `nora groups` and `nora reminders list` hold, for the same reason: an

@@ -49,13 +49,6 @@
     "target": "tests/unit/test_headers_goldens.py::test_the_text_the_model_reads_is_byte_identical[stamps-in-utc]"
   },
   {
-    "name": "4b: the score is rounded to one place",
-    "file": "nora/domain/framing.py",
-    "old": "_figure(relevance_score, '.2f')",
-    "new": "_figure(relevance_score, '.1f')",
-    "target": "tests/unit/test_headers_goldens.py::test_the_text_the_model_reads_is_byte_identical[participation-the-relevance-score]"
-  },
-  {
     "name": "4b: a compute task is escaped twice (a carried value is escaped by the framing too)",
     "file": "nora/domain/framing.py",
     "old": "return f\"(asked earlier) {_put(self.task, 'carried')}\\n\\n{self._outcome()}\"",

@@ -144,7 +144,7 @@ NON_ESCAPED: dict[tuple[str, str, str], str] = {
 #: raw value or an unreviewed function; adding to this list is the review. Each
 #: is defined in framing (`test_clean_calls_are_exactly_the_helpers_framing_defines`).
 CLEAN_CALLS: frozenset[str] = frozenset({
-    "_put", "_figure", "stamp", "_name", "_gate_note", "_utc_minute",
+    "_put", "_figure", "stamp", "_name", "_utc_minute",
     "_decided", "_about", "_outcome", "_documents", "len",
 })
 

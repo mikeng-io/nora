@@ -28,7 +28,6 @@ _INITIAL_LEGACY = frozenset(
         "nora.agent.prefill:_context_header",
         "nora.agent.prefill:_replying_to_block",
         "nora.agent.speech_format:render_input",
-        "nora.ingest.relevance_gate:render_context",
     }
 )
 

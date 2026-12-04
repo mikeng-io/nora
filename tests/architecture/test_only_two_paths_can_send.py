@@ -3,7 +3,7 @@
 WHY THIS TEST EXISTS
 --------------------
 R-1 says *"Only the tagging path may cause a send; ambient traffic never
-reaches the agent"*. `test_ambient_reaches_the_agent_only_through_participation_gating`
+reaches the agent"*. `test_untagged_ambient_traffic_is_recorded_without_a_turn`
 (`tests/integration/test_ambient.py`) asserts the ambient clause, but only
 over AMBIENT input: a reminders fire path never enters its harness. This test
 pins the closed set of callers in `CALLERS`: the tag and fire paths, public

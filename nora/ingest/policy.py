@@ -17,7 +17,6 @@ from collections.abc import Set
 
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import EngageDecision, EngagePolicy
-from nora.policy import Policy
 from nora.tag import is_tagged
 
 
@@ -137,51 +136,12 @@ class VoiceWakePolicy:
         return EngageDecision(engage=False, reason="no_trigger")
 
 
-class RelevanceGatePolicy:
-    """The Relevance Gate's ROOM gate.
-
-    Never engages: an untagged message in a room the operator opted in
-    (`relevance_gate = true` on its `[[conversations]]` entry) comes back
-    `relevance_gate=True, engage=False` — a CANDIDATE for the quiescence
-    window, not an admission and not a verdict. The dispatcher notes it with
-    `ParticipationTrigger`, which owns the window; when the window closes the
-    Relevance Gate decides whether the burst is worth a turn at all, and only
-    a GO reaches `FirePath.speak`. Nothing about the tag path changes here.
-
-    This class answers "is this ROOM allowed to be considered", never "is
-    this MESSAGE worth answering" — that second question is the gate's, one
-    model call later, and it is the whole reason the two are separate.
-
-    Wired LAST in the composite and only when `[relevance_gate] enabled` — so
-    a real tag keeps its own reason, and a deployment with the gate off is
-    unchanged. The room lookup is against policy.toml's
-    allowlist (`Policy.conversation`), not config, because "may answer when
-    tagged" vs "may speak uncalled" is a trust distinction and trust lives in
-    the policy file.
-    """
-
-    def __init__(self, allowlist: Policy) -> None:
-        self._allowlist = allowlist
-
-    async def should_engage(self, *, message: NormalizedMessage) -> EngageDecision:
-        convo = self._allowlist.conversation(message.platform, message.conversation_id)
-        if convo is not None and convo.relevance_gate:
-            return EngageDecision(
-                engage=False, reason="relevance_gate_room", relevance_gate=True,
-            )
-        return EngageDecision(engage=False, reason="no_trigger")
-
-
 class CompositePolicy:
     """First match wins. Satisfies `EngagePolicy`.
 
     Deterministic policies first, short-circuiting, so a later failing or
     slower policy can never stop an explicit tag from working.
 
-    A `relevance_gate` verdict short-circuits the same way an engage verdict
-    does — it is a claim about the message a later policy must not overwrite
-    with `no_trigger` — but it is still `engage=False`: nothing downstream may
-    read it as an admission to the tag path.
     """
 
     def __init__(self, policies: tuple[EngagePolicy, ...]) -> None:
@@ -190,6 +150,6 @@ class CompositePolicy:
     async def should_engage(self, *, message: NormalizedMessage) -> EngageDecision:
         for policy in self._policies:
             decision = await policy.should_engage(message=message)
-            if decision.engage or decision.relevance_gate:
+            if decision.engage:
                 return decision
         return EngageDecision(engage=False, reason="no_trigger")

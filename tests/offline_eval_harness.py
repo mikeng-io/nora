@@ -402,19 +402,6 @@ def _build_body(case: Case) -> str:
     return f"{TRIGGER_TEXT} {case.input}"
 
 
-class _MutableClock:
-    """The participation trigger's clock: the harness advances it past
-    `settle_seconds` between noting the message and closing the window, so a
-    case runs in milliseconds rather than wall-clock seconds. Monotonic-shaped
-    (`float` seconds), matching `ParticipationTrigger`'s `clock` type."""
-
-    def __init__(self, start: float = 1_000_000.0) -> None:
-        self.now = start
-
-    def __call__(self) -> float:
-        return self.now
-
-
 async def run_case(
     case: Case, *, script: list[ScriptedTurn] | None = None, live: bool = False,
     effort: str | None = None, seed: ProductionSeed | None = None,
@@ -452,10 +439,6 @@ async def run_case(
     """
     turns = script or []
     tool_calls = [name for turn in turns for name, _ in turn.tool_calls]
-    # A participation case: the incoming message is UNTAGGED, noted
-    # by the real `RelevanceGatePolicy`/`ParticipationTrigger`, and exactly one
-    # determination runs through the real `FirePath.speak` once the harness
-    # clock settles the window. The verdict is read off `Trajectory.sent`.
     participation = case.expect is not None
     # ONE read of the wall clock for the whole case, the same
     # "interpret once" discipline the engagement floor uses for its own clock: the
@@ -541,7 +524,6 @@ async def run_case(
                 build_live_participation_runner(cfg, effort=effort, skills_dir=skills_dir)
                 if live else FakeAgentRunner(turns)
             )
-        participation_clock = _MutableClock() if participation else None
         # Live mode wires the canned backends so the routing gate's siblings
         # answer `ok` and a leak is a real choice, not a fallback artifact. Scripted
         # mode keeps the bare registry — its tool_calls come from the script.
@@ -566,7 +548,7 @@ async def run_case(
             if live or named_room else None
         )
         try:
-            dispatcher, _engagement, background, trigger = build_offline_pipeline(
+            dispatcher, _engagement, background, fire_path = build_offline_pipeline(
                 cfg, adapter=adapter, audit=audit,
                 access=IdentityAccess.for_files(persons, permissive_policy()),
                 doctrine_store=doctrine_store, runner=runner, metrics=metrics,
@@ -576,8 +558,6 @@ async def run_case(
                 # tools, so the prompt and the tool answers never disagree.
                 observations=obs_store,
                 participation_runner=participation_runner,
-                participation_clock=participation_clock,
-                participation_opt_in=participation,
             )
             body = _build_body(case)
             # Mirrors tests/integration/harness.py::_HandlerView.on_event: parse the
@@ -599,13 +579,13 @@ async def run_case(
             )
             if message is not None:
                 await dispatcher.on_message(message)
-            if participation and trigger is not None:
-                # The quiescence window: noting the message opened it;
-                # advance past the settle window and close it, which runs the
-                # ONE determination for the whole window through FirePath.speak.
-                assert participation_clock is not None
-                participation_clock.now += cfg.participation.settle_seconds + 1.0
-                await trigger.close_due_windows()
+            if participation:
+                assert fire_path is not None
+                from nora.app.fire import participation_occasion
+
+                await fire_path.speak(participation_occasion(
+                    platform="signal", conversation_id=_EVAL_GROUP_ID,
+                ))
             await _drain(background)
         finally:
             await audit.aclose()

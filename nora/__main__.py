@@ -51,8 +51,6 @@ COMPUTER_PROBE_INTERVAL_SECONDS = 30.0
 # promptly (its settle window is ~10s; a 2s tick bounds the lag), and sweeps
 # rooms idle for a day — the trigger's cursors are per-room, so the TTL is
 # about a room going quiet for good, not about a conversation gap.
-PARTICIPATION_TICK_SECONDS = 2.0
-PARTICIPATION_SWEEP_TTL_SECONDS = 86400.0
 ADOPTION_START_DELAY_SECONDS = adoption.DEFAULT_START_DELAY_SECONDS
 
 log = logging.getLogger("nora.__main__")
@@ -309,14 +307,6 @@ class App:
             deps.debounce, deps.metrics,
             interval_seconds=DEBOUNCE_SWEEP_INTERVAL_SECONDS,
             ttl_seconds=DEBOUNCE_SWEEP_TTL_SECONDS))
-        # The participation occasion's clock: `deps.participation_trigger` is
-        # None unless `[participation] enabled` AND composition built a fire
-        # path.
-        if deps.participation_trigger is not None:
-            deps.background.spawn(runtime.participation_loop(
-                deps.participation_trigger, deps.metrics,
-                tick_seconds=PARTICIPATION_TICK_SECONDS,
-                sweep_ttl_seconds=PARTICIPATION_SWEEP_TTL_SECONDS))
         # EVERY enabled adapter, not just Signal's: one that never had
         # `listen()` called would be present in `/health` yet deaf. Each
         # platform gets its own supervised task, so one wedged Gateway cannot

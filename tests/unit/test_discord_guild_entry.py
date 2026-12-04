@@ -8,8 +8,15 @@ production — channel ids and names here are generated, like every fixture.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 
+from nora.access import IdentityAccess
+from nora.app.composition_wake_history import WakeHistoryRooms
+from nora.domain.lineage import room_key
+from nora.memory.domain.wake import WakeClaim, WakeGroup
+from nora.persons import Persons
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import PolicyError, load_policy
 
@@ -46,6 +53,76 @@ DISCOVERED = {GUILD: {CHANNEL_A: "general", CHANNEL_B: "discussion",
                       CHANNEL_C: "admin-log"}}
 
 
+@pytest.mark.parametrize(("old", "new", "grants"), [
+    ("", "", (False, False)),
+    ("relevance_gate = false", "ambient = false", (False, False)),
+    ("relevance_gate = true", "ambient = true", (True, True)),
+    ('ambient = ["DISCUSSION"]', 'ambient = ["DISCUSSION"]', (False, True)),
+    ('relevance_gate = false\nambient = ["discussion"]',
+     'ambient = ["discussion"]', (False, True)),
+    ('relevance_gate = true\nambient = ["discussion"]', 'ambient = true', (True, True)),
+])
+def test_guild_ambient_preserves_legacy_grants(tmp_path, old, new, grants):
+    def load(fields):
+        return _policy(tmp_path, 'default = "deny"\n' + _entry(
+            extra=f'ignore = ["admin-log"]\n{fields}\n',
+        ), DISCOVERED)
+
+    policy = load(new)
+    rooms = [policy.conversation("discord", f"{GUILD}/{cid}")
+             for cid in (CHANNEL_A, CHANNEL_B)]
+    assert all(room is not None for room in rooms)
+    assert tuple((room.ambient, room.absorbed) for room in rooms) == tuple(
+        (grant, grant) for grant in grants
+    )
+    assert policy.conversation("discord", f"{GUILD}/{CHANNEL_C}") is None
+
+    if old != new:
+        with pytest.raises(PolicyError, match=r"relevance_gate.*use ambient"):
+            load(old)
+
+
+@pytest.mark.parametrize(("old", "new", "grant"), [
+    ("", "", False),
+    ("relevance_gate = false", "ambient = false", False),
+    ("relevance_gate = true", "ambient = true", True),
+])
+def test_static_room_ambient_preserves_legacy_grants(tmp_path, old, new, grant):
+    def load(fields):
+        return _policy(tmp_path, 'default = "deny"\n'
+                       '[[conversations]]\nplatform = "signal"\n'
+                       'id = "g1"\nlabel = "Listed"\npersons = "*"\n'
+                       f"{fields}\n")
+
+    room = load(new).conversation("signal", "g1")
+    assert room is not None and room.ambient is grant and room.absorbed
+    if old:
+        with pytest.raises(PolicyError, match=r"relevance_gate.*use ambient"):
+            load(old)
+
+
+async def test_wake_history_uses_the_guild_ambient_grant(tmp_path):
+    policy = _policy(tmp_path, 'default = "deny"\n' + _entry(
+        extra='ambient = ["general"]\n',
+    ), DISCOVERED)
+    access = IdentityAccess.for_files(Persons(by_person={}, index={}), policy)
+    rooms = WakeHistoryRooms(policy, access, "Nora")
+    ambient = f"{GUILD}/{CHANNEL_A}"
+    mention_only = f"{GUILD}/{CHANNEL_B}"
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    group = WakeGroup("nora", None)
+
+    scope, direct = await rooms.scope(WakeClaim(
+        group, room_key("discord", ambient), (), now, "settled",
+    ))
+    assert scope.room.conversation_id == ambient
+    assert not direct
+    with pytest.raises(LookupError, match="reading room unavailable"):
+        await rooms.scope(WakeClaim(
+            group, room_key("discord", mention_only), (), now, "settled",
+        ))
+
+
 def test_a_server_entry_admits_a_discovered_channel_by_guild_id(tmp_path):
     policy = _policy(tmp_path, 'default = "deny"\n' + _entry(), DISCOVERED)
 
@@ -64,7 +141,7 @@ def test_a_discovered_channel_is_mention_only_by_default(tmp_path):
     room = policy.conversation("discord", f"{GUILD}/{CHANNEL_A}")
 
     assert room is not None
-    assert not room.relevance_gate
+    assert not room.ambient
     assert not room.absorbed
     # …but still admitted and still gated on persons the entry names.
     assert policy.is_allowed(
@@ -81,7 +158,7 @@ def test_an_ambient_named_channel_is_a_full_ambient_room(tmp_path):
     room = policy.conversation("discord", f"{GUILD}/{CHANNEL_B}")
 
     assert room is not None
-    assert room.relevance_gate
+    assert room.ambient
     assert room.absorbed
     # `rooms()` — the enumeration lineage, the Honcho router and the fold
     # scopes all read — sees it too.
@@ -272,7 +349,6 @@ def test_an_entry_with_neither_id_nor_guild_is_refused(tmp_path):
 # ── the absorb boundary in the live pipeline ─────────────────────────────
 
 from nora.domain.models import NormalizedMessage, PersonRef  # noqa: E402
-from nora.persons import Persons  # noqa: E402
 
 
 def _pipeline_policy(tmp_path, extra=""):

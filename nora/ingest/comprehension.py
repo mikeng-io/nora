@@ -367,8 +367,7 @@ class MediaComprehension:
         # and the row cannot disagree about which describer produced the text.
         # The description itself does NOT go on the wire: it is model prose
         # ABOUT somebody's photo, and the row plus `nora.media_handle` already
-        # re-derives it — the same reasoning `nora/ingest/relevance_gate.py`
-        # gives for keeping a room's own words off its span.
+        # re-derives it.
         # Plain `annotate()`: this span is the R-76 root a model call can happen
         # under, not a GenAI-dialect generation span.
         # There is no child span for the describe call itself: neither

@@ -48,8 +48,7 @@ DISCORD_ONLY_TOOLS: frozenset[str] = frozenset({
 #: `social_read` reads the social stream's recorded items; the tag path keeps
 #: the live `instagram_*` reads instead (design/cognition-loop/observation.md).
 #: It is not a tag-path tool, so a reply neither pays its prompt nor can route
-#: to it, and the Relevance Gate's capability digest does not offer it as
-#: something she can serve (`ToolRegistry.capability_digest`).
+#: to it.
 DREAMER_LOOP_TOOLS: frozenset[str] = frozenset({"rollup_read", "social_read"})
 
 #: Cognition-loop tools a person's TAG turn may also call. `rollup_read` joins

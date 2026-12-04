@@ -347,9 +347,6 @@
   "nora/app/config_cli.py": {
     "internal_docstrings": 8
   },
-  "nora/app/dispatch.py": {
-    "comment_blocks": 2
-  },
   "nora/app/documents_service.py": {
     "functions": {
       "DocumentService.publish": 137
@@ -375,13 +372,6 @@
   "nora/app/otp.py": {
     "comment_blocks": 2,
     "internal_docstrings": 1
-  },
-  "nora/app/participation.py": {
-    "comment_blocks": 14,
-    "functions": {
-      "ParticipationTrigger.close_due_windows": 126
-    },
-    "internal_docstrings": 4
   },
   "nora/app/participation_measures.py": {
     "comment_blocks": 1
@@ -1270,11 +1260,6 @@
   "nora/ingest/policy.py": {
     "comment_blocks": 1
   },
-  "nora/ingest/relevance_gate.py": {
-    "file_lines": 831,
-    "comment_blocks": 22,
-    "internal_docstrings": 6
-  },
   "nora/ingest/stages/edit_media.py": {
     "comment_blocks": 1
   },
@@ -1698,9 +1683,6 @@
       "Controller.run": 200
     }
   },
-  "scripts/gate_refusals.py": {
-    "comment_blocks": 1
-  },
   "scripts/gen_version_manifest.py": {
     "comment_blocks": 1,
     "internal_docstrings": 4
@@ -1788,9 +1770,6 @@
   },
   "tests/architecture/test_every_case_is_anchored_or_parked.py": {
     "comment_blocks": 3
-  },
-  "tests/architecture/test_every_gate_construction_bounds_its_model_call.py": {
-    "internal_docstrings": 1
   },
   "tests/architecture/test_every_indexed_kind_is_projected.py": {
     "internal_docstrings": 1
@@ -1893,10 +1872,6 @@
   },
   "tests/architecture/test_the_eval_subject_is_the_deployed_nora.py": {
     "comment_blocks": 2
-  },
-  "tests/architecture/test_the_gate_does_not_form_its_verdict_through_the_sdk.py": {
-    "comment_blocks": 1,
-    "internal_docstrings": 5
   },
   "tests/architecture/test_the_near_miss_corpora_exercise_their_rules.py": {
     "comment_blocks": 5
@@ -2218,9 +2193,6 @@
     "file_lines": 1485,
     "internal_docstrings": 2
   },
-  "tests/integration/test_silent_failures.py": {
-    "comment_blocks": 1
-  },
   "tests/integration/test_snapshot_block_equivalence.py": {
     "comment_blocks": 1,
     "internal_docstrings": 1
@@ -2268,7 +2240,6 @@
     "internal_docstrings": 7
   },
   "tests/offline_eval_support.py": {
-    "file_lines": 1070,
     "comment_blocks": 17,
     "internal_docstrings": 2
   },
@@ -2798,11 +2769,6 @@
     "comment_blocks": 1,
     "internal_docstrings": 2
   },
-  "tests/unit/test_participation.py": {
-    "file_lines": 828,
-    "comment_blocks": 2,
-    "internal_docstrings": 1
-  },
   "tests/unit/test_participation_false_speak.py": {
     "comment_blocks": 2,
     "internal_docstrings": 2
@@ -2853,11 +2819,6 @@
   "tests/unit/test_release_deployment.py": {
     "file_lines": 1348,
     "comment_blocks": 2
-  },
-  "tests/unit/test_relevance_gate.py": {
-    "file_lines": 1154,
-    "comment_blocks": 11,
-    "internal_docstrings": 1
   },
   "tests/unit/test_rollup_determinism.py": {
     "comment_blocks": 1,

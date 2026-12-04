@@ -262,7 +262,6 @@ PATHS = {
     # rooms.py share the label — the discovery sees only the toolkit's
     # `_transcript_messages` store read (in `_NOT_A_BUILDER` above).
     "nora/conversation/adapters/tools/query.py": "load_transcript",
-    "nora/ingest/relevance_gate.py": "relevance_gate",
     # The eval seam's JUDGE source: the seeded window, rendered as she
     # was shown it, for a model that grades her reply against it.
     "nora/subject/sandbox.py": "judge_source",

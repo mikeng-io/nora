@@ -109,14 +109,13 @@ class RestoreCheck(_PlanRecord):
 class SubjectPins(_PlanRecord):
     model_config = ConfigDict(frozen=True)
 
-    relevance_gate: bool
     participation: bool
 
     def overrides(self) -> dict[str, bool]:
         return {f"{name}.enabled": value for name, value in self}
 
 
-SUBJECT_PINS = SubjectPins(relevance_gate=False, participation=False)
+SUBJECT_PINS = SubjectPins(participation=False)
 
 
 class Plan(_PlanRecord):
@@ -181,7 +180,6 @@ def live_model_names(cfg: Any, lock: JudgeLock) -> tuple[str, list[str]]:
         ("speech_format", cfg.speech.tts.format.model or tier),
         ("reaction", cfg.reaction.model or tier),
         ("standing", cfg.standing.model or tier),
-        ("relevance_gate", cfg.relevance_gate.model),
         ("lesson_check", cfg.judge.model),
         ("dreamer", dream),
         ("subagent", tier),

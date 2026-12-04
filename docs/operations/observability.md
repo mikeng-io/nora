@@ -597,7 +597,7 @@ two overlapping traces for one model call (exactly the defect this replaced;
 see `nora/engagement/stages/debrief.py::_complete`'s own docstring for the
 incident).
 
-**Raw `chat.completions.create` calls** (the relevance gate, the vision
+**Raw `chat.completions.create` calls** (the lesson check, the vision
 describer — the two that must stay off the Agent SDK; see "What counts as a
 generation" below for why) instrument through
 `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span`, thin
@@ -677,7 +677,7 @@ and it is not yet turned on.
 | call | generation? | why |
 |---|---|---|
 | the tag turn, the debrief fold, the standing fold (Strands) | yes | instrumented by the SDK itself — a real `Agent` invocation since `4448c737` |
-| the relevance gate | yes | raw `chat.completions.create`, instrumented through `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span` (must stay off the Agent SDK — see `nora.agent.structured`'s own docstring for the measured safety reason) |
+| the lesson check | yes | raw `chat.completions.create`, instrumented through `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span` |
 | the media comprehension (`comprehend`) | yes | a describer or a summarizer under every branch, though the describer's own raw call has no model-invoke span of its own (Known gaps, below) |
 | the STT service (`deploy/stt`) | **no** | local ASR on Nora's own private network, not an LLM |
 
@@ -689,7 +689,7 @@ runs under `comprehend`. Putting local ASR in an LLM-observability tool is a
 small version of the 97%-plumbing mistake.
 
 **A raw model call owes more than a span.** Two paths bypass the agent SDK
-deliberately (the relevance gate and the vision describer — down from four
+deliberately (the lesson check and the vision describer — down from four
 before `4448c737` moved the debrief and standing fold onto the SDK
 transport), and what such a client must carry itself — a bound, a
 `finish_reason` read, a usage annotation where the layering allows it — is
@@ -1073,23 +1073,3 @@ Recorded here so they are findings rather than surprises.
   specific call site used to have and no longer does). `docs/operations/trace-redaction.md`'s native
   lever is the only mechanism left that could restore it, for every
   Agent-backed call at once, and it is off by default.
-- **The relevance gate's prompt (every room's transcript, including rooms
-  Nora does not serve) now reaches the collector too — an OPERATOR DECISION,
-  not a side effect discovered after the fact.** Moving the gate's raw call
-  onto `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span`
-  (2026-09-19) means Strands' `Tracer` records `gen_ai.system.message`/
-  `.user.message` span events unconditionally — the same mechanism that
-  carries real content for every Agent-backed call, which this raw call
-  never went through before. Before this change, the gate's span carried
-  only its own safe verdict JSON; the comment in `nora/ingest/
-  relevance_gate.py` that said the prompt was never put on the wire was true
-  until this date. `docs/engineering/evaluation-measurement.md`  «Sampling and stability» had
-  already named this exact fork — "either unscreened model text goes on the
-  collector wire, or a second gate-specific mapper is written… 40 of 150
-  [eval] cases wait on it" — one day before the session that resolved it.
-  The operator was asked directly and chose to accept it, specifically to
-  unblock that eval-suite gap; this was not verified by re-running the eval
-  mapper against a live case and should be confirmed by whoever picks that
-  up next. `docs/operations/trace-redaction.md`'s native redaction lever governs this content too
-  (`Tracer._redact` runs on both the Agent path and this raw-span path), so
-  turning it on would cover both at once.

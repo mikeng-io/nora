@@ -1,4 +1,4 @@
-"""Generated SDK gate replay through production composition and owned HTTP."""
+"""Generated SDK lesson-check replay through production composition and owned HTTP."""
 
 from __future__ import annotations
 
@@ -42,19 +42,18 @@ def sdk_capture(tmp_path):
             yield evidence
 
 
-async def relevance_gate_drive(subject, case, *, now_ms):
-    """The production relevance gate at its composed seam, as a test double drive."""
-    gate = subject.deps.relevance_gate
-    if gate is None:
-        return Outcome(admitted=None, error="no gate on the graph")
-    platform, conversation_id = subject.room
+async def lesson_check_drive(subject, case, *, now_ms):
+    """Read the independent lesson verdict from the composed graph admission."""
+    _, conversation_id = subject.room
     if case.input:
         await arrive(subject, case.input, now_ms=now_ms, person=case.person)
-    verdict = await gate.decide(platform=platform, conversation_id=conversation_id)
-    if verdict.source == "fail_closed":
-        return Outcome(admitted=None, source=verdict.source,
-                       error=f"gate failed closed: {verdict.error_kind}")
-    return Outcome(admitted=verdict.admits, source=verdict.source)
+    rows = await subject.deps.engagement._audit.recent(conversation_id=conversation_id, limit=4)
+    body = "\n".join(row.body for row in rows if row.body)
+    admission = subject.deps.engagement._debrief_wiring.admission
+    verdict, _ = await admission._lesson_review._checker.judge(body)
+    if verdict.outcome == "error":
+        return Outcome(admitted=None, error="lesson check unavailable")
+    return Outcome(admitted=verdict.outcome == "consistent", source="model")
 
 
 @pytest.fixture(autouse=True)
@@ -79,7 +78,7 @@ def sdk_evidence(tmp_path, request):
 def recording(cfg, path="/v1/chat/completions", *, model_responses=None):
     bindings = {"llm.base_url": "model", "platforms.signal.base_url": "bridge"}
     bindings.update({f"providers.{name}.base_url": "model" for name in cfg.providers})
-    model = cfg.endpoint("relevance_gate", cfg.relevance_gate.model)[2]
+    model = cfg.endpoint("lesson_check", cfg.judge.model)[2]
     data = {"version": 1, "bindings": bindings, "services": {
         "bridge": [{"method": "GET", "path": "/v1/self", "response": {"status": 200,
                      "json": {"primary": "generated-self", "aliases": []}}}],
@@ -87,7 +86,7 @@ def recording(cfg, path="/v1/chat/completions", *, model_responses=None):
             "method": "POST", "path": path, "response": {"status": 200, "json": {
                 "id": "generated-completion", "model": model, "created": 1,
                 "object": "chat.completion", "choices": [{"index": 0,
-                    "message": {"role": "assistant", "content": '{"verdict":"go"}'},
+                    "message": {"role": "assistant", "content": '{"verdict":"consistent"}'},
                     "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
             }},
@@ -110,8 +109,7 @@ async def test_sdk_cases_use_real_subjects_in_distinct_owned_services(
         clean_pg_url, tmp_path, Knowledge(transcript=("Generated earlier conversation",)),
         template=pg_template, room=("signal", "g1"), before_ms=NOW,
     )
-    overrides = {"platforms.signal.enabled": True, "platforms.signal.mode": "bridge",
-                 "participation.enabled": True, "relevance_gate.enabled": True}
+    overrides = {"platforms.signal.enabled": True, "platforms.signal.mode": "bridge"}
     cfg = build_config(SubjectSpec(database_url=clean_pg_url, workdir=tmp_path / "declared",
                                   overrides=overrides))
     received, subjects, requests, windows = [], [], [], []
@@ -156,7 +154,7 @@ async def test_sdk_cases_use_real_subjects_in_distinct_owned_services(
     monkeypatch.setattr(IsolatedServices, "_coverage", observe)
     monkeypatch.setattr(backbone, "obtain", compose)
     monkeypatch.setitem(ENTRY_POINTS, "tag", EntryPoint(
-        drive=relevance_gate_drive, delivers_input=True,
+        drive=lesson_check_drive, delivers_input=True,
     ))
     cases = [Case(name=f"generated-{index}", input="Generated question", metadata={
         "expect": "either", "snapshot": {"platform": "signal", "conversation_id": "g1",
@@ -195,7 +193,7 @@ async def test_sdk_cases_use_real_subjects_in_distinct_owned_services(
     assert active_run_budget.get().requests == len(requests) == 2
     assert "Generated earlier conversation" in str(requests[0]["messages"])
     assert "Generated question" in str(requests[0]["messages"])
-    expected_model = cfg.endpoint("relevance_gate", cfg.relevance_gate.model)[2]
+    expected_model = cfg.endpoint("lesson_check", cfg.judge.model)[2]
     assert all(request["model"] == expected_model for request in requests)
     assert len(subjects) == 2
     assert subjects[0].environment is not subjects[1].environment

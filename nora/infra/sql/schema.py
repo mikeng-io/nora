@@ -3060,8 +3060,7 @@ DECISION_LOG = sa.Table(
     # The prompt budget, as DDL. `reason` rides into the participation turn's
     # prompt, 20 rows at a time, so an unbounded one is a per-turn token cost
     # paid forever; capped in BOTH places like every other injected text in
-    # this schema. (Not the Relevance Gate's prompt: the gate is excluded from
-    # this log.)
+    # this schema.
     sa.CheckConstraint(
         f"length(reason) <= {REASON_MAX_CHARS}",
         name="decision_log_reason_fits_the_block_check",
@@ -3287,11 +3286,7 @@ IDX_CULTURE_REVISION_KEY_WRITTEN = sa.Index(
 # collapse to 0, a real 1970 instant the cooldown would compute against and
 # permit either way (`dream_schedule_state`'s lesson, one table over).
 #
-# BOUNDED BY THE ALLOWLIST, so it needs no sweep. A row is only ever written
-# for a room whose `[[conversations]]` entry carries `relevance_gate = true` —
-# a handful, operator-authored — unlike the in-memory dicts it mirrors, which
-# `ParticipationTrigger.sweep` bounds because they grow with every conversation
-# seen.
+# Retained for existing rows and history. New windows are no longer recorded.
 PARTICIPATION_WINDOW_STATE = sa.Table(
     "participation_window_state",
     METADATA,

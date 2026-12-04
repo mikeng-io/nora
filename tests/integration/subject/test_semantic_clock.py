@@ -8,14 +8,9 @@ from types import SimpleNamespace
 import pytest
 import sqlalchemy as sa
 
-from nora.app.bridge_queue import DbSpeakingLocks, WorkRunner
-from nora.app.composition_fire import build_gate
-from nora.app.fire import SENT, SILENT
 from nora.app.proactive_poller import ProactivePoller
 from nora.app.wake_poller import WakePoller
-from nora.domain.models import NormalizedMessage
 from nora.engagement.slots import ConversationSlots
-from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
@@ -23,8 +18,6 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.engine import create_async_engine
-from nora.infra.sql.participation_state import SqlParticipationStateStore
-from nora.infra.sql.schema import PARTICIPATION_WINDOW_STATE
 from nora.memory import WakeClosed, WakeGroup, WakePolicy
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
@@ -32,7 +25,6 @@ from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.memory.app.graph_clock import GraphClock
 from nora.obs.metrics import Metrics
 from nora.subject.obtain import moving_semantic_clock
-from nora.subject.sandbox import sandbox_as_of
 from tests.fakes import FakeClock
 
 pytestmark = pytest.mark.integration
@@ -230,117 +222,3 @@ def _moving_clock(monkeypatch):
     obtain_mod = importlib.import_module("nora.subject.obtain")
     monkeypatch.setattr(obtain_mod, "monotonic", elapsed)
     return elapsed, moving_semantic_clock(T0)
-
-
-async def test_participation_quiet_arm_closes_after_semantic_settle_time(
-    clean_pg_url, monkeypatch,
-):
-    wall, clock = _moving_clock(monkeypatch)
-    engine = create_async_engine(clean_pg_url)
-    store = SqlBridgeStore(engine)
-    cfg = SimpleNamespace(
-        relevance_gate=SimpleNamespace(
-            enabled=True, model="generated-gate", max_tokens=100,
-            temperature=0.0, timeout_seconds=2, reasoning_effort="low",
-            transcript_rows=10, shadow=False),
-        participation=SimpleNamespace(
-            settle_seconds=30, max_window_messages=50, cooldown_minutes=5),
-    )
-    try:
-        wiring = build_gate(
-            audit=None, cfg=cfg, doctrine_store=None, engine=engine,
-            fire_path=SimpleNamespace(speak=None, post_gate_verdict=None),
-            media_join=None, metrics=None, model_client_for=lambda _: object(),
-            persons=None, route_model=lambda _, model: model,
-            slots=ConversationSlots(maxlen=10, spawn=asyncio.create_task), clock=clock)
-        trigger = wiring.participation_trigger
-        assert trigger is not None
-        trigger.set_close_handoff(store.close_participation_window)
-        async with engine.begin() as conn:
-            await store.enqueue_work(
-                conn, event_id=None, kind="participation", ordinal=0,
-                platform="signal", account_key="acct", conversation_id="g1", payload={})
-        work = await store.claim_next(owner="semantic-test", lease_seconds=60)
-        assert work is not None
-        await store.mark_candidate(work.id, noted_ms=int(T0.timestamp() * 1000))
-        trigger.note_candidate(work.id, NormalizedMessage(
-            platform="signal", conversation_id="g1", conversation_type="group",
-            sender_id="other", sender_name="Other", timestamp=int(T0.timestamp() * 1000),
-            body="quiet candidate", raw={}, message_id="quiet-1"))
-
-        wall.advance(29)
-        assert await trigger.close_due_windows() == 0
-        wall.advance(1)
-        assert await trigger.close_due_windows() == 1
-        cursor = SqlParticipationStateStore(engine)
-        (room,) = await cursor.read_cursors()
-        assert room.last_window_end_at == (
-            int(T0.timestamp() * 1000) + 30_000)
-    finally:
-        await engine.dispose()
-
-
-async def test_restored_participation_cooldown_uses_semantic_time(
-        clean_pg_url, pg_template):
-    """A cursor copied into the pre-cut sandbox — not reconstructed in the test —
-    is what the fire path compares against the moving semantic clock."""
-    source = create_async_engine(clean_pg_url)
-    semantic_ms = int(T0.timestamp() * 1000)
-    send_ms = semantic_ms + 60_000
-    try:
-        async with source.begin() as conn:
-            await conn.execute(sa.insert(PARTICIPATION_WINDOW_STATE).values(
-                platform="signal", conversation_id="g1",
-                last_window_end_at=semantic_ms, last_send_at=send_ms))
-        cut = datetime.now(UTC)
-    finally:
-        await source.dispose()
-
-    async with sandbox_as_of(
-        clean_pg_url,
-        cut,
-        revocation_authority_url=clean_pg_url,
-        template=pg_template,
-    ) as (sandbox_url, _report):
-        engine = create_async_engine(sandbox_url)
-        store = SqlBridgeStore(engine)
-        state = SqlParticipationStateStore(engine)
-        try:
-            assert await state.last_send_at(platform="signal", conversation_id="g1") == send_ms
-
-            class Participation:
-                cooldown_seconds = 300
-                async def admitted(self, platform, conversation_id):
-                    return True, 0.9, {"verdict": "go"}
-                async def shadow_verdict(self, *, platform, conversation_id, score):
-                    return False
-
-            flags = []
-            async def speak(*_args, send_permitted, **_kw):
-                flags.append(send_permitted)
-                return SENT if send_permitted else SILENT
-
-            slots = ConversationSlots(maxlen=10, spawn=asyncio.create_task)
-            async def run_at(now_ms: int) -> None:
-                async with engine.begin() as conn:
-                    await store.enqueue_work(
-                        conn, event_id=None, kind="participation_fire", ordinal=0,
-                        platform="signal", account_key="acct", conversation_id="g1",
-                        payload={"conversation_type": "group"})
-                runner = WorkRunner(
-                    store=store, redis=None, ingest=None, engagement=None,
-                    slots=slots, db_locks=DbSpeakingLocks(store), adapters={"signal": object()},
-                    metrics=None, participation=Participation(), fire_speak=speak,
-                    participation_state=state,
-                    domain_now_ms=lambda: now_ms)
-                work = await store.claim_next(owner="semantic-test", lease_seconds=60)
-                assert work is not None
-                await runner._execute(work)
-
-            await run_at(send_ms + 120_000)
-            await run_at(send_ms + 420_000)
-            assert flags == [False, True]
-            restored = await state.last_send_at(platform="signal", conversation_id="g1")
-            assert restored == send_ms + 420_000
-        finally:
-            await engine.dispose()
