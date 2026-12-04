@@ -1,0 +1,86 @@
+"""Verify graph query migration ordering and retries."""
+
+import asyncio
+from time import monotonic
+
+import pytest
+import sqlalchemy as sa
+from alembic import command
+
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.migrations_runner import (
+    alembic_config,
+    current_revision,
+    prepare_graph_query_schema,
+    run_migrations,
+)
+
+_BASE = "0184_presence_fix_unit"
+
+
+async def test_graph_query_cutover_order(pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("LOCK TABLE registry IN ROW SHARE MODE"))
+            started = monotonic()
+            with pytest.raises(sa.exc.OperationalError, match="lock timeout"):
+                await asyncio.to_thread(prepare_graph_query_schema, pg_url)
+            assert monotonic() - started < 5
+        assert await asyncio.to_thread(current_revision, pg_url) == _BASE
+        await _cancel_concurrent_index(engine, pg_url)
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url)
+        assert await asyncio.to_thread(current_revision, pg_url) == "0191_replay_membership"
+        async with engine.begin() as conn:
+            await conn.execute(sa.text(
+                "INSERT INTO registry (id, unit, kind) VALUES ('late', 'cutover-1', 'entity')"
+            ))
+            await conn.execute(sa.text("""
+                INSERT INTO entity (id, unit, kind, basis, state, name, exposure, writer)
+                VALUES ('late', 'cutover-1', 'entity', 'computed', 'admitted',
+                        'Synthetic entity', 'internal', 'fixture')
+            """))
+        with pytest.raises(RuntimeError, match="1 missing routes"):
+            await asyncio.to_thread(run_migrations, pg_url)
+        assert (await asyncio.to_thread(prepare_graph_query_schema, pg_url))[-1] == 1
+        await asyncio.to_thread(run_migrations, pg_url)
+        async with engine.connect() as conn:
+            assert await conn.scalar(sa.text(
+                "SELECT table_name FROM registry WHERE id = 'late' AND unit = 'cutover-1'"
+            )) == "entity"
+    finally:
+        await engine.dispose()
+
+
+async def _cancel_concurrent_index(engine, url):
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "0185_registry_route")
+    async with engine.begin() as writer:
+        await writer.execute(sa.text("LOCK TABLE messages IN ROW EXCLUSIVE MODE"))
+        build = asyncio.create_task(asyncio.to_thread(
+            command.upgrade, alembic_config(url), "0186_query_access",
+        ))
+        try:
+            async with asyncio.timeout(5), engine.connect() as observer:
+                while True:
+                    async with observer.begin():
+                        pid = await observer.scalar(sa.text("""
+                            SELECT pid FROM pg_stat_progress_create_index
+                             WHERE datname = current_database()
+                               AND relid = 'messages'::regclass LIMIT 1
+                        """))
+                        if pid is not None:
+                            assert await observer.scalar(sa.select(sa.func.pg_cancel_backend(pid)))
+                            break
+                    if build.done():
+                        build.result()
+                        pytest.fail("the online index finished while its writer was held")
+                    await asyncio.sleep(0.01)
+        finally:
+            with pytest.raises(sa.exc.OperationalError, match="canceling statement"):
+                await build
+    async with engine.connect() as conn:
+        assert await conn.scalar(sa.text("""
+            SELECT indisvalid FROM pg_index
+             WHERE indexrelid = to_regclass('idx_q_messages_graph')
+        """)) is False
