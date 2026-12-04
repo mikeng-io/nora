@@ -352,12 +352,9 @@ def record_served_headers(response: Any) -> dict[str, Any]:
 def _served_model(
     headers: dict[str, Any], payloads: list[Any], *, stream: bool,
 ) -> tuple[str | None, str | None]:
-    """The gateway's served model: its header, else the one model a stream's chunks name.
-
-    The gateway omits `x-omniroute-model` on streamed responses; its chunks carry
-    the served `model`, beside `keepalive` chunks that name none. More than one
-    named model is ambiguous and reads as unknown.
-    """
+    """The gateway's served model: its header, else the one model a stream's chunks name."""
+    # The gateway omits `x-omniroute-model` on streams; chunks carry the served
+    # `model` beside `keepalive` ones. More than one name reads as unknown.
     if value := headers.get("x-omniroute-model"):
         return str(value), "header"
     if not stream:
