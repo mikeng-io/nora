@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import tomllib
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from evals.case import Stimulus, World, load_corpus
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.recall import render
 from evals.runner_sdk import run_experiment
+from nora.app.wake_poller import WakePoller
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.schema import MESSAGES, ROLLUP_BUILD, ROW_HISTORY
 from nora.subject.eval_evidence import read_events
@@ -309,14 +311,31 @@ async def test_an_unknown_or_unmet_requirement_is_an_error(
     assert trial.error == "EvidenceError: case requires an unknown or unavailable feature"
 
 
-async def test_a_wait_that_never_settles_is_an_error(clean_pg_url, pg_template, tmp_path):
-    with evidence_run(tmp_path):
-        trial = await runner(clean_pg_url, pg_template, GeneratedModel(), tmp_path,
-                             wait_seconds=1).run(case(
+async def test_a_wait_that_never_settles_is_an_error(
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    poll_started = asyncio.Event()
+
+    async def stalled_poll(_poller):
+        poll_started.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(WakePoller, "poll", stalled_poll)
+    run = runner(clean_pg_url, pg_template, GeneratedModel(), tmp_path, overrides={
+        "cognition.tick_seconds": 0.25,
+        "cognition.session_timeout_seconds": 1,
+        "cognition.quiet_seconds": 120,
+    })
+    with evidence_run(tmp_path) as evidence:
+        trial = await run.run(case(
             (say("ask"), Stimulus("wake", wait="wake_closed")),
             (check("wake", "outcome", **{"is": "delivered"}),)))
-    assert trial.verdict == ERROR
-    assert trial.error is not None and trial.error.startswith("TimeoutError")
+    assert poll_started.is_set()
+    events = read_events(evidence.path)
+    assert any(e["kind"] == "stimulus.advanced" and e["stimulus_id"] == "wake" for e in events)
+    assert (trial.verdict, trial.error) == (
+        ERROR, "EvidenceError: wake_closed: cadence admission did not become available",
+    )
 
 
 async def test_a_projection_over_the_evidence_budget_is_an_error(
