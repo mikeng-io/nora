@@ -1,5 +1,7 @@
 """Direct restored readers obey the installed native-identity overlay."""
 
+from datetime import UTC, datetime
+
 import pytest
 import sqlalchemy as sa
 
@@ -11,6 +13,7 @@ from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.record_query import SqlRecordQuery
 from nora.infra.sql.schema import METADATA
 from nora.memory.adapters.act_store import SqlActStore
+from nora.subject.sandbox_roster import RecordedRoster
 from tests.infra.test_item_registration import _registration
 from tests.integration.snapshot_rows import APPEND, MS0, ROWS
 
@@ -33,6 +36,25 @@ async def _deny(conn, name, key, unit=""):
     await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
         unit=unit, key_kind=name, key_value=str(key),
     ))
+
+
+async def test_restored_roster_excludes_hidden_and_revoked_speakers(engine):
+    now = datetime.fromtimestamp((MS0 + 1000) / 1000, UTC)
+    roster = RecordedRoster(platform="signal", database_url=engine.url.render_as_string(
+        hide_password=False,
+    ), now=now)
+    async with engine.begin() as conn:
+        for number in range(3):
+            await _insert(conn, "messages", ROWS["messages"](number))
+    assert (await roster.roster(conversation_id="g1")).members == tuple(
+        frozenset({f"s{number}"}) for number in range(3)
+    )
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(METADATA.tables["messages"]).where(
+            METADATA.tables["messages"].c.id == 1000,
+        ).values(hidden_at=MS0 + 300))
+        await _deny(conn, "messages", 1001)
+    assert (await roster.roster(conversation_id="g1")).members == (frozenset({"s2"}),)
 
 
 @pytest.mark.parametrize("lookup", ["get", "lookup", "search", "by_prefix", "lookup_prefix"])
