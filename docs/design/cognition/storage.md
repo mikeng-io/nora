@@ -24,7 +24,7 @@ rebuildable; it is never the truth.
 | entities | one table | admitted, merged, retired |
 | claims | one table | revisions append; a stale base is refused |
 | intentions | one table | revisions append; ended with its outcome, and with a closed-by edge to its witness wherever its condition has one (a deadline ending has none: verify records the clock instant) |
-| registry | one row per graph row: its id, kind and unit | written with the row |
+| registry | one row per graph row: its id, kind, table and unit | written with the row |
 | edges | **one table for every edge between any two rows**, citations included | revisions append |
 
 Every table carries the planes under the same names and meanings: identity,
@@ -63,17 +63,22 @@ is in.
 
 ## Access
 
-- Retrieval reaches rows by three paths: the registry by id, the edge table
-  by endpoint and type, and the search index by text and vector. It walks from
-  scoped anchors and loads current rows from their tables
-  ([retrieval](retrieval.md)).
+- Reads reach rows by four indexed paths: the registry by id, which names the
+  row's kind and table; the edge table by endpoint, type and time; the search
+  index by text and vector, carrying the unit and the scope and time planes
+  that narrow its candidates; and keyed plane ranges on a kind's table, such
+  as a room's open intentions, the reviews now due, a revision's successor, or
+  a subject's or room's items over a time range.
 - A table's planes are read as its own columns; a row's content is read only
-  once it is selected.
-- The unit is applied before any ranking or walk.
+  once it is selected. The search index is derived; the canonical tables stay
+  the truth for full scope checks and content.
 - Code's evidence reads (compute, condition matching, verify, grade admission,
   delivery arbitration) open the rows they name and the bounded ranges they
-  need, such as one source's health over a window or the intentions now due.
-  They never assemble a subgraph.
+  need, such as one source's health over a window. They never assemble a
+  subgraph.
+- Work over a whole range (backfill, rebuild, retention, export, replay
+  coverage) is a declared job outside any pass, paged and measured as one; no
+  pass invokes it.
 - Only code writes. Model proposals reach a table only through admission.
 
 ## Why this shape
