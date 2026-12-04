@@ -177,9 +177,12 @@ class BridgeStubs:
 
     def add_routes(
         self, platform: str, app: web.Application, *,
-        direct: bool, fallback_handle: str | None = None,
+        direct: bool, fallback_handle: str | None = None, recorded: bool = False,
     ) -> None:
-        """The platform's declared responses, ahead of any recorded catch-all."""
+        """The platform's declared responses, ahead of any recorded catch-all.
+
+        A recorded world answers its own reads: the channel snapshot serves only
+        a platform the case world does not record."""
         state = self.transports.get(platform, "up")
         handle = self.handles.get(platform, fallback_handle)
         if state not in _HEALTH:  # `not_running`: the adapter is absent, nothing answers
@@ -199,7 +202,7 @@ class BridgeStubs:
                 return web.json_response({"primary": handle, "aliases": []})
 
             app.router.add_get("/v1/self", identity)
-        if platform == "discord":
+        if platform == "discord" and not recorded:
             app.router.add_post("/v1/reads", self._discord_reads)
         if platform == "signal":
             app.router.add_post("/v1/actions", self._signal_action)

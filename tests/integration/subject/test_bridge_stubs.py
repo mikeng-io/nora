@@ -188,3 +188,33 @@ def test_a_snapshot_that_is_not_a_channel_map_is_refused(monkeypatch, tmp_path):
     monkeypatch.setenv(DISCORD_CHANNELS_ENV, str(snapshot))
     with pytest.raises(ValueError, match=DISCORD_CHANNELS_ENV):
         discord_channels()
+
+
+async def test_a_recorded_discord_read_wins_over_the_snapshot(clean_pg_url):
+    from nora.platform.bridge.client import BridgeEndpoint
+    from nora.platform.discord.bridge_control import BridgeChannelDirectory, BridgeControlClient
+    from nora.subject.case_world import CaseWorld
+
+    playback = CaseWorld({
+        "bindings": {"platforms.discord.base_url": "discord"},
+        "endpoints": {"discord": [{
+            "method": "POST", "path": "/v1/reads",
+            "match": {"op": "channels", "params": {"guild_id": "100"}},
+            "response": {"status": 200, "json": {
+                "available": True,
+                "value": {"channels": {"300": "recorded-room"}, "threads": {}}}},
+        }]},
+    }).playback()
+    stubs = BridgeStubs({"discord": "up"}, {}, {"100": {"200": "snapshot-room"}})
+    apps = playback.applications(before=lambda _service, app: stubs.add_routes(
+        "discord", app, direct=False, recorded=True))
+    env = IsolatedServices(database_url=clean_pg_url, applications=apps, promote_denials=True)
+    playback.bind(env)
+    async with env:
+        control = BridgeControlClient(BridgeEndpoint(env.urls["platforms.discord.base_url"], "t"))
+        directory = BridgeChannelDirectory(control=control, guild_ids=("100",))
+        try:
+            await directory.refresh()
+        finally:
+            await control.close()
+    assert directory.guild_channels(guild_id="100") == {"300": "recorded-room"}

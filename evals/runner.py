@@ -194,12 +194,15 @@ def _applications(
                 raise ValueError("a world service serves one platform")
             served[service] = platforms[path]
 
-    def routes(platform: str, app: web.Application, *, fallback_handle: str | None = None) -> None:
+    def routes(platform: str, app: web.Application, *, fallback_handle: str | None = None,
+               recorded: bool = False) -> None:
         direct = getattr(cfg.platforms, platform).mode == "direct"
-        bridge.add_routes(platform, app, direct=direct, fallback_handle=fallback_handle)
+        bridge.add_routes(platform, app, direct=direct, fallback_handle=fallback_handle,
+                          recorded=recorded)
 
     apps = playback.applications(
-        before=lambda service, app: routes(served[service], app) if service in served else None)
+        before=lambda service, app: (routes(served[service], app, recorded=True)
+                                     if service in served else None))
     for path, platform in platforms.items():
         if path not in apps:
             apps[path] = app = web.Application()
