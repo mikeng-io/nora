@@ -1,4 +1,5 @@
 """Route inserts from compatible writers before the reader cutover."""
+# ruff: noqa: S608 -- SQL identifiers come from the frozen migration catalog.
 
 from importlib import import_module
 
@@ -27,13 +28,13 @@ def upgrade() -> None:
           for table in access._GRAPH_SOURCES),
     )
     probes = " UNION ALL ".join(
-        f"SELECT '{table}' AS route WHERE NEW.kind = '{kind}' AND EXISTS "  # noqa: S608
+        f"SELECT '{table}' AS route WHERE NEW.kind = '{kind}' AND EXISTS "
         f"(SELECT FROM {table} WHERE unit = NEW.unit AND {key} = NEW.id)"
         for table, kind, key in sources
     )
     op.execute("SET LOCAL lock_timeout = '750ms'")
     # The old registry insert precedes the source write in the same transaction.
-    op.execute(f"""  # noqa: S608 -- probes are generated only from the frozen migration catalog
+    op.execute(f"""
         CREATE FUNCTION nora_graph_route_compatible_insert() RETURNS trigger
         LANGUAGE plpgsql AS $$
         DECLARE
