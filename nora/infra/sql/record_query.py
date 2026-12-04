@@ -252,7 +252,8 @@ class SqlRecordQuery:
                     sa.select(
                         MESSAGE_REACTION.c.id, MESSAGE_REACTION.c.message_id,
                         MESSAGE_REACTION.c.emoji, MESSAGE_REACTION.c.removed,
-                    ).where(MESSAGE_REACTION.c.id.in_(wanted["message_reaction"]))
+                    ).where(MESSAGE_REACTION.c.id.in_(wanted["message_reaction"]),
+                            graph_visible(MESSAGE_REACTION))
                 )).all():
                     emoji[int(r.id)] = (
                         int(r.message_id), str(r.emoji), bool(r.removed)
@@ -261,7 +262,8 @@ class SqlRecordQuery:
             if wanted["message_delete"]:
                 for dr in (await conn.execute(
                     sa.select(MESSAGE_DELETE.c.id, MESSAGE_DELETE.c.message_id)
-                    .where(MESSAGE_DELETE.c.id.in_(wanted["message_delete"]))
+                    .where(MESSAGE_DELETE.c.id.in_(wanted["message_delete"]),
+                           graph_visible(MESSAGE_DELETE))
                 )).all():
                     deleted_of[int(dr.id)] = int(dr.message_id)
             message_ids = (
@@ -363,6 +365,7 @@ class SqlRecordQuery:
             sa.select(MESSAGE_DELETE.c.message_id)
             .where(
                 MESSAGE_DELETE.c.message_id.in_(ids),
+                graph_visible(MESSAGE_DELETE),
                 *([] if before_ms is None else [MESSAGE_DELETE.c.ts <= before_ms]),
             )
             .distinct()

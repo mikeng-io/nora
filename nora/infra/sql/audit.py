@@ -220,8 +220,10 @@ async def reaction_states(
     if not message_ids:
         return {}
     obs = PLATFORM_OBSERVATION
-    in_targets: sa.ColumnElement[bool] = MESSAGE_REACTION.c.message_id.in_(message_ids)
-    in_obs = sa.and_(obs.c.source_kind == "reaction", obs.c.target_message_id.in_(message_ids))
+    in_targets = sa.and_(MESSAGE_REACTION.c.message_id.in_(message_ids),
+                         graph_visible(MESSAGE_REACTION))
+    in_obs = sa.and_(obs.c.source_kind == "reaction", obs.c.target_message_id.in_(message_ids),
+                     graph_visible(obs))
     if before_ms is not None:
         in_targets = sa.and_(in_targets, MESSAGE_REACTION.c.ts <= before_ms)
         in_obs = sa.and_(
@@ -582,6 +584,7 @@ class SqlRecordStore:
                         sa.select(MESSAGE_DELETE.c.message_id)
                         .where(
                             MESSAGE_DELETE.c.message_id.in_([r.id for r in rows]),
+                            graph_visible(MESSAGE_DELETE),
                             *([] if as_of_ms is None
                               else [MESSAGE_DELETE.c.ts <= as_of_ms]),
                         )
