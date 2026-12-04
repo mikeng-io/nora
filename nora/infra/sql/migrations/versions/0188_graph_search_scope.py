@@ -174,10 +174,6 @@ def _triggers() -> None:
         END
         $$
     """)
-    op.execute("""
-        CREATE TRIGGER graph_search_evict_forgotten AFTER INSERT OR UPDATE ON forget_request
-        FOR EACH ROW EXECUTE FUNCTION nora_graph_search_evict_forgotten()
-    """)
 
 
 def upgrade() -> None:
@@ -202,7 +198,6 @@ def downgrade() -> None:
         "EXISTS (SELECT FROM forget_request)"
     )):
         raise RuntimeError("downgrading would discard active graph search revocation guards")
-    op.execute("DROP TRIGGER graph_search_evict_forgotten ON forget_request")
     op.execute("DROP FUNCTION nora_graph_search_evict_forgotten()")
     op.execute("""
         CREATE OR REPLACE FUNCTION nora_graph_search_sync() RETURNS trigger LANGUAGE plpgsql AS $$

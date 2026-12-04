@@ -64,6 +64,24 @@ async def test_graph_query_cutover_order(pg_url):
         await engine.dispose()
 
 
+async def test_search_forget_eviction_activates_only_at_cutover(pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
+    await asyncio.to_thread(prepare_graph_query_schema, pg_url)
+    engine = create_sql_engine(pg_url)
+    installed = sa.text("""
+        SELECT EXISTS (SELECT FROM pg_trigger WHERE tgrelid = 'forget_request'::regclass
+                        AND tgname = 'graph_search_evict_forgotten')
+    """)
+    try:
+        async with engine.connect() as conn:
+            assert await conn.scalar(installed) is False
+        await asyncio.to_thread(run_migrations, pg_url)
+        async with engine.connect() as conn:
+            assert await conn.scalar(installed) is True
+    finally:
+        await engine.dispose()
+
+
 async def _cancel_concurrent_index(engine, url):
     await asyncio.to_thread(command.upgrade, alembic_config(url), "0185_registry_route")
     async with engine.begin() as writer:

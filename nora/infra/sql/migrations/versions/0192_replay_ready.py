@@ -4,6 +4,7 @@ from importlib import import_module
 
 import sqlalchemy as sa
 from alembic import op
+from alembic import op
 
 revision = "0192_replay_ready"
 down_revision = "0191_replay_membership"
@@ -36,7 +37,16 @@ def upgrade() -> None:
             "graph replay receipt preparation is incomplete. "
             "Run python -m nora.infra.sql.graph_query_prepare before startup."
         )
+    # Activate only once the compatible process has handed off to the writer
+    # that takes the visibility fence before writing the request or its targets.
+    op.execute("SET LOCAL lock_timeout = '750ms'")
+    op.execute("""
+        CREATE TRIGGER graph_search_evict_forgotten AFTER INSERT OR UPDATE ON forget_request
+        FOR EACH ROW EXECUTE FUNCTION nora_graph_search_evict_forgotten()
+    """)
 
 
 def downgrade() -> None:
     """Keep the additive replay tables at the preceding revision."""
+    op.execute("SET LOCAL lock_timeout = '750ms'")
+    op.execute("DROP TRIGGER graph_search_evict_forgotten ON forget_request")
