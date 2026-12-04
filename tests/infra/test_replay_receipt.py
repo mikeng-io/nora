@@ -194,7 +194,8 @@ async def test_ready_replay_reaction_and_delete_require_a_visible_live_parent(sc
             ))
             parent = await conn.scalar(sa.insert(MESSAGES).values(
                 platform="signal", conversation_id=ROOM, conversation_type="group",
-                sender_id="generated", ts=number, hidden_at=number if visibility == "hidden" else None,
+                sender_id="generated", ts=number,
+                hidden_at=number if visibility == "hidden" else None,
                 body="generated parent", unit=UNIT, graph_id=parent_id,
             ).returning(MESSAGES.c.id))
             for table, extras in ((MESSAGE_REACTION, {"emoji": "ok"}), (MESSAGE_DELETE, {})):

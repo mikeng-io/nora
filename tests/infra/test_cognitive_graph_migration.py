@@ -21,7 +21,10 @@ def test_0164_downgrade_refuses_while_the_graph_holds_data(clean_pg_url):
     lose their rows, and the restored `entity` name would collide with
     new-graph row_history. The refusal covers rows still present and rows
     already deleted — their history remains either way."""
-    run_migrations(clean_pg_url)
+    # Test the refused downgrade at its own transaction boundary. Later
+    # concurrent index downgrades commit before the chain reaches this one.
+    graph_revision = "0164_cognitive_graph"
+    command.downgrade(alembic_config(clean_pg_url), graph_revision)
     engine = sa.create_engine(sync_url_for(clean_pg_url))
     try:
         with engine.begin() as conn:
@@ -41,7 +44,7 @@ def test_0164_downgrade_refuses_while_the_graph_holds_data(clean_pg_url):
             )
     finally:
         engine.dispose()
-    assert current_revision(clean_pg_url) == head_revision()
+    assert current_revision(clean_pg_url) == graph_revision
 
 
 @pytest.mark.fresh_database
