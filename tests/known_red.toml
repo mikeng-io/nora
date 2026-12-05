@@ -6,7 +6,7 @@
 kind = "red"
 signatures = ["AssertionError tests/architecture/test_file_links_render_as_handles.py:489"]
 cause = "compute batching builds a model occasion from job bodies without rendering shared file links as handles"
-owner = "https://linear.app/mikeng-io/issue/NOR-99"
+owner = "https://linear.app/mikeng-io/issue/NOR-136"
 added = 2026-12-05
 expires = 2026-12-19
 source_run = 47009610474
