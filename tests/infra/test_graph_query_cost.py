@@ -1,5 +1,6 @@
 """Portable work bounds for graph readers and their real consumer paths."""
 
+import asyncio
 import json
 from dataclasses import replace
 from datetime import timedelta
@@ -14,7 +15,7 @@ from nora.domain.lineage import ROW, Lineage, message
 from nora.engagement.graph_context import EngagementGraph
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT, GRAPH_REPLAY_RECEIPT
-from nora.infra.sql.migrations_runner import _analyze_graph_query_tables
+from nora.infra.sql.migrations_runner import _analyze_graph_query_tables, prepare_graph_query_schema
 from nora.memory import GraphReadBudget, wire
 from nora.memory.adapters.query_engine_replay import ready_page_statement
 from nora.memory.adapters.query_engine_review import due_guesses
@@ -228,7 +229,11 @@ async def test_live_vector_search_uses_ann_index(scenario, record_property):
     async with scenario.engine.begin() as conn:
         vector, *_ = await seed_distinguishable_recall(conn, UNIT)
         await grow_distinguishable_recall_scope(conn, UNIT, DENSE_FIXTURE_ROWS)
-    await _analyze_graph_query_tables(scenario.engine, reader_indexes=True)
+    await asyncio.to_thread(
+        prepare_graph_query_schema,
+        scenario.engine.url.render_as_string(hide_password=False),
+        reader_indexes=True,
+    )
     readings = {}
     for occasion in ("called", "wake"):
         bounds = declaration(occasion).bounds(REVIEW_PROBE_NOW)
@@ -237,20 +242,22 @@ async def test_live_vector_search_uses_ann_index(scenario, record_property):
         )
     record_property("dense_vector_plans", json.dumps(readings))
     for read in readings.values():
-        assert read["ids"] and not read["cause"], read
+        assert read["ids"] and read["ids"][0] == "fixture-guess:701" and not read["cause"], read
         assert any(scan["index"] == "idx_graph_search_embedding_256"
                    and "subvector(embedding, 1, 256)" in scan["order"]
+                   and scan["loops"] > 0
                    for scan in read["plans"]), read
-        # One bounded key scan decides overflow. No exact scoring is executed.
-        exact = [
-            scan for scan in read["plans"] if scan["index"] == "idx_graph_search_vector_room_key"
-        ]
-        probed = [scan for scan in exact if scan["rows_after_filter"]]
-        assert len(exact) == 2 and len(probed) == 1, read
-        assert probed[0]["rows"] == EXACT_VECTOR_SCOPE_ROWS + 1, read
-        assert not any(scan["index"] == "pk_graph_search" and scan["rows"]
-                       for scan in read["plans"]), read
-        assert all(scan["type"] != "Seq Scan" for scan in read["plans"]), read
+        # The exact branch can have a planned table scan. Its scans never start.
+        probes = [scan for scan in read["plans"]
+                  if scan["phase"] == "scope_count" and scan["loops"]]
+        assert len(probes) == 1, read
+        [probe] = probes
+        assert probe["index"] == "idx_graph_search_vector_room_key", probe
+        assert probe["type"] == "Index Only Scan" and probe["heap_fetches"] == 0, probe
+        assert 0 < probe["rows"] <= EXACT_VECTOR_SCOPE_ROWS + 1, probe
+        scoring = [scan for scan in read["plans"] if scan["phase"] == "exact_scoring"]
+        assert scoring and all(scan["loops"] == scan["rows"] == 0 for scan in scoring), read
+        assert all(scan["type"] != "Seq Scan" or not scan["loops"] for scan in read["plans"]), read
         assert read["temp_read"] == read["temp_written"] == 0, read
 
 

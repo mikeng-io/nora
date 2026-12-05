@@ -418,7 +418,16 @@ async def _measure_vector_plan(read, statements):
         ids = await read._conn.exec_driver_sql(sql, args)
         ranked = tuple(ids.scalars())[:read._budget.candidates]
     nodes = [node for plan in plans for node in _nodes(plan)]
+    phases = {
+        "CTE vector_scope_count": "scope_count",
+        "CTE vector_scope_sample": "exact_scoring",
+        "CTE exact_vector_ranks": "exact_scoring",
+    }
+    scan_phase = {id(scan): phases[node["Subplan Name"]]
+                  for node in nodes if node.get("Subplan Name") in phases
+                  for scan in _nodes(node) if scan.get("Relation Name") == "graph_search"}
     scans = [{"type": node["Node Type"], "index": node.get("Index Name"),
+              "phase": scan_phase.get(id(node), "search"), "loops": node["Actual Loops"],
               "estimated": node["Plan Rows"], "rows": _visit(node),
               "rows_after_filter": node["Actual Rows"] * node["Actual Loops"],
               "heap_fetches": node.get("Heap Fetches", 0),
