@@ -133,7 +133,7 @@ def transcript_select(
             MESSAGES.c.ts, MESSAGES.c.body, MESSAGES.c.is_nora,
             MESSAGES.c.delivery_status, MESSAGES.c.raw_json,
             MESSAGES.c.quoted_ts, MESSAGES.c.media_json, MESSAGES.c.person_id,
-            MESSAGES.c.external_files_json,
+            MESSAGES.c.external_files_json, MESSAGES.c.unit,
             turn_id.label("turn_id"),
             latest.c.ts.label("edit_ts"), latest.c.body.label("edit_body"),
             latest.c.raw_json.label("edit_raw_json"),
@@ -156,7 +156,7 @@ def transcript_select(
     blob = attachments.column_valued("attachment")
     held = sa.select(1).where(
         sa.func.jsonb_typeof(blob.op("->")("sha256")) == "string",
-        visible_media(blob.op("->>")("sha256")),
+        visible_media(blob.op("->>")("sha256"), unit=MESSAGES.c.unit),
     )
     if kind != "media":
         essence = sa.func.split_part(blob.op("->>")("media_type"), ";", 1)
@@ -410,6 +410,7 @@ def transcript_row(r: Any) -> TranscriptRow:
         raw_json=r.raw_json,
         quoted_ts=r.quoted_ts,
         media_json=r.media_json,
+        unit=getattr(r, "unit", None),
         external_files_json=r.external_files_json,
         person_id=r.person_id,
         turn_id=r.turn_id,
@@ -1008,7 +1009,7 @@ class SqlRecordStore:
                 MESSAGES.c.ts, MESSAGES.c.body, MESSAGES.c.conversation_id,
                 MESSAGES.c.raw_json,
                 # The custody index a reader joins what a photo showed on.
-                MESSAGES.c.media_json,
+                MESSAGES.c.media_json, MESSAGES.c.unit,
             )
             .where(MESSAGES.c.person_id.is_(None), MESSAGES.c.is_nora == 0)
             # A withdrawn message stays out when its sender is first mapped.
@@ -1022,7 +1023,7 @@ class SqlRecordStore:
             UnattributedRow(
                 id=r.id, platform=r.platform, sender_id=r.sender_id, ts=r.ts,
                 body=r.body, conversation_id=r.conversation_id, raw_json=r.raw_json,
-                media_json=r.media_json,
+                media_json=r.media_json, unit=r.unit,
             )
             for r in rows
         ]

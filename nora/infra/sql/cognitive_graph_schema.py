@@ -20,6 +20,13 @@ from sqlalchemy.dialects import postgresql as pg
 
 from nora.domain.graph_registration import SourceKind, identities_column
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT as GRAPH_REPLAY_RECEIPT
+from nora.infra.sql.graph_revocation_schema import (
+    GRAPH_AGGREGATE_REVOCATION as GRAPH_AGGREGATE_REVOCATION,
+)
+from nora.infra.sql.graph_revocation_schema import GRAPH_CLAIM_REVOCATION as GRAPH_CLAIM_REVOCATION
+from nora.infra.sql.graph_revocation_schema import (
+    GRAPH_RESTORE_REVOCATION as GRAPH_RESTORE_REVOCATION,
+)
 from nora.infra.sql.graph_stimulus_schema import graph_stimulus_claim_table, graph_stimulus_table
 from nora.infra.sql.intention_verdict_schema import (
     attach_verdict_constraints,
@@ -399,27 +406,6 @@ sa.Index(
 )
 
 
-GRAPH_RESTORE_REVOCATION = sa.Table(
-    "graph_restore_revocation", METADATA,
-    sa.Column("unit", sa.Text, primary_key=True),
-    sa.Column("key_kind", sa.Text, primary_key=True),
-    sa.Column("key_value", sa.Text, primary_key=True),
-)
-GRAPH_CLAIM_REVOCATION = sa.Table(
-    "graph_claim_revocation", METADATA,
-    sa.Column("unit", sa.Text, primary_key=True),
-    sa.Column("graph_id", sa.Text, primary_key=True),
-)
-GRAPH_AGGREGATE_REVOCATION = sa.Table(
-    "graph_aggregate_revocation", METADATA,
-    sa.Column("unit", sa.Text, primary_key=True),
-    sa.Column("family", sa.Text, primary_key=True),
-    sa.Column("native_key", sa.Text, primary_key=True),
-    sa.Column("build_id", sa.BigInteger, nullable=False),
-    sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=False),
-    sa.Column("restored", sa.Boolean, nullable=False),
-    sa.Index("idx_graph_aggregate_revocation_build", "build_id"),
-)
 sa.Index(
     "idx_graph_search_text_trgm", GRAPH_SEARCH.c.text,
     postgresql_using="gin", postgresql_ops={"text": "gin_trgm_ops"},

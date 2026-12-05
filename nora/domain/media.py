@@ -538,11 +538,13 @@ class RoomSightings:
 
     sightings: list[Sighting]
     truncated: bool = False
+    revoked: frozenset[str] = frozenset()
 
 
 async def room_sightings(
     store: RecordStore, *, conversation_id: str, now_ms: int,
     window: int = 0, days: int = ROOM_MEDIA_DAYS,
+    media: MediaObjectStore | None = None,
 ) -> RoomSightings:
     """Every distinct blob this ONE room's message rows hold, newest sighting
     first: the `window` newest rows (`recent`, which includes her own sent
@@ -585,7 +587,13 @@ async def room_sightings(
                 seen[blob.sha256] = replace(old, cover=False, cover_body="")
             elif old.cover and is_cover and not old.cover_body:
                 seen[blob.sha256] = replace(old, cover_body=row.body or "")
-    return RoomSightings(list(seen.values()), truncated)
+    if media is None or not seen:
+        return RoomSightings(list(seen.values()), truncated)
+    decision = await media.lookup(sha256s=tuple(seen))
+    if not decision.available:
+        raise ValueError("media visibility is unavailable")
+    return RoomSightings([item for sha, item in seen.items() if sha not in decision.revoked],
+                         truncated, decision.revoked)
 
 
 def code_matches(sightings: Iterable[Sighting], code: str) -> dict[str, Sighting]:
@@ -809,33 +817,22 @@ def placeholders_in(body: str) -> tuple[tuple[str, str], ...]:
     )
 
 
-def enrich_placeholders(body: str, details: Mapping[str, str]) -> str:
-    """`body` with each `[image a3f2c1]` re-rendered as `[image a3f2c1: …]`.
-
-    The RENDER-time half: `messages.body` carries the handle and
-    nothing else, and the comprehension is joined on in the assembler for the
-    one prompt that is about to be built. A handle with no entry in `details`
-    (nothing has read those bytes yet, or the join failed) is left exactly as
-    stored — `[image a3f2c1]`, claiming nothing.
-
-    Rewriting is by REGEX over the closed label set rather than by position,
-    for `body_with_handles`' reason: the text around the placeholders is
-    sender-supplied and may contain brackets, so a positional replacement would
-    silently corrupt somebody's message. A match here is a label from `LABELS`
-    followed by exactly `HANDLE_CHARS` hex — a shape a sender cannot forge into
-    a DIFFERENT blob's handle, because the handle still has to resolve in
-    `details`, which the caller builds from this conversation's own
-    `media_json`.
-    """
-    if not details:
+def enrich_placeholders(
+    body: str, details: Mapping[str, str], *, revoked: frozenset[str] = frozenset(),
+) -> str:
+    """Render custody markers using details and revocations from the row's own blobs."""
+    if not details and not revoked:
         return body
 
     def _sub(match: re.Match[str]) -> str:
         label, handle = match.group(1), match.group(2)
+        if handle in revoked:
+            return ""
         detail = details.get(handle, "")
         return render_placeholder(label, handle, detail)
 
-    return _PLACEHOLDER_RE.sub(_sub, body)
+    rendered = _PLACEHOLDER_RE.sub(_sub, body)
+    return rendered.rstrip() if revoked and rendered != body else rendered
 
 
 def render_placeholder(label: str, handle: str = "", description: str = "") -> str:

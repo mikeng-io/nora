@@ -755,12 +755,15 @@
   {
     "module": "nora.infra.sql.audit",
     "symbol": "SqlRecordStore.unattributed",
-    "fingerprint": "2aaf53e09cd83c7cb140",
+    "fingerprint": "b3dc1707df792fc5e6c8",
     "count": 1,
     "tables": "messages",
     "purpose": "Identity enrichment input page; placed rows possible. **Cross-unit workflow.** Page registered identity-enrichment work per authorized unit and keep genuinely unplaced messages on the intake path.",
     "approved_rewrite": "observation-and-journey-revocations",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "2aaf53e09cd83c7cb140",
+    "replacement_reason": "The guarded adoption input carries its unit for the same scoped media decision.",
+    "proof": "The guarded adoption input carries its unit for the same scoped media decision."
   },
   {
     "module": "nora.infra.sql.audit",
@@ -864,11 +867,14 @@
   {
     "module": "nora.infra.sql.audit",
     "symbol": "transcript_select",
-    "fingerprint": "48b23b98b6a4df5d230e",
+    "fingerprint": "c1f97fff363c39c1841d",
     "count": 1,
     "tables": "messages, message_edit",
     "purpose": "E6 needs overlay-aware base and edit selection before projection, including unplaced native targets.",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "48b23b98b6a4df5d230e",
+    "replacement_reason": "The guarded transcript carries its existing unit so custody decisions use its own scope.",
+    "proof": "The guarded transcript carries its existing unit so custody decisions use its own scope."
   },
   {
     "module": "nora.infra.sql.audit",
@@ -890,7 +896,7 @@
   {
     "module": "nora.infra.sql.audit",
     "symbol": "transcript_select",
-    "fingerprint": "58a8424016389fd606e2",
+    "fingerprint": "3a56719af32f556073d9",
     "count": 1,
     "tables": "messages, message_edit",
     "purpose": "E6 needs overlay-aware base and edit selection before projection, including unplaced native targets.",
@@ -3370,21 +3376,27 @@
   {
     "module": "nora.infra.sql.social_stream",
     "symbol": "SqlSocialStreamStore.items_of",
-    "fingerprint": "821a5d4e592fbc127e38",
+    "fingerprint": "0e272891ef0396f84ca7",
     "count": 1,
     "tables": "social_item",
     "purpose": "Subject/time/source; unplaced rows need an intake split if still required",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "821a5d4e592fbc127e38",
+    "replacement_reason": "The guarded social item carries its native unit for its media reading.",
+    "proof": "The guarded social item carries its native unit for its media reading."
   },
   {
     "module": "nora.infra.sql.social_stream",
     "symbol": "SqlSocialStreamStore.items_of",
-    "fingerprint": "82e2678c3982b58d513c",
+    "fingerprint": "4864a3006fc507216b42",
     "count": 1,
     "tables": "social_item",
     "purpose": "Subject/time/source; unplaced rows need an intake split if still required",
     "approved_rewrite": "social-source-revocations",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "82e2678c3982b58d513c",
+    "replacement_reason": "The social media join tests the shared visibility predicate for each requested unit and digest.",
+    "proof": "The social media join tests the shared visibility predicate for each requested unit and digest."
   },
   {
     "module": "nora.infra.sql.social_stream",

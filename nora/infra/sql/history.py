@@ -310,6 +310,7 @@ NOT_RESTORED: dict[str, str] = {
     # it empty and `memory_index_state` reads `never` until a rebuild.
     "graph_search": "derived; rebuild_graph_search from the restored graph",
     "graph_restore_revocation": "current revocations, refreshed independently of the held cut",
+    "graph_media_revocation": "live digest revocations; restored authority is the current overlay",
     "graph_claim_revocation": "claim revision revocations, rebuilt from the held source rows",
     "graph_aggregate_revocation": "held Rollup availability, derived from current revocations",
     "graph_replay_receipt_input": "derived from the copied replay receipts",

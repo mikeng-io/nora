@@ -644,7 +644,7 @@ class DocumentService:
         rewritten, media, findings, down = await resolve_media(
             records=self._records, media=self._media, room_ids=self._room_ids,
             now_ms=self._now_ms, window=self._window, platform=platform,
-            conversation_id=conversation_id, document=checked.document,
+            conversation_id=conversation_id, document=checked.document, room_unit=self._room_unit,
         )
         if down:
             return PublishResult(

@@ -292,6 +292,7 @@ async def _media_fetch__resolve_handle(c):
             conversation_id=c.bound_conversation_id,
             now_ms=c._now_ms(),
             window=c._media_window,
+            media=c.media_store,
         )
         c.seen = c.reach.sightings
     except Exception:
@@ -311,6 +312,9 @@ async def _media_fetch__resolve_handle(c):
             },
         )
     c.matches = code_matches(c.seen, c.hex_handle)
+    if not c.matches and any(sha.startswith(c.hex_handle) for sha in c.reach.revoked):
+        _record_media(c.metrics, "nothing_found", reason="revoked")
+        return True, None, {"status": "nothing_found", "note": "That attachment is unavailable."}
     if not c.matches and c.media_store is not None:
         try:
             c.kept = await resolve_room_media(
@@ -448,6 +452,10 @@ async def _media_fetch__shared_bytes(c):
         c.sha256 = hashlib.sha256(c.data).hexdigest()
         c.serve_code = c.shared.handle
         c.is_cover = False
+    if (c.url or c.shared is not None) and c.media_store is not None:
+        lookup = await c.media_store.lookup(sha256s=(c.sha256,))
+        if not lookup.available or c.sha256 in lookup.revoked:
+            return True, None, {"status": "unavailable", "note": "That attachment is unavailable."}
     # Code and kept-note both derive from verified stored, sighted or shared custody;
     # bytes held only transiently provide neither.
     c.kept_note = (

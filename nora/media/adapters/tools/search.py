@@ -165,6 +165,8 @@ def _make__media_search_room(deps):
         unread = 0
         asked = bool(query.strip())
         for photo in photos:
+            if photo.sha256 in look.revoked:
+                continue
             obj = look.objects.get(photo.sha256)
             read = obj is not None and obj.comprehended
             # The SAME screen `media_fetch` serves through, over the whole reading

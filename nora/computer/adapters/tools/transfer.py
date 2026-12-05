@@ -91,6 +91,7 @@ def _make_computer_import(deps):
             external_files=deps.external_files,
             google_account=deps.google_account,
             store=deps.store,
+            media_store=deps.media_store,
             _computer_copy_in=_make__computer_copy_in(deps),
             _media_window=deps._media_window,
             _now_ms=deps._now_ms,
@@ -429,6 +430,7 @@ async def _computer_import__take__fetch(c):
                 conversation_id=c.bound_conversation_id,
                 now_ms=c._now_ms(),
                 window=c._media_window,
+                media=c.media_store,
             )
             c.seen = c.reach.sightings
         except Exception:

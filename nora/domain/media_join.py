@@ -14,9 +14,8 @@ keeps the identifier rule itself in one place. It is also the test-seam
 policy's own shape: a collaborator through `__init__`, not a module-level
 import somebody could forget to apply.
 
-**The screen is not optional and there is no path that skips it.** Every caller
-gets the screened text or the bare handle; a caller cannot ask for the raw
-detail, because there is no method that returns one.
+Every caller gets screened readings. Visible custody without a reading keeps
+its bare handle. Unavailable visibility leaves the message text.
 
 **Scoped by `media_json`, never by the body alone.** A handle is six hex
 characters and a body is sender-supplied, so resolving `[image a3f2c1]` out of
@@ -90,10 +89,8 @@ JOIN_PATHS: tuple[str, ...] = get_args(JoinPath)
 #: caller already has.
 DEFAULT_QUERY_BLOBS = 200
 
-#: How long ONE query may take before the join gives up and renders the bare
-#: handles. Short, because that degrade is cheap and correct: the row already
-#: says `[image a3f2c1]`, so a join that does not happen claims nothing. The
-#: two slot-held callers pass `[standing] store_timeout_seconds` instead.
+#: How long one query may take before the join renders the message text.
+#: The two slot-held callers pass `[standing] store_timeout_seconds` instead.
 DEFAULT_TIMEOUT_SECONDS = 3.0
 
 
@@ -103,8 +100,7 @@ class JoinMetrics(Protocol):
 
     `Any` would opt the class out of it, and the failure mode is specific:
     `Metrics.inc` raises `KeyError` for an undeclared name, the raise lands
-    inside `enrich`'s own `except`, and every render on every path degrades to
-    bare handles with nothing said.
+    inside `enrich`'s own `except`, and renders lose their media custody.
     """
 
     def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
@@ -162,13 +158,28 @@ class MediaJoin:
         try:
             return await self._enrich(rows, path=path)
         except Exception:
-            log.exception("media join failed; rendering the bare handles")
+            log.exception("media join failed; rendering the message text")
             self._count(path, "unavailable", "error")
-            return tuple(rows)
+            return tuple(_without_media(row, frozenset(shas_in(row.media_json))) for row in rows)
 
     async def _enrich(self, rows: Sequence[Row], *, path: str) -> tuple[Row, ...]:
-        if not rows:
-            return tuple(rows)
+        scoped = getattr(self._store, "for_audience", None)
+        by_unit: dict[str | None, list[int]] = {}
+        for index, row in enumerate(rows):
+            by_unit.setdefault(row.unit, []).append(index)
+        result = list(rows)
+        for unit, positions in by_unit.items():
+            store = scoped(unit) if scoped is not None and unit is not None else self._store
+            rendered = await self._enrich_scope(
+                [rows[i] for i in positions], store=store, path=path,
+            )
+            for index, row in zip(positions, rendered, strict=True):
+                result[index] = row
+        return tuple(result)
+
+    async def _enrich_scope(
+        self, rows: Sequence[Row], *, store: MediaObjectStore, path: str,
+    ) -> tuple[Row, ...]:
         # sha256 -> handle, from `media_json` ONLY (see the module docstring).
         wanted: dict[str, str] = {}
         for row in rows:
@@ -192,19 +203,17 @@ class MediaJoin:
         started = time.perf_counter()
         shas = tuple(wanted)
         objects: dict[str, MediaObject] = {}
+        revoked: set[str] = set()
         # Batched, and every blob is asked about (`DEFAULT_QUERY_BLOBS`).
         for start in range(0, len(shas), self._query_blobs):
-            found = await self._lookup(shas[start:start + self._query_blobs])
+            found = await self._lookup(store, shas[start:start + self._query_blobs])
             if not found.available:
-                # The index could not be read. Not «nothing has been read
-                # yet»: a window of ten photos rendering bare because the
-                # database is down is a different event from ten nobody has
-                # looked at, and only one is worth waking somebody for (R-27).
-                # A partial answer is refused whole: rendering the batches
-                # that did land would be a window that looks complete.
+                # Visibility is unknown for this window. Render its text and
+                # keep the lookup failure observable as unavailable (R-27).
                 self._count(path, "unavailable", found.reason or "store")
-                return tuple(rows)
+                return tuple(_without_media(row, frozenset(shas)) for row in rows)
             objects.update(found.objects)
+            revoked.update(found.revoked)
 
         details: dict[str, str] = {}
         for sha, handle in wanted.items():
@@ -243,8 +252,8 @@ class MediaJoin:
         # `DEFAULT_QUERY_BLOBS`.
         self._metrics.observe("nora_media_blobs_joined", len(wanted), path=path)
         self._count(path, "ok" if details else "nothing_found", "")
-        if not details:
-            return tuple(rows)
+        held = frozenset(revoked)
+        visible_rows = (_without_media(row, held) for row in rows)
         return tuple(
             replace(row, body=enrich_placeholders(
                 body_with_custody_slots(row.body or "", row.media_json),
@@ -252,19 +261,19 @@ class MediaJoin:
                  for sha in shas_in(row.media_json) if sha[:HANDLE_CHARS] in details},
             )) if any(sha[:HANDLE_CHARS] in details for sha in shas_in(row.media_json))
             else row
-            for row in rows
+            for row in visible_rows
         )
 
-    async def _lookup(self, shas: tuple[str, ...]) -> MediaLookup:
+    async def _lookup(self, store: MediaObjectStore, shas: tuple[str, ...]) -> MediaLookup:
         """One query, BOUNDED. `enrich` catches exceptions; it cannot catch a
         hang. `nora/infra/sql/engine.py` sets no `command_timeout`, so a
         slow-but-alive Postgres (a pool saturated by a burst of comprehension
         jobs, say) would hold every tag reply until the agent loop's own budget
-        killed the turn as `invocation_timeout`, where it should degrade to
-        bare handles in milliseconds. The bound lives here rather than at each
+        killed the turn as `invocation_timeout`. Render the message text instead.
+        The bound lives here rather than at each
         call site so no caller can omit it."""
         return await asyncio.wait_for(
-            self._store.lookup(sha256s=shas), timeout=self._timeout,
+            store.lookup(sha256s=shas), timeout=self._timeout,
         )
 
     def _count(self, path: str, status: str, reason: str) -> None:
@@ -276,6 +285,24 @@ class MediaJoin:
             path = "unknown"
         self._metrics.inc(
             "nora_media_join_total", path=path, status=status, reason=reason)
+
+
+def _without_media(row: Row, withheld: frozenset[str]) -> Row:
+    revoked = withheld.intersection(shas_in(row.media_json))
+    if not revoked:
+        return row
+    # Custody ties marker removal to this specific message.
+    handles = frozenset(sha[:HANDLE_CHARS] for sha in revoked)
+    items = [item for item in json.loads(row.media_json or "[]")
+             if not isinstance(item, dict) or str(item.get("sha256", "")) not in revoked]
+    kept = json.dumps(items) if items else None
+    body = enrich_placeholders(row.body, {}, revoked=handles) if row.body is not None else None
+    if isinstance(row, UnattributedRow):
+        return replace(row, body=body, media_json=kept)
+    if (edit := row.edit) is not None and edit.was is not None:
+        first = enrich_placeholders(edit.was, {}, revoked=handles)
+        return replace(row, body=body, media_json=kept, edit=replace(edit, was=first))
+    return replace(row, body=body, media_json=kept)
 
 
 def shas_in(media_json: str | None) -> tuple[str, ...]:

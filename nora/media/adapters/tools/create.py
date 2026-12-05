@@ -142,6 +142,11 @@ def _make__held_media(deps):
                     for row in rows for blob in blobs_from_media_json(row.media_json)
                     if blob.sha256.startswith(marker)
                 }
+            if matches and deps.media_store is not None:
+                lookup = await deps.media_store.lookup(sha256s=tuple(matches))
+                if not lookup.available:
+                    return None
+                matches = {sha: kind for sha, kind in matches.items() if sha not in lookup.revoked}
         except Exception:
             log.exception("%s could not read the transcript", tool)
             return None

@@ -1273,14 +1273,14 @@ class MediaLookup:
     batches (an adoption scan, a Dreamer batch), and a sequential `get` per
     distinct blob is an unbounded number of round trips with no timeout.
 
-    `objects` holds only the rows that EXIST; a sha with no row is simply
-    absent, which is `nothing_found` for that blob and not a failure of the
-    lookup.
+    `objects` holds visible rows. `revoked` contains only requested keys and
+    distinguishes private custody withdrawal from ordinary absence.
     """
 
     available: bool
     objects: Mapping[str, MediaObject] = field(default_factory=dict)
     reason: str = ""
+    revoked: frozenset[str] = frozenset()
 
 
 @runtime_checkable
