@@ -118,10 +118,12 @@ def sync_url_for(url: str) -> str:
     )
 
 
-def alembic_config(url: str) -> Config:
+def alembic_config(url: str, *, serial_index_maintenance: bool = False) -> Config:
     cfg = Config()
     cfg.set_main_option("script_location", str(_MIGRATIONS))
     cfg.set_main_option("sqlalchemy.url", sync_url_for(url))
+    if serial_index_maintenance:
+        cfg.attributes["serial_index_maintenance"] = True
     return cfg
 
 
@@ -308,7 +310,7 @@ def prepare_graph_query_schema(
                     raise
                 time.sleep(0.25)
 
-    config = alembic_config(url)
+    config = alembic_config(url, serial_index_maintenance=True)
     directory = ScriptDirectory.from_config(config)
     started = time.monotonic()
     advance("0185_registry_route")
@@ -398,7 +400,7 @@ def prepare_claim_revocations(url: str) -> None:
     from nora.infra.sql.claim_revocation_prepare import backfill_claim_revocations
     from nora.infra.sql.engine import create_sql_engine
 
-    config = alembic_config(url)
+    config = alembic_config(url, serial_index_maintenance=True)
     directory = ScriptDirectory.from_config(config)
     history = [r.revision for r in directory.iterate_revisions("heads", "base")]
     target = "0193_claim_revocations"
