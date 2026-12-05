@@ -1,10 +1,18 @@
 """Exact shared-guard compositions outside the single-statement SQL scan."""
 
 import ast
+from collections import Counter
 from collections.abc import Callable
 from functools import cache
 
-from tests.architecture.graph_reader_scan import Site, _fingerprint, _scoped_nodes, _symbols
+from tests.architecture.graph_reader_scan import (
+    Site,
+    _fingerprint,
+    _guarded_builders,
+    _scoped_nodes,
+    _summaries,
+    _symbols,
+)
 
 
 def _sites(module: str, *pins: tuple[str, str]) -> set[Site]:
@@ -22,6 +30,10 @@ _SEARCH = "nora.memory.adapters.graph_search"
 _EFFECTS = "nora.subject.effects"
 _INDEX = "nora.subject.sandbox_index"
 _DEBRIEF = "nora.memory.adapters.debrief_store"
+_WAKE = "nora.subject.wake_census"
+_AUDIT = "nora.infra.sql.audit"
+_PARTICIPATION = "nora.infra.sql.participation_state"
+WAKE_CENSUS = Site(_WAKE, "wake_census_read", "14e3124c0d575b4ee154")
 
 # Each section pins the projection, its shared guard and the intervening
 # routing. A SQL guard on one branch cannot establish the rest of a union.
@@ -60,20 +72,68 @@ _COMPOSITIONS = (
         | {f"{_EFFECTS}:read_effects.read": "1ae8fa0983b42c7b0ade"},
     ),
     (
-        _sites(_INDEX, ("_adoptable_state", "193c8f61343f3634e0a6")),
+        _sites(_INDEX, ("_adoptable_state", "193c8f61343f3634e0a6"),
+               ("_adoptable_state", "5deefe449f852ad8b10e"), ("_coverage", "ccfc0745f5da94d8acfe")),
         _nodes(_INDEX, _source_visibility="87123d96dff4ce267134",
-               _adoptable_state="3b4434e248c195ac900f", _source_adoption="aa2f0b6b1c321d07a110"),
+               _adoptable_state="3b4434e248c195ac900f", _source_adoption="aa2f0b6b1c321d07a110",
+               _coverage="8573bfc09071f8fd0536")
+        | _nodes("nora.infra.sql.graph_search_embed", not_revoked="1338b2fd138c41c3c732"),
+    ),
+    (
+        {WAKE_CENSUS},
+        _nodes(_WAKE, wake_census_read="646fd1684a643b3c588f",
+               _wait_diagnostic="716e5a5a4d78185c4f7b")
+        | _nodes(_REVOCATIONS, graph_visible="928e959c484654e4b244",
+                 visible_message_parent="86853a31fc059ed9c5d1"),
+    ),
+    (
+        _sites(_AUDIT, ("SqlRecordStore.quoted_ts_of", "325272930469fbbfcb1e")),
+        {f"{_AUDIT}:SqlRecordStore.quoted_ts_of": "76db7725cf78e140625a"}
+        | _nodes(_REVOCATIONS, graph_visible="928e959c484654e4b244",
+                 visible_message_parent="86853a31fc059ed9c5d1"),
+    ),
+    (
+        _sites(_PARTICIPATION, ("SqlParticipationStateStore.read_cursors", "38bce52c0f696f1d8b40")),
+        {f"{_PARTICIPATION}:SqlParticipationStateStore.read_cursors": "5c9b4a409e9a7a977e98"}
+        | _nodes(_REVOCATIONS, graph_visible="928e959c484654e4b244"),
     ),
 )
 
 
 def debrief_media_is_guarded(load: Callable[[str], str | None]) -> bool:
+    # The guard on the lateral payload is independent of the two bounds.
+    floor = _symbols_at(_DEBRIEF, load).get("_room_transcript")
+    if floor is None or not any(
+        isinstance(node, ast.Assign) and _fingerprint(node.value) == "a735f6a5b8c1342d4962"
+        for node in _scoped_nodes(floor)
+    ):
+        return False
+    audit = "nora.infra.sql.audit"
+    source = ast.parse(load(audit) or "")
+    readers = _summaries(audit, source, set())
+    if not {f"{audit}.transcript_select", f"{audit}._latest_edit"} <= _guarded_builders(
+        audit, source, readers,
+    ):
+        return False
     return all(node_fingerprint(module, name, load) == digest for module, name, digest in (
         (_DEBRIEF, "SqlDebriefStore.room_messages", "2e17e4a31d68b0de1990"),
         (_REVOCATIONS, "revoked_media_in", "d6a3914edb10b3d38601"),
         (_REVOCATIONS, "_media_revoked", "f00ed5f8e4eff35cbe28"),
         ("nora.domain.media", "without_media_markers", "cc64f3d2ffa7cb7c9222"),
     ))
+
+
+def debrief_bounds_stay_internal(load: Callable[[str], str | None]) -> bool:
+    floor = _symbols_at(_DEBRIEF, load).get("_room_transcript")
+    if floor is None or not debrief_media_is_guarded(load):
+        return False
+    returned = [node.value for node in _scoped_nodes(floor) if isinstance(node, ast.Return)]
+    if len(returned) != 1 or returned[0] is None:
+        return False
+    projections = [node for node in ast.walk(returned[0]) if isinstance(node, ast.Call)
+                   and isinstance(node.func, ast.Attribute) and node.func.attr == "select"]
+    expected = ast.parse("sa.select(missing, *floor.c, revoked)", mode="eval").body
+    return len(projections) == 1 and _fingerprint(projections[0]) == _fingerprint(expected)
 
 
 @cache
@@ -99,3 +159,17 @@ def composed_guard_sites(load: Callable[[str], str | None]) -> set[Site]:
                for name, expected in proof.items()):
             proven.update(sites)
     return proven
+
+
+def apply_composed_guards(
+    direct: Counter[Site], guarded: Counter[Site], load: Callable[[str], str | None],
+) -> None:
+    # Merely projecting a visibility bit does not prove the wake serializer uses it.
+    guarded.pop(WAKE_CENSUS, None)
+    for site in composed_guard_sites(load):
+        assert direct[site] == 1, site
+        guarded[site] = 1
+    if debrief_media_is_guarded(load):
+        for site in _sites(_DEBRIEF, ("SqlDebriefStore.room_messages", "8db0df5405291a54d4e1"),
+                           ("_room_transcript", "184e4f82d27a4555e4d5")):
+            guarded[site] = direct[site]

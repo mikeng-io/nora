@@ -31,6 +31,22 @@ _ASSESS_CLI = {
     ("nora.__main__.build_parser", "nora.__main__.main"),
     ("nora.__main__.main", "nora.__main__.<module>"),
 }
+_FRONTIER = "nora.infra.sql.projection_time"
+_ANALYTICS = "nora.analytics.__main__"
+_FRONTIER_SITES = {
+    ("_healthy", "9fb7719dc11bc6d0abf1"),
+    ("_platform_frontier", "539b081e3f14824016cf"),
+    ("_platform_frontier", "923dcfdb650a3c001165"),
+    ("_platform_frontier", "bcdcefc8a190ee4ebb57"),
+    ("_platform_frontier", "f89cd6293e10406032a1"),
+    ("_presence_frontier", "539b081e3f14824016cf"),
+}
+_SNAPSHOT_PLAN = Site("nora.infra.sql.snapshot_at", "plan", "5cbe381660bb6fad9ff9")
+F2_CLI_SITES = frozenset(
+    {Site(_FRONTIER, symbol, fingerprint) for symbol, fingerprint in _FRONTIER_SITES}
+    | {_SNAPSHOT_PLAN}
+)
+F2_CLI_TRACE = "F2 real-entry cross-check, 19 passed, zero site hits"
 
 
 @cache
@@ -80,6 +96,68 @@ def _assess_cli_only(load: Callable[[str], str | None]) -> bool:
             ("nora.__main__", "main", "c1d51ef6b7963f2e171b"),
         )
     )
+
+
+@cache
+def _analytics_cli_only(load: Callable[[str], str | None]) -> bool:
+    names = ("projection_time", "read_projection_frontier")
+    ports: Counter[tuple[str, str, str]] = Counter()
+    for module, _, tree in production_modules((*names, "getattr")):
+        for owner, symbol in [(tree, "<module>"), *_symbols(tree)]:
+            for node in _scoped_nodes(owner):
+                if isinstance(node, ast.Attribute) and node.attr in names:
+                    ports[module, symbol, node.attr] += 1
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                        and node.func.id == "getattr" and len(node.args) > 1
+                        and isinstance(node.args[1], ast.Constant)
+                        and node.args[1].value in names):
+                    return False
+    if ports != {
+        (_ANALYTICS, "_tick", "projection_time"): 1,
+        (_ANALYTICS, "_run_built", "projection_time"): 1,
+        ("nora.analytics.runner", "RollupRunner.projection_time", "projection_time"): 1,
+        ("nora.analytics.units", "UnitRollups.projection_time", "read_projection_frontier"): 1,
+    }:
+        return False
+    links = {
+        (f"{_ANALYTICS}.main", f"{_ANALYTICS}.<module>"),
+        (f"{_ANALYTICS}._run", f"{_ANALYTICS}.main"),
+        (f"{_ANALYTICS}._run_built", f"{_ANALYTICS}._run"),
+        (f"{_ANALYTICS}._tick", f"{_ANALYTICS}._run_built"),
+        (f"{_FRONTIER}.projection_time",
+         "nora.infra.sql.rollups.SqlRollupStore.read_projection_frontier"),
+        (f"{_FRONTIER}._healthy", f"{_FRONTIER}._presence_frontier"),
+        (f"{_FRONTIER}._healthy", f"{_FRONTIER}._platform_frontier"),
+        (f"{_FRONTIER}._platform_frontier", f"{_FRONTIER}.projection_time"),
+        (f"{_FRONTIER}._presence_frontier", f"{_FRONTIER}.projection_time"),
+    }
+    references = _reference_counts(frozenset(target for target, _ in links))
+    if references != Counter(dict.fromkeys(links, 1)):
+        return False
+    return all(node_fingerprint(_ANALYTICS, name, load) == digest for name, digest in (
+        ("_tick", "4ea8569cc6ea2ec31dd6"),
+        ("_run_built", "b032be5c944ba2b47ccf"),
+        ("_run", "524ab99efd9f3ed0cc62"),
+        ("main", "3aa746f9ce007951e3ef"),
+    ))
+
+
+def _snapshot_cli_only(load: Callable[[str], str | None]) -> bool:
+    links = {
+        ("nora.infra.sql.snapshot_at.plan", "nora.app.cli.cmd_snapshot"),
+        ("nora.app.cli.cmd_snapshot", "nora.app.cli.add_subcommands"),
+        ("nora.app.cli.add_subcommands", "nora.__main__.build_parser"),
+        ("nora.__main__.build_parser", "nora.__main__.main"),
+        ("nora.__main__.main", "nora.__main__.<module>"),
+    }
+    return _reference_counts(frozenset(target for target, _ in links)) == Counter(
+        dict.fromkeys(links, 1),
+    ) and all(node_fingerprint(module, symbol, load) == proof for module, symbol, proof in (
+        ("nora.app.cli", "cmd_snapshot", "0e7343f16006b0027d28"),
+        ("nora.app.cli", "add_subcommands", "ed22ea16a6f7326d7fa1"),
+        ("nora.__main__", "build_parser", "a7d09872b1798a5a1b96"),
+        ("nora.__main__", "main", "c1d51ef6b7963f2e171b"),
+    ))
 
 
 def _legacy_standing_read_only(load: Callable[[str], str | None]) -> bool:
@@ -141,6 +219,8 @@ def _tool_log_has_no_recent_caller(load: Callable[[str], str | None]) -> bool:
 
 
 def is_off_e6(site: Site, load: Callable[[str], str | None]) -> bool:
+    if site in F2_CLI_SITES:
+        return _snapshot_cli_only(load) if site == _SNAPSHOT_PLAN else _analytics_cli_only(load)
     if is_uncomposed_legacy_reader(site):
         return True
     if site in {

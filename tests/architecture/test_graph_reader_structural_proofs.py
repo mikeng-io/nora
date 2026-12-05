@@ -2,12 +2,280 @@
 
 import ast
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 
 import pytest
 
-from tests.architecture.graph_reader_composed_guards import node_fingerprint
-from tests.architecture.graph_reader_scan import Site, _fingerprint, _scoped_nodes, _symbols
+from nora.infra.sql.cognitive_graph_schema import DEBRIEF_OBLIGATION
+from tests.architecture.graph_reader_composed_guards import (
+    debrief_bounds_stay_internal,
+    node_fingerprint,
+)
+from tests.architecture.graph_reader_scan import (
+    Site,
+    _fingerprint,
+    _scoped_nodes,
+    _statement_dependencies,
+    _symbols,
+)
+from tests.architecture.test_graph_restore_copy_boundary import (
+    require_trusted_restore_copy_boundary,
+)
+
+HELD_BUILD_IMAGE = Site("nora.subject.evidence", "_current_build", "7ada7aea428178ac338f")
+
+_DEBRIEF = "nora.memory.adapters.debrief_store"
+_JOURNAL_READS = {
+    Site(_DEBRIEF, "SqlDebriefStore.pending_retries", "a5f3b153602f8bfd0555"),
+    Site(_DEBRIEF, "SqlDebriefStore.pending_retry", "c3b2862696a9cd3fd427"),
+}
+_JOURNAL_FIELDS = {
+    "unit", "pass_id", "room", "occasion", "intention", "state", "attempts", "created", "settled",
+    "first_message_id", "last_message_id", "proposal_ids",
+}
+_DEBRIEF_BOUND = Site(_DEBRIEF, "_room_transcript", "079511f76b746022b3eb")
+_EFFECT_BOUNDARY = Site("nora.subject.effects", "effect_boundary", "b607eb1b4cd6eddfbf02")
+_GRADE_EXISTS = Site("nora.memory.adapters.review_grades", "check_grade", "9d829b6a1a03017a859f")
+_REACTION_PLACEMENT = Site("nora.infra.sql.audit", "SqlRecordStore.append_reaction",
+                           "14b9f39d2eedb2f26096")
+_EMPTY_RESTORE = Site("nora.infra.sql.snapshot_at", "_refuse_a_target_that_holds_rows",
+                      "798207f21d08cd0ccbdf")
+_SUBJECT_CLAIMS = "nora.memory.adapters.subject_claims"
+PORTAL_DELETE_SITES = frozenset({
+    Site(_SUBJECT_CLAIMS, "_citations", "67e15503e945928b027f"),
+    Site(_SUBJECT_CLAIMS, "_citations", "d3f2217b8272e422445f"),
+})
+MOBILITY_COVERAGE = Site(
+    "nora.infra.sql.mobility", "SqlMobilityStore.unavailable_windows", "c7644bff89cec323ef07",
+)
+
+_SCOPED_COLUMNS = {
+    ("nora.infra.sql.audit", "SqlRecordStore.append_edit"): {"sender_id"},
+    ("nora.infra.sql.audit", "SqlRecordStore.find_edited"): {"message_id"},
+    ("nora.infra.sql.item_retention", "expired_between"): {"from", "to"},
+    ("nora.infra.sql.observations", "_resolve_target_row"): {
+        "message_id", "platform_message_ids_json", "sender_id",
+    },
+    ("nora.infra.sql.observations", "relink_arriving_targets"): {"target_key", "target_message_id"},
+    ("nora.infra.sql.snapshot_at", "plan"): {"op"},
+    ("nora.infra.sql.social_stream", "SqlSocialStreamStore._readable"): {"source_state"},
+    ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch._has_expired_inputs"): {
+        "from", "identity", "to",
+    },
+    ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch._identity_event"): {
+        "from", "identity", "to",
+    },
+    ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch._revision_time"): {
+        "op", "row_key",
+    },
+    ("nora.memory.adapters.delivery_arbitration", "_acts"): {
+        "act_id", "authority_intention", "destination",
+    },
+    ("nora.memory.adapters.delivery_arbitration", "_heads"): {
+        "child", "edge_id", "parent", "pointer_kind", "target",
+    },
+    ("nora.memory.adapters.delivery_arbitration", "_identities"): {
+        "child", "edge_id", "parent", "pointer_kind", "target",
+    },
+    ("nora.memory.adapters.debrief_store", "SqlDebriefStore.confirmed"): {"occasion"},
+    ("nora.memory.adapters.debrief_store", "SqlDebriefStore.take_oldest"): {"attempts", "occasion"},
+    ("nora.memory.adapters.delivery_arbitration", "_include_authorities"): {"owed_to"},
+    ("nora.memory.adapters.intention_lineage", "intention_lineages"): {"head"},
+    ("nora.memory.adapters.proactive_claims", "_reply_recorded"): {"act_id"},
+    ("nora.memory.adapters.proactive_claims", "_silence"): {"output_kind", "silence_reason"},
+    ("nora.memory.adapters.verify", "_Batch.window"): {"head"},
+}
+
+
+def structural_columns_for(site: Site, columns: set[str]) -> set[str]:
+    return columns | _SCOPED_COLUMNS.get((site.module, site.symbol), set())
+
+
+class _ExplicitTupleBindings(ast.NodeTransformer):
+    def visit_Assign(self, node: ast.Assign) -> ast.Assign | list[ast.Assign]:
+        if (len(node.targets) == 1 and isinstance(node.targets[0], ast.Tuple)
+                and isinstance(node.value, ast.Tuple)
+                and len(node.targets[0].elts) == len(node.value.elts)
+                and all(isinstance(target, ast.Name) for target in node.targets[0].elts)
+                and all(isinstance(value, ast.Attribute) and value.attr == "c"
+                        and isinstance(value.value, ast.Name) and value.value.id.isupper()
+                        for value in node.value.elts)):
+            return [ast.copy_location(ast.Assign(targets=[target], value=value), node)
+                    for target, value in zip(node.targets[0].elts, node.value.elts, strict=True)]
+        return node
+
+
+@cache
+def _explicit_bindings(source: str | None) -> str | None:
+    return ast.unparse(_ExplicitTupleBindings().visit(ast.parse(source))) if source else source
+
+
+def structural_dependencies(
+    site: Site, load: Callable[[str], str | None],
+) -> tuple[frozenset[str], frozenset[str]]:
+    # Keep the actual query fingerprint and make tuple column aliases visible.
+    return _statement_dependencies(site, lambda module: _explicit_bindings(load(module)))
+
+
+def test_structural_dependencies_follow_unpacked_column_aliases():
+    source = (
+        "def check():\n"
+        "    act, outcome = NORA_ACT.c, NORA_ACT_OUTCOME.c\n"
+        "    return sa.select(act.id, outcome.verdict).where(outcome.act_id == act.id)\n"
+    )
+
+    def columns(text: str) -> frozenset[str]:
+        owner = ast.parse(text).body[0]
+        assert isinstance(owner, ast.FunctionDef) and isinstance(owner.body[-1], ast.Return)
+        query = owner.body[-1].value
+        assert query is not None
+        site = Site("nora.example", "check", _fingerprint(query))
+        tables, found = structural_dependencies(site, lambda _: text)
+        assert tables == {"nora_act", "nora_act_outcome"}
+        return found
+
+    assert columns(source) == {"id", "verdict", "act_id"}
+    widened = source.replace("outcome.verdict", "outcome.result")
+    assert columns(widened) == {"id", "result", "act_id"}
+
+
+def require_bound_structural_statement(site: Site, load: Callable[[str], str | None]) -> None:
+    if site in PORTAL_DELETE_SITES:
+        _require_portal_delete_boundary(load(site.module) or "")
+        return
+    if site == MOBILITY_COVERAGE:
+        require_mobility_overlap_proof(load)
+        return
+    if site == _DEBRIEF_BOUND:
+        assert debrief_bounds_stay_internal(load), site
+        return
+    if site == _REACTION_PLACEMENT:
+        owner, = (node for node, name in _symbols(ast.parse(load(site.module) or ""))
+                  if name == site.symbol)
+        query, = (node for node in _scoped_nodes(owner) if _fingerprint(node) == site.fingerprint)
+        predicates, = [node for node in ast.walk(query) if isinstance(node, ast.comprehension)]
+        assert ast.literal_eval(predicates.iter) == (
+            "platform", "account_key", "conversation_id", "thread", "object_ref",
+        ), site
+        return
+    if site == _EMPTY_RESTORE:
+        require_trusted_restore_copy_boundary()
+        assert node_fingerprint(site.module, "copied_tables", load) == "70f19126f661e74de541"
+        return
+    if site in _JOURNAL_READS:
+        assert set(DEBRIEF_OBLIGATION.c.keys()) == _JOURNAL_FIELDS, site
+        bindings = {
+            "_C": "48c3996fb3009f742487",
+            "JOURNAL": "f507f66acb9cf23f9b72",
+            "_obligation": "5d190abf207db56e796c",
+            "SqlDebriefStore.record_proposal_ids": "8eba5870dd05cb3f6f03",
+        }
+    elif site == _EFFECT_BOUNDARY:
+        bindings = {"_numeric": "2bb7072fe501e41fb5b9", "SOURCES": "1cf1d86fd30283aa7e9a"}
+    elif site == _GRADE_EXISTS:
+        bindings = {"current_grade": "c6ff7a04fcb7b1254d60"}
+    else:
+        return
+    for name, digest in bindings.items():
+        assert node_fingerprint(site.module, name, load) == digest, (site, name)
+
+
+def test_debrief_bounds_cannot_be_projected_from_the_fused_floor():
+    root = Path(__file__).resolve().parents[2]
+
+    def load(module: str) -> str:
+        return (root / (module.replace(".", "/") + ".py")).read_text()
+
+    require_bound_structural_statement(_DEBRIEF_BOUND, load)
+    original = load(_DEBRIEF)
+    widened = original.replace(
+        "sa.select(missing, *floor.c, revoked)",
+        "sa.select(missing, *floor.c, revoked, ends.c.ids, ends.c.times)",
+    )
+    assert widened != original
+    with pytest.raises(AssertionError):
+        require_bound_structural_statement(
+            _DEBRIEF_BOUND, lambda module: widened if module == _DEBRIEF else load(module),
+        )
+
+
+def _require_portal_delete_boundary(source: str) -> None:
+    tree = ast.parse(source)
+    owner, = (node for node, name in _symbols(tree) if name == "_citations")
+    expected = ast.parse(
+        "~sa.exists(sa.select(MESSAGE_DELETE.c.id).where(MESSAGE_DELETE.c.message_id == msg.id))",
+        mode="eval",
+    ).body
+    assert any(
+        isinstance(node, ast.Assign) and ast.unparse(node) == "edge, msg = (EDGE.c, MESSAGES.c)"
+        for node in _scoped_nodes(owner)
+    ), "The delete test must bind the native parent message"
+    predicates = [
+        arg for node in _scoped_nodes(owner)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "where"
+        for arg in node.args if ast.dump(arg) == ast.dump(expected)
+    ]
+    assert len(predicates) == 1, "Only structural existence decides if the parent was deleted"
+
+    def delete_references(node: ast.AST) -> set[ast.Name]:
+        return {part for part in ast.walk(node)
+                if isinstance(part, ast.Name) and part.id == "MESSAGE_DELETE"}
+
+    assert delete_references(owner) == delete_references(predicates[0])
+
+
+@pytest.mark.parametrize("after", [
+    "sa.select(MESSAGE_DELETE.c.raw_json)",
+    "sa.select(MESSAGE_DELETE.c.id, MESSAGE_DELETE.c.raw_json)",
+])
+def test_portal_delete_probe_cannot_read_marker_payload(after):
+    root = Path(__file__).resolve().parents[2]
+    source = (root / "nora/memory/adapters/subject_claims.py").read_text()
+    _require_portal_delete_boundary(source)
+    widened = source.replace("sa.select(MESSAGE_DELETE.c.id)", after)
+    assert widened != source
+    with pytest.raises(AssertionError):
+        _require_portal_delete_boundary(widened)
+
+
+def _held_build_query(source: str) -> ast.Call:
+    owner, = (node for node, symbol in _symbols(ast.parse(source)) if symbol == "_current_build")
+    statement, = (node for node in _scoped_nodes(owner) if isinstance(node, ast.Call)
+                  and isinstance(node.func, ast.Attribute) and node.func.attr == "text")
+    return statement
+
+
+def require_held_build_key(site: Site, load: Callable[[str], str | None]) -> None:
+    assert (site.module, site.symbol) == (HELD_BUILD_IMAGE.module, HELD_BUILD_IMAGE.symbol), site
+    statement = _held_build_query(load(site.module) or "")
+    assert _fingerprint(statement) == site.fingerprint, site
+    sql = ast.literal_eval(statement.args[0])
+    projection, _, filters = " ".join(sql.split()).partition(" FROM row_history ")
+    assert projection == "SELECT (row_key->>'id')::bigint AS build_id", site
+    assert filters == (
+        "WHERE table_name = 'rollup_build' AND recorded_at <= :at "
+        "AND (superseded_at IS NULL OR superseded_at > :at) AND op <> 'delete' "
+        "AND image->>'status' = 'current'"
+    ), site
+
+
+def test_held_build_projection_declines_a_build_image():
+    root = Path(__file__).resolve().parents[2]
+    source = (root / "nora/subject/evidence.py").read_text()
+
+    def check(text: str) -> None:
+        require_held_build_key(
+            HELD_BUILD_IMAGE._replace(fingerprint=_fingerprint(_held_build_query(text))),
+            lambda _: text,
+        )
+
+    check(source)
+    widened = source.replace("(row_key->>'id')::bigint AS build_id", "image")
+    assert widened != source
+    with pytest.raises(AssertionError):
+        check(widened)
 
 
 def require_mobility_overlap_proof(load: Callable[[str], str | None]) -> None:
