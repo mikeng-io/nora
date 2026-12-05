@@ -48,7 +48,7 @@ uv run python -m scripts.pytest_gate tests/unit/test_example.py::test_named
 ```
 
 Incremental entries compare staged/unstaged/untracked work to HEAD, or HEAD~1 when clean; `BASE=<ref>` overrides auto. Only exact generated untracked LFS post-hooks are ignored.
-Unknown/shared-helper changes or errors run ALL; read base/scope. Timing contracts stay serial.
+Unknown/shared-helper changes or errors run ALL. See [test execution and host admission](../../../tests/README.md).
 For a hosted-only failure use the [named CI ladder](reference.md#hosted-only-test-failure).
 
 ## 3. Select validation before running it
