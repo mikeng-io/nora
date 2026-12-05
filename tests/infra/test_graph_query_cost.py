@@ -29,8 +29,8 @@ from tests.fixtures.graph_query_cases import (
     called_graph_assembler,
     request_cases,
     request_cases_from_template,
-    request_foreground_templates,
 )
+from tests.fixtures.graph_query_growth_pair import request_growth_templates
 from tests.fixtures.graph_query_measurements import (
     _assert_request_work_growth,
     _executed_plan,
@@ -262,7 +262,7 @@ async def test_live_vector_search_uses_ann_index(scenario, record_property):
 
 
 async def test_small_scoped_vector_seed_ignores_unrelated_rooms(scenario, record_property):
-    templates = await request_foreground_templates(scenario, "small")
+    templates = await request_growth_templates(scenario, "small")
     cases = None
     readings = {}
 

@@ -161,16 +161,26 @@ def test_cutover_budget_collects_only_with_an_explicit_selector():
 
 
 def test_graph_query_wall_time_collects_only_with_an_explicit_selector():
-    path = "tests/infra/test_graph_query_wall_time.py"
-    selector = f"{path}::test_common_term_search_p95"
+    selectors = {
+        "tests/infra/test_graph_query_wall_time.py": (
+            "test_common_term_search_p95",
+            "test_vector_seed_growth_on_independent_indexes[small]",
+        ),
+        "tests/infra/test_graph_query_acceptance.py": (
+            "test_graph_current_request_path_p95[small]",
+            "test_graph_real_shape_ceilings[7655]",
+            "test_graph_legacy_vector_p95[small-10]",
+        ),
+    }
     _, serial = gate.partition((str(ROOT / "tests"),))
-    assert str(ROOT / path) not in serial
+    assert not set(serial).intersection(str(ROOT / path) for path in selectors)
     default = _pytest(ROOT, "--collect-only", "tests/infra")
     assert default.returncode == 0, default.stderr
-    assert selector not in default.stdout
-    explicit = _pytest(ROOT, "--collect-only", selector)
-    assert explicit.returncode == 0, explicit.stderr
-    assert selector in explicit.stdout
+    assert all(f"{path}::" not in default.stdout for path in selectors)
+    explicit = [f"{path}::{name}" for path, names in selectors.items() for name in names]
+    picked = _pytest(ROOT, "--collect-only", *explicit)
+    assert picked.returncode == 0, picked.stderr
+    assert all(selector in picked.stdout for selector in explicit)
 
 
 def test_interrupt_stops_the_actual_child_and_releases_admission(tmp_path):

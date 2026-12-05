@@ -110,7 +110,7 @@ def _plan_work(plan):
     return visits, blocks, access
 
 
-def _plan_receipt(plan):
+def _plan_receipt(plan, *, compare_counter=False):
     rows, buffers, access = _plan_work(plan)
     descents = Counter()
     for node in _nodes(plan):
@@ -118,7 +118,7 @@ def _plan_receipt(plan):
             # PostgreSQL 18 reports the total across loops, including distinct
             # descents within an array predicate. Older plans expose the loops.
             descents[name] += node.get("Index Searches", node["Actual Loops"])
-    return {
+    receipt = {
         "rows": rows,
         "buffers": buffers,
         "access": access,
@@ -136,9 +136,21 @@ def _plan_receipt(plan):
         "temp_read": plan.get("Temp Read Blocks", 0),
         "temp_written": plan.get("Temp Written Blocks", 0),
     }
+    if compare_counter:
+        receipt["old_rows"] = sum(_visit(node) for node in _nodes(plan) if not node.get("Plans"))
+        if receipt["old_rows"] != rows:
+            receipt["scan_shapes"] = [
+                {"scan": node["Node Type"], "relation": node["Relation Name"],
+                 "index": node.get("Index Name"), "visits": _visit(node),
+                 "children": [(part["Node Type"], part.get("Parent Relationship"), _visit(part))
+                              for part in node["Plans"]]}
+                for node in _nodes(plan) if node.get("Plans") and node.get("Relation Name")
+                and _visit(node)
+            ]
+    return receipt
 
 
-async def _request_work(engine, cases, *, heap_receipt=False):
+async def _request_work(engine, cases, *, heap_receipt=False, compare_counter=False):
     captured = {}
     for name, request in cases.items():
         with _statement_count(engine) as statements:
@@ -155,7 +167,8 @@ async def _request_work(engine, cases, *, heap_receipt=False):
                 before = await _heap_visits(conn) if heap_receipt else 0
                 plans = [
                     {"statement": " ".join(sql.split())[:225],
-                     **_plan_receipt(await _executed_plan(conn, sql, args))}
+                     **_plan_receipt(await _executed_plan(conn, sql, args),
+                                     compare_counter=compare_counter)}
                     for sql, args in statements
                     if sql.lstrip().upper().startswith(("SELECT ", "WITH "))
                 ]

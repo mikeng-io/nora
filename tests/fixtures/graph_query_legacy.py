@@ -45,8 +45,8 @@ _SCRIPT = Path(__file__).resolve()
 _ROOT = _SCRIPT.parents[2]
 
 
-async def legacy_vector_receipt(engine):
-    return await _legacy_receipt(engine, "vector")
+async def legacy_vector_receipt(engine, *, paths=None, direct=False):
+    return await _legacy_receipt(engine, "vector", {"paths": paths, "direct": direct})
 
 
 async def legacy_request_receipt(engine, native, now, *, cut=None, paths=None, direct=False):
@@ -135,11 +135,15 @@ async def _read_legacy_vector():
 
             return run
 
-        cases = {label: vector_path(room) for label, room in rooms.items()}
+        inputs = json.loads(os.environ["NORA_GRAPH_PROBE_INPUTS"])
+        labels = inputs.get("paths") or rooms
+        cases = {label: vector_path(rooms[label]) for label in labels}
         measurements = await _legacy_timings(
             world.engine, cases, dict.fromkeys(cases, 200), extended=cases.keys(),
+            direct=inputs.get("direct", False),
         )
-        measurements["rooms"] = measurements.pop("paths")
+        if measurements["status"] == "measured":
+            measurements["rooms"] = measurements.pop("paths")
         return measurements
 
 

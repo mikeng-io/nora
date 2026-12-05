@@ -28,6 +28,7 @@ from tests.fixtures.graph_query_cases import (
     request_cases_from_template,
     request_foreground_templates,
 )
+from tests.fixtures.graph_query_growth_pair import request_growth_templates
 from tests.fixtures.graph_query_legacy import (
     REQUEST_CEILINGS_MS,
     REQUEST_STABILITY_PATHS,
@@ -453,9 +454,23 @@ async def test_sparse_above_budget_vector_at_tenfold_history(scenario, record_pr
 
 @pytest.mark.parametrize("size", tuple(REQUEST_SHAPES))
 async def test_vector_seed_growth_on_independent_indexes(scenario, size, record_property):
-    templates = await request_foreground_templates(scenario, size)
+    templates = await request_growth_templates(scenario, size)
+    assert templates, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the growth pair"
+    paths = {}
+
+    async def adjacency(db, scale):
+        if scale not in paths:
+            foreground = templates[scale].foreground
+            assert foreground is not None
+            _, requests = await request_cases_from_template(
+                replace(scenario, engine=db), foreground,
+            )
+            paths[scale] = {name: requests[name] for name in ("wake", "review")}
+        return await _request_work(db, paths[scale])
+
     await vector_growth(
         scenario, size, builds=5, record_property=record_property, templates=templates,
+        measure_requests=adjacency if size == "large" else None,
     )
 
 

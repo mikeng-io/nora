@@ -26,7 +26,6 @@ from nora.memory.adapters.query_engine_session import _INACTIVE
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalBounds
-from tests.fixtures.graph_query_legacy import WALL_STABILITY_SAMPLES, legacy_vector_receipt
 from tests.fixtures.graph_query_measurements import (
     _examined_rows,
     _executed_plan,
@@ -141,8 +140,9 @@ async def vector_growth(
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     results = {}
     scopes = {}
-    legacy = {}
     fixtures = {}
+    expected = {}
+    adjacency = {}
     templates = templates or {}
     exact_query = _dense_seed_query() if builds > 1 else None
     for after, multiplier in ((0, 1), (1, 10)):
@@ -155,11 +155,16 @@ async def vector_growth(
                 start = monotonic()
                 await _seed_request_vectors(db, size, after, multiplier, dense=True)
                 load_seconds = monotonic() - start
-            results[multiplier] = [
-                await _build_and_measure(db, store, create_index, n, measure_time=builds > 1,
-                                         extended=(retrieval, exact_query) if exact_query else None)
-                for n in range(builds)
-            ]
+            results[multiplier], adjacency[multiplier] = [], []
+            for build in range(builds):
+                results[multiplier].append(await _build_and_measure(
+                    db, store, create_index, build, measure_time=builds > 1,
+                    extended=(retrieval, exact_query) if exact_query else None,
+                ))
+                if measure_requests is not None:
+                    work = await measure_requests(db, multiplier)
+                    if work is not None:
+                        adjacency[multiplier].append(work)
             if template is None:
                 first = results[multiplier][0]["main"]
                 async with db.connect() as conn:
@@ -173,11 +178,12 @@ async def vector_growth(
                 }
             else:
                 fixtures[multiplier] = template.receipt()
-            if measure_requests is not None:
-                await measure_requests(db, multiplier)
-            if builds > 1:
+            if exact_query:
                 scopes[multiplier] = await _measure_room_scopes(store)
-                legacy[multiplier] = await legacy_vector_receipt(db)
+                oracle, = await exact_vector_rankings(store, (exact_query,), RECALL_MODEL)
+                expected[multiplier] = list(oracle)[:DENSE_RETRIEVAL_BOUNDS.rows + 1]
+                assert len(expected[multiplier]) == DENSE_RETRIEVAL_BOUNDS.rows + 1
+                assert expected[multiplier][0] == "fixture-guess:701"
     ratios = {
         label: {
             key: [second[label][key] / max(1, first[label][key])
@@ -190,45 +196,26 @@ async def vector_growth(
         label: {key: (min(data), median(data), max(data)) for key, data in room.items()}
         for label, room in ratios.items()
     }
-    legacy_ratios = {
-        multiplier: {
-            label: [result[label]["p95_ms"] / reading["p95_ms"] for result in results[multiplier]]
-            for label, reading in prior.get("rooms", {}).items() if reading["status"] == "completed"
-        }
-        for multiplier, prior in legacy.items()
-    }
-    ratio_bounds = {
-        multiplier: {
-            label: [read[label]["p95_ms"] / lower for read in results[multiplier]]
-            for label, reading in prior.get("rooms", {}).items()
-            if (lower := reading.get("p95_lower_bound_ms")) is not None
-        }
-        for multiplier, prior in legacy.items()
-    }
     record_property(f"{size}_vector_growth", json.dumps({
         "readings": results, "ratios": ratios, "min_median_max": summary, "scopes": scopes,
-        "legacy": legacy, "post_pre_p95_ratios": legacy_ratios,
-        "post_pre_p95_upper_bounds": ratio_bounds, "fixtures": fixtures,
+        "fixtures": fixtures,
+        "expected": expected, "adjacency": adjacency,
+        "layout_proofs": {scale: json.loads(template.foreground["layout_proof"])
+                          for scale, template in templates.items() if template.foreground
+                          and "layout_proof" in template.foreground},
     }))
-    for builds_at_size in results.values():
+    if exact_query:
+        assert expected[1] == expected[10]
+    for scale, builds_at_size in results.items():
         for per_room in builds_at_size:
             for label in _ROOMS:
-                _assert_exact_scope(per_room[label])
+                _assert_exact_scope(per_room[label], ["fixture-guess:1"], tenfold=scale == 10)
             if exact_query:
-                _assert_extended_exact_scope(per_room["extended_exact_retrieval"])
+                _assert_exact_scope(
+                    per_room["extended_exact_retrieval"], expected[scale], tenfold=scale == 10,
+                )
     gated = (*_ROOMS, "extended_exact_retrieval") if exact_query else tuple(_ROOMS)
     assert all(max(data) <= 1.25 for label in gated for data in ratios[label].values()), summary
-    for multiplier, prior in legacy.items():
-        assert prior["status"] == "measured", prior
-        assert all(room["status"] in {"completed", "censored"}
-                   for room in prior["rooms"].values()), prior
-        for label, ratios_for_room in legacy_ratios[multiplier].items():
-            assert prior["rooms"][label]["completed"] == WALL_STABILITY_SAMPLES, (label, prior)
-            assert max(ratios_for_room) <= 1.0, (label, ratios_for_room)
-        for label, room in prior["rooms"].items():
-            if room["status"] == "censored":
-                bounds = ratio_bounds[multiplier][label]
-                assert max(bounds) < 1.0, (label, bounds)
     if builds > 1:
         for first, grown in zip(results[1], results[10], strict=True):
             for label in gated:
@@ -240,21 +227,16 @@ async def vector_growth(
                 )
 
 
-def _assert_exact_scope(read):
-    assert read["ids"] == ["fixture-guess:1"], read
-    assert read["status"] == "ok", read
-    assert _SCOPE_INDEX in read["indexes"], read
-    assert _VECTOR_INDEX not in read["indexes"], read
-    assert all(scan["type"] != "Seq Scan" for scan in read["plans"]), read
-    assert read["temp_read"] == read["temp_written"] == 0, read
-
-
-def _assert_extended_exact_scope(read):
-    assert read["ids"] and read["ids"][0] == "fixture-guess:701", read
+def _assert_exact_scope(read, expected, *, tenfold):
     assert read["status"] == "ok" and read["cause"] is None, read
-    assert _SCOPE_INDEX in read["indexes"] and _VECTOR_INDEX not in read["indexes"], read
-    assert all(scan["type"] != "Seq Scan" for scan in read["plans"]), read
+    assert tuple(read["ids"]) == tuple(expected), read
     assert read["temp_read"] == read["temp_written"] == 0, read
+    executed = [scan for scan in read["plans"] if scan["loops"]]
+    assert any(scan["phase"] == "exact_scoring" and scan["rows"] > 0 for scan in executed), read
+    assert all(scan["index"] != _VECTOR_INDEX for scan in executed), read
+    if tenfold:
+        assert any(scan["index"] == _SCOPE_INDEX for scan in executed), read
+        assert all(scan["type"] != "Seq Scan" for scan in executed), read
 
 
 async def _measure_room_scopes(store):

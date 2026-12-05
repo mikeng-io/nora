@@ -1,0 +1,133 @@
+"""Derive matched search heaps from the preserved synthetic acceptance databases."""
+import asyncio
+import json
+from inspect import getsource
+from time import perf_counter
+
+import psycopg
+import sqlalchemy as sa
+from sqlalchemy.engine import make_url
+
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.migrations_runner import _vacuum_search_room_key, head_revision
+from tests.fixtures.graph_query_cases import request_foreground_templates
+from tests.fixtures.graph_query_templates import persistent_fixture_url, populated_template
+from tests.infra.test_retrieval_scope import UNIT
+
+_VECTOR = "idx_graph_search_embedding_256"
+
+
+def _dsn(url):
+    return make_url(url).set(drivername="postgresql").render_as_string(hide_password=False)
+
+
+def _reset_heap(url, source=None):
+    """Retain all native tables and reload only the synthetic search projection."""
+    with psycopg.connect(_dsn(url), connect_timeout=5) as target, target.cursor() as to:
+        to.execute("CREATE TEMP TABLE layout_prefix (LIKE graph_search)")
+        if source is None:
+            to.execute("INSERT INTO layout_prefix SELECT * FROM graph_search")
+        else:
+            with (
+                psycopg.connect(_dsn(source), connect_timeout=5) as origin,
+                origin.cursor() as cursor,
+                cursor.copy("COPY graph_search TO STDOUT (FORMAT BINARY)") as output,
+                to.copy("COPY layout_prefix FROM STDIN (FORMAT BINARY)") as copy,
+            ):
+                for chunk in output:
+                    copy.write(chunk)
+            to.execute("""
+                SELECT count(*) FROM layout_prefix p
+                LEFT JOIN graph_search s USING (graph_id, unit)
+                WHERE ROW(p.*) IS DISTINCT FROM ROW(s.*)
+            """)
+            (mismatch,) = to.fetchone()
+            assert not mismatch, {"prefix_payload_mismatches": mismatch}
+            to.execute("""
+                CREATE TEMP TABLE layout_tail AS SELECT s.* FROM graph_search s
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM layout_prefix p
+                    WHERE (p.graph_id, p.unit) = (s.graph_id, s.unit)
+                )
+            """)
+        to.execute("SELECT pg_get_indexdef(%s::regclass)", (_VECTOR,))
+        (vector_definition,) = to.fetchone()
+        to.execute("SET LOCAL max_parallel_maintenance_workers = 0")
+        to.execute("DROP INDEX idx_graph_search_embedding_256")
+        to.execute("TRUNCATE graph_search")
+        to.execute("""
+            INSERT INTO graph_search SELECT * FROM layout_prefix
+            ORDER BY unit COLLATE "C", graph_id COLLATE "C"
+        """)
+        if source is not None:
+            to.execute("""
+                INSERT INTO graph_search SELECT * FROM layout_tail
+                ORDER BY unit COLLATE "C", graph_id COLLATE "C"
+            """)
+        to.execute(vector_definition)
+        to.execute("""
+            SELECT count(*), count(DISTINCT split_part(s.ctid::text, ',', 1)),
+                   md5(string_agg(s.unit || '/' || s.graph_id || ':' || s.ctid::text,
+                                  ',' ORDER BY s.unit, s.graph_id))
+            FROM graph_search s JOIN layout_prefix p USING (graph_id, unit)
+        """)
+        count, pages, signature = to.fetchone()
+        return {"prefix_rows": count, "prefix_pages": pages, "prefix_placement": signature}
+
+async def _database_proofs(url):
+    db = create_sql_engine(url)
+    try:
+        async with db.connect() as conn:
+            result = (await conn.execute(sa.text("""
+                SELECT count(*) AS search_rows,
+                       count(*) FILTER (WHERE lineage_room IS DISTINCT FROM
+                         nora_graph_lineage_room(lineage)) AS bad_room_keys
+                FROM graph_search
+            """))).mappings().one()
+            pages = (await conn.execute(sa.text("""
+                SELECT relpages AS heap_pages, relallvisible AS all_visible_heap_pages
+                FROM pg_class WHERE oid = 'graph_search'::regclass
+            """))).mappings().one()
+            focus = (await conn.execute(sa.text("""
+                SELECT count(*) AS foreground_rows,
+                       count(DISTINCT split_part(ctid::text, ',', 1)) AS foreground_pages,
+                       md5(string_agg(graph_id || ':' || ctid::text, ',' ORDER BY graph_id))
+                           AS foreground_placement
+                FROM graph_search WHERE unit = :unit AND graph_id NOT LIKE 'unrelated-%'
+            """), {"unit": UNIT})).mappings().one()
+            return dict(result) | dict(pages) | dict(focus)
+    finally:
+        await db.dispose()
+
+
+async def request_growth_templates(scenario, size):
+    """Reuse one pair with identical foreground keys and physical placement."""
+    if persistent_fixture_url() is None:
+        return {}
+    old = await request_foreground_templates(scenario, size)
+    one = old[1]
+    source = make_url(one.cache_url).set(database=one.name).render_as_string(hide_password=False)
+    fixed = {}
+    for scale in (1, 10):
+        async def rebuild(url, scale=scale):
+            started = perf_counter()
+            proof = await asyncio.to_thread(_reset_heap, url, source if scale == 10 else None)
+            rebuilt = perf_counter() - started
+            started = perf_counter()
+            await asyncio.to_thread(_vacuum_search_room_key, url)
+            proof.update(await _database_proofs(url))
+            proof["heap_rebuild_s"] = rebuilt
+            proof["vacuum_s"] = perf_counter() - started
+            assert proof["bad_room_keys"] == 0, proof
+            assert proof["heap_pages"] == proof["all_visible_heap_pages"], proof
+            return old[scale].foreground | {"layout_proof": json.dumps(proof)}
+        fixed[scale] = await populated_template(
+            f"request-growth-{size}-{scale}", head_revision(), rebuild, base=old[scale],
+            recipe=getsource(_reset_heap) + getsource(_database_proofs)
+                + one.digest + old[scale].digest,
+        )
+    a, b = (json.loads(fixed[scale].foreground["layout_proof"]) for scale in (1, 10))
+    for name in ("prefix_rows", "prefix_pages", "prefix_placement",
+                 "foreground_rows", "foreground_pages", "foreground_placement"):
+        assert a[name] == b[name], (name, a, b)
+    return fixed
