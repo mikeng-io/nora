@@ -70,6 +70,7 @@ class SqlRetrieval:
 class _EngineRetrieval:
     def __init__(self, read: SqlGraphRead, bounds: RetrievalBounds, model: str | None) -> None:
         self._read = read
+        read.reuse_retrieval_work()
         self._bounds = bounds
         self._model = model
         self._claim_keys: set[str] = set()

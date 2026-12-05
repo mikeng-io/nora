@@ -16,10 +16,12 @@ from nora.access import IdentityAccess
 from nora.domain.lineage import RenderRoom
 from nora.infra.sql.cognitive_graph_schema import ENTITY, REGISTRY
 from nora.infra.sql.schema import MESSAGES
-from nora.memory.adapters.query_engine_edges import adjacent_ids, adjacent_structure, successor_keys
+from nora.memory.adapters.query_engine_edges import read_edges, successor_keys
 from nora.memory.adapters.query_engine_evidence import later_evidence
 from nora.memory.adapters.query_engine_ranges import room_item_ids, standing_candidates
 from nora.memory.adapters.query_engine_replay import ready_page, unavailable_inputs
+from nora.memory.adapters.query_engine_reuse import Admitted as _Admitted
+from nora.memory.adapters.query_engine_reuse import RetrievalReadReuse
 from nora.memory.adapters.query_engine_review import review_pages
 from nora.memory.adapters.query_engine_rows import (
     GraphReadError,
@@ -54,7 +56,6 @@ from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalU
 
 _STRUCTURAL = frozenset({"cites", "closed_by", "merged_into"})
 _INACTIVE = frozenset({"retired", "ended", "superseded", "merged", "tombstoned"})
-_Admitted = dict[str, tuple[RowRoute, Mapping[str, Any], bool]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +90,12 @@ class SqlGraphRead:
         self._subject = subject
         self._closed = False
         self._social: dict[str, bool] = {}
+        self._reuse: RetrievalReadReuse | None = None
+
+    def reuse_retrieval_work(self) -> None:
+        if self._time.system_at is None:
+            cap = min(self._budget.anchors, self._budget.edges)
+            self._reuse = RetrievalReadReuse(self._budget.rows + self._budget.edges, cap)
 
     @property
     def unit(self) -> str:
@@ -313,44 +320,7 @@ class SqlGraphRead:
         endpoints: tuple[str, ...],
         types: tuple[EdgeType, ...] = (),
     ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]:
-        if self._closed:
-            return GraphReadResult("unavailable", cause="snapshot_closed"), {}
-        if not endpoints:
-            return GraphReadResult("ok"), {}
-        cap = min(self._budget.anchors, self._budget.edges)
-        keys = tuple(dict.fromkeys(endpoints[:cap]))
-        try:
-            async with asyncio.timeout_at(self._deadline):
-                statement = adjacent_ids(self._unit, keys, types, self._time, cap)
-                if self._time.system_at is None:
-                    ids, routes, versions = await adjacent_structure(
-                        self._conn, self._unit, statement, cap,
-                    )
-                    if any(routes[key].kind != "edge" for key in ids[:cap]):
-                        raise GraphReadError("registry_route_unavailable")
-                    admitted_rows = await self._admit(routes, versions)
-                    admitted, connected = await self._admit_endpoints(
-                        {key: admitted_rows[key] for key in ids[:cap] if key in admitted_rows},
-                        known=admitted_rows,
-                    )
-                else:
-                    ids = tuple(await self._conn.scalars(statement))
-                    admitted, connected = await self._admit_with_endpoints(ids[:cap])
-                picked = self._structural_rows(admitted)
-                visible = tuple(picked[key] for key in ids[:cap]
-                                if key in picked and picked[key].state == "live")
-        except GraphReadError as exc:
-            return GraphReadResult("unavailable", cause=str(exc)), {}
-        except (sa.exc.SQLAlchemyError, TimeoutError):
-            return GraphReadResult("unavailable", cause="statement_failed"), {}
-        rows = visible[:self._budget.rows]
-        used = {key for row in rows if row.edge for key in (row.edge.source, row.edge.target)}
-        endpoint_rows = self._structural_rows({key: connected[key] for key in used})
-        if len(ids) > cap or len(endpoints) > cap:
-            return GraphReadResult("partial", rows, GraphStop("edges", "edges")), endpoint_rows
-        if len(visible) > self._budget.rows:
-            return GraphReadResult("partial", rows, GraphStop("edges", "rows")), endpoint_rows
-        return GraphReadResult("ok", rows), endpoint_rows
+        return await read_edges(self, endpoints, types)
 
     async def lexical(self, query: str) -> GraphReadResult[GraphRow]:
         return await self._search("lexical", query, None, None)
@@ -570,8 +540,15 @@ class SqlGraphRead:
 
     async def _read_structure(self, ids: tuple[str, ...]) -> _Admitted:
         if self._time.system_at is None:
-            routes, versions = await read_live_structure(self._conn, self._unit, ids)
-            return await self._admit(routes, versions)
+            reuse = self._reuse
+            known = {} if reuse is None else reuse.structure
+            missing = tuple(key for key in ids if key not in known)
+            routes, versions = await read_live_structure(self._conn, self._unit, missing)
+            admitted = await self._admit(routes, versions)
+            if reuse is not None:
+                reuse.remember_structure(admitted)
+                return {**{key: known[key] for key in ids if key in known}, **admitted}
+            return admitted
         routes = await read_routes(self._conn, self._unit, ids, self._time)
         versions = await read_versions(
             self._conn,

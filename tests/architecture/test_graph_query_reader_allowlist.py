@@ -110,11 +110,10 @@ _ENGINE_SQL_OWNERS = (
             "SqlGraphRead.message_keys",
             "SqlGraphRead.anchor_keys",
             "SqlGraphRead._anchor_rows",
-            "SqlGraphRead.edge_batch",
         )
     }
     | {("nora.memory.adapters.query_engine_edges", name)
-       for name in ("adjacent_ids", "adjacent_structure", "successor_keys")}
+       for name in ("adjacent_ids", "adjacent_structure", "read_edges", "successor_keys")}
     | {
         ("nora.memory.adapters.query_engine_search", name)
         for name in (
