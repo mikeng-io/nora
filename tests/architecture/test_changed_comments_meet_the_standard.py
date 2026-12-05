@@ -383,7 +383,7 @@ def test_comparison_ignores_upstream_changes_a_branch_has_not_merged(repo, capsy
     _git(repo, "branch", "topic")
     _git(repo, "switch", "-c", "upstream")
     _stage(repo, "legacy.py", "# Short.\n")
-    _stage(repo, "only-upstream.py", LONG_BLOCK)
+    _stage(repo, "only-upstream.py", LONG_BLOCK.replace("Fourth.", "Only upstream."))
     _git(repo, "commit", "-qm", "upstream edits")
     _git(repo, "switch", "topic")
     _stage(repo, "legacy.py", LONG_BLOCK + "value = 1\n")
