@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.24](https://github.com/mikeng-io/nora/compare/v7.21.23...v7.21.24) (2026-12-05)
+
+
+### Bug Fixes
+
+* **gate:** keep setup-plan placeholders out of cost capture ([7c1f75a](https://github.com/mikeng-io/nora/commit/7c1f75ab8ed4238e66dd38d45cb2dcfbe703c0f9))
+
 ## [7.21.23](https://github.com/mikeng-io/nora/compare/v7.21.22...v7.21.23) (2026-12-05)
 
 
