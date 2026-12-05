@@ -10,6 +10,7 @@ from statistics import median
 from time import monotonic
 from uuid import uuid4
 
+import pytest
 import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.engine import make_url
@@ -32,6 +33,7 @@ from tests.fixtures.graph_query_measurements import (
     _plan_work,
     _statement_count,
 )
+from tests.fixtures.graph_query_provenance import graph_query_provenance as graph_query_provenance
 from tests.fixtures.graph_query_shapes import (
     HEALTH_ROWS,
     MESSAGE_ROWS,
@@ -44,6 +46,8 @@ from tests.test_composition import owned_dependencies as owned_dependencies
 
 _BASE = "0184_presence_fix_unit"
 _WRITER = "nora-graph-cutover-writer"
+
+pytestmark = pytest.mark.usefixtures("graph_query_provenance")
 
 
 async def _revision(url, revision):
@@ -84,11 +88,58 @@ async def _compatible_insert(conn, sequence, timings=None):
                     jsonb_build_object(CAST(:message AS text), 'messages'))
         """),
     )
+    await _write_steps(conn, key, statements, timings)
+
+
+async def _write_steps(conn, values, statements, timings):
     for step, statement in statements:
         started = monotonic()
-        await conn.execute(sa.text(statement), key)
+        await conn.execute(sa.text(statement), values)
         if timings is not None:
             timings[step] = monotonic() - started
+
+
+async def _loaded_insert(conn, sequence, timings=None):
+    message_slot = 1 + (sequence * 9_973) % MESSAGE_ROWS
+    keys = {
+        "message": f"message:{message_slot}:concurrent:{sequence}",
+        "message_unit": f"cutover-{1 + message_slot % 3}",
+        "claim": f"claim:concurrent:{sequence}",
+        "edge": f"edge:concurrent:{sequence}",
+        "forget": f"forget:concurrent:{sequence}",
+    }
+    await _write_steps(conn, keys, (("claim_unit", """
+        SELECT pg_advisory_xact_lock(hashtextextended(CAST(:message_unit AS text), 190193))
+    """),), timings)
+    await _compatible_insert(conn, sequence, timings)
+    statements = (
+        ("registry_graph", """
+            INSERT INTO registry (id, unit, kind)
+            VALUES (:claim, :message_unit, 'claim'), (:edge, :message_unit, 'edge'),
+                   (:forget, :message_unit, 'item')
+        """),
+        ("claim", """
+            INSERT INTO claim (id, unit, kind, basis, state, writer, reasoning, confidence,
+                               part, exposure, content, identities)
+            VALUES (:claim, :message_unit, 'claim', 'inferred', 'live', 'cutover-writer',
+                    'told', 'low', 'fact', 'internal', '{"text":"concurrent claim"}',
+                    ARRAY['fixture-author'])
+        """),
+        ("edge", """
+            INSERT INTO edge (id, unit, kind, basis, state, writer, exposure, type, src_id, dst_id)
+            VALUES (:edge, :message_unit, 'edge', 'computed', 'live', 'cutover-writer',
+                    'internal', 'cites', :claim, :message)
+        """),
+        ("claim_hide", """
+            UPDATE claim SET state = 'hidden' WHERE id = :claim AND unit = :message_unit
+        """),
+        ("forget_request", """
+            INSERT INTO forget_request (graph_id, unit, author, identities, targets, delete_now)
+            VALUES (:forget, :message_unit, 'fixture-author', ARRAY['fixture-author'],
+                    ARRAY[CAST(:claim AS text)], false)
+        """),
+    )
+    await _write_steps(conn, keys, statements, timings)
 
 
 async def _insert_after_preparation(url):
@@ -97,7 +148,7 @@ async def _insert_after_preparation(url):
         started = monotonic()
         async with engine.begin() as conn:
             await conn.execute(sa.text(f"SET LOCAL application_name = '{_WRITER}'"))
-            await _compatible_insert(conn, 0)
+            await _loaded_insert(conn, 0)
         return monotonic() - started
     finally:
         await engine.dispose()
@@ -144,7 +195,7 @@ class WriterStats:
             self.worst = transaction
 
 
-async def _writer(url, stop, first, stats, *, write=_compatible_insert):
+async def _writer(url, stop, first, stats, *, write=_loaded_insert):
     engine = create_sql_engine(url)
     try:
         async with engine.connect() as conn:
@@ -302,7 +353,10 @@ async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
              for name in history_before.keys() | history_after.keys()}
     delta = {name: count for name, count in delta.items() if count}
     writes = stats.writes
-    overlaps = {"registry": 2 * writes, "messages": writes, "source_health": writes}
+    overlaps = {
+        "registry": 5 * writes, "messages": writes, "source_health": writes,
+        "claim": 2 * writes, "edge": writes, "forget_request": writes,
+    }
     preparation_delta = {name: delta.get(name, 0) - overlaps.get(name, 0)
                          for name in delta.keys() | overlaps.keys()}
     return Cutover(expand, backfill, indexes, analyze, ready, total, worst,

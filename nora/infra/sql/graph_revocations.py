@@ -25,6 +25,13 @@ _HIDDEN_PRESENCE = (
 )
 
 
+async def lock_claim_unit(conn: AsyncConnection, unit: str) -> None:
+    """Take the claim revocation trigger's lock before locking any source rows."""
+    await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
+        sa.func.hashtextextended(unit, 190193),
+    )))
+
+
 class RevocationsUnavailableError(ValueError):
     """Current graph revocations could not be proved for this cut."""
 

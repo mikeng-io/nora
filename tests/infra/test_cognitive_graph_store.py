@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+from datetime import UTC, datetime
 
 import pytest
 import sqlalchemy as sa
@@ -20,8 +21,11 @@ from nora.infra.sql.cognitive_graph_schema import (
     INTENTION,
     REGISTRY,
 )
+from nora.infra.sql.cognitive_graph_store import GraphWriteError
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.graph import StaleBaseError
+from tests.infra.test_item_registration import _registration
 
 _ids = itertools.count()
 
@@ -161,6 +165,75 @@ async def test_two_revisions_against_one_base_admit_exactly_one(store) -> None:
         )).scalar_one()
     assert len(ids) == 2 and "c-0" in ids
     assert registry == 2
+
+
+async def test_forget_delete_and_claim_revision_take_unit_lock_before_rows(
+    store, record_property,
+) -> None:
+    graph, engine = store
+    author, owned, other = "author", "a-owned", "z-other"
+    await graph.create(CLAIM, _row("claim", id=owned, identities=[author]))
+    await graph.create(CLAIM, _row("claim", id=other, identities=["other"]))
+    ready: asyncio.Future[int] = asyncio.get_running_loop().create_future()
+    proceed = asyncio.Event()
+
+    class PausedIntake(SqlMemoryIntake):
+        async def _try_delete(self, conn, unit, graph_id):
+            if graph_id == other:
+                ready.set_result(await conn.scalar(sa.select(sa.func.pg_backend_pid())))
+                await proceed.wait()
+            return await super()._try_delete(conn, unit, graph_id)
+
+    intake = PausedIntake(engine, _registration(), graph)
+    async with asyncio.timeout(8):
+        forget = asyncio.create_task(intake.forget(
+            unit="u", author=author, targets=(owned, other), at=datetime.now(UTC), delete_now=True,
+        ))
+        revision = None
+        reciprocal_wait = False
+        try:
+            forget_pid = await ready
+            revision = asyncio.create_task(graph.write_admission(
+                CLAIM, _row("claim", id="successor", replaces=other), (), base_state="live",
+            ))
+            async with engine.connect() as probe:
+                for _ in range(100):
+                    revise_pid = await probe.scalar(sa.text(
+                        "SELECT pid FROM pg_locks WHERE NOT granted AND locktype = 'advisory' "
+                        "AND :blocker = ANY(pg_blocking_pids(pid))"
+                    ), {"blocker": forget_pid})
+                    if revise_pid is not None:
+                        break
+                    await asyncio.sleep(0.02)
+                assert revise_pid is not None, "claim revision did not wait on the unit lock"
+                proceed.set()
+                while not forget.done() and not revision.done():
+                    reciprocal_wait = bool(await probe.scalar(sa.text(
+                        "SELECT :blocker = ANY(pg_blocking_pids(:waiter))"
+                    ), {"blocker": revise_pid, "waiter": forget_pid}))
+                    if reciprocal_wait:
+                        break
+                    await asyncio.sleep(0.01)
+            forgotten, revised = await asyncio.gather(forget, revision, return_exceptions=True)
+        finally:
+            proceed.set()
+            for task in (forget, revision):
+                if task is not None and not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+    outcomes = (forgotten, revised)
+    sqlstates = [
+        getattr(getattr(result.__cause__ or result, "orig", None), "sqlstate", None)
+        for result in outcomes if isinstance(result, Exception)
+    ]
+    record_property("claim_lock_order", {
+        "advisory_wait": True, "reciprocal_wait": reciprocal_wait, "sqlstates": sqlstates,
+    })
+    assert "40P01" not in sqlstates, (reciprocal_wait, outcomes, sqlstates)
+    assert not reciprocal_wait
+    assert not isinstance(forgotten, BaseException)
+    assert forgotten.tombstoned == (owned, other)
+    assert isinstance(revised, GraphWriteError) and not revised.commit_uncertain
 
 
 async def test_tombstone_clears_the_row_and_its_registry_row(store) -> None:
