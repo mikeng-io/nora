@@ -1,3 +1,54 @@
 # [entries."tests/path/test_file.py::test_name"] (one table per pytest node ID)
 # kind, signatures (["ExceptionType repo/file.py:line"]), cause, owner
 # added and expires (TOML dates, at most 14 days apart), source_run (CI run ID)
+
+[entries."tests/architecture/test_file_links_render_as_handles.py::test_every_message_text_in_an_fstring_is_rendered_or_exempt"]
+kind = "red"
+signatures = ["AssertionError tests/architecture/test_file_links_render_as_handles.py:489"]
+cause = "compute batching builds a model occasion from job bodies without rendering shared file links as handles"
+owner = "https://linear.app/mikeng-io/issue/NOR-99"
+added = 2026-12-05
+expires = 2026-12-19
+source_run = 47009610474
+
+[entries."tests/integration/subject/test_autonomous_causal_journey.py::test_real_app_autonomous_cognition_fire_and_later_correction[20]"]
+kind = "red"
+signatures = [
+  "AssertionError tests/integration/subject/test_causal_runtime_journey.py:49",
+  "EvidenceError nora/subject/environment.py:98",
+]
+cause = "the autonomous causal journey still makes an unrecorded Signal reads call in the isolated runtime"
+owner = "https://linear.app/mikeng-io/issue/NOR-96"
+added = 2026-12-05
+expires = 2026-12-19
+source_run = 47009610474
+
+[entries."tests/integration/subject/test_causal_runtime_journey.py::test_real_app_bridge_admission_settles_before_cancellation[g1-True]"]
+kind = "red"
+signatures = [
+  "AssertionError tests/integration/subject/test_causal_runtime_journey.py:184",
+  "AssertionError tests/integration/subject/test_causal_runtime_journey.py:49",
+]
+cause = "the bridge admission journey still posts an unrecorded Signal reads call in the isolated runtime"
+owner = "https://linear.app/mikeng-io/issue/NOR-96"
+added = 2026-12-05
+expires = 2026-12-19
+source_run = 47009610474
+
+[entries."tests/integration/subject/test_recorded_wake_runtime.py::test_real_recorded_wake_settles_and_both_judges_receive_terminal_evidence"]
+kind = "red"
+signatures = ["AssertionError tests/integration/subject/test_recorded_wake_runtime.py:139"]
+cause = "the recorded wake runtime still reports an unrecorded Signal response in the isolated runtime"
+owner = "https://linear.app/mikeng-io/issue/NOR-96"
+added = 2026-12-05
+expires = 2026-12-19
+source_run = 47009610474
+
+[entries."tests/integration/test_eval_official_entry_scoped.py::test_official_entry_composes_scoped_tool_and_records_evidence"]
+kind = "red"
+signatures = ["AssertionError tests/integration/test_eval_official_entry_scoped.py:300"]
+cause = "the scoped official entry exits before cleanly refusing a missing browser guest"
+owner = "https://linear.app/mikeng-io/issue/NOR-96"
+added = 2026-12-05
+expires = 2026-12-19
+source_run = 47009610474
