@@ -61,12 +61,19 @@ retain their declared configuration. Backend selection is a restart boundary,
 not an identity-file hot reload. See the
 [identity contract](../design/people/README.md).
 
-Configure private Kratos admin and Keto read/write URLs under
-`[identity.managed]`. They must be reachable from Nora's runtime, not just the
-operator's shell. The [pinned Ory artifacts](../../deploy/ory/README.md) include a
-disposable local/CI stack; its development mode, loopback host ports and volume
-cleanup commands are for that environment. An installed managed service needs
-its own persistent stores and private listener access.
+Set `[identity.managed] deploy_ory = true` to enable the installed Ory services.
+It defaults to false and can be enabled while the backend is still `file`.
+The installed URLs are `http://kratos:4434` (admin), `http://kratos:4433`
+(public), `http://keto:4466` (read) and `http://keto:4467` (write). The admin
+and write listeners rely on membership in the internal Ory network.
+`kratos_admin_key_env` and `keto_key_env` remain available for a future
+authenticated gateway. Store the two database passwords and four Kratos secrets
+in private `secret.toml` as shown in the example.
+
+Before rolling back to a release that predates this key, set it to false, apply
+with the current wrapper to remove the Ory containers and network, and then
+remove the key. The [installed Ory procedure](ory.md#installed-release-services)
+covers network membership, Postgres backup and moving the databases.
 
 The portal uses one configured authentication issuer, named by the deployment's
 `NORA_AUTHENTICATION_ISSUER` (default `portal`). For example, the private config

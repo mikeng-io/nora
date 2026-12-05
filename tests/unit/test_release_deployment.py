@@ -140,6 +140,8 @@ def test_failed_health_readback_preserves_the_previous_success_receipt(tmp_path,
 
     def execute(command, *, stage, output=False):
         commands.append(command)
+        if stage in ('ory-find-containers', 'ory-network'):
+            return ''
         if 'config' in command and command[0:2] == ['docker', 'compose']:
             resolved = copy.deepcopy(compose)
             resolved['name'] = 'nora'
@@ -271,7 +273,11 @@ def release_runtime(tmp_path, monkeypatch):
     fault = {}
 
     def execute(command, **kwargs):
-        if command[:2] == ['docker', 'run']:
+        if command[:3] == ['docker', 'network', 'ls']:
+            stage, stdout = 'ory-network', b''
+        elif command[:3] == ['docker', 'ps', '-aq']:
+            stage, stdout = 'ory-find-containers', b''
+        elif command[:2] == ['docker', 'run']:
             stage, stdout = 'config-validation', b''
         elif command[1] == 'ps':
             stage, stdout = 'readback', b''

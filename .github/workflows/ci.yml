@@ -459,6 +459,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
+          NORA_TEST_INSTALLED_ORY=1 uv run pytest -s -q -o junit_family=xunit1 \
+            --junitxml=backend-results/installed-ory.xml \
+            tests/unit/test_installed_ory.py tests/integration/test_installed_ory_docker.py
           uv run python - <<'PYTEST'
           import json, os, subprocess, sys
           from pathlib import Path
