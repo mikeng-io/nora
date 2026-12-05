@@ -212,12 +212,6 @@ class SqlMobilityStore(MobilityWrites):
         return sa.and_(self._build_scope(build, table),
                        ~aggregate_unavailable(table, unit=self._audience_unit))
 
-    def _related_in_build(self, build: tuple[Any, bool], row: sa.Table, related: sa.Table) -> Any:
-        if self._audience_unit is None:
-            return graph_visible(related)
-        return sa.and_(related.c.unit.is_not_distinct_from(row.c.unit),
-                       self._in_build(build, related))
-
     async def _read_scope(self, subject: str) -> tuple[int, bool]:
         return await self._read_build(), await self._legacy_allowed(subject)
 
@@ -386,6 +380,11 @@ class SqlMobilityStore(MobilityWrites):
             return []
         cutoff_ms = int(time.time() * 1000) - window_ms
         build = await self._read_scope(subject_id)
+        place_visible = graph_visible(PRESENCE_DERIVED_PLACES)
+        if self._audience_unit is not None:
+            place_visible = self._in_build(build, PRESENCE_DERIVED_PLACES) & (
+                PRESENCE_DERIVED_PLACES.c.unit.is_not_distinct_from(PRESENCE_STAYS.c.unit)
+            )
         stmt = (
             sa.select(
                 PRESENCE_STAYS.c.started_ts, PRESENCE_STAYS.c.ended_ts,
@@ -398,7 +397,7 @@ class SqlMobilityStore(MobilityWrites):
                 PRESENCE_STAYS.outerjoin(
                     PRESENCE_DERIVED_PLACES,
                     (PRESENCE_STAYS.c.place_id == PRESENCE_DERIVED_PLACES.c.id)
-                    & self._related_in_build(build, PRESENCE_STAYS, PRESENCE_DERIVED_PLACES),
+                    & place_visible,
                 )
             )
             .where(
@@ -435,6 +434,11 @@ class SqlMobilityStore(MobilityWrites):
             return {"trips": [], "corridors": []}
         cutoff_ms = int(time.time() * 1000) - window_ms
         build = await self._read_scope(subject_id)
+        corridor_visible = graph_visible(PRESENCE_CORRIDORS)
+        if self._audience_unit is not None:
+            corridor_visible = self._in_build(build, PRESENCE_CORRIDORS) & (
+                PRESENCE_CORRIDORS.c.unit.is_not_distinct_from(PRESENCE_TRIPS.c.unit)
+            )
         stmt = (
             sa.select(
                 PRESENCE_TRIPS.c.id.label("trip_id"),
@@ -453,7 +457,7 @@ class SqlMobilityStore(MobilityWrites):
                 PRESENCE_TRIPS.outerjoin(
                     PRESENCE_CORRIDORS,
                     (PRESENCE_TRIPS.c.corridor_id == PRESENCE_CORRIDORS.c.id)
-                    & self._related_in_build(build, PRESENCE_TRIPS, PRESENCE_CORRIDORS),
+                    & corridor_visible,
                 )
             )
             .where(

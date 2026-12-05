@@ -44,13 +44,14 @@
   {
     "module": "evals.journey_graph",
     "symbol": "JourneyGraph._intention",
-    "fingerprint": "eb6948f2bdd32b80692a",
+    "fingerprint": "0b8770a2ea09ae9017f2",
     "count": 1,
     "tables": "intention, E (raw SQL)",
     "purpose": "Read declared intent and closure/witness",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_intention_ending_requires_the_expected_ending_and_witness."
+    "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_intention_ending_requires_the_expected_ending_and_witness.",
+    "replaces": "eb6948f2bdd32b80692a"
   },
   {
     "module": "evals.journey_graph",
@@ -268,12 +269,13 @@
   {
     "module": "nora.infra.sql.aggregate_crossings",
     "symbol": "SqlAggregateCrossings.publish_crossings",
-    "fingerprint": "119787c707d04b79e39c",
+    "fingerprint": "8041fbe1dbedb5bd6e68",
     "count": 1,
     "tables": "presence_stays",
     "purpose": "Crossings by tick with deduped stimuli; time index matters. **Cross-unit workflow.** Group source placements by authorized unit and publish the selected crossings locally.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "guarded",
+    "reachable_from": null,
+    "replaces": "119787c707d04b79e39c"
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
@@ -1816,11 +1818,15 @@
   {
     "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore._build_scope",
-    "fingerprint": "3959d30c165b056de524",
+    "fingerprint": "96f1171861daeb59c087",
     "count": 1,
     "approved_rewrite": "held-rollup-coverage",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "replaces": "3959d30c165b056de524",
+    "replacement_reason": "The placement-only witness considers just the requesting unit for legacy fallback and retains a revoked scoped copy as a blocker.",
+    "excuse": "operational-metadata",
+    "proof": "The aggregate alias projects only unit for one build and subject. A revoked scoped copy must still displace the unplaced aggregate."
   },
   {
     "module": "nora.infra.sql.mobility",
@@ -1854,12 +1860,14 @@
   {
     "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore.place_by_id",
-    "fingerprint": "1b054f160a1d86c6b5ba",
+    "fingerprint": "7ee2cec29340348867a4",
     "count": 1,
     "tables": "presence_derived_places",
     "purpose": "Exact computed place and owner",
     "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "1b054f160a1d86c6b5ba",
+    "replacement_reason": "An exact place can resolve only inside the room's unit or a uniquely eligible legacy placement."
   },
   {
     "module": "nora.infra.sql.mobility",
@@ -1909,12 +1917,14 @@
   {
     "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore.stays_for_subject_window",
-    "fingerprint": "65fddffc19991e6c3c64",
+    "fingerprint": "e359ddfefeb969959c18",
     "count": 1,
     "tables": "presence_stays, presence_derived_places",
     "purpose": "Recent bounded spans and their parent places",
     "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "65fddffc19991e6c3c64",
+    "replacement_reason": "A stay can carry a joined place only from the same unit and a visible held build."
   },
   {
     "module": "nora.infra.sql.mobility",
@@ -1938,12 +1948,14 @@
   {
     "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore.trips_with_corridors",
-    "fingerprint": "a1e0265d895f258cd977",
+    "fingerprint": "d4cc84c675c3ff5059d0",
     "count": 1,
     "tables": "presence_trips, presence_corridors",
     "purpose": "Portal window and corridor join",
     "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "a1e0265d895f258cd977",
+    "replacement_reason": "A trip can carry a joined corridor only from the same unit and a visible held build."
   },
   {
     "module": "nora.infra.sql.mobility",
@@ -3477,13 +3489,14 @@
   {
     "module": "nora.memory.adapters.admission_rows",
     "symbol": "SqlAdmissionRows._batch",
-    "fingerprint": "8d1148b657040dc4f7c3",
+    "fingerprint": "f485fa17eac43e96ed1e",
     "count": 1,
     "tables": "R and dynamic G via _select",
     "purpose": "Requested exact IDs grouped by source; validate superseded/hidden facts",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "E6 port dispatch could not be ruled out by the source audit."
+    "proof": "E6 port dispatch could not be ruled out by the source audit.",
+    "replaces": "8d1148b657040dc4f7c3"
   },
   {
     "module": "nora.memory.adapters.admission_rows",
@@ -3492,7 +3505,7 @@
     "count": 1,
     "tables": "R and dynamic G via _select",
     "purpose": "Requested exact IDs grouped by source; validate superseded/hidden facts",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
     "proof": "SQL execution traced through tests/infra/test_graph_debrief.py::test_debrief_opens_a_finding_child_with_a_serves_edge."
   },
@@ -3514,7 +3527,7 @@
     "count": 1,
     "tables": "Dynamic G, messages, graph_stimulus",
     "purpose": "Source-specific projection and witness information",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets."
   },
@@ -3525,7 +3538,7 @@
     "count": 1,
     "tables": "Dynamic G, messages, graph_stimulus",
     "purpose": "Source-specific projection and witness information",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets."
   },
@@ -3554,13 +3567,14 @@
   {
     "module": "nora.memory.adapters.admission_store",
     "symbol": "_lesson_inventory",
-    "fingerprint": "a6834e469c3aba9076eb",
+    "fingerprint": "fa52d8593194094ce2b6",
     "count": 1,
     "tables": "claim",
     "purpose": "All current lesson heads for law at admission",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "Reachable or conservatively retained through composed E6 call targets.",
+    "replaces": "a6834e469c3aba9076eb"
   },
   {
     "module": "nora.memory.adapters.claim_support",
@@ -4070,24 +4084,26 @@
   {
     "module": "nora.memory.adapters.graph_clock",
     "symbol": "SqlDueSchedules._expiries",
-    "fingerprint": "552818a8c7ab003b37dd",
+    "fingerprint": "3ea983eafb58f4c5612d",
     "count": 1,
     "tables": "claim, graph_stimulus",
     "purpose": "Due claim range and anti-join before publish. **Cross-unit workflow.** For each configured unit, check its own unpublished expiries and write their occurrences.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "Reachable or conservatively retained through composed E6 call targets.",
+    "replaces": "552818a8c7ab003b37dd"
   },
   {
     "module": "nora.memory.adapters.graph_clock",
     "symbol": "SqlDueSchedules._intentions",
-    "fingerprint": "11fdfc40bf32c6755d77",
+    "fingerprint": "649956a16be861f7fd5d",
     "count": 1,
     "tables": "intention",
     "purpose": "Cross-unit schedule evidence and lock-before-publish. **Cross-unit workflow.** For each configured unit, page its schedules and publish only that unit\u2019s occurrences.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "Reachable or conservatively retained through composed E6 call targets.",
+    "replaces": "11fdfc40bf32c6755d77"
   },
   {
     "module": "nora.memory.adapters.graph_clock",
@@ -4114,24 +4130,26 @@
   {
     "module": "nora.memory.adapters.graph_clock",
     "symbol": "next_clock_publication",
-    "fingerprint": "c5749f8b5a53bc607f76",
+    "fingerprint": "0444ed143998256c3a5c",
     "count": 1,
     "tables": "claim, intention, graph_stimulus",
     "purpose": "Minimum expiry plus unit occurrences and upcoming recurring heads",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_runner.py::test_a_wait_that_never_settles_is_an_error."
+    "proof": "SQL execution traced through tests/integration/subject/test_eval_runner.py::test_a_wait_that_never_settles_is_an_error.",
+    "replaces": "c5749f8b5a53bc607f76"
   },
   {
     "module": "nora.memory.adapters.graph_clock",
     "symbol": "next_clock_publication",
-    "fingerprint": "dfc9d9c252dccc58b8b0",
+    "fingerprint": "57d48a4023963779e645",
     "count": 1,
     "tables": "claim, intention, graph_stimulus",
     "purpose": "Minimum expiry plus unit occurrences and upcoming recurring heads",
-    "guard": "excused",
-    "excuse": "operational-metadata",
-    "proof": "Returns the minimum unpublished expiry time to advance the semantic clock."
+    "guard": "guarded",
+    "proof": "Returns the minimum unpublished expiry time to advance the semantic clock.",
+    "replaces": "dfc9d9c252dccc58b8b0",
+    "replacement_reason": "The earliest pending claim expiry excludes revoked claims before advancing the trial."
   },
   {
     "module": "nora.memory.adapters.graph_search",
@@ -4867,13 +4885,14 @@
   {
     "module": "nora.memory.adapters.verify",
     "symbol": "_Batch.due_intention_heads",
-    "fingerprint": "3930b098216e07653cca",
+    "fingerprint": "793308460a570886dbce",
     "count": 1,
     "tables": "intention, entity, E",
     "purpose": "Cross-unit current due heads; owner and budget needed. **Cross-unit workflow.** Open a mechanical context per configured unit and traverse each unit\u2019s due heads only.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "Reachable or conservatively retained through composed E6 call targets.",
+    "replaces": "3930b098216e07653cca"
   },
   {
     "module": "nora.memory.adapters.verify",
@@ -4915,7 +4934,7 @@
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Target owner and all pending observations for next scheduling decision. **Cross-unit workflow.** Owner and pending work stay in the named unit. Global capacity comes from the per-unit _history count.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
     "proof": "SQL execution traced through tests/integration/subject/test_eval_runner.py::test_a_wait_that_never_settles_is_an_error."
   },
@@ -4926,7 +4945,7 @@
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligibility, history and the locked stimulus selection stay pinned. The write is to graph_stimulus_claim. **Cross-unit workflow.** Own selection stays in group.unit. Global capacity comes from the per-unit _history count.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
     "proof": "SQL execution traced through tests/infra/test_wake_pass.py::test_a_closed_wake_closes_its_whole_set."
   },
@@ -4937,7 +4956,7 @@
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligibility, history and the locked stimulus selection stay pinned. The write is to graph_stimulus_claim. **Cross-unit workflow.** Own selection stays in group.unit. Global capacity comes from the per-unit _history count.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
     "proof": "SQL execution traced through tests/infra/test_wake_pass.py::test_a_closed_wake_closes_its_whole_set."
   },
@@ -4948,20 +4967,21 @@
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligible room/unit groups and pending summaries. **Cross-unit workflow.** Read due groups in each configured unit and merge scalar scheduling keys for the existing global order.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
     "proof": "SQL execution traced through tests/infra/test_wake_pass.py::test_a_closed_wake_closes_its_whole_set."
   },
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "_available",
-    "fingerprint": "04839537c98fe1fe7e60",
+    "fingerprint": "a8ef356e3c9ecba040cd",
     "count": 1,
     "tables": "graph_stimulus + graph_stimulus_claim",
     "purpose": "Pending join by unit and occurrence; age/attempt policies. **Cross-unit workflow.** Each mechanical wake caller supplies its current unit, including group discovery.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "Reachable or conservatively retained through composed E6 call targets.",
+    "replaces": "04839537c98fe1fe7e60"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
