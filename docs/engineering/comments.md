@@ -67,10 +67,11 @@ as “no longer than three lines” states a bound.
   the same path on the incoming side also carries once, using `MERGE_HEAD` for
   a staged merge and `origin/master` for a base comparison when the ref resolves.
 - Run `python -m scripts.check_comments --staged` for the Git index or
-  `python -m scripts.check_comments --base REV` to compare the current commit to
-  a base. The pre-commit hook checks the index. The pull-request contracts job
-  compares with the PR base. Exit 1 means a violation and exit 2 means the
-  check could not determine the result.
+  `python -m scripts.check_comments --base REV` to check changes since the common
+  ancestor. Pre-commit enforces on every branch. The pull-request check gates
+  `master` and reports violations as annotations and job-summary warnings on
+  other targets passed via `--base-ref NAME`. Without that option the check
+  enforces. Exit 2 always marks an unreadable, unparseable, or unresolved input.
 - Add `--report` for measurement only. With no revision or index argument it
   compares the current commit with its first parent. The report counts non-blank
   inserted and replacement lines per language, including full-line comments

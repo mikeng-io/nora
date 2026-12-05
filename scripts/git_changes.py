@@ -69,7 +69,8 @@ class BlobReader:
 
     def get(self, revision: str | None, path: str) -> bytes | None:
         """Read a blob, or return None when the path is absent."""
-        request = os.fsencode(f"{revision or ''}:{path}")
+        prefix = f"{revision}:" if revision else ":0:"
+        request = os.fsencode(prefix + path)
         stdin, stdout = self.process.stdin, self.process.stdout
         if stdin is None or stdout is None:
             raise ValueError("Git blob connection has no pipes")

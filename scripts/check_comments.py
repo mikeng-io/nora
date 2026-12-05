@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import html
 import io
 import os
 import re
@@ -16,6 +17,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from scripts.comment_lexer import go_comments, js_comments, line_end
 from scripts.comment_tools import Function, ToolDocstrings
 from scripts.git_changes import BlobReader, changed_files, git
 from scripts.log_markers import LOG_MARKER
@@ -33,31 +35,26 @@ LIMITS = {"comment block": 3, "private function": 1, "public function": 3, "clas
 CONTENT_RULES = {
     "log marker": LOG_MARKER,
     "history": re.compile(
-        r"\b(?:(?<!is )(?<!are )(?<!be )(?<!being )used to|previously|formerly|"
+        r"\b(?:used to be|(?:i|we|you|it|he|she|they) used to|formerly|"
+        r"previously (?:was|were|had|did)|"
         r"was (?:renamed|moved|removed))\b",
         re.I,
     ),
     "review or incident": re.compile(
-        r"\b(?:the reviewer found|found in review|the fix|"
-        r"(?<!linear )(?<!logistic )regression|incident)\b"
+        r"\b(?:the reviewer found|found in review|"
+        r"(?:the|reported an?|caused an?) (?:regression|incident))\b"
         r"(?![-_]| (?:analysis|coefficient|id|identifier|key|number|table|type|model))",
         re.I,
     ),
     "measurement narrative": re.compile(
-        r"\b(?:we saw|benchmarked|(?:we|I|was|were) measured)\b"
-        r"|^measured\s+(?!in\b|from\b|by\b)",
+        r"\b(?:we saw|benchmarked|(?:we|I) measured)\b"
+        r"|^measured\s+\d",
         re.I,
     ),
     "named test": re.compile(r"(?:\btests/[\w./-]+\.py\b|::test_\w+\b)"),
     "work item": re.compile(r"(?<![\w-])(?:TODO|FIXME|XXX|HACK)(?![\w-])"),
 }
 _STRING_START = re.compile(r"(?i)[ru]*('''|\"\"\"|['\"])")
-_SLASH = re.compile(
-    r"""(?P<quote>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')"""
-    r"|(?P<raw>`(?:\\[\s\S]|[^`\\])*`)"
-    r"|(?P<line>//[^\n]*)|(?P<block>/\*[\s\S]*?\*/)|(?P<open>/\*)"
-    r"""|/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\n\\\["'])+/[dgimsuvy]*"""
-)
 _TOML = re.compile(
     r'"{3}(?:\\[\s\S]|"(?!"{2})|[^"\\])*"{3,5}'
     r"|'{3}[\s\S]*?'{3,5}"
@@ -199,26 +196,29 @@ def _python(path: str, text: str, tools: Callable[[], set[int]], *, report_only:
 def _other(text: str, language: str) -> Source:
     if language == "TOML":
         tomllib.loads(text)
-    lexer = _TOML if language == "TOML" else _SLASH
+        spans = ((tok.start(), tok.end(), True) for tok in _TOML.finditer(text) if tok.lastgroup)
+    else:
+        spans = go_comments(text) if language == "Go" else js_comments(text)
     comments: dict[int, Line] = {}
-    row, last = 1, 0
-    for token in lexer.finditer(text):
-        gap = text[last : token.start()]
-        row += gap.count("\n")
-        raw = token[0]
-        start = text.rfind("\n", 0, token.start()) + 1
-        if token.lastgroup == "open":
+    row, last, occupied = 1, 0, False
+    for start, end, closed in spans:
+        row += text.count("\n", last, start)
+        if (newline := text.rfind("\n", last, start)) >= 0:
+            last, occupied = newline + 1, False
+        if not closed:
             raise ValueError(f"line {row}: unterminated block comment")
-        if token.lastgroup in {"line", "block"} and not text[start : token.start()].strip():
-            end = text.find("\n", token.end())
-            tail = text[token.end() : end if end >= 0 else len(text)]
-            if not tail.strip():
-                for offset, part in enumerate(raw.split("\n")):
-                    prose = part.lstrip().removeprefix("//").removeprefix("#")
-                    prose = prose.removeprefix("/*").removesuffix("*/").lstrip().removeprefix("*")
-                    comments[row + offset] = Line(row + offset, part, prose)
+        raw = text[start:end]
+        if (
+            not occupied
+            and not text[last:start].strip()
+            and not text[end : line_end(text, end)].strip()
+        ):
+            for offset, part in enumerate(raw.split("\n")):
+                prose = part.lstrip().removeprefix("//").removeprefix("#")
+                prose = prose.removeprefix("/*").removesuffix("*/").lstrip().removeprefix("*")
+                comments[row + offset] = Line(row + offset, part, prose)
         row += raw.count("\n")
-        last = token.end()
+        last, occupied = end, True
     return Source(text.split("\n"), comments, _groups(comments), [])
 
 
@@ -374,18 +374,38 @@ def _scan(
     return pending
 
 
-def _check(root: Path, base: str | None, *, report: bool, report_only: bool) -> int:
+def _check(
+    root: Path, base: str | None, *, report: bool, report_only: bool, warn_only: bool
+) -> int:
     if base is not None:
         try:
-            base = _resolve_ref(root, base)
+            revision = _resolve_ref(root, base)
+            base = git(root, "merge-base", revision, "HEAD").decode().strip()
         except ValueError as exc:
             raise ValueError(f"cannot resolve base {base!r}: {exc}") from exc
     with BlobReader(root) as blobs:
         pending = _scan(root, base, blobs, report=report, report_only=report_only)
+    if warn_only:
+        _warn(pending)
+        return 0
     for path, hit in pending:
         location = f"{path}:{hit.line}"
         print(f"{location}: {hit.message} (docs/engineering/comments.md)", file=sys.stderr)
     return int(bool(pending))
+
+
+def _warn(pending: list[tuple[str, Violation]]) -> None:
+    if not pending:
+        return
+    rows = ["### Comment standard warnings", ""]
+    for path, hit in pending:
+        display = path.replace("\r", r"\r").replace("\n", r"\n")
+        escaped = path.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        escaped = escaped.replace(":", "%3A").replace(",", "%2C")
+        message = f"{hit.message} (docs/engineering/comments.md)"
+        print(f"::warning file={escaped},line={hit.line}::{message}")
+        rows.append(f"- <code>{html.escape(display)}:{hit.line}</code> {html.escape(message)}")
+    _append_summary("\n".join(rows) + "\n")
 
 
 def _report(totals: dict[str, Counter[str]]) -> None:
@@ -405,6 +425,10 @@ def _report(totals: dict[str, Counter[str]]) -> None:
         )
     report = "\n".join(rows) + "\n"
     print(report, end="")
+    _append_summary(report)
+
+
+def _append_summary(report: str) -> None:
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         try:
             with Path(summary).open("a", encoding="utf-8") as handle:
@@ -418,16 +442,25 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--base", metavar="REV")
     scope.add_argument("--staged", action="store_true")
+    parser.add_argument("--base-ref", metavar="NAME")
     parser.add_argument(
         "--report", action="store_true", help="show density without checking limits"
     )
     args = parser.parse_args(argv)
     if not (args.base is not None or args.staged or args.report):
         parser.error("specify --base, --staged or --report")
+    if args.base_ref is not None and args.base is None:
+        parser.error("--base-ref requires --base")
     base = None if args.staged else args.base if args.base is not None else "HEAD^"
     try:
         report = args.report or bool(os.environ.get("GITHUB_STEP_SUMMARY"))
-        return _check(root or Path.cwd(), base, report=report, report_only=args.report)
+        return _check(
+            root or Path.cwd(),
+            base,
+            report=report,
+            report_only=args.report,
+            warn_only=args.base_ref not in (None, "master"),
+        )
     except (ValueError, OSError, RecursionError) as exc:
         print(f"check_comments: {exc}", file=sys.stderr)
         return 2

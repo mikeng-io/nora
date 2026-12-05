@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from scripts.check_comments import main
+from scripts.comment_lexer import js_comments
 
 ROOT = Path(__file__).resolve().parents[2]
 LONG_BLOCK = "# First.\n# Second.\n# Third.\n# Fourth.\n"
@@ -103,12 +104,12 @@ def test_only_the_catalog_registered_callable_has_no_length_limit(repo, capsys):
 
 
 def test_rename_carries_a_violation_but_editing_the_block_does_not(repo, capsys):
-    _stage(repo, "old.py", LONG_BLOCK + "# Previously open.\n")
+    _stage(repo, "old.py", LONG_BLOCK + "# It used to be open.\n")
     _git(repo, "commit", "-qm", "legacy")
     _git(repo, "mv", "old.py", "new.py")
     _git(repo, "commit", "-qm", "rename")
     assert main(["--base", "HEAD^"], root=repo) == 0
-    _stage(repo, "new.py", LONG_BLOCK.replace("Third.", "Changed.") + "# Previously open.\n")
+    _stage(repo, "new.py", LONG_BLOCK.replace("Third.", "Changed.") + "# It used to be open.\n")
     _git(repo, "commit", "-qm", "edit")
     assert main(["--base", "HEAD^^"], root=repo) == 1
     assert capsys.readouterr().err.splitlines() == [
@@ -117,17 +118,17 @@ def test_rename_carries_a_violation_but_editing_the_block_does_not(repo, capsys)
 
 
 def test_move_carries_each_violation_once_across_changed_files(repo, capsys):
-    _stage(repo, "old.py", LONG_BLOCK + "# Previously open.\nold = 1\n")
+    _stage(repo, "old.py", LONG_BLOCK + "# It used to be open.\nold = 1\n")
     _git(repo, "commit", "-qm", "legacy")
     _stage(repo, "old.py", "old = 1\n")
     moved = (
         "def wrapper():\n"
-        + "".join(f"    {line}\n" for line in (LONG_BLOCK + "# Previously open.\n").splitlines())
+        + "".join(f"    {line}\n" for line in (LONG_BLOCK + "# It used to be open.\n").splitlines())
         + "    return 1\n"
     )
     _stage(repo, "new.py", moved)
     assert main(["--staged"], root=repo) == 0
-    _stage(repo, "new.py", moved.replace("Previously open.", "Formerly open."))
+    _stage(repo, "new.py", moved.replace("It used to be open.", "Formerly open."))
     assert main(["--staged"], root=repo) == 1
     assert "new.py:6: history" in capsys.readouterr().err
 
@@ -325,7 +326,188 @@ def test_enforcement_is_wired_to_the_changed_scope(entry):
         assert any(
             step.get("if") == "github.event_name == 'pull_request'"
             and step.get("env", {}).get("BASE_SHA") == "${{ github.event.pull_request.base.sha }}"
-            and step["run"] == 'uv run python -m scripts.check_comments --base "$BASE_SHA"'
+            and step["env"]["BASE_REF"] == "${{ github.event.pull_request.base.ref }}"
+            and "${{" not in step["run"]
+            and step["run"]
+            == ('uv run python -m scripts.check_comments --base "$BASE_SHA" --base-ref "$BASE_REF"')
             for step in workflow["jobs"]["contracts"]["steps"]
             if "run" in step
         )
+
+
+@pytest.mark.parametrize("ref, expected", [("master", 1), ("integration", 0)])
+def test_target_branch_selects_enforcement_or_warnings(repo, capsys, monkeypatch, ref, expected):
+    _stage(repo, "sample.py", LONG_BLOCK)
+    _git(repo, "commit", "-qm", "add comments")
+    summary = repo / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    assert main(["--base", "HEAD^", "--base-ref", ref], root=repo) == expected
+    captured = capsys.readouterr()
+    if expected:
+        assert "sample.py:1: comment block" in captured.err
+        assert "::warning" not in captured.out
+    else:
+        assert "::warning file=sample.py,line=1::comment block has 4 lines" in captured.out
+        assert "sample.py:1</code> comment block" in summary.read_text()
+
+
+def test_warning_mode_preserves_a_head_parse_error(repo, capsys):
+    _stage(repo, "bad.py", "def invalid(:\n")
+    _git(repo, "commit", "-qm", "invalid")
+    assert main(["--base", "HEAD^", "--base-ref", "integration"], root=repo) == 2
+    assert "bad.py" in capsys.readouterr().err
+
+
+def test_base_ref_requires_an_explicit_base(repo, capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["--staged", "--base-ref", "integration"], root=repo)
+    assert exc.value.code == 2
+    assert "--base-ref requires --base" in capsys.readouterr().err
+
+
+def test_warning_escapes_path_as_one_annotation_property(repo, capsys):
+    _stage(repo, "comma,percent%::name\n::error.py", LONG_BLOCK)
+    _git(repo, "commit", "-qm", "add comments in a path with delimiters")
+    assert main(["--base", "HEAD^", "--base-ref", "integration"], root=repo) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1].startswith(
+        "::warning file=comma%2Cpercent%25%3A%3Aname%0A%3A%3Aerror.py,line=1::comment block"
+    )
+    assert sum(line.startswith("::warning") for line in lines) == 1
+    assert not any(line.startswith("::error") for line in lines)
+
+
+def test_comparison_ignores_upstream_changes_a_branch_has_not_merged(repo, capsys):
+    _stage(repo, "legacy.py", LONG_BLOCK)
+    _git(repo, "commit", "-qm", "carry legacy")
+    _git(repo, "branch", "topic")
+    _git(repo, "switch", "-c", "upstream")
+    _stage(repo, "legacy.py", "# Short.\n")
+    _stage(repo, "only-upstream.py", LONG_BLOCK)
+    _git(repo, "commit", "-qm", "upstream edits")
+    _git(repo, "switch", "topic")
+    _stage(repo, "legacy.py", LONG_BLOCK + "value = 1\n")
+    _git(repo, "commit", "-qm", "edit branch code")
+    assert main(["--base", "upstream"], root=repo) == 0
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    ("source", "hit"),
+    [
+        ("# Token used to verify signatures.\n", "It used to be open."),
+        ("# This field is not used to route turns.\n", "They used to route turns."),
+        ("# Return the previously cached response.\n", "It previously was open."),
+        (
+            "# Return the household label when the fix sits inside a saved place.\n",
+            "Found in review.",
+        ),
+        ('"""The difference is\nmeasured against the wire payload."""\n', "Measured 40 retries."),
+        ("# Keep a regression test with the adapter.\n", "Handle the regression."),
+        ("# Nothing was measured when the read fails.\n", "We measured 40 retries."),
+    ],
+    ids=[
+        "token-purpose",
+        "negative-purpose",
+        "cached-response",
+        "location-fix",
+        "wrapped-unit",
+        "regression-test",
+        "passive-binding",
+    ],
+)
+def test_ordinary_comment_prose_does_not_match_narrative_rules(repo, capsys, source, hit):
+    _stage(repo, "sample.py", source)
+    assert main(["--staged"], root=repo) == 0
+    assert capsys.readouterr().err == ""
+    _stage(repo, "sample.py", f"# {hit}\n")
+    assert main(["--staged"], root=repo) == 1
+    assert "sample.py:1:" in capsys.readouterr().err
+
+
+def test_go_raw_string_ending_in_backslash_exposes_following_comments(repo, capsys):
+    source = "package main\nvar a = `\\`\n" + "// TODO: note.\n" * 4 + "var next = `tail`\n"
+    _stage(repo, "sample.go", source)
+    assert main(["--staged"], root=repo) == 1
+    assert "sample.go:3: comment block has 4 lines" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "export const ratio = a / b; // don't strip /* glob\n",
+        'const re = /"/; // note " /*\n',
+        "const x = a / b; /*\n// First.\n// Second.\n// Third.\n// Fourth.\n*/\n",
+    ],
+    ids=["division-before-apostrophe", "regex-containing-quote", "division-before-inline-block"],
+)
+def test_javascript_ignores_inline_comments_after_division_and_regex(repo, capsys, source):
+    _stage(repo, "sample.js", source)
+    assert main(["--staged"], root=repo) == 0
+    assert capsys.readouterr().err == ""
+    _stage(repo, "sample.js", source + "// TODO: note.\n")
+    assert main(["--staged"], root=repo) == 1
+    assert "work item" in capsys.readouterr().err
+
+
+def test_adversarial_regex_candidate_preserves_comments_after_the_line(repo, capsys):
+    _stage(repo, "sample.js", "/[" * 20_000 + "\n// TODO: note.\n")
+    assert main(["--staged"], root=repo) == 1
+    assert "sample.js:2: work item" in capsys.readouterr().err
+
+
+def test_adversarial_regex_candidate_has_a_linear_character_budget():
+    class CountedText(str):
+        reads = 0
+
+        def __getitem__(self, key):
+            value = super().__getitem__(key)
+            self.reads += len(value)
+            return value
+
+    source = CountedText("/[" * 100_000 + "\n// note.\n")
+    assert list(js_comments(source)) == [(200_001, 200_009, True)]
+    assert 200_000 <= source.reads <= len(source) + 16
+
+
+@pytest.mark.parametrize("dependency", ["package", "external"])
+def test_registered_callable_resolution_handles_packages_and_external_imports(
+    repo, capsys, dependency
+):
+    _stage(repo, CATALOG, '_KEY_ORDER = ["render_view"]\n')
+    if dependency == "package":
+        _stage(
+            repo,
+            "nora/example/adapters/tools/handlers/__init__.py",
+            'def render():\n    """First.\n    Second.\n    Third.\n    Fourth."""\n',
+        )
+        imports = "from .handlers import render\n"
+        call = "render"
+        helper = ""
+        expected = 0
+    else:
+        imports = "from functools import partial\n"
+        call = "partial(str, 'value')"
+        helper = 'def _helper():\n    """First.\n    Second."""\n    return 1\n'
+        expected = 1
+    _stage(
+        repo,
+        REGISTRAR,
+        "from nora.agent.toolkit.spec import _spec\n"
+        + imports
+        + helper
+        + f'def build():\n    return _spec("render_view", {call})\n',
+    )
+    assert main(["--staged"], root=repo) == expected
+    if expected:
+        assert "private function has 2 lines" in capsys.readouterr().err
+
+
+def test_staged_path_can_start_with_a_merge_stage_number(repo, capsys):
+    _stage(repo, "0:entry.py", LONG_BLOCK)
+    _stage(repo, "3:entry.py", LONG_BLOCK)
+    assert main(["--staged"], root=repo) == 1
+    assert {line.split(":1:")[0] for line in capsys.readouterr().err.splitlines()} == {
+        "0:entry.py",
+        "3:entry.py",
+    }

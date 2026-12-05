@@ -68,8 +68,14 @@ class ToolDocstrings:
                 continue
             stem = path.removesuffix(".py").replace("/", ".")
             module = resolve_name("." * node.level + (node.module or ""), stem.rpartition(".")[0])
-            target = module.replace(".", "/") + ".py"
-            return self._resolve(target, (self._tree(target),), ast.Name(id=alias.name), seen)
+            stem = module.replace(".", "/")
+            for target in (f"{stem}.py", f"{stem}/__init__.py"):
+                if target not in self.trees:
+                    data = self.blobs.get(self.revision, target)
+                    if data is None:
+                        continue
+                    self.trees[target] = ast.parse(data, filename=target)
+                return self._resolve(target, (self.trees[target],), ast.Name(id=alias.name), seen)
         return set()
 
     def _resolve(
