@@ -37,8 +37,8 @@
   {
     "name": "cache hits cannot bypass host admission",
     "file": "scripts/gate.py",
-    "old": "with host_lease(LOCK_PATH, os.environ.pop(_GENERATION_ENV, None)) as generation:",
-    "new": "with host_lease(LOCK_PATH.with_suffix(\".bypass\"), os.environ.pop(_GENERATION_ENV, None)) as generation:",
+    "old": "LOCK_PATH, os.environ.pop(_GENERATION_ENV, None), exclusive=exclusive,",
+    "new": "LOCK_PATH.with_suffix(\".bypass\"), os.environ.pop(_GENERATION_ENV, None), exclusive=exclusive,",
     "target": "tests/integration/test_gate_receipt.py::test_a_cached_success_still_requires_host_admission"
   },
   {
@@ -96,5 +96,12 @@
     "old": "if size > MAX_INPUT_BYTES:",
     "new": "if False:",
     "target": "tests/integration/test_gate_receipt.py::test_unsupported_directory_inputs_refuse_reuse_without_checks[bytes]"
+  },
+  {
+    "name": "full make gate reserves all slots",
+    "old": "exclusive = full",
+    "new": "exclusive = False",
+    "target": "tests/integration/test_gate_receipt.py::test_gate_reserves_all_slots_only_when_selection_may_reach_timing_tests",
+    "file": "scripts/gate.py"
   }
 ]
