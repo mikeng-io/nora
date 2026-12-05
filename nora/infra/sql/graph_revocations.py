@@ -15,7 +15,7 @@ from sqlalchemy.sql.selectable import NamedFromClause
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, GRAPH_SEARCH
 from nora.infra.sql.engine import create_readonly_sql_engine
-from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 _MARK = "_source_mark"
@@ -363,3 +363,8 @@ def visible_message_parent() -> sa.ColumnElement[bool]:
     message = MESSAGES.c
     return sa.and_(message.id.is_not(None), message.state == "live", message.hidden_at.is_(None),
                    graph_visible(MESSAGES))
+
+
+def visible_media() -> sa.ColumnElement[bool]:
+    return ~sa.func.nora_graph_revoked(sa.null(), sa.null(), MEDIA_OBJECTS.name,
+                                      MEDIA_OBJECTS.c.sha256)

@@ -78,7 +78,7 @@ from nora.domain.social_stream import (
     cursor_is_bad,
 )
 from nora.infra.sql.blob_refs import held_elsewhere
-from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.graph_revocations import graph_visible, visible_media
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.schema import (
     BLOB_TOMBSTONE,
@@ -778,7 +778,7 @@ class SqlSocialStreamStore(SocialItemWrites):
                 r.sha256: "\n".join(part for part in (r.title, r.description) if part)
                 for r in await conn.execute(
                     sa.select(m.c.sha256, m.c.title, m.c.description)
-                    .where(m.c.sha256.in_(shas)),
+                    .where(m.c.sha256.in_(shas), visible_media()),
                 )
             } if shas else {}
             # The rows are readable already; their latest counts, if any.
