@@ -23,9 +23,12 @@ from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.debrief_store import SqlDebriefStore
 from nora.memory.adapters.tools.intentions import _make_intention_commit
 from nora.memory.domain.acts import Act, ActIdentity
+from nora.memory.domain.debrief import DebriefObligation
 from nora.memory.wire import admission
 from nora.obs.metrics import Metrics
 from nora.testing.room_slots import FakeRoomSlots
+from tests.fixtures.graph_query_measurements import _statement_count
+from tests.infra.test_called_pass_context import called as called
 from tests.infra.test_cognitive_graph_admission import PASS, _rows
 from tests.infra.test_condition_matcher import _health
 from tests.infra.test_pass_assembly import _assembler
@@ -108,6 +111,22 @@ async def send(acts, authority=AUTHORITY):
     await acts.observe(act, Outcome("done", {"text": "Saved send"}))
     return next(item.id for item in await acts.read_pass_items(UNIT, CONTEXT.pass_id)
                 if item.kind == "send_outcome")
+
+
+async def test_debrief_full_store_statement_budget(scenario, called, record_property):
+    _, _, message_id, now = called
+    dependencies, acts = wiring(scenario)
+    item_id = await send(acts)
+    row = DebriefObligation(
+        UNIT, f"signal:{ROOM}", CONTEXT.pass_id, "called", None, now, message_id, message_id,
+    )
+    with _statement_count(scenario.engine) as statements:
+        data, assembled = await graph_debrief._input(dependencies, row, dependencies.clock())
+    assert item_id in data.items and assembled.status != "unavailable"
+    floor = next(block for block in assembled.blocks if block.name == "debrief_messages")
+    assert "An addressing message" in str(floor.body)
+    record_property("debrief_statements", len(statements))
+    assert len(statements) <= 10, [" ".join(sql.split())[:175] for sql, _ in statements]
 
 
 async def run(w, authority=AUTHORITY):
