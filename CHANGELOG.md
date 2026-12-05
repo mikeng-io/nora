@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.16](https://github.com/mikeng-io/nora/compare/v7.21.15...v7.21.16) (2026-12-05)
+
+
+### Maintenance
+
+* verify complete backend failures against a known-red ledger ([3a318d7](https://github.com/mikeng-io/nora/commit/3a318d751f4495e4351530e55acb9654bb45a7bb))
+
 ## [7.21.15](https://github.com/mikeng-io/nora/compare/v7.21.14...v7.21.15) (2026-12-05)
 
 
