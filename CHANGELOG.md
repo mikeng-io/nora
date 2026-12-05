@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.21.15](https://github.com/mikeng-io/nora/compare/v7.21.14...v7.21.15) (2026-12-05)
+
+
+### Maintenance
+
+* Merge branch 'master' into security/deps-tar-ws-python-pin ([b451432](https://github.com/mikeng-io/nora/commit/b4514328ed450670bbf3e0bd553901811645021c))
+* Merge branch 'master' into security/deps-tar-ws-python-pin ([c5d2230](https://github.com/mikeng-io/nora/commit/c5d2230fe2ad715c1be903dda63bfd076ce975b4))
+* Merge branch 'master' into security/deps-tar-ws-python-pin ([a66c540](https://github.com/mikeng-io/nora/commit/a66c540c2f129ec1d268cf7086dcdda6ec4c5b02))
+
 ## [7.21.14](https://github.com/mikeng-io/nora/compare/v7.21.13...v7.21.14) (2026-12-04)
 
 
