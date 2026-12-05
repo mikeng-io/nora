@@ -85,6 +85,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -230,7 +231,8 @@ def _phase(command: list[str], log: pathlib.Path | None) -> Phase:
     while True:
         try:
             proc = subprocess.run(  # noqa: S603 — fixed argv, repo-local only
-                command, cwd=ROOT, capture_output=True, text=True, check=False)
+                command, cwd=ROOT, capture_output=True, text=True, check=False,
+                env={**os.environ, "NORA_TEST_WAIT_SECONDS": "0"})
         except OSError as exc:
             if log is not None:
                 _private_dir(log.parent)

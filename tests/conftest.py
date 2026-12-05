@@ -168,7 +168,15 @@ class _PgAdmin:
 
 @pytest.fixture(scope="session")
 def _pg_container() -> Iterator[PostgresContainer]:
-    with PostgresContainer(PG_IMAGE, driver="psycopg") as pg:
+    container = (
+        PostgresContainer(PG_IMAGE, driver="psycopg")
+        .with_tmpfs_mount("/var/lib/postgresql", "size=1g")
+        .with_command([
+            "postgres", "-c", "fsync=off", "-c", "synchronous_commit=off",
+            "-c", "full_page_writes=off", "-c", "max_wal_size=128MB",
+        ])
+    )
+    with container as pg:
         yield pg
 
 
