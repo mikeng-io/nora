@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.29](https://github.com/mikeng-io/nora/compare/v7.21.28...v7.21.29) (2026-12-05)
+
+
+### Features
+
+* **identity:** install Ory in the Nora release ([97ce301](https://github.com/mikeng-io/nora/commit/97ce3010c781558e3b215110e13ee95a6919be2e))
+
 ## [7.21.28](https://github.com/mikeng-io/nora/compare/v7.21.27...v7.21.28) (2026-12-05)
 
 
