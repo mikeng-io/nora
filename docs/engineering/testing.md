@@ -82,7 +82,7 @@ Held by: `scripts.test_budget` on each complete run, against `tests/budget_basel
 | **local** | static checks on the changed files; the tests the change adds or edits; the affected set when its recorded cost fits the local bound | the worktree, under the host lease | before every push | 10 min |
 | **automatic** | static checks; every test in the fast class; the plumbing guards | hosted | every push to a PR; every push to `master` | 5 min, a timeout fails |
 | **affected** | the affected set against the PR's base, minus tests that already passed with unchanged inputs on an earlier run of this PR, sharded by recorded cost | hosted | every push to a PR that is ready for review; on demand on a draft | 15 min wall |
-| **named** | test ids that failed in a hosted run of this branch, or their files or worker context; at most 50, repeated at most 50 times (§7) | hosted, or any ids locally | on demand, to chase a failure | 10 min |
+| **named** | test ids that failed in a hosted run of this branch or of `master`, or are in the ledger, or their files or worker context; at most 50, repeated at most 50 times (§7) | hosted, or any ids locally | on demand, to chase a failure | 10 min |
 | **complete** | every test | hosted, sharded | after each merge to `master` that changes code, and nightly | 20 min wall |
 
 - The affected and complete runs use as many shards as their recorded cost
@@ -90,8 +90,8 @@ Held by: `scripts.test_budget` on each complete run, against `tests/budget_basel
   everything (a lock-file change), the affected run is the size of a complete
   run and is still the affected run; its bound is the complete bound.
   Held by: the shard planner in `scripts.ci_plan`; `test_ci_plan`.
-- The named level takes only ids from a failed hosted run of the same branch,
-  so it cannot be pointed at the suite in pieces.
+- The named level takes only ids that already failed (on this branch, on
+  `master`, or in the ledger), so it cannot be pointed at the suite in pieces.
   Held by: the named-level input check; `test_ci_plan`.
 - The **fast class** is every test whose recorded hosted duration is under
   0.1 s, from the latest complete run on `master`; a test with no record is in
@@ -119,7 +119,7 @@ The affected set is the union of four sources, each used for what it can see:
 | source | sees | from |
 |---|---|---|
 | static import closure | every module a test imports, directly or through a test helper, at collection time | the import graph of production and test modules |
-| fixture map | every module a `conftest.py` fixture reaches, attributed to the tests that request that fixture (an `autouse` fixture: every test in its directory) | the fixture definitions and the test signatures |
+| fixture map | every module a `conftest.py` fixture reaches, attributed to the tests that request that fixture: by argument, through another fixture, by `usefixtures`, or by `request.getfixturevalue` with a literal name (an `autouse` fixture: every test in its directory) | the fixture definitions and the test sources |
 | recorded execution | every line a test executes, including dynamic imports | the dependency record written by the latest complete run on `master` |
 | reader scan | every file a test reads as data | the test sources |
 
@@ -130,7 +130,8 @@ The affected set is the union of four sources, each used for what it can see:
 - A module whose names a `conftest.py` uses outside a fixture body (a
   collection hook, a parametrization, module-level code) can change what is
   collected without running in any test: it selects every test under that
-  `conftest.py`'s directory.
+  `conftest.py`'s directory. So does a test that calls `request.getfixturevalue`
+  with a computed name, for every fixture in scope.
 - A migration selects every test that requests a database fixture.
 - Everything is selected only for a change to the environment (`uv.lock`,
   `pyproject.toml`, the workflows, a `Dockerfile`, a `conftest.py`), to a
@@ -138,8 +139,10 @@ The affected set is the union of four sources, each used for what it can see:
   path computed at run time), or a missing record. A missing record is a defect
   of the complete run, not a normal state.
 - The record is written by every complete run on `master`, including one with
-  failures; a test that failed is always selected. It is keyed to the Python
-  minor version, so a local checkout reads the hosted record.
+  failures; a test that failed is always selected. It is keyed to the lock
+  file and the Python minor version; fetching it rewrites the record's own
+  environment row to the local interpreter once those match, so a local
+  checkout reads the hosted record instead of selecting everything.
 - **Escapes are counted.** Each complete run lists every failing test and
   whether the merged PR's affected set included it. An escape is a selector
   defect, fixed with a test in `test_affected_tests`.
@@ -162,7 +165,8 @@ load and the data volume, not only on the code.
 - The correctness half of a timing claim (a deadline fires, a budget is
   enforced) stays a test, on a fake clock.
 
-Held by: `test_tests_assert_no_wall_clock`; `test_measurements_are_not_collected`.
+Held by: `test_tests_assert_no_wall_clock`; `test_measurements_are_not_collected`. Running an owed measurement is review,
+`NOT ENFORCED` by a check.
 
 ## 7. Results and the known-red ledger
 
@@ -170,25 +174,31 @@ A run's result is **green**, **red**, or **unavailable** (cancelled, timed out,
 not collected). Unavailable is never green.
 
 `tests/known_red.toml` lists every test that fails on `master`: its id, `red` or
-`flaky`, its failure signature (exception type and failing line), the issue
+`flaky`, its failure signatures (exception type and failing line), the issue
 that owns it, the date it was added, which never changes, and an expiry at most
 fourteen days after that date. Only a complete run on `master` adds an entry.
 
-- A `red` entry covers a failure only with its recorded signature. The same test
-  failing another way is red.
-- A `flaky` entry covers a failure only in a run whose change does not reach
-  that test. When the change reaches it, a failure blocks if it repeats on a
-  rerun of the failed shard.
+- An entry **covers** a failure only when the failure has one of its recorded
+  signatures. The same test failing another way is red.
+- A `flaky` entry covers only in a run whose change does not reach that test.
+  When the change reaches it, a failure blocks if it repeats on a rerun of the
+  failed shard.
 - Any other failure that passes on a rerun of its shard at the same commit is
-  noise: the rerun stands and the complete run on `master` decides whether it
-  enters the ledger. One that fails again is red.
+  noise, and the rerun stands only when the change does not reach that test.
+  When it does, the failure blocks if it repeats; a one-off is still recorded.
+  Every noise event is in the run report, and a test with noise on two runs
+  within fourteen days enters the ledger as `flaky`.
 - An expired entry fails the ledger check in the automatic level, so every
-  run stays red until the test is fixed, or deleted by the owner's decision.
+  run is red until the test is fixed, or deleted by the owner's decision. A PR
+  that removes expired entries and adds none passes that check, so two entries
+  expiring together never block each other's fix.
 - The complete run reports each entry that passed on its last three runs; the
   owner removes it.
 - A flaky test is never retried inside the test.
 
-Held by: `scripts.ci_plan verify`; `test_known_red_entries_are_owned_and_dated`.
+Held by: `scripts.ci_plan verify`; `test_known_red_entries_are_owned_and_dated`;
+the run report's noise count. Removal after three green runs is by the owner,
+`NOT ENFORCED` beyond the report.
 
 **Chasing a failure that only reproduces on the hosted runner** uses the named
 level, never a complete run, in this order:
@@ -199,7 +209,9 @@ level, never a complete run, in this order:
 4. any of the above under CPU load.
 
 A fix states which rung reproduced the failure, and a paired control is red
-without the fix. No sleep, retry, widened bound or skip.
+without the fix. No sleep, retry, widened bound or skip. Held by: the named
+level's inputs; the rung and the paired control are review, `NOT ENFORCED` by a
+check.
 
 ## 8. How a test earns and keeps its place
 
@@ -233,9 +245,10 @@ A failing run hands back its failing ids, their messages and its artifacts.
 Those are the input to the next step; another run is not.
 
 1. **Classify each failure before touching code.** The run report does this:
-   - *in the ledger*: not this change's; carry on;
+   - *covered by a ledger entry* (§7): not this change's; carry on;
    - *in the affected set*: this change's until shown otherwise;
-   - *setup, collection or service error*: unavailable, not red. Rerun the
+   - *a collection error in the code or the tests*: red, this change's;
+   - *a runner, container or service failure*: unavailable, not red. Rerun the
      failed shard once; a repeat is an infrastructure defect, filed with its
      cause.
 2. **Reproduce by id.** Run the failing ids locally. If they pass locally, climb
@@ -260,7 +273,8 @@ at the third attempt is `NOT ENFORCED` beyond the report.
   ledger with its cause, before work ships on top of it.
 
 Held by: no complete run on a PR ref; the named level accepts only ids that
-already failed; the affected level's incremental selection.
+already failed; the affected level's incremental selection. An unledgered failure on
+`master` is a red complete run (§7).
 
 ## Ownership
 
