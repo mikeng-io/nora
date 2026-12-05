@@ -98,7 +98,7 @@ async def read_revocations_in(
 ) -> RestoreRevocations:
     revision = (await conn.scalars(sa.text("SELECT version_num FROM alembic_version"))).one()
     modern = await conn.scalar(sa.text("SELECT to_regclass('forget_request') IS NOT NULL"))
-    hidden_presence = ()
+    hidden_presence: tuple[tuple[str, str, str, str, datetime], ...] = ()
     if not modern:
         disputes = (await conn.execute(sa.text(
             "SELECT count(*), max(recorded_at) FROM profile_dispute"

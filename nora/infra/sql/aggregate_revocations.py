@@ -1,5 +1,6 @@
 """Read the indexed availability of a held Rollup row."""
 
+from collections.abc import Callable
 from typing import Any
 
 import sqlalchemy as sa
@@ -44,7 +45,10 @@ def build_needs_rebuild(build: Any) -> sa.ColumnElement[bool]:
     return sa.func.nora_aggregate_unavailable("", "rollup_build", native)
 
 
-def held_mobility_windows(scope, subject: str, arm: str, start: int, end: int) -> sa.Select:
+def held_mobility_windows(
+    scope: Callable[[sa.Table], sa.ColumnElement[bool]],
+    subject: str, arm: str, start: int, end: int,
+) -> sa.Select[tuple[int, int]]:
     statements = []
     for table, start_key, end_key in _MOBILITY_WINDOWS[arm]:
         lo, hi = table.c[start_key], table.c[end_key]
