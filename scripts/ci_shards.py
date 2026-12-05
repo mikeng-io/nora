@@ -88,7 +88,8 @@ def latest_durations(repo: Path) -> None:
 
 
 def run_shard(index: int) -> int:
-    # Keep package paths contiguous so pytest 9.1 reuses their fixture collectors.
+    # Keep package paths contiguous so pytest 9.1 reuses conftest fixture collectors.
+    # See https://github.com/pytest-dev/pytest/issues/14635.
     files = sorted(json.loads(os.environ["SHARDS"])[index])
     if not files:
         raise ValueError("Complete shard is empty")
