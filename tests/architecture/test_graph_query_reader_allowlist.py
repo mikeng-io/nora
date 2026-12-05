@@ -494,7 +494,9 @@ def placement(unit, table: sa.Table):
     query = {
         "placement": same_source,
         "new_table": same_source + ".where(PRESENCE_TRIPS.c.unit == unit)",
-        "payload": same_source.replace("select(copy.c.unit)", "select(copy.c.unit, copy.c.latitude)"),
+        "payload": same_source.replace(
+            "select(copy.c.unit)", "select(copy.c.unit, copy.c.latitude)",
+        ),
         "weaker": same_source,
         "extra_read": "sa.select(copy.c.unit)\n    " + same_source,
     }[change]

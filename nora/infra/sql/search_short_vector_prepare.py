@@ -11,11 +11,11 @@ _LOCK_RETRY_SECONDS = 30
 
 
 async def backfill_search_short_vector(engine: AsyncEngine) -> None:
-    after = None
+    after: tuple[str, str] | None = None
     deadline = time.monotonic() + _LOCK_RETRY_SECONDS
     while True:
         seek = "AND (graph_id, unit) > (:graph_id, :unit)" if after is not None else ""
-        params = {"graph_id": after[0], "unit": after[1]} if after is not None else {}
+        params: dict[str, str] = {"graph_id": after[0], "unit": after[1]} if after else {}
         try:
             async with engine.begin() as conn:
                 await conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
