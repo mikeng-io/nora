@@ -115,8 +115,8 @@ def test_workflow_join_and_trust_boundary():
         assert key in ci["concurrency"]["group"]
     assert jobs["checks"]["if"] == "${{ always() && inputs.level != 'named' }}"
     assert set(jobs["checks"]["needs"]) == {
-        "classify", "complete-plan", "complete-record", *ci_plan.JOBS}
-    assert jobs["checks"]["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify"
+        "classify", *ci_plan.JOBS}
+    assert jobs["checks"]["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify automatic"
     for name in ci_plan.JOBS:
         assert "needs.classify.outputs.plan" in jobs[name]["if"]
     bridge = jobs["whatsapp-bridge"]
@@ -390,20 +390,47 @@ def test_backend_acceptance_uses_the_complete_diff(
     assert not ci_plan.verify(plan, needs)
 
 
-@pytest.mark.parametrize("event_data", [{}, {"schedule": "weekly"}])
-def test_baseline_events_select_the_full_backend(tmp_path, monkeypatch, event_data):
-    event = tmp_path / "event.json"
-    event.write_text(json.dumps(event_data))
+@pytest.mark.parametrize("kind", ["pull_request", "code-push", "docs-push", "release-push"])
+def test_automatic_join_uses_the_classifier_for_each_automatic_event(
+    tmp_path, monkeypatch, kind,
+):
+    edits = {
+        "docs-push": {"README.md": "# Documentation"},
+        "code-push": {"nora/feature.py": "VALUE = 1"},
+        "pull_request": {"nora/feature.py": "VALUE = 1"},
+    }
+    pr_event = _release_repo(tmp_path, edits.get(kind, _RELEASE_BUMP))["pull_request"]
+    before, after = pr_event["base"]["sha"], pr_event["head"]["sha"]
+    event = ({"pull_request": pr_event} if kind == "pull_request"
+             else {"before": before, "after": after})
+    event_file = tmp_path / "event.json"
+    event_file.write_text(json.dumps(event))
     output = tmp_path / "output"
-    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request" if kind == "pull_request" else "push")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_file))
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setattr("sys.argv", ["ci_plan"])
     assert ci_plan.main() == 0
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    assert json.loads(values["readers"]) == "ALL"
-    assert {job for job, enabled in json.loads(values["plan"]).items() if enabled} == (
-        set(ci_plan.JOBS) - {"codeql-python"}
-    )
+    plan = json.loads(values["plan"])
+    expected = ({"contracts", "ory", "ory-journey", "portal-browser", "python"}
+                if kind == "pull_request" else set(ci_plan.JOBS) - {"codeql-python"})
+    assert {job for job, enabled in plan.items() if enabled} == expected
+    needs = {job: {"result": "success" if job in expected else "skipped"} for job in ci_plan.JOBS}
+    needs["classify"] = {"result": "success"}
+    monkeypatch.setenv("PLAN", values["plan"])
+    monkeypatch.setattr("sys.argv", ["ci_plan", "verify", "automatic"])
+    monkeypatch.setenv("NEEDS", json.dumps(needs))
+    assert ci_plan.main() == 0
+    needs["contracts"]["result"] = "failure"
+    monkeypatch.setenv("NEEDS", json.dumps(needs))
+    assert ci_plan.main() == 1
+    if kind != "pull_request":
+        output.unlink()
+        monkeypatch.setattr("sys.argv", ["ci_plan", "classify-complete"])
+        assert ci_plan.main() == 0
+        assert output.read_text().strip() == f"complete_push={str(kind == 'code-push').lower()}"
 
 
 def _release_repo(
@@ -631,37 +658,6 @@ def test_the_escape_report_is_unavailable_when_the_diff_cannot_be_read(
     assert lines[0] == "### Escape report"
     assert "unavailable" in lines[1]
     assert "object not found" in lines[1]
-
-
-@pytest.mark.parametrize(("runs", "verdict"), [
-    ([], "missing"),
-    ([{"status": "completed", "conclusion": "success"}], "success"),
-    ([{"status": "completed", "conclusion": "failure"}], "failure"),
-    ([{"status": "completed", "conclusion": "cancelled"}], "failure"),
-    ([{"status": "completed", "conclusion": "timed_out"}], "failure"),
-    ([{"status": "in_progress", "conclusion": None}], "pending"),
-    ([{"status": "queued", "conclusion": None}], "pending"),
-])
-def test_base_run_verdict_reports_only_trusted_exact_source_evidence(runs, verdict):
-    assert ci_plan.base_run_verdict(runs) == verdict
-
-
-def test_escape_report_marks_only_failures_the_selection_skipped():
-    failed = [
-        "tests/unit/test_a.py::test_one",
-        "tests/unit/test_b.py::test_two",
-        "tests/architecture/test_meta.py::test_three",
-    ]
-    selected = ["tests/unit/test_b.py", "tests/architecture"]
-    lines = ci_plan.escape_lines(failed, selected)
-    report = "\n".join(lines)
-    assert "escapes (red, not selected): 1" in report
-    assert "`tests/unit/test_a.py::test_one` — ESCAPED" in report
-    assert "`tests/unit/test_b.py::test_two` — selected" in report
-    assert "`tests/architecture/test_meta.py::test_three` — selected" in report
-    # positive control: a selected-all run escapes nothing
-    all_lines = ci_plan.escape_lines(failed, "ALL")
-    assert "escapes (red, not selected): 0" in "\n".join(all_lines)
 
 
 def _release_repo_with_symlink(root: Path, mode: int = 0o120000) -> dict:

@@ -63,21 +63,27 @@ def _repo_name(repo: Path) -> str:
 
 
 def _provenance_ok(run: dict, repo_name: str) -> bool:
+    from scripts.ci_ledger import MASTER_EVENTS, WORKFLOWS
+
     head = run.get("head_sha")
     return (
-        run.get("path") == ".github/workflows/ci.yml"
-        and run.get("event") in ("push", "schedule", "workflow_dispatch")
-        and run.get("head_branch") == "master"
-        and run.get("status") == "completed"
+        run.get("status") == "completed"
         and run.get("conclusion") in ("success", "failure")
-        and (run.get("head_repository") or {}).get("full_name") == repo_name
         and isinstance(head, str) and len(head) == 40
         and all(char in "0123456789abcdef" for char in head)
+        and run.get("path") in WORKFLOWS
+        and run.get("head_branch") == "master"
+        and run.get("event") in MASTER_EVENTS
+        and (run.get("head_repository") or {}).get("full_name") == repo_name
+        and (run.get("repository") or {}).get("full_name") == repo_name
     )
 
 
 def master_artifacts(repo: Path, name: str, artifact_name: str) -> Iterator[tuple[dict, dict]]:
-    """Find exact-name artifacts from completed CI runs on this repository's master."""
+    """Find exact-name artifacts from completed master acceptance runs."""
+    from scripts.ci_ledger import GitHubReports
+
+    reports = GitHubReports(repo, name)
     query = urlencode({"name": artifact_name, "per_page": 100})
     pages = json.loads(_gh(
         repo, "api", f"repos/{name}/actions/artifacts?{query}", "--paginate", "--slurp",
@@ -88,10 +94,15 @@ def master_artifacts(repo: Path, name: str, artifact_name: str) -> Iterator[tupl
     )
     for artifact in sorted(candidates, key=lambda item: item["created_at"], reverse=True):
         producer = artifact.get("workflow_run") or {}
-        if not producer.get("id") or producer.get("head_branch") != "master":
+        run_id = producer.get("id")
+        if type(run_id) is not int or run_id < 1 or producer.get("head_branch") != "master":
             continue
-        run = json.loads(_gh(repo, "api", f"repos/{name}/actions/runs/{producer['id']}"))
+        run = json.loads(_gh(repo, "api", f"repos/{name}/actions/runs/{run_id}"))
+        if run.get("id") != run_id:
+            continue
         if not _provenance_ok(run, name) or producer.get("head_sha") != run["head_sha"]:
+            continue
+        if not reports.complete_level(run):
             continue
         yield artifact, run
 

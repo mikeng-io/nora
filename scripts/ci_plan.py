@@ -12,7 +12,6 @@ import sys
 import time
 import tomllib
 import xml.etree.ElementTree as ET
-import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
@@ -34,6 +33,9 @@ JOBS = (
     "codeql-go",
     "codeql-actions",
 )
+
+
+COMPLETE_JOBS = ("complete-plan", "complete-shard", "complete-record")
 
 
 def classify(
@@ -357,32 +359,19 @@ def complete_on_push(
     )
 
 
-def base_run_verdict(runs: list[dict]) -> str:
-    """The newest CI run on the release PR's base commit.
-
-    `success` only when that run completed `success`; `pending` while it is
-    still running; `missing` when no run exists; `failure` for every other
-    conclusion — a release never publishes a commit the full suite has not
-    passed.
-    """
-    if not runs:
-        return "missing"
-    latest = runs[0]
-    if latest.get("status") != "completed":
+def base_run_verdict(runs: dict[str, dict]) -> str:
+    """Both push runs must pass, with executed complete acceptance."""
+    automatic, complete = (runs.get(workflow, {}) for workflow in ci_ledger.WORKFLOWS)
+    if any(run.get("status") != "completed" for run in (automatic, complete)):
         return "pending"
-    return "success" if latest.get("conclusion") == "success" else "failure"
+    if any(run.get("conclusion") != "success" for run in (automatic, complete)):
+        return "failure"
+    return "success" if complete.get("shards_requested") is True else "failure"
 
 
-def _base_run(repo: Path, sha: str) -> list[dict]:
-    listing = json.loads(testmon_record._gh(
-        repo, "api",
-        f"repos/{testmon_record._repo_name(repo)}/actions/runs"
-        f"?head_sha={sha}&event=push&branch=master&per_page=10",
-    ))
-    return [
-        run for run in listing.get("workflow_runs", [])
-        if run.get("path") == ".github/workflows/ci.yml"
-    ]
+def _base_run(repo: Path, sha: str) -> dict[str, dict]:
+    reports = ci_ledger.GitHubReports(repo, testmon_record._repo_name(repo))
+    return reports.base_push_runs(sha)
 
 
 def _covered(selected, node_file: str) -> bool:
@@ -456,8 +445,8 @@ def _escape(repo: Path, event: dict) -> list[str]:
             stash.rename(fresh)
 
 
-def verify(plan: dict[str, bool], needs: dict) -> bool:
-    if set(plan) != set(JOBS) or any(type(v) is not bool for v in plan.values()):
+def verify(plan: dict[str, bool], needs: dict, jobs: tuple[str, ...] = JOBS) -> bool:
+    if set(plan) != set(jobs) or any(type(v) is not bool for v in plan.values()):
         return False
     if needs.get("classify", {}).get("result") != "success":
         return False
@@ -600,23 +589,9 @@ def _candidate_lines(
     today = datetime.now(UTC).date()
     reports = ci_ledger.GitHubReports(repo, os.environ["GITHUB_REPOSITORY"])
     current = int(os.environ["GITHUB_RUN_ID"])
-    run_number = int(os.environ["GITHUB_RUN_NUMBER"])
-    history = [ci_ledger.summarize(reports.run_day(current), attempts, entries)]
-    for run in reports.master_runs(today, run_number):
-        if len(history) < 3 or run["run_attempt"] > 1:
-            day = ci_ledger.run_day(run)
-            try:
-                if run["status"] != "completed" or run["conclusion"] not in ("success", "failure"):
-                    raise ValueError("complete run did not finish")
-                past = ci_ledger.summarize(
-                    day, reports.attempts(run), _ledger_at(repo, run["head_sha"]),
-                )
-            except _LEDGER_ERRORS as exc:
-                if run["event"] == "push" and not reports.shards_requested(run["id"]):
-                    continue
-                print(f"known-red history unavailable for run {run['id']}: {exc}")
-                past = ci_ledger.RunResult(day, set(), set())
-            history.append(past)
+    history = reports.candidate_history(
+        today, current, attempts, entries, lambda sha: _ledger_at(repo, sha),
+    )
     flaky, removals = ci_ledger.candidates(history, entries, today)
     return [
         f"Flaky-entry candidates: {len(flaky)}",
@@ -626,8 +601,9 @@ def _candidate_lines(
     ]
 
 
-def _verify_complete(repo: Path, plan: dict[str, bool], needs: dict) -> bool:
-    sharded = needs.get("complete-plan", {}).get("result") not in (None, "skipped")
+def _verify_complete(
+    repo: Path, plan: dict[str, bool], needs: dict, jobs: tuple[str, ...], *, sharded: bool,
+) -> bool:
     backend = needs.get("complete-record" if sharded else "ory", {})
     outputs = backend.get("outputs", {})
     if backend.get("result") != "success":
@@ -652,19 +628,16 @@ def _verify_complete(repo: Path, plan: dict[str, bool], needs: dict) -> bool:
         f"Noise: {len(verdict.noise)}",
         *(f"- noise: {node!r}" for node in sorted(verdict.noise)),
     ]
-    if os.environ["GITHUB_REF"] == "refs/heads/master":
+    if sharded and os.environ["GITHUB_REF"] == "refs/heads/master":
         try:
             lines.extend(_candidate_lines(repo, attempts, entries))
         except _LEDGER_ERRORS as exc:
             lines.append(f"Candidate history unavailable: {exc}")
     _write_run_report(lines)
-    return not verdict.red and verify(plan, needs)
+    return not verdict.red and verify(plan, needs, jobs)
 
 
-_LEDGER_ERRORS = (
-    KeyError, OSError, RuntimeError, ValueError, ET.ParseError, zipfile.BadZipFile,
-    subprocess.SubprocessError,
-)
+_LEDGER_ERRORS = ci_ledger.EVIDENCE_ERRORS
 
 
 def _complete_cli(args: list[str]) -> int:
@@ -688,6 +661,39 @@ def _complete_cli(args: list[str]) -> int:
     return 0
 
 
+def _verify_workflow(repo: Path, workflow: str) -> bool:
+    needs = json.loads(os.environ["NEEDS"])
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    if workflow == "complete":
+        push = os.environ["COMPLETE_PUSH"]
+        if event == "push" and push == "false":
+            return verify(dict.fromkeys(COMPLETE_JOBS, False), needs, COMPLETE_JOBS)
+        if event not in ci_ledger.MASTER_EVENTS or (event == "push" and push != "true"):
+            return False
+        return _verify_complete(
+            repo, dict.fromkeys(COMPLETE_JOBS, True), needs, COMPLETE_JOBS, sharded=True,
+        )
+    if workflow != "automatic":
+        raise ValueError(f"Unexpected verify workflow: {workflow}")
+    plan = json.loads(os.environ["PLAN"])
+    if event == "workflow_dispatch":
+        return _verify_complete(repo, plan, needs, JOBS, sharded=False)
+    return verify(plan, needs, JOBS)
+
+
+def _classify_complete(repo: Path, event: dict) -> int:
+    complete_push = False
+    if os.environ["GITHUB_EVENT_NAME"] == "push":
+        paths = changed_paths(event, repo)
+        docs_only = all(affected_tests._is_doc_or_data(path, repo) for path in paths)
+        complete_push = complete_on_push(repo, event, paths, docs_only=docs_only)
+        print(f"before={event['before']} after={event['after']} "
+              f"complete_push={str(complete_push).lower()}")
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+        print(f"complete_push={str(complete_push).lower()}", file=output)
+    return 0
+
+
 def main() -> int:
     if sys.argv[1:2] == ["complete"]:
         return _complete_cli(sys.argv[2:])
@@ -701,13 +707,9 @@ def main() -> int:
             print(f"Named CI unavailable: {exc}", file=sys.stderr)
             return 1
     repo = Path.cwd()
-    if sys.argv[1:] == ["verify"]:
-        plan, needs = json.loads(os.environ["PLAN"]), json.loads(os.environ["NEEDS"])
-        if (needs.get("complete-plan", {}).get("result") in (None, "skipped")
-                and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"):
-            return 0 if verify(plan, needs) else 1
+    if sys.argv[1:2] == ["verify"] and len(sys.argv) == 3:
         try:
-            return 0 if _verify_complete(repo, plan, needs) else 1
+            return 0 if _verify_workflow(repo, sys.argv[2]) else 1
         except _LEDGER_ERRORS as exc:
             _write_run_report(["### Backend ledger", f"Unavailable: {exc}"])
             return 1
@@ -718,6 +720,8 @@ def main() -> int:
             print(f"known-red ledger unavailable: {exc}")
             return 1
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    if sys.argv[1:] == ["classify-complete"]:
+        return _classify_complete(repo, event)
     if sys.argv[1:] == ["codeql"]:
         blocked = codeql_findings(event, repo, repo / ".codeql-results")
         print(f"CodeQL findings above threshold on added PR lines: {blocked}")
@@ -758,20 +762,13 @@ def main() -> int:
         plan, targets, testmon, error = dict.fromkeys(JOBS, True), "ALL", True, str(exc)
     event_name = os.environ.get("GITHUB_EVENT_NAME")
     docs_only = bool(paths) and len(docs) == len(paths)
-    complete_push = event_name == "push" and (
-        bool(error) or complete_on_push(repo, event, paths, docs_only=docs_only)
-    )
-    # Python CodeQL exceeded the automatic feedback budget in hosted CI.
-    # Keep complete analysis available through explicit manual validation.
-    if event_name == "schedule" or os.environ.get("COMPLETE_DISPATCH") == "true":
-        plan = dict.fromkeys(JOBS, False)
+    # Python CodeQL stays on demand within the automatic workflow.
     if event_name != "workflow_dispatch":
         plan["codeql-python"] = False
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print("plan=" + json.dumps(plan), file=output)
         print("readers=" + json.dumps(targets), file=output)
         print("docs_only=" + str(docs_only).lower(), file=output)
-        print("complete_push=" + str(complete_push).lower(), file=output)
         print("testmon=" + str(testmon).lower(), file=output)
         print("release_eligible=" + str(eligible).lower(), file=output)
         print("selection_error=" + json.dumps(error), file=output)
