@@ -165,7 +165,7 @@ def test_full_backend_replaces_the_nonblocking_measurement():
     assert upload["if"] == "${{ !cancelled() }}"
     publishers = [
         (job, step["with"])
-        for job, definition in jobs.items()
+        for job, definition in _workflow_jobs("complete.yml").items()
         for step in definition["steps"]
         if step.get("uses", "").startswith("actions/upload-artifact@")
         and step["with"]["path"] == ".testmondata"
@@ -194,9 +194,9 @@ def test_automatic_backend_is_bounded_and_full_acceptance_is_manual():
     assert not any(s.get('continue-on-error', False) for s in steps)
 
 
-def _workflow_jobs():
+def _workflow_jobs(workflow="ci.yml"):
     root = Path(__file__).resolve().parents[2]
-    return yaml.safe_load((root / ".github/workflows/ci.yml").read_text())["jobs"]
+    return yaml.safe_load((root / ".github/workflows" / workflow).read_text())["jobs"]
 
 
 def test_every_pr_runs_the_read_only_ledger_check_in_contracts():
@@ -233,23 +233,21 @@ def test_fast_backend_baseline_collects_the_ledger_guards(monkeypatch, tmp_path)
     assert "tests/architecture/test_ci_plan_ledger.py" in calls[0]
 
 
-def test_checks_downloads_attempt_reports_before_verifying_complete_runs():
+def test_checks_downloads_attempt_reports_for_the_default_dispatch():
     jobs = _workflow_jobs()
     checks = jobs["checks"]
     assert checks["permissions"] == {"contents": "read", "actions": "read"}
     assert " ".join(checks["timeout-minutes"].split()) == (
-        "${{ github.event_name == 'workflow_dispatch' && !inputs.complete && 5 || "
-        "(inputs.complete || github.event_name == 'push' || github.event_name == 'schedule') "
-        "&& 3 || 1 }}"
+        "${{ github.event_name == 'workflow_dispatch' && 5 || "
+        "github.event_name == 'push' && 3 || 1 }}"
     )
     download, verify = checks["steps"][-2:]
     assert " ".join(download["if"].split()) == (
-        "${{ !cancelled() && (needs.complete-record.result == 'success' || "
-        "(github.event_name == 'workflow_dispatch' && !inputs.complete)) }}"
+        "${{ !cancelled() && github.event_name == 'workflow_dispatch' }}"
     )
     assert download["uses"].startswith("actions/download-artifact@")
     assert download["with"] == {"pattern": "backend-acceptance-*", "path": "backend-reports"}
-    assert verify["run"] == "python3 -m scripts.ci_plan verify"
+    assert verify["run"] == "python3 -m scripts.ci_plan verify automatic"
     for job, name in (
         ("ory", "backend-acceptance"),
         ("ory-journey", "backend-acceptance-ory-journey"),
@@ -263,27 +261,69 @@ def test_checks_downloads_attempt_reports_before_verifying_complete_runs():
     assert reports["acceptance_attempt"] == "${{ steps.backend.outputs.attempt }}"
 
 
-def test_complete_backend_runs_only_on_eligible_master_events():
-    root = Path(__file__).resolve().parents[2]
-    workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
-    triggers = workflow[True]
-    assert triggers["push"]["branches"] == ["master"]
-    assert triggers["schedule"] == [{"cron": "0 20 * * *"}]
-    assert triggers["workflow_dispatch"]["inputs"]["complete"]["default"] is False
+def test_complete_workflow_triggers_permissions_and_bound():
+    root = Path(__file__).resolve().parents[2] / ".github/workflows"
+    workflow = yaml.safe_load((root / "complete.yml").read_text())
+    automatic = yaml.safe_load((root / "ci.yml").read_text())
+    assert workflow["name"] == "Complete"
+    assert workflow[True] == {
+        "push": {"branches": ["master"]},
+        "schedule": [{"cron": "0 20 * * *"}],
+        "workflow_dispatch": None,
+    }
+    assert workflow["concurrency"]["group"].startswith("complete-")
+    assert automatic["concurrency"]["group"].startswith("ci-")
+    assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
-    assert " ".join(jobs["complete-plan"]["if"].split()) == (
-        "${{ !cancelled() && inputs.level != 'named' && github.ref == 'refs/heads/master' && "
-        "(github.event_name == 'schedule' || "
-        "(github.event_name == 'push' && needs.classify.outputs.complete_push == 'true') || "
-        "(github.event_name == 'workflow_dispatch' && inputs.complete)) }}"
-    )
+    assert {job: settings["permissions"] for job, settings in jobs.items()
+            if "permissions" in settings} == {
+        job: {"contents": "read", "actions": "read"}
+        for job in ("complete-plan", "complete-record", "complete-verdict")
+    }
+    assert jobs["complete-plan"]["needs"] == "classify"
     assert jobs["complete-shard"]["needs"] == "complete-plan"
     assert jobs["complete-record"]["needs"] == "complete-shard"
-    assert "complete-record" in jobs["checks"]["needs"]
+    verdict = jobs["complete-verdict"]
+    assert verdict["if"] == "${{ always() }}"
+    assert set(verdict["needs"]) == {
+        "classify", "complete-plan", "complete-shard", "complete-record",
+    }
+    assert verdict["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify complete"
+    assert verdict["timeout-minutes"] == 3
     assert jobs["complete-shard"]["strategy"]["fail-fast"] is False
     assert sum(jobs[job]["timeout-minutes"] for job in (
-        "complete-plan", "complete-shard", "complete-record",
-    )) + 3 <= 20
+        "complete-plan", "complete-shard", "complete-record", "complete-verdict",
+    )) <= 20
+
+
+@pytest.mark.parametrize(("ref", "admitted"), [
+    ("refs/heads/master", True),
+    ("refs/heads/Master", False),
+    ("refs/heads/feature", False),
+    ("refs/tags/master", False),
+])
+def test_complete_admits_only_the_exact_branch_before_checkout(monkeypatch, ref, admitted):
+    classify = _workflow_jobs("complete.yml")["classify"]
+    admission, checkout, plan = classify["steps"]
+    assert admission["shell"] == "bash" and "if" not in admission
+    assert checkout["with"]["persist-credentials"] is False and "if" not in checkout
+    assert "if" not in plan
+    monkeypatch.setenv("GITHUB_REF", ref)
+    result = subprocess.run(  # noqa: S603 - trusted repo workflow
+        ["bash", "-eo", "pipefail", "-c", admission["run"]], check=False,
+    )
+    assert result.returncode == (0 if admitted else 1)
+
+
+def test_ci_keeps_manual_dispatch_and_owns_no_complete_jobs():
+    root = Path(__file__).resolve().parents[2]
+    workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
+    assert set(workflow[True]) == {"push", "pull_request", "workflow_dispatch"}
+    assert set(workflow[True]["workflow_dispatch"]["inputs"]) == {
+        "level", "tests", "repeat", "context", "stress",
+    }
+    assert all(not job.startswith("complete-") for job in workflow["jobs"])
+    assert "codeql-python" in workflow["jobs"]
 
 
 def test_named_dispatch_is_a_single_ten_minute_job():
@@ -300,7 +340,7 @@ def test_named_dispatch_is_a_single_ten_minute_job():
     assert "strategy" not in named and "needs" not in named
     assert named["permissions"] == {"contents": "read", "actions": "read"}
     for name, job in jobs.items():
-        if name not in {"named", "complete-shard", "complete-record"}:
+        if name != "named":
             assert "inputs.level != 'named'" in job["if"], name
     checkout, validate = named["steps"][:2]
     assert checkout["with"]["persist-credentials"] is False

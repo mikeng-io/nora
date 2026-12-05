@@ -62,6 +62,9 @@ class _RunAPI:
         self.calls.append(path)
         endpoints = {
             f"repos/{REPO}/actions/runs/123": self.run,
+            f"repos/{REPO}/actions/runs/123/jobs?per_page=100": {"jobs": [
+                {"name": "complete-plan", "conclusion": "skipped"},
+            ]},
             f"repos/{REPO}/actions/runs/123/artifacts?per_page=100": [
                 {"artifacts": [{"id": 124, "name": "backend-acceptance", "expired": False}]},
             ],
@@ -75,7 +78,7 @@ class _RunAPI:
             return archive.getvalue()
         assert not binary
         assert args == (
-            ("--paginate", "--slurp") if path.endswith("per_page=100") else ()
+            ("--paginate", "--slurp") if "/artifacts?" in path else ()
         )
         return json.dumps(endpoints[path])
 
@@ -101,12 +104,10 @@ def test_new_ledger_entry_requires_a_failed_node_in_a_complete_master_run(
     assert errors == ([] if accept else [
         f"run 123 does not prove a master failure for {NODE!r}",
     ])
-    if updates.get("event") == "push":
-        assert git_api.calls[-1].endswith("/artifacts?per_page=100")
-    elif updates and outcome == "failure":
-        assert len(git_api.calls) == 1
-    else:
+    if accept:
         assert git_api.calls[-1].endswith("/artifacts/124/zip")
+    if updates.get("event") == "push":
+        assert git_api.calls[-1].endswith("/jobs?per_page=100")
 
 
 @pytest.mark.parametrize(("operation", "extra_paths", "expected"), [
@@ -229,13 +230,15 @@ def test_verify_command_joins_complete_reports_without_waiving_other_jobs(
     if condition == "refused portal":
         needs["portal"]["result"] = "cancelled"
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("sys.argv", ["ci_plan", "verify"])
+    monkeypatch.setattr("sys.argv", ["ci_plan", "verify", "automatic"])
     monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
-    monkeypatch.setenv("GITHUB_REF", "refs/heads/example")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/master")
     monkeypatch.setenv("PLAN", json.dumps(plan))
     monkeypatch.setenv("NEEDS", json.dumps(needs))
     assert ci_plan.main() == expected
-    assert "### Backend ledger" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "### Backend ledger" in output
+    assert "candidate" not in output.lower()
 
 
 def test_verify_download_orders_reruns_and_cannot_count_other_jobs_as_a_pass(tmp_path):
@@ -299,16 +302,19 @@ def test_ledger_command_compares_the_checked_out_pr_against_the_base(tmp_path, m
     assert check(base) == 1
 
 
-@pytest.mark.parametrize(("event", "missing", "accept"), [
-    ("push", False, True),
-    ("schedule", False, True),
-    ("push", True, False),
-    ("pull_request", False, False),
+@pytest.mark.parametrize(("workflow", "event", "plan", "missing", "accept"), [
+    (ci_ledger.CI_WORKFLOW, "push", "success", False, True),
+    (ci_ledger.COMPLETE_WORKFLOW, "schedule", "success", False, True),
+    (ci_ledger.CI_WORKFLOW, "push", "skipped", False, False),
+    (ci_ledger.COMPLETE_WORKFLOW, "push", "success", True, False),
+    (ci_ledger.COMPLETE_WORKFLOW, "pull_request", "success", False, False),
 ])
-def test_sharded_ledger_sources_require_complete_master_ci(tmp_path, event, missing, accept):
+def test_sharded_ledger_sources_require_complete_master_ci(
+    tmp_path, workflow, event, plan, missing, accept,
+):
     from scripts.ci_shards import SHARDS
 
-    run = _master_run(event=event)
+    run = _master_run(event=event, path=workflow)
     shard_ids = range(SHARDS - int(missing))
     artifacts = [{"name": f"backend-acceptance-shard-{i}-1", "id": 1000 + i, "expired": False}
                  for i in shard_ids]
@@ -317,6 +323,8 @@ def test_sharded_ledger_sources_require_complete_master_ci(tmp_path, event, miss
         assert command == "api"
         if endpoint.endswith("/runs/123"):
             return json.dumps(run)
+        if endpoint.endswith("/jobs?per_page=100"):
+            return json.dumps({"jobs": [{"name": "complete-plan", "conclusion": plan}]})
         if endpoint.endswith("/artifacts?per_page=100"):
             assert flags == ("--paginate", "--slurp")
             return json.dumps([{"artifacts": artifacts}])
@@ -333,16 +341,25 @@ def test_sharded_ledger_sources_require_complete_master_ci(tmp_path, event, miss
     assert reports.failed_on_master(123) == ({NODE: {SIGNATURE}} if accept else {})
 
 
-@pytest.mark.parametrize(("known", "missing", "verdict"), [
-    (False, False, 1), (True, False, 0), (True, True, 1),
+@pytest.mark.parametrize(("event", "complete_push", "damage", "verdict", "line"), [
+    ("push", "true", "", 0, "Verdict: green"),
+    ("push", "true", "uncovered", 1, "Verdict: red"),
+    ("push", "true", "missing-report", 1, "missing shard report evidence"),
+    ("push", "true", "missing-record", 1, "infrastructure failure"),
+    ("push", "true", "record-output", 1, "Unavailable:"),
+    ("push", "true", "cancelled-shard", 1, "Verdict: green"),
+    ("push", "true", "classify-failure", 1, "Verdict: green"),
+    ("schedule", "false", "skipped", 1, "infrastructure failure"),
+    ("workflow_dispatch", "false", "skipped", 1, "infrastructure failure"),
+    ("push", "false", "skipped", 0, ""),
 ])
-def test_the_checks_join_uses_the_ledger_for_complete_shards(
-    tmp_path, monkeypatch, capsys, known, missing, verdict,
+def test_complete_join_requires_every_job_and_ledger_evidence(
+    tmp_path, monkeypatch, capsys, event, complete_push, damage, verdict, line,
 ):
     from scripts.ci_shards import SHARDS
 
     reports = tmp_path / "backend-reports"
-    for index in range(SHARDS - int(missing)):
+    for index in range(SHARDS - int(damage == "missing-report")):
         shard = reports / f"backend-acceptance-shard-{index}-1"
         shard.mkdir(parents=True)
         cases = {f"{NAME}[{index}]": "passed"} if index else {NAME: "failure"}
@@ -350,28 +367,181 @@ def test_the_checks_join_uses_the_ledger_for_complete_shards(
         (shard / "pytest-exit").write_text("0" if index else "1")
     ledger = tmp_path / ci_ledger.LEDGER
     ledger.parent.mkdir(parents=True)
-    ledger.write_text(ENTRY if known else "")
+    ledger.write_text("" if damage == "uncovered" else ENTRY)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
     monkeypatch.setenv("GITHUB_REF", "refs/heads/feature")
+    monkeypatch.setenv("COMPLETE_PUSH", complete_push)
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
-    monkeypatch.setattr("sys.argv", ["ci_plan", "verify"])
-    monkeypatch.setenv("PLAN", json.dumps(dict.fromkeys(ci_plan.JOBS, False)))
-    needs = {job: {"result": "skipped"} for job in ci_plan.JOBS}
-    needs.update({
-        "classify": {"result": "success"},
-        "complete-plan": {"result": "success"},
-        "complete-record": {"result": "success", "outputs": {"attempt": "1"}},
-    })
+    monkeypatch.setattr("sys.argv", ["ci_plan", "verify", "complete"])
+    needs = {job: {"result": "skipped" if damage == "skipped" else "success"}
+             for job in ("complete-plan", "complete-shard", "complete-record")}
+    needs["classify"] = {"result": "success"}
+    needs["complete-record"]["outputs"] = {"attempt": "1"}
+    if damage == "missing-record":
+        del needs["complete-record"]
+    if damage == "record-output":
+        del needs["complete-record"]["outputs"]
+    if damage == "cancelled-shard":
+        needs["complete-shard"]["result"] = "cancelled"
+    if damage == "classify-failure":
+        needs["classify"]["result"] = "failure"
     monkeypatch.setenv("NEEDS", json.dumps(needs))
 
     assert ci_plan.main() == verdict
     output = capsys.readouterr().out
-    if missing:
-        assert "missing shard report evidence" in output
+    if line:
+        assert line in output
     else:
-        assert f"Covered failures: {int(known)}" in output
-        assert f"Uncovered or repeated failures: {int(not known)}" in output
+        assert output == ""
+
+
+@pytest.mark.parametrize(("automatic", "complete", "plan", "verdict"), [
+    ("success", "success", "success", "success"),
+    ("failure", "success", "success", "failure"),
+    ("success", "success", "skipped", "failure"),
+    ("success", "failure", "success", "failure"),
+    ("success", "queued", None, "pending"),
+    (None, "success", "success", "pending"),
+    ("success", None, None, "pending"),
+    ("success", "wrong-sha", "success", "pending"),
+])
+def test_release_waits_for_both_exact_base_push_runs(
+    tmp_path, monkeypatch, automatic, complete, plan, verdict,
+):
+    sha = "a" * 40
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+
+    def gh(repo, command, endpoint, *flags):
+        assert repo == tmp_path and command == "api" and not flags
+        if endpoint == f"repos/{REPO}/actions/runs/124/jobs?per_page=100":
+            return json.dumps({"jobs": [{"name": "complete-plan", "conclusion": plan}]})
+        prefix = f"repos/{REPO}/actions/workflows/"
+        query = f"?branch=master&event=push&head_sha={sha}&per_page=1"
+        assert endpoint in (f"{prefix}ci.yml/runs{query}", f"{prefix}complete.yml/runs{query}")
+        is_complete = endpoint.startswith(f"{prefix}complete.yml")
+        result = complete if is_complete else automatic
+        run = _master_run(
+            id=124 if is_complete else 123, event="push",
+            path=ci_ledger.COMPLETE_WORKFLOW if is_complete else ci_ledger.CI_WORKFLOW,
+            head_sha="b" * 40 if result == "wrong-sha" else sha,
+            status="queued" if result == "queued" else "completed", conclusion=result,
+        )
+        return json.dumps({"workflow_runs": [run] if result else []})
+
+    monkeypatch.setattr(ci_plan.testmon_record, "_gh", gh)
+    assert ci_plan.base_run_verdict(ci_plan._base_run(tmp_path, sha)) == verdict
+
+
+def test_candidate_history_and_new_sources_cross_the_workflow_split(tmp_path):
+    from scripts.ci_shards import SHARDS
+
+    removed = NODE + "[remove]"
+    entries = {removed: ci_ledger.parse_ledger(ENTRY)[NODE]}
+    before = _master_run(id=121, event="push", created_at="2026-01-13T01:00:00Z", head_sha="a" * 40)
+    dispatch = _master_run(id=123, created_at="2026-01-14T01:00:00Z", head_sha="b" * 40)
+    current = _master_run(
+        id=125, run_number=1, path=ci_ledger.COMPLETE_WORKFLOW,
+        event="push", created_at="2026-01-15T01:00:00Z",
+    )
+
+    def gh(repo, command, endpoint, *flags, binary=False):
+        assert repo == tmp_path and command == "api"
+        path = endpoint.removeprefix(f"repos/{REPO}/actions/")
+        if path.startswith("workflows/"):
+            assert "--slurp" in flags
+            runs = [before, dispatch] if path.startswith("workflows/ci.yml/") else [current]
+            return json.dumps([{"workflow_runs": runs}])
+        if path in ("runs/123", "runs/125"):
+            return json.dumps(dispatch if path == "runs/123" else current)
+        if path.endswith("/jobs?per_page=100"):
+            plan = {"name": "complete-plan", "conclusion": "success"}
+            jobs = [plan] if "runs/121/" in path else []
+            return json.dumps({"jobs": jobs})
+        if path.endswith("/artifacts?per_page=100"):
+            artifacts = [(310, "backend-acceptance")] if "runs/123/" in path else [
+                (1000 + i, f"backend-acceptance-shard-{i}-1") for i in range(SHARDS)
+            ]
+            return json.dumps([{"artifacts": [
+                {"id": key, "name": name, "expired": False} for key, name in artifacts
+            ]}])
+        assert binary and path.endswith("/zip")
+        key = int(path.split("/")[1])
+        cases = ({NAME: "failure", NAME + "[remove]": "passed"} if key == 310 else
+                 {NAME + "[remove]": "passed"} if key == 1000 else {f"{NAME}[{key}]": "passed"})
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zipped:
+            zipped.writestr("phase-0.xml", _xml(cases))
+            if key != 310:
+                zipped.writestr("pytest-exit", "0")
+        return archive.getvalue()
+
+    reports = ci_ledger.GitHubReports(tmp_path, REPO, gh)
+    current_attempts = [ci_ledger.Results(passed={removed})]
+    history = reports.candidate_history(TODAY, 125, current_attempts, entries, lambda _: {})
+    equivalent = [
+        ci_ledger.RunResult(TODAY, set(), {removed}),
+        ci_ledger.RunResult(date(2026, 1, 14), set(), {removed}),
+        ci_ledger.RunResult(date(2026, 1, 13), set(), {removed, *(
+            f"{NODE}[{1000 + i}]" for i in range(1, SHARDS)
+        )}),
+    ]
+    assert history == equivalent
+    assert ci_ledger.candidates(history, entries, TODAY) == ([], [removed])
+    proposed = ci_ledger.parse_ledger(ENTRY)
+    assert not ci_ledger.check_ledger(
+        {}, proposed, [ci_ledger.LEDGER], TODAY, reports.failed_on_master,
+    )
+
+
+@pytest.mark.parametrize("unavailable", [None, "jobs", "zip"])
+def test_candidate_history_skips_older_single_attempt_lookups(tmp_path, unavailable):
+    runs = {
+        day: _master_run(
+            id=day, created_at=f"2026-01-{day:02}T00:00:00Z", head_sha=f"{day:040x}",
+            run_attempt=2 if day in (10, 11) else 1,
+        )
+        for day in range(10, 16)
+    }
+    jobs_requested = []
+
+    def gh(repo, command, endpoint, *flags, binary=False):
+        assert repo == tmp_path and command == "api"
+        path, _, query = endpoint.removeprefix(f"repos/{REPO}/actions/").partition("?")
+        if path.startswith("workflows/"):
+            assert query.startswith("branch=master&created=") and "--slurp" in flags
+            listed = list(runs.values()) if path == "workflows/ci.yml/runs" else []
+            return json.dumps([{"workflow_runs": listed}])
+        if path == "runs/15":
+            return json.dumps(runs[15])
+        resource, raw_id, action = path.split("/")
+        run_id = int(raw_id)
+        if resource == "runs" and action == "jobs":
+            jobs_requested.append(run_id)
+            if run_id == 11 and unavailable == "jobs":
+                raise RuntimeError("jobs temporarily unavailable")
+            return json.dumps({"jobs": []})
+        if resource == "runs" and action == "artifacts":
+            return json.dumps([{"artifacts": [
+                {"id": run_id, "name": "backend-acceptance", "expired": False},
+            ]}])
+        assert resource == "artifacts" and action == "zip" and binary
+        if run_id == 11 and unavailable == "zip":
+            raise RuntimeError("artifact temporarily unavailable")
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("phase-0.xml", _xml({NAME: "passed"}))
+        return archive.getvalue()
+
+    reports = ci_ledger.GitHubReports(tmp_path, REPO, gh)
+    history = reports.candidate_history(
+        TODAY, 15, [ci_ledger.Results(passed={NODE})], {}, lambda _: {},
+    )
+    assert jobs_requested == [14, 13, 11, 10]
+    assert [(result.day.day, result.passed) for result in history] == [
+        (15, {NODE}), (14, {NODE}), (13, {NODE}),
+        (11, set() if unavailable else {NODE}), (10, {NODE}),
+    ]
 
 
 def test_edited_source_run_requires_fresh_failure_evidence():
@@ -404,3 +574,21 @@ def test_ledger_refuses_an_invented_signature_even_when_the_node_failed(tmp_path
                                   reports.failed_on_master) == [
         f"run 123 does not prove the claimed signatures for {NODE!r}",
     ]
+
+
+def test_escape_report_marks_only_failures_the_selection_skipped():
+    failed = [
+        "tests/unit/test_a.py::test_one",
+        "tests/unit/test_b.py::test_two",
+        "tests/architecture/test_meta.py::test_three",
+    ]
+    selected = ["tests/unit/test_b.py", "tests/architecture"]
+    lines = ci_plan.escape_lines(failed, selected)
+    report = "\n".join(lines)
+    assert "escapes (red, not selected): 1" in report
+    assert "`tests/unit/test_a.py::test_one` — ESCAPED" in report
+    assert "`tests/unit/test_b.py::test_two` — selected" in report
+    assert "`tests/architecture/test_meta.py::test_three` — selected" in report
+    # positive control: a selected-all run escapes nothing
+    all_lines = ci_plan.escape_lines(failed, "ALL")
+    assert "escapes (red, not selected): 0" in "\n".join(all_lines)

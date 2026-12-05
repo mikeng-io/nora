@@ -100,18 +100,20 @@ class HostedReports(ci_ledger.GitHubReports):
         self, branch: str, now: datetime,
     ) -> Iterator[tuple[int, list[ci_ledger.JUnitCase]]]:
         cutoff = now - timedelta(days=30)
-        for ref in dict.fromkeys((branch, "master")):
+        sources = [(ci_ledger.CI_WORKFLOW, ref) for ref in dict.fromkeys((branch, "master"))]
+        sources.append((ci_ledger.COMPLETE_WORKFLOW, "master"))
+        for workflow, ref in sources:
             query = urlencode({
                 "branch": ref, "created": f">={cutoff.date()}",
                 "status": "completed", "per_page": 100,
             })
-            pages = self._api(f"actions/workflows/ci.yml/runs?{query}", paginate=True)
+            pages = self._api(
+                f"actions/workflows/{Path(workflow).name}/runs?{query}", paginate=True,
+            )
             for page in pages:
                 for run in page["workflow_runs"]:
-                    trusted = (
-                        self._master(run) if ref == "master"
-                        else self.matches_run(run, ref, _EVENTS)
-                    )
+                    events = ci_ledger.MASTER_EVENTS if ref == "master" else _EVENTS
+                    trusted = self.matches_run(run, ref, events, workflow)
                     if (
                         not trusted
                         or run["status"] != "completed"
@@ -253,8 +255,6 @@ def cli(command: str, plan: Path, output: Path) -> int:
     if command == "plan":
         if os.environ["GITHUB_REF_TYPE"] != "branch":
             raise ValueError("Named CI requires a branch ref")
-        if os.environ["NAMED_COMPLETE"] == "true":
-            raise ValueError("Choose one run level")
         selection = request(repo, *(os.environ[f"NAMED_{name}"] for name in (
             "TESTS", "REPEAT", "CONTEXT", "STRESS",
         )))
