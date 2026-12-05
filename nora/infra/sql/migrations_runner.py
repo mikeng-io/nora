@@ -373,7 +373,9 @@ def prepare_graph_query_schema(
         retry_online(lambda: _replace_search_room_indexes(url))
         reader_seconds += time.monotonic() - room_indexes_started
     analyze_started = time.monotonic()
-    asyncio.run(repair(lambda engine: _analyze_graph_query_tables(engine, reader_indexes)))
+    asyncio.run(repair(lambda engine: _analyze_graph_query_tables(
+        engine, reader_indexes, analyze_search=not reader_indexes,
+    )))
     if reader_indexes:
         retry_online(lambda: _vacuum_search_room_key(url))
     analyze_seconds = time.monotonic() - analyze_started
@@ -414,19 +416,23 @@ def _vacuum_search_room_key(url: str) -> None:
         engine.dispose()
 
 
-async def _analyze_graph_query_tables(engine: AsyncEngine, reader_indexes: bool) -> None:
+async def _analyze_graph_query_tables(
+    engine: AsyncEngine, reader_indexes: bool, *, analyze_search: bool = True,
+) -> None:
     import asyncio
 
     from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
     tables = (
         *ITEM_SOURCES, *AGGREGATE_FAMILIES, "claim", "edge", "entity", "intention",
-        "registry", "row_history", "graph_search", "graph_restore_revocation",
+        "registry", "row_history", "graph_restore_revocation",
         "graph_replay_receipt", "graph_replay_receipt_input",
         "graph_replay_ready_input", "graph_replay_ready_state",
     )
     if reader_indexes:
         tables += ("graph_claim_revocation", "graph_aggregate_revocation")
+    if analyze_search:
+        tables += ("graph_search",)
     quote = engine.dialect.identifier_preparer.quote
     deadline = time.monotonic() + _ONLINE_INDEX_RETRY_SECONDS
     async with engine.connect() as conn:
