@@ -49,7 +49,7 @@ from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, OperationalError
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -270,7 +270,7 @@ def run_migrations(url: str) -> None:
 
 def prepare_graph_query_schema(
     url: str, *, reader_indexes: bool = False,
-) -> tuple[float, float, float, int]:
+) -> tuple[float, float, float, float, int]:
     """Run online expansion before startup. Return phase seconds and updated rows."""
     import asyncio
 
@@ -338,12 +338,46 @@ def prepare_graph_query_schema(
         build_online_indexes("0197_aggregate_revocations")
         asyncio.run(repair(backfill_aggregate_revocations))
         revocation_seconds += time.monotonic() - aggregate_start
+    analyze_started = time.monotonic()
+    asyncio.run(repair(lambda engine: _analyze_graph_query_tables(engine, reader_indexes)))
+    analyze_seconds = time.monotonic() - analyze_started
     return (
         expanded - started + replay_expanded - search_backfilled,
         (backfilled - access_indexed + search_backfilled - scope_indexed
          + replay_ready - replay_expanded + revocation_seconds),
-        access_indexed - expanded + scope_indexed - backfilled + reader_seconds, changed,
+        access_indexed - expanded + scope_indexed - backfilled + reader_seconds,
+        analyze_seconds, changed,
     )
+
+
+async def _analyze_graph_query_tables(engine: AsyncEngine, reader_indexes: bool) -> None:
+    import asyncio
+
+    from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
+
+    tables = (
+        *ITEM_SOURCES, *AGGREGATE_FAMILIES, "claim", "edge", "entity", "intention",
+        "registry", "row_history", "graph_search", "graph_restore_revocation",
+        "graph_replay_receipt", "graph_replay_receipt_input",
+        "graph_replay_ready_input", "graph_replay_ready_state",
+    )
+    if reader_indexes:
+        tables += ("graph_claim_revocation", "graph_aggregate_revocation")
+    quote = engine.dialect.identifier_preparer.quote
+    deadline = time.monotonic() + _ONLINE_INDEX_RETRY_SECONDS
+    async with engine.connect() as conn:
+        for table in tables:
+            while True:
+                try:
+                    async with conn.begin():
+                        await conn.exec_driver_sql("SET LOCAL lock_timeout = '750ms'")
+                        await conn.exec_driver_sql(f"ANALYZE {quote(table)}")
+                    break
+                except DBAPIError as exc:
+                    locked = getattr(exc.orig, "sqlstate", None) == "55P03"
+                    if not locked or time.monotonic() >= deadline:
+                        raise
+                    await asyncio.sleep(0.25)
 
 
 def prepare_claim_revocations(url: str) -> None:

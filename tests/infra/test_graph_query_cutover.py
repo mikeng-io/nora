@@ -5,6 +5,7 @@ import json
 import os
 import platform
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from statistics import median
 from time import monotonic
 from uuid import uuid4
@@ -21,7 +22,16 @@ from nora.infra.sql.migrations_runner import (
     prepare_claim_revocations,
     prepare_graph_query_schema,
 )
+from nora.memory.adapters.query_engine_search import vector_ids
+from nora.memory.domain.query_engine import GraphReadTime
+from nora.memory.domain.retrieval import RetrievalScope
 from nora.subject.sandbox import sandbox_database
+from tests.fixtures.graph_query_measurements import (
+    _executed_plan,
+    _nodes,
+    _plan_work,
+    _statement_count,
+)
 from tests.fixtures.graph_query_shapes import (
     HEALTH_ROWS,
     MESSAGE_ROWS,
@@ -97,7 +107,9 @@ class Cutover:
     expansion: float
     backfill: float
     indexes: float
+    analyze: float
     post_prepare_ready: float
+    from_0184_to_ready: float
     max_writer_wait: float
     max_writer_transaction: float
     writes: int
@@ -106,6 +118,7 @@ class Cutover:
     history_delta: dict[str, int]
     preparation_history_delta: dict[str, int]
     worst_writer: dict[str, object]
+    vector_seed: dict[str, object]
 
 
 @dataclass
@@ -223,6 +236,34 @@ async def _history_counts(conn):
     """))).all())
 
 
+async def _prepared_vector_plan(engine):
+    unit = "cutover-1"
+    scope = RetrievalScope(unit, "signal:generated-cutover-1", False,
+                           frozenset(), frozenset(), None, {})
+    time = GraphReadTime(datetime.now(UTC))
+    vector = [1.0, *([0.0] * 2047)]
+    async with engine.begin() as conn:
+        with _statement_count(engine) as statements:
+            ids, partial = await vector_ids(conn, unit, time, scope, "generated", vector, 12)
+        assert ids
+        plans = [await _executed_plan(conn, sql, args) for sql, args in statements
+                 if "FROM graph_search" in sql]
+        assert plans
+        stats = await conn.scalar(sa.text("""
+            SELECT last_analyze FROM pg_stat_user_tables WHERE relname = 'graph_search'
+        """))
+    assert stats is not None
+    plans_work = [_plan_work(plan) for plan in plans]
+    scans = [{"index": node.get("Index Name"), "kind": node["Node Type"],
+              "order": (node.get("Order By") or "").split(" <=> ")[0]}
+             for plan in plans for node in _nodes(plan)
+             if node.get("Relation Name") == "graph_search"]
+    assert all(scan["kind"] != "Seq Scan" for scan in scans), scans
+    return {"rows": sum(work[0] for work in plans_work), "scans": scans,
+            "buffers": sum(work[1] for work in plans_work), "returned": len(ids),
+            "partial": partial}
+
+
 async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
     stop, first = asyncio.Event(), asyncio.Event()
     stats = WriterStats()
@@ -232,8 +273,9 @@ async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
             sampler = group.create_task(_sample(url, stop, stats))
             await asyncio.wait_for(first.wait(), timeout=10)
         try:
-            expand, backfill, indexes, updated = await asyncio.to_thread(
-                prepare_graph_query_schema, url,
+            started = monotonic()
+            expand, backfill, indexes, analyze, updated = await asyncio.to_thread(
+                prepare_graph_query_schema, url, reader_indexes=True,
             )
             assert updated >= REGISTRY_ROWS
             if loaded:
@@ -241,6 +283,7 @@ async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
             ready, unknown = await asyncio.to_thread(
                 lambda: asyncio.run(_post_prepare_ready(url, cfg, monkeypatch)),
             )
+            total = monotonic() - started
         finally:
             stop.set()
     worst, samples = sampler.result() if loaded else (0.0, 0)
@@ -248,6 +291,7 @@ async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
     try:
         async with engine.connect() as conn:
             history_after = await _history_counts(conn)
+        vector_seed = await _prepared_vector_plan(engine)
     finally:
         await engine.dispose()
     delta = {name: history_after.get(name, 0) - history_before.get(name, 0)
@@ -257,12 +301,12 @@ async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
     overlaps = {"registry": 2 * writes, "messages": writes, "source_health": writes}
     preparation_delta = {name: delta.get(name, 0) - overlaps.get(name, 0)
                          for name in delta.keys() | overlaps.keys()}
-    return Cutover(expand, backfill, indexes, ready, worst,
+    return Cutover(expand, backfill, indexes, analyze, ready, total, worst,
                    stats.worst.seconds, writes, samples, unknown, delta,
                    {name: count for name, count in preparation_delta.items() if count}, {
                        "source": stats.worst.source, "steps": stats.worst.steps,
                        "waits": sorted(stats.worst.waits), "indexes": sorted(stats.worst.indexes),
-                   })
+                   }, vector_seed)
 
 
 async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypatch):
@@ -294,7 +338,9 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
         async with sandbox_database(pg_url, template=template, name=name) as url:
             runs.append(await _run_cutover(url, cfg, monkeypatch, history_before, loaded=loaded))
     _, *loaded_runs = runs
-    phases = ("expansion", "backfill", "indexes", "post_prepare_ready")
+    phases = (
+        "expansion", "backfill", "indexes", "analyze", "post_prepare_ready", "from_0184_to_ready",
+    )
     measurements = {
         phase: [min(values), median(values), max(values)]
         for phase in phases if (values := [getattr(run, phase) for run in loaded_runs])
@@ -309,6 +355,7 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
     print(json.dumps(receipt))  # retained by the named timing gate
     assert all(run.writes > 0 and run.index_progress_samples > 0 for run in loaded_runs)
     assert max(run.post_prepare_ready for run in loaded_runs) <= 300
+    assert max(run.from_0184_to_ready for run in loaded_runs) <= 300
     assert max(run.max_writer_wait for run in loaded_runs) <= 1
     slowest = max(loaded_runs, key=lambda run: run.max_writer_transaction)
     assert slowest.max_writer_transaction <= 1, slowest.worst_writer

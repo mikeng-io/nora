@@ -71,6 +71,13 @@ revisions or sources unrelated to the request.
   orders candidates; it is not admission. A set of everything visible is never
   built first. One snapshot of policy and authority may be reused within a
   request; rows never are.
+
+  Vector search generates its candidates through an approximate index. The
+  engine re-orders the candidates it examined by exact distance and confirms
+  scope on each; it does not claim the nearest match in the unit. When scope,
+  exclusions or forget requests reject candidates and the search's breadth is
+  reached before the request's slots are filled, the answer is partial.
+
 - Every operation runs under its own work bound. Candidates left unexamined
   when a bound is reached make the answer partial, never a silent omission and
   never a scan of the unit. A count stopped by its bound is partial and a lower

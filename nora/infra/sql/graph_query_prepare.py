@@ -19,12 +19,12 @@ def main() -> None:
     if args.claim_revocations:
         prepare_claim_revocations(url)
         return
-    expand, backfill, index, rows = prepare_graph_query_schema(
+    expand, backfill, index, analyze, rows = prepare_graph_query_schema(
         url, reader_indexes=args.reader_indexes,
     )
     print(json.dumps({
         "expand_seconds": expand, "backfill_seconds": backfill,
-        "index_seconds": index, "routes_updated": rows,
+        "index_seconds": index, "analyze_seconds": analyze, "routes_updated": rows,
     }))
 
 

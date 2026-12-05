@@ -177,6 +177,28 @@ async def test_online_preparation_retries_a_contended_index(pg_url):
         await engine.dispose()
 
 
+async def test_online_preparation_analyzes_graph_reads_before_activation(pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            await _compatible_insert(conn, 1)
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
+        assert await asyncio.to_thread(current_revision, pg_url) == "0197_aggregate_revocations"
+        tables = {"claim", "graph_search", "registry", "row_history", "source_health",
+                  "graph_claim_revocation", "graph_aggregate_revocation",
+                  "graph_replay_ready_input", "graph_replay_receipt_input"}
+        async with engine.connect() as conn:
+            analyzed = await conn.scalars(sa.text("""
+                SELECT relname FROM pg_stat_user_tables WHERE last_analyze IS NOT NULL
+            """))
+            assert tables <= set(analyzed)
+        await asyncio.to_thread(run_migrations, pg_url)
+        assert await asyncio.to_thread(current_revision, pg_url) == head_revision()
+    finally:
+        await engine.dispose()
+
+
 async def test_cutover_writer_keys_span_the_fixture_keyspace(pg_url):
     await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
     engine = create_sql_engine(pg_url)
