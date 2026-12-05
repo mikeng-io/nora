@@ -654,6 +654,7 @@ def test_the_escape_report_is_unavailable_when_the_diff_cannot_be_read(
         raise RuntimeError("object not found")
     monkeypatch.setattr(ci_plan, "changed_paths", broken)
     monkeypatch.setattr(ci_plan.testmon_record, "fetch", lambda repo: None)
+    monkeypatch.setattr(ci_plan.testmon_record, "fetch_fixtures", lambda repo: None)
     lines = ci_plan._escape(tmp_path, {"before": "a", "after": "b"})
     assert lines[0] == "### Escape report"
     assert "unavailable" in lines[1]

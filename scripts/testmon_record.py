@@ -156,20 +156,24 @@ def _install(repo: Path, data: bytes, key: str, head: str) -> Path | None:
         return target
 
 
+def _record_artifacts(repo: Path, name: str, artifact_name: str) -> Iterator[tuple[dict, dict]]:
+    for artifact, run in master_artifacts(repo, name, artifact_name):
+        run_id = artifact["workflow_run"]["id"]
+        jobs = json.loads(_gh(
+            repo, "api", f"repos/{name}/actions/runs/{run_id}/jobs?per_page=100",
+        ))
+        if any(
+            job["name"] == "complete-record" and job["conclusion"] == "success"
+            for job in jobs["jobs"]
+        ):
+            yield artifact, run
+
+
 def fetch(repo: Path) -> Path | None:
     """Fetch and adapt the newest matching complete master record."""
     try:
         name, key = _repo_name(repo), dep_hash(repo)
-        for artifact, run in master_artifacts(repo, name, f"{_ARTIFACT_PREFIX}-{key}"):
-            run_id = artifact["workflow_run"]["id"]
-            jobs = json.loads(_gh(
-                repo, "api", f"repos/{name}/actions/runs/{run_id}/jobs?per_page=100",
-            ))
-            if not any(
-                job["name"] == "complete-record" and job["conclusion"] == "success"
-                for job in jobs["jobs"]
-            ):
-                continue
+        for artifact, run in _record_artifacts(repo, name, f"{_ARTIFACT_PREFIX}-{key}"):
             data = artifact_file(repo, name, artifact, DB_NAME)
             installed = _install(repo, data, key, run["head_sha"])
             if installed is not None:
@@ -178,6 +182,28 @@ def fetch(repo: Path) -> Path | None:
     except (OSError, RuntimeError, KeyError, ValueError, sqlite3.Error, zipfile.BadZipFile,
             subprocess.SubprocessError):
         return None
+
+
+def fixture_artifact_name(repo: Path) -> str:
+    return f"fixture-usage-{dep_hash(repo)}"
+
+
+def fetch_fixtures(repo: Path) -> Path | None:
+    """Read fixture evidence through the same complete-master admission as testmon."""
+    from scripts.fixture_record import RECORD_NAME, FixtureUsage
+
+    try:
+        name, key = _repo_name(repo), dep_hash(repo)
+        for artifact, _ in _record_artifacts(repo, name, fixture_artifact_name(repo)):
+            data = artifact_file(repo, name, artifact, RECORD_NAME)
+            usage = FixtureUsage.decode(json.loads(data), key)
+            target = repo / RECORD_NAME
+            usage.write(target, key)
+            return target
+    except (AttributeError, OSError, RuntimeError, KeyError, TypeError, ValueError,
+            zipfile.BadZipFile, subprocess.SubprocessError):
+        return None
+    return None
 
 
 def _merge_shard(db: sqlite3.Connection, source: Path) -> None:
@@ -254,7 +280,7 @@ def merge(repo: Path, records: list[Path]) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("hash", "name", "fetch"))
+    parser.add_argument("command", choices=("hash", "name", "fetch", "fetch-fixtures"))
     parser.add_argument("--repo", type=Path, default=ROOT)
     args = parser.parse_args(argv)
     if args.command == "hash":
@@ -263,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "name":
         print(artifact_name(args.repo))
         return 0
-    record = fetch(args.repo)
+    record = fetch_fixtures(args.repo) if args.command == "fetch-fixtures" else fetch(args.repo)
     if record is None:
         print("testmon_record: no matching dependency record", file=sys.stderr)
         return 1

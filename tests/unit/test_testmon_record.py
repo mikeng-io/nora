@@ -15,6 +15,7 @@ from testmon.db import DB
 from testmon.process_code import checksums_to_blob
 
 from scripts import ci_ledger, ci_shards, testmon_record
+from scripts.fixture_record import RECORD_NAME, FixtureUsage
 from scripts.testmon_record import DB_NAME, fetch
 
 REPO = "mikeng-io/nora"
@@ -208,3 +209,63 @@ def test_only_complete_runs_supply_named_duration_artifacts(repo, monkeypatch):
     monkeypatch.setattr(testmon_record, "_gh", gh)
     ci_shards.latest_durations(repo)
     assert json.loads((repo / ci_shards.DURATIONS).read_text()) == {"tests/unit/test_example.py": 1}
+
+
+@pytest.mark.parametrize("bad_record", [None, "head", "key", "job"])
+def test_fixture_usage_uses_complete_master_artifact_admission(repo, monkeypatch, bad_record):
+    key = testmon_record.dep_hash(repo)
+    name = testmon_record.fixture_artifact_name(repo)
+    run = _run(path=ci_ledger.COMPLETE_WORKFLOW,
+               head_branch="evidence" if bad_record == "head" else "master")
+    _serve(monkeypatch, repo, [_artifact(name, 1)], {1: run},
+           join="failure" if bad_record == "job" else "success")
+    serve = testmon_record._gh
+    usage = FixtureUsage()
+    usage.tests = {"tests/test_example.py": ("a" * 64, set())}
+    reads = []
+
+    def gh(repo, command, endpoint, *flags, binary=False):
+        if endpoint.endswith("/zip"):
+            assert binary and endpoint.endswith("/artifacts/1001/zip")
+            reads.append(endpoint)
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w") as zipped:
+                record_key = "different" if bad_record == "key" else key
+                zipped.writestr(RECORD_NAME, json.dumps(usage.encode(record_key)))
+            return archive.getvalue()
+        return serve(repo, command, endpoint, *flags, binary=binary)
+
+    monkeypatch.setattr(testmon_record, "_gh", gh)
+    installed = testmon_record.fetch_fixtures(repo)
+    if bad_record is None:
+        assert installed == repo / RECORD_NAME
+        assert FixtureUsage.read(installed, key).tests == usage.tests
+    else:
+        assert installed is None and not (repo / RECORD_NAME).exists()
+    assert bool(reads) == (bad_record in (None, "key"))
+
+
+def test_escape_selection_uses_the_previous_fixture_record_then_restores_both(
+    tmp_path, monkeypatch,
+):
+    from scripts import ci_plan
+
+    fixtures = tmp_path / RECORD_NAME
+    execution = tmp_path / ci_plan.testmon_record.DB_NAME
+    fixtures.write_text("current fixtures")
+    execution.write_text("current execution")
+    monkeypatch.setattr(ci_plan, "changed_paths", lambda event, repo: ["nora/changed.py"])
+    monkeypatch.setattr(ci_plan.testmon_record, "fetch", lambda repo: execution.write_text("prior"))
+    monkeypatch.setattr(ci_plan.testmon_record, "fetch_fixtures",
+                        lambda repo: fixtures.write_text("prior"))
+
+    def select(paths, repo):
+        assert paths == ["nora/changed.py"]
+        assert [path.read_text() for path in (fixtures, execution)] == ["prior", "prior"]
+        return ["tests/test_affected.py"]
+
+    monkeypatch.setattr(ci_plan.affected_tests, "select", select)
+    lines = ci_plan._escape(tmp_path, {})
+    assert "unavailable" not in "\n".join(lines)
+    assert fixtures.read_text() == "current fixtures"
+    assert execution.read_text() == "current execution"

@@ -345,6 +345,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workers", type=int, choices=range(MAX_WORKERS + 1), default=MAX_WORKERS)
     parser.add_argument("--junit-dir", type=Path)
+    parser.add_argument("--fixture-usage", type=Path)
     parser.add_argument(
         "--replay", type=Path, help="run a target manifest in order, in one process",
     )
@@ -378,6 +379,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             env[_GENERATION_ENV] = token
             if args.testmon:
                 commands = [[*command, "--testmon"] for command in commands]
+            if args.fixture_usage is not None:
+                for command in commands:
+                    command.extend([
+                        "-p", "scripts.fixture_record",
+                        f"--fixture-usage-output={args.fixture_usage.resolve()}",
+                    ])
             before = pytest_cost.vm_snapshot()
             failed = False
             try:

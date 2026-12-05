@@ -20,6 +20,7 @@ import pytest
 
 import scripts.affected_tests as affected
 from scripts.affected_tests import ALL, NONE, git_changed_paths, main, select
+from tests.unit.test_affected_selection import builders_repo
 
 REPO = Path(__file__).resolve().parents[1]
 UNIVERSAL_DOC_READER = "tests/architecture/test_doc_references_resolve.py"
@@ -83,17 +84,16 @@ def test_a_non_collectible_helper_alone_selects_all():
     assert select(["tests/conftest.py"]) == ALL
 
 
-def test_a_shared_test_helper_selects_its_importers():
-    selected = select(["tests/builders.py"])
-    assert selected != ALL
-    assert "tests/test_config.py" in selected
-    assert "tests/test_whereis.py" not in selected
+def test_a_shared_test_helper_selects_its_importers(tmp_path):
+    selected = select(["tests/builders.py"], builders_repo(tmp_path))
+    assert selected != ALL and "tests/test_whereis.py" not in selected
+    assert {"tests/test_config.py", "tests/test_fixture_consumer.py"} <= set(selected)
 
 
-def test_a_real_test_file_mixed_with_a_helper_selects_the_union():
-    selected = select(["tests/test_whereis.py", "tests/builders.py"])
-    assert selected != ALL
-    assert {"tests/test_whereis.py", "tests/test_config.py", META} <= set(selected)
+def test_a_real_test_file_mixed_with_a_helper_selects_the_union(tmp_path):
+    selected = select(["tests/test_whereis.py", "tests/builders.py"], builders_repo(tmp_path))
+    assert selected != ALL and {META, "tests/test_whereis.py", "tests/test_config.py",
+                                "tests/test_fixture_consumer.py"} <= set(selected)
 
 
 def test_a_real_test_file_alone_still_selects_narrowly():

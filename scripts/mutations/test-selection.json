@@ -51,8 +51,8 @@
   {
     "name": "the escape report never reports a made-up selection",
     "file": "scripts/ci_plan.py",
-    "old": "        except Exception as exc:  # noqa: BLE001 - never report a made-up selection\n            return [\n                \"### Escape report\",\n                f\"unavailable: could not reconstruct the merged diff's selection ({exc})\",\n            ]",
-    "new": "        except Exception:  # noqa: BLE001\n            selected = affected_tests.ALL",
+    "old": "            except Exception as exc:  # noqa: BLE001 - never report a made-up selection\n                return [\n                    \"### Escape report\",\n                    f\"unavailable: could not reconstruct the merged diff's selection ({exc})\",\n                ]",
+    "new": "            except Exception:  # noqa: BLE001\n                selected = affected_tests.ALL",
     "target": "tests/architecture/test_ci_plan.py::test_the_escape_report_is_unavailable_when_the_diff_cannot_be_read"
   },
   {
@@ -107,22 +107,22 @@
   {
     "name": "a database migration selects postgres fixture consumers",
     "file": "scripts/affected_tests.py",
-    "old": "            targets.update(dependencies.fixtures.database_tests)",
-    "new": "            pass",
+    "old": "                targets.update(self.database_tests)",
+    "new": "                pass",
     "target": "tests/unit/test_affected_selection.py::test_migrations_select_the_postgres_fixture_closure"
   },
   {
     "name": "a session fixture reaches consumers missing from the record",
-    "file": "scripts/affected_fixtures.py",
-    "old": "            tests.update(self.fixtures.import_users.get(current, ()))",
-    "new": "            tests.update(())",
+    "file": "scripts/affected_tests.py",
+    "old": "            targets.update(self.execution_users.get(path, ()))",
+    "new": "            targets.update(())",
     "target": "tests/unit/test_affected_selection.py::test_session_fixture_adds_consumers_missing_from_the_execution_record"
   },
   {
-    "name": "a computed fixture name widens to the conftest directory",
-    "file": "scripts/affected_fixtures.py",
-    "old": "            if computed:",
-    "new": "            if False:",
-    "target": "tests/unit/test_affected_selection.py::test_fixture_dependencies_select_their_consumers[computed]"
+    "name": "a changed helper requires its fixture record",
+    "file": "scripts/affected_tests.py",
+    "old": "            state = _fixture_state(repo) if python_paths else None",
+    "new": "            state = None",
+    "target": "tests/unit/test_affected_selection.py::test_a_helper_needs_a_valid_fixture_inventory[missing]"
   }
 ]

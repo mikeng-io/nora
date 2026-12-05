@@ -283,6 +283,14 @@ def test_complete_workflow_triggers_permissions_and_bound():
     assert jobs["complete-plan"]["needs"] == "classify"
     assert jobs["complete-shard"]["needs"] == "complete-plan"
     assert jobs["complete-record"]["needs"] == "complete-shard"
+    upload = next(
+        step["with"] for step in jobs["complete-record"]["steps"]
+        if step.get("with", {}).get("path") == ".fixture-usage.json"
+    )
+    assert upload["name"] == "${{ steps.merge.outputs.fixtures }}"
+    assert upload["include-hidden-files"] is True
+    assert upload["if-no-files-found"] == "error"
+    assert jobs["complete-record"]["timeout-minutes"] == 2
     verdict = jobs["complete-verdict"]
     assert verdict["if"] == "${{ always() }}"
     assert set(verdict["needs"]) == {
