@@ -100,15 +100,12 @@ Validation follows the same judgement: run the focused checks that prove what
 changed. Required hosted checks always apply, and an old exact-tree receipt is
 never relabelled as a run on a new tree.
 
-A hosted comparison runs by test ID over both phases against a run at the exact
-base; a missing or aborted phase makes it unavailable. A failure only at the
-head blocks when the diff causes it, or when it repeats: in a second run at the
-same head or a rerun of the failed job. A one-off that passes on rerun is
-noise and goes to the flake ledger, never a waiver. The orchestrator owns the
-comparison; a builder dispatches the run and hands back.
+The orchestrator reads hosted results from `scripts.ci_plan verify`, which
+checks them against `tests/known_red.toml`.
+
 A change that touches only eval case data (the corpora under `evals/corpora/`,
-and the eval rubric and suite registries) or documentation needs no hosted
-comparison: its required PR checks, its own gates and its review decide.
+and the eval rubric and suite registries) or documentation needs no
+hosted complete run: its required PR checks, its own gates and its review decide.
 
 ## Intent, evidence and completion
 
