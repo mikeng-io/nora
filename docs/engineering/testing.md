@@ -27,7 +27,7 @@ size of change, chooses "run everything".
 
 | rule | held by |
 |---|---|
-| A run's selection comes from the selector, never from a hand-written list or a judgement that the change is big. | `test_ci_has_no_hand_selection` |
+| A run's selection comes from the selector, never from a hand-written list or a judgement that the change is big. A job that needs a service (Ory, a browser) runs the selected tests that request that service's fixture. | `test_ci_has_no_hand_selection` |
 | A run reports what it selected, why, and what it did not run. A skipped test claims nothing. | `test_runs_report_their_selection` |
 | A timeout, a collection error or a selector failure is a failed run, never a pass. | `test_ci_plan`; `scripts.ci_plan verify` |
 
@@ -55,7 +55,7 @@ test already proves at the level that matters, or a speculative case.
 | model behaviour | an eval (`nora-eval`) |
 | a deployment is live and healthy | a read-back (`nora-readback`) |
 
-Held by: `nora-test` step 0 and review.
+Held by: `nora-test` step 0 and review; `NOT ENFORCED` by a check.
 
 ## 3. Levels and their cost
 
@@ -82,17 +82,20 @@ Held by: `scripts.test_budget` on each complete run, against `tests/budget_basel
 | **local** | static checks on the changed files; the tests the change adds or edits; the affected set when its recorded cost fits the local bound | the worktree, under the host lease | before every push | 10 min |
 | **automatic** | static checks; every test in the fast class; the plumbing guards | hosted | every push to a PR; every push to `master` | 5 min, a timeout fails |
 | **affected** | the affected set against the PR's base, minus tests that already passed with unchanged inputs on an earlier run of this PR, sharded by recorded cost | hosted | every push to a PR that is ready for review; on demand on a draft | 15 min wall |
-| **named** | the listed test ids, repeated and in the context asked for (§7) | hosted or local | on demand, to chase a failure | 10 min |
+| **named** | at most 50 explicit test ids or test files (never a directory), repeated at most 50 times, in the context asked for (§7) | hosted or local | on demand, to chase a failure | 10 min |
 | **complete** | every test | hosted, sharded | after each merge to `master` that changes code, and nightly | 20 min wall |
 
 - The **fast class** is every test whose recorded hosted duration is under
   0.1 s, from the latest complete run on `master`; a test with no record is in
   it until a run records it.
   Held by: `scripts.ci_fast_tests`; `test_ci_backend_acceptance`.
-- A PR merges on a green **affected** run at its head; a release PR (the
-  version bump `scripts.ci_plan` recognises) needs only the automatic level. A
-  PR never dispatches a complete run; the workflow offers none on a PR ref.
+- A PR merges on a green **affected** run at its head. A PR never dispatches a
+  complete run; the workflow offers none on a PR ref.
   Held by: the required `acceptance` check; `test_complete_runs_only_on_master`.
+- A release PR (the version bump `scripts.ci_plan` recognises) runs the
+  automatic level and waits for a green complete run at its base commit, so
+  nothing the affected set missed is released.
+  Held by: `scripts.ci_plan release`; `test_release_waits_for_the_complete_run`.
 - The complete run is where the selector is checked. It writes the dependency
   record, the duration record and the escape report (§5).
   Held by: `test_ci_backend_acceptance`.
@@ -103,23 +106,28 @@ Held by: `scripts.test_budget` on each complete run, against `tests/budget_basel
 
 ## 5. The selector
 
-The affected set is the union of three sources, each used for what it can see:
+The affected set is the union of four sources, each used for what it can see:
 
 | source | sees | from |
 |---|---|---|
 | static import closure | every module a test imports, directly or through a test helper, at collection time | the import graph of production and test modules |
-| recorded execution | every line a test executes, including fixtures and dynamic imports | the dependency record written by the latest complete run on `master` |
+| fixture map | every module a `conftest.py` fixture reaches, attributed to the tests that request that fixture (an `autouse` fixture: every test in its directory) | the fixture definitions and the test signatures |
+| recorded execution | every line a test executes, including dynamic imports | the dependency record written by the latest complete run on `master` |
 | reader scan | every file a test reads as data | the test sources |
 
 - A shared test helper is a node in the import graph, not a reason to select
-  everything. A change to a module that only a `conftest.py` imports selects the
-  tests the record shows executing it, plus a whole-suite collection check.
-- Everything is selected only for an environment change (`uv.lock`,
-  `pyproject.toml`, the workflows, a `Dockerfile`, a `conftest.py`) or a
-  missing record. A missing record is a defect of the complete run, not a
-  normal state.
+  everything. A module reached through a `conftest.py` selects by the fixture
+  map, because the record attributes a session or module fixture only to the
+  first test that ran it.
+- A migration selects every test that requests a database fixture.
+- Everything is selected only for a change to the environment (`uv.lock`,
+  `pyproject.toml`, the workflows, a `Dockerfile`, a `conftest.py`), to a
+  non-Python file under `nora/` (doctrine, skills and prompts are opened at a
+  path computed at run time), or a missing record. A missing record is a defect
+  of the complete run, not a normal state.
 - The record is written by every complete run on `master`, including one with
-  failures; a test that failed is always selected.
+  failures; a test that failed is always selected. It is keyed to the Python
+  minor version, so a local checkout reads the hosted record.
 - **Escapes are counted.** Each complete run lists every failing test and
   whether the merged PR's affected set included it. An escape is a selector
   defect, fixed with a test in `test_affected_tests`.
@@ -150,17 +158,23 @@ A run's result is **green**, **red**, or **unavailable** (cancelled, timed out,
 not collected). Unavailable is never green.
 
 `tests/known_red.toml` lists every test that fails on `master`: its id, `red` or
-`flaky`, the issue that owns it, and an expiry at most fourteen days out.
+`flaky`, its failure signature (exception type and failing line), the issue
+that owns it, the date it was added, which never changes, and an expiry at most
+fourteen days after that date. Only a complete run on `master` adds an entry.
 
-- A run is green when every failure is in the ledger. A failure outside it is
-  red.
-- A ledger test that passes on three consecutive complete runs leaves the
-  ledger.
-- An expired entry fails the complete run on `master`: the test is fixed, or it
-  is deleted by the owner's decision.
-- A failure outside the ledger that passes when its failed shard is rerun at
-  the same commit enters as `flaky`, and the rerun stands. One that fails again
-  is red. A flaky test is never waived and never retried inside the test.
+- A `red` entry covers a failure only with its recorded signature. The same test
+  failing another way is red.
+- A `flaky` entry covers a failure only in a run whose change does not reach
+  that test. When the change reaches it, a failure blocks if it repeats on a
+  rerun of the failed shard.
+- Any other failure that passes on a rerun of its shard at the same commit is
+  noise: the rerun stands and the complete run on `master` decides whether it
+  enters the ledger. One that fails again is red.
+- An expired entry fails the ledger check in the automatic level, so every
+  run stays red until the test is fixed, or deleted by the owner's decision.
+- The complete run reports each entry that passed on its last three runs; the
+  owner removes it.
+- A flaky test is never retried inside the test.
 
 Held by: `scripts.ci_plan verify`; `test_known_red_entries_are_owned_and_dated`.
 
@@ -197,8 +211,9 @@ It loses its place when:
 Every complete run ranks test files by cost. The audit takes them from the top:
 a costly file without a current mutation proof is checked first.
 
-Held by: `test_every_test_file_has_a_mutation_row` (a shrink-only baseline);
-`scripts.test_budget`; review.
+Held by: `test_every_test_file_has_a_mutation_row`, against a shrink-only
+baseline of the files that have none; `scripts.test_budget`. Duplicates are
+found by the audit and review; `NOT ENFORCED` by a check.
 
 ## 9. When a test fails
 
@@ -232,7 +247,9 @@ at the third attempt is `NOT ENFORCED` beyond the report.
 - A test that fails on `master` is a bug now: it is fixed, or entered in the
   ledger with its cause, before work ships on top of it.
 
-Held by: the affected level's incremental selection; review.
+Held by: no complete run on a PR ref; the named level's bounds; the affected
+level's incremental selection. Using a named run as a probe is `NOT ENFORCED`
+beyond those bounds.
 
 ## Ownership
 
