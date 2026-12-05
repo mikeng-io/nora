@@ -331,6 +331,32 @@ def prepare_graph_query_schema(url: str) -> tuple[float, float, float, int]:
     )
 
 
+def prepare_claim_revocations(url: str) -> None:
+    """Expand and backfill the claim guard after graph query storage is ready."""
+    import asyncio
+
+    from nora.infra.sql.claim_revocation_prepare import backfill_claim_revocations
+    from nora.infra.sql.engine import create_sql_engine
+
+    config = alembic_config(url)
+    directory = ScriptDirectory.from_config(config)
+    history = [r.revision for r in directory.iterate_revisions("heads", "base")]
+    target = "0193_claim_revocations"
+    with _migration_lock(url):
+        current = current_revision(url)
+        if current is None or history.index(current) > history.index(target):
+            command.upgrade(config, target)
+
+    async def repair() -> None:
+        engine = create_sql_engine(url)
+        try:
+            await backfill_claim_revocations(engine)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(repair())
+
+
 def stamp_head(url: str) -> None:
     """Mark an already-correct database as being at head without running any
     migration. Serialized the same way as `run_migrations`, against the same lock key —

@@ -394,6 +394,11 @@ GRAPH_RESTORE_REVOCATION = sa.Table(
     sa.Column("key_kind", sa.Text, primary_key=True),
     sa.Column("key_value", sa.Text, primary_key=True),
 )
+GRAPH_CLAIM_REVOCATION = sa.Table(
+    "graph_claim_revocation", METADATA,
+    sa.Column("unit", sa.Text, primary_key=True),
+    sa.Column("graph_id", sa.Text, primary_key=True),
+)
 sa.Index(
     "idx_graph_search_text_trgm", GRAPH_SEARCH.c.text,
     postgresql_using="gin", postgresql_ops={"text": "gin_trgm_ops"},

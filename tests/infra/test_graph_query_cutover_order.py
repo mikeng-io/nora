@@ -7,17 +7,57 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
+from nora.infra.sql.cognitive_graph_schema import CLAIM
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_revocations import read_revocations_in
 from nora.infra.sql.migrations_runner import (
     alembic_config,
     current_revision,
+    prepare_claim_revocations,
     prepare_graph_query_schema,
     run_migrations,
 )
 from tests.fixtures.graph_query_shapes import HEALTH_ROWS, MESSAGE_ROWS
 from tests.infra.test_graph_query_cutover import _compatible_insert
+from tests.infra.test_retrieval_scope import UNIT, claim_values
 
 _BASE = "0184_presence_fix_unit"
+
+
+async def test_claim_revocation_cutover_fills_the_index_without_rewriting_history(pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), "0192_replay_ready")
+    engine = create_sql_engine(pg_url)
+    try:
+        graph = SqlCognitiveGraph(engine)
+        await graph.create(CLAIM, claim_values("cutover-before"))
+        await graph.revise(CLAIM, claim_values("cutover-after", replaces="cutover-before"))
+        history = sa.text("""
+            SELECT image::text, recorded_at, superseded_at
+              FROM row_history WHERE table_name = 'claim' ORDER BY id
+        """)
+        async with engine.begin() as conn:
+            await conn.execute(sa.update(CLAIM).where(
+                CLAIM.c.id == "cutover-after", CLAIM.c.unit == UNIT,
+            ).values(state="hidden"))
+            before = (await conn.execute(history)).all()
+            old_overlay = await read_revocations_in(conn)
+        await asyncio.to_thread(
+            command.upgrade, alembic_config(pg_url), "0193_claim_revocations",
+        )
+        with pytest.raises(RuntimeError, match="claim revocation preparation is incomplete"):
+            await asyncio.to_thread(run_migrations, pg_url)
+        await asyncio.to_thread(prepare_claim_revocations, pg_url)
+        await asyncio.to_thread(prepare_claim_revocations, pg_url)
+        await asyncio.to_thread(run_migrations, pg_url)
+        async with engine.connect() as conn:
+            assert (await conn.execute(history)).all() == before
+            assert (await read_revocations_in(conn)).keys == old_overlay.keys
+            assert await conn.scalar(sa.select(
+                sa.func.nora_graph_revoked(UNIT, "cutover-before"),
+            )) is True
+    finally:
+        await engine.dispose()
 
 
 async def test_graph_query_cutover_order(pg_url):
@@ -131,7 +171,7 @@ async def test_online_preparation_retries_a_contended_index(pg_url):
             # A single DDL attempt permits at most 750ms of lock waiting.
             await asyncio.sleep(0.9)
         await asyncio.to_thread(run_migrations, pg_url)
-        assert await asyncio.to_thread(current_revision, pg_url) == "0192_replay_ready"
+        assert await asyncio.to_thread(current_revision, pg_url) == "0194_claim_revocations_ready"
     finally:
         await engine.dispose()
 

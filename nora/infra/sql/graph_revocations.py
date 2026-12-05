@@ -104,13 +104,19 @@ async def read_revocations_in(
         mark = RevocationMark(revision, *hidden, *disputes)
     else:
         mark = await _graph_mark(conn, revision)
-    if previous is not None and previous.mark == mark:
+    if not modern and previous is not None and previous.mark == mark:
         return previous
     if mark.count > _BOUND:
         raise RevocationsUnavailableError("the current revocation set exceeds the restore bound")
     keys: tuple[tuple[str, str, str], ...] = ()
     if mark.count:
-        keys = await _graph_keys(conn) if modern else await _legacy_message_keys(conn)
+        if modern:
+            indexed = revision != "0193_claim_revocations" and bool(await conn.scalar(sa.text(
+                "SELECT to_regclass('graph_claim_revocation') IS NOT NULL",
+            )))
+            keys = await _graph_keys(conn, indexed=indexed)
+        else:
+            keys = await _legacy_message_keys(conn)
     return RestoreRevocations(mark, keys)
 
 
@@ -150,11 +156,18 @@ async def _graph_mark(conn: AsyncConnection, revision: str) -> RevocationMark:
     return RevocationMark(revision, *row)
 
 
-async def _graph_keys(conn: AsyncConnection) -> tuple[tuple[str, str, str], ...]:
-    rows = (await conn.execute(sa.text("""
-        WITH RECURSIVE target(unit, id) AS (
-            (SELECT unit, unnest(targets) FROM forget_request WHERE state = 'live'
-             UNION SELECT unit, id FROM claim WHERE state = 'hidden')
+_INDEXED_KEYS = """
+    revoked(unit, id) AS (
+        SELECT unit, id FROM seed
+        UNION SELECT unit, graph_id FROM graph_claim_revocation
+    )
+"""
+
+# A source can precede the projection. The upgrade parity test compares its
+# captured keys against the indexed source on the same held data.
+_PRE_PROJECTION_KEYS = """
+        target(unit, id) AS (
+            SELECT unit, id FROM seed
             UNION
             SELECT parent.unit, parent.replaces FROM claim parent
             JOIN target t ON (parent.unit, parent.id) = (t.unit, t.id)
@@ -164,7 +177,19 @@ async def _graph_keys(conn: AsyncConnection) -> tuple[tuple[str, str, str], ...]
             UNION
             SELECT child.unit, child.id FROM claim child
             JOIN revoked r ON (child.unit, child.replaces) = (r.unit, r.id)
-        ), messages_denied(unit, id, media) AS (
+        )
+"""
+
+
+async def _graph_keys(
+    conn: AsyncConnection, *, indexed: bool,
+) -> tuple[tuple[str, str, str], ...]:
+    key_query = _INDEXED_KEYS if indexed else _PRE_PROJECTION_KEYS
+    rows = (await conn.execute(sa.text(f"""
+        WITH RECURSIVE seed(unit, id) AS (
+            SELECT unit, unnest(targets) FROM forget_request WHERE state = 'live'
+            UNION SELECT unit, id FROM claim WHERE state = 'hidden'
+        ), {key_query}, messages_denied(unit, id, media) AS (
             SELECT coalesce(m.unit, ''), m.id::text, m.media_json FROM messages m
                 WHERE m.hidden_at IS NOT NULL
             UNION
@@ -186,7 +211,7 @@ async def _graph_keys(conn: AsyncConnection) -> tuple[tuple[str, str, str], ...]
                  attachment ON jsonb_typeof(attachment) = 'object'
              WHERE attachment->>'sha256' IS NOT NULL
         ORDER BY 1, 2, 3 LIMIT :limit
-    """), {"limit": _BOUND + 1, "native_sources": [*ITEM_SOURCES, *AGGREGATE_FAMILIES]})).all()
+    """), {"limit": _BOUND + 1, "native_sources": [*ITEM_SOURCES, *AGGREGATE_FAMILIES]})).all()  # noqa: S608
     if len(rows) > _BOUND or any(unit is None or not kind or not key for unit, kind, key in rows):
         raise RevocationsUnavailableError("the current revocation targets are incomplete")
     return tuple((str(row[0]), str(row[1]), str(row[2])) for row in rows)

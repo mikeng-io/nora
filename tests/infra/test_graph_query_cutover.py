@@ -18,6 +18,7 @@ from nora.app.lifecycle import close_dependencies
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import (
     alembic_config,
+    prepare_claim_revocations,
     prepare_graph_query_schema,
 )
 from nora.subject.sandbox import sandbox_database
@@ -129,7 +130,7 @@ class WriterStats:
             self.worst = transaction
 
 
-async def _writer(url, stop, first, stats):
+async def _writer(url, stop, first, stats, *, write=_compatible_insert):
     engine = create_sql_engine(url)
     try:
         async with engine.connect() as conn:
@@ -141,7 +142,7 @@ async def _writer(url, stop, first, stats):
                 stats.current = transaction
                 started = monotonic()
                 async with conn.begin():
-                    await _compatible_insert(conn, stats.writes + 1, transaction.steps)
+                    await write(conn, stats.writes + 1, transaction.steps)
                     committing = monotonic()
                 finished = monotonic()
                 stats.current = None
@@ -314,3 +315,85 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
     assert all(not run.preparation_history_delta for run in runs)
     assert all(run.replay_unavailable == {"message_reaction": 20, "message_delete": 20}
                for run in loaded_runs)
+
+
+async def _write_claim_while_preparing(conn, sequence, timings):
+    graph_id = f"cutover-claim-writer:{sequence}"
+    started = monotonic()
+    await conn.execute(sa.text("""
+        INSERT INTO registry (id, unit, kind, table_name)
+        VALUES (:id, 'cutover-1', 'claim', 'claim')
+    """), {"id": graph_id})
+    await conn.execute(sa.text("""
+        INSERT INTO claim (id, unit, kind, basis, state, writer, reasoning, confidence, part,
+                           exposure, content)
+        VALUES (:id, 'cutover-1', 'claim', 'inferred', 'hidden', 'cutover-writer', 'told',
+                'low', 'fact', 'internal', '{"text":"generated cutover writer"}')
+    """), {"id": graph_id})
+    timings["claim"] = monotonic() - started
+
+
+async def _measure_revocation_cutover(url, cfg, monkeypatch):
+    stop, first = asyncio.Event(), asyncio.Event()
+    stats = WriterStats()
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(_writer(url, stop, first, stats, write=_write_claim_while_preparing))
+        sampler = tasks.create_task(_sample(url, stop, stats))
+        await asyncio.wait_for(first.wait(), timeout=10)
+        try:
+            started = monotonic()
+            await asyncio.to_thread(prepare_claim_revocations, url)
+            preparation = monotonic() - started
+            ready, _ = await asyncio.to_thread(
+                lambda: asyncio.run(_post_prepare_ready(url, cfg, monkeypatch)),
+            )
+        finally:
+            stop.set()
+    wait, _ = sampler.result()
+    engine = create_sql_engine(url)
+    try:
+        async with engine.connect() as conn:
+            assert await conn.scalar(sa.text("""
+                SELECT count(*) FROM graph_claim_revocation
+                 WHERE unit = 'cutover-1' AND graph_id LIKE 'cutover-claim-writer:%'
+            """)) == stats.writes
+    finally:
+        await engine.dispose()
+    return {
+        "preparation_seconds": preparation, "start_to_ready_seconds": ready,
+        "max_write_lock_seconds": wait, "max_write_transaction_seconds": stats.worst.seconds,
+        "writes": stats.writes,
+    }
+
+
+async def test_claim_revocation_cutover_budget(pg_url, record_property, cfg, monkeypatch):
+    await _revision(pg_url, _BASE)
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            await populate_cutover_fixture(conn)
+            assert await conn.scalar(sa.text("SELECT count(*) FROM registry")) == REGISTRY_ROWS
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url)
+        await asyncio.to_thread(command.upgrade, alembic_config(pg_url), "0192_replay_ready")
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("""
+                WITH cohort AS (SELECT id FROM claim WHERE unit = 'cutover-1' ORDER BY id LIMIT 48),
+                chain AS (SELECT id, lag(id) OVER (ORDER BY id) AS predecessor FROM cohort)
+                UPDATE claim SET replaces = chain.predecessor,
+                    state = CASE WHEN claim.id = (SELECT max(id) FROM cohort)
+                                 THEN 'hidden' ELSE 'superseded' END
+                  FROM chain WHERE claim.unit = 'cutover-1' AND claim.id = chain.id
+            """))
+    finally:
+        await engine.dispose()
+    runs = []
+    for _ in range(3):
+        async with sandbox_database(pg_url, template=make_url(pg_url).database) as url:
+            runs.append(await _measure_revocation_cutover(url, cfg, monkeypatch))
+    receipt = json.dumps({"fixture_registry_rows": REGISTRY_ROWS, "runs": runs})
+    record_property("claim_revocation_cutover", receipt)
+    print(receipt)
+    assert all(run["writes"] > 0 for run in runs)
+    assert max(run["start_to_ready_seconds"] for run in runs) <= 300
+    assert max(run["max_write_lock_seconds"] for run in runs) <= 1
+    assert max(run["max_write_transaction_seconds"] for run in runs) <= 1

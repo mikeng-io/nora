@@ -17,6 +17,11 @@ $$;
 $$;
 $$;
 $$;
+$$;
+$$;
+$$;
+$$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -30,14 +35,19 @@ $_$;
 )
 )
 )
+)
 ) INTO image USING p_unit, p_id;
 ) OR EXISTS (
 ) OR EXISTS (
 ) OR EXISTS (
+) OR EXISTS (
 ) SELECT array_agg(id) INTO retired FROM changed;
+) THEN
 ) WITH ORDINALITY AS l(leaf, ord)
 ))
 ))
+), family(id) AS (
+);
 );
 );
 );
@@ -465,6 +475,7 @@ ADD CONSTRAINT fk_watch_result_graph_replaces FOREIGN KEY (replaces, unit, kind)
 ADD CONSTRAINT forget_request_pkey PRIMARY KEY (id);
 ADD CONSTRAINT geocode_cache_pkey PRIMARY KEY (lat_rounded, lng_rounded);
 ADD CONSTRAINT graph_arrival_pkey PRIMARY KEY (unit, message_id, revision);
+ADD CONSTRAINT graph_claim_revocation_pkey PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT graph_refusal_pkey PRIMARY KEY (id);
 ADD CONSTRAINT graph_replay_ready_state_pkey PRIMARY KEY (unit);
 ADD CONSTRAINT graph_restore_revocation_pkey PRIMARY KEY (unit, key_kind, key_value);
@@ -789,6 +800,7 @@ ALTER TABLE ONLY public.forget_request
 ALTER TABLE ONLY public.forget_request
 ALTER TABLE ONLY public.forget_request
 ALTER TABLE ONLY public.geocode_cache
+ALTER TABLE ONLY public.graph_claim_revocation
 ALTER TABLE ONLY public.graph_replay_ready_input
 ALTER TABLE ONLY public.graph_replay_ready_state
 ALTER TABLE ONLY public.graph_replay_receipt
@@ -1159,9 +1171,18 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
+AS $$
+AS $$
+AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
+BEGIN
+BEGIN
+BEGIN
+BEGIN
 BEGIN
 BEGIN
 BEGIN
@@ -1924,7 +1945,10 @@ CREATE FUNCTION public.computer_events_refuse_change() RETURNS trigger
 CREATE FUNCTION public.computer_exports_refuse_change() RETURNS trigger
 CREATE FUNCTION public.extraction_retire(source integer) RETURNS void
 CREATE FUNCTION public.extraction_source_changed() RETURNS trigger
+CREATE FUNCTION public.nora_graph_claim_family(p_unit text, p_id text) RETURNS SETOF text
+CREATE FUNCTION public.nora_graph_inherit_claim_hide() RETURNS trigger
 CREATE FUNCTION public.nora_graph_receipt_membership() RETURNS trigger
+CREATE FUNCTION public.nora_graph_refresh_claim_revocation(p_unit text, p_id text) RETURNS void
 CREATE FUNCTION public.nora_graph_revoked(p_unit text, p_id text, p_source text DEFAULT NULL::text, p_key text DEFAULT NULL::text) RETURNS boolean
 CREATE FUNCTION public.nora_graph_route_compatible_insert() RETURNS trigger
 CREATE FUNCTION public.nora_graph_search_evict_forgotten() RETURNS trigger
@@ -1932,6 +1956,8 @@ CREATE FUNCTION public.nora_graph_search_project(p_unit text, p_id text, p_sourc
 CREATE FUNCTION public.nora_graph_search_refresh(p_unit text, p_id text, p_source text) RETURNS void
 CREATE FUNCTION public.nora_graph_search_sync() RETURNS trigger
 CREATE FUNCTION public.nora_graph_search_text(image jsonb, fields text[]) RETURNS text
+CREATE FUNCTION public.nora_graph_sync_claim_revocation() RETURNS trigger
+CREATE FUNCTION public.nora_graph_sync_forget_revocation() RETURNS trigger
 CREATE FUNCTION public.nora_graph_visibility_lock(p_unit text, p_id text) RETURNS void
 CREATE FUNCTION public.nora_media_keys(ref text) RETURNS text[]
 CREATE FUNCTION public.nora_refuse_act_mutation() RETURNS trigger
@@ -2189,6 +2215,7 @@ CREATE TABLE public.fact_premise (
 CREATE TABLE public.fetched_pages (
 CREATE TABLE public.forget_request (
 CREATE TABLE public.geocode_cache (
+CREATE TABLE public.graph_claim_revocation (
 CREATE TABLE public.graph_replay_ready_input (
 CREATE TABLE public.graph_replay_ready_state (
 CREATE TABLE public.graph_replay_receipt (
@@ -2314,6 +2341,10 @@ CREATE TRIGGER computer_exports_no_truncate BEFORE TRUNCATE ON public.computer_e
 CREATE TRIGGER extraction_changed BEFORE DELETE OR UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION public.extraction_source_changed();
 CREATE TRIGGER extraction_changed BEFORE INSERT ON public.message_delete FOR EACH ROW EXECUTE FUNCTION public.extraction_source_changed();
 CREATE TRIGGER extraction_changed BEFORE INSERT ON public.message_edit FOR EACH ROW EXECUTE FUNCTION public.extraction_source_changed();
+CREATE TRIGGER graph_claim_revocation_forget AFTER INSERT OR DELETE OR UPDATE OF state, targets ON public.forget_request FOR EACH ROW EXECUTE FUNCTION public.nora_graph_sync_forget_revocation();
+CREATE TRIGGER graph_claim_revocation_inherit BEFORE INSERT ON public.claim FOR EACH ROW EXECUTE FUNCTION public.nora_graph_inherit_claim_hide();
+CREATE TRIGGER graph_claim_revocation_insert AFTER INSERT ON public.claim FOR EACH ROW EXECUTE FUNCTION public.nora_graph_sync_claim_revocation();
+CREATE TRIGGER graph_claim_revocation_update AFTER UPDATE OF state ON public.claim FOR EACH ROW WHEN (((old.state IS DISTINCT FROM new.state) AND ((old.state = 'hidden'::text) OR (new.state = 'hidden'::text)))) EXECUTE FUNCTION public.nora_graph_sync_claim_revocation();
 CREATE TRIGGER graph_receipt_membership AFTER INSERT OR UPDATE OF inputs ON public.graph_replay_receipt FOR EACH ROW EXECUTE FUNCTION public.nora_graph_receipt_membership();
 CREATE TRIGGER graph_search_evict_forgotten AFTER INSERT OR UPDATE ON public.forget_request FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_evict_forgotten();
 CREATE TRIGGER graph_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.claim FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('id', 'content');
@@ -2527,10 +2558,15 @@ DECLARE
 DECLARE
 DECLARE
 DECLARE
+DECLARE
+DECLARE
 DECLARE retired bigint[];
+DELETE FROM graph_claim_revocation
 DELETE FROM graph_replay_receipt_input
 DELETE FROM graph_search WHERE graph_id = target_id AND unit = NEW.unit;
+DELETE FROM graph_search WHERE unit = p_unit AND graph_id = ANY(members);
 DELETE FROM graph_search WHERE unit = p_unit AND graph_id = p_id;
+ELSE
 ELSE
 ELSE
 ELSE ((due_ms / 60000) +
@@ -2547,6 +2583,10 @@ END
 END
 END
 END
+END
+END
+END
+END
 END $$;
 END $$;
 END IF;
@@ -2571,6 +2611,12 @@ END IF;
 END IF;
 END IF;
 END IF;
+END IF;
+END IF;
+END IF;
+END IF;
+END IF;
+END LOOP;
 END LOOP;
 END LOOP;
 END)
@@ -2582,15 +2628,22 @@ ERRCODE = 'check_violation';
 ERRCODE = 'insufficient_privilege';
 ERRCODE = 'insufficient_privilege';
 EXECUTE format(
+EXISTS (SELECT FROM graph_claim_revocation
 FOR target_id IN SELECT DISTINCT unnest(NEW.targets) ORDER BY 1 LOOP
+FOR target_id IN SELECT DISTINCT unnest(previous || next_targets) ORDER BY 1 LOOP
 FOREACH col IN ARRAY TG_ARGV LOOP
 FROM generate_series(1, length(ref) - 63) AS pos
+FROM nora_graph_claim_family(p_unit, p_id) AS member(graph_id);
 FROM unnest(fields) WITH ORDINALITY AS f(field, ord)
 IF (old_id, OLD.unit) IS DISTINCT FROM (new_id, new_unit) THEN
+IF EXISTS (SELECT FROM claim
 IF NEW.hidden_at IS DISTINCT FROM OLD.hidden_at
+IF NEW.state = 'live' AND (
 IF NOT EXISTS (SELECT FROM registry WHERE id = NEW.id AND unit = NEW.unit
+IF TG_OP <> 'DELETE' AND NEW.state = 'live' THEN
 IF TG_OP <> 'DELETE' THEN
 IF TG_OP <> 'DELETE' THEN
+IF TG_OP <> 'INSERT' AND OLD.state = 'live' THEN
 IF TG_OP <> 'INSERT' THEN
 IF TG_OP <> 'INSERT' THEN
 IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND new_key <> old_key) THEN
@@ -2603,9 +2656,13 @@ IF TG_OP = 'UPDATE' THEN
 IF TG_TABLE_NAME = 'messages' THEN
 IF candidate.text IS NULL THEN
 IF cardinality(candidates) = 1 THEN
+IF current_setting('nora.row_history', true) <> 'off'
 IF current_setting('nora.row_history', true) = 'off' THEN
 IF current_setting('nora.row_history', true) = 'off' THEN
+IF current_setting('nora.row_history', true) = 'off' THEN RETURN NEW; END IF;
 IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
+IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
+IF members IS NULL THEN RETURN; END IF;
 IF new_image IS NOT NULL THEN
 IF old_image IS NOT NULL THEN
 IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
@@ -2664,6 +2721,7 @@ INCREMENT BY 1
 INCREMENT BY 1
 INCREMENT BY 1
 INCREMENT BY 1
+INSERT INTO graph_claim_revocation(unit, graph_id)
 INSERT INTO graph_replay_receipt_input (unit, graph_id, pass_id)
 INSERT INTO graph_search (unit, graph_id, text, table_name, state, exposure, origin_room, identities, excluded_identities, lineage, occurred_at, asserted_at, valid_from, valid_to)
 INSERT INTO row_history (id, table_name, row_key, op, image, recorded_at)
@@ -2680,13 +2738,19 @@ LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
+LANGUAGE plpgsql
+LANGUAGE plpgsql
+LANGUAGE plpgsql
+LANGUAGE plpgsql STRICT
 LANGUAGE sql IMMUTABLE
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
+LANGUAGE sql STABLE STRICT
 LANGUAGE sql STRICT
 MESSAGE = 'computer_events is append-only: ' || TG_OP || ' refused',
 MESSAGE = 'computer_exports is append-only: ' || TG_OP || ' refused',
+NEW.state := 'hidden';
 NO MAXVALUE
 NO MAXVALUE
 NO MAXVALUE
@@ -2797,18 +2861,25 @@ NO MINVALUE
 NO MINVALUE
 ON CONFLICT (graph_id, unit) DO UPDATE SET
 ON CONFLICT DO NOTHING;
+OR EXISTS (SELECT FROM forget_request
 OR NEW.body IS DISTINCT FROM OLD.body
 OR NEW.mention_persons_json IS DISTINCT FROM OLD.mention_persons_json THEN
 OR NEW.person_id IS DISTINCT FROM OLD.person_id
 OR NEW.ts IS DISTINCT FROM OLD.ts
+OR current_setting('nora.row_history', true) IS NULL THEN
+OR nora_graph_revoked(NEW.unit, NEW.replaces)
 PERFORM extraction_retire(NEW.id);
 PERFORM extraction_retire(NEW.message_id);
 PERFORM extraction_retire(OLD.id);
 PERFORM id FROM messages WHERE id = NEW.message_id FOR UPDATE;
+PERFORM nora_graph_refresh_claim_revocation(NEW.unit, NEW.id);
+PERFORM nora_graph_refresh_claim_revocation(target_unit, target_id);
 PERFORM nora_graph_search_refresh(OLD.unit, old_id, TG_TABLE_NAME);
 PERFORM nora_graph_search_refresh(new_unit, new_id, TG_TABLE_NAME);
 PERFORM nora_graph_visibility_lock(NEW.unit, target_id);
 PERFORM nora_graph_visibility_lock(p_unit, p_id);
+PERFORM pg_advisory_xact_lock(hashtextextended(NEW.unit, 190193));
+PERFORM pg_advisory_xact_lock(hashtextextended(p_unit, 190193));
 PERFORM set_config('nora.row_history', 'off', true);
 PERFORM set_config('nora.row_history', coalesce(history_setting, ''), true);
 RAISE EXCEPTION USING
@@ -2816,6 +2887,9 @@ RAISE EXCEPTION USING
 RAISE EXCEPTION USING MESSAGE = 'TRUNCATE ' || TG_TABLE_NAME
 RAISE EXCEPTION USING MESSAGE = TG_TABLE_NAME || ' is append-only',
 RETURN NEW;
+RETURN NEW;
+RETURN NULL;
+RETURN NULL;
 RETURN NULL;
 RETURN NULL;
 RETURN NULL;
@@ -2835,12 +2909,20 @@ SELECT DISTINCT substr(ref, pos, 64)
 SELECT EXISTS (
 SELECT FROM claim c WHERE c.unit = p_unit AND c.id = p_id
 SELECT FROM forget_request f
+SELECT FROM graph_claim_revocation r
 SELECT FROM graph_restore_revocation o
 SELECT FROM graph_restore_revocation o WHERE
 SELECT FROM messages m WHERE m.unit = p_unit AND m.graph_id = p_id AND (
 SELECT NEW.unit, key, NEW.pass_id FROM jsonb_object_keys(NEW.inputs) key
+SELECT array_agg(graph_id) INTO members
 SELECT array_agg(route) INTO candidates FROM (SELECT 'claim' AS route WHERE NEW.kind = 'claim' AND EXISTS (SELECT FROM claim WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'edge' AS route WHERE NEW.kind = 'edge' AND EXISTS (SELECT FROM edge WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'entity' AS route WHERE NEW.kind = 'entity' AND EXISTS (SELECT FROM entity WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'intention' AS route WHERE NEW.kind = 'intention' AND EXISTS (SELECT FROM intention WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'messages' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM messages WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'message_edit' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM message_edit WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'message_reaction' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM message_reaction WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'message_delete' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM message_delete WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'fetched_pages' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM fetched_pages WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_item' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_item WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_item_count' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_item_count WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_item_state' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_item_state WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_poll' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_poll WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'platform_observation' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM platform_observation WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'source_health' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM source_health WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'watch_result' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM watch_result WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'nora_act' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM nora_act WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'nora_act_outcome' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM nora_act_outcome WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'nora_pass_output' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM nora_pass_output WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'computer_events' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM computer_events WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'tool_call_log' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM tool_call_log WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'forget_request' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM forget_request WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'dispute' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM dispute WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_stays' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_stays WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_trips' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_trips WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_derived_places' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_derived_places WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_occupancy' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_occupancy WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_place_rhythm' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_place_rhythm WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_corridors' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_corridors WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_colocation' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_colocation WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_outing' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_outing WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_response' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_response WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_tie' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_tie WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_daybook' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_daybook WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_places' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_places WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'platform_object_state' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM platform_object_state WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'claim_support' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM claim_support WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'intention_verdict' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM intention_verdict WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'lesson_tally' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM lesson_tally WHERE unit = NEW.unit AND graph_id = NEW.id)) possible;
+SELECT c.id FROM claim c JOIN family f ON c.replaces = f.id
+SELECT c.replaces FROM claim c JOIN preceding p ON c.id = p.id
+SELECT id FROM claim WHERE unit = p_unit AND id = p_id
+SELECT id FROM family
+SELECT id FROM preceding
 SELECT jsonb_populate_record(NULL::graph_search, p_image || jsonb_build_object(
+SELECT p_unit, unnest(members) ON CONFLICT DO NOTHING;
 SELECT pg_advisory_xact_lock(hashtextextended(
 SELECT string_agg(leaf #>> '{}', ' ' ORDER BY f.ord, l.ord)
 SEQUENCE NAME public.assess_report_id_seq
@@ -2957,6 +3039,8 @@ THEN graph_search.embedded_at END,
 THEN graph_search.embedding END,
 THEN graph_search.embedding_model END,
 THEN nora_graph_search_text(p_image, p_fields)
+UNION
+UNION
 UPDATE extraction SET state = 'retired', retired_at = now()
 UPDATE extraction_claim SET retired_at = now()
 UPDATE extraction_queue SET extraction_id = NULL
@@ -2980,15 +3064,23 @@ WHEN p_image->>'hidden_at' IS NULL
 WHERE (graph_search.text, graph_search.table_name, graph_search.state, graph_search.exposure, graph_search.origin_room, graph_search.identities, graph_search.excluded_identities, graph_search.lineage, graph_search.occurred_at, graph_search.asserted_at, graph_search.valid_from, graph_search.valid_to) IS DISTINCT FROM
 WHERE (o.unit = p_unit OR o.unit = '') AND o.key_kind = 'messages'
 WHERE btrim(leaf #>> '{}') <> ''
+WHERE c.unit = p_unit
+WHERE c.unit = p_unit AND c.replaces IS NOT NULL
 WHERE extraction_id = ANY(retired) AND retired_at IS NULL;
 WHERE extraction_id = ANY(retired);
 WHERE f.unit = p_unit AND f.state = 'live' AND f.targets @> ARRAY[p_id]
 WHERE id = NEW.id AND unit = NEW.unit AND table_name IS NULL;
+WHERE r.unit = p_unit AND r.graph_id = p_id
 WHERE state <> 'retired'
 WHERE substr(ref, pos, 64) ~ '^[0-9a-f]{64}$'
 WHERE table_name = TG_TABLE_NAME AND row_key = new_key
 WHERE table_name = TG_TABLE_NAME AND row_key = old_key
+WHERE unit = NEW.unit AND graph_id = NEW.replaces)
 WHERE unit = NEW.unit AND pass_id = NEW.pass_id AND NOT (NEW.inputs ? graph_id);
+WHERE unit = p_unit AND graph_id = ANY(members);
+WHERE unit = p_unit AND id = ANY(members) AND state = 'hidden')
+WHERE unit = p_unit AND state = 'live' AND targets && members) THEN
+WITH RECURSIVE preceding(id) AS (
 WITH changed AS (
 account text NOT NULL,
 account_id uuid NOT NULL,
@@ -3730,6 +3822,7 @@ frontier_ts bigint NOT NULL,
 generation integer DEFAULT 0 NOT NULL,
 git_sha text,
 grade text,
+graph_id text NOT NULL
 graph_id text NOT NULL,
 graph_id text NOT NULL,
 graph_id text NOT NULL,
@@ -4198,6 +4291,7 @@ media_type text DEFAULT ''::text NOT NULL,
 media_type text DEFAULT ''::text NOT NULL,
 media_type text NOT NULL,
 media_type text NOT NULL,
+members text[];
 memo_id uuid NOT NULL,
 mention_at timestamp with time zone,
 mention_persons_json text,
@@ -4307,6 +4401,8 @@ new_key := new_key || jsonb_build_object(col, new_image -> col);
 new_key jsonb := '{}'::jsonb;
 new_unit := NEW.unit;
 new_unit text;
+next_targets := NEW.targets;
+next_targets text[];
 nickname text NOT NULL,
 nonce text NOT NULL,
 note text,
@@ -4699,6 +4795,8 @@ prediction text,
 prediction_observable text,
 prediction_window_end bigint,
 premise_fact_id uuid NOT NULL,
+previous := OLD.targets;
+previous text[];
 probe text,
 profile_key text NOT NULL,
 profile_key text NOT NULL,
@@ -5522,8 +5620,11 @@ taken_at timestamp with time zone NOT NULL,
 target_author_id text,
 target_id text NOT NULL,
 target_id text;
+target_id text;
 target_key text,
 target_message_id bigint,
+target_unit := CASE WHEN TG_OP = 'DELETE' THEN OLD.unit ELSE NEW.unit END;
+target_unit text;
 targets text[] NOT NULL,
 task text NOT NULL,
 task_id uuid NOT NULL,
@@ -5629,6 +5730,7 @@ unit text CONSTRAINT memory_work_item_unit_not_null NOT NULL,
 unit text CONSTRAINT relation_unit_not_null NOT NULL,
 unit text CONSTRAINT signal_unit_not_null NOT NULL,
 unit text DEFAULT ''::text NOT NULL,
+unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,

@@ -173,6 +173,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "memory_index_state": "legacy",
     "graph_search": "derived",
     "graph_restore_revocation": "derived",
+    "graph_claim_revocation": "derived",
     "memory_node": "legacy",
     "memory_projection_queue": "legacy",
     "music_queue": "operational",

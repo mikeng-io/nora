@@ -24,6 +24,7 @@ from nora.infra.sql.migrations_runner import (
     SourceRevisionMismatchError,
     current_revision,
     head_revision,
+    prepare_claim_revocations,
     prepare_graph_query_schema,
     revision_is_known,
     run_migrations,
@@ -106,6 +107,7 @@ async def _same_schema_copy(source_url: str) -> AsyncGenerator[str]:
         source_url, template=make_url(source_url).database, disconnect_template=False,
     ) as private:
         await asyncio.to_thread(prepare_graph_query_schema, private)
+        await asyncio.to_thread(prepare_claim_revocations, private)
         await asyncio.to_thread(run_migrations, private)
         yield private
 

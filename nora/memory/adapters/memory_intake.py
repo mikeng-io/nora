@@ -68,7 +68,7 @@ class SqlMemoryIntake:
             await conn.execute(sa.update(CLAIM).where(
                 CLAIM.c.unit == unit, CLAIM.c.id.in_(targets),
                 sa.any_(CLAIM.c.identities) == author,
-                CLAIM.c.state != "tombstoned",
+                CLAIM.c.state.not_in(("superseded", "tombstoned")),
             ).values(state="hidden"))
             if delete_now:
                 # ponytail: a blocked target waits for its blocker to go.
