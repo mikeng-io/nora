@@ -799,6 +799,7 @@ _PLACEHOLDER_RE = re.compile(
     r"\[(" + "|".join(re.escape(x) for x in sorted(LABELS, key=len, reverse=True))
     + r") ([0-9a-f]{" + str(HANDLE_CHARS) + r"})\]"
 )
+_PADDED_PLACEHOLDER_RE = re.compile(_PLACEHOLDER_RE.pattern + r" ?")
 
 
 def placeholders_in(body: str) -> tuple[tuple[str, str], ...]:
@@ -817,29 +818,29 @@ def placeholders_in(body: str) -> tuple[tuple[str, str], ...]:
     )
 
 
-def enrich_placeholders(
-    body: str, details: Mapping[str, str], *, revoked: frozenset[str] = frozenset(),
-) -> str:
-    """Render custody markers using details and revocations from the row's own blobs."""
-    if not details and not revoked:
+def enrich_placeholders(body: str, details: Mapping[str, str]) -> str:
+    """Render custody markers using details from the row's own blobs."""
+    if not details:
         return body
 
     def _sub(match: re.Match[str]) -> str:
         label, handle = match.group(1), match.group(2)
-        if handle in revoked:
-            return ""
         detail = details.get(handle, "")
         return render_placeholder(label, handle, detail)
 
-    rendered = _PLACEHOLDER_RE.sub(_sub, body)
-    return rendered.rstrip() if revoked and rendered != body else rendered
+    return _PLACEHOLDER_RE.sub(_sub, body)
 
 
 def without_media_markers(body: str | None, revoked_digests: Iterable[str]) -> str | None:
     if body is None:
         return None
     handles = frozenset(digest[:HANDLE_CHARS] for digest in revoked_digests)
-    return enrich_placeholders(body, {}, revoked=handles)
+    if not handles:
+        return body
+    stripped = _PADDED_PLACEHOLDER_RE.sub(
+        lambda match: "" if match[2] in handles else match[0], body,
+    )
+    return stripped.rstrip() if stripped != body else body
 
 
 def render_placeholder(label: str, handle: str = "", description: str = "") -> str:

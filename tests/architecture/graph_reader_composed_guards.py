@@ -72,7 +72,7 @@ def debrief_media_is_guarded(load: Callable[[str], str | None]) -> bool:
         (_DEBRIEF, "SqlDebriefStore.room_messages", "2e17e4a31d68b0de1990"),
         (_REVOCATIONS, "revoked_media_in", "d6a3914edb10b3d38601"),
         (_REVOCATIONS, "_media_revoked", "f00ed5f8e4eff35cbe28"),
-        ("nora.domain.media", "without_media_markers", "3a6bbf2fa8537604f83a"),
+        ("nora.domain.media", "without_media_markers", "cc64f3d2ffa7cb7c9222"),
     ))
 
 
