@@ -82,7 +82,7 @@ Held by: `scripts.test_budget` on each complete run, against `tests/budget_basel
 | **local** | static checks on the changed files; the tests the change adds or edits; the affected set when its recorded cost fits the local bound | the worktree, under the host lease | before every push | 10 min |
 | **automatic** | static checks; every test in the fast class; the plumbing guards | hosted | every push to a PR; every push to `master` | 5 min, a timeout fails |
 | **affected** | the affected set against the PR's base, minus tests that already passed with unchanged inputs on an earlier run of this PR, sharded by recorded cost | hosted | every push to a PR that is ready for review; on demand on a draft | 15 min wall |
-| **named** | test ids that failed in a hosted run of this branch or of `master`, or are in the ledger, or their files or worker context; at most 50, repeated at most 50 times (§7) | hosted, or any ids locally | on demand, to chase a failure | 10 min |
+| **named** | test ids that failed in a hosted run of this branch or of `master`, or are in the ledger, or their files or worker context; at most 50, repeated at most 50 times (§7) | hosted; locally any id may run | on demand, to chase a failure | 10 min |
 | **complete** | every test | hosted, sharded | after each merge to `master` that changes code, and nightly | 20 min wall |
 
 - The affected and complete runs use as many shards as their recorded cost
@@ -97,11 +97,12 @@ Held by: `scripts.test_budget` on each complete run, against `tests/budget_basel
   0.1 s, from the latest complete run on `master`; a test with no record is in
   it until a run records it.
   Held by: `scripts.ci_fast_tests`; `test_ci_backend_acceptance`.
-- A PR merges on a green **affected** run at its head. A PR never dispatches a
+- A PR other than a release PR merges on a green **affected** run at its head.
+  A PR never dispatches a
   complete run; the workflow offers none on a PR ref.
   Held by: the required `acceptance` check; `test_complete_runs_only_on_master`.
-- A release PR (the version bump `scripts.ci_plan` recognises) runs the
-  automatic level and waits for a green complete run at its base commit, so
+- A release PR (the version bump `scripts.ci_plan` recognises) runs no
+  affected run: it runs the automatic level and waits for a green complete run at its base commit, so
   nothing the affected set missed is released.
   Held by: `scripts.ci_plan release`; `test_release_waits_for_the_complete_run`.
 - The complete run is where the selector is checked. It writes the dependency
@@ -160,7 +161,7 @@ load and the data volume, not only on the code.
   receipt: commit, runner, inputs, the measured numbers, the threshold and the
   verdict.
 - A claim that cites a measurement links the receipt. A measurement is owed when
-  the change touches what it measures; the selector names it, and the PR or
+  the change touches what it measures; the selection report names it, and the PR or
   review runs it.
 - The correctness half of a timing claim (a deadline fires, a budget is
   enforced) stays a test, on a fake clock.
@@ -189,7 +190,7 @@ fourteen days after that date. Only a complete run on `master` adds an entry.
   Every noise event is in the run report, and a test with noise on two runs
   within fourteen days enters the ledger as `flaky`.
 - An expired entry fails the ledger check in the automatic level, so every
-  run is red until the test is fixed, or deleted by the owner's decision. A PR
+  PR's automatic check is red until the test is fixed, or deleted by the owner's decision. A PR
   that removes expired entries and adds none passes that check, so two entries
   expiring together never block each other's fix.
 - The complete run reports each entry that passed on its last three runs; the
@@ -272,9 +273,10 @@ at the third attempt is `NOT ENFORCED` beyond the report.
 - A test that fails on `master` is a bug now: it is fixed, or entered in the
   ledger with its cause, before work ships on top of it.
 
-Held by: no complete run on a PR ref; the named level accepts only ids that
-already failed; the affected level's incremental selection. An unledgered failure on
-`master` is a red complete run (§7).
+Held by: no complete run on a PR ref; the hosted named level accepts only ids
+that already failed; the affected level's incremental selection. An unledgered failure on
+`master` is a red complete run (§7); that later work waits for it is
+`NOT ENFORCED` beyond that red run.
 
 ## Ownership
 
