@@ -278,6 +278,7 @@ def prepare_graph_query_schema(
     from nora.infra.sql.engine import create_sql_engine
     from nora.infra.sql.graph_replay_prepare import backfill_receipt_inputs, bootstrap_ready
     from nora.infra.sql.registry_routes import backfill_routes, backfill_search_planes
+    from nora.infra.sql.search_short_vector_prepare import backfill_search_short_vector
 
     async def repair(backfill: Callable[[AsyncEngine], Awaitable[_Repair]]) -> _Repair:
         engine = create_sql_engine(url)
@@ -341,6 +342,10 @@ def prepare_graph_query_schema(
         lineage_start = time.monotonic()
         build_online_indexes("0199_search_lineage_room")
         reader_seconds += time.monotonic() - lineage_start
+        short_vector_start = time.monotonic()
+        build_online_indexes("0201_search_short_vector")
+        asyncio.run(repair(backfill_search_short_vector))
+        revocation_seconds += time.monotonic() - short_vector_start
     analyze_started = time.monotonic()
     asyncio.run(repair(lambda engine: _analyze_graph_query_tables(engine, reader_indexes)))
     analyze_seconds = time.monotonic() - analyze_started
