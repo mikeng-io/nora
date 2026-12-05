@@ -754,9 +754,7 @@ async def test_an_observation_mark_round_trips_per_source(store: _Store):
     assert mark == _observation(1_700_000_000_000)
 
 
-async def test_observation_marks_are_isolated_by_service_collection_scope(
-    store: _Store,
-):
+async def test_observation_marks_are_isolated_by_service_collection_scope(store: _Store):
     """Each exact (service, collection, scope kind, scope id) keeps its own
     mark — nothing bleeds across a neighbour's ordering."""
     other_room = Scope(ScopeKind.ROOM, "signal/conv-2")
