@@ -5,14 +5,16 @@ from __future__ import annotations
 import io
 import json
 import re
+import subprocess
 import tomllib
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlencode
 
 from scripts import testmon_record
 
@@ -20,6 +22,13 @@ LEDGER = "tests/known_red.toml"
 DAYS = 14
 BACKEND_REPORT = "backend-acceptance"
 CI_WORKFLOW = ".github/workflows/ci.yml"
+COMPLETE_WORKFLOW = ".github/workflows/complete.yml"
+WORKFLOWS = (CI_WORKFLOW, COMPLETE_WORKFLOW)
+MASTER_EVENTS = ("push", "schedule", "workflow_dispatch")
+EVIDENCE_ERRORS = (
+    KeyError, OSError, RuntimeError, ValueError, ET.ParseError, zipfile.BadZipFile,
+    subprocess.SubprocessError,
+)
 _NODE = re.compile(r"tests/(?:[^/\s:]+/)*[^/\s:]+\.py::[^\r\n]+")
 _SIGNATURE = re.compile(r"[\w.]+ (?!/)[^\s:]+\.py:[1-9][0-9]*")
 _TRACEBACK_LOCATION = re.compile(r"^([^\s:]+\.py):([1-9][0-9]*): ([\w.]+)(?=\s|$)", re.M)
@@ -361,29 +370,31 @@ def candidates(
     return flaky, removals
 
 
-def run_day(run: dict) -> date:
-    return date.fromisoformat(run["created_at"][:10])
+def _run_order(run: dict) -> tuple[datetime, int]:
+    return datetime.fromisoformat(run["created_at"]), run["id"]
 
 
 class GitHubReports:
     """Read run metadata and reports from the current repository."""
 
     def __init__(
-        self, repo: Path, name: str, gh: Callable = testmon_record._gh,
+        self, repo: Path, name: str, gh: Callable | None = None,
     ) -> None:
         self.repo = repo
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", name):
             raise ValueError("expected a GitHub repository name")
         self.name = name
-        self.gh = gh
+        self.gh = gh if gh is not None else testmon_record._gh
 
     def _api(self, endpoint: str, *, paginate: bool = False):
         args = ("--paginate", "--slurp") if paginate else ()
         return json.loads(self.gh(self.repo, "api", f"repos/{self.name}/{endpoint}", *args))
 
-    def matches_run(self, run: dict, branch: str, events: tuple[str, ...]) -> bool:
+    def matches_run(
+        self, run: dict, branch: str, events: tuple[str, ...], workflow: str = CI_WORKFLOW,
+    ) -> bool:
         return (
-            run.get("path") == CI_WORKFLOW
+            run.get("path") == workflow
             and run.get("event") in events
             and run.get("head_branch") == branch
             and (run.get("head_repository") or {}).get("full_name") == self.name
@@ -391,7 +402,34 @@ class GitHubReports:
         )
 
     def _master(self, run: dict) -> bool:
-        return self.matches_run(run, "master", ("push", "schedule", "workflow_dispatch"))
+        return any(self.matches_run(run, "master", MASTER_EVENTS, path) for path in WORKFLOWS)
+
+    def legacy_artifacts(self, run_id: int) -> list[dict]:
+        artifacts = self.artifacts(run_id)
+        return sorted(
+            (item for name, item in artifacts.items()
+             if name == BACKEND_REPORT or attempt_number(name)),
+            key=lambda artifact: attempt_number(artifact["name"]),
+        )
+
+    def complete_master(self, run: dict) -> bool:
+        return self._master(run) and self.complete_level(run)
+
+    def complete_level(self, run: dict) -> bool:
+        """Check complete evidence after the caller establishes run provenance."""
+        if self.shards_requested(run["id"]):
+            return True
+        if (run["path"] != CI_WORKFLOW or run["event"] != "workflow_dispatch"
+                or run.get("status") != "completed"
+                or run.get("conclusion") not in ("success", "failure")):
+            return False
+        try:
+            artifacts = self.legacy_artifacts(run["id"])
+            for artifact in artifacts:
+                self._archive(artifact)
+        except (ValueError, ET.ParseError, zipfile.BadZipFile):
+            return False
+        return bool(artifacts)
 
     def artifacts(self, run_id: int) -> dict[str, dict]:
         if type(run_id) is not int or run_id < 1:
@@ -405,14 +443,14 @@ class GitHubReports:
     def attempts(self, run: dict) -> list[Results]:
         run_id = run["id"]
         artifacts = self.artifacts(run_id)
-        if run["event"] in ("push", "schedule") or any(map(shard_attempt, artifacts)):
+        if run["path"] == COMPLETE_WORKFLOW or any(map(shard_attempt, artifacts)):
             return _sharded_attempts(
                 artifacts, run["run_attempt"],
                 lambda name: self._archive(artifacts[name], sharded=True),
             )
         legacy = [artifact for name, artifact in artifacts.items()
                   if name == BACKEND_REPORT or attempt_number(name)]
-        if not legacy:
+        if run["event"] != "workflow_dispatch" or not legacy:
             raise ValueError(f"run {run_id} has no backend test evidence")
         return [self._archive(artifact) for artifact in sorted(
             legacy, key=lambda artifact: attempt_number(artifact["name"]),
@@ -438,9 +476,9 @@ class GitHubReports:
     def failed_on_master(self, run_id: int) -> dict[str, set[str | None]]:
         run = self._api(f"actions/runs/{run_id}")
         if (
-            run.get("id") != run_id or not self._master(run)
-            or run.get("status") != "completed"
+            run.get("id") != run_id or run.get("status") != "completed"
             or run.get("conclusion") not in ("success", "failure")
+            or not self.complete_master(run)
         ):
             return {}
         try:
@@ -455,24 +493,79 @@ class GitHubReports:
 
     def shards_requested(self, run_id: int) -> bool:
         listing = self._api(f"actions/runs/{run_id}/jobs?per_page=100")
-        return any(job["name"] == "complete-plan" and job["conclusion"] != "skipped"
-                   for job in listing["jobs"])
+        return any(
+            job["name"] == "complete-plan" and (
+                job.get("status") == "in_progress" or job["conclusion"] not in (None, "skipped")
+            )
+            for job in listing["jobs"]
+        )
 
-    def run_day(self, run_id: int) -> date:
-        return run_day(self._api(f"actions/runs/{run_id}"))
+    def base_push_runs(self, sha: str) -> dict[str, dict]:
+        query = urlencode({"branch": "master", "event": "push", "head_sha": sha, "per_page": 1})
+        runs = {}
+        for path in WORKFLOWS:
+            workflow = Path(path).name
+            listing = self._api(f"actions/workflows/{workflow}/runs?{query}")["workflow_runs"]
+            if listing:
+                run = listing[0]
+                if run.get("head_sha") == sha and self.matches_run(run, "master", ("push",), path):
+                    runs[path] = run
+        if len(runs) == len(WORKFLOWS) and all(
+            run.get("status") == "completed" and run.get("conclusion") == "success"
+            for run in runs.values()
+        ):
+            complete = runs[COMPLETE_WORKFLOW]
+            runs[COMPLETE_WORKFLOW] = {
+                **complete, "shards_requested": self.shards_requested(complete["id"]),
+            }
+        return runs
 
-    def master_runs(self, today: date, before_number: int) -> list[dict]:
-        endpoint = "actions/workflows/ci.yml/runs?branch=master"
+    def master_runs(self, today: date, current: dict) -> Iterable[dict]:
         since = today - timedelta(days=DAYS)
-        pages = self._api(f"{endpoint}&created=%3E%3D{since}&per_page=100", paginate=True)
+        cutoff = _run_order(current)
+        endpoints = [
+            f"actions/workflows/{Path(path).name}/runs?branch=master" for path in WORKFLOWS
+        ]
+
+        def precedes(run: dict) -> bool:
+            return self._master(run) and run["id"] != current["id"] and _run_order(run) < cutoff
+
         recent = {
-            run["id"]: run for page in pages for run in page["workflow_runs"]
-            if run["run_number"] < before_number and self._master(run)
+            run["id"]: run for endpoint in endpoints
+            for page in self._api(f"{endpoint}&created=%3E%3D{since}&per_page=100", paginate=True)
+            for run in page["workflow_runs"] if precedes(run)
         }
-        if len(recent) < 2:
-            listing = self._api(f"{endpoint}&per_page=10")
-            recent.update({
-                run["id"]: run for run in listing["workflow_runs"]
-                if run["run_number"] < before_number and self._master(run)
-            })
-        return sorted(recent.values(), key=lambda run: run["run_number"], reverse=True)
+        count = 0
+        for run in sorted(recent.values(), key=_run_order, reverse=True):
+            if self.complete_master(run):
+                count += 1
+                yield run
+        if count < 2:
+            older = {
+                run["id"]: run for endpoint in endpoints
+                for run in self._api(f"{endpoint}&per_page=10")["workflow_runs"]
+                if run["id"] not in recent and precedes(run)
+            }
+            for run in sorted(older.values(), key=_run_order, reverse=True):
+                if self.complete_master(run):
+                    yield run
+
+    def candidate_history(
+        self, today: date, current: int, attempts: list[Results],
+        entries: dict[str, Entry], ledger_at: Callable[[str], dict[str, Entry]],
+    ) -> list[RunResult]:
+        run = self._api(f"actions/runs/{current}")
+        history = [summarize(_run_order(run)[0].date(), attempts, entries)]
+        for past in self.master_runs(today, run):
+            if len(history) >= 3 and past["run_attempt"] <= 1:
+                continue
+            day = _run_order(past)[0].date()
+            try:
+                if (past["status"] != "completed"
+                        or past["conclusion"] not in ("success", "failure")):
+                    raise ValueError("complete run did not finish")
+                history.append(summarize(day, self.attempts(past), ledger_at(past["head_sha"])))
+            except EVIDENCE_ERRORS as exc:
+                print(f"known-red history unavailable for run {past['id']}: {exc}")
+                history.append(RunResult(day, set(), set()))
+        return history

@@ -191,19 +191,21 @@ def validate_release(tag: str, repo: str, *, checkout: bool = True) -> str:
 
 
 def require_ci(repo: str, commit: str) -> None:
-    """Only the latest exact-source master push run of the repository CI counts."""
-    result = api(repo, 'actions/workflows/ci.yml/runs'
-                 f'?branch=master&event=push&head_sha={commit}&per_page=1')
-    runs = result['workflow_runs']
-    if not result['total_count'] or len(runs) != 1:
-        raise ValueError('successful trusted CI required for the exact source')
-    ci = runs[0]
-    if not (ci['head_sha'] == commit and ci['head_branch'] == 'master'
-            and ci['event'] == 'push' and ci['path'] == '.github/workflows/ci.yml'
-            and ci['repository']['full_name'] == repo
-            and ci['head_repository']['full_name'] == repo
-            and ci['status'] == 'completed' and ci['conclusion'] == 'success'):
-        raise ValueError('successful trusted CI required for the exact source')
+    """Require both latest exact-source master push runs."""
+    for workflow in ('ci.yml', 'complete.yml'):
+        result = api(repo, f'actions/workflows/{workflow}/runs'
+                     f'?branch=master&event=push&head_sha={commit}&per_page=1')
+        runs = result['workflow_runs']
+        error = f'successful trusted CI required for the exact source ({workflow})'
+        if not result['total_count'] or len(runs) != 1:
+            raise ValueError(error)
+        ci = runs[0]
+        if not (ci['head_sha'] == commit and ci['head_branch'] == 'master'
+                and ci['event'] == 'push' and ci['path'] == f'.github/workflows/{workflow}'
+                and ci['repository']['full_name'] == repo
+                and ci['head_repository']['full_name'] == repo
+                and ci['status'] == 'completed' and ci['conclusion'] == 'success'):
+            raise ValueError(error)
 
 
 def select(repo: str, channel: str, tag: str, candidate: str) -> dict:

@@ -63,27 +63,19 @@ def latest_durations(repo: Path) -> None:
         (repo / DURATIONS).write_bytes(data)
         return
 
-    # Only the pre-sharding manual backend path wrote full-suite durations.
+    # Unsharded master dispatches publish duration evidence with their reports.
+    reports = ci_ledger.GitHubReports(repo, name)
     runs = json.loads(testmon_record._gh(
         repo, "api", f"repos/{name}/actions/workflows/ci.yml/runs"
         "?branch=master&event=workflow_dispatch&status=completed&per_page=10",
     ))
     for run in runs["workflow_runs"]:
-        if not testmon_record._provenance_ok(run, name):
+        if not testmon_record._provenance_ok(run, name) or not reports.complete_level(run):
             continue
-        listing = json.loads(testmon_record._gh(
-            repo, "api", f"repos/{name}/actions/runs/{run['id']}/artifacts?per_page=100",
-        ))
-        artifacts = sorted(listing["artifacts"], reverse=True,
-                           key=lambda artifact: ci_ledger.attempt_number(artifact["name"]))
-        for artifact in artifacts:
-            if not artifact["expired"] and (
-                artifact["name"] == ci_ledger.BACKEND_REPORT
-                or ci_ledger.attempt_number(artifact["name"])
-            ):
-                data = testmon_record.artifact_file(repo, name, artifact, DURATIONS)
-                (repo / DURATIONS).write_bytes(data)
-                return
+        for artifact in reversed(reports.legacy_artifacts(run["id"])):
+            data = testmon_record.artifact_file(repo, name, artifact, DURATIONS)
+            (repo / DURATIONS).write_bytes(data)
+            return
     print("No hosted duration record; splitting by file count")
 
 

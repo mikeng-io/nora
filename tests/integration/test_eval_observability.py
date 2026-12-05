@@ -319,11 +319,14 @@ def test_two_round_private_record_sdk_and_each_public_sink(
 
         import yaml
         repo = Path(__file__).resolve().parents[2]
-        workflow = yaml.safe_load((repo / ".github/workflows/ci.yml").read_text())
-        uploads = [step["with"]["path"] for job in workflow["jobs"].values()
-                   for step in job.get("steps", [])
-                   if "actions/upload-artifact@" in step.get("uses", "")]
-        assert uploads
+        uploads = []
+        for file in ("ci.yml", "complete.yml"):
+            workflow = yaml.safe_load((repo / ".github/workflows" / file).read_text())
+            paths = [step["with"]["path"] for job in workflow["jobs"].values()
+                     for step in job.get("steps", [])
+                     if "actions/upload-artifact@" in step.get("uses", "")]
+            assert paths, file
+            uploads.extend(paths)
         for patterns in uploads:
             for pattern in patterns.splitlines():
                 root = repo / pattern.split("*")[0]
