@@ -1,6 +1,6 @@
 [
   {
-    "name": "the real engagement context receives immutable alias sets",
+    "name": "the WhatsApp roster decoder returns immutable alias sets",
     "file": "nora/platform/bridge/client.py",
     "old": "            return Roster(available=True, members=tuple(frozenset(m) for m in members))\n",
     "new": "            return Roster(available=True, members=tuple(members))\n",
@@ -18,6 +18,13 @@
     "file": "nora/platform/bridge/client.py",
     "old": "        if not isinstance(data, dict):\n            return Roster(available=False)\n",
     "new": "",
+    "target": "tests/integration/test_whatsapp_roster_read.py::test_whatsapp_roster_decodes_the_bridge_response"
+  },
+  {
+    "name": "a non-list members value cannot become a membership result",
+    "file": "nora/platform/bridge/client.py",
+    "old": "        members = data.get(\"members\")\n        if data.get(\"available\") is not True or not isinstance(members, list):\n            return Roster(available=False)\n",
+    "new": "        members = data.get(\"members\")\n        if data.get(\"available\") is not True:\n            return Roster(available=False)\n",
     "target": "tests/integration/test_whatsapp_roster_read.py::test_whatsapp_roster_decodes_the_bridge_response"
   },
   {
