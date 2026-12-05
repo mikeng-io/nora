@@ -973,17 +973,6 @@ class HealthRow:
     detail: str = ""
 
 
-@dataclass(frozen=True, slots=True)
-class HealthTransition:
-    """The collector's persisted lifecycle state."""
-
-    scope: str
-    outcome: str
-    at_ms: int
-    marker: Literal["session", "clean_probe"] | None = None
-    backoff_seconds: int | None = None
-
-
 def polls_healthy(
     rows: Sequence[HealthRow], *, scope: str, start_ms: int, end_ms: int,
     max_gap_ms: int,

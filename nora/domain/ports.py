@@ -177,7 +177,6 @@ from nora.domain.observations import SourceScope as SourceScope
 from nora.domain.observations import StoredObservation as StoredObservation
 from nora.domain.parking import StreetParking as StreetParking
 from nora.domain.rollup import HealthRow as HealthRow
-from nora.domain.rollup import HealthTransition as HealthTransition
 from nora.domain.social_stream import Account as Account
 from nora.domain.social_stream import Cap as Cap
 from nora.domain.social_stream import Failed as Failed
@@ -186,6 +185,7 @@ from nora.domain.social_stream import Page as Page
 from nora.domain.social_stream import Probe as Probe
 from nora.domain.social_stream import SocialItem as SocialItem
 from nora.domain.social_stream import StorySnapshot as StorySnapshot
+from nora.domain.source_health import HealthTransition as HealthTransition
 from nora.domain.standing import Standing as Standing
 from nora.domain.stimuli import NewStimulus, NewWake, UnitView, WakeGuard, WakeRow
 from nora.domain.utf16 import utf16_len
