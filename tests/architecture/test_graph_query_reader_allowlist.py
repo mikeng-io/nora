@@ -158,11 +158,10 @@ _ENGINE_SQL_OWNERS = (
             "SqlGraphRead.message_keys",
             "SqlGraphRead.anchor_keys",
             "SqlGraphRead._anchor_rows",
-            "SqlGraphRead.edge_batch",
         )
     }
     | {("nora.memory.adapters.query_engine_edges", name)
-       for name in ("adjacent_ids", "adjacent_structure", "successor_keys")}
+       for name in ("adjacent_ids", "adjacent_structure", "read_edges", "successor_keys")}
     | {
         ("nora.memory.adapters.query_engine_search", name)
         for name in (
@@ -170,6 +169,7 @@ _ENGINE_SQL_OWNERS = (
             "lexical_ids",
             "vector_ids",
             "_exact_vector_scope",
+            "_ordered_vector_scope",
             "_approximate_vector_ids",
             "rerank_vector_ids",
         )

@@ -17,8 +17,9 @@ ReadOperation = Literal["open", "revisions", "edges", "lexical", "vector", "rang
 ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time"]
 ReadProjection = Literal["structure", "content"]
 
-# Keep the exact scan bounded even when the request asks for only one slot.
-EXACT_VECTOR_SCOPE_ROWS = 1024
+# 9,100 scoped keys took 143 ms p95 on the large fixture. Doubling the scope
+# left too little margin against the 200 ms ceiling.
+EXACT_VECTOR_SCOPE_ROWS = 9100
 
 
 @dataclass(frozen=True, slots=True)

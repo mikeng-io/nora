@@ -1,5 +1,6 @@
 """A room's model-facing media reads apply current unit and digest revocations."""
 
+import asyncio
 from contextlib import AsyncExitStack
 
 import pytest
@@ -17,8 +18,12 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.infra.sql.media_objects import SqlMediaObjectStore
-from nora.infra.sql.media_revocation_prepare import backfill_media_revocations
-from nora.infra.sql.migrations_runner import alembic_config, current_revision, run_migrations
+from nora.infra.sql.migrations_runner import (
+    alembic_config,
+    current_revision,
+    prepare_graph_query_schema,
+    run_migrations,
+)
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.debrief_store import SqlDebriefStore
@@ -180,18 +185,19 @@ async def test_transcript_erases_only_revoked_custody_markers(
 
 
 async def test_media_activation_requires_the_old_hide_to_be_prepared(empty_pg_url, persons):
-    command.upgrade(alembic_config(empty_pg_url), "0204_search_lexical_room_ready")
+    command.upgrade(alembic_config(empty_pg_url), "0206_search_room_key_ready")
     engine = create_sql_engine(empty_pg_url)
     try:
         audit = SqlRecordStore(engine, registration=_registration(persons))
         source = await _append(audit, 0, "Original", (_REVOKED,), room="source-room")
         assert await audit.hide_message(message_id=source, now_ms=transcript._at(24, 18, 5))
-        command.upgrade(alembic_config(empty_pg_url), "0205_media_revocation_keys")
+        command.upgrade(alembic_config(empty_pg_url), "0207_media_revocation_keys")
         with pytest.raises(RuntimeError, match="media revocation preparation is incomplete"):
             run_migrations(empty_pg_url)
-        await backfill_media_revocations(engine)
+        await asyncio.to_thread(prepare_graph_query_schema, empty_pg_url, reader_indexes=True)
+        assert current_revision(empty_pg_url) == "0207_media_revocation_keys"
         run_migrations(empty_pg_url)
-        assert current_revision(empty_pg_url) == "0206_media_revocation_ready"
+        assert current_revision(empty_pg_url) == "0208_media_revocation_ready"
         scoped = SqlMediaObjectStore(engine).for_audience
         assert (await scoped("friends").lookup(sha256s=(_REVOKED.sha256,))).revoked == {
             _REVOKED.sha256,

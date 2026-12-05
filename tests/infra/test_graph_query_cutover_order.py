@@ -26,6 +26,25 @@ from tests.infra.test_retrieval_scope import UNIT, claim_values
 _BASE = "0184_presence_fix_unit"
 
 
+async def test_lexical_room_activation_requires_the_prepared_index(pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), "0203_search_lexical_room")
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.exec_driver_sql("DROP INDEX idx_graph_search_lexical_room")
+        with pytest.raises(RuntimeError, match="the lexical room range index is not ready"):
+            await asyncio.to_thread(run_migrations, pg_url)
+        await asyncio.to_thread(
+            command.downgrade, alembic_config(pg_url), "0202_search_short_vector_ready",
+        )
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
+        assert await asyncio.to_thread(current_revision, pg_url) == "0207_media_revocation_keys"
+        await asyncio.to_thread(run_migrations, pg_url)
+        assert await asyncio.to_thread(current_revision, pg_url) == head_revision()
+    finally:
+        await engine.dispose()
+
+
 async def test_claim_revocation_cutover_fills_the_index_without_rewriting_history(pg_url):
     await asyncio.to_thread(command.downgrade, alembic_config(pg_url), "0192_replay_ready")
     engine = create_sql_engine(pg_url)
@@ -93,7 +112,7 @@ async def test_graph_query_cutover_order(pg_url):
                 INSERT INTO graph_replay_receipt (unit, pass_id, clock, inputs)
                 VALUES ('cutover-1', 'late', now(), '{"new":"messages"}')
             """))
-        await asyncio.to_thread(run_migrations, pg_url)
+        await asyncio.to_thread(command.upgrade, alembic_config(pg_url), "0192_replay_ready")
         async with engine.connect() as conn:
             assert await conn.scalar(sa.text(
                 "SELECT table_name FROM registry WHERE id = 'late' AND unit = 'cutover-1'"
@@ -103,6 +122,8 @@ async def test_graph_query_cutover_order(pg_url):
                  WHERE unit = 'cutover-1' ORDER BY graph_id
             """))
             assert memberships.all() == ["new", "prior"]
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
+        await asyncio.to_thread(run_migrations, pg_url)
     finally:
         await engine.dispose()
 
@@ -177,6 +198,56 @@ async def test_online_preparation_retries_a_contended_index(pg_url):
         await engine.dispose()
 
 
+async def test_online_preparation_builds_indexes_with_serial_maintenance(pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            default_workers = await conn.scalar(sa.text("SHOW max_parallel_maintenance_workers"))
+            await conn.exec_driver_sql("""
+                CREATE TABLE fixture_index_maintenance (name text, workers integer)
+            """)
+            await conn.exec_driver_sql("""
+                CREATE FUNCTION fixture_record_index_maintenance() RETURNS event_trigger
+                LANGUAGE plpgsql AS $$
+                BEGIN
+                    INSERT INTO fixture_index_maintenance
+                    SELECT object_identity, current_setting('max_parallel_maintenance_workers')::int
+                    FROM pg_event_trigger_ddl_commands() WHERE command_tag = 'CREATE INDEX';
+                END
+                $$
+            """)
+            await conn.exec_driver_sql("""
+                CREATE EVENT TRIGGER fixture_online_index_maintenance ON ddl_command_end
+                EXECUTE FUNCTION fixture_record_index_maintenance()
+            """)
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
+        async with engine.begin() as conn:
+            actual = dict((await conn.execute(sa.text(
+                "SELECT name, workers FROM fixture_index_maintenance"
+            ))).all())
+            assert {f"public.{name}" for name in (
+                "idx_q_registry_ready", "idx_graph_search_scope",
+                "idx_graph_replay_receipt_input_parent", "idx_graph_replay_ready_input_order",
+                "idx_q_due_guess_window", "idx_graph_aggregate_revocation_build",
+                "idx_graph_search_vector_room_key", "idx_graph_search_lexical_room_key",
+            )} <= actual.keys(), actual
+            assert set(actual.values()) == {0}, actual
+            assert await conn.scalar(sa.text("SHOW max_parallel_maintenance_workers")) == (
+                default_workers
+            )
+            await conn.exec_driver_sql("SET LOCAL max_parallel_maintenance_workers = 2")
+            await conn.exec_driver_sql(
+                "CREATE INDEX fixture_observer_index ON fixture_index_maintenance (workers)",
+            )
+            assert await conn.scalar(sa.text("""
+                SELECT workers FROM fixture_index_maintenance
+                WHERE name = 'public.fixture_observer_index'
+            """)) == 2
+    finally:
+        await engine.dispose()
+
+
 async def test_online_preparation_analyzes_graph_reads_before_activation(pg_url):
     await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
     engine = create_sql_engine(pg_url)
@@ -184,7 +255,7 @@ async def test_online_preparation_analyzes_graph_reads_before_activation(pg_url)
         async with engine.begin() as conn:
             await _compatible_insert(conn, 1)
         await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
-        assert await asyncio.to_thread(current_revision, pg_url) == "0201_search_short_vector"
+        assert await asyncio.to_thread(current_revision, pg_url) == "0207_media_revocation_keys"
         tables = {"claim", "graph_search", "registry", "row_history", "source_health",
                   "graph_claim_revocation", "graph_aggregate_revocation",
                   "graph_replay_ready_input", "graph_replay_receipt_input"}
@@ -195,7 +266,7 @@ async def test_online_preparation_analyzes_graph_reads_before_activation(pg_url)
             assert tables <= set(analyzed)
             assert await conn.scalar(sa.text("""
                 SELECT indisvalid AND indisready FROM pg_index
-                WHERE indexrelid = 'idx_graph_search_lineage_room'::regclass
+                WHERE indexrelid = 'idx_graph_search_vector_room_key'::regclass
             """))
         await asyncio.to_thread(run_migrations, pg_url)
         assert await asyncio.to_thread(current_revision, pg_url) == head_revision()
@@ -219,6 +290,10 @@ async def test_short_vector_cutover_backfills_existing_embeddings(pg_url):
         await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
         await asyncio.to_thread(run_migrations, pg_url)
         async with engine.connect() as conn:
+            assert await conn.scalar(sa.text("""
+                SELECT attstorage::text FROM pg_attribute
+                 WHERE attrelid = 'graph_search'::regclass AND attname = 'embedding_prefix'
+            """)) == "p"
             matches = await conn.scalars(sa.text("""
                 SELECT embedding_prefix = subvector(embedding, 1, 256)::halfvec(256)
                   FROM graph_search WHERE embedding IS NOT NULL

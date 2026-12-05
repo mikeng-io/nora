@@ -3,8 +3,8 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0205_media_revocation_keys"
-down_revision = "0204_search_lexical_room_ready"
+revision = "0207_media_revocation_keys"
+down_revision = "0206_search_room_key_ready"
 branch_labels = None
 depends_on = None
 

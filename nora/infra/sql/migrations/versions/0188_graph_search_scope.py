@@ -4,6 +4,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql as pg
 
+from nora.infra.sql.migrations.search_room_key import install_room_key, remove_room_key
+
 revision = "0188_graph_search_scope"
 down_revision = "0187_query_validate"
 branch_labels = None
@@ -180,6 +182,10 @@ def upgrade() -> None:
     op.execute("SET LOCAL lock_timeout = '750ms'")
     for name, column_type in _PLANES:
         op.add_column("graph_search", sa.Column(name, column_type))
+    config = op.get_context().config
+    if config is not None and config.attributes.get("prepare_search_room_key"):
+        # The first writer using the new planes must also populate the room key.
+        install_room_key(op.get_bind())
     op.create_table(
         "graph_restore_revocation",
         sa.Column("unit", sa.Text, primary_key=True),
@@ -198,6 +204,8 @@ def downgrade() -> None:
         "EXISTS (SELECT FROM forget_request)"
     )):
         raise RuntimeError("downgrading would discard active graph search revocation guards")
+    remove_room_key(op.get_bind())
+    op.execute("DROP FUNCTION IF EXISTS nora_graph_lineage_room(jsonb)")
     op.execute("DROP FUNCTION nora_graph_search_evict_forgotten()")
     op.execute("""
         CREATE OR REPLACE FUNCTION nora_graph_search_sync() RETURNS trigger LANGUAGE plpgsql AS $$

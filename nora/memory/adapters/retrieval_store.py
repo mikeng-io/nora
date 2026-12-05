@@ -63,13 +63,16 @@ class SqlRetrieval:
             rows=frontier,
             seconds=12,
         )
-        async with self._engine.open_audience(room, concerns, time, budget) as read:
+        async with self._engine.open_audience(
+            room, concerns, time, budget, consume_request_snapshot=True,
+        ) as read:
             yield _EngineRetrieval(read, bounds, self._model)
 
 
 class _EngineRetrieval:
     def __init__(self, read: SqlGraphRead, bounds: RetrievalBounds, model: str | None) -> None:
         self._read = read
+        read.reuse_retrieval_work()
         self._bounds = bounds
         self._model = model
         self._claim_keys: set[str] = set()

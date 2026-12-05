@@ -1,19 +1,24 @@
 """Indexed edge candidates and their direct revision keys."""
 
+import asyncio
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION, REGISTRY
 from nora.memory.adapters.query_engine_rows import (
+    GraphReadError,
     RowRoute,
     live_route_statement,
     live_route_values,
 )
 from nora.memory.domain.graph import EdgeType
-from nora.memory.domain.query_engine import GraphReadTime
+from nora.memory.domain.query_engine import GraphReadResult, GraphReadTime, GraphRow, GraphStop
+
+if TYPE_CHECKING:
+    from nora.memory.adapters.query_engine_session import SqlGraphRead
 
 
 def adjacent_ids(
@@ -86,3 +91,56 @@ async def successor_keys(
         else:
             by_prior[prior] = successor
     return by_prior, tuple(merges)
+
+
+async def read_edges(
+    read: "SqlGraphRead", endpoints: tuple[str, ...], types: tuple[EdgeType, ...],
+) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]:
+    if read._closed:
+        return GraphReadResult("unavailable", cause="snapshot_closed"), {}
+    if not endpoints:
+        return GraphReadResult("ok"), {}
+    cap = min(read._budget.anchors, read._budget.edges)
+    keys = tuple(dict.fromkeys(endpoints[:cap]))
+    reuse = read._reuse
+    if (
+        reuse is not None and len(endpoints) <= cap
+        and (cached := reuse.edges(keys, types, read._budget.rows)) is not None
+    ):
+        return cached
+    try:
+        async with asyncio.timeout_at(read._deadline):
+            statement = adjacent_ids(read._unit, keys, types, read._time, cap)
+            if read._time.system_at is None:
+                ids, routes, versions = await adjacent_structure(
+                    read._conn, read._unit, statement, cap,
+                )
+                if any(routes[key].kind != "edge" for key in ids[:cap]):
+                    raise GraphReadError("registry_route_unavailable")
+                admitted_rows = await read._admit(routes, versions)
+                if reuse is not None:
+                    reuse.remember_structure(admitted_rows)
+                admitted, connected = await read._admit_endpoints(
+                    {key: admitted_rows[key] for key in ids[:cap] if key in admitted_rows},
+                    known=admitted_rows,
+                )
+            else:
+                ids = tuple(await read._conn.scalars(statement))
+                admitted, connected = await read._admit_with_endpoints(ids[:cap])
+            picked = read._structural_rows(admitted)
+            visible = tuple(picked[key] for key in ids[:cap]
+                            if key in picked and picked[key].state == "live")
+    except GraphReadError as exc:
+        return GraphReadResult("unavailable", cause=str(exc)), {}
+    except (sa.exc.SQLAlchemyError, TimeoutError):
+        return GraphReadResult("unavailable", cause="statement_failed"), {}
+    rows = visible[:read._budget.rows]
+    used = {key for row in rows if row.edge for key in (row.edge.source, row.edge.target)}
+    endpoint_rows = read._structural_rows({key: connected[key] for key in used})
+    if len(ids) > cap or len(endpoints) > cap:
+        return GraphReadResult("partial", rows, GraphStop("edges", "edges")), endpoint_rows
+    if len(visible) > read._budget.rows:
+        return GraphReadResult("partial", rows, GraphStop("edges", "rows")), endpoint_rows
+    if reuse is not None and not types:
+        reuse.remember_edges(keys, len(ids), rows, endpoint_rows)
+    return GraphReadResult("ok", rows), endpoint_rows
