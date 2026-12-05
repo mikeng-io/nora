@@ -115,8 +115,7 @@ three times becomes a row here.
 | A guide says what holds now. | Present tense, no dates, issue or PR numbers, or "was X, now Y". History is in git, the ADRs and the rationale. | `test_root_docs_are_instructions` |
 | A design bundle is architecture, not a spec. | The parts, connections, invariants, terms and why. A part names its owning module or symbol, never a line number. | `test_design_is_design`; `nora-design` |
 | A changed contract updates its bundle in the same PR. | A component, connection, boundary, invariant or term that moves is in the diff under `docs/design/`. | `nora-design`; review |
-| A comment says what the code cannot. | A unit, bound, constraint or business fact in at most three lines; never history, a measurement or a review story. | `test_comments_carry_no_new_log` |
-| A docstring says what the thing is. | An internal function has one line or none; a model-facing tool docstring is behaviour. | review; `nora-tool` |
+| [Comments and docstrings](comments.md) | See the [comment standard](comments.md). | See the [enforcement rules](comments.md#enforcement). |
 | Size has a budget that is met, not raised. | File at most 800 lines, function 120, `AGENTS.md` 250, a design subject file 300. A cleanup rewrites its baseline, which only shrinks (`python -m scripts.code_size --write`; likewise `scripts.log_markers` and `scripts.design_shape`). | `test_code_stays_within_size_limits`; `test_root_docs_are_instructions`; `scripts.design_shape` |
 | Links resolve. | Every path a document names exists. | `test_doc_references_resolve` |
 

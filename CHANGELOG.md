@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.21.20](https://github.com/mikeng-io/nora/compare/v7.21.19...v7.21.20) (2026-12-05)
+
+
+### Bug Fixes
+
+* **conventions:** bound comment checks and carry merge-side text ([d7ec68e](https://github.com/mikeng-io/nora/commit/d7ec68ec8010e70ef1f8960fc79a5098abfd6d8b))
+* **conventions:** make comment checks safe on stacked pull requests ([4c5efe4](https://github.com/mikeng-io/nora/commit/4c5efe4fc2c13981727da983cffcf7a3a63a5f61))
+* **conventions:** refuse a blank target branch and enforce on a qualified master ([f3ee92b](https://github.com/mikeng-io/nora/commit/f3ee92b4b18a65d4dd51036787306e042178014a))
+
 ## [7.21.19](https://github.com/mikeng-io/nora/compare/v7.21.18...v7.21.19) (2026-12-05)
 
 
