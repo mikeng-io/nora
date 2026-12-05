@@ -691,6 +691,15 @@ def _complete_cli(args: list[str]) -> int:
 def main() -> int:
     if sys.argv[1:2] == ["complete"]:
         return _complete_cli(sys.argv[2:])
+    if sys.argv[1:2] == ["named"]:
+        from scripts import ci_named
+
+        command, plan, output = sys.argv[2:]
+        try:
+            return ci_named.cli(command, Path(plan), Path(output))
+        except _LEDGER_ERRORS as exc:
+            print(f"Named CI unavailable: {exc}", file=sys.stderr)
+            return 1
     repo = Path.cwd()
     if sys.argv[1:] == ["verify"]:
         plan, needs = json.loads(os.environ["PLAN"]), json.loads(os.environ["NEEDS"])

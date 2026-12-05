@@ -157,29 +157,52 @@ def _signature(problem: ET.Element) -> str | None:
     return f"{exception} {file}:{line}"
 
 
+@dataclass(frozen=True)
+class JUnitCase:
+    node: str
+    outcome: str
+    signatures: frozenset[str | None]
+    properties: dict[str, str]
+
+
+def junit_cases(data: bytes) -> list[JUnitCase]:
+    root = ET.fromstring(data)  # noqa: S314 — GitHub's same-repository pytest artifacts
+    if root.tag not in {"testsuites", "testsuite"}:
+        raise ValueError("expected a JUnit test suite")
+    for suite in root.iter("testsuite"):
+        cases = suite.findall("testcase")
+        errors = sum(case.find("error") is not None for case in cases)
+        failures = sum(case.find("failure") is not None for case in cases)
+        if (len(cases), errors, failures) != tuple(
+            int(suite.get(key, "-1")) for key in ("tests", "errors", "failures")
+        ):
+            raise ValueError("incomplete JUnit case counts")
+    results = []
+    for case in root.iter("testcase"):
+        problems = [child for child in case if child.tag in {"failure", "error"}]
+        outcome = "skipped" if case.find("skipped") is not None else "passed"
+        if problems:
+            outcome = "failed"
+        properties = {
+            prop.get("name", ""): prop.get("value", "")
+            for prop in case.findall("properties/property")
+        }
+        results.append(JUnitCase(
+            _case_node(case), outcome, frozenset(map(_signature, problems)), properties,
+        ))
+    return results
+
+
 def read_junit(reports: Iterable[bytes]) -> Results:
     results = Results()
     seen = False
     for data in reports:
-        root = ET.fromstring(data)  # noqa: S314 — GitHub's same-repository pytest artifacts
-        if root.tag not in {"testsuites", "testsuite"}:
-            raise ValueError("expected a JUnit test suite")
-        for suite in root.iter("testsuite"):
-            cases = suite.findall("testcase")
-            errors = sum(case.find("error") is not None for case in cases)
-            failures = sum(case.find("failure") is not None for case in cases)
-            if (len(cases), errors, failures) != tuple(
-                int(suite.get(key, "-1")) for key in ("tests", "errors", "failures")
-            ):
-                raise ValueError("incomplete JUnit case counts")
-        for case in root.iter("testcase"):
+        for case in junit_cases(data):
             seen = True
-            node = _case_node(case)
-            problems = [child for child in case if child.tag in {"failure", "error"}]
-            if problems:
-                results.failed.setdefault(node, set()).update(map(_signature, problems))
-            elif case.find("skipped") is None:
-                results.passed.add(node)
+            if case.outcome == "failed":
+                results.failed.setdefault(case.node, set()).update(case.signatures)
+            elif case.outcome == "passed":
+                results.passed.add(case.node)
     if not seen:
         raise ValueError("no collected tests in backend reports")
     results.passed.difference_update(results.failed)
@@ -358,24 +381,30 @@ class GitHubReports:
         args = ("--paginate", "--slurp") if paginate else ()
         return json.loads(self.gh(self.repo, "api", f"repos/{self.name}/{endpoint}", *args))
 
-    def _master(self, run: dict) -> bool:
+    def matches_run(self, run: dict, branch: str, events: tuple[str, ...]) -> bool:
         return (
             run.get("path") == CI_WORKFLOW
-            and run.get("event") in ("push", "schedule", "workflow_dispatch")
-            and run.get("head_branch") == "master"
+            and run.get("event") in events
+            and run.get("head_branch") == branch
             and (run.get("head_repository") or {}).get("full_name") == self.name
             and (run.get("repository") or {}).get("full_name") == self.name
         )
 
-    def attempts(self, run: dict) -> list[Results]:
-        run_id = run["id"]
+    def _master(self, run: dict) -> bool:
+        return self.matches_run(run, "master", ("push", "schedule", "workflow_dispatch"))
+
+    def artifacts(self, run_id: int) -> dict[str, dict]:
         if type(run_id) is not int or run_id < 1:
             raise ValueError("invalid source run ID")
         pages = self._api(f"actions/runs/{run_id}/artifacts?per_page=100", paginate=True)
-        artifacts = {
+        return {
             artifact["name"]: artifact for page in pages for artifact in page["artifacts"]
             if not artifact["expired"]
         }
+
+    def attempts(self, run: dict) -> list[Results]:
+        run_id = run["id"]
+        artifacts = self.artifacts(run_id)
         if run["event"] in ("push", "schedule") or any(map(shard_attempt, artifacts)):
             return _sharded_attempts(
                 artifacts, run["run_attempt"],
@@ -390,6 +419,10 @@ class GitHubReports:
         )]
 
     def _archive(self, artifact: dict, *, sharded: bool = False) -> Results:
+        files = {Path(name).name: data for name, data in self.report_files(artifact).items()}
+        return _report_bytes(files, legacy=artifact["name"] == BACKEND_REPORT, sharded=sharded)
+
+    def report_files(self, artifact: dict) -> dict[str, bytes]:
         artifact_id = artifact["id"]
         if type(artifact_id) is not int or artifact_id < 1:
             raise ValueError("invalid backend artifact ID")
@@ -397,11 +430,10 @@ class GitHubReports:
             self.repo, "api", f"repos/{self.name}/actions/artifacts/{artifact_id}/zip", binary=True,
         )
         with zipfile.ZipFile(io.BytesIO(data)) as bundle:
-            files = {
-                Path(name).name: bundle.read(name) for name in bundle.namelist()
+            return {
+                name: bundle.read(name) for name in bundle.namelist()
                 if name.endswith(".xml") or Path(name).name == "pytest-exit"
             }
-        return _report_bytes(files, legacy=artifact["name"] == BACKEND_REPORT, sharded=sharded)
 
     def failed_on_master(self, run_id: int) -> dict[str, set[str | None]]:
         run = self._api(f"actions/runs/{run_id}")

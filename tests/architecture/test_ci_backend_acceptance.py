@@ -272,7 +272,7 @@ def test_complete_backend_runs_only_on_eligible_master_events():
     assert triggers["workflow_dispatch"]["inputs"]["complete"]["default"] is False
     jobs = workflow["jobs"]
     assert " ".join(jobs["complete-plan"]["if"].split()) == (
-        "${{ !cancelled() && github.ref == 'refs/heads/master' && "
+        "${{ !cancelled() && inputs.level != 'named' && github.ref == 'refs/heads/master' && "
         "(github.event_name == 'schedule' || "
         "(github.event_name == 'push' && needs.classify.outputs.complete_push == 'true') || "
         "(github.event_name == 'workflow_dispatch' && inputs.complete)) }}"
@@ -284,3 +284,40 @@ def test_complete_backend_runs_only_on_eligible_master_events():
     assert sum(jobs[job]["timeout-minutes"] for job in (
         "complete-plan", "complete-shard", "complete-record",
     )) + 3 <= 20
+
+
+def test_named_dispatch_is_a_single_ten_minute_job():
+    root = Path(__file__).resolve().parents[2]
+    workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
+    inputs = workflow[True]["workflow_dispatch"]["inputs"]
+    assert "named" in inputs["level"]["options"]
+    assert inputs["tests"]["type"] == inputs["repeat"]["type"] == "string"
+    assert inputs["context"]["options"] == ["node", "file", "worker"]
+    jobs = workflow["jobs"]
+    named = jobs["named"]
+    assert named["if"] == "github.event_name == 'workflow_dispatch' && inputs.level == 'named'"
+    assert named["runs-on"] == "ubuntu-latest" and named["timeout-minutes"] == 10
+    assert "strategy" not in named and "needs" not in named
+    assert named["permissions"] == {"contents": "read", "actions": "read"}
+    for name, job in jobs.items():
+        if name not in {"named", "complete-shard", "complete-record"}:
+            assert "inputs.level != 'named'" in job["if"], name
+    checkout, validate = named["steps"][:2]
+    assert checkout["with"]["persist-credentials"] is False
+    assert validate["run"] == "python3 -m scripts.ci_plan named plan named-plan.json named-results"
+
+
+@pytest.mark.parametrize("stress", ["off", "on"])
+def test_named_workflow_passes_both_stress_modes_to_validation(stress):
+    root = Path(__file__).resolve().parents[2]
+    workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
+    inputs = workflow[True]["workflow_dispatch"]["inputs"]
+    assert stress in inputs["stress"]["options"]
+    assert inputs["stress"]["default"] == "off"
+    steps = workflow["jobs"]["named"]["steps"]
+    validate = steps[1]
+    assert validate["env"]["NAMED_STRESS"] == "${{ inputs.stress }}"
+    run = next(step for step in steps if step.get("name") == "Run named tests")
+    assert run["run"].endswith(
+        "uv run python -m scripts.ci_plan named run named-plan.json named-results\n"
+    )
