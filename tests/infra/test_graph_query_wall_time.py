@@ -408,7 +408,10 @@ async def test_approximate_vector_cost_does_not_follow_scope_size(scenario, reco
             for read in (before, after):
                 assert read["ids"] and read["cause"] is None, read
                 assert "idx_graph_search_embedding_256" in read["indexes"], read
-                assert all(scan["type"] != "Seq Scan" for scan in read["plans"]), read
+                assert all(scan["type"] != "Seq Scan" or not scan["loops"]
+                           for scan in read["plans"]), read
+                assert all(scan["loops"] == scan["rows"] == 0 for scan in read["plans"]
+                           if scan["phase"] == "exact_scoring"), read
                 assert read["temp_read"] == read["temp_written"] == 0, read
                 [probe] = [scan for scan in read["plans"]
                            if scan["index"] == "idx_graph_search_vector_room_key"
