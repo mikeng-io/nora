@@ -85,6 +85,7 @@ from nora.memory.domain.presentations import GraphProfileReader as GraphProfileR
 from nora.memory.domain.proactive import RECHECK_UNAVAILABLE as RECHECK_UNAVAILABLE
 from nora.memory.domain.proactive import DueIntention as DueIntention
 from nora.memory.domain.proactive import ProactiveClaim as ProactiveClaim
+from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS as EXACT_VECTOR_SCOPE_ROWS
 from nora.memory.domain.query_engine import (
     EntityGraphKey as EntityGraphKey,
 )

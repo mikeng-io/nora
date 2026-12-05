@@ -338,6 +338,9 @@ def prepare_graph_query_schema(
         build_online_indexes("0197_aggregate_revocations")
         asyncio.run(repair(backfill_aggregate_revocations))
         revocation_seconds += time.monotonic() - aggregate_start
+        lineage_start = time.monotonic()
+        build_online_indexes("0199_search_lineage_room")
+        reader_seconds += time.monotonic() - lineage_start
     analyze_started = time.monotonic()
     asyncio.run(repair(lambda engine: _analyze_graph_query_tables(engine, reader_indexes)))
     analyze_seconds = time.monotonic() - analyze_started

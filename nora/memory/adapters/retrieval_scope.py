@@ -13,6 +13,7 @@ from nora.domain.lineage import (
     LineageEntry,
     RenderRoom,
     RoomFacts,
+    message,
     room_key,
 )
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
@@ -65,12 +66,18 @@ class RetrievalAccess:
                 alias: room_key(r.platform, r.primary_id)
                 for r in rooms if r.primary_id for alias in _rooms(r)
             }
+            search_rooms = frozenset(
+                alias for source in (*rooms, here) for alias in _rooms(source)
+                if entry_permits(message(alias), rendered, origin=None)
+            )
             scope = RetrievalScope(
                 here.unit, key, key in dm_rooms, audience, frozenset(), as_of, room_keys,
                 audience_complete=not room.require_live_for_exclusions or (
                     here.persons is not None and live is not None and live.available
                     and not live.degraded and not live.unnamed
                 ),
+                search_rooms=search_rooms,
+                search_dm_rooms=dm_rooms,
             )
             return rendered, scope, dm_rooms
         except RetrievalUnavailableError:

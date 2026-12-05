@@ -34,6 +34,8 @@ class RetrievalScope:
     as_of: datetime | None
     room_keys: Mapping[str, str]
     audience_complete: bool = True
+    search_rooms: frozenset[str] | None = None
+    search_dm_rooms: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import islice
+from itertools import batched, islice
 from typing import Any, cast
 
 import sqlalchemy as sa
@@ -393,15 +393,15 @@ class SqlGraphRead:
                     )
                 else:
                     raise GraphReadError("search_input_unavailable")
-                rows = await self._open(ids[: self._budget.candidates], "structure")
-                roots = {row.graph_id: row for row, _ in rows if not row.deleted_source}
-                visible, incomplete = await self._resolve_from(roots, False)
+                visible, incomplete = await self._confirm_search(ids)
         except GraphReadError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         if incomplete:
             return GraphReadResult("partial", visible, GraphStop("revisions", "revision_hops"))
+        if operation == "vector" and (not exhausted or len(visible) >= self._budget.rows):
+            return GraphReadResult("ok", visible[: self._budget.rows])
         if exhausted:
             return GraphReadResult(
                 "partial",
@@ -413,6 +413,17 @@ class SqlGraphRead:
                 "partial", visible[: self._budget.rows], GraphStop(operation, "rows")
             )
         return GraphReadResult("ok", visible)
+
+    async def _confirm_search(self, ids: tuple[str, ...]) -> tuple[tuple[GraphRow, ...], bool]:
+        confirmed: dict[str, GraphRow] = {}
+        for batch in batched(ids, self._budget.candidates):
+            rows = await self._open(batch, "structure")
+            roots = {row.graph_id: row for row, _ in rows if not row.deleted_source}
+            visible, incomplete = await self._resolve_from(roots, False)
+            confirmed.update((row.graph_id, row) for row in visible)
+            if incomplete or len(confirmed) >= self._budget.rows:
+                return tuple(confirmed.values()), incomplete
+        return tuple(confirmed.values()), False
 
     async def message_keys(self, ids: tuple[int, ...]) -> GraphReadResult[MessageGraphKey]:
         if self._closed or self._audience is None:

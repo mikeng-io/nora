@@ -21,8 +21,9 @@ from nora.memory import (
     MessageGraphKey,
 )
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from nora.memory.adapters.query_engine_search import _search_scope
 from nora.memory.domain.query_engine import GraphEdge, GraphQueryEngine
-from nora.memory.domain.retrieval import RetrievalUnavailableError
+from nora.memory.domain.retrieval import ReadingRoom, RetrievalUnavailableError
 from nora.memory.wire import graph_query_engine
 from nora.subject import sandbox_as_of
 from nora.testing import FakeGraphQueryEngine, FakeGraphVersion
@@ -30,6 +31,7 @@ from tests.infra.test_item_registration import _registration
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
+    DM,
     OTHER,
     OTHER_ROOM,
     PERSON,
@@ -444,6 +446,71 @@ async def test_sparse_search_vector(query_backend, scenario):
         assert (hits.status, tuple(row.graph_id for row in hits.values)) == (
             "ok", ("permitted",),
         )
+
+
+async def test_sql_room_lineage_never_removes_an_admitted_search_candidate(scenario):
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    lineage = LineagePolicy.from_policy(scenario.policy, access=access)
+    engine = graph_query_engine(scenario.engine, access, lineage)
+    fixtures = {
+        "own-bare-room": [["message", None, ROOM]],
+        "own-qualified-room": {"row": [["message", None, f"signal:{ROOM}"]]},
+        "different-room": {"row": [["message", None, OTHER_ROOM]]},
+        "unknown-room": [["message", None, "signal:other-generated-room"]],
+        "multiple-sections": {"row": [["message", None, ROOM]], "summary": []},
+        "unresolved": [["message", 14, OTHER_ROOM]],
+        "nested": [["perception", None, ROOM, [["message", None, ROOM]]]],
+        "empty-list": [],
+        "empty-object": {},
+        "malformed": {"row": True},
+    }
+    for key, row_lineage in fixtures.items():
+        await scenario.item(key, lineage=row_lineage)
+    await scenario.item("direct-item", room=DM, dm=True, lineage=[["message", None, DM]])
+    await scenario.claim("direct-claim", origin_room=DM, lineage=[["message", None, DM]])
+    keys = (*fixtures, "direct-item", "direct-claim")
+    for room in (READ, ReadingRoom("signal", OTHER_ROOM), ReadingRoom("signal", DM)):
+        async with engine.open_audience(room, frozenset(), GraphReadTime(AT), _BUDGET) as read:
+            result = await read.open_rows(keys, projection="structure")
+            assert result.status == "ok"
+            admitted = {row.graph_id for row in result.values}
+            predicate = _search_scope(UNIT, GraphReadTime(AT), read._audience.scope)
+            candidates = set(await read._conn.scalars(sa.select(GRAPH_SEARCH.c.graph_id).where(
+                GRAPH_SEARCH.c.graph_id.in_(keys),
+                *predicate,
+            )))
+            assert admitted <= candidates, (room, admitted - candidates)
+            assert "unknown-room" not in candidates
+            assert {"empty-list", "empty-object", "direct-claim"} <= candidates
+
+
+async def test_exact_vector_scope_fills_slots_after_a_lineage_denial(query_backend, scenario):
+    query = [1.0, *([0.0] * 2047)]
+    runner_up = [0.99, 0.01, *([0.0] * 2046)]
+    if isinstance(query_backend, FakeGraphQueryEngine):
+        await _put(scenario, query_backend, "lineage-denied")
+        await _put(scenario, query_backend, "allowed")
+        denied, allowed = query_backend.versions
+        query_backend.versions = [
+            replace(denied, embedding=tuple(query), embedding_model="synthetic",
+                    audience_rooms=frozenset({OTHER_ROOM})),
+            replace(allowed, embedding=tuple(runner_up), embedding_model="synthetic"),
+        ]
+    else:
+        # The nested requirement reaches full admission without a simple SQL room witness.
+        await scenario.claim("lineage-denied", lineage=[
+            ["perception", None, ROOM, [["message", None, OTHER_ROOM]]],
+        ])
+        await scenario.claim("allowed")
+        async with scenario.engine.begin() as conn:
+            for key, vector in (("lineage-denied", query), ("allowed", runner_up)):
+                await conn.execute(sa.update(GRAPH_SEARCH).where(
+                    GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.graph_id == key,
+                ).values(embedding=vector, embedding_model="synthetic"))
+    budget = replace(_BUDGET, candidates=1, rows=1)
+    async with query_backend.open_audience(READ, frozenset(), GraphReadTime(AT), budget) as read:
+        got = await read.vector(query, "synthetic")
+        assert (got.status, [row.graph_id for row in got.values]) == ("ok", ["allowed"])
 
 
 async def test_revocation_structure(query_backend, scenario):

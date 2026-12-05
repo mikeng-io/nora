@@ -72,9 +72,11 @@ revisions or sources unrelated to the request.
   built first. One snapshot of policy and authority may be reused within a
   request; rows never are.
 
-  Vector search generates its candidates through an approximate index. The
-  engine re-orders the candidates it examined by exact distance and confirms
-  scope on each; it does not claim the nearest match in the unit. When scope,
+  Vector search orders a scope exactly when it can examine it within the
+  read's budget. A larger scope uses an approximate index with the scope
+  applied inside the search. The engine re-orders the candidates it examined
+  by exact distance and confirms scope on each. Approximate search does not
+  claim the nearest match in the unit. When scope,
   exclusions or forget requests reject candidates and the search's breadth is
   reached before the request's slots are filled, the answer is partial.
 

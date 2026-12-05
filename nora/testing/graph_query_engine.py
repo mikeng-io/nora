@@ -10,6 +10,7 @@ from math import sqrt
 from typing import TypeVar
 
 from nora.memory import (
+    EXACT_VECTOR_SCOPE_ROWS,
     EdgeType,
     EntityGraphKey,
     GraphReadBudget,
@@ -351,6 +352,8 @@ class _FakeGraphRead:
                 key=lambda v: (-score(v), v.row.graph_id),
             )
             examined = candidates
+            if len(candidates) <= EXACT_VECTOR_SCOPE_ROWS:
+                cap = EXACT_VECTOR_SCOPE_ROWS
         rows = tuple(
             replace(version.row, image=None)
             for version in examined[:cap]
@@ -358,6 +361,11 @@ class _FakeGraphRead:
             and self._eligible(version.row.graph_id) is not None
             and not version.row.deleted_source
         )
+        if operation == "vector":
+            values = rows[:self._budget.rows]
+            if len(candidates) > cap and len(values) < self._budget.rows:
+                return GraphReadResult("partial", values, GraphStop("vector", "candidates"))
+            return GraphReadResult("ok", values)
         result = self._result(rows, operation)
         if result.status == "ok" and len(candidates) > self._budget.candidates:
             return GraphReadResult("partial", result.values, GraphStop(operation, "candidates"))

@@ -184,7 +184,7 @@ async def test_online_preparation_analyzes_graph_reads_before_activation(pg_url)
         async with engine.begin() as conn:
             await _compatible_insert(conn, 1)
         await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
-        assert await asyncio.to_thread(current_revision, pg_url) == "0197_aggregate_revocations"
+        assert await asyncio.to_thread(current_revision, pg_url) == "0199_search_lineage_room"
         tables = {"claim", "graph_search", "registry", "row_history", "source_health",
                   "graph_claim_revocation", "graph_aggregate_revocation",
                   "graph_replay_ready_input", "graph_replay_receipt_input"}
@@ -193,6 +193,10 @@ async def test_online_preparation_analyzes_graph_reads_before_activation(pg_url)
                 SELECT relname FROM pg_stat_user_tables WHERE last_analyze IS NOT NULL
             """))
             assert tables <= set(analyzed)
+            assert await conn.scalar(sa.text("""
+                SELECT indisvalid AND indisready FROM pg_index
+                WHERE indexrelid = 'idx_graph_search_lineage_room'::regclass
+            """))
         await asyncio.to_thread(run_migrations, pg_url)
         assert await asyncio.to_thread(current_revision, pg_url) == head_revision()
     finally:

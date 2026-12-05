@@ -26,6 +26,7 @@ $$;
 $$;
 $$;
 $$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -1180,8 +1181,11 @@ AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR 
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR (p_subject IN (a.person_a, a.person_b))) AND (NULL IS NULL OR p_end IS NULL OR NULL <= p_end) AND (NULL IS NULL OR p_start IS NULL OR NULL >= p_start))
 AND c.state = 'hidden'
 AND coalesce(h.image->>'graph_id', h.image->>'id') = p_graph
+AND entry->0 = '"message"'::jsonb
 AND image ->> 'exposure' <> 'operator'
 AND image ->> 'state' NOT IN ('tombstoned', 'hidden')
+AND jsonb_typeof(entry->1) IN ('null', 'string')
+AND jsonb_typeof(entry->2) = 'string'
 AND o.key_value = m.id::text
 AND o.key_value = p_key)
 AND r.family = p_family AND r.native_key = p_native)
@@ -1189,6 +1193,7 @@ AND state = 'live')
 AND superseded_at IS NULL;
 AND superseded_at IS NULL;
 AND table_name IS NULL) THEN
+AS $$
 AS $$
 AS $$
 AS $$
@@ -1987,6 +1992,7 @@ CREATE FUNCTION public.extraction_source_changed() RETURNS trigger
 CREATE FUNCTION public.nora_aggregate_unavailable(p_unit text, p_family text, p_native text) RETURNS boolean
 CREATE FUNCTION public.nora_graph_claim_family(p_unit text, p_id text) RETURNS SETOF text
 CREATE FUNCTION public.nora_graph_inherit_claim_hide() RETURNS trigger
+CREATE FUNCTION public.nora_graph_lineage_room(lineage jsonb) RETURNS text
 CREATE FUNCTION public.nora_graph_receipt_membership() RETURNS trigger
 CREATE FUNCTION public.nora_graph_refresh_claim_revocation(p_unit text, p_id text) RETURNS void
 CREATE FUNCTION public.nora_graph_revoked(p_unit text, p_id text, p_source text DEFAULT NULL::text, p_key text DEFAULT NULL::text) RETURNS boolean
@@ -2057,6 +2063,7 @@ CREATE INDEX idx_graph_arrival_pending ON public.legacy_graph_arrival USING btre
 CREATE INDEX idx_graph_replay_ready_input_order ON public.graph_replay_ready_input USING btree (unit, event_time, graph_id);
 CREATE INDEX idx_graph_replay_receipt_input_parent ON public.graph_replay_receipt_input USING btree (unit, pass_id);
 CREATE INDEX idx_graph_search_embedding_256 ON public.graph_search USING hnsw (((public.subvector(embedding, 1, 256))::public.halfvec(256)) public.halfvec_cosine_ops);
+CREATE INDEX idx_graph_search_lineage_room ON public.graph_search USING btree (unit, embedding_model, public.nora_graph_lineage_room(lineage), graph_id) WHERE (embedding IS NOT NULL);
 CREATE INDEX idx_graph_search_scope ON public.graph_search USING btree (unit, exposure, origin_room, occurred_at, graph_id);
 CREATE INDEX idx_graph_search_text_trgm ON public.graph_search USING gin (text public.gin_trgm_ops);
 CREATE INDEX idx_graph_stimulus_eligible ON public.graph_stimulus USING btree (unit, eligible_at);
@@ -2204,6 +2211,7 @@ CREATE INDEX idx_tool_call_log_conv_ts ON public.tool_call_log USING btree (conv
 CREATE INDEX idx_turn_verdict_ungrounded ON public.turn_verdict USING btree (conversation_id, created_at) WHERE (grounded = false);
 CREATE INDEX idx_watch_result_latest ON public.watch_result USING btree (unit, watch_edge, id);
 CREATE SEQUENCE public.relation_evidence_id_seq
+CREATE STATISTICS public.stat_graph_search_lineage_room ON public.nora_graph_lineage_room(lineage) FROM public.graph_search;
 CREATE TABLE public.alembic_version (
 CREATE TABLE public.analytics_watermark (
 CREATE TABLE public.artifacts (
@@ -2631,6 +2639,7 @@ ELSE
 ELSE
 ELSE
 ELSE
+ELSE ''
 ELSE ((due_ms / 60000) +
 ELSE ((prediction IS NULL) AND (prediction_observable IS NULL) AND (prediction_window_end IS NULL))
 ELSE (grade IS NULL)
@@ -2639,6 +2648,7 @@ ELSIF TG_TABLE_NAME = 'messages' THEN
 ELSIF source = 'source_health' THEN
 ELSIF source IS NOT NULL THEN
 ELSIF source NOT IN ('presence_stays', 'presence_trips', 'presence_derived_places', 'presence_places', 'presence_corridors', 'presence_occupancy', 'presence_place_rhythm') OR source IS NULL THEN
+END
 END
 END
 END
@@ -2713,6 +2723,7 @@ FOR target_id IN SELECT DISTINCT unnest(NEW.targets) ORDER BY 1 LOOP
 FOR target_id IN SELECT DISTINCT unnest(previous || next_targets) ORDER BY 1 LOOP
 FOREACH col IN ARRAY TG_ARGV LOOP
 FOREACH target IN ARRAY NEW.targets LOOP
+FROM (SELECT coalesce(lineage->'row'->0, lineage->0) AS entry) head
 FROM generate_series(1, length(ref) - 63) AS pos
 FROM nora_graph_claim_family(p_unit, p_id) AS member(graph_id);
 FROM parent
@@ -2860,6 +2871,7 @@ LANGUAGE plpgsql STRICT
 LANGUAGE sql
 LANGUAGE sql
 LANGUAGE sql IMMUTABLE
+LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
@@ -3041,6 +3053,7 @@ RETURNING id
 SELECT '', 'rollup_build', id::text, id, p_at, false FROM rollup_build
 SELECT (p_item->>'id')::bigint AS id, p_item->>'platform' AS platform,
 SELECT ARRAY(
+SELECT CASE
 SELECT CASE WHEN room IS NOT NULL THEN concat(platform, ':', room) END, ts
 SELECT DISTINCT substr(ref, pos, 64)
 SELECT EXISTS (
@@ -3191,12 +3204,14 @@ START WITH 1
 START WITH 1
 START WITH 1
 START WITH 1
+THEN entry->>2
 THEN graph_search.embed_attempts ELSE 0 END,
 THEN graph_search.embed_error END,
 THEN graph_search.embed_input END
 THEN graph_search.embedded_at END,
 THEN graph_search.embedding END,
 THEN graph_search.embedding_model END,
+THEN jsonb_array_length(entry) = 3 ELSE false END
 THEN nora_graph_search_text(p_image, p_fields)
 UNION
 UNION
@@ -3234,6 +3249,7 @@ WHEN ((part = 'grade'::text) AND (state <> 'tombstoned'::text)) THEN ((grade IS 
 WHEN (due_ms IS NULL) THEN NULL::bigint
 WHEN (mod(due_ms, (60000)::bigint) > 0) THEN 1
 WHEN (mode = 'abduced'::text) THEN ((prediction IS NOT NULL) AND (prediction_observable IS NOT NULL) AND (prediction_window_end IS NOT NULL))
+WHEN CASE WHEN jsonb_typeof(entry) = 'array'
 WHEN p_image->>'hidden_at' IS NULL
 WHERE (graph_search.text, graph_search.table_name, graph_search.state, graph_search.exposure, graph_search.origin_room, graph_search.identities, graph_search.excluded_identities, graph_search.lineage, graph_search.occurred_at, graph_search.asserted_at, graph_search.valid_from, graph_search.valid_to) IS DISTINCT FROM
 WHERE (o.unit = p_unit OR o.unit = '') AND o.key_kind = 'messages'

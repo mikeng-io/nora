@@ -17,6 +17,9 @@ ReadOperation = Literal["open", "revisions", "edges", "lexical", "vector", "rang
 ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time"]
 ReadProjection = Literal["structure", "content"]
 
+# Keep the exact scan bounded even when the request asks for only one slot.
+EXACT_VECTOR_SCOPE_ROWS = 1024
+
 
 @dataclass(frozen=True, slots=True)
 class GraphReadTime:

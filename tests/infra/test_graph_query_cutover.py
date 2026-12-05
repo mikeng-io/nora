@@ -238,8 +238,9 @@ async def _history_counts(conn):
 
 async def _prepared_vector_plan(engine):
     unit = "cutover-1"
-    scope = RetrievalScope(unit, "signal:generated-cutover-1", False,
-                           frozenset(), frozenset(), None, {})
+    room = "signal:generated-cutover-1"
+    scope = RetrievalScope(unit, room, False, frozenset(), frozenset(), None, {},
+                           search_rooms=frozenset({room}))
     time = GraphReadTime(datetime.now(UTC))
     vector = [1.0, *([0.0] * 2047)]
     async with engine.begin() as conn:

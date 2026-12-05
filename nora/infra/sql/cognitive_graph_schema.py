@@ -386,6 +386,11 @@ GRAPH_SEARCH = sa.Table(
 )
 sa.Index("idx_graph_search_scope", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.exposure,
          GRAPH_SEARCH.c.origin_room, GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.graph_id)
+sa.Index(
+    "idx_graph_search_lineage_room", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.embedding_model,
+    sa.func.nora_graph_lineage_room(GRAPH_SEARCH.c.lineage), GRAPH_SEARCH.c.graph_id,
+    postgresql_where=GRAPH_SEARCH.c.embedding.is_not(None),
+)
 
 
 GRAPH_RESTORE_REVOCATION = sa.Table(
