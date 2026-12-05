@@ -387,22 +387,27 @@ GRAPH_SEARCH = sa.Table(
     sa.Column("valid_from", sa.DateTime(timezone=True)),
     sa.Column("valid_to", sa.DateTime(timezone=True)),
     sa.Column("embedding_prefix", HALFVEC(EMBEDDING_INDEXED_DIMENSIONS)),
+    sa.Column("lineage_room", sa.Text),
     sa.PrimaryKeyConstraint("graph_id", "unit", name="pk_graph_search"),
     sa.ForeignKeyConstraint(
         ["graph_id", "unit"], ["registry.id", "registry.unit"], name="fk_graph_search_registry",
+    ),
+    sa.CheckConstraint(
+        "lineage_room IS NOT NULL AND lineage_room = nora_graph_lineage_room(lineage)",
+        name="ck_graph_search_lineage_room",
     ),
     sa.CheckConstraint("embed_input = 'text'", name="ck_graph_search_embed_input"),
 )
 sa.Index("idx_graph_search_scope", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.exposure,
          GRAPH_SEARCH.c.origin_room, GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.graph_id)
 sa.Index(
-    "idx_graph_search_lineage_room", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.embedding_model,
-    sa.func.nora_graph_lineage_room(GRAPH_SEARCH.c.lineage), GRAPH_SEARCH.c.graph_id,
+    "idx_graph_search_vector_room_key", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.embedding_model,
+    GRAPH_SEARCH.c.lineage_room, GRAPH_SEARCH.c.graph_id,
     postgresql_where=GRAPH_SEARCH.c.embedding.is_not(None),
 )
 sa.Index(
-    "idx_graph_search_lexical_room", GRAPH_SEARCH.c.unit,
-    sa.func.nora_graph_lineage_room(GRAPH_SEARCH.c.lineage), GRAPH_SEARCH.c.exposure,
+    "idx_graph_search_lexical_room_key", GRAPH_SEARCH.c.unit,
+    GRAPH_SEARCH.c.lineage_room, GRAPH_SEARCH.c.exposure,
     GRAPH_SEARCH.c.origin_room, GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.graph_id,
     postgresql_where=GRAPH_SEARCH.c.table_name.is_not(None),
 )

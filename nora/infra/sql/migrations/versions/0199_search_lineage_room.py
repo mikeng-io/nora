@@ -3,6 +3,8 @@
 import sqlalchemy as sa
 from alembic import op
 
+from nora.infra.sql.migrations.search_room_key import LINEAGE_ROOM_FUNCTION, ROOM_KEY_AVAILABLE
+
 revision = "0199_search_lineage_room"
 down_revision = "0198_aggregate_revocations_ready"
 branch_labels = None
@@ -22,21 +24,10 @@ def index_ready() -> bool | None:
 def upgrade() -> None:
     # Index only a well-formed first entry from the row section. Unknown,
     # malformed, and more complex requirements still reach full admission.
-    op.execute("""
-        CREATE OR REPLACE FUNCTION nora_graph_lineage_room(lineage jsonb)
-        RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-            SELECT CASE
-                WHEN CASE WHEN jsonb_typeof(entry) = 'array'
-                          THEN jsonb_array_length(entry) = 3 ELSE false END
-                  AND entry->0 = '"message"'::jsonb
-                  AND jsonb_typeof(entry->1) IN ('null', 'string')
-                  AND jsonb_typeof(entry->2) = 'string'
-                THEN entry->>2
-                ELSE ''
-            END
-            FROM (SELECT coalesce(lineage->'row'->0, lineage->0) AS entry) head
-        $$
-    """)
+    op.execute(LINEAGE_ROOM_FUNCTION)
+    if op.get_bind().scalar(ROOM_KEY_AVAILABLE):
+        # The online chain builds the scalar replacements after filling the key.
+        return
     # The partial index's expression statistics are unavailable to general
     # selectivity estimates. Collect the room distribution on the table so
     # the planner can distinguish a dense scope from a rare room.
@@ -72,4 +63,5 @@ def downgrade() -> None:
         finally:
             op.execute("RESET lock_timeout")
     op.execute("DROP STATISTICS stat_graph_search_lineage_room")
-    op.execute("DROP FUNCTION nora_graph_lineage_room(jsonb)")
+    if not op.get_bind().scalar(ROOM_KEY_AVAILABLE):
+        op.execute("DROP FUNCTION nora_graph_lineage_room(jsonb)")

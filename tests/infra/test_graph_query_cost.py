@@ -160,7 +160,7 @@ async def test_lexical_scope_seeks_before_unrelated_rooms(scenario, record_prope
                 entry for entry in statements if "scoped_lexical_candidates" in entry[0]
             )
             readings.append(_plan_work(await _executed_plan(read._conn, sql, args)))
-    _require_bounded_growth(*readings, "idx_graph_search_lexical_room", record_property)
+    _require_bounded_growth(*readings, "idx_graph_search_lexical_room_key", record_property)
 
 
 async def test_keyed_open_work_ignores_unrelated_history(scenario, record_property):
@@ -242,7 +242,9 @@ async def test_live_vector_search_uses_ann_index(scenario, record_property):
                    and "subvector(embedding, 1, 256)" in scan["order"]
                    for scan in read["plans"]), read
         # One bounded key scan decides overflow. No exact scoring is executed.
-        exact = [scan for scan in read["plans"] if scan["index"] == "idx_graph_search_lineage_room"]
+        exact = [
+            scan for scan in read["plans"] if scan["index"] == "idx_graph_search_vector_room_key"
+        ]
         probed = [scan for scan in exact if scan["rows_after_filter"]]
         assert len(exact) == 2 and len(probed) == 1, read
         assert probed[0]["rows"] == EXACT_VECTOR_SCOPE_ROWS + 1, read
@@ -384,7 +386,7 @@ async def test_vector_model_transition_counts_only_the_query_model(scenario, rec
     await _analyze_graph_query_tables(db, reader_indexes=True)
     small = await measure_vector(db, store, model=current_model, compare=False)
     assert (small["status"], small["ids"]) == ("ok", [nearest]), small
-    assert "idx_graph_search_lineage_room" in small["indexes"], small
+    assert "idx_graph_search_vector_room_key" in small["indexes"], small
     assert "idx_graph_search_embedding_256" not in small["indexes"], small
 
     await _seed_model_transition_cohort(
@@ -465,7 +467,7 @@ async def test_small_vector_scope_returns_exact_neighbour_with_bounded_work(
             assert not any(node.get("Relation Name") == "graph_search" and
                            node["Node Type"] == "Seq Scan" for node in _nodes(plan)), plan
     # With only twenty matching unit rows, either index can serve a bounded exact read.
-    _require_bounded_growth(*work, "idx_graph_search_lineage_room", record_property,
+    _require_bounded_growth(*work, "idx_graph_search_vector_room_key", record_property,
                             alternate_index="idx_graph_search_scope")
 
 

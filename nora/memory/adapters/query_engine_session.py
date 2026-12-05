@@ -33,7 +33,12 @@ from nora.memory.adapters.query_engine_rows import (
     read_routes,
     read_versions,
 )
-from nora.memory.adapters.query_engine_search import lexical_ids, rerank_vector_ids, vector_ids
+from nora.memory.adapters.query_engine_search import (
+    ROOM_KEY_READY,
+    lexical_ids,
+    rerank_vector_ids,
+    vector_ids,
+)
 from nora.memory.adapters.retrieval_scope import _permits
 from nora.memory.domain.graph import EdgeType, PointerKind
 from nora.memory.domain.pass_inputs import ReviewTarget
@@ -89,6 +94,7 @@ class SqlGraphRead:
         self._audience = audience
         self._subject = subject
         self._closed = False
+        self._room_key_ready: bool | None = None
         self._social: dict[str, bool] = {}
         self._reuse: RetrievalReadReuse | None = None
 
@@ -343,6 +349,10 @@ class SqlGraphRead:
         scope = self._audience.scope if self._audience is not None else None
         try:
             async with asyncio.timeout_at(self._deadline):
+                if self._room_key_ready is None:
+                    self._room_key_ready = bool(await self._conn.scalar(ROOM_KEY_READY))
+                if not self._room_key_ready:
+                    raise GraphReadError("search_room_key_unavailable")
                 if query is not None:
                     ids, exhausted = await lexical_ids(
                         self._conn,

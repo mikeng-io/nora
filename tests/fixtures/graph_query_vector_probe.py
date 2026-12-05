@@ -53,7 +53,7 @@ from tests.fixtures.graph_query_templates import (
 from tests.infra.test_retrieval_scope import DM, OTHER, OTHER_ROOM, PERSON, READ, UNIT
 
 _VECTOR_INDEX = "idx_graph_search_embedding_256"
-_SCOPE_INDEX = "idx_graph_search_lineage_room"
+_SCOPE_INDEX = "idx_graph_search_vector_room_key"
 _VECTOR = [1.0, *([0.0] * 2047)]
 _LEGACY_RE_RANK_CANDIDATES = 50
 DENSE_RETRIEVAL_BOUNDS = declaration("called").bounds(REVIEW_PROBE_NOW)

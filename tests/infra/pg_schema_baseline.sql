@@ -28,6 +28,7 @@ $$;
 $$;
 $$;
 $$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -1220,10 +1221,12 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
 AS $_$
+BEGIN
 BEGIN
 BEGIN
 BEGIN
@@ -1440,7 +1443,8 @@ CONSTRAINT ck_forget_request_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_forget_request_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))),
 CONSTRAINT ck_forget_request_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_forget_request_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text])))
-CONSTRAINT ck_graph_search_embed_input CHECK ((embed_input = 'text'::text))
+CONSTRAINT ck_graph_search_embed_input CHECK ((embed_input = 'text'::text)),
+CONSTRAINT ck_graph_search_lineage_room CHECK (((lineage_room IS NOT NULL) AND (lineage_room = public.nora_graph_lineage_room(lineage))))
 CONSTRAINT ck_graph_stimulus_claim_settled CHECK (((state = 'claimed'::text) = (settled IS NULL))),
 CONSTRAINT ck_graph_stimulus_claim_state CHECK ((state = ANY (ARRAY['claimed'::text, 'closed'::text, 'released'::text, 'parked'::text])))
 CONSTRAINT ck_graph_stimulus_kind CHECK ((kind = ANY (ARRAY['new_item'::text, 'strong_cue'::text, 'failed_act'::text, 'dependency'::text, 'aggregate_crossing'::text, 'intention_due'::text, 'review_time'::text, 'valid_to'::text, 'deadline'::text, 'watched_source_changed'::text, 'absence'::text, 'verdict'::text, 'presence_change'::text])))
@@ -2004,6 +2008,7 @@ CREATE FUNCTION public.nora_graph_route_compatible_insert() RETURNS trigger
 CREATE FUNCTION public.nora_graph_search_evict_forgotten() RETURNS trigger
 CREATE FUNCTION public.nora_graph_search_project(p_unit text, p_id text, p_source text, p_image jsonb, p_fields text[]) RETURNS public.graph_search
 CREATE FUNCTION public.nora_graph_search_refresh(p_unit text, p_id text, p_source text) RETURNS void
+CREATE FUNCTION public.nora_graph_search_room_key() RETURNS trigger
 CREATE FUNCTION public.nora_graph_search_short_vector() RETURNS trigger
 CREATE FUNCTION public.nora_graph_search_sync() RETURNS trigger
 CREATE FUNCTION public.nora_graph_search_text(image jsonb, fields text[]) RETURNS text
@@ -2068,10 +2073,10 @@ CREATE INDEX idx_graph_arrival_pending ON public.legacy_graph_arrival USING btre
 CREATE INDEX idx_graph_replay_ready_input_order ON public.graph_replay_ready_input USING btree (unit, event_time, graph_id);
 CREATE INDEX idx_graph_replay_receipt_input_parent ON public.graph_replay_receipt_input USING btree (unit, pass_id);
 CREATE INDEX idx_graph_search_embedding_256 ON public.graph_search USING hnsw (((public.subvector(embedding, 1, 256))::public.halfvec(256)) public.halfvec_cosine_ops);
-CREATE INDEX idx_graph_search_lexical_room ON public.graph_search USING btree (unit, public.nora_graph_lineage_room(lineage), exposure, origin_room, occurred_at, graph_id) WHERE (table_name IS NOT NULL);
-CREATE INDEX idx_graph_search_lineage_room ON public.graph_search USING btree (unit, embedding_model, public.nora_graph_lineage_room(lineage), graph_id) WHERE (embedding IS NOT NULL);
+CREATE INDEX idx_graph_search_lexical_room_key ON public.graph_search USING btree (unit, lineage_room, exposure, origin_room, occurred_at, graph_id) WHERE (table_name IS NOT NULL);
 CREATE INDEX idx_graph_search_scope ON public.graph_search USING btree (unit, exposure, origin_room, occurred_at, graph_id);
 CREATE INDEX idx_graph_search_text_trgm ON public.graph_search USING gin (text public.gin_trgm_ops);
+CREATE INDEX idx_graph_search_vector_room_key ON public.graph_search USING btree (unit, embedding_model, lineage_room, graph_id) WHERE (embedding IS NOT NULL);
 CREATE INDEX idx_graph_stimulus_eligible ON public.graph_stimulus USING btree (unit, eligible_at);
 CREATE INDEX idx_instagram_summons_state ON public.instagram_summons USING btree (state, mode);
 CREATE INDEX idx_intention_verdict_unit_ended ON public.intention_verdict USING btree (unit, ended_at);
@@ -2217,7 +2222,6 @@ CREATE INDEX idx_tool_call_log_conv_ts ON public.tool_call_log USING btree (conv
 CREATE INDEX idx_turn_verdict_ungrounded ON public.turn_verdict USING btree (conversation_id, created_at) WHERE (grounded = false);
 CREATE INDEX idx_watch_result_latest ON public.watch_result USING btree (unit, watch_edge, id);
 CREATE SEQUENCE public.relation_evidence_id_seq
-CREATE STATISTICS public.stat_graph_search_lineage_room ON public.nora_graph_lineage_room(lineage) FROM public.graph_search;
 CREATE TABLE public.alembic_version (
 CREATE TABLE public.analytics_watermark (
 CREATE TABLE public.artifacts (
@@ -2408,6 +2412,7 @@ CREATE TRIGGER graph_claim_revocation_insert AFTER INSERT ON public.claim FOR EA
 CREATE TRIGGER graph_claim_revocation_update AFTER UPDATE OF state ON public.claim FOR EACH ROW WHEN (((old.state IS DISTINCT FROM new.state) AND ((old.state = 'hidden'::text) OR (new.state = 'hidden'::text)))) EXECUTE FUNCTION public.nora_graph_sync_claim_revocation();
 CREATE TRIGGER graph_receipt_membership AFTER INSERT OR UPDATE OF inputs ON public.graph_replay_receipt FOR EACH ROW EXECUTE FUNCTION public.nora_graph_receipt_membership();
 CREATE TRIGGER graph_search_evict_forgotten AFTER INSERT OR UPDATE ON public.forget_request FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_evict_forgotten();
+CREATE TRIGGER graph_search_room_key BEFORE INSERT OR UPDATE ON public.graph_search FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_room_key();
 CREATE TRIGGER graph_search_short_vector BEFORE INSERT OR UPDATE OF embedding, embedding_prefix ON public.graph_search FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_short_vector();
 CREATE TRIGGER graph_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.claim FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('id', 'content');
 CREATE TRIGGER graph_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.entity FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('id', 'name', 'aliases');
@@ -2673,6 +2678,7 @@ END
 END
 END
 END
+END
 END $$;
 END $$;
 END IF;
@@ -2876,6 +2882,7 @@ LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
+LANGUAGE plpgsql
 LANGUAGE plpgsql STRICT
 LANGUAGE sql
 LANGUAGE sql
@@ -2890,6 +2897,7 @@ LANGUAGE sql STRICT
 MESSAGE = 'computer_events is append-only: ' || TG_OP || ' refused',
 MESSAGE = 'computer_exports is append-only: ' || TG_OP || ' refused',
 NEW.embedding_prefix := subvector(NEW.embedding, 1, 256)::halfvec(256);
+NEW.lineage_room := nora_graph_lineage_room(NEW.lineage);
 NEW.state := 'hidden';
 NO MAXVALUE
 NO MAXVALUE
@@ -3038,6 +3046,7 @@ RAISE EXCEPTION USING
 RAISE EXCEPTION USING
 RAISE EXCEPTION USING MESSAGE = 'TRUNCATE ' || TG_TABLE_NAME
 RAISE EXCEPTION USING MESSAGE = TG_TABLE_NAME || ' is append-only',
+RETURN NEW;
 RETURN NEW;
 RETURN NEW;
 RETURN NEW;
@@ -4492,6 +4501,7 @@ lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb,
+lineage_room text,
 lng double precision NOT NULL,
 lng double precision,
 lng double precision,

@@ -279,6 +279,7 @@ def prepare_graph_query_schema(
     from nora.infra.sql.aggregate_revocations import backfill_aggregate_revocations
     from nora.infra.sql.engine import create_sql_engine
     from nora.infra.sql.graph_replay_prepare import backfill_receipt_inputs, bootstrap_ready
+    from nora.infra.sql.migrations.search_room_key import ROOM_KEY_MISSING, backfill_room_key
     from nora.infra.sql.registry_routes import backfill_routes, backfill_search_planes
     from nora.infra.sql.search_short_vector_prepare import backfill_search_short_vector
 
@@ -296,11 +297,11 @@ def prepare_graph_query_schema(
             if current is None or history.index(current) > history.index(target):
                 command.upgrade(config, target)
 
-    def build_online_indexes(target: str) -> None:
+    def retry_online(action: Callable[[], None]) -> None:
         deadline = time.monotonic() + _ONLINE_INDEX_RETRY_SECONDS
         while True:
             try:
-                advance(target)
+                action()
                 return
             except OperationalError as exc:
                 # Concurrent index DDL can wait behind autovacuum. Retry the
@@ -310,9 +311,19 @@ def prepare_graph_query_schema(
                     raise
                 time.sleep(0.25)
 
+    def build_online_indexes(target: str) -> None:
+        retry_online(lambda: advance(target))
+
+    async def check_room_fill(engine: AsyncEngine) -> None:
+        async with engine.connect() as conn:
+            if await conn.scalar(ROOM_KEY_MISSING):
+                raise RuntimeError("the search-plane refill left room keys unset")
+
     config = alembic_config(url, serial_index_maintenance=True)
     directory = ScriptDirectory.from_config(config)
     started = time.monotonic()
+    from_before_search_planes = reader_indexes and _before_search_planes(url, directory)
+    config.attributes["prepare_search_room_key"] = from_before_search_planes
     advance("0185_registry_route")
     expanded = time.monotonic()
     build_online_indexes("0186_query_access")
@@ -323,6 +334,8 @@ def prepare_graph_query_schema(
     build_online_indexes("0189_search_scope_index")
     scope_indexed = time.monotonic()
     asyncio.run(repair(backfill_search_planes))
+    if from_before_search_planes:
+        asyncio.run(repair(check_room_fill))
     search_backfilled = time.monotonic()
     advance("0191_replay_membership")
     replay_expanded = time.monotonic()
@@ -351,8 +364,18 @@ def prepare_graph_query_schema(
         lexical_start = time.monotonic()
         build_online_indexes("0203_search_lexical_room")
         reader_seconds += time.monotonic() - lexical_start
+        room_started = time.monotonic()
+        advance("0205_search_room_key")
+        if not from_before_search_planes:
+            asyncio.run(repair(backfill_room_key))
+        revocation_seconds += time.monotonic() - room_started
+        room_indexes_started = time.monotonic()
+        retry_online(lambda: _replace_search_room_indexes(url))
+        reader_seconds += time.monotonic() - room_indexes_started
     analyze_started = time.monotonic()
     asyncio.run(repair(lambda engine: _analyze_graph_query_tables(engine, reader_indexes)))
+    if reader_indexes:
+        retry_online(lambda: _vacuum_search_room_key(url))
     analyze_seconds = time.monotonic() - analyze_started
     return (
         expanded - started + replay_expanded - search_backfilled,
@@ -361,6 +384,34 @@ def prepare_graph_query_schema(
         access_indexed - expanded + scope_indexed - backfilled + reader_seconds,
         analyze_seconds, changed,
     )
+
+
+def _before_search_planes(url: str, directory: ScriptDirectory) -> bool:
+    current = current_revision(url)
+    ordered = [revision.revision for revision in directory.iterate_revisions("heads", "base")]
+    return current is None or ordered.index(current) > ordered.index("0188_graph_search_scope")
+
+
+def _replace_search_room_indexes(url: str) -> None:
+    from nora.infra.sql.migrations.search_room_key import replace_room_indexes
+
+    engine = create_engine(sync_url_for(url), isolation_level="AUTOCOMMIT")
+    try:
+        with _migration_lock(url), engine.connect() as conn:
+            replace_room_indexes(conn)
+    finally:
+        engine.dispose()
+
+
+def _vacuum_search_room_key(url: str) -> None:
+    engine = create_engine(sync_url_for(url), isolation_level="AUTOCOMMIT")
+    try:
+        with engine.connect() as conn:
+            conn.exec_driver_sql("SET lock_timeout = '750ms'")
+            # TRUNCATE FALSE avoids an exclusive lock on the end of the heap.
+            conn.exec_driver_sql("VACUUM (ANALYZE, TRUNCATE FALSE) graph_search")
+    finally:
+        engine.dispose()
 
 
 async def _analyze_graph_query_tables(engine: AsyncEngine, reader_indexes: bool) -> None:

@@ -19,6 +19,13 @@ _MIN_HNSW_BREADTH = 64
 _MAX_HNSW_BREADTH = 1000
 # Bound iterative work by the request, independently of unrelated table growth.
 _HNSW_SCAN_LIMIT = 96
+ROOM_KEY_READY = sa.text("""
+    SELECT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = to_regclass('graph_search') AND conname = 'ck_graph_search_lineage_room'
+          AND convalidated
+    )
+""")
 
 
 def _ann_settings(candidates: int) -> dict[str, str]:
@@ -52,7 +59,7 @@ def _search_scope(
 
 def _room_lineage_scope(audience: RetrievalScope) -> tuple[Any, ...]:
     s = GRAPH_SEARCH.c
-    room = sa.func.nora_graph_lineage_room(s.lineage)
+    room = s.lineage_room
     permitted = (audience.search_rooms or frozenset()) | {""}
     dm_exceptions = audience.search_dm_rooms - permitted
     if not dm_exceptions:
@@ -99,7 +106,7 @@ def lexical_candidates(
         ).order_by(*order).limit(candidates + 1)
     else:
         keys = _lineage_room_keys(audience)
-        room = sa.func.nora_graph_lineage_room(s.lineage)
+        room = s.lineage_room
         part = sa.select(s.text, *order, sa.and_(*eligibility).label("eligible")).where(
             s.unit == unit, room == keys.c.room, s.table_name.is_not(None),
         ).order_by(*order).limit(candidates + 1).lateral()
@@ -244,7 +251,7 @@ def _ordered_vector_scope(
     columns: tuple[Any, ...],
 ) -> sa.Select[Any]:
     s = GRAPH_SEARCH.c
-    room = sa.func.nora_graph_lineage_room(s.lineage)
+    room = s.lineage_room
     stream = sa.select(*columns).where(s.unit == unit, *model_rows)
     limit = EXACT_VECTOR_SCOPE_ROWS + 1
     if audience is None or audience.search_rooms is None:

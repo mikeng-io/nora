@@ -3,6 +3,8 @@
 import sqlalchemy as sa
 from alembic import op
 
+from nora.infra.sql.migrations.search_room_key import ROOM_KEY_AVAILABLE
+
 revision = "0203_search_lexical_room"
 down_revision = "0202_search_short_vector_ready"
 branch_labels = None
@@ -20,6 +22,8 @@ def index_ready() -> bool | None:
 
 
 def upgrade() -> None:
+    if op.get_bind().scalar(ROOM_KEY_AVAILABLE):
+        return
     with op.get_context().autocommit_block():
         op.execute("SET lock_timeout = '750ms'")
         try:

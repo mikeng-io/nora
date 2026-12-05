@@ -74,7 +74,8 @@ revisions or sources unrelated to the request.
   into another read.
 
   Vector search orders a scope exactly by the indexed vector prefix when it
-  can examine the scope within the read's budget. A larger scope uses an
+  can examine the scope within the read's budget. The engine answers the
+  scope count from index keys. A larger scope uses an
   approximate index with the scope applied inside the search. The engine
   re-orders its shortlist by exact full-vector distance and confirms full scope
   on each candidate. Approximate search does not claim the nearest match in
