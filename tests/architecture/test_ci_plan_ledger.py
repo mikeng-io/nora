@@ -101,7 +101,9 @@ def test_new_ledger_entry_requires_a_failed_node_in_a_complete_master_run(
     assert errors == ([] if accept else [
         f"run 123 does not prove a master failure for {NODE!r}",
     ])
-    if updates and outcome == "failure":
+    if updates.get("event") == "push":
+        assert git_api.calls[-1].endswith("/artifacts?per_page=100")
+    elif updates and outcome == "failure":
         assert len(git_api.calls) == 1
     else:
         assert git_api.calls[-1].endswith("/artifacts/124/zip")
@@ -294,3 +296,78 @@ def test_ledger_command_compares_the_checked_out_pr_against_the_base(tmp_path, m
     git("add", ci_ledger.LEDGER)
     git("commit", "-qm", "redate expired entry")
     assert check(base) == 1
+
+
+@pytest.mark.parametrize(("event", "missing", "accept"), [
+    ("push", False, True),
+    ("schedule", False, True),
+    ("push", True, False),
+    ("pull_request", False, False),
+])
+def test_sharded_ledger_sources_require_complete_master_ci(tmp_path, event, missing, accept):
+    from scripts.ci_shards import SHARDS
+
+    run = _master_run(event=event)
+    shard_ids = range(SHARDS - int(missing))
+    artifacts = [{"name": f"backend-acceptance-shard-{i}-1", "id": 1000 + i, "expired": False}
+                 for i in shard_ids]
+
+    def gh(repo, command, endpoint, *flags, binary=False):
+        assert command == "api"
+        if endpoint.endswith("/runs/123"):
+            return json.dumps(run)
+        if endpoint.endswith("/artifacts?per_page=100"):
+            assert flags == ("--paginate", "--slurp")
+            return json.dumps([{"artifacts": artifacts}])
+        assert binary and endpoint.endswith("/zip")
+        shard = int(endpoint.split("/")[-2]) - 1000
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            reports = {NAME: "failure"} if shard == 0 else {f"{NAME}[{shard}]": "passed"}
+            bundle.writestr("phase-0.xml", _xml(reports))
+            bundle.writestr("pytest-exit", "0" if shard else "1")
+        return archive.getvalue()
+
+    reports = ci_ledger.GitHubReports(tmp_path, REPO, gh)
+    assert reports.failed_on_master(123) == ({NODE} if accept else set())
+
+
+@pytest.mark.parametrize(("known", "missing", "verdict"), [
+    (False, False, 1), (True, False, 0), (True, True, 1),
+])
+def test_the_checks_join_uses_the_ledger_for_complete_shards(
+    tmp_path, monkeypatch, capsys, known, missing, verdict,
+):
+    from scripts.ci_shards import SHARDS
+
+    reports = tmp_path / "backend-reports"
+    for index in range(SHARDS - int(missing)):
+        shard = reports / f"backend-acceptance-shard-{index}-1"
+        shard.mkdir(parents=True)
+        cases = {f"{NAME}[{index}]": "passed"} if index else {NAME: "failure"}
+        (shard / "phase-0.xml").write_bytes(_xml(cases))
+        (shard / "pytest-exit").write_text("0" if index else "1")
+    ledger = tmp_path / ci_ledger.LEDGER
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(ENTRY if known else "")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/feature")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr("sys.argv", ["ci_plan", "verify"])
+    monkeypatch.setenv("PLAN", json.dumps(dict.fromkeys(ci_plan.JOBS, False)))
+    needs = {job: {"result": "skipped"} for job in ci_plan.JOBS}
+    needs.update({
+        "classify": {"result": "success"},
+        "complete-plan": {"result": "success"},
+        "complete-record": {"result": "success", "outputs": {"attempt": "1"}},
+    })
+    monkeypatch.setenv("NEEDS", json.dumps(needs))
+
+    assert ci_plan.main() == verdict
+    output = capsys.readouterr().out
+    if missing:
+        assert "missing shard report evidence" in output
+    else:
+        assert f"Covered failures: {int(known)}" in output
+        assert f"Uncovered or repeated failures: {int(not known)}" in output

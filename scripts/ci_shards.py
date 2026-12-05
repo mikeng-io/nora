@@ -1,0 +1,158 @@
+"""Plan and collect the hosted complete backend suite."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+
+from scripts import ci_ledger, testmon_record
+
+SHARDS = 12
+DURATIONS = "test-durations.json"
+
+
+def plan_shards(
+    files: list[str], count: int, durations: dict[str, float],
+) -> list[list[str]]:
+    """Place the largest files first, breaking cost ties by file count."""
+    if count < 1 or len(files) < count:
+        raise ValueError("Each complete shard needs at least one test file")
+    known = [durations[file] for file in files if file in durations]
+    if any(not math.isfinite(cost) or cost < 0 for cost in known):
+        raise ValueError("Invalid recorded test duration")
+    default = 0 if known else 1
+    costs = {file: durations.get(file, default) for file in files}
+    shards: list[list[str]] = [[] for _ in range(count)]
+    loads = [0.0] * count
+    for file in sorted(files, key=lambda file: (-costs[file], file)):
+        shard = min(
+            range(count),
+            key=lambda index: (loads[index] if costs[file] else 0, len(shards[index])),
+        )
+        shards[shard].append(file)
+        loads[shard] += costs[file]
+    return shards
+
+
+def publish_plan(repo: Path) -> None:
+    files = sorted({
+        path.relative_to(repo).as_posix()
+        for pattern in ("test_*.py", "*_test.py")
+        for path in (repo / "tests").rglob(pattern)
+    })
+    durations = json.loads((repo / DURATIONS).read_text()) if (repo / DURATIONS).exists() else {}
+    shards = plan_shards(files, SHARDS, durations)
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+        print(f"matrix={json.dumps(list(range(SHARDS)))}", file=output)
+        print(f"shards={json.dumps(shards)}", file=output)
+
+
+def latest_durations(repo: Path) -> None:
+    """Use the last complete master record or the pre-sharding dispatch."""
+    name = testmon_record._repo_name(repo)
+    for artifact, _ in testmon_record.master_artifacts(repo, name, "complete-durations"):
+        data = testmon_record.artifact_file(repo, name, artifact, DURATIONS)
+        (repo / DURATIONS).write_bytes(data)
+        return
+
+    # Only the pre-sharding manual backend path wrote full-suite durations.
+    runs = json.loads(testmon_record._gh(
+        repo, "api", f"repos/{name}/actions/workflows/ci.yml/runs"
+        "?branch=master&event=workflow_dispatch&status=completed&per_page=10",
+    ))
+    for run in runs["workflow_runs"]:
+        if not testmon_record._provenance_ok(run, name):
+            continue
+        listing = json.loads(testmon_record._gh(
+            repo, "api", f"repos/{name}/actions/runs/{run['id']}/artifacts?per_page=100",
+        ))
+        artifacts = sorted(listing["artifacts"], reverse=True,
+                           key=lambda artifact: ci_ledger.attempt_number(artifact["name"]))
+        for artifact in artifacts:
+            if not artifact["expired"] and (
+                artifact["name"] == ci_ledger.BACKEND_REPORT
+                or ci_ledger.attempt_number(artifact["name"])
+            ):
+                data = testmon_record.artifact_file(repo, name, artifact, DURATIONS)
+                (repo / DURATIONS).write_bytes(data)
+                return
+    print("No hosted duration record; splitting by file count")
+
+
+def run_shard(index: int) -> int:
+    files = json.loads(os.environ["SHARDS"])[index]
+    if not files:
+        raise ValueError("Complete shard is empty")
+    bundle = Path("complete-result")
+    bundle.mkdir()
+    record = Path(testmon_record.DB_NAME)
+    if record.exists():
+        raise ValueError("Complete shards require a fresh testmon database")
+    result = subprocess.run(  # noqa: S603 -- fixed runner and explicit test paths
+        [sys.executable, "-m", "scripts.pytest_gate", "--testmon", "--junit-dir",
+         str(bundle), *files],
+        check=False,
+    )
+    if result.returncode not in (0, 1):
+        return result.returncode if result.returncode >= 0 else 128 - result.returncode
+    if not record.is_file():
+        raise ValueError(f"Shard {index} produced no dependency record")
+    reports = sorted(bundle.glob("phase-*.xml"))
+    if not reports:
+        raise ValueError(f"Shard {index} produced no test reports")
+    durations: Counter[str] = Counter()
+    for report in reports:
+        for case in ET.parse(report).iter("testcase"):  # noqa: S314 -- pytest-owned report
+            name = case.get("file")
+            if name not in files:
+                raise ValueError(f"Shard {index} produced a report for an unassigned file: {name}")
+            durations[name] += float(case.attrib["time"])
+    if not durations:
+        raise ValueError(f"Shard {index} reported no test cases")
+    shutil.copyfile(record, bundle / testmon_record.DB_NAME)
+    (bundle / DURATIONS).write_text(json.dumps(durations))
+    (bundle / "pytest-exit").write_text(str(result.returncode))
+    return 0
+
+
+def merge_shards(directory: Path, repo: Path, count: int = SHARDS) -> None:
+    """Merge the newest completed attempt of each shard in this run."""
+    bundles: dict[int, tuple[int, Path]] = {}
+    for path in sorted(directory.iterdir()):
+        parsed = ci_ledger.shard_attempt(path.name)
+        if parsed is None:
+            raise ValueError(f"Unrecognized complete shard: {path.name}")
+        index, attempt = parsed
+        if index not in bundles or attempt > bundles[index][0]:
+            bundles[index] = attempt, path
+    if set(bundles) != set(range(count)):
+        raise ValueError("Complete record requires every shard")
+    records, codes = [], []
+    durations: dict[str, float] = {}
+    for _, path in sorted(bundles.values(), key=lambda entry: entry[1].name):
+        costs = json.loads((path / DURATIONS).read_text())
+        if not costs or durations.keys() & costs.keys():
+            raise ValueError(f"Missing or overlapping test durations in {path.name}")
+        durations.update(costs)
+        records.append(path / testmon_record.DB_NAME)
+        codes.append(int((path / "pytest-exit").read_text()))
+    if any(code not in (0, 1) for code in codes):
+        raise ValueError("Complete record requires finished pytest phases")
+    testmon_record.merge(repo, records)
+    (repo / DURATIONS).write_text(json.dumps(durations, indent=1, sort_keys=True))
+
+
+def summarize(started_at: str) -> None:
+    start = datetime.fromisoformat(started_at)
+    elapsed = (datetime.now(UTC) - start).total_seconds()
+    with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
+        print(f"Complete backend wall time through publication: {elapsed / 60:.2f} min",
+              file=summary)

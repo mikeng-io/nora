@@ -9,6 +9,7 @@ from __future__ import annotations
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -362,3 +363,84 @@ def test_every_collectible_test_dir_is_a_package():
         and not (d / "__init__.py").is_file()
     ]
     assert offenders == []
+
+
+def _record_inputs(repo: Path) -> None:
+    (repo / "pyproject.toml").write_text("[project]\nname = 'synthetic'\n")
+    (repo / "uv.lock").write_text("version = 1\n")
+
+
+def test_merged_record_selects_a_red_test_for_unrelated_python_changes(tmp_path):
+    from scripts import testmon_record
+
+    repo = _mini(tmp_path / "repo")
+    _record_inputs(repo)
+    (repo / "tests/test_core.py").write_text(
+        "from pkg.core import helper\n\ndef test_helper():\n    assert helper(1) == 0\n"
+    )
+    records = []
+    red = ["tests/test_core.py"]
+    rest = sorted(str(path.relative_to(repo)) for path in (repo / "tests").glob("test_*.py")
+                  if str(path.relative_to(repo)) not in red)
+    for index, (files, expected) in enumerate(((red, 1), (rest, 0))):
+        done = _pytest(repo, "--testmon", *files)
+        assert done.returncode == expected, done.stdout + done.stderr
+        record = tmp_path / f"shard-{index}"
+        (repo / testmon_record.DB_NAME).rename(record)
+        records.append(record)
+
+    merged = testmon_record.merge(repo, records)
+    with sqlite3.connect(merged) as db:
+        nodes = dict(db.execute("SELECT test_name, failed FROM test_execution"))
+    assert len(nodes) == 6
+    assert nodes["tests/test_core.py::test_helper"] == 1
+    assert nodes["tests/test_settings.py::test_limit"] == 0
+    (repo / "pkg/settings.py").write_text("LIMIT = 11\n")
+    selected = select(["pkg/settings.py"], repo)
+    assert selected != ALL
+    assert {"tests/test_core.py", "tests/test_settings.py"} <= set(selected)
+    assert "tests/test_unrelated.py" not in selected
+
+
+@pytest.mark.parametrize("changed_input", [None, "uv.lock", "pyproject.toml", "python"])
+def test_fetched_record_only_rewrites_the_environment_for_matching_inputs(
+    recorded, monkeypatch, changed_input,
+):
+    from scripts import testmon_record
+
+    _record_inputs(recorded)
+    db_path = recorded / testmon_record.DB_NAME
+    version = testmon_record.platform.python_version()
+    major, minor, patch = map(int, version.split("."))
+    remote_version = f"{major}.{minor}.{patch + 1}"
+    with monkeypatch.context() as producer:
+        producer.setattr(testmon_record.platform, "python_version", lambda: remote_version)
+        remote_hash = testmon_record.dep_hash(recorded)
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE environment SET python_version = ?", (remote_version,))
+        db.execute("INSERT INTO metadata VALUES ('nora:dep_hash', ?)", (remote_hash,))
+    data = db_path.read_bytes()
+    db_path.unlink()
+    if changed_input == "python":
+        different_minor = f"{major}.{minor + 1}.0"
+        monkeypatch.setattr(testmon_record.platform, "python_version", lambda: different_minor)
+    elif changed_input:
+        with (recorded / changed_input).open("a") as source:
+            source.write("# changed input\n")
+    local_hash = testmon_record.dep_hash(recorded)
+    assert (local_hash == remote_hash) is (changed_input is None)
+    installed = testmon_record._install(recorded, data, local_hash, "0" * 40)
+    (recorded / "pkg/settings.py").write_text("LIMIT = 11\n")
+    if changed_input:
+        assert installed is None
+        assert select(["pkg/settings.py"], recorded) == ALL
+        db_path.write_bytes(data)  # An existing cache must also fail closed.
+        assert select(["pkg/settings.py"], recorded) == ALL
+    else:
+        assert installed == db_path
+        with sqlite3.connect(db_path) as db:
+            assert db.execute("SELECT python_version FROM environment").fetchone() == (version,)
+        selected = select(["pkg/settings.py"], recorded)
+        assert selected != ALL
+        assert "tests/test_settings.py" in selected
+        assert "tests/test_unrelated.py" not in selected

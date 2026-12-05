@@ -1,15 +1,17 @@
-"""Artifact provenance for scripts/testmon_record.py — a fake `gh` that
-answers like the real API (listings, run details, zip downloads) including the
-wrong-call shapes: artifacts produced by runs that must NOT be trusted."""
+"""Master complete-run provenance for downloadable testmon records."""
 
 from __future__ import annotations
 
 import io
 import json
+import sqlite3
 import zipfile
+from contextlib import closing
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from testmon.db import DB
 
 from scripts import testmon_record
 from scripts.testmon_record import DB_NAME, fetch
@@ -18,113 +20,126 @@ REPO = "mikeng-io/nora"
 GOOD_SHA = "0" * 40
 
 
-def _repo(root: Path) -> Path:
-    (root / "pyproject.toml").write_text("[project]\nversion = '1'\n")
-    (root / "uv.lock").write_text("x\n")
-    return root
-
-
-def _zip() -> bytes:
+def _zip(root: Path) -> bytes:
+    path = root / "producer.sqlite"
+    with DB(str(path)) as db:
+        db.fetch_or_create_environment("default", "", "3.12.9")
+        with db.con:
+            db.con.execute(
+                "INSERT INTO metadata VALUES (?, ?)",
+                ("nora:dep_hash", testmon_record.dep_hash(root)),
+            )
     blob = io.BytesIO()
-    with zipfile.ZipFile(blob, "w") as z:
-        z.writestr(DB_NAME, b"record")
+    with zipfile.ZipFile(blob, "w") as bundle:
+        bundle.write(path, DB_NAME)
     return blob.getvalue()
 
 
 def _artifact(name: str, run_id: int, *, expired: bool = False,
-              created: str = "2026-01-01") -> dict:
-    return {"id": 1000 + run_id, "name": name, "expired": expired,
-            "created_at": created, "workflow_run": {"id": run_id}}
+              created: str = "2026-12-04") -> dict:
+    return {
+        "id": 1000 + run_id, "name": name, "expired": expired, "created_at": created,
+        "workflow_run": {"id": run_id, "head_branch": "master", "head_sha": GOOD_SHA},
+    }
 
 
-def _run(run_id: int, **over) -> dict:
-    base = {"path": ".github/workflows/ci.yml", "event": "push",
-            "head_branch": "master", "status": "completed",
-            "conclusion": "success",
-            "head_repository": {"full_name": REPO}, "head_sha": GOOD_SHA}
-    base.update(over)
-    return base
+def _run(**overrides) -> dict:
+    return {
+        "path": ".github/workflows/ci.yml", "event": "push", "head_branch": "master",
+        "status": "completed", "conclusion": "success",
+        "head_repository": {"full_name": REPO}, "head_sha": GOOD_SHA,
+        **overrides,
+    }
 
 
-def _fake_gh(artifacts: list[dict], runs: dict[int, dict]):
-    """Answers `gh api <endpoint>` like the real one: listing pages, run
-    details by id, zip bytes for an artifact id. Unknown endpoints error."""
-    def gh(repo: Path, *args: str, binary: bool = False):
-        endpoint = args[1]
-        if "actions/artifacts" in endpoint and endpoint.endswith("/zip"):
-            run_id = int(endpoint.rsplit("/", 2)[1]) - 1000
-            return _zip()
-        if "actions/artifacts" in endpoint:
-            return json.dumps({"artifacts": artifacts,
-                               "total_count": len(artifacts)})
-        if "actions/runs/" in endpoint:
-            run_id = int(endpoint.rsplit("/", 1)[1])
-            if run_id not in runs:
-                raise RuntimeError("404")
-            return json.dumps(runs[run_id])
-        raise RuntimeError(f"unexpected endpoint {endpoint}")
-    return gh
-
-
-def _name(sha: str) -> str:
-    return f"{testmon_record._ARTIFACT_PREFIX}-deadbeef-{sha}"
-
-
-def test_the_right_artifact_is_downloaded(tmp_path, monkeypatch):
-    repo = _repo(tmp_path)
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    (tmp_path / "pyproject.toml").write_text("[project]\nversion = '1'\n")
+    (tmp_path / "uv.lock").write_text("x\n")
     monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
-    monkeypatch.setattr(
-        testmon_record, "dep_hash", lambda r: "deadbeef")
-    artifacts = [_artifact(_name(GOOD_SHA), 1)]
-    monkeypatch.setattr(
-        testmon_record, "_gh",
-        _fake_gh(artifacts, {1: _run(1)}))
+    return tmp_path
+
+
+def _serve(monkeypatch, repo, artifacts, runs, *, join="success"):
+    """The query is filtered before pagination, as in GitHub's artifact API."""
+    archive = _zip(repo)
+    reads = []
+
+    def gh(repo: Path, command: str, endpoint: str, *flags: str, binary: bool = False):
+        assert command == "api"
+        url = urlsplit(endpoint)
+        if url.path.endswith("/actions/artifacts"):
+            name = parse_qs(url.query).get("name", [None])[0]
+            matches = [a for a in artifacts if name is None or a["name"] == name]
+            if name is None:
+                matches = matches[:300]  # Unfiltered listing exceeds the available window.
+            pages = [{"artifacts": matches[offset:offset + 100], "total_count": len(matches)}
+                     for offset in range(0, len(matches), 100)] or [{"artifacts": []}]
+            return json.dumps(pages if "--slurp" in flags else pages[0])
+        if url.path.endswith("/zip"):
+            assert binary
+            reads.append(int(url.path.split("/")[-2]) - 1000)
+            return archive
+        if url.path.endswith("/jobs"):
+            return json.dumps({"jobs": [{"name": "complete-record", "conclusion": join}]})
+        run_id = int(url.path.split("/")[-1])
+        return json.dumps(runs[run_id])
+
+    monkeypatch.setattr(testmon_record, "_gh", gh)
+    return reads
+
+
+def test_exact_name_finds_week_old_record_behind_three_thousand_artifacts(repo, monkeypatch):
+    other = [_artifact(f"unrelated-{index}", index + 2) for index in range(3000)]
+    record = _artifact(testmon_record.artifact_name(repo), 1, created="2026-11-28")
+    reads = _serve(monkeypatch, repo, [*other, record], {1: _run()})
     assert fetch(repo) == repo / DB_NAME
-    assert (repo / DB_NAME).read_bytes() == b"record"
+    assert reads == [1]
+    with closing(sqlite3.connect(repo / DB_NAME)) as db:
+        assert db.execute(
+            "SELECT data FROM metadata WHERE dataid = 'nora:head_sha'"
+        ).fetchone() == (GOOD_SHA,)
 
 
 @pytest.mark.parametrize("bad_run", [
-    _run(1, event="pull_request"),
-    _run(1, conclusion="failure"),
-    _run(1, path=".github/workflows/admin.yml"),
-    _run(1, head_repository={"full_name": "fork-owner/nora"}),
-    _run(1, head_sha="f" * 40),
-    _run(1, head_branch="release/x"),
-    _run(1, status="in_progress", conclusion=None),
+    _run(event="pull_request"),
+    _run(path=".github/workflows/admin.yml"),
+    _run(head_repository={"full_name": "fork-owner/nora"}),
+    _run(head_sha="f" * 40),
+    _run(head_branch="release/x"),
+    _run(status="in_progress", conclusion=None),
+    _run(conclusion="cancelled"),
 ])
-def test_a_wrong_run_is_not_accepted(tmp_path, monkeypatch, bad_run):
-    repo = _repo(tmp_path)
-    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
-    monkeypatch.setattr(testmon_record, "dep_hash", lambda r: "deadbeef")
-    monkeypatch.setattr(
-        testmon_record, "_gh",
-        _fake_gh([_artifact(_name(GOOD_SHA), 1)], {1: bad_run}))
+def test_a_wrong_run_is_not_accepted(repo, monkeypatch, bad_run):
+    artifact = _artifact(testmon_record.artifact_name(repo), 1)
+    reads = _serve(monkeypatch, repo, [artifact], {1: bad_run})
     assert fetch(repo) is None
-    assert not (repo / DB_NAME).exists()
+    assert reads == []
 
 
-def test_an_expired_artifact_is_not_accepted(tmp_path, monkeypatch):
-    repo = _repo(tmp_path)
-    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
-    monkeypatch.setattr(testmon_record, "dep_hash", lambda r: "deadbeef")
-    monkeypatch.setattr(
-        testmon_record, "_gh",
-        _fake_gh([_artifact(_name(GOOD_SHA), 1, expired=True)], {1: _run(1)}))
-    assert fetch(repo) is None
-
-
-def test_the_newest_valid_artifact_wins_over_a_newer_bad_one(
-    tmp_path, monkeypatch,
-):
-    """A newer artifact from a pull-request run does not shadow the older
-    master-push record."""
-    repo = _repo(tmp_path)
-    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
-    monkeypatch.setattr(testmon_record, "dep_hash", lambda r: "deadbeef")
-    artifacts = [
-        _artifact(_name(GOOD_SHA), 1, created="2026-01-01"),
-        _artifact(_name(GOOD_SHA), 2, created="2026-01-02"),
-    ]
-    runs = {1: _run(1), 2: _run(2, event="pull_request")}
-    monkeypatch.setattr(testmon_record, "_gh", _fake_gh(artifacts, runs))
+def test_a_red_master_run_with_a_successful_record_is_accepted(repo, monkeypatch):
+    artifact = _artifact(testmon_record.artifact_name(repo), 1)
+    reads = _serve(monkeypatch, repo, [artifact], {1: _run(conclusion="failure")})
     assert fetch(repo) == repo / DB_NAME
+    assert reads == [1]
+
+
+@pytest.mark.parametrize(("expired", "join"), [(True, "success"), (False, "failure")])
+def test_unavailable_complete_record_is_not_accepted(repo, monkeypatch, expired, join):
+    artifact = _artifact(testmon_record.artifact_name(repo), 1, expired=expired)
+    reads = _serve(monkeypatch, repo, [artifact], {1: _run()}, join=join)
+    assert fetch(repo) is None
+    assert reads == []
+
+
+def test_newest_valid_record_wins_when_a_newer_producer_is_rejected(repo, monkeypatch):
+    name = testmon_record.artifact_name(repo)
+    artifacts = [
+        _artifact(name, 1, created="2026-12-01"),
+        _artifact(name, 2, created="2026-12-02"),
+        _artifact(name, 3, created="2026-12-03"),
+    ]
+    runs = {1: _run(), 2: _run(), 3: _run(event="pull_request")}
+    reads = _serve(monkeypatch, repo, artifacts, runs)
+    assert fetch(repo) == repo / DB_NAME
+    assert reads == [2]

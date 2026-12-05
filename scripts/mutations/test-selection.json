@@ -44,8 +44,8 @@
   {
     "name": "an artifact from the wrong run is never trusted",
     "file": "scripts/testmon_record.py",
-    "old": "            if not _provenance_ok(run, name, artifact[\"name\"]):\n                continue",
-    "new": "            if False:\n                continue",
+    "old": "        if not _provenance_ok(run, name) or producer.get(\"head_sha\") != run[\"head_sha\"]:\n            continue",
+    "new": "        if False:\n            continue",
     "target": "tests/unit/test_testmon_record.py::test_a_wrong_run_is_not_accepted[bad_run0]"
   },
   {

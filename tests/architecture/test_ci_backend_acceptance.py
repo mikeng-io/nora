@@ -163,25 +163,26 @@ def test_full_backend_replaces_the_nonblocking_measurement():
         and "backend-results/*" in step["with"]["path"]
     )
     assert upload["if"] == "${{ !cancelled() }}"
-    record = next(
-        step for step in steps
+    publishers = [
+        (job, step["with"])
+        for job, definition in jobs.items()
+        for step in definition["steps"]
         if step.get("uses", "").startswith("actions/upload-artifact@")
         and step["with"]["path"] == ".testmondata"
-    )
-    # a partial record (failed run) must never reach pull requests
-    assert record["if"] == (
-        "${{ github.event_name == 'workflow_dispatch' && "
-        "github.ref == 'refs/heads/master' && success() && "
-        "steps.backend.outputs.pytest_exit == '0' }}"
-    )
-    assert record["with"]["name"].startswith("testmon-data-")
-    assert record["with"]["if-no-files-found"] == "error"
+    ]
+    assert publishers == [("complete-record", {
+        "name": "${{ steps.merge.outputs.name }}",
+        "path": ".testmondata",
+        "retention-days": 30,
+        "overwrite": True,
+        "include-hidden-files": True,
+        "if-no-files-found": "error",
+    })]
 
 
-def test_automatic_backend_is_bounded_and_full_acceptance_is_manual():
+def test_automatic_backend_and_legacy_manual_acceptance_keep_their_bounds():
     root = Path(__file__).resolve().parents[2]
     workflow = yaml.safe_load((root / '.github/workflows/ci.yml').read_text())
-    assert 'schedule' not in workflow[True]
     steps = workflow['jobs']['contracts']['steps']
     _, full = _acceptance_source()
     fast = next(s for s in steps if s.get('name') == 'Fast backend baseline')
@@ -236,9 +237,16 @@ def test_checks_downloads_attempt_reports_before_verifying_complete_runs():
     jobs = _workflow_jobs()
     checks = jobs["checks"]
     assert checks["permissions"] == {"contents": "read", "actions": "read"}
-    assert checks["timeout-minutes"] == "${{ github.event_name == 'workflow_dispatch' && 5 || 1 }}"
+    assert " ".join(checks["timeout-minutes"].split()) == (
+        "${{ github.event_name == 'workflow_dispatch' && !inputs.complete && 5 || "
+        "(inputs.complete || github.event_name == 'push' || github.event_name == 'schedule') "
+        "&& 3 || 1 }}"
+    )
     download, verify = checks["steps"][-2:]
-    assert download["if"] == "${{ !cancelled() && github.event_name == 'workflow_dispatch' }}"
+    assert " ".join(download["if"].split()) == (
+        "${{ !cancelled() && (needs.complete-record.result == 'success' || "
+        "(github.event_name == 'workflow_dispatch' && !inputs.complete)) }}"
+    )
     assert download["uses"].startswith("actions/download-artifact@")
     assert download["with"] == {"pattern": "backend-acceptance-*", "path": "backend-reports"}
     assert verify["run"] == "python3 -m scripts.ci_plan verify"
@@ -253,3 +261,29 @@ def test_checks_downloads_attempt_reports_before_verifying_complete_runs():
         assert artifact["with"]["name"] == name + "-${{ github.run_attempt }}"
     reports = jobs["ory"]["outputs"]
     assert reports["acceptance_attempt"] == "${{ steps.backend.outputs.attempt }}"
+
+
+def test_complete_backend_runs_only_on_eligible_master_events_or_explicit_dispatch():
+    root = Path(__file__).resolve().parents[2]
+    workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
+    triggers = workflow[True]
+    assert triggers["push"]["branches"] == ["master"]
+    assert triggers["schedule"] == [{"cron": "0 20 * * *"}]
+    assert triggers["workflow_dispatch"]["inputs"]["complete"]["default"] is False
+    jobs = workflow["jobs"]
+    assert " ".join(jobs["complete-plan"]["if"].split()) == (
+        "${{ !cancelled() && "
+        "((github.ref == 'refs/heads/master' && "
+        "(github.event_name == 'schedule' || "
+        "(github.event_name == 'push' && needs.classify.outputs.complete_push == 'true'))) || "
+        "(github.event_name == 'workflow_dispatch' && inputs.complete && "
+        "(github.ref == 'refs/heads/master' || "
+        "github.ref == 'refs/heads/ci/sharded-complete-run'))) }}"
+    )
+    assert jobs["complete-shard"]["needs"] == "complete-plan"
+    assert jobs["complete-record"]["needs"] == "complete-shard"
+    assert "complete-record" in jobs["checks"]["needs"]
+    assert jobs["complete-shard"]["strategy"]["fail-fast"] is False
+    assert sum(jobs[job]["timeout-minutes"] for job in (
+        "complete-plan", "complete-shard", "complete-record",
+    )) + 3 <= 20
