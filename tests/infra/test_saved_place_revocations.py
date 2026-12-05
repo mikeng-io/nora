@@ -31,8 +31,8 @@ from tests.test_whereis import (
     _record,
     _RecordingRoute,
     _saved,
-    persons,  # noqa: F401 - pytest fixture
 )
+from tests.test_whereis import persons as persons
 from tests.unit.test_routine_read import NOW as ROUTINE_NOW
 from tests.unit.test_routine_read import _history
 
@@ -81,7 +81,7 @@ async def _tool_sees_place(store, people, registration, room_id, tool_name):
 @pytest.mark.parametrize("mode", ["live", "restored"])
 @pytest.mark.parametrize("tool_name", ["where_is", "saved_places", "route"])
 async def test_saved_place_revocation_never_substitutes_other_units_copy(
-    clean_pg_url, pg_template, persons, tool_name, mode,  # noqa: F811 - pytest fixture
+    clean_pg_url, pg_template, persons, tool_name, mode,
 ):
     registration = _registration(persons)
     engine = create_sql_engine(clean_pg_url)
@@ -118,7 +118,7 @@ async def test_saved_place_revocation_never_substitutes_other_units_copy(
 
 
 async def test_unplaced_saved_place_requires_unique_unit_and_current_visibility(
-    clean_pg_url, pg_template, persons,  # noqa: F811 - pytest fixture
+    clean_pg_url, pg_template, persons,
 ):
     registration = _registration(persons, {"room-a": "unit-a"})
     engine = create_sql_engine(clean_pg_url)
