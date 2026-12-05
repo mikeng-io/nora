@@ -23,9 +23,35 @@ _SAMPLES = 30
 async def _p95(
     cases: Mapping[str, _Run], *, more_samples: frozenset[str] = frozenset(),
 ) -> dict[str, float]:
+    counts = {name: WALL_STABILITY_SAMPLES if name in more_samples else _SAMPLES for name in cases}
+    samples = await _request_samples(cases, counts)
+    return {name: _percentile(values, 0.95) for name, values in samples.items()}
+
+
+async def _request_timing_receipt(cases: Mapping[str, _Run], count: int):
+    """Keep each untrimmed wall sample so the tail can be checked independently."""
+    samples = await _request_samples(cases, dict.fromkeys(cases, count))
+    receipt = {}
+    for name, values in samples.items():
+        p50 = _percentile(values, 0.50)
+        receipt[name] = {
+            "samples": len(values),
+            "p50_ms": p50,
+            "p95_ms": _percentile(values, 0.95),
+            "max_ms": max(values),
+            "above_p50_plus_60_ms": sum(value > p50 + 60 for value in values),
+            "wall_ms": values,
+        }
+    return receipt
+
+
+def _percentile(samples, fraction):
+    return sorted(samples)[ceil(fraction * len(samples)) - 1]
+
+
+async def _request_samples(cases: Mapping[str, _Run], counts: Mapping[str, int]):
     randomizer = Random(71223)
     samples: dict[str, list[float]] = {name: [] for name in cases}
-    counts = {name: WALL_STABILITY_SAMPLES if name in more_samples else _SAMPLES for name in cases}
     order = list(cases)
     for attempt in range(_WARMUPS + max(counts.values())):
         randomizer.shuffle(order)
@@ -37,10 +63,7 @@ async def _p95(
             elapsed = 1000 * (perf_counter() - start)
             if attempt >= _WARMUPS:
                 samples[name].append(elapsed)
-    return {
-        name: sorted(values)[ceil(0.95 * len(values)) - 1]
-        for name, values in samples.items()
-    }
+    return samples
 
 
 @contextmanager
