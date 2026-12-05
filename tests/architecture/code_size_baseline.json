@@ -2079,9 +2079,6 @@
   "comment_blocks": 2,
   "internal_docstrings": 1
  },
- "scripts/testmon_record.py": {
-  "internal_docstrings": 1
- },
  "scripts/verify-deploy.py": {
   "comment_blocks": 1
  },
@@ -3502,9 +3499,6 @@
   "file_lines": 896
  },
  "tests/unit/test_summons_reads_the_post.py": {
-  "internal_docstrings": 1
- },
- "tests/unit/test_testmon_record.py": {
   "internal_docstrings": 1
  },
  "tests/unit/test_the_judge_can_remove_a_pass.py": {

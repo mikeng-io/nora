@@ -203,6 +203,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.testmon:
                 commands = [[*command, "--testmon"] for command in commands]
             before = pytest_cost.vm_snapshot()
+            failed = False
             try:
                 for phase, command in enumerate(commands):
                     if args.junit_dir is not None:
@@ -212,14 +213,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                         ])
                     print("test phase:", " ".join(command[3:]), flush=True)
                     rc = _run(command, env)
-                    if rc != 0 and not (rc == 5 and len(commands) > 1 and command is commands[0]):
+                    if rc == pytest.ExitCode.TESTS_FAILED:
+                        failed = True
+                    elif rc != 0 and not (rc == 5 and len(commands) > 1 and command is commands[0]):
                         return rc if rc > 0 else 128 - rc
             finally:
                 pytest_cost.attach_vm(PROJECT_ROOT, token, before)
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    return 0
+    return int(failed)
 
 
 if __name__ == "__main__":
