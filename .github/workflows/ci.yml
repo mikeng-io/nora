@@ -634,12 +634,10 @@ jobs:
   complete-plan:
     needs: classify
     if: >-
-      ${{ !cancelled() &&
-          ((github.ref == 'refs/heads/master' &&
-            (github.event_name == 'schedule' ||
-             (github.event_name == 'push' && needs.classify.outputs.complete_push == 'true'))) ||
-           (github.event_name == 'workflow_dispatch' && inputs.complete &&
-            (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/ci/sharded-complete-run'))) }}
+      ${{ !cancelled() && github.ref == 'refs/heads/master' &&
+          (github.event_name == 'schedule' ||
+           (github.event_name == 'push' && needs.classify.outputs.complete_push == 'true') ||
+           (github.event_name == 'workflow_dispatch' && inputs.complete)) }}
     timeout-minutes: 1
     runs-on: ubuntu-latest
     permissions:

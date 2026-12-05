@@ -263,7 +263,7 @@ def test_checks_downloads_attempt_reports_before_verifying_complete_runs():
     assert reports["acceptance_attempt"] == "${{ steps.backend.outputs.attempt }}"
 
 
-def test_complete_backend_runs_only_on_eligible_master_events_or_explicit_dispatch():
+def test_complete_backend_runs_only_on_eligible_master_events():
     root = Path(__file__).resolve().parents[2]
     workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
     triggers = workflow[True]
@@ -272,13 +272,10 @@ def test_complete_backend_runs_only_on_eligible_master_events_or_explicit_dispat
     assert triggers["workflow_dispatch"]["inputs"]["complete"]["default"] is False
     jobs = workflow["jobs"]
     assert " ".join(jobs["complete-plan"]["if"].split()) == (
-        "${{ !cancelled() && "
-        "((github.ref == 'refs/heads/master' && "
+        "${{ !cancelled() && github.ref == 'refs/heads/master' && "
         "(github.event_name == 'schedule' || "
-        "(github.event_name == 'push' && needs.classify.outputs.complete_push == 'true'))) || "
-        "(github.event_name == 'workflow_dispatch' && inputs.complete && "
-        "(github.ref == 'refs/heads/master' || "
-        "github.ref == 'refs/heads/ci/sharded-complete-run'))) }}"
+        "(github.event_name == 'push' && needs.classify.outputs.complete_push == 'true') || "
+        "(github.event_name == 'workflow_dispatch' && inputs.complete)) }}"
     )
     assert jobs["complete-shard"]["needs"] == "complete-plan"
     assert jobs["complete-record"]["needs"] == "complete-shard"
