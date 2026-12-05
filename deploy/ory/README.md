@@ -40,7 +40,7 @@ docker compose -f deploy/ory/compose.yaml up -d --wait   # migrate, then serve
 docker compose -f deploy/ory/compose.yaml down -v        # wipe all state
 ```
 
-Published ports are loopback-only and match `[identity.managed]`'s defaults:
+Published ports are loopback-only:
 Keto read `127.0.0.1:4466`, write `127.0.0.1:4467`; Kratos public
 `127.0.0.1:4433`, admin `127.0.0.1:4434`. Two container-side adjustments ride
 on environment variables so the committed `*.dev.yaml` files stay correct for
@@ -58,3 +58,17 @@ It starts this disposable stack, runs `scripts.check_ory_policy` plus
 The client check covers credentialless identity creation, exact correlation,
 active/inactive read-back, session revocation, scoped grant/deny and cleanup;
 it does not claim provider login or a real holder session journey.
+
+## Installed release
+
+The release Compose extension carries the production configs, schema and OPL.
+The updated wrapper adds them when `[identity.managed] deploy_ory` is true.
+The wrapper can start Ory in file mode, before rehearsal, handoff, first-admin
+bootstrap and the managed backend switch. Kratos and Keto each own a dedicated
+database with a scoped login on Nora's Postgres and publish no host ports.
+The internal Ory network admits only the setup containers, both Ory servers,
+`db`, `nora`, `presence` and `analytics`. Its membership controls access to
+Kratos admin and Keto write. See the
+[installed services procedure](../../docs/operations/ory.md#installed-release-services)
+for credentials, backup of all three databases and globals, Postgres move-out
+and the ordered teardown before rolling back to a release without the key.

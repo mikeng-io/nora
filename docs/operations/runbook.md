@@ -1348,7 +1348,11 @@ backend and credential references; the
 [managed design](../design/people/README.md) owns identity,
 consent and scope semantics.
 
-Before activation, rehearse the handoff on isolated generated data: preserve
+First enable `[identity.managed] deploy_ory` while the backend is still file
+and verify Kratos and Keto are healthy. Follow the
+[installed Ory procedure](ory.md#installed-release-services) for the private
+network, credentials and wrapper prerequisites. Rehearse the handoff on
+isolated generated data and then complete the approved handoff. Preserve
 canonical person IDs and retired aliases, exact account groups, memberships,
 grant/restriction scopes, historical authorship and privacy preferences. Resolve
 duplicates and incomplete operations before exposing dependent access. Validate
@@ -1360,16 +1364,15 @@ or stale file fallback for the handoff.
 After the handoff, run the local
 [operator bootstrap](../engineering/managed-identity-handoff.md#bootstrap-the-first-admin)
 to delegate management authority to the approved canonical person at the
-chosen workspace or unit.
+chosen workspace or unit. Switch the backend to managed after bootstrap.
 
-The coordinated backup includes Nora PostgreSQL, installed Kratos/Keto stores,
-matching configuration/schema/OPL and pinned images. Stop identity writers,
-provisioning and reconciliation before capture; cleanly stop
-SQLite-backed Ory before copying its complete data directories. Bindings, aliases,
+The coordinated backup includes PostgreSQL dumps of `nora`, `kratos` and
+`keto`, the cluster globals (including role ownership and password verifiers),
+and matching configuration, schema, OPL and pinned images. Stop identity
+writers, provisioning and reconciliation before capture. Bindings, aliases,
 consent, journals, revisions, restrictions and holds stay in one backup set.
-Separate Ory stores are not in Nora's PostgreSQL dump. Record locations privately;
-rehearse into a fresh database and new Ory volumes with the archived
-configuration and service ownership restored, keeping original stores intact.
+Record locations privately. Rehearse into a fresh Postgres with roles restored
+before the databases and keep the original stores intact.
 Verify canonical accounts, current sessions, scoped denial and retained holds
 before resuming writers; reconciliation must not clear another owner's hold.
 
