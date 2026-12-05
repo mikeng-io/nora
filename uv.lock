@@ -2019,7 +2019,7 @@ wheels = [
 
 [[package]]
 name = "nora"
-version = "7.21.27"
+version = "7.21.28"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },

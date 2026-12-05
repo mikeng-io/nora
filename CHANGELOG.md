@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.28](https://github.com/mikeng-io/nora/compare/v7.21.27...v7.21.28) (2026-12-05)
+
+
+### Maintenance
+
+* **ory:** rename person-owned identity names ([e2f4da7](https://github.com/mikeng-io/nora/commit/e2f4da7d9fd986d69febc49cbff657a444a46cb8))
+
 ## [7.21.27](https://github.com/mikeng-io/nora/compare/v7.21.26...v7.21.27) (2026-12-05)
 
 
