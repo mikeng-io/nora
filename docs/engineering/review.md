@@ -33,10 +33,16 @@ replace acceptance. An authorized amendment names what changed and what it
 reopens — else the anchor holds. A re-check names its subset; conditions
 outside it are not newly reviewed or implicitly passed.
 
-Lenses follow what changed and can break, never a fixed panel —
-application, security/privacy, data/concurrency, measurement/operations —
-and docs/engineering/orchestration.md's risk floors. Over-build is always a lens: a guard,
+Two review types share this contract. A **code review** runs on app-code
+changes; its lenses follow what changed and can break, never a fixed panel —
+application, data/concurrency, measurement/operations — and
+docs/engineering/orchestration.md's risk floors. Over-build is always a lens: a guard,
 policy, permission or abstraction the brief did not ask for is a scope finding.
+A **security review** runs when triage records a security trigger, on any
+change; it asks what new way in the change opens
+([security.md](../../.agents/skills/nora-review/references/security.md)).
+The devil's advocate is a product and architecture role on briefs and designs,
+advisory and never a code-review member.
 
 ## Findings and return
 

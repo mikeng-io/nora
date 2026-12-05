@@ -75,13 +75,22 @@ least that answers them.
 
 | Change | Usual review |
 |---|---|
-| Docs, agent-skill wording, comments, images; one- or two-line fixes whose effect is obvious; small off-by-default additions | none: the orchestrator reads the diff and checks the changed property |
-| Tests, CI, hooks, test selection; larger additive work; a fix in shared code | light, when the orchestrator cannot settle it alone with confidence |
-| Live behaviour on merge: defaults, prompts, doctrine, tool text, routing, model settings | full |
-| Disclosure, security, locks/concurrency, hot-table migrations, new model spending | full, with critical execution capability |
+| Not app code: docs, agent skills, tests, evals, CI, hooks, scripts, the site, images | none: the orchestrator reads the diff and checks the changed property |
+| App code: what ships in a release image or runs on the host (`nora/`, `app/`, `deploy/`, Dockerfiles, compose, migrations) | code review, light |
+| App code that changes live behaviour on merge: defaults, prompts, doctrine, tool text, routing, model settings | code review, full |
+| Disclosure, security, locks/concurrency, hot-table migrations, new model spending | code review, full, with critical execution capability |
 
-The last row is the only fixed minimum; elsewhere move a step on judgement and
-say why in the PR's Gate section. A missed first fix, a scope surprise or an
+Two review types run on a change. A **code review** is required for every
+app-code change and for nothing else. A **security review**
+(`nora-review/references/security.md`) is a separate member, added whenever
+triage records a security trigger (`nora-work`), on app code or not; on a
+change with no code review it runs alone. The devil's advocate is a product
+and architecture role for briefs and designs, never a code-review member
+(`nora-review/references/council.md`).
+
+The last row and the security review are the fixed minimums; elsewhere move a
+step on judgement, including a review the orchestrator wants outside app code,
+and say why in the PR's Gate section. A missed first fix, a scope surprise or an
 unplanned gate repair raises review a step. The operator can require any check.
 
 Review tiers set inspection depth on the same agreed slice, never severity or
