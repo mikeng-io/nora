@@ -2004,7 +2004,6 @@
  },
  "scripts/affected_tests.py": {
   "comment_blocks": 2,
-  "file_lines": 837,
   "internal_docstrings": 11
  },
  "scripts/backtest_presence_forecast.py": {

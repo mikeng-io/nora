@@ -16,15 +16,15 @@
   {
     "name": "test-module imports close the record's collection-time blind spot",
     "file": "scripts/affected_tests.py",
-    "old": "            targets.update(readers | importers)",
-    "new": "            targets.update(readers)",
+    "old": "        if path.endswith(\".py\"):\n            targets.update(dependencies.tests_reaching(module_name(path)))",
+    "new": "        if False:\n            targets.update(dependencies.tests_reaching(module_name(path)))",
     "target": "tests/unit/test_testmon_selection.py::test_a_module_level_constant_edit_selects_the_importing_test"
   },
   {
     "name": "imports follow transitively through production modules",
-    "file": "scripts/affected_tests.py",
-    "old": "        upstream = _module_closure(root, graph)",
-    "new": "        upstream = set()",
+    "file": "scripts/affected_fixtures.py",
+    "old": "            pending.extend(self.importers.get(current, ()))",
+    "new": "            pending.extend(())",
     "target": "tests/unit/test_testmon_selection.py::test_a_constant_edit_follows_imports_through_production_modules"
   },
   {
@@ -35,11 +35,11 @@
     "target": "tests/architecture/test_ci_plan.py::test_a_fork_head_is_not_eligible"
   },
   {
-    "name": "non-pull-request events run the whole suite",
+    "name": "the non-PR classifier preserves full-suite targets",
     "file": "scripts/ci_plan.py",
     "old": "        targets = affected_tests.select(paths, repo, testmon=False) if is_pr else \"ALL\"",
     "new": "        targets = affected_tests.select(paths, repo, testmon=False)",
-    "target": "tests/architecture/test_ci_plan.py::test_non_pull_request_events_select_the_full_suite[event0]"
+    "target": "tests/architecture/test_ci_plan.py::test_non_pr_classifier_preserves_all_targets_for_manual_acceptance[event0]"
   },
   {
     "name": "an artifact from the wrong run is never trusted",
@@ -57,16 +57,16 @@
   },
   {
     "name": "an __init__.py is the package module, not pkg.__init__",
-    "file": "scripts/affected_tests.py",
-    "old": "        root = _canonical(_dotted(path))",
-    "new": "        root = _dotted(path)",
+    "file": "scripts/affected_fixtures.py",
+    "old": "    return path.removesuffix(\".py\").replace(\"/\", \".\").removesuffix(\".__init__\")",
+    "new": "    return path.removesuffix(\".py\").replace(\"/\", \".\")",
     "target": "tests/unit/test_testmon_selection.py::test_a_test_importing_the_package_reaches_its_init"
   },
   {
     "name": "importing a submodule depends on its parent packages' __init__",
-    "file": "scripts/affected_tests.py",
-    "old": "    for mod in list(modules):\n        parts = mod.split(\".\")\n        for i in range(1, len(parts)):\n            parent = \".\".join(parts[:i])\n            if parent in modules:\n                graph.add_import(importer=mod, imported=parent)",
-    "new": "    for mod in list(modules):\n        parts = mod.split(\".\")",
+    "file": "scripts/affected_fixtures.py",
+    "old": "            for dep in dependencies | parents:",
+    "new": "            for dep in dependencies:",
     "target": "tests/unit/test_testmon_selection.py::test_a_test_importing_the_package_reaches_its_init"
   },
   {
@@ -86,15 +86,15 @@
   {
     "name": "a changed module missing from the graph is ALL",
     "file": "scripts/affected_tests.py",
-    "old": "        if root not in graph:\n            return set(), True  # the changed module is unresolvable -> ALL",
-    "new": "        if False:\n            return set(), True",
+    "old": "    if any(not path.startswith(_MIGRATIONS) and module_name(path) not in graph for path in paths):",
+    "new": "    if False:",
     "target": "tests/unit/test_testmon_selection.py::test_a_file_the_graph_cannot_name_is_all"
   },
   {
-    "name": "every scanned test module must be a graph key",
+    "name": "every collectible test must be a graph key",
     "file": "scripts/affected_tests.py",
-    "old": "        if any(_canonical(_dotted(rel)) not in graph for rel in scan):\n            return set(), True",
-    "new": "        if False:\n            return set(), True",
+    "old": "    if any(collectible(rel) and module_name(rel) not in graph for rel in scan):",
+    "new": "    if False:",
     "target": "tests/unit/test_testmon_selection.py::test_a_test_in_a_namespace_subdir_is_all_not_silently_dropped"
   },
   {
@@ -103,5 +103,26 @@
     "old": "            status != \"M\" or src_mode != \"100644\" or dst_mode != \"100644\"\n",
     "new": "            status != \"M\" or src_mode != dst_mode\n",
     "target": "tests/architecture/test_ci_plan.py::test_a_symlink_retarget_is_not_a_release_diff"
+  },
+  {
+    "name": "a database migration selects postgres fixture consumers",
+    "file": "scripts/affected_tests.py",
+    "old": "            targets.update(dependencies.fixtures.database_tests)",
+    "new": "            pass",
+    "target": "tests/unit/test_affected_selection.py::test_migrations_select_the_postgres_fixture_closure"
+  },
+  {
+    "name": "a session fixture reaches consumers missing from the record",
+    "file": "scripts/affected_fixtures.py",
+    "old": "            tests.update(self.fixtures.import_users.get(current, ()))",
+    "new": "            tests.update(())",
+    "target": "tests/unit/test_affected_selection.py::test_session_fixture_adds_consumers_missing_from_the_execution_record"
+  },
+  {
+    "name": "a computed fixture name widens to the conftest directory",
+    "file": "scripts/affected_fixtures.py",
+    "old": "            if computed:",
+    "new": "            if False:",
+    "target": "tests/unit/test_affected_selection.py::test_fixture_dependencies_select_their_consumers[computed]"
   }
 ]
