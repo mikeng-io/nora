@@ -158,7 +158,8 @@ def test_migrations_select_the_postgres_fixture_closure(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("path", [
     "uv.lock", "pyproject.toml", ".python-version", "Makefile", "Dockerfile",
-    "deploy/site/Dockerfile", "docker-compose.yml", "alembic.ini", ".github/workflows/ci.yml",
+    "deploy/site/Dockerfile", "deploy/komodo/Periphery.Dockerfile", "deploy/infra/Dockerfile.ci",
+    "docker-compose.yml", "alembic.ini", ".github/workflows/ci.yml",
     ".githooks/pre-commit", "tests/scoped/conftest.py", "nora/resources.json",
     ".claude/skills/redirect",
 ])
@@ -216,3 +217,116 @@ def test_a_document_and_its_test_reader_narrow_independently(tmp_path):
         "tests/architecture/test_doc_references_resolve.py", _CONSUMER,
     ]
     assert selector.select([_CONSUMER], repo) == ["tests/architecture", _CONSUMER]
+
+
+@pytest.mark.parametrize(("consumer", "expected"), [
+    (
+        "from tests.scoped.conftest import resource as shared\ndef test_it(shared): pass",
+        [_CONSUMER, "tests/test_importer.py"],
+    ),
+    (
+        "def test_it():\n    from tests.scoped.conftest import resource\n    resource()",
+        [_CONSUMER, "tests/test_importer.py"],
+    ),
+], ids=["module-import", "function-import"])
+def test_importing_a_conftest_fixture_keeps_its_body_dependencies(
+    tmp_path, monkeypatch, consumer, expected,
+):
+    repo = _repo(tmp_path, {
+        "tests/scoped/conftest.py": """
+            import pytest
+            @pytest.fixture
+            def resource():
+                from nora.source import VALUE
+                return VALUE
+        """,
+        _CONSUMER: "def test_it(resource): pass",
+        "tests/test_importer.py": consumer,
+    })
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == expected
+
+
+@pytest.mark.parametrize("argument", ["NAMES[0]", "*NAMES"], ids=["expression", "starred"])
+def test_computed_usefixtures_selects_the_conftest_directory(tmp_path, monkeypatch, argument):
+    repo = _repo(tmp_path, {
+        "tests/scoped/conftest.py": """
+            import pytest
+            @pytest.fixture
+            def resource():
+                from nora.source import VALUE
+                return VALUE
+        """,
+        _CONSUMER: f'import pytest\nNAMES = ["resource"]\n'
+        f'pytestmark = pytest.mark.usefixtures({argument})\n' + _EMPTY,
+        _PEER: _EMPTY,
+    })
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == [_CONSUMER, _PEER]
+
+
+def test_a_request_in_a_nested_helper_selects_its_database_consumer(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {
+        _MIGRATION: "revision = '0123'",
+        "tests/conftest.py": """
+            import pytest
+            @pytest.fixture
+            def _pg_container(): pass
+            @pytest.fixture
+            def pg_template(_pg_container): pass
+        """,
+        "tests/scoped/fixtures.py": """
+            def open_database(request):
+                return request.getfixturevalue("pg_template")
+        """,
+        "tests/scoped/helper.py": "from .fixtures import open_database",
+        _CONSUMER: (
+            "from .helper import open_database\ndef test_it(request): open_database(request)"
+        ),
+        _PEER: _EMPTY,
+    })
+    _record(monkeypatch)
+    assert selector.select([_MIGRATION], repo) == [_CONSUMER]
+
+
+def test_a_literal_fixture_request_in_a_hook_selects_its_scope(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {
+        "tests/scoped/conftest.py": """
+            import pytest
+            @pytest.fixture
+            def resource():
+                from nora.source import VALUE
+                return VALUE
+
+            def pytest_runtest_call(item):
+                item._request.getfixturevalue("resource")
+        """,
+        _CONSUMER: _EMPTY,
+        _PEER: _EMPTY,
+    })
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == [_CONSUMER, _PEER]
+
+
+def test_a_migration_selects_its_directory_readers(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {
+        _MIGRATION: "revision = '0123'",
+        "tests/architecture/__init__.py": "",
+        "tests/architecture/test_scan_migrations.py": """
+            import ast
+            from pathlib import Path
+            VERSIONS = Path.cwd() / "nora" / "infra" / "sql" / "migrations" / "versions"
+            def test_revisions():
+                for file in VERSIONS.glob("*.py"):
+                    ast.parse(file.read_text())
+        """,
+        "tests/architecture/test_scan_other_python.py": """
+            import ast
+            from pathlib import Path
+            def test_sources():
+                for file in Path("scripts").glob("*.py"):
+                    ast.parse(file.read_text())
+        """,
+    })
+    _record(monkeypatch)
+    assert selector.select([_MIGRATION], repo) == ["tests/architecture/test_scan_migrations.py"]

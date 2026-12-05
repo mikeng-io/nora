@@ -206,6 +206,16 @@ def _docstring_ids(tree: ast.AST) -> set[int]:
     return ids
 
 
+def _joined_path_suffix(node: ast.expr) -> str:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        tail = node.right
+        if isinstance(tail, ast.Constant) and isinstance(tail.value, str):
+            return "/".join(part for part in (_joined_path_suffix(node.left), tail.value) if part)
+    return ""
+
+
 def _facts_of(source: str, rel: str = "") -> _TestFacts:
     tree = ast.parse(source)
     docstrings = _docstring_ids(tree)
@@ -220,6 +230,10 @@ def _facts_of(source: str, rel: str = "") -> _TestFacts:
                 traverses = True
             if len(value) <= _MAX_LITERAL:
                 literals.add(value)
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            joined = _joined_path_suffix(node)
+            if "/" in joined and len(joined) <= _MAX_LITERAL:
+                literals.add(joined)
         elif (isinstance(node, ast.Attribute) and node.attr in _TRAVERSAL_CALLS) or (
             isinstance(node, ast.Name) and node.id in _TRAVERSAL_CALLS
         ):
@@ -364,10 +378,13 @@ def _mutation_files(repo: Path) -> set[str]:
 def _stays_all(path: str) -> bool:
     """Environment/build files that can change every test's result (module
     docstring's "stays ALL" list); any `conftest.py` anywhere qualifies."""
+    name = path.rsplit("/", 1)[-1]
     return (
         path in _ALWAYS_ALL_PATHS
         or path.startswith(_ALWAYS_ALL_PREFIXES)
-        or path.rsplit("/", 1)[-1] in {"conftest.py", "Dockerfile"}
+        or name in {"conftest.py", "Dockerfile"}
+        or name.startswith("Dockerfile.")
+        or name.endswith(".Dockerfile")
     )
 
 
@@ -500,12 +517,18 @@ def _static_targets(
     )
     targets: set[str] = set()
     for path in paths + python_paths:
-        if path.startswith(_MIGRATIONS) and path in python_paths:
+        migration = path.startswith(_MIGRATIONS) and path in python_paths
+        if migration:
             targets.update(dependencies.fixtures.database_tests)
         if path.endswith(".py"):
             targets.update(dependencies.tests_reaching(module_name(path)))
         for reader, facts in scan.items():
-            if reader != path and _reads(facts, path, loose=not path.endswith(".py")):
+            reads_migration_directory = migration and facts.traverses and any(
+                _normalise_literal(raw) == _MIGRATIONS.rstrip("/") for raw in facts.literals
+            )
+            if reader != path and (
+                reads_migration_directory or _reads(facts, path, loose=not path.endswith(".py"))
+            ):
                 targets.update(dependencies.readers_of(reader))
     return targets
 

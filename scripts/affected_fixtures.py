@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 
 
@@ -72,8 +72,12 @@ def _arguments(fn: _Function) -> set[str]:
 
 @dataclass
 class _Requests:
-    names: set[str]
+    names: set[str] = field(default_factory=set)
     computed: bool = False
+
+    def include(self, other: _Requests) -> None:
+        self.names.update(other.names)
+        self.computed |= other.computed
 
     def scan(self, nodes: Iterable[ast.AST]) -> None:
         for node in nodes:
@@ -81,7 +85,11 @@ class _Requests:
                 continue
             attribute = node.func.attr if isinstance(node.func, ast.Attribute) else ""
             if attribute == "usefixtures":
-                self.names.update(name for arg in node.args if (name := _literal_name(arg)))
+                for fixture_arg in node.args:
+                    if (name := _literal_name(fixture_arg)) is None:
+                        self.computed = True
+                    else:
+                        self.names.add(name)
             elif attribute == "getfixturevalue":
                 arg = next(iter(node.args), None)
                 if arg is None:
@@ -100,6 +108,7 @@ class _Fixture:
     requests: _Requests
     modules: set[str]
     autouse: bool
+    from_conftest: bool
 
 
 def _fixture_marker(fn: _Function, aliases: set[str], pytest_aliases: set[str]) -> ast.expr | None:
@@ -145,7 +154,7 @@ def _fixture_source(tree: ast.Module, path: str) -> _FixtureSource:
         for name, modules in _import_bindings(node, path):
             bindings[name].update(modules)
     outside_names = {node.id for node in outside if isinstance(node, ast.Name)}
-    requests = _Requests(set())
+    requests = _Requests()
     requests.scan(outside)
     fixtures = []
     used_in_bodies: set[str] = set()
@@ -169,6 +178,7 @@ def _fixture_source(tree: ast.Module, path: str) -> _FixtureSource:
         )
         fixtures.append(_Fixture(
             path, fn.name, fixture_name or fn.name, fixture_requests, modules, enabled,
+            from_conftest=_is_conftest(path),
         ))
 
     # An unused import (including a star import) may be there for side effects.
@@ -182,6 +192,7 @@ def _fixture_source(tree: ast.Module, path: str) -> _FixtureSource:
             isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             and node.name.startswith("test_")
             and node not in fixture_functions
+            and collectible(path)
         ):
             requests.names.update(_arguments(node))
     return _FixtureSource(fixtures, outside_modules, requests)
@@ -217,16 +228,21 @@ def _fixture_closure(
 class FixtureMap:
     """Index conftest dependencies and database consumers at test-file granularity."""
 
-    def __init__(self, trees: dict[str, ast.Module], tests: set[str]) -> None:
+    def __init__(
+        self, trees: dict[str, ast.Module], tests: set[str],
+        sources: dict[str, _FixtureSource], exported: dict[str, _Fixture],
+        helper_requests: dict[str, _Requests],
+    ) -> None:
         scopes = {
             path: {test for test in tests if _within(test, path)}
             for path in trees if _is_conftest(path)
         }
-        sources = {path: _fixture_source(tree, path) for path, tree in trees.items()}
-        exported = {
-            f"{module_name(path)}.{fixture.binding}": fixture
-            for path, source in sources.items() for fixture in source.fixtures
-        }
+        for path, source in sources.items():
+            if (requests := helper_requests.get(module_name(path))) is not None:
+                source.requests.include(requests)
+            for fixture in source.fixtures:
+                for dep in fixture.modules & helper_requests.keys():
+                    fixture.requests.include(helper_requests[dep])
         for path in tests | scopes.keys():
             for node in trees[path].body:
                 if not isinstance(node, ast.ImportFrom):
@@ -246,23 +262,20 @@ class FixtureMap:
         for test in tests:
             conftests = [path for path in scopes if test in scopes[path]]
             visible = [fixture for path in (*conftests, test) for fixture in sources[path].fixtures]
-            requests = sources[test].requests
+            requests = _Requests()
+            for path in (*conftests, test):
+                requests.include(sources[path].requests)
             used, computed = _fixture_closure(requests, visible)
             for idx in used:
                 self._attribute(visible[idx], {test})
             if computed:
                 for fixture in visible:
                     self._attribute(fixture, scopes.get(fixture.path, {test}))
-            for path in conftests:
-                if sources[path].requests.computed:
-                    for fixture in visible:
-                        if fixture.path in scopes:
-                            self._attribute(fixture, scopes[fixture.path])
 
     def _attribute(self, fixture: _Fixture, tests: set[str]) -> None:
         if fixture.name == "_pg_container":
             self.database_tests.update(tests)
-        if _is_conftest(fixture.path):
+        if fixture.from_conftest:
             for dep in fixture.modules:
                 self.import_users[dep].update(tests)
 
@@ -275,15 +288,27 @@ class TestDependencies:
         graph: dict[str, set[str]] | None = None,
     ) -> None:
         self.tests = {path for path in trees if collectible(path)}
-        self.fixtures = FixtureMap(trees, self.tests)
+        sources = {path: _fixture_source(tree, path) for path, tree in trees.items()}
+        exported = {
+            f"{module_name(path)}.{fixture.binding}": fixture
+            for path, source in sources.items() for fixture in source.fixtures
+        }
+        conftest_exports = {
+            name: fixture.modules for name, fixture in exported.items() if fixture.from_conftest
+        }
         self.test_modules = {module_name(path): path for path in self.tests}
         outgoing = dict(graph or {})
+        # Explicit imports of a fixture symbol reach its body without loading
+        # every fixture in that conftest into the importing test's scope.
+        outgoing.update(conftest_exports)
         for path, names in imports.items():
             module = module_name(path)
-            if path in self.fixtures.outside_imports:
-                outgoing[module] = self.fixtures.outside_imports[path]
-            elif module not in outgoing:
-                outgoing[module] = set(names)
+            if _is_conftest(path):
+                outgoing[module] = sources[path].outside_modules
+            else:
+                outgoing[module] = outgoing.get(module, set(names)) | (
+                    names & conftest_exports.keys()
+                )
         self.importers: dict[str, set[str]] = defaultdict(set)
         for module, dependencies in outgoing.items():
             parents = {
@@ -293,8 +318,16 @@ class TestDependencies:
             for dep in dependencies | parents:
                 self.importers[dep].add(module)
 
-    def tests_reaching(self, module: str) -> set[str]:
-        tests: set[str] = set()
+        helper_requests: dict[str, _Requests] = defaultdict(_Requests)
+        for path, source in sources.items():
+            if path in self.tests or _is_conftest(path):
+                continue
+            if source.requests.names or source.requests.computed:
+                for importer in self._modules_reaching(module_name(path)):
+                    helper_requests[importer].include(source.requests)
+        self.fixtures = FixtureMap(trees, self.tests, sources, exported, helper_requests)
+
+    def _modules_reaching(self, module: str) -> Iterable[str]:
         seen: set[str] = set()
         pending = [module]
         while pending:
@@ -303,6 +336,11 @@ class TestDependencies:
                 continue
             seen.add(current)
             pending.extend(self.importers.get(current, ()))
+            yield current
+
+    def tests_reaching(self, module: str) -> set[str]:
+        tests: set[str] = set()
+        for current in self._modules_reaching(module):
             if current in self.test_modules:
                 tests.add(self.test_modules[current])
             tests.update(self.fixtures.import_users.get(current, ()))
