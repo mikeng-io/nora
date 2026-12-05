@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.fetched_page import FetchedPage
 from nora.domain.graph_registration import identities_column
-from nora.domain.models import NormalizedMessage, PersonRef
+from nora.domain.models import NormalizedMessage, PersonRef, Quote
 from nora.domain.observations import Observation, PollPayload, SourceScope
 from nora.domain.presence import PresenceFix, WireState
 from nora.domain.social_stream import ItemCounts, SocialItem
@@ -24,7 +24,7 @@ from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistrat
 from nora.infra.sql.migrations_runner import sync_url_for
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.presence import PresenceStore
-from nora.infra.sql.schema import METADATA
+from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.infra.sql.tool_call_log import SqlToolCallLogStore
@@ -271,6 +271,28 @@ class _Writer:
             await self._executor_evidence(table)
         else:
             raise AssertionError(f"Missing writer fixture for {table}")
+
+
+async def test_a_forgotten_own_message_does_not_make_a_reply_a_strong_cue(engine):
+    registration = _registration()
+    store = SqlRecordStore(engine, registration=registration)
+    message = _Writer(engine, registration)._message()
+    own_id = await store.append(message=message, is_nora=True)
+    reply = replace(message, timestamp=_MS + 1, quote=Quote("nora", "", _MS))
+    visible_reply = await store.append(message=reply, person_id=_PERSON)
+
+    async def stimulus_kind(message_id):
+        async with engine.connect() as conn:
+            return await conn.scalar(sa.select(GRAPH_STIMULUS.c.kind).where(
+                GRAPH_STIMULUS.c.graph_id == sa.select(MESSAGES.c.graph_id).where(
+                    MESSAGES.c.id == message_id,
+                ).scalar_subquery(),
+            ))
+
+    assert await stimulus_kind(visible_reply) == "strong_cue"
+    assert await store.hide_message(message_id=own_id, now_ms=_MS + 2)
+    hidden_reply = await store.append(message=replace(reply, timestamp=_MS + 3), person_id=_PERSON)
+    assert await stimulus_kind(hidden_reply) == "new_item"
 
 
 @pytest.mark.parametrize("name", _NON_PASS_SOURCES)

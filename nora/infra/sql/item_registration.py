@@ -22,6 +22,7 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.version import DEFAULT_MANIFEST_PATH
@@ -396,5 +397,6 @@ async def message_graph_cues(
             MESSAGES.c.conversation_id == message.conversation_id,
             MESSAGES.c.ts == message.quote.quoted_ts,
             MESSAGES.c.is_nora == 1,
+            visible_message_parent(),
         ))))
     return graph_item_cues(message.body, addressed=addressed)
