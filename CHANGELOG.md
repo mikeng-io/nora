@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.27](https://github.com/mikeng-io/nora/compare/v7.21.26...v7.21.27) (2026-12-05)
+
+
+### Features
+
+* **identity:** bootstrap the first managed admin locally ([7aad389](https://github.com/mikeng-io/nora/commit/7aad3896c0b58103731507f3cf4b5baf32b68a62))
+
 ## [7.21.26](https://github.com/mikeng-io/nora/compare/v7.21.25...v7.21.26) (2026-12-05)
 
 
