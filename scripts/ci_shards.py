@@ -88,7 +88,8 @@ def latest_durations(repo: Path) -> None:
 
 
 def run_shard(index: int) -> int:
-    files = json.loads(os.environ["SHARDS"])[index]
+    # Keep package paths contiguous so pytest 9.1 reuses their fixture collectors.
+    files = sorted(json.loads(os.environ["SHARDS"])[index])
     if not files:
         raise ValueError("Complete shard is empty")
     bundle = Path("complete-result")

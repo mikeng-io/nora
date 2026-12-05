@@ -180,7 +180,7 @@ def test_full_backend_replaces_the_nonblocking_measurement():
     })]
 
 
-def test_automatic_backend_and_legacy_manual_acceptance_keep_their_bounds():
+def test_automatic_backend_is_bounded_and_full_acceptance_is_manual():
     root = Path(__file__).resolve().parents[2]
     workflow = yaml.safe_load((root / '.github/workflows/ci.yml').read_text())
     steps = workflow['jobs']['contracts']['steps']

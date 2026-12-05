@@ -353,3 +353,49 @@ def test_phase_reports_preserve_failures_and_do_not_overwrite_each_other(
     cases = [case for report in reports for case in ET.parse(report).iter("testcase")]  # noqa: S314 — generated local reports
     assert len(cases) == 3
     assert sum(case.find("failure") is not None for case in cases) == int(failure)
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_complete_shard_preserves_directory_fixtures(tmp_path, monkeypatch, pytestconfig, index):
+    from scripts import ci_shards
+
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    (tmp_path / "conftest.py").write_text("pytest_plugins = ['scripts.pytest_gate']\n")
+    parent = tmp_path / "suite"
+    nested = parent / "integration"
+    nested.mkdir(parents=True)
+    for package in (parent, nested):
+        (package / "__init__.py").touch()
+    (nested / "conftest.py").write_text(textwrap.dedent("""
+        import pytest
+
+        @pytest.fixture
+        def harness():
+            return "generated"
+    """))
+    shards = []
+    for shard in range(2):
+        files = [
+            nested / f"test_first_{shard}.py",
+            parent / f"test_root_{shard}.py",
+            nested / f"test_last_{shard}.py",
+        ]
+        for path in files:
+            path.write_text(
+                "def test_scope(harness):\n    assert harness == 'generated'\n"
+                if path.parent == nested else "def test_root():\n    assert True\n"
+            )
+        shards.append([path.relative_to(tmp_path).as_posix() for path in files])
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    monkeypatch.setenv("SHARDS", json.dumps(shards))
+    monkeypatch.setenv("NORA_TEST_MAX_WORKERS", "2")
+    _, generation = pytestconfig.stash[gate._LEASE]
+    monkeypatch.setenv("_NORA_PYTEST_GENERATION", generation)
+
+    assert ci_shards.run_shard(index) == 0
+    reports = tmp_path / "complete-result"
+    assert (reports / "pytest-exit").read_text() == "0"
+    assert set(json.loads((reports / ci_shards.DURATIONS).read_text())) == set(shards[index])
