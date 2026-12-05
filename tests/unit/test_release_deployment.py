@@ -90,7 +90,6 @@ def test_host_validation_failure_never_recreates_services_or_records_success(tmp
     commands = []
 
     def execute(command, *, stage, output=False):
-        import json
         commands.append(command)
         if command[:2] == ['docker', 'compose']:
             assert command[2:6] == [
@@ -164,7 +163,6 @@ def test_failed_health_readback_preserves_the_previous_success_receipt(tmp_path,
 
 def test_older_release_cannot_replace_newer_desired_state(tmp_path, monkeypatch):
     import base64
-    import json
 
     bundle = load('release_bundle')
     _, manifest = bundle.render(source(), images(bundle), 'v6.3.1', 'b' * 40)
@@ -188,7 +186,6 @@ def test_older_release_cannot_replace_newer_desired_state(tmp_path, monkeypatch)
 
 
 def test_real_compose_config_capture_does_not_expand_host_secret(tmp_path, monkeypatch):
-    import json
     import os
     import shutil
     import subprocess
@@ -273,10 +270,8 @@ def release_runtime(tmp_path, monkeypatch):
     fault = {}
 
     def execute(command, **kwargs):
-        if command[:3] == ['docker', 'network', 'ls']:
-            stage, stdout = 'ory-network', b''
-        elif command[:3] == ['docker', 'ps', '-aq']:
-            stage, stdout = 'ory-find-containers', b''
+        if command[:3] in (['docker', 'network', 'ls'], ['docker', 'ps', '-aq']):
+            stage, stdout = 'ory-discovery', b''
         elif command[:2] == ['docker', 'run']:
             stage, stdout = 'config-validation', b''
         elif command[1] == 'ps':
@@ -354,8 +349,6 @@ def test_failed_or_interrupted_candidate_cannot_be_applied_again(
 
 
 def test_different_release_can_roll_forward_after_failed_recreation(release_runtime, tmp_path):
-    import json
-
     wrapper, manifest, calls, fault = release_runtime
     fault['stage'] = 'recreate'
     with pytest.raises(wrapper.CommandError):
