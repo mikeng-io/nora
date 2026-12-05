@@ -1,0 +1,3 @@
+# [entries."tests/path/test_file.py::test_name"] (one table per pytest node ID)
+# kind, signatures (["ExceptionType repo/file.py:line"]), cause, owner
+# added and expires (TOML dates, at most 14 days apart), source_run (CI run ID)
