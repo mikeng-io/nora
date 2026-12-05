@@ -75,6 +75,13 @@ _COLLAPSERS = _DIRECT_COLLAPSERS | {"render_rows"}
 #: somewhere upstream" without that constructor and that test is how this gate
 #: becomes a formality.
 _NOT_A_LINE = {
+    ("nora/app/compute_poller.py", "_one_occasion", "e.body"): (
+        "A finished job's whole occasion body, joined into one enclosing occasion; "
+        "build_tag_message carries that body inside its own tags."
+    ),
+    ("nora/app/compute_poller.py", "_one_occasion", "parts"): (
+        "The joined whole-job bodies of the enclosing occasion, for the same reason."
+    ),
     ("nora/domain/standing_revise.py", "check_ledger_op", "sections[name]"): (
         "The validator serializes a whole Markdown body for storage; this is not a prompt row. "
         "The ledger renderer parses its sections and joins the individual cited lines."
