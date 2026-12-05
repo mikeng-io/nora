@@ -23,6 +23,7 @@ from nora.domain.ports import SendResult
 from nora.domain.quote_window import QuoteWindow
 from nora.domain.tag_trace import TagTrace
 from nora.engagement.stages import graph_debrief
+from nora.infra.sql import create_sql_engine
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     DEBRIEF_OBLIGATION,
@@ -34,10 +35,12 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.item_registration import RegistrationScope
 from nora.memory import ActAuthority, ActEnvelope, DebriefObligation, act_pass, wire
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.tools.intentions import _make_intention_commit
 from nora.obs.metrics import Metrics
 from nora.policy import Policy
+from nora.subject import sandbox_as_of
 from nora.testing.room_slots import FakeRoomSlots
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
@@ -45,9 +48,19 @@ from tests.infra.test_condition_matcher import _health
 from tests.infra.test_condition_triggers import _TEXT
 from tests.infra.test_condition_triggers import _schedule as _schedule_condition_trigger
 from tests.infra.test_graph_debrief import CONTEXT, opening, wiring
+from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_assembly import _assembler
 from tests.infra.test_proactive_claims import DUE, claim_rows, publish_due, seed_due, slots
-from tests.infra.test_retrieval_scope import AT, DM, OTHER, OTHER_ROOM, ROOM, UNIT, write_edge
+from tests.infra.test_retrieval_scope import (
+    AT,
+    DM,
+    OTHER,
+    OTHER_ROOM,
+    PERSON,
+    ROOM,
+    UNIT,
+    write_edge,
+)
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import intention, refuse_count
 
@@ -312,6 +325,57 @@ async def test_restart_makes_only_completed_claims_ready_for_debrief(scenario, r
     assert len(debrief.client.prompts) == (1 if recorded else 0)
 
 _SEND = ("send_reply", {"text": "Generated reminder"})
+
+
+@pytest.mark.parametrize("mode", ["live", "restored"])
+async def test_proactive_poll_never_picks_up_a_forgotten_intention(
+    scenario, clean_pg_url, pg_template, mode,
+):
+    await seed_due(scenario, "forgotten-schedule")
+    await seed_due(scenario, "retained-schedule")
+    cut = await scenario.now()
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+        unit=UNIT, author=PERSON, targets=("forgotten-schedule",), at=NOW,
+    )
+
+    async def poll(target):
+        runner = ScriptedRunner((_SEND,), (_SEND,))
+        worker, sender, _ = setup(target, runner, [], [])
+        await worker.poll()
+        claims = await claim_rows(target)
+        assert {row["graph_id"] for row in claims} == {"retained-schedule"}
+        assert len(runner.calls) == len(sender.sent) == 1
+        acts = (await _rows(target.engine, NORA_ACT)).values()
+        assert {row["authority_intention"] for row in acts} == {"retained-schedule"}
+
+    if mode == "restored":
+        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+            restored = create_sql_engine(url)
+            try:
+                await poll(replace(scenario, engine=restored))
+            finally:
+                await restored.dispose()
+    else:
+        await poll(scenario)
+
+
+async def test_send_recheck_withholds_an_intention_forgotten_after_it_was_claimed(scenario):
+    await seed_due(scenario)
+
+    class ForgetBeforeSending(ScriptedRunner):
+        async def invoke(self, **call):
+            await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+                unit=UNIT, author=PERSON, targets=("scheduled",), at=NOW,
+            )
+            return await super().invoke(**call)
+
+    runner = ForgetBeforeSending((_SEND,))
+    worker, sender, _ = setup(scenario, runner, [])
+    await worker.poll()
+    assert len(runner.calls) == 1 and not sender.sent
+    assert not await _rows(scenario.engine, NORA_ACT)
+    [output] = (await _rows(scenario.engine, NORA_PASS_OUTPUT)).values()
+    assert (output["output_kind"], output["silence_reason"]) == ("silence", "not_current")
 
 
 async def test_observe_and_the_proactive_poller_deliver_a_condition_trigger_once(scenario):
