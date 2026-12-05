@@ -74,6 +74,15 @@ jobs:
           python-version: '3.12'
           enable-cache: false
       - run: uv sync --frozen --extra evals
+      - name: Compare graph reader pins with the PR base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test -n "$GITHUB_BASE_REF"
+          base=$(git rev-parse --verify --end-of-options "$BASE_SHA^{commit}")
+          NORA_GRAPH_QUERY_BASE_REF="$base" uv run python -m scripts.pytest_gate \
+            tests/architecture/test_graph_query_reader_allowlist.py
       - name: Architecture and documentation contracts
         if: github.event_name == 'workflow_dispatch' && needs.classify.outputs.readers != '"ALL"' && needs.classify.outputs.docs_only != 'true' && needs.classify.result == 'success'
         run: >-

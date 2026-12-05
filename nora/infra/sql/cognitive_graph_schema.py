@@ -354,7 +354,6 @@ GRAPH_SEARCH_PLANES = (
     "lineage", "occurred_at", "asserted_at", "valid_from", "valid_to",
 )
 
-
 GRAPH_SEARCH = sa.Table(
     "graph_search",
     METADATA,
@@ -378,6 +377,7 @@ GRAPH_SEARCH = sa.Table(
     sa.Column("asserted_at", sa.DateTime(timezone=True)),
     sa.Column("valid_from", sa.DateTime(timezone=True)),
     sa.Column("valid_to", sa.DateTime(timezone=True)),
+    sa.Column("embedding_prefix", HALFVEC(EMBEDDING_INDEXED_DIMENSIONS)),
     sa.PrimaryKeyConstraint("graph_id", "unit", name="pk_graph_search"),
     sa.ForeignKeyConstraint(
         ["graph_id", "unit"], ["registry.id", "registry.unit"], name="fk_graph_search_registry",

@@ -27,6 +27,7 @@ $$;
 $$;
 $$;
 $$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -827,6 +828,7 @@ ALTER TABLE ONLY public.graph_replay_receipt_input
 ALTER TABLE ONLY public.graph_restore_revocation
 ALTER TABLE ONLY public.graph_search
 ALTER TABLE ONLY public.graph_search
+ALTER TABLE ONLY public.graph_search ALTER COLUMN embedding_prefix SET STORAGE PLAIN;
 ALTER TABLE ONLY public.graph_stimulus
 ALTER TABLE ONLY public.graph_stimulus
 ALTER TABLE ONLY public.graph_stimulus
@@ -1217,10 +1219,12 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
 AS $_$
+BEGIN
 BEGIN
 BEGIN
 BEGIN
@@ -2000,6 +2004,7 @@ CREATE FUNCTION public.nora_graph_route_compatible_insert() RETURNS trigger
 CREATE FUNCTION public.nora_graph_search_evict_forgotten() RETURNS trigger
 CREATE FUNCTION public.nora_graph_search_project(p_unit text, p_id text, p_source text, p_image jsonb, p_fields text[]) RETURNS public.graph_search
 CREATE FUNCTION public.nora_graph_search_refresh(p_unit text, p_id text, p_source text) RETURNS void
+CREATE FUNCTION public.nora_graph_search_short_vector() RETURNS trigger
 CREATE FUNCTION public.nora_graph_search_sync() RETURNS trigger
 CREATE FUNCTION public.nora_graph_search_text(image jsonb, fields text[]) RETURNS text
 CREATE FUNCTION public.nora_graph_sync_claim_revocation() RETURNS trigger
@@ -2402,6 +2407,7 @@ CREATE TRIGGER graph_claim_revocation_insert AFTER INSERT ON public.claim FOR EA
 CREATE TRIGGER graph_claim_revocation_update AFTER UPDATE OF state ON public.claim FOR EACH ROW WHEN (((old.state IS DISTINCT FROM new.state) AND ((old.state = 'hidden'::text) OR (new.state = 'hidden'::text)))) EXECUTE FUNCTION public.nora_graph_sync_claim_revocation();
 CREATE TRIGGER graph_receipt_membership AFTER INSERT OR UPDATE OF inputs ON public.graph_replay_receipt FOR EACH ROW EXECUTE FUNCTION public.nora_graph_receipt_membership();
 CREATE TRIGGER graph_search_evict_forgotten AFTER INSERT OR UPDATE ON public.forget_request FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_evict_forgotten();
+CREATE TRIGGER graph_search_short_vector BEFORE INSERT OR UPDATE OF embedding, embedding_prefix ON public.graph_search FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_short_vector();
 CREATE TRIGGER graph_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.claim FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('id', 'content');
 CREATE TRIGGER graph_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.entity FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('id', 'name', 'aliases');
 CREATE TRIGGER graph_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.fetched_pages FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('graph_id', 'url');
@@ -2665,6 +2671,7 @@ END
 END
 END
 END
+END
 END $$;
 END $$;
 END IF;
@@ -2867,6 +2874,7 @@ LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
+LANGUAGE plpgsql
 LANGUAGE plpgsql STRICT
 LANGUAGE sql
 LANGUAGE sql
@@ -2880,6 +2888,7 @@ LANGUAGE sql STABLE STRICT
 LANGUAGE sql STRICT
 MESSAGE = 'computer_events is append-only: ' || TG_OP || ' refused',
 MESSAGE = 'computer_exports is append-only: ' || TG_OP || ' refused',
+NEW.embedding_prefix := subvector(NEW.embedding, 1, 256)::halfvec(256);
 NEW.state := 'hidden';
 NO MAXVALUE
 NO MAXVALUE
@@ -3028,6 +3037,7 @@ RAISE EXCEPTION USING
 RAISE EXCEPTION USING
 RAISE EXCEPTION USING MESSAGE = 'TRUNCATE ' || TG_TABLE_NAME
 RAISE EXCEPTION USING MESSAGE = TG_TABLE_NAME || ' is append-only',
+RETURN NEW;
 RETURN NEW;
 RETURN NEW;
 RETURN NULL;
@@ -3848,6 +3858,7 @@ embedding public.halfvec(2048),
 embedding_model = CASE WHEN graph_search.text = excluded.text
 embedding_model text,
 embedding_model text,
+embedding_prefix public.halfvec(256),
 emoji text NOT NULL,
 end_reason text,
 ended_at timestamp with time zone NOT NULL,

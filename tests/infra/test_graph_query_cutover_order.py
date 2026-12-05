@@ -142,7 +142,7 @@ async def test_search_forget_eviction_activates_only_at_cutover(pg_url):
             assert (await conn.execute(indexed)).all() == [
                 (forgotten.graph_id, True), (retained.graph_id, True),
             ]
-        await asyncio.to_thread(run_migrations, pg_url)
+        await asyncio.to_thread(command.upgrade, alembic_config(pg_url), "0192_replay_ready")
         async with engine.connect() as conn:
             assert await conn.scalar(installed) is True
             assert (await conn.execute(indexed)).all() == [(retained.graph_id, True)]
@@ -184,7 +184,7 @@ async def test_online_preparation_analyzes_graph_reads_before_activation(pg_url)
         async with engine.begin() as conn:
             await _compatible_insert(conn, 1)
         await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
-        assert await asyncio.to_thread(current_revision, pg_url) == "0199_search_lineage_room"
+        assert await asyncio.to_thread(current_revision, pg_url) == "0201_search_short_vector"
         tables = {"claim", "graph_search", "registry", "row_history", "source_health",
                   "graph_claim_revocation", "graph_aggregate_revocation",
                   "graph_replay_ready_input", "graph_replay_receipt_input"}
@@ -199,6 +199,31 @@ async def test_online_preparation_analyzes_graph_reads_before_activation(pg_url)
             """))
         await asyncio.to_thread(run_migrations, pg_url)
         assert await asyncio.to_thread(current_revision, pg_url) == head_revision()
+    finally:
+        await engine.dispose()
+
+
+async def test_short_vector_cutover_backfills_existing_embeddings(pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), "0200_search_lineage_ready")
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            await _compatible_insert(conn, 1)
+            await conn.execute(sa.text("""
+                UPDATE graph_search SET embedding = array_fill(1::real, ARRAY[2048])::halfvec(2048),
+                                        embedding_model = 'fixture'
+            """))
+        with pytest.raises(RuntimeError, match="search short-vector preparation is incomplete"):
+            await asyncio.to_thread(run_migrations, pg_url)
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
+        await asyncio.to_thread(run_migrations, pg_url)
+        async with engine.connect() as conn:
+            matches = await conn.scalars(sa.text("""
+                SELECT embedding_prefix = subvector(embedding, 1, 256)::halfvec(256)
+                  FROM graph_search WHERE embedding IS NOT NULL
+            """))
+            assert matches.all() == [True]
     finally:
         await engine.dispose()
 
