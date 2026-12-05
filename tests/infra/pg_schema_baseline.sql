@@ -2068,6 +2068,7 @@ CREATE INDEX idx_graph_arrival_pending ON public.legacy_graph_arrival USING btre
 CREATE INDEX idx_graph_replay_ready_input_order ON public.graph_replay_ready_input USING btree (unit, event_time, graph_id);
 CREATE INDEX idx_graph_replay_receipt_input_parent ON public.graph_replay_receipt_input USING btree (unit, pass_id);
 CREATE INDEX idx_graph_search_embedding_256 ON public.graph_search USING hnsw (((public.subvector(embedding, 1, 256))::public.halfvec(256)) public.halfvec_cosine_ops);
+CREATE INDEX idx_graph_search_lexical_room ON public.graph_search USING btree (unit, public.nora_graph_lineage_room(lineage), exposure, origin_room, occurred_at, graph_id) WHERE (table_name IS NOT NULL);
 CREATE INDEX idx_graph_search_lineage_room ON public.graph_search USING btree (unit, embedding_model, public.nora_graph_lineage_room(lineage), graph_id) WHERE (embedding IS NOT NULL);
 CREATE INDEX idx_graph_search_scope ON public.graph_search USING btree (unit, exposure, origin_room, occurred_at, graph_id);
 CREATE INDEX idx_graph_search_text_trgm ON public.graph_search USING gin (text public.gin_trgm_ops);

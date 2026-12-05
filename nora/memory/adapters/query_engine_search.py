@@ -87,20 +87,38 @@ def lexical_candidates(
     query: str,
     candidates: int,
 ) -> sa.Select[Any]:
-    """Rank only the bounded range reached by the search scope index."""
+    """Rank the bounded ranges reached through the reader's scope keys."""
     s = GRAPH_SEARCH.c
-    scoped = (
-        sa.select(s.graph_id, s.text)
-        .where(*_search_scope(unit, time, audience))
-        .order_by(s.exposure, s.origin_room, s.occurred_at, s.graph_id)
-        .limit(candidates + 1)
-        .cte("scoped_lexical_candidates")
-        .prefix_with("MATERIALIZED", dialect="postgresql")
+    eligibility = _search_scope(unit, time, audience)
+    order = (s.exposure, s.origin_room, s.occurred_at, s.graph_id)
+    if audience is None or audience.search_rooms is None:
+        sample = sa.select(s.graph_id, s.text, sa.true().label("eligible")).where(
+            *eligibility,
+        ).order_by(*order).limit(candidates + 1)
+    else:
+        keys = _lineage_room_keys(audience)
+        room = sa.func.nora_graph_lineage_room(s.lineage)
+        part = sa.select(s.text, *order, sa.and_(*eligibility).label("eligible")).where(
+            s.unit == unit, room == keys.c.room, s.table_name.is_not(None),
+        ).order_by(*order).limit(candidates + 1).lateral()
+        sample = sa.select(part.c.graph_id, part.c.text, part.c.eligible).select_from(
+            keys.join(part, sa.true()),
+        ).order_by(part.c.exposure, part.c.origin_room, part.c.occurred_at, part.c.graph_id).limit(
+            candidates + 1,
+        )
+    scoped = sample.cte("scoped_lexical_candidates").prefix_with(
+        "MATERIALIZED", dialect="postgresql",
     )
     return sa.select(
         scoped.c.graph_id,
-        scoped.c.text.bool_op("%")(query).label("matches"),
+        (scoped.c.eligible & scoped.c.text.bool_op("%")(query)).label("matches"),
     ).order_by(scoped.c.text.op("<->")(query), scoped.c.graph_id)
+
+
+def _lineage_room_keys(audience: RetrievalScope) -> sa.TableValuedAlias:
+    origins = sorted((audience.search_rooms or frozenset()) | audience.search_dm_rooms | {""})
+    keys = sa.bindparam("scope_rooms", origins, type_=ARRAY(sa.Text))
+    return sa.func.unnest(keys).table_valued("room").render_derived(name="scope_rooms")
 
 
 async def vector_ids(

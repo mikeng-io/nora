@@ -346,6 +346,9 @@ def prepare_graph_query_schema(
         build_online_indexes("0201_search_short_vector")
         asyncio.run(repair(backfill_search_short_vector))
         revocation_seconds += time.monotonic() - short_vector_start
+        lexical_start = time.monotonic()
+        build_online_indexes("0203_search_lexical_room")
+        reader_seconds += time.monotonic() - lexical_start
     analyze_started = time.monotonic()
     asyncio.run(repair(lambda engine: _analyze_graph_query_tables(engine, reader_indexes)))
     analyze_seconds = time.monotonic() - analyze_started
