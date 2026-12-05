@@ -8,6 +8,7 @@ from nora.domain.lineage import ROW, Lineage, split_room
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import NORA_ACT
 from nora.infra.sql.cognitive_graph_store import RowData
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema import (
     METADATA,
     PRESENCE_DERIVED_PLACES,
@@ -35,7 +36,7 @@ class ConditionSources:
             return {(condition.platform, "")}
         if isinstance(condition, (ActEvent, OwnDelivery)):
             stmt = sa.select(_ACT.executor, _ACT.destination).where(
-                _ACT.unit == intention["unit"], _ACT.state == "live",
+                _ACT.unit == intention["unit"], _ACT.state == "live", graph_visible(NORA_ACT),
                 self.act_match(intention, condition),
             ).order_by(_ACT.asserted_at.desc(), _ACT.id.desc()).limit(1)
             act = (await self._conn.execute(stmt)).mappings().one_or_none()
@@ -66,7 +67,9 @@ class ConditionSources:
         for name in AGGREGATE_FAMILIES:
             table = METADATA.tables[name]
             c = table.c
-            stmt = sa.select(table).where(c.unit == unit, c.graph_id == graph_id, c.state == "live")
+            stmt = sa.select(table).where(
+                c.unit == unit, c.graph_id == graph_id, c.state == "live", graph_visible(table),
+            )
             if "build_id" in c:
                 stmt = stmt.where(c.build_id == _CURRENT_BUILD, ~aggregate_unavailable(table))
             result = await self._conn.execute(stmt.with_for_update(read=True))
