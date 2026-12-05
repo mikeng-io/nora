@@ -80,6 +80,8 @@ def latest_durations(repo: Path) -> None:
 
 
 def run_shard(index: int) -> int:
+    from scripts import fixture_record
+
     # Keep package paths contiguous so pytest 9.1 reuses conftest fixture collectors.
     # See https://github.com/pytest-dev/pytest/issues/14635.
     files = sorted(json.loads(os.environ["SHARDS"])[index])
@@ -92,13 +94,18 @@ def run_shard(index: int) -> int:
         raise ValueError("Complete shards require a fresh testmon database")
     result = subprocess.run(  # noqa: S603 -- fixed runner and explicit test paths
         [sys.executable, "-m", "scripts.pytest_gate", "--testmon", "--junit-dir",
-         str(bundle), *files],
+         str(bundle), "--fixture-usage", str(bundle / fixture_record.RECORD_NAME), *files],
         check=False,
     )
     if result.returncode not in (0, 1):
         return result.returncode if result.returncode >= 0 else 128 - result.returncode
     if not record.is_file():
         raise ValueError(f"Shard {index} produced no dependency record")
+    usage = fixture_record.FixtureUsage.read(
+        bundle / fixture_record.RECORD_NAME, testmon_record.dep_hash(Path.cwd()),
+    )
+    if usage.tests.keys() != set(files):
+        raise ValueError(f"Shard {index} produced an invalid fixture file inventory")
     reports = sorted(bundle.glob("phase-*.xml"))
     if not reports:
         raise ValueError(f"Shard {index} produced no test reports")
@@ -119,6 +126,8 @@ def run_shard(index: int) -> int:
 
 def merge_shards(directory: Path, repo: Path, count: int = SHARDS) -> None:
     """Merge the newest completed attempt of each shard in this run."""
+    from scripts import fixture_record
+
     bundles: dict[int, tuple[int, Path]] = {}
     for path in sorted(directory.iterdir()):
         parsed = ci_ledger.shard_attempt(path.name)
@@ -141,6 +150,10 @@ def merge_shards(directory: Path, repo: Path, count: int = SHARDS) -> None:
     if any(code not in (0, 1) for code in codes):
         raise ValueError("Complete record requires finished pytest phases")
     testmon_record.merge(repo, records)
+    fixture_record.merge_records(
+        (path.with_name(fixture_record.RECORD_NAME) for path in records),
+        repo / fixture_record.RECORD_NAME, testmon_record.dep_hash(repo),
+    )
     (repo / DURATIONS).write_text(json.dumps(durations, indent=1, sort_keys=True))
 
 
