@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import xml.etree.ElementTree as ET
@@ -424,25 +425,32 @@ def _escape(repo: Path, event: dict) -> list[str]:
     fetches the newest matching artifact (this run's upload happens later) and
     puts the fresh record back afterwards.
     """
-    fresh = repo / testmon_record.DB_NAME
-    stash = repo / (testmon_record.DB_NAME + ".recorded")
-    try:
-        if fresh.is_file():
-            fresh.rename(stash)
-        testmon_record.fetch(repo)
+    from scripts.fixture_record import RECORD_NAME
+
+    with tempfile.TemporaryDirectory(dir=repo) as directory:
+        stashed: dict[Path, Path] = {}
         try:
-            paths = changed_paths(event, repo)
-            selected = affected_tests.select(paths, repo) if paths else affected_tests.ALL
-        except Exception as exc:  # noqa: BLE001 - never report a made-up selection
-            return [
-                "### Escape report",
-                f"unavailable: could not reconstruct the merged diff's selection ({exc})",
-            ]
-        return escape_lines(_junit_failures(repo / "backend-results"), selected)
-    finally:
-        (repo / testmon_record.DB_NAME).unlink(missing_ok=True)
-        if stash.is_file():
-            stash.rename(fresh)
+            for name in (testmon_record.DB_NAME, RECORD_NAME):
+                fresh, stash = repo / name, Path(directory) / name
+                if fresh.is_file():
+                    fresh.rename(stash)
+                stashed[fresh] = stash
+            testmon_record.fetch(repo)
+            testmon_record.fetch_fixtures(repo)
+            try:
+                paths = changed_paths(event, repo)
+                selected = affected_tests.select(paths, repo) if paths else affected_tests.ALL
+            except Exception as exc:  # noqa: BLE001 - never report a made-up selection
+                return [
+                    "### Escape report",
+                    f"unavailable: could not reconstruct the merged diff's selection ({exc})",
+                ]
+            return escape_lines(_junit_failures(repo / "backend-results"), selected)
+        finally:
+            for fresh, stash in stashed.items():
+                fresh.unlink(missing_ok=True)
+                if stash.is_file():
+                    stash.rename(fresh)
 
 
 def verify(plan: dict[str, bool], needs: dict, jobs: tuple[str, ...] = JOBS) -> bool:
@@ -572,6 +580,8 @@ def _change_reached(repo: Path):
         diff = _git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD")
         paths = list(filter(None, diff.split("\0")))
     testmon_record.fetch(repo)
+    if any(affected_tests.needs_record(path) for path in paths):
+        testmon_record.fetch_fixtures(repo)
     return affected_tests.select(paths, repo)
 
 
@@ -654,6 +664,7 @@ def _complete_cli(args: list[str]) -> int:
         ci_shards.merge_shards(Path(values[0]), repo)
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
             print(f"name={testmon_record.artifact_name(repo)}", file=output)
+            print(f"fixtures={testmon_record.fixture_artifact_name(repo)}", file=output)
     elif command == "summary":
         ci_shards.summarize(values[0])
     else:

@@ -15,6 +15,7 @@ from testmon.db import DB
 from testmon.process_code import checksums_to_blob
 
 from scripts import ci_ledger, ci_shards, testmon_record
+from scripts.fixture_record import RECORD_NAME, FixtureUsage
 from scripts.testmon_record import DB_NAME, fetch
 
 REPO = "mikeng-io/nora"
@@ -208,3 +209,37 @@ def test_only_complete_runs_supply_named_duration_artifacts(repo, monkeypatch):
     monkeypatch.setattr(testmon_record, "_gh", gh)
     ci_shards.latest_durations(repo)
     assert json.loads((repo / ci_shards.DURATIONS).read_text()) == {"tests/unit/test_example.py": 1}
+
+
+@pytest.mark.parametrize("bad_record", [None, "head", "key", "job"])
+def test_fixture_usage_uses_complete_master_artifact_admission(repo, monkeypatch, bad_record):
+    key = testmon_record.dep_hash(repo)
+    name = testmon_record.fixture_artifact_name(repo)
+    run = _run(path=ci_ledger.COMPLETE_WORKFLOW,
+               head_branch="evidence" if bad_record == "head" else "master")
+    _serve(monkeypatch, repo, [_artifact(name, 1)], {1: run},
+           join="failure" if bad_record == "job" else "success")
+    serve = testmon_record._gh
+    usage = FixtureUsage()
+    usage.tests = {"tests/test_example.py": ("a" * 64, set())}
+    reads = []
+
+    def gh(repo, command, endpoint, *flags, binary=False):
+        if endpoint.endswith("/zip"):
+            assert binary and endpoint.endswith("/artifacts/1001/zip")
+            reads.append(endpoint)
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w") as zipped:
+                record_key = "different" if bad_record == "key" else key
+                zipped.writestr(RECORD_NAME, json.dumps(usage.encode(record_key)))
+            return archive.getvalue()
+        return serve(repo, command, endpoint, *flags, binary=binary)
+
+    monkeypatch.setattr(testmon_record, "_gh", gh)
+    installed = testmon_record.fetch_fixtures(repo)
+    if bad_record is None:
+        assert installed == repo / RECORD_NAME
+        assert FixtureUsage.read(installed, key).tests == usage.tests
+    else:
+        assert installed is None and not (repo / RECORD_NAME).exists()
+    assert bool(reads) == (bad_record in (None, "key"))

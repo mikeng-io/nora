@@ -654,10 +654,37 @@ def test_the_escape_report_is_unavailable_when_the_diff_cannot_be_read(
         raise RuntimeError("object not found")
     monkeypatch.setattr(ci_plan, "changed_paths", broken)
     monkeypatch.setattr(ci_plan.testmon_record, "fetch", lambda repo: None)
+    monkeypatch.setattr(ci_plan.testmon_record, "fetch_fixtures", lambda repo: None)
     lines = ci_plan._escape(tmp_path, {"before": "a", "after": "b"})
     assert lines[0] == "### Escape report"
     assert "unavailable" in lines[1]
     assert "object not found" in lines[1]
+
+
+def test_escape_selection_uses_the_previous_fixture_record_then_restores_both(
+    tmp_path, monkeypatch,
+):
+    from scripts.fixture_record import RECORD_NAME
+
+    fixtures = tmp_path / RECORD_NAME
+    execution = tmp_path / ci_plan.testmon_record.DB_NAME
+    fixtures.write_text("current fixtures")
+    execution.write_text("current execution")
+    monkeypatch.setattr(ci_plan, "changed_paths", lambda event, repo: ["nora/changed.py"])
+    monkeypatch.setattr(ci_plan.testmon_record, "fetch", lambda repo: execution.write_text("prior"))
+    monkeypatch.setattr(ci_plan.testmon_record, "fetch_fixtures",
+                        lambda repo: fixtures.write_text("prior"))
+
+    def select(paths, repo):
+        assert paths == ["nora/changed.py"]
+        assert [path.read_text() for path in (fixtures, execution)] == ["prior", "prior"]
+        return ["tests/test_affected.py"]
+
+    monkeypatch.setattr(ci_plan.affected_tests, "select", select)
+    lines = ci_plan._escape(tmp_path, {})
+    assert "unavailable" not in "\n".join(lines)
+    assert fixtures.read_text() == "current fixtures"
+    assert execution.read_text() == "current execution"
 
 
 def _release_repo_with_symlink(root: Path, mode: int = 0o120000) -> dict:
