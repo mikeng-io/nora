@@ -52,3 +52,21 @@ owner = "https://linear.app/mikeng-io/issue/NOR-96"
 added = 2026-12-05
 expires = 2026-12-19
 source_run = 47009610474
+
+[entries."tests/integration/subject/test_autonomous_journey_sdk.py::test_sdk_autonomous_journey_through_real_app_to_judges_and_reports"]
+kind = "red"
+signatures = ["AssertionError tests/integration/subject/test_autonomous_journey_sdk.py:183"]
+cause = "the SDK journey grades ERROR with no recorded error in master's sharded complete run"
+owner = "https://linear.app/mikeng-io/issue/NOR-140"
+added = 2026-12-05
+expires = 2026-12-19
+source_run = 47491521946
+
+[entries."tests/integration/subject/test_autonomous_journey_sdk.py::test_sdk_autonomous_journey_version2_turns_through_real_app"]
+kind = "red"
+signatures = ["AssertionError tests/integration/subject/test_autonomous_journey_sdk.py:307"]
+cause = "the SDK journey grades ERROR with no recorded error in master's sharded complete run"
+owner = "https://linear.app/mikeng-io/issue/NOR-140"
+added = 2026-12-05
+expires = 2026-12-19
+source_run = 47491521946
