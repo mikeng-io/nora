@@ -62,7 +62,7 @@ def _view(identity: KratosIdentity | None) -> AdmissionIdentity | None:
     if identity is None:
         return None
     return AdmissionIdentity(
-        identity_id=identity.identity_id,
+        kratos_identity_id=identity.kratos_identity_id,
         external_id=identity.external_id,
         state=identity.state,
         traits=identity.traits,

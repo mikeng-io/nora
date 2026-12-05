@@ -3,11 +3,11 @@
 Declarative sources the service integration (Task 2) consumes, pinned at
 self-hosted Ory **v26.2.0** (OSS):
 
-- `kratos/person.schema.json` — Nora's identity schema: descriptive traits
+- `kratos/identity.schema.json` — Nora's identity schema: descriptive traits
   only, no `ory.sh/kratos` extensions, no credentials and no account
   ownership in mutable traits.
 - `kratos/kratos.dev.yaml` — development config: sqlite DSN, private
-  listeners, `identity.schemas` entry for the person schema.
+  listeners, `identity.schemas` entry for the identity schema.
 - `keto/namespaces.ts` — the OPL permission model declared by
   `docs/design/people/authority.md`.
 - `keto/keto.dev.yaml` — development config: sqlite DSN, private read/write

@@ -10,7 +10,7 @@ from scripts import ci_plan
 
 
 @pytest.mark.parametrize("path", [
-    "deploy/ory/keto/namespaces.ts", "deploy/ory/kratos/person.schema.json",
+    "deploy/ory/keto/namespaces.ts", "deploy/ory/kratos/identity.schema.json",
     "nora/infra/ory/kratos.py", "nora/people/app/identity_resolution.py",
     "nora/domain/management.py", "scripts/check_ory_clients.py", "uv.lock",
     "tests/contract/test_authority_backend_contract.py",
