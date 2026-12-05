@@ -40,7 +40,7 @@ from nora.ingest.relevance_gate import (
 from nora.obs.metrics import Metrics
 from nora.testing.fakes import FakeRecordStore
 from nora.testing.standing_store import InMemoryStandingStore
-from tests.conftest import build_test_doctrine_store
+from tests.doctrine_helpers import build_test_doctrine_store
 
 
 class _Client:

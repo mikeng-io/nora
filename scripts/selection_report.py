@@ -1,0 +1,102 @@
+"""Measure static selection against a pinned per-file duration record."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+from collections.abc import Iterator
+from contextlib import contextmanager
+from functools import cache
+from pathlib import Path
+from statistics import median, quantiles
+from unittest.mock import patch
+
+from scripts import affected_tests as selector
+
+
+@contextmanager
+def _static_snapshot() -> Iterator[None]:
+    # All selections in a report use the same checkout. Cache its scan, graph
+    # and fixture index, while running the real per-change selection rules.
+    build_dependencies = selector.TestDependencies
+    dependencies = None
+
+    def dependency_index(*args):
+        nonlocal dependencies
+        if dependencies is None:
+            dependencies = build_dependencies(*args)
+        return dependencies
+
+    with (
+        patch.object(selector, "_testmon_targets", lambda repo: set()),
+        patch.object(selector, "_scan_tests", cache(selector._scan_tests)),
+        patch.object(selector, "_import_graph", cache(selector._import_graph)),
+        patch.object(selector, "TestDependencies", dependency_index),
+    ):
+        yield
+
+
+def _read_durations(path: Path, expected_sha256: str) -> dict[str, float]:
+    source = path.read_bytes()
+    actual_sha256 = hashlib.sha256(source).hexdigest()
+    if actual_sha256 != expected_sha256.lower():
+        raise ValueError(
+            f"duration SHA-256 mismatch: expected {expected_sha256}, got {actual_sha256}",
+        )
+    durations = json.loads(source)
+    if not isinstance(durations, dict) or any(
+        type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0
+        for seconds in durations.values()
+    ):
+        raise ValueError("durations must map test paths to finite, nonnegative seconds")
+    return durations
+
+
+def measure(repo: Path, durations: dict[str, float]) -> dict[str, int | float]:
+    total = math.fsum(durations.values())
+    if total <= 0:
+        raise ValueError("duration record has no positive suite cost")
+    modules = sorted((repo / "nora").rglob("*.py"))
+    if not modules:
+        raise ValueError("no production modules under nora/")
+    shares = []
+    all_count = 0
+    with _static_snapshot():
+        for module in modules:
+            targets = selector.select([module.relative_to(repo).as_posix()], repo)
+            if targets == selector.ALL:
+                all_count += 1
+                shares.append(100.0)
+            elif isinstance(targets, list):
+                files = {target.partition("::")[0] for target in targets}
+                directories = tuple(f"{target}/" for target in files if not target.endswith(".py"))
+                seconds = math.fsum(cost for path, cost in durations.items()
+                                    if path in files or path.startswith(directories))
+                shares.append(100 * seconds / total)
+            else:
+                raise ValueError(f"unexpected selection for {module}: {targets!r}")
+    return {
+        "modules": len(modules),
+        "median_pct": median(shares),
+        "p75_pct": quantiles(shares, n=4, method="inclusive")[2] if len(shares) > 1 else shares[0],
+        "all": all_count,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--durations", type=Path, required=True)
+    parser.add_argument("--sha256", required=True)
+    args = parser.parse_args(argv)
+    try:
+        report = measure(selector.ROOT, _read_durations(args.durations, args.sha256))
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(report))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

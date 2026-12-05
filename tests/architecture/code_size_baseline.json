@@ -2268,7 +2268,7 @@
   "comment_blocks": 1
  },
  "tests/conftest.py": {
-  "comment_blocks": 4,
+  "comment_blocks": 3,
   "internal_docstrings": 1
  },
  "tests/contract/test_audit_store_contract.py": {

@@ -10,7 +10,7 @@ from nora.testing import FakeMemoryStore, FakeRecordStore
 from nora.testing.gatherings import FakeGatheringStore
 from nora.testing.reminders import FakeReminderStore
 from nora.web.api import register_web_routes
-from tests.conftest import build_test_doctrine_store
+from tests.doctrine_helpers import build_test_doctrine_store
 
 MILES = PersonRef(person_id="miles", name="Miles", honcho_peer_id="miles")
 DAISY = PersonRef(person_id="daisy", name="Daisy", honcho_peer_id="daisy")
