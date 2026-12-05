@@ -77,12 +77,14 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.infra.sql.aggregate_writes import AggregateWrites, rollup_key
+from nora.infra.sql.claim_revocation_prepare import rebuild_claim_revocations
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_replay_prepare import restore_receipt_inputs
 from nora.infra.sql.graph_revocations import (
     RestoreRevocations,
     RevocationsUnavailableError,
     install_revocations_in,
+    install_rollup_revocations_in,
     read_revocations_in,
 )
 from nora.infra.sql.history import (
@@ -645,7 +647,7 @@ async def seed(
         await _refuse_a_target_that_holds_rows(dst)
         try:
             overlay = revocations if revocations is not None else await read_revocations_in(src)
-            await install_revocations_in(dst, overlay)
+            await install_revocations_in(dst, overlay, held_rows_loaded=False)
         except RevocationsUnavailableError as exc:
             raise SnapshotRefusedError(str(exc)) from exc
         computed = AggregateWrites(SqlCognitiveGraph(target), None)
@@ -676,6 +678,8 @@ async def seed(
         except RegistryRoutesUnavailableError as exc:
             raise SnapshotRefusedError(str(exc)) from exc
         await restore_receipt_inputs(dst)
+        await rebuild_claim_revocations(dst)
+        await install_rollup_revocations_in(dst, overlay)
         await _rebuild_derived(dst)
     return SeedReport(at=at, copied=copied, orphaned=orphaned, history_rows=history_rows)
 

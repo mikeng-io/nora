@@ -500,6 +500,8 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
         "content",
         "unsafe_page_reference",
         "duplicate_delivery",
+        "already_delivered",
+        "uncertain_prior",
         "not_open",
         "witness_not_met",
         "untyped_condition",

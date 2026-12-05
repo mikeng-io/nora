@@ -140,6 +140,7 @@ from nora.testing.fakes import (
     FakeVideoReadingStore,
     transcript_rows,
 )
+from nora.testing.graph_query_engine import FakeGraphQueryEngine, FakeGraphVersion
 from nora.testing.note_store import InMemoryNoteStore
 from nora.testing.observations import FakeObservationStore
 from nora.testing.online import (
@@ -187,6 +188,8 @@ __all__ = [
     "FakeDiscordPresenceSource",
     "FakeDocumentStore",
     "FakeGeocodeCacheStore",
+    "FakeGraphQueryEngine",
+    "FakeGraphVersion",
     "FakeInstagramAccountLookup",
     "FakeLinkPreviewSource",
     "FakeMediaDescriptionStore",

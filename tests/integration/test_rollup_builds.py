@@ -178,12 +178,12 @@ async def _seed(engine, mobility, *, polls_fail_at: int | None = None) -> None:
                 await message(_t(0, 15), nora=True, raw='{"tag_id": "u"}')
 
 
-def _runner(engine, areas=None) -> RollupRunner:
+def _runner(engine, areas=None, *, units=(UNIT,)) -> RollupRunner:
     rollups = ProjectingRollupStore(engine)
     return RollupRunner(
         mobility=ProjectingMobilityStore(engine), rollups=rollups, config=CFG,
         unit_rollups=UnitRollups(
-            store=rollups, config=UNITS, units=(UNIT,), people=PEOPLE,
+            store=rollups, config=UNITS, units=units, people=PEOPLE,
             areas=areas,
         ),
         subjects=SUBJECTS, unit_config=UNITS,

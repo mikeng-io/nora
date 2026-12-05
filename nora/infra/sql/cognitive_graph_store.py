@@ -53,11 +53,6 @@ GRAPH_READERS = (
     "nora.memory.adapters.lesson_tally",
     "nora.app.lessons_cli",
     "nora.memory.adapters.learning_reads",
-    "nora.memory.adapters.pass_anchors",
-    "nora.memory.adapters.retrieval_load",
-    "nora.memory.adapters.retrieval_rows",
-    "nora.memory.adapters.retrieval_scope",
-    "nora.memory.adapters.retrieval_store",
 )
 
 

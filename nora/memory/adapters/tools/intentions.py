@@ -48,6 +48,8 @@ _REFUSALS = {
     "illegal_transition": "Read the intention and check which operations it permits.",
     "pointer_entity": "Use an intention ID for the base.",
     "duplicate_delivery": "Read the conflicting intention before scheduling another delivery.",
+    "already_delivered": "A matching delivery already happened.",
+    "uncertain_prior": "A matching delivery may already have happened.",
     "stale_base": "Read the current intention and use its current ID.",
     "trigger_without_evidence": "Cite what warrants changing the trigger.",
     "scope_widening": "Use evidence and links that share the intended scope.",

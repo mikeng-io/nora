@@ -24,8 +24,11 @@ class _Walk:
     bounds: RetrievalBounds
     distances: dict[str, int] = field(default_factory=dict)
     limits: dict[RetrievalLimit, None] = field(default_factory=dict)
+    cause: str | None = None
 
     def collect(self, candidates: Candidates, distance: int) -> tuple[str, ...]:
+        if candidates.cause is not None:
+            self.cause = candidates.cause
         if candidates.outside_window:
             self.limits["time_window"] = None
         added = []
@@ -43,8 +46,11 @@ class _Walk:
         frontier = seeds
         for depth in range(self.bounds.depth + 1):
             following: list[str] = []
+            neighbours_by_anchor = await graph.walk_frontier(frontier, frozenset(self.distances))
             for graph_id in frontier:
-                neighbours = await graph.walk_neighbours(graph_id, frozenset(self.distances))
+                neighbours = neighbours_by_anchor.get(graph_id, Candidates())
+                if neighbours.cause is not None:
+                    self.cause = neighbours.cause
                 if neighbours.outside_window:
                     self.limits["time_window"] = None
                 if depth == self.bounds.depth:
@@ -80,8 +86,8 @@ class RetrievalService:
                 degraded = await self._seed(graph, anchors, walk)
                 if not walk.distances:
                     return RetrievalResult(
-                        "partial" if walk.limits else "nothing_found", bounds,
-                        limits=tuple(walk.limits),
+                        "partial" if walk.limits or walk.cause else "nothing_found", bounds,
+                        limits=tuple(walk.limits), cause=walk.cause,
                     )
                 await walk.expand(graph, tuple(walk.distances))
                 fresh = await graph.fresh_items(walk.distances)
@@ -91,6 +97,8 @@ class RetrievalService:
                         walk.limits["depth"] = None
                     else:
                         walk.collect(Candidates((graph_id,)), distance)
+                if fresh.cause is not None:
+                    walk.cause = fresh.cause
                 if fresh.outside_window:
                     walk.limits["time_window"] = None
                 rows = await graph.load(walk.distances, already_shown)
@@ -106,6 +114,7 @@ class RetrievalService:
         elif any("published_occurrences" in row.close_when
                  and row.close_when["published_occurrences"] is None for row in rows):
             degraded = "occurrences_unavailable"
+        degraded = degraded or walk.cause
         return RetrievalResult(
             "partial" if degraded or walk.limits else "ok",
             bounds, rows, tuple(walk.limits), degraded,
@@ -122,7 +131,12 @@ class RetrievalService:
         query = anchors.query.strip()
         if not query:
             return None
-        lexical = await graph.lexical(query)
+        try:
+            lexical = await graph.lexical(query)
+        except RetrievalUnavailableError as exc:
+            if not walk.distances:
+                raise
+            return str(exc)
         walk.collect(lexical, 0)
         try:
             if self._embedder is None:

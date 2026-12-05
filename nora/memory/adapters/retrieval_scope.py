@@ -4,12 +4,6 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql as pg
-from sqlalchemy.dialects.postgresql import array
-from sqlalchemy.ext.asyncio import AsyncConnection
-from sqlalchemy.sql import FromClause
-
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy, entry_permits, section_permits
 from nora.domain.lineage import (
@@ -19,11 +13,9 @@ from nora.domain.lineage import (
     LineageEntry,
     RenderRoom,
     RoomFacts,
+    message,
     room_key,
 )
-from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.infra.sql.schema import SOCIAL_ITEM
-from nora.memory.adapters.retrieval_rows import graph_rows
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
 
 
@@ -74,64 +66,24 @@ class RetrievalAccess:
                 alias: room_key(r.platform, r.primary_id)
                 for r in rooms if r.primary_id for alias in _rooms(r)
             }
+            search_rooms = frozenset(
+                alias for source in (*rooms, here) for alias in _rooms(source)
+                if entry_permits(message(alias), rendered, origin=None)
+            )
             scope = RetrievalScope(
                 here.unit, key, key in dm_rooms, audience, frozenset(), as_of, room_keys,
                 audience_complete=not room.require_live_for_exclusions or (
                     here.persons is not None and live is not None and live.available
                     and not live.degraded and not live.unnamed
                 ),
+                search_rooms=search_rooms,
+                search_dm_rooms=dm_rooms,
             )
             return rendered, scope, dm_rooms
         except RetrievalUnavailableError:
             raise
         except Exception as exc:
             raise RetrievalUnavailableError("access_view_unavailable") from exc
-
-    async def social_opt_outs(
-        self, conn: AsyncConnection, scope: RetrievalScope,
-    ) -> frozenset[str]:
-        if scope.as_of is None:
-            social = SOCIAL_ITEM.c
-            statement = sa.select(social.person).distinct().where(
-                social.unit == scope.unit, visible_to_reads(SOCIAL_ITEM),
-            )
-        else:
-            past = graph_rows(scope.unit, scope.as_of, sources=("social_item",))
-            statement = sa.select(past.c.image["person"].astext).distinct()
-        social_subjects = tuple(await conn.scalars(statement))
-        try:
-            return await self.access.social_off_ids(social_subjects)
-        except Exception as exc:
-            raise RetrievalUnavailableError("access_view_unavailable") from exc
-
-
-def _row_scope(
-    rows: FromClause, scope: RetrievalScope, *,
-    reading_aliases: frozenset[str], dm_rooms: frozenset[str],
-) -> sa.ColumnElement[bool]:
-    row = rows.c
-    exclusions = row.image["excluded_identities"]
-    raw_dm = sa.or_(
-        sa.func.coalesce(row.origin_room.in_(dm_rooms), False),
-        row.image["conversation_type"].astext.is_not_distinct_from("dm"),
-    )
-    excluded: sa.ColumnElement[bool] = exclusions.bool_op("?|")(
-        array(sorted(scope.audience), type_=sa.Text),
-    )
-    if not scope.audience_complete:
-        excluded = exclusions != sa.literal([], type_=pg.JSONB)
-    opted_out = row.image["person"].astext.in_(scope.social_off)
-    return sa.and_(
-        row.unit == scope.unit,
-        row.exposure != "operator",
-        row.state != "hidden",
-        ~excluded,
-        sa.or_(row.kind != "item", ~raw_dm, sa.and_(
-            sa.literal(scope.is_dm), row.origin_room.in_(reading_aliases),
-        )),
-        sa.or_(row.source != "social_item", ~opted_out),
-    )
-
 
 def _permits(
     raw: Any, target: RenderRoom, *, origin: str | None, source: str,
@@ -158,40 +110,3 @@ def _permits(
         if entries else section_permits(entries, target, origin=origin)
         for _, entries in lineage.sections
     )
-
-
-async def scoped_rows(
-    conn: AsyncConnection, scope: RetrievalScope, target: RenderRoom, dm_rooms: frozenset[str],
-    *, ceiling: datetime | None = None, now: datetime | None = None,
-    rows: FromClause | None = None,
-) -> FromClause:
-    here = target.room
-    if here is None:
-        raise RetrievalUnavailableError("reading_room_unavailable")
-    aliases = _rooms(here)
-    if rows is None:
-        rows = graph_rows(scope.unit, scope.as_of, source_clock=ceiling or scope.as_of or now)
-    row = rows.c
-    base = _row_scope(rows, scope, reading_aliases=aliases, dm_rooms=dm_rooms)
-    if ceiling is not None:
-        base = sa.and_(base, row.event_time <= ceiling)
-    details = (await conn.execute(sa.select(
-        row.lineage, row.origin_room, row.source,
-    ).where(base).distinct())).all()
-    permits = [
-        {"lineage": lineage, "origin_room": origin, "source": source}
-        for lineage, origin, source in details
-        if _permits(lineage, target, origin=origin, source=source,
-                    dm_rooms=dm_rooms, reading_room=scope.room)
-    ]
-    if not permits:
-        return sa.select(rows).where(sa.false()).cte("scoped_graph")
-    permitted = sa.func.jsonb_to_recordset(sa.literal(permits, type_=pg.JSONB)).table_valued(
-        sa.column("lineage", pg.JSONB), sa.column("origin_room", sa.Text),
-        sa.column("source", sa.Text),
-    ).render_derived(name="permitted_lineage", with_types=True)
-    return sa.select(rows).where(base, sa.exists(sa.select(1).where(
-        permitted.c.lineage.is_not_distinct_from(row.lineage),
-        permitted.c.origin_room.is_not_distinct_from(row.origin_room),
-        permitted.c.source == row.source,
-    ))).cte("scoped_graph")

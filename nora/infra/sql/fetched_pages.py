@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.fetched_page import FetchedPage
 from nora.infra.sql.blob_refs import held_elsewhere
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.item_retention import older_than, tombstone_items
 from nora.infra.sql.schema import FETCHED_PAGES
@@ -54,6 +55,7 @@ class SqlFetchedPageStore:
                 FETCHED_PAGES.c.conversation_id == conversation_id,
                 FETCHED_PAGES.c.url == url,
                 FETCHED_PAGES.c.expires_at > now,
+                graph_visible(FETCHED_PAGES),
             )
             async with self._engine.connect() as conn:
                 row = (await conn.execute(stmt)).first()

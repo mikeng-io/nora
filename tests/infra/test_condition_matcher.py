@@ -12,8 +12,15 @@ import sqlalchemy as sa
 from nora.domain.lineage import ROW, Lineage, LineageEntry
 from nora.domain.observations import Observation, Operation, PollPayload, SourceScope
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, NORA_ACT_OUTCOME
+from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
+    ENTITY,
+    INTENTION,
+    NORA_ACT,
+    NORA_ACT_OUTCOME,
+)
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.schema import (
@@ -26,8 +33,10 @@ from nora.infra.sql.schema import (
 )
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.condition_sources import ConditionSources
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.acts import Outcome, Verdict
 from nora.memory.wire import condition_matcher
+from nora.subject import sandbox_as_of
 from tests.infra.test_act_envelope import _act
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_item_registration import (
@@ -206,6 +215,64 @@ async def _head(engine, operation: Operation, state: str):
     )
     (head,) = (await _rows(engine, PLATFORM_OBJECT_STATE)).values()
     return head
+
+
+@pytest.mark.parametrize("mode", ["live", "restored"])
+@pytest.mark.parametrize("witness", ["message", "aggregate", "act", "act-outcome", "health"])
+async def test_forgotten_witness_cannot_settle_condition(
+    engine, clean_pg_url, pg_template, mode, witness,
+):
+    await _health(engine, "signal", "up")
+    if witness in {"message", "health"}:
+        text = "Generated acceptance to forget."
+        await _intention(engine, "waiting", "identity_event", {
+            "identity_id": _PERSON, "platform": "signal", "room": _ROOM, "text": text,
+        })
+        registration = _registration()
+        store = SqlRecordStore(engine, registration=registration)
+        message = replace(_Writer(engine, registration)._message(), body=text)
+        native = await store.append(message=message, person_id=_PERSON)
+        if witness == "message":
+            graph_id = (await _rows(engine, MESSAGES))[native]["graph_id"]
+        else:
+            (health,) = (await _rows(engine, SOURCE_HEALTH)).values()
+            graph_id = health["graph_id"]
+    elif witness == "aggregate":
+        head = await _head(engine, "create", "closed")
+        graph_id = head["graph_id"]
+        await _intention(engine, "waiting", "predicate", {
+            "graph_id": graph_id, "path": ["source_state", "state"], "equals": "closed",
+        })
+    else:
+        act = _platform_act()
+        act = replace(act, authority=replace(act.authority, unit=_UNIT, intention="waiting"))
+        store = SqlActStore(engine, _registration())
+        await _intention(engine, "waiting", "act_event", {"act_id": act.identity.id})
+        assert await store.reserve(act)
+        await store.observe(act, Outcome("done"))
+        table = NORA_ACT if witness == "act" else NORA_ACT_OUTCOME
+        (event,) = (await _rows(engine, table)).values()
+        graph_id = event["graph_id"]
+
+    async with engine.connect() as conn:
+        cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    await intake.forget(unit=_UNIT, author=_PERSON, targets=(graph_id,), at=_AT)
+
+    async def check(read_engine):
+        await condition_matcher(read_engine).run_once()
+        assert await _endings(read_engine) == {"waiting": None}
+        assert await _edges(read_engine) == {}
+
+    if mode == "live":
+        await check(engine)
+    else:
+        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+            held = create_sql_engine(url)
+            try:
+                await check(held)
+            finally:
+                await held.dispose()
 
 
 @pytest.mark.parametrize(

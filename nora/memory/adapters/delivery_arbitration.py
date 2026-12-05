@@ -16,7 +16,8 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT,
     NORA_ACT_OUTCOME,
 )
-from nora.memory.domain.delivery_arbitration import DeliveryEvidence
+from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.memory.domain.delivery_arbitration import DeliveryEvidence, PriorDelivery
 from nora.memory.domain.delivery_identity import (
     DuplicateDeliveryError,
     ResolvedDelivery,
@@ -35,6 +36,12 @@ class _Prior(NamedTuple):
     destination: str
     verdict: str | None
     asserted_at: datetime | None
+    authority_revoked: bool
+
+    def conflict(self, prior: PriorDelivery) -> DuplicateDeliveryError:
+        if self.authority_revoked:
+            return DuplicateDeliveryError("", anonymous_reason=prior)
+        return DuplicateDeliveryError(self.intention)
 
 
 async def lock_deliveries(conn: AsyncConnection, unit: str) -> None:
@@ -59,6 +66,7 @@ async def check_deliveries(
                 intention.unit == unit,
                 intention.state == "open",
                 intention.delivery_mode == "choose_moment",
+                visible_to_reads(INTENTION),
             ),
         )).mappings()
     }
@@ -93,9 +101,9 @@ def _check_conflicts(
         if identities[act.intention].identity != delivery.identity:
             continue
         if act.verdict in (None, "uncertain") and act.intention not in own:
-            raise DuplicateDeliveryError(act.intention)
+            raise act.conflict("uncertain_prior")
         if act.destination == row["origin_room"] and _delivered(act, delivery):
-            raise DuplicateDeliveryError(act.intention)
+            raise act.conflict("already_delivered")
 
 
 class SqlDeliveryHistory:
@@ -111,7 +119,7 @@ class SqlDeliveryHistory:
                 INTENTION.c.owed_to, INTENTION.c.asserted_at, INTENTION.c.state,
                 INTENTION.c.delivery_mode, INTENTION.c.origin_room, INTENTION.c.trigger,
             ).where(
-                INTENTION.c.unit == unit, INTENTION.c.id == intention,
+                INTENTION.c.unit == unit, INTENTION.c.id == intention, visible_to_reads(INTENTION),
             ))).mappings().one_or_none()
             if raw is None:
                 return None
@@ -181,6 +189,7 @@ async def _acts(
     )
     query = sa.select(
         act.authority_intention, act.destination, latest.c.verdict, latest.c.asserted_at,
+        sa.func.nora_graph_revoked(act.unit, act.authority_intention),
     ).select_from(NORA_ACT.outerjoin(latest, sa.true())).where(
         act.unit == unit, act.act_kind == "delivery", act.authority_intention.is_not(None),
         relevant,

@@ -26,17 +26,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.media import MediaObject
 from nora.domain.ports import MediaLookup
-from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION
+from nora.infra.sql.graph_revocations import visible_media
 from nora.infra.sql.schema import MEDIA_OBJECTS
 
 log = logging.getLogger("nora.infra.sql.media_objects")
 
 
 def _readable_media() -> sa.Select[Any]:
-    revoked = GRAPH_RESTORE_REVOCATION.c
-    return sa.select(MEDIA_OBJECTS).where(~sa.exists().where(
-        revoked.key_kind == MEDIA_OBJECTS.name, revoked.key_value == MEDIA_OBJECTS.c.sha256,
-    ))
+    return sa.select(MEDIA_OBJECTS).where(visible_media())
 
 
 class SqlMediaObjectStore:

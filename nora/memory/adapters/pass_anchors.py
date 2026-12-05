@@ -2,11 +2,11 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import TypeVar
 
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
-from sqlalchemy.sql import FromClause
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
@@ -14,8 +14,10 @@ from nora.domain.graph_registration import DEPLOYED_ROLLUP_PERSONS
 from nora.domain.lineage import RoomFacts, split_room
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
-from nora.memory.adapters.retrieval_rows import graph_rows
-from nora.memory.adapters.retrieval_scope import RetrievalAccess, scoped_rows
+from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_ranges import preceding_verdict_ids
+from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.adapters.review_anchors import review_anchors
 from nora.memory.domain.graph import PointerKind
 from nora.memory.domain.pass_declarations import PassDeclaration
@@ -31,6 +33,7 @@ from nora.memory.domain.pass_inputs import (
     WakeInput,
 )
 from nora.memory.domain.presentations import EntityAnchor
+from nora.memory.domain.query_engine import GraphReadBudget, GraphReadResult, GraphReadTime
 from nora.memory.domain.retrieval import (
     ReadingRoom,
     RetrievalAnchors,
@@ -38,7 +41,7 @@ from nora.memory.domain.retrieval import (
     RetrievalUnavailableError,
 )
 
-_TIME = sa.DateTime(timezone=True)
+_ANCHOR_BUDGET = GraphReadBudget(256, 256, 8, 512, 256, 12)
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +60,7 @@ class AnchorRead:
     review_evidence: tuple[tuple[str, str], ...] = ()
     review_next: ReviewCursor | None = None
     required_since: datetime | None = None
+    partial: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,45 +73,55 @@ class _Seeds:
     review_evidence: tuple[tuple[str, str], ...] = ()
     review_next: ReviewCursor | None = None
     required_since: datetime | None = None
+    partial: str | None = None
 
 
 class SqlPassAnchors:
     def __init__(self, engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy) -> None:
-        self._engine = engine
+        self._engine = SqlGraphQueryEngine(engine, access, lineage)
         self._authority = RetrievalAccess(access, lineage)
 
+    def request_snapshot(self):
+        return self._engine.request_snapshot()
+
     async def profile_subjects(
-        self, reading: ReadingRoom, subjects: tuple[tuple[PointerKind, str], ...],
-        *, concerns: frozenset[str], as_of: datetime | None, ceiling: datetime | None,
+        self,
+        reading: ReadingRoom,
+        subjects: tuple[tuple[PointerKind, str], ...],
+        *,
+        concerns: frozenset[str],
+        as_of: datetime | None,
+        ceiling: datetime | None,
     ) -> tuple[RoomFacts, frozenset[str], dict[tuple[PointerKind, str], EntityAnchor]]:
-        target, authority, dm_rooms = await self._authority.authority(reading, concerns, as_of)
-        if target.room is None:
-            raise RetrievalUnavailableError("reading_room_unavailable")
-        rooms = tuple(
-            ref for kind, ref in subjects if kind == "room" and ref in authority.room_keys
+        time = GraphReadTime(
+            ceiling or as_of or datetime.now(UTC), ceiling, as_of if ceiling is None else None
         )
-        people = tuple(ref for kind, ref in subjects if kind == "identity")
-        try:
-            async with self._engine.connect() as raw:
-                conn = await raw.execution_options(isolation_level="REPEATABLE READ")
-                entities = graph_rows(authority.unit, as_of, sources=("entity",))
-                rows = await scoped_rows(
-                    conn, authority, target, dm_rooms, rows=entities, ceiling=ceiling,
-                )
-                pointers = await _AnchorQueries(conn, rows, authority).pointers(
-                    tuple(dict.fromkeys(authority.room_keys[ref] for ref in rooms)), people,
-                )
-        except sa.exc.SQLAlchemyError as exc:
-            raise RetrievalUnavailableError("anchor_read_failed") from exc
+        async with self._engine.open_audience(reading, concerns, time, _ANCHOR_BUDGET) as read:
+            audience = read._audience
+            if audience is None or (room := audience.target.room) is None:
+                raise RetrievalUnavailableError("reading_room_unavailable")
+            authority, dm_rooms = audience.scope, audience.dm_rooms
+            rooms = tuple(
+                authority.room_keys[ref]
+                for kind, ref in subjects
+                if kind == "room" and ref in authority.room_keys
+            )
+            people = tuple(ref for kind, ref in subjects if kind == "identity")
+            pointers = await _AnchorQueries(read, authority).pointers(rooms, people)
         anchors = {}
         for kind, ref in subjects:
             canonical = authority.room_keys.get(ref, "") if kind == "room" else ref
             anchors[kind, ref] = EntityAnchor(pointers.get((kind, canonical), ""), canonical)
-        return target.room, dm_rooms, anchors
+        return room, dm_rooms, anchors
 
     async def build(
-        self, declaration: PassDeclaration, data: PassInput, scope: PassScope, now: datetime,
-        *, ceiling: datetime | None = None,
+        self,
+        declaration: PassDeclaration,
+        data: PassInput,
+        scope: PassScope,
+        now: datetime,
+        *,
+        ceiling: datetime | None = None,
     ) -> AnchorRead:
         if not isinstance(data, declaration.input_type):
             raise TypeError(f"expected {declaration.input_type.__name__}")
@@ -119,43 +133,61 @@ class SqlPassAnchors:
         try:
             if scope.anchor_failure is not None:
                 raise RetrievalUnavailableError(scope.anchor_failure)
-            target, authority, dm_rooms = await self._authority.authority(
-                reading, scope.concerns, scope.as_of,
+            time = GraphReadTime(
+                ceiling or scope.as_of or now, ceiling, scope.as_of if ceiling is None else None
             )
-            if target.room is None or authority.unit != scope.unit:
-                raise RetrievalUnavailableError("reading_room_unavailable")
-            room, room_ref = target.room, authority.room
-            names = {
-                "nora": scope.nora_name,
-                room_ref: room.label or (room.primary_id or reading.conversation_id),
-                room.unit: scope.unit_name or room.unit,
-            }
-            async with self._engine.connect() as raw:
-                conn = await raw.execution_options(isolation_level="REPEATABLE READ")
-                rows = await scoped_rows(
-                    conn, authority, target, dm_rooms, ceiling=ceiling, now=now,
-                )
-                queries = _AnchorQueries(conn, rows, authority)
+            async with self._engine.open_audience(
+                replace(reading, expected_unit=scope.unit),
+                scope.concerns,
+                time,
+                _ANCHOR_BUDGET,
+            ) as read:
+                audience = read._audience
+                if audience is None or (target_room := audience.target.room) is None:
+                    raise RetrievalUnavailableError("reading_room_unavailable")
+                authority, dm_rooms = audience.scope, audience.dm_rooms
+                room, room_ref = target_room, authority.room
+                names = {
+                    "nora": scope.nora_name,
+                    room_ref: room.label or (room.primary_id or reading.conversation_id),
+                    room.unit: scope.unit_name or room.unit,
+                }
+                queries = _AnchorQueries(read, authority)
                 seeds = await queries.build(data, now)
-                if isinstance(data, (CalledInput, AmbientInput, ProactiveInput)):
-                    standing = await queries.open_standing(limit=declaration.window[2] + 1)
-                    seeds = replace(seeds, ids=tuple(dict.fromkeys((*seeds.ids, *standing))))
                 people = await self._identity_people(seeds.people, authority)
-                rooms = tuple(dict.fromkeys(
-                    authority.room_keys[ref] for ref in seeds.rooms if ref in authority.room_keys
-                ))
-                pointers = await queries.pointers(rooms, tuple(people))
+                rooms = tuple(
+                    dict.fromkeys(
+                        authority.room_keys[ref]
+                        for ref in seeds.rooms
+                        if ref in authority.room_keys
+                    )
+                )
+                standing_limit = 0
+                if isinstance(data, (CalledInput, AmbientInput, ProactiveInput)):
+                    standing_limit = declaration.window[2] + 1
+                elif isinstance(data, DebriefInput):
+                    standing_limit = _ANCHOR_BUDGET.rows
+                pointers, standing = await queries.pass_keys(rooms, tuple(people), standing_limit)
+                seeds = replace(seeds, ids=tuple(dict.fromkeys((*seeds.ids, *standing))))
             names.update(people)
         except (RetrievalUnavailableError, sa.exc.SQLAlchemyError) as exc:
             return AnchorRead(
-                RetrievalAnchors(), room, room_ref, "", dm_rooms, scope.concerns,
-                _collective(room_ref, room.unit, {}), (), names,
+                RetrievalAnchors(),
+                room,
+                room_ref,
+                "",
+                dm_rooms,
+                scope.concerns,
+                _collective(room_ref, room.unit, {}),
+                (),
+                names,
                 str(exc) if isinstance(exc, RetrievalUnavailableError) else "anchor_read_failed",
             )
 
         id_for = pointers.get
         people_subjects = tuple(
-            EntityAnchor(pointers["identity", identity], identity) for identity in sorted(people)
+            EntityAnchor(pointers["identity", identity], identity)
+            for identity in sorted(people)
             if ("identity", identity) in pointers
         )
         pointer_seeds = (
@@ -164,15 +196,26 @@ class SqlPassAnchors:
         )
         ids = tuple(dict.fromkeys((*seeds.ids, *(key for key in pointer_seeds if key))))
         return AnchorRead(
-            RetrievalAnchors(graph_ids=ids, query=seeds.query), room, room_ref,
-            id_for(("room", room_ref), ""), dm_rooms, scope.concerns | frozenset(people),
-            _collective(room_ref, room.unit, pointers), people_subjects, names,
-            review_due=seeds.review_due, review_evidence=seeds.review_evidence,
-            review_next=seeds.review_next, required_since=seeds.required_since,
+            RetrievalAnchors(graph_ids=ids, query=seeds.query),
+            room,
+            room_ref,
+            id_for(("room", room_ref), ""),
+            dm_rooms,
+            scope.concerns | frozenset(people),
+            _collective(room_ref, room.unit, pointers),
+            people_subjects,
+            names,
+            review_due=seeds.review_due,
+            review_evidence=seeds.review_evidence,
+            review_next=seeds.review_next,
+            required_since=seeds.required_since,
+            partial=seeds.partial,
         )
 
     async def _identity_people(
-        self, people: tuple[str, ...], authority: RetrievalScope,
+        self,
+        people: tuple[str, ...],
+        authority: RetrievalScope,
     ) -> dict[str, str]:
         names: dict[str, str] = {}
         platform, room = split_room(authority.room)
@@ -190,7 +233,9 @@ class SqlPassAnchors:
 
 
 def _collective(
-    room: str, unit: str, pointers: Mapping[tuple[str, str], str],
+    room: str,
+    unit: str,
+    pointers: Mapping[tuple[str, str], str],
 ) -> tuple[EntityAnchor, ...]:
     return tuple(
         EntityAnchor(pointers.get((kind, ref), ""), ref)
@@ -199,10 +244,8 @@ def _collective(
 
 
 class _AnchorQueries:
-    def __init__(self, conn: AsyncConnection, rows: FromClause, scope: RetrievalScope) -> None:
-        self._conn = conn
-        self._graph = rows
-        self._rows = rows.c
+    def __init__(self, read: SqlGraphRead, scope: RetrievalScope) -> None:
+        self._read = read
         self._scope = scope
 
     async def build(self, data: PassInput, now: datetime) -> _Seeds:
@@ -216,7 +259,7 @@ class _AnchorQueries:
             case WakeInput():
                 return await self.wake(data)
             case DebriefInput():
-                return await self.debrief(data)
+                return _Seeds(data.items, (self._scope.room,))
             case ReviewInput():
                 return await self.review(data, now)
 
@@ -226,7 +269,8 @@ class _AnchorQueries:
 
     def ambient(self, data: AmbientInput) -> _Seeds:
         return _Seeds(
-            tuple(item.id for item in data.items if item.id is not None), (self._scope.room,),
+            tuple(item.id for item in data.items if item.id is not None),
+            (self._scope.room,),
             tuple(person for item in data.items for person in item.people),
             "\n".join(item.text for item in data.items),
         )
@@ -236,124 +280,169 @@ class _AnchorQueries:
             return self.called(CalledInput(data.event))
         if data.intention is None:
             raise ValueError("A proactive pass needs an intention or an event")
-        r = self._rows
-        row = (await self._conn.execute(sa.select(
-            r.origin_room, r.image["identities"],
-        ).where(r.graph_id == data.intention, r.kind == "intention"))).one_or_none()
-        links = await self._conn.scalars(sa.select(r.image["dst_id"].astext).where(
-            r.kind == "edge", r.state == "live", r.image["src_id"].astext == data.intention,
-            r.image["type"].astext.in_(("rests_on", "serves")),
-        ).order_by(r.image["type"].astext, r.image["dst_id"].astext))
-        ids = (data.intention, *links)
-        since = await self._conn.scalar(sa.select(sa.func.min(r.event_time)).where(
-            r.graph_id.in_(ids),
-        )) if row is not None else None
+        selected = _records(await self._read.open_rows((data.intention,)))
+        row = selected[0] if selected else None
+        if row is None:
+            return _Seeds((data.intention,), (self._scope.room,))
+        links = _records(await self._read.edges((data.intention,), ("rests_on", "serves")))
+        edges = sorted(
+            (
+                entry.edge
+                for entry in links
+                if entry.edge is not None and entry.edge.source == data.intention
+            ),
+            key=lambda e: (e.type, e.target),
+        )
+        ids = (data.intention, *(edge.target for edge in edges))
+        related = _records(await self._read.open_rows(ids, projection="structure"))
+        since = min(
+            (entry.event_time for entry in related if entry.event_time is not None), default=None
+        )
+        image = row.image or {}
         return _Seeds(
             ids,
-            (row[0] or self._scope.room,) if row is not None else (self._scope.room,),
-            tuple(person for person in row[1] if person) if row is not None else (),
+            (str(image.get("origin_room") or self._scope.room),),
+            _identities(image),
             required_since=since,
         )
 
     async def wake(self, data: WakeInput) -> _Seeds:
         stimuli = tuple(row for row in data.stimuli if row.unit == self._scope.unit)
-        refs = tuple(dict.fromkeys(
-            ref for row in stimuli for ref in (row.graph_id, row.revision_id, *row.dependents)
-            if ref is not None
-        ))
-        r = self._rows
-        rows = await self._conn.execute(sa.select(
-            r.graph_id, r.kind, r.origin_room, sa.case(
-                (r.source.in_(DEPLOYED_ROLLUP_PERSONS), r.image["persons"]),
-                else_=r.image["identities"],
-            ),
-        ).where(r.graph_id.in_(refs)))
-        visible = {graph_id: (kind, room, people) for graph_id, kind, room, people in rows}
-        claimed_ids = {stimulus.graph_id for stimulus in stimuli}
+        refs = tuple(
+            dict.fromkeys(
+                ref
+                for row in stimuli
+                for ref in (row.graph_id, row.revision_id, *row.dependents)
+                if ref is not None
+            )
+        )
+        visible = {row.graph_id: row for row in _records(await self._read.open_rows(refs))}
+        claimed = {row.graph_id for row in stimuli}
         ids = tuple(
-            ref for ref in refs if ref in visible
-            and (ref in claimed_ids or visible[ref][0] in ("item", "intention"))
+            key
+            for key in refs
+            if key in visible and (key in claimed or visible[key].kind in ("item", "intention"))
         )
         links = await self._touched_intentions(tuple(visible))
-        earlier = await self._earlier_verdicts({
-            stimulus.graph_id for stimulus in stimuli if stimulus.kind == "verdict"
-        })
+        earlier = await self._earlier_verdicts(
+            tuple(stimulus.graph_id for stimulus in stimuli if stimulus.kind == "verdict")
+        )
+        images = tuple(visible[key].image or {} for key in ids)
         return _Seeds(
             tuple(dict.fromkeys((*ids, *earlier, *links))),
-            (*tuple(row.room for row in stimuli if row.room is not None),
-             *tuple(visible[ref][1] for ref in ids if visible[ref][1] is not None)),
-            (*tuple(row.identity for row in stimuli if row.identity is not None),
-             *tuple(identity for ref in ids for identity in (visible[ref][2] or ()) if identity)),
+            (
+                *tuple(row.room for row in stimuli if row.room is not None),
+                *tuple(str(image["origin_room"]) for image in images if image.get("origin_room")),
+            ),
+            (
+                *tuple(row.identity for row in stimuli if row.identity is not None),
+                *tuple(
+                    identity
+                    for key, image in zip(ids, images, strict=True)
+                    for identity in _identities(image, visible[key].source)
+                ),
+            ),
         )
 
-    async def _earlier_verdicts(self, claimed: set[str]) -> tuple[str, ...]:
-        r = self._rows
-        earlier = self._graph.alias("earlier_verdicts").c
-        time = r.image["ended_at"].astext.cast(_TIME)
-        earlier_time = earlier.image["ended_at"].astext.cast(_TIME)
-        same_class = tuple(
-            earlier.image[key].astext.is_not_distinct_from(r.image[key].astext)
-            for key in ("form", "owed_to", "condition_form")
+    async def _earlier_verdicts(self, claimed: tuple[str, ...]) -> tuple[str, ...]:
+        admitted = _records(await self._read.open_rows(claimed, projection="structure"))
+        keys = await preceding_verdict_ids(
+            self._read._conn,
+            self._scope.unit,
+            tuple(row.graph_id for row in admitted if row.source == "intention_verdict"),
+            _ANCHOR_BUDGET.candidates,
         )
-        previous = sa.select(earlier.graph_id).where(
-            earlier.source == "intention_verdict", earlier_time < time, *same_class,
-        ).order_by(earlier_time.desc(), earlier.graph_id).limit(10).correlate(
-            self._graph,
-        ).lateral()
-        stmt = sa.select(previous.c.graph_id).select_from(
-            self._graph.join(previous, sa.true()),
-        ).where(r.source == "intention_verdict", r.graph_id.in_(claimed))
-        return tuple(await self._conn.scalars(stmt)) if claimed else ()
+        earlier = _records(await self._read.open_rows(keys, projection="structure"))
+        return tuple(row.graph_id for row in earlier)
 
     async def _touched_intentions(self, refs: tuple[str, ...]) -> tuple[str, ...]:
-        r = self._rows
-        link = self._graph.alias("stimulus_links").c
-        src, dst = link.image["src_id"].astext, link.image["dst_id"].astext
-        return tuple(await self._conn.scalars(sa.select(r.graph_id).where(
-            r.kind == "intention", r.state == "open", sa.exists(sa.select(1).where(
-                link.kind == "edge", link.state == "live",
-                sa.or_(sa.and_(src == r.graph_id, dst.in_(refs)),
-                       sa.and_(dst == r.graph_id, src.in_(refs))),
-            )),
-        ).order_by(r.graph_id)))
-
-    async def debrief(self, data: DebriefInput) -> _Seeds:
-        return _Seeds((*data.items, *await self.open_standing()), (self._scope.room,))
-
-    async def open_standing(self, *, limit: int | None = None) -> tuple[str, ...]:
-        r = self._rows
-        aliases = tuple(ref for ref, key in self._scope.room_keys.items()
-                        if key == self._scope.room)
-        # ponytail: a bounded read takes the first graph IDs, regardless of urgency.
-        ids = await self._conn.scalars(sa.select(r.graph_id).where(
-            r.kind == "intention", r.state == "open",
-            sa.or_(r.origin_room.is_(None), r.origin_room.in_(aliases)),
-        ).order_by(r.graph_id).limit(limit))
-        return tuple(ids)
+        if not refs:
+            return ()
+        roots = frozenset(refs)
+        links = _records(await self._read.edges(refs))
+        keys = tuple(
+            dict.fromkeys(
+                endpoint
+                for row in links
+                if row.edge is not None
+                for endpoint, anchor in (
+                    (row.edge.source, row.edge.target),
+                    (row.edge.target, row.edge.source),
+                )
+                if anchor in roots
+            )
+        )
+        related = _records(await self._read.open_rows(keys, projection="structure"))
+        return tuple(
+            sorted(
+                row.graph_id for row in related if row.kind == "intention" and row.state == "open"
+            )
+        )
 
     async def review(self, data: ReviewInput, now: datetime) -> _Seeds:
-        aliases = tuple(ref for ref, key in self._scope.room_keys.items()
-                        if key == self._scope.room)
-        due, evidence, cursor, since = await review_anchors(
-            self._conn, self._graph, self._scope.unit, data, now, aliases,
+        aliases = tuple(
+            ref for ref, key in self._scope.room_keys.items() if key == self._scope.room
         )
-        return _Seeds((*due, *(ref for ref, _ in evidence)), review_due=due,
-                      review_evidence=evidence, review_next=cursor, required_since=since)
+        selected = await review_anchors(self._read, data, now, aliases)
+        return _Seeds(
+            (*selected.due, *(ref for ref, _ in selected.evidence)),
+            review_due=selected.due,
+            review_evidence=selected.evidence,
+            review_next=selected.cursor,
+            required_since=selected.since,
+            partial=selected.partial,
+        )
 
     async def pointers(
-        self, rooms: tuple[str, ...], people: tuple[str, ...],
+        self,
+        rooms: tuple[str, ...],
+        people: tuple[str, ...],
     ) -> dict[tuple[str, str], str]:
-        r = self._rows
-        kind = r.image["pointer_kind"].astext
-        ref = r.image["pointer_ref"].astext
-        rows = await self._conn.execute(sa.select(
-            kind.label("pointer_kind"), ref.label("pointer_ref"), r.graph_id,
-        ).where(
-            r.kind == "entity", r.state == "admitted", sa.or_(
-                sa.and_(kind == "identity", ref.in_(people)),
-                sa.and_(kind == "room", ref.in_((*rooms, self._scope.room))),
-                sa.and_(kind == "unit", ref == self._scope.unit),
-                sa.and_(kind == "nora", ref == "nora"),
+        pointers, _ = await self.pass_keys(rooms, people, 0)
+        return pointers
+
+    async def pass_keys(
+        self,
+        rooms: tuple[str, ...],
+        people: tuple[str, ...],
+        standing_limit: int,
+    ) -> tuple[dict[tuple[str, str], str], tuple[str, ...]]:
+        aliases = tuple(
+            ref for ref, key in self._scope.room_keys.items() if key == self._scope.room
+        )
+        result, standing = await self._read.anchor_keys(
+            tuple(
+                dict.fromkeys(
+                    (
+                        *(("identity", ref) for ref in people),
+                        *(("room", ref) for ref in (*rooms, self._scope.room)),
+                        ("unit", self._scope.unit),
+                        ("nora", "nora"),
+                    )
+                )
             ),
-        ).order_by(r.graph_id.desc()))
-        return {(kind, ref): graph_id for kind, ref, graph_id in rows}
+            standing_rooms=aliases if standing_limit else None,
+        )
+        by_pointer: dict[tuple[str, str], str] = {
+            (row.kind, row.ref): row.graph_id for row in _records(result)
+        }
+        return by_pointer, standing[:standing_limit]
+
+
+_Row = TypeVar("_Row")
+
+
+def _records(result: GraphReadResult[_Row]) -> tuple[_Row, ...]:
+    if result.status != "ok":
+        cause = "anchor_read_failed" if result.cause == "statement_failed" else result.cause
+        raise RetrievalUnavailableError(cause or "anchor_read_bound")
+    return result.values
+
+
+def _identities(image: Mapping[str, object], source: str = "") -> tuple[str, ...]:
+    keys = image.get("persons" if source in DEPLOYED_ROLLUP_PERSONS else "identities")
+    return (
+        tuple(person for person in keys if isinstance(person, str) and person)
+        if (isinstance(keys, (list, tuple)))
+        else ()
+    )

@@ -14,6 +14,19 @@ _GRAPH_NAMES = {
     name for name, value in vars(cognitive_graph_schema).items()
     if getattr(value, "name", None) in _GRAPH_TABLES
 } | {name.upper() for name in _GRAPH_TABLES}
+SHARED_VISIBILITY_CALLS = frozenset({
+    "visible_to_reads", "graph_visible", "visible_unregistered_row", "visible_message_parent",
+    "visible_media", "not_revoked",
+})
+
+
+def applies_visibility(
+    clauses: list[ast.AST], helpers: frozenset[str] = SHARED_VISIBILITY_CALLS,
+) -> bool:
+    return any(
+        isinstance(call, ast.Call) and _callee(call) in helpers
+        for expr in clauses for call in ast.walk(expr)
+    )
 
 
 def _unfiltered(source: str) -> list[int]:
@@ -69,9 +82,8 @@ def _unfiltered(source: str) -> list[int]:
     for node in nodes:
         if isinstance(node, ast.Call) and _callee(node) in select_calls:
             sources, predicates = selection(node)
-            if any(names_graph(expr) for expr in sources) and not any(
-                isinstance(call, ast.Call) and _callee(call) == "visible_to_reads"
-                for expr in predicates for call in ast.walk(expr)
+            if any(names_graph(expr) for expr in sources) and not applies_visibility(
+                predicates, frozenset({"visible_to_reads"}),
             ):
                 violations.append(node.lineno)
     return sorted(violations)
@@ -96,5 +108,6 @@ sa.select(T.c.id)
 sa.select(T.c.id).where(visible_to_reads(T))
 sa.select(sa.func.count()).select_from(T)
 sql_select(sa.func.count()).where(T.c.state == "live")
+sql_select(sa.func.count()).where(graph_visible(T))
 """
-    assert _unfiltered(source) == [5, 7, 8]
+    assert _unfiltered(source) == [5, 7, 8, 9]
