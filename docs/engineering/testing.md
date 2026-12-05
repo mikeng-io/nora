@@ -134,11 +134,18 @@ The affected set is the union of four sources, each used for what it can see:
   `conftest.py`'s directory. So does a test that calls `request.getfixturevalue`
   with a computed name, for every fixture in scope.
 - A migration selects every test that requests a database fixture.
-- Everything is selected only for a change to the environment (`uv.lock`,
-  `pyproject.toml`, the workflows, a `Dockerfile`, a `conftest.py`), to a
-  non-Python file under `nora/` (doctrine, skills and prompts are opened at a
-  path computed at run time), or a missing record. A missing record is a defect
-  of the complete run, not a normal state.
+- Everything is selected only for:
+  - a change to the environment: `uv.lock`, `pyproject.toml`,
+    `.python-version`, `Makefile`, a `Dockerfile`, `docker-compose.yml`,
+    `alembic.ini`, the workflows, `.githooks/`, or a `conftest.py`;
+  - a change to a non-Python file under `nora/` (doctrine, skills and prompts
+    are opened at a path computed at run time);
+  - a deleted or renamed test, or an agent-skill link that is not canonical;
+  - a missing record.
+
+  A missing record is a defect of the complete run, not a normal state. A
+  changed test helper (`tests/builders.py`, `tests/fakes.py` and the like)
+  selects the tests that import it, like any other module.
 - The record is written by every complete run on `master`, including one with
   failures; a test that failed is always selected. It is keyed to the lock
   file and the Python minor version; fetching it rewrites the record's own
