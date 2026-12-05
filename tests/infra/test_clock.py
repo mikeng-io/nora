@@ -1,7 +1,5 @@
 """Due graph occurrences under an injected clock."""
 
-# ruff: noqa: F811 - pytest resolves imported fixture names.
-
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
