@@ -31,8 +31,11 @@ def adjacent_ids(
         filters.append(c.state == "live")
     if time.event_ceiling is not None:
         filters.append(sa.func.coalesce(c.occurred_at, c.asserted_at) <= time.event_ceiling)
-    by_source = sa.select(c.id).where(*filters, c.src_id.in_(keys)).limit(cap + 1)
-    by_target = sa.select(c.id).where(*filters, c.dst_id.in_(keys)).limit(cap + 1)
+    # Keep the endpoints with the bounded edge keys. Reading them in a second
+    # join lets the planner hash the entire edge table for a small frontier.
+    adjacent = sa.select(c.id, c.src_id, c.dst_id).where(*filters)
+    by_source = adjacent.where(c.src_id.in_(keys)).limit(cap + 1)
+    by_target = adjacent.where(c.dst_id.in_(keys)).limit(cap + 1)
     return sa.union(by_source, by_target).order_by("id").limit(cap + 1)
 
 
@@ -40,19 +43,20 @@ async def adjacent_structure(
     conn: AsyncConnection, unit: str, keys: sa.CompoundSelect[Any], cap: int,
 ) -> tuple[tuple[str, ...], dict[str, RowRoute], dict[str, tuple[Mapping[str, Any], bool]]]:
     candidates = keys.cte("adjacent_graph_edges").prefix_with("MATERIALIZED", dialect="postgresql")
-    retained = sa.select(candidates.c.id).order_by(candidates.c.id).limit(cap).subquery()
-    edge = EDGE.c
-    endpoints = sa.select(edge.src_id, edge.dst_id).join(
-        retained, (edge.id == retained.c.id) & (edge.unit == unit),
-    ).cte("adjacent_graph_endpoints")
+    endpoints = sa.select(candidates.c.src_id, candidates.c.dst_id).order_by(
+        candidates.c.id,
+    ).limit(cap).cte("adjacent_graph_endpoints")
     wanted = sa.union(
         sa.select(candidates.c.id.label("key"), sa.true().label("edge_candidate")),
         sa.select(endpoints.c.src_id, sa.false()),
         sa.select(endpoints.c.dst_id, sa.false()),
     ).subquery()
-    statement = live_route_statement(unit).add_columns(
-        wanted.c.edge_candidate, wanted.c.key,
-    ).join(wanted, wanted.c.key == REGISTRY.c.id)
+    # Each endpoint has at most one route in this unit. Keep the unique-key
+    # probe correlated so a plan cannot substitute a full registry hash join.
+    route = live_route_statement(unit).where(REGISTRY.c.id == wanted.c.key).limit(1).lateral()
+    statement = sa.select(*route.c, wanted.c.edge_candidate, wanted.c.key).select_from(
+        wanted.join(route, sa.true()),
+    )
     records = (await conn.execute(statement)).all()
     edge_ids = tuple(sorted(row.key for row in records if row.edge_candidate))
     routes, versions = live_route_values(records)
