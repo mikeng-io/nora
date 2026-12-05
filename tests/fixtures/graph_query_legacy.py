@@ -15,8 +15,10 @@ from math import ceil
 from pathlib import Path
 from random import Random
 from tempfile import TemporaryDirectory
-from time import perf_counter, process_time
+from threading import Event
+from time import perf_counter, process_time, thread_time
 
+import psycopg
 import sqlalchemy as sa
 
 from nora.memory.domain.retrieval import RetrievalUnavailableError
@@ -27,6 +29,7 @@ _LEGACY_BATCH_SECONDS = 285
 _WARMUPS = 5
 _SAMPLES = 30
 _BOUND_SAMPLES = 5
+_DIRECT_SAMPLES = 10
 WALL_STABILITY_SAMPLES = 200
 REQUEST_STABILITY_PATHS = frozenset({"debrief", "retrieval", "sparse_visibility", "wake"})
 REQUEST_CEILINGS_MS = {
@@ -46,9 +49,9 @@ async def legacy_vector_receipt(engine):
     return await _legacy_receipt(engine, "vector")
 
 
-async def legacy_request_receipt(engine, native, now, *, cut=None, paths=None):
+async def legacy_request_receipt(engine, native, now, *, cut=None, paths=None, direct=False):
     return await _legacy_receipt(engine, "requests", {
-        "native": native, "clock": now.isoformat(), "cut": cut, "paths": paths,
+        "native": native, "clock": now.isoformat(), "cut": cut, "paths": paths, "direct": direct,
     })
 
 
@@ -87,7 +90,10 @@ async def _legacy_receipt(engine, mode, inputs=None):
             if inputs and inputs.get("paths"):
                 ceilings = {name: ceilings[name] for name in inputs["paths"]}
             extended = REQUEST_STABILITY_PATHS if mode == "requests" else ceilings.keys()
-            comparison_seconds = _screen_seconds(ceilings) + _completion_seconds(ceilings, extended)
+            comparison_seconds = (
+                _direct_seconds(ceilings) if inputs and inputs.get("direct") else
+                _screen_seconds(ceilings) + _completion_seconds(ceilings, extended)
+            )
             async with asyncio.timeout(comparison_seconds + 15):
                 result, errors = await process.communicate()
         except TimeoutError:
@@ -223,10 +229,12 @@ async def _read_legacy_requests():
             "load": load, "retrieval": retrieve, "system_as_of": historical,
             "sparse_visibility": sparse, "common_term": common,
         })
-        if requested := json.loads(os.environ["NORA_GRAPH_PROBE_INPUTS"]).get("paths"):
+        inputs = json.loads(os.environ["NORA_GRAPH_PROBE_INPUTS"])
+        if requested := inputs.get("paths"):
             cases = {name: cases[name] for name in requested}
         return await _legacy_timings(
             world.engine, cases, REQUEST_CEILINGS_MS, extended=REQUEST_STABILITY_PATHS,
+            direct=inputs.get("direct", False),
         )
 
 
@@ -350,8 +358,9 @@ async def _legacy_schema(engine):
 
 
 class _LegacySamples:
-    def __init__(self, observer):
+    def __init__(self, observer, observer_dsn):
         self.observer = observer
+        self.observer_dsn = observer_dsn
         self.current = ContextVar("legacy_cost_sample", default=None)
         self.request = None
         self.backends = {}
@@ -367,10 +376,17 @@ class _LegacySamples:
         if self.request is not None and self.current.get() is self.request:
             self.completions.append(perf_counter())
 
-    async def sample(self, name, path, window_ms):
+    async def sample(self, name, path, window_ms, *, account_work=True):
         self.backends.clear()
         self.completions.clear()
         start, cpu = perf_counter(), process_time()
+        stop_monitor = Event()
+        monitor = None
+        if account_work:
+            monitor = asyncio.create_task(asyncio.to_thread(
+                _observe_window, self.observer_dsn, self.backends,
+                start, start + window_ms / 1000, stop_monitor,
+            ))
         self.request = object()
         token = self.current.set(self.request)
         try:
@@ -389,6 +405,7 @@ class _LegacySamples:
                             "completed_statements": len(self.completions)}
             awaiting = _await_chain(task)
             completions = [stamp for stamp in self.completions if stamp <= boundary]
+            window = await monitor if monitor is not None else {}
             started = perf_counter()
             states = await self._read_states(tuple(self.backends))
             self.activity.setdefault(name, []).extend(states)
@@ -396,23 +413,37 @@ class _LegacySamples:
             active = any(row["state"] == "active" and row["wait_event_type"] != "Lock"
                          for row in states)
             lock_wait = any(row["wait_event_type"] == "Lock" for row in states)
-            valid = not lock_wait and (active or recent or used_cpu >= window_ms / 2)
+            old_valid = not lock_wait and (active or recent or used_cpu >= window_ms / 2)
+            overrun = max(0.0, 1000 * (boundary - start) - window_ms)
+            client_ms = max(0.0, used_cpu - window.get("observer_cpu_ms", 0.0) - overrun)
+            work_ms = window.get("database_active_ms", 0.0) + client_ms
+            valid = bool(window) and not (lock_wait or window["lock_observed"]) and (
+                work_ms >= 0.9 * window_ms
+                and window["idle_in_transaction_ms"] - client_ms <= 0.1 * window_ms
+            )
             witnessed_ms = 1000 * (perf_counter() - started)
             started = perf_counter()
             await self._cancel_request(task)
             return {"status": "censored" if valid else "unknown",
                     "cause": "request_deadline" if valid else "no_work_at_deadline",
                     "elapsed_ms": 1000 * (boundary - start), "client_cpu_ms": used_cpu,
+                    "client_cpu_before_deadline_ms": client_ms, "accounted_ms": work_ms,
+                    "valid_under_previous_rule": old_valid, **window,
                     "completed_statements": len(completions), "recent_completion": recent,
                     "database_states": states, "awaiting": awaiting,
                     "state_probe_ms": witnessed_ms,
                     "cleanup_ms": 1000 * (perf_counter() - started)}
         finally:
             self.request = None
+            stop_monitor.set()
             if not task.done():
                 task.cancel()
-            with suppress(asyncio.CancelledError):
-                await task
+            try:
+                with suppress(asyncio.CancelledError):
+                    await task
+            finally:
+                if monitor is not None:
+                    await monitor
 
     async def _cancel_request(self, task):
         if task.done():
@@ -442,6 +473,52 @@ class _LegacySamples:
             FROM pg_stat_activity WHERE pid = ANY(CAST(:pids AS integer[])) ORDER BY pid
         """), {"pids": list(pids)})).mappings()
         return [dict(row) for row in states]
+
+
+def _observe_window(dsn, backends, start, deadline, stop):
+    """Observe in another thread so client CPU work cannot stop activity sampling."""
+    cpu = thread_time()
+    active, idle = [], []
+    locks = False
+    observations = 0
+    with psycopg.connect(dsn, autocommit=True, connect_timeout=2) as conn:
+        while not stop.is_set() and (before := perf_counter()) < deadline:
+            if pids := tuple(backends):
+                states = conn.execute("""
+                    SELECT state, wait_event_type,
+                           extract(epoch FROM clock_timestamp() - query_start)::float8,
+                           extract(epoch FROM clock_timestamp() - state_change)::float8
+                    FROM pg_stat_activity WHERE pid = ANY(%s)
+                """, (list(pids),)).fetchall()
+                after = perf_counter()
+                observations += 1
+                for state, wait, query_age, state_age in states:
+                    locks |= wait == "Lock"
+                    if query_age is None or state_age is None or wait == "Lock":
+                        continue
+                    # Narrow each server interval by the observer round trip.
+                    # A completed query is visible in idle state until the next query starts.
+                    query_begin = max(start, after - query_age)
+                    if state == "active":
+                        active.append((query_begin, min(deadline, before)))
+                    elif state in ("idle", "idle in transaction"):
+                        active.append((query_begin, min(deadline, before - state_age)))
+                        if state == "idle in transaction":
+                            idle.append((max(start, after - state_age), min(deadline, before)))
+            stop.wait(0.004)
+    return {
+        "database_active_ms": _interval_ms(active), "idle_in_transaction_ms": _interval_ms(idle),
+        "lock_observed": locks, "database_observations": observations,
+        "observer_cpu_ms": 1000 * (thread_time() - cpu),
+    }
+
+
+def _interval_ms(intervals):
+    total = end = 0.0
+    for lo, hi in sorted(intervals):
+        total += max(0.0, hi - max(end, lo))
+        end = max(end, hi)
+    return 1000 * total
 
 
 async def _timed_path(path):
@@ -475,24 +552,58 @@ def _completion_seconds(ceilings, extended):
     ) / 1000 + 30)
 
 
-async def _legacy_timings(engine, paths, ceilings, *, extended):
+def _direct_seconds(paths):
+    return len(paths) * (_DIRECT_SAMPLES + 1) * _LEGACY_SELECT_MS / 1000
+
+
+async def _legacy_timings(engine, paths, ceilings, *, extended, direct=False):
     schema = await _legacy_schema(engine)
     if schema["missing_legacy_indexes"] or schema["missing_load_statistics"]:
         return {"status": "unavailable", "cause": "legacy_fixture_schema", "schema": schema}
     async with engine.connect() as raw:
         observer = await raw.execution_options(isolation_level="AUTOCOMMIT")
-        runner = _LegacySamples(observer)
+        dsn = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+        runner = _LegacySamples(observer, dsn)
         handlers = (("before_cursor_execute", runner.statement_started),
                     ("after_cursor_execute", runner.statement_finished))
         for event, handler in handlers:
             sa.event.listen(engine.sync_engine, event, handler)
         try:
-            readings, budget = await _measure_legacy_paths(paths, ceilings, runner, extended)
+            if direct:
+                readings = await _measure_direct_paths(paths, runner)
+                budget = _direct_seconds(paths)
+            else:
+                readings, budget = await _measure_legacy_paths(paths, ceilings, runner, extended)
         finally:
             for event, handler in handlers:
                 sa.event.remove(engine.sync_engine, event, handler)
     return {"status": "measured", "paths": readings, "read_activity": runner.activity,
             "comparison_budget_seconds": budget, "schema": schema}
+
+
+async def _measure_direct_paths(paths, runner):
+    runs = {name: [] for name in paths}
+    randomizer = Random(71223)
+    for _ in range(_DIRECT_SAMPLES + 1):
+        order = list(paths)
+        randomizer.shuffle(order)
+        for name in order:
+            runs[name].append(await runner.sample(name, paths[name], _LEGACY_SELECT_MS))
+    results = {}
+    for name, (warmup, *samples) in runs.items():
+        complete = sorted(sample["elapsed_ms"] for sample in samples if sample["status"] == "ok")
+        censored = sum(sample["status"] == "censored" for sample in samples)
+        evidence = {"observations": samples, "samples": len(samples), "completed": len(complete),
+                    "censored": censored, "warmup": warmup["status"], "bound_ms": _LEGACY_SELECT_MS}
+        if len(complete) >= _DIRECT_SAMPLES - 1:
+            p95 = complete[ceil(0.95 * len(complete)) - 1]
+            results[name] = {**evidence, "status": "completed", "p95_ms": p95}
+        elif len(complete) + censored == _DIRECT_SAMPLES:
+            results[name] = {**evidence, "status": "censored",
+                             "p95_lower_bound_ms": _LEGACY_SELECT_MS}
+        else:
+            results[name] = {**evidence, "status": "unknown", "cause": "baseline_indeterminate"}
+    return results
 
 
 async def _measure_legacy_paths(paths, ceilings, runner, extended):
@@ -548,7 +659,7 @@ async def _measure_completing_paths(paths, measurable, runner, randomizer, exten
             if remaining_ms < 1:
                 sample = {"status": "unknown", "cause": "comparison_deadline"}
             else:
-                sample = await runner.sample(name, paths[name], remaining_ms)
+                sample = await runner.sample(name, paths[name], remaining_ms, account_work=False)
             if sample["status"] != "ok":
                 results[name] = {**measurable[name], "status": "unknown",
                                  "cause": sample.get("cause", sample["status"]),
