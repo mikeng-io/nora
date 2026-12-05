@@ -19,6 +19,7 @@ from nora.memory import GraphReadBudget, GraphReadTime
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.pass_declarations import declaration
+from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.memory.wire import graph_query_engine
 from nora.testing.memory_index import FakeQueryEmbedder
@@ -27,7 +28,12 @@ from tests.fixtures.graph_query_cases import (
     request_cases_from_template,
     request_foreground_templates,
 )
-from tests.fixtures.graph_query_legacy import legacy_request_receipt
+from tests.fixtures.graph_query_legacy import (
+    REQUEST_CEILINGS_MS,
+    REQUEST_STABILITY_PATHS,
+    WALL_STABILITY_SAMPLES,
+    legacy_request_receipt,
+)
 from tests.fixtures.graph_query_measurements import (
     _assert_request_work_growth,
     _p95,
@@ -349,7 +355,7 @@ async def test_approximate_vector_cost_does_not_follow_scope_size(scenario, reco
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     store = graph_query_engine(scenario.engine, access, lineage)
     retrieval = SqlRetrieval(scenario.engine, access, lineage, RECALL_MODEL)
-    measured, oracles = {}, {}
+    measured, oracles, vacuum_seconds = {}, {}, {}
     for size in (DENSE_FIXTURE_ROWS, 10 * DENSE_FIXTURE_ROWS):
         async with scenario.engine.begin() as conn:
             definition = await _remove_vector_index(conn)
@@ -367,6 +373,11 @@ async def test_approximate_vector_cost_does_not_follow_scope_size(scenario, reco
         async with scenario.engine.begin() as conn:
             await fixture_vector_index_ddl(conn, definition)
         await _analyze_graph_query_tables(scenario.engine, reader_indexes=True)
+        started = perf_counter()
+        async with scenario.engine.connect() as conn:
+            maintenance = await conn.execution_options(isolation_level="AUTOCOMMIT")
+            await maintenance.exec_driver_sql("VACUUM (ANALYZE, TRUNCATE FALSE) graph_search")
+        vacuum_seconds[size] = perf_counter() - started
         [oracle] = await exact_vector_rankings(store, [vector], RECALL_MODEL)
         assert len(oracle) == size
         oracles[size] = next(iter(oracle))
@@ -387,7 +398,9 @@ async def test_approximate_vector_cost_does_not_follow_scope_size(scenario, reco
                 scenario.engine, retrieval, vector, bounds,
             ), "p95_ms": timings[name]} for name, bounds in occasions.items()})
         measured[size] = reads
-    record_property("dense_scope_growth", json.dumps({"plans": measured, "oracles": oracles}))
+    record_property("dense_scope_growth", json.dumps({
+        "plans": measured, "oracles": oracles, "vacuum_seconds": vacuum_seconds,
+    }))
     assert len(set(oracles.values())) == 1, oracles
     for first, grown in zip(*measured.values(), strict=True):
         for occasion in first:
@@ -397,8 +410,16 @@ async def test_approximate_vector_cost_does_not_follow_scope_size(scenario, reco
                 assert "idx_graph_search_embedding_256" in read["indexes"], read
                 assert all(scan["type"] != "Seq Scan" for scan in read["plans"]), read
                 assert read["temp_read"] == read["temp_written"] == 0, read
+                [probe] = [scan for scan in read["plans"]
+                           if scan["index"] == "idx_graph_search_vector_room_key"
+                           and scan["rows_after_filter"]]
+                assert probe["type"] == "Index Only Scan" and probe["heap_fetches"] == 0, probe
+                assert probe["rows"] == EXACT_VECTOR_SCOPE_ROWS + 1, probe
             assert after["rows"] <= 1.25 * before["rows"], (occasion, before, after)
             assert after["buffers"] <= 1.25 * before["buffers"], (occasion, before, after)
+            assert after["scope_probe_buffers"] <= 1.25 * before["scope_probe_buffers"], (
+                occasion, before, after,
+            )
             assert max(before["p95_ms"], after["p95_ms"]) <= 200, (occasion, before, after)
             assert after["p95_ms"] <= max(1.25 * before["p95_ms"], before["p95_ms"] + 10), (
                 occasion, before, after,
@@ -453,11 +474,7 @@ async def test_late_foreground_heap_scatter(scenario, size, record_property):
 
 @pytest.mark.parametrize("size", tuple(REQUEST_SHAPES))
 async def test_graph_request_path_p95(scenario, size, record_property):
-    ceilings_ms = {
-        "anchors": 100, "exact": 75, "lexical": 200, "walk": 250, "later": 150, "load": 200,
-        "retrieval": 1000, "called": 1500, "debrief": 1500, "wake": 1500, "review": 1500,
-        "system_as_of": 1000, "sparse_visibility": 500, "common_term": 500,
-    }
+    ceilings_ms = REQUEST_CEILINGS_MS
     variants = {}
     work = {}
     legacy = {}
@@ -477,7 +494,7 @@ async def test_graph_request_path_p95(scenario, size, record_property):
                     cases = await request_cases(world, setup)
                 await _analyze_graph_query_tables(db, reader_indexes=True)
                 cut = None
-            variants[multiplier] = await _p95(cases)
+            variants[multiplier] = await _p95(cases, more_samples=REQUEST_STABILITY_PATHS)
             work[multiplier] = await _request_work(db, cases)
             legacy[multiplier] = await legacy_request_receipt(db, setup[2], setup[3], cut=cut)
     deltas = {name: variants[10][name] - variants[1][name] for name in ceilings_ms}
@@ -500,14 +517,19 @@ async def test_graph_request_path_p95(scenario, size, record_property):
         first, larger = variants[1][name], variants[10][name]
         assert first <= ceiling and larger <= ceiling, (name, first, larger)
         assert larger <= max(1.25 * first, first + 10), (name, first, larger)
-    for readings in legacy.values():
+    for multiplier, measurements in work.items():
+        assert measurements["called"]["statements"] <= 20, (multiplier, measurements["called"])
+        assert measurements["debrief"]["statements"] <= 10, (multiplier, measurements["debrief"])
+    for multiplier, readings in legacy.items():
         assert readings["status"] == "measured", readings
-        assert all(
-            path["status"] != "parity_failed" for path in readings["paths"].values()
-        ), readings
+        assert set(readings["paths"]) == set(ceilings_ms), readings
+        for name, path in readings["paths"].items():
+            assert path["status"] in {"completed", "censored"}, (multiplier, name, path)
+            if path["status"] == "censored":
+                assert ratio_bounds[multiplier][name] < 1.0, (multiplier, name, path)
+            else:
+                samples = WALL_STABILITY_SAMPLES if name in REQUEST_STABILITY_PATHS else 30
+                assert path["completed"] == samples, (multiplier, name, path)
     assert all(ratio <= 1.0 for row in ratios.values() for ratio in row.values()), ratios
-    assert all(
-        bound <= 1.0 for row in ratio_bounds.values() for bound in row.values()
-    ), ratio_bounds
     _assert_request_work_growth(growth)
 

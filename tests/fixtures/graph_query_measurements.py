@@ -12,19 +12,26 @@ from time import perf_counter
 
 import sqlalchemy as sa
 
+from tests.fixtures.graph_query_legacy import WALL_STABILITY_SAMPLES
+
 _request = ContextVar[object | None]("graph_cost_request", default=None)
 _Run = Callable[[], Awaitable[None]]
 _WARMUPS = 5
 _SAMPLES = 30
 
 
-async def _p95(cases: Mapping[str, _Run]) -> dict[str, float]:
+async def _p95(
+    cases: Mapping[str, _Run], *, more_samples: frozenset[str] = frozenset(),
+) -> dict[str, float]:
     randomizer = Random(71223)
     samples: dict[str, list[float]] = {name: [] for name in cases}
+    counts = {name: WALL_STABILITY_SAMPLES if name in more_samples else _SAMPLES for name in cases}
     order = list(cases)
-    for attempt in range(_WARMUPS + _SAMPLES):
+    for attempt in range(_WARMUPS + max(counts.values())):
         randomizer.shuffle(order)
         for name in order:
+            if attempt >= _WARMUPS + counts[name]:
+                continue
             start = perf_counter()
             await cases[name]()
             elapsed = 1000 * (perf_counter() - start)

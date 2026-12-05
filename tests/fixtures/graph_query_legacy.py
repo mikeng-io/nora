@@ -4,22 +4,40 @@ import asyncio
 import io
 import json
 import os
+import re
 import sys
 import tarfile
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import replace
 from datetime import UTC, datetime
 from math import ceil
 from pathlib import Path
 from random import Random
 from tempfile import TemporaryDirectory
-from time import perf_counter
+from time import perf_counter, process_time
+
+import sqlalchemy as sa
+
+from nora.memory.domain.retrieval import RetrievalUnavailableError
 
 _LEGACY_REVISION = "e4f59b713c2fc38f95bda385cf656b16572cdd8f"
 _LEGACY_SELECT_MS = 8000
 _LEGACY_BATCH_SECONDS = 285
 _WARMUPS = 5
 _SAMPLES = 30
+_BOUND_SAMPLES = 5
+WALL_STABILITY_SAMPLES = 200
+REQUEST_STABILITY_PATHS = frozenset({"debrief", "retrieval", "sparse_visibility", "wake"})
+REQUEST_CEILINGS_MS = {
+    "anchors": 100, "exact": 75, "lexical": 200, "walk": 250, "later": 150, "load": 200,
+    "retrieval": 1000, "called": 1500, "debrief": 1500, "wake": 1500, "review": 1500,
+    "system_as_of": 1000, "sparse_visibility": 500, "common_term": 500,
+}
+_LEGACY_GRAPH_TABLES = (
+    "registry", "graph_search", "row_history", "claim", "entity", "edge", "intention",
+    "messages", "source_health",
+)
 _SCRIPT = Path(__file__).resolve()
 _ROOT = _SCRIPT.parents[2]
 
@@ -28,9 +46,9 @@ async def legacy_vector_receipt(engine):
     return await _legacy_receipt(engine, "vector")
 
 
-async def legacy_request_receipt(engine, native, now, *, cut=None):
+async def legacy_request_receipt(engine, native, now, *, cut=None, paths=None):
     return await _legacy_receipt(engine, "requests", {
-        "native": native, "clock": now.isoformat(), "cut": cut,
+        "native": native, "clock": now.isoformat(), "cut": cut, "paths": paths,
     })
 
 
@@ -62,7 +80,15 @@ async def _legacy_receipt(engine, mode, inputs=None):
                  "NORA_GRAPH_PROBE_DATABASE": engine.url.render_as_string(hide_password=False)},
         )
         try:
-            async with asyncio.timeout(300):
+            # Only the explicit selector invokes this reader comparison.
+            ceilings = REQUEST_CEILINGS_MS if mode == "requests" else dict.fromkeys(
+                ("main", "small_room", "dm"), 200,
+            )
+            if inputs and inputs.get("paths"):
+                ceilings = {name: ceilings[name] for name in inputs["paths"]}
+            extended = REQUEST_STABILITY_PATHS if mode == "requests" else ceilings.keys()
+            comparison_seconds = _screen_seconds(ceilings) + _completion_seconds(ceilings, extended)
+            async with asyncio.timeout(comparison_seconds + 15):
                 result, errors = await process.communicate()
         except TimeoutError:
             process.kill()
@@ -103,9 +129,12 @@ async def _read_legacy_vector():
 
             return run
 
-        return {"status": "measured", "rooms": await _legacy_timings({
-            label: vector_path(room) for label, room in rooms.items()
-        })}
+        cases = {label: vector_path(room) for label, room in rooms.items()}
+        measurements = await _legacy_timings(
+            world.engine, cases, dict.fromkeys(cases, 200), extended=cases.keys(),
+        )
+        measurements["rooms"] = measurements.pop("paths")
+        return measurements
 
 
 async def _read_legacy_requests():
@@ -194,7 +223,11 @@ async def _read_legacy_requests():
             "load": load, "retrieval": retrieve, "system_as_of": historical,
             "sparse_visibility": sparse, "common_term": common,
         })
-        return {"status": "measured", "paths": await _legacy_timings(cases)}
+        if requested := json.loads(os.environ["NORA_GRAPH_PROBE_INPUTS"]).get("paths"):
+            cases = {name: cases[name] for name in requested}
+        return await _legacy_timings(
+            world.engine, cases, REQUEST_CEILINGS_MS, extended=REQUEST_STABILITY_PATHS,
+        )
 
 
 async def _legacy_consumer_cases(world):
@@ -290,50 +323,244 @@ async def _legacy_consumer_cases(world):
             "wake": wake_read, "review": review_read}
 
 
-async def _legacy_timings(paths):
+def _legacy_indexes():
+    baseline = Path("tests/infra/pg_schema_baseline.sql").read_text()
+    return set(re.findall(
+        r"^CREATE (?:UNIQUE )?INDEX (\S+) ON public\.", baseline, re.MULTILINE,
+    ))
+
+
+async def _legacy_schema(engine):
+    expected = await asyncio.to_thread(_legacy_indexes)
+    async with engine.connect() as conn:
+        valid = set(await conn.scalars(sa.text("""
+            SELECT i.relname FROM pg_index x
+            JOIN pg_class i ON i.oid = x.indexrelid
+            WHERE x.indisvalid AND x.indisready AND x.indislive
+              AND i.relnamespace = 'public'::regnamespace
+        """)))
+        analyzed = set(await conn.scalars(sa.text("""
+            SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace
+              AND c.reltuples >= 0 AND c.relname = ANY(CAST(:tables AS text[]))
+        """), {"tables": list(_LEGACY_GRAPH_TABLES)}))
+    return {"valid_legacy_indexes": sorted(expected & valid),
+            "missing_legacy_indexes": sorted(expected - valid),
+            "tables_with_load_statistics": sorted(analyzed),
+            "missing_load_statistics": sorted(set(_LEGACY_GRAPH_TABLES) - analyzed)}
+
+
+class _LegacySamples:
+    def __init__(self, observer):
+        self.observer = observer
+        self.current = ContextVar("legacy_cost_sample", default=None)
+        self.request = None
+        self.backends = {}
+        self.completions = []
+        self.activity = {}
+
+    def statement_started(self, conn, cursor, sql, args, context, many):
+        if self.request is not None and self.current.get() is self.request:
+            driver = conn.connection.driver_connection
+            self.backends[driver.get_server_pid()] = driver
+
+    def statement_finished(self, conn, cursor, sql, args, context, many):
+        if self.request is not None and self.current.get() is self.request:
+            self.completions.append(perf_counter())
+
+    async def sample(self, name, path, window_ms):
+        self.backends.clear()
+        self.completions.clear()
+        start, cpu = perf_counter(), process_time()
+        self.request = object()
+        token = self.current.set(self.request)
+        try:
+            task = asyncio.create_task(_timed_path(path))
+        finally:
+            self.current.reset(token)
+        try:
+            await asyncio.wait({task}, timeout=window_ms / 1000)
+            boundary = perf_counter()
+            used_cpu = 1000 * (process_time() - cpu)
+            if task.done():
+                status, finished = task.result()
+                if 1000 * (finished - start) < window_ms:
+                    return {"status": status, "elapsed_ms": 1000 * (finished - start),
+                            "client_cpu_ms": used_cpu,
+                            "completed_statements": len(self.completions)}
+            awaiting = _await_chain(task)
+            completions = [stamp for stamp in self.completions if stamp <= boundary]
+            started = perf_counter()
+            states = await self._read_states(tuple(self.backends))
+            self.activity.setdefault(name, []).extend(states)
+            recent = bool(completions and 1000 * (boundary - completions[-1]) <= window_ms / 5)
+            active = any(row["state"] == "active" and row["wait_event_type"] != "Lock"
+                         for row in states)
+            lock_wait = any(row["wait_event_type"] == "Lock" for row in states)
+            valid = not lock_wait and (active or recent or used_cpu >= window_ms / 2)
+            witnessed_ms = 1000 * (perf_counter() - started)
+            started = perf_counter()
+            await self._cancel_request(task)
+            return {"status": "censored" if valid else "unknown",
+                    "cause": "request_deadline" if valid else "no_work_at_deadline",
+                    "elapsed_ms": 1000 * (boundary - start), "client_cpu_ms": used_cpu,
+                    "completed_statements": len(completions), "recent_completion": recent,
+                    "database_states": states, "awaiting": awaiting,
+                    "state_probe_ms": witnessed_ms,
+                    "cleanup_ms": 1000 * (perf_counter() - started)}
+        finally:
+            self.request = None
+            if not task.done():
+                task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    async def _cancel_request(self, task):
+        if task.done():
+            return
+        # Capture the work witness first, then cancel its active backend on
+        # the disposable fixture. A large aborted read can otherwise keep the
+        # connection's Python cancellation handshake busy past the next slot.
+        if self.backends:
+            await self.observer.execute(sa.text("""
+                SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+                WHERE pid = ANY(CAST(:pids AS integer[])) AND state = 'active'
+            """), {"pids": list(self.backends)})
+        _, pending = await asyncio.wait({task}, timeout=0.25)
+        if pending:
+            task.cancel()
+            for driver in self.backends.values():
+                driver.terminate()
+        with suppress(asyncio.CancelledError):
+            await task
+
+    async def _read_states(self, pids):
+        if not pids:
+            return []
+        states = (await self.observer.execute(sa.text("""
+            SELECT pid, state, wait_event_type, wait_event,
+                   extract(epoch FROM clock_timestamp() - state_change)::float8 AS state_seconds
+            FROM pg_stat_activity WHERE pid = ANY(CAST(:pids AS integer[])) ORDER BY pid
+        """), {"pids": list(pids)})).mappings()
+        return [dict(row) for row in states]
+
+
+async def _timed_path(path):
+    try:
+        positive = await path()
+    except (sa.exc.DBAPIError, RetrievalUnavailableError) as exc:
+        return f"legacy_{type(exc).__name__}", perf_counter()
+    return "ok" if positive else "parity_failed", perf_counter()
+
+
+def _await_chain(task):
+    awaiting = task.get_coro()
+    location = []
+    while awaiting is not None:
+        frame = getattr(awaiting, "cr_frame", None) or getattr(awaiting, "gi_frame", None)
+        if frame is not None:
+            location.append(f"{Path(frame.f_code.co_filename).name}:{frame.f_lineno} "
+                            f"{frame.f_code.co_name}")
+        awaiting = getattr(awaiting, "cr_await", None) or getattr(awaiting, "gi_yieldfrom", None)
+    return location
+
+
+def _screen_seconds(ceilings):
+    return (_BOUND_SAMPLES + 1) * sum(ceilings.values()) / 1000 + 30
+
+
+def _completion_seconds(ceilings, extended):
+    return max(_LEGACY_BATCH_SECONDS, sum(
+        ceiling * (_WARMUPS + (WALL_STABILITY_SAMPLES if name in extended else _SAMPLES))
+        for name, ceiling in ceilings.items()
+    ) / 1000 + 30)
+
+
+async def _legacy_timings(engine, paths, ceilings, *, extended):
+    schema = await _legacy_schema(engine)
+    if schema["missing_legacy_indexes"] or schema["missing_load_statistics"]:
+        return {"status": "unavailable", "cause": "legacy_fixture_schema", "schema": schema}
+    async with engine.connect() as raw:
+        observer = await raw.execution_options(isolation_level="AUTOCOMMIT")
+        runner = _LegacySamples(observer)
+        handlers = (("before_cursor_execute", runner.statement_started),
+                    ("after_cursor_execute", runner.statement_finished))
+        for event, handler in handlers:
+            sa.event.listen(engine.sync_engine, event, handler)
+        try:
+            readings, budget = await _measure_legacy_paths(paths, ceilings, runner, extended)
+        finally:
+            for event, handler in handlers:
+                sa.event.remove(engine.sync_engine, event, handler)
+    return {"status": "measured", "paths": readings, "read_activity": runner.activity,
+            "comparison_budget_seconds": budget, "schema": schema}
+
+
+async def _measure_legacy_paths(paths, ceilings, runner, extended):
     randomizer = Random(71223)
     order = list(paths)
-    samples = {name: [] for name in paths}
-    outcomes = {}
-    deadline = perf_counter() + _LEGACY_BATCH_SECONDS
-    for attempt in range(_WARMUPS + _SAMPLES):
+    warmups = {}
+    bound = {name: [] for name in order}
+    budget = _screen_seconds({name: ceilings[name] for name in paths})
+    deadline = perf_counter() + budget
+    for attempt in range(_BOUND_SAMPLES + 1):
         randomizer.shuffle(order)
         for name in order:
-            if name in outcomes:
-                continue
-            if perf_counter() >= deadline:
-                outcomes[name] = _censored(samples[name], "batch_deadline")
-                continue
-            started = perf_counter()
-            try:
-                async with asyncio.timeout(_LEGACY_SELECT_MS / 1000):
-                    positive = await paths[name]()
-            except TimeoutError:
-                outcomes[name] = {
-                    **_censored(samples[name], "read_deadline", timed_out=attempt >= _WARMUPS),
-                    "bound_ms": _LEGACY_SELECT_MS, "positive": attempt,
-                }
-                continue
-            if not positive:
-                outcomes[name] = {"status": "parity_failed", "completed": len(samples[name])}
+            reading = await runner.sample(name, paths[name], ceilings[name]) if (
+                perf_counter() < deadline
+            ) else {"status": "unknown", "cause": "comparison_deadline"}
+            if attempt == 0:
+                warmups[name] = reading["status"]
+            else:
+                bound[name].append(reading)
+    readings = {}
+    measurable = {}
+    for name, runs in bound.items():
+        evidence = {"bound_ms": ceilings[name], "samples": len(runs), "observations": runs,
+                    "censored": sum(sample["status"] == "censored" for sample in runs),
+                    "warmup": warmups[name]}
+        if evidence["censored"] == _BOUND_SAMPLES:
+            readings[name] = {**evidence, "status": "censored",
+                              "p95_lower_bound_ms": ceilings[name]}
+        elif any(sample["status"] == "ok" for sample in runs):
+            measurable[name] = evidence
+        else:
+            readings[name] = {**evidence, "status": "unknown", "cause": "baseline_indeterminate"}
+    if measurable:
+        readings.update(await _measure_completing_paths(
+            paths, measurable, runner, randomizer, extended,
+        ))
+    return readings, budget
+
+
+async def _measure_completing_paths(paths, measurable, runner, randomizer, extended):
+    deadline = perf_counter() + _completion_seconds(
+        {name: entry["bound_ms"] for name, entry in measurable.items()}, extended,
+    )
+    counts = {name: WALL_STABILITY_SAMPLES if name in extended else _SAMPLES for name in measurable}
+    samples = {name: [] for name in measurable}
+    results = {}
+    for attempt in range(_WARMUPS + max(counts.values())):
+        order = [name for name, count in counts.items()
+                 if name not in results and attempt < _WARMUPS + count]
+        randomizer.shuffle(order)
+        for name in order:
+            remaining_ms = max(0, min(_LEGACY_SELECT_MS, 1000 * (deadline - perf_counter())))
+            if remaining_ms < 1:
+                sample = {"status": "unknown", "cause": "comparison_deadline"}
+            else:
+                sample = await runner.sample(name, paths[name], remaining_ms)
+            if sample["status"] != "ok":
+                results[name] = {**measurable[name], "status": "unknown",
+                                 "cause": sample.get("cause", sample["status"]),
+                                 "completed": len(samples[name]), "timing_stop": sample}
             elif attempt >= _WARMUPS:
-                samples[name].append(1000 * (perf_counter() - started))
-    return {name: outcomes[name] if name in outcomes else {
-        "status": "completed", "completed": len(values), "positive": _WARMUPS + _SAMPLES,
-        "p95_ms": sorted(values)[ceil(0.95 * len(values)) - 1],
-    } for name, values in samples.items()}
-
-
-def _censored(samples, reason, *, timed_out=False):
-    known = [*samples, _LEGACY_SELECT_MS] if timed_out else samples
-    # Two measured lower bounds suffice for the 29th of 30 ordered samples.
-    # A timed-out warm-up supplies no bound on that statistic.
-    rank_from_tail = _SAMPLES - ceil(0.95 * _SAMPLES) + 1
-    worst = sorted(known, reverse=True)
-    lower = worst[rank_from_tail - 1] if len(worst) >= rank_from_tail else None
-    return {"status": "censored", "cause": reason, "completed": len(samples),
-            "p95_lower_bound_ms": lower}
-
+                samples[name].append(sample["elapsed_ms"])
+    for name, values in samples.items():
+        if name not in results:
+            p95 = sorted(values)[ceil(0.95 * len(values)) - 1]
+            results[name] = {**measurable[name], "status": "completed", "completed": len(values),
+                             "positive": _WARMUPS + len(values), "p95_ms": p95}
+    return results
 
 if __name__ == "__main__":
     probe = _read_legacy_requests if os.environ["NORA_GRAPH_PROBE_MODE"] == "requests" else (
