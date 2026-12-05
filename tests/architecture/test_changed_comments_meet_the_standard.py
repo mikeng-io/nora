@@ -365,6 +365,23 @@ def test_base_ref_requires_an_explicit_base(repo, capsys):
     assert "--base-ref requires --base" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("ref", ["refs/heads/master", "origin/master"])
+def test_a_qualified_master_ref_still_enforces(repo, ref):
+    _stage(repo, "sample.py", LONG_BLOCK)
+    _git(repo, "commit", "-qm", "add comments")
+    assert main(["--base", "HEAD^", "--base-ref", ref], root=repo) == 1
+
+
+@pytest.mark.parametrize("ref", ["", "   ", " master", "feature branch"])
+def test_a_blank_or_padded_target_branch_is_an_error(repo, capsys, ref):
+    _stage(repo, "sample.py", LONG_BLOCK)
+    _git(repo, "commit", "-qm", "add comments")
+    with pytest.raises(SystemExit) as exc:
+        main(["--base", "HEAD^", "--base-ref", ref], root=repo)
+    assert exc.value.code == 2
+    assert "--base-ref must name a branch" in capsys.readouterr().err
+
+
 def test_warning_escapes_path_as_one_annotation_property(repo, capsys):
     _stage(repo, "comma,percent%::name\n::error.py", LONG_BLOCK)
     _git(repo, "commit", "-qm", "add comments in a path with delimiters")

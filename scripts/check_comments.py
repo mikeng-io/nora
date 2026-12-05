@@ -451,6 +451,9 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
         parser.error("specify --base, --staged or --report")
     if args.base_ref is not None and args.base is None:
         parser.error("--base-ref requires --base")
+    if args.base_ref is not None and (not args.base_ref or any(map(str.isspace, args.base_ref))):
+        parser.error("--base-ref must name a branch")
+    targets_master = args.base_ref is None or args.base_ref.rsplit("/", 1)[-1] == "master"
     base = None if args.staged else args.base if args.base is not None else "HEAD^"
     try:
         report = args.report or bool(os.environ.get("GITHUB_STEP_SUMMARY"))
@@ -459,7 +462,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
             base,
             report=report,
             report_only=args.report,
-            warn_only=args.base_ref not in (None, "master"),
+            warn_only=not targets_master,
         )
     except (ValueError, OSError, RecursionError) as exc:
         print(f"check_comments: {exc}", file=sys.stderr)

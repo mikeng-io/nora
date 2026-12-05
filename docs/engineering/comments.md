@@ -70,8 +70,9 @@ as “no longer than three lines” states a bound.
   `python -m scripts.check_comments --base REV` to check changes since the common
   ancestor. Pre-commit enforces on every branch. The pull-request check gates
   `master` and reports violations as annotations and job-summary warnings on
-  other targets passed via `--base-ref NAME`. Without that option the check
-  enforces. Exit 2 always marks an unreadable, unparseable, or unresolved input.
+  other targets passed via `--base-ref NAME`. Without that option, or when the
+  name's last segment is `master`, the check enforces. A blank name is an error.
+  Exit 2 always marks an unreadable, unparseable, or unresolved input.
 - Add `--report` for measurement only. With no revision or index argument it
   compares the current commit with its first parent. The report counts non-blank
   inserted and replacement lines per language, including full-line comments
