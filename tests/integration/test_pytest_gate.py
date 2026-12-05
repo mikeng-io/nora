@@ -339,20 +339,37 @@ def test_setup_plan_leaves_the_unstarted_pg_container_unmeasured(tmp_path):
         @pytest.fixture(scope='session')
         def _pg_container():
             yield object()
+
+        @pytest.fixture
+        def pg_url():
+            return 'postgresql://generated'
     """))
     (root / "test_generated.py").write_text(textwrap.dedent("""
         from pathlib import Path
 
-        def test_it(_pg_container):
+        def test_pg_url(pg_url):
+            assert pg_url == 'postgresql://generated'
+
+        def test_it(_pg_container, pg_url):
             Path('body-ran').write_text('ran')
     """))
 
-    result = _pytest(root, "--setup-plan")
+    normal = _pytest(root, "test_generated.py::test_pg_url")
+
+    assert normal.returncode == 0, normal.stdout + normal.stderr
+    normal_receipt, = (root / ".git").glob("nora-test-cost-*.json")
+    normal_phase, = json.loads(normal_receipt.read_text())["phases"]
+    assert normal_phase["selected_count"] == 1
+    assert normal_phase["fixture_setups"] == {"pg_url": 1}
+
+    result = _pytest(root, "--setup-plan", "test_generated.py::test_it")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "SETUP    S _pg_container" in result.stdout
+    assert "SETUP    F pg_url" in result.stdout
     assert not (root / "body-ran").exists()
-    receipt, = (root / ".git").glob("nora-test-cost-*.json")
+    receipt, = (path for path in (root / ".git").glob("nora-test-cost-*.json")
+                if path != normal_receipt)
     phase, = json.loads(receipt.read_text())["phases"]
     assert phase["selected_count"] == 1
     assert phase["fixture_setups"] == {}
