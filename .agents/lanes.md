@@ -14,7 +14,9 @@ same bar as the lane it replaces.
 | builder of a design-bearing slice | GPT-6.2 Sol xhigh (`codex`); small edits stay with the orchestrator | Claude Sonnet 5.5 high |
 | builder of mechanical work: deletions, documentation, data ports, small repairs | Devin SWE-2.1 (`acpRegistry_devin`, `swe-2-1-medium`, thought level high) | GPT-6.2 Sol high (`codex`) |
 | reviewer of a change | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`) | GPT-6.2 Sol high (`codex`); Kimi K3.1 Pro (`kimi-code/k3.1-pro`) |
+| security reviewer of a change: a separate fresh session from the code reviewer | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`) | GPT-6.2 Sol high (`codex`); Kimi K3.1 Pro (`kimi-code/k3.1-pro`) |
 | reviewer of a brief and plan | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`) | GPT-6.2 Sol high (`codex`); Kimi K3.1 Pro (`kimi-code/k3.1-pro`) |
+| devil's advocate on a brief, design or architecture verdict (advisory; may share an author's vendor) | Claude Sonnet 5.5 high (fresh session) | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`) |
 | adversarial review of a prompt or doctrine | DeepSeek V4.1 Flash (Nora's production model) | — |
 
 - A fallback replaces a lane that is out of quota, errors twice, or returns no
