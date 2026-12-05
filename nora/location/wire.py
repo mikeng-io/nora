@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from nora.agent.whereis import Circle, circles_from_persons
@@ -15,6 +15,9 @@ from nora.location.adapters.tools import build as _build
 
 
 def tool_specs(deps):
+    if isinstance(deps.mobility, SqlMobilityStore):
+        unit = deps._unit()
+        deps = replace(deps, mobility=deps.mobility.for_audience(unit) if unit else None)
     return _build(deps)
 
 

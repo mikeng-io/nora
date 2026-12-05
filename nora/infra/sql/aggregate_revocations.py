@@ -48,13 +48,14 @@ def build_needs_rebuild(build: Any) -> sa.ColumnElement[bool]:
 def held_mobility_windows(
     scope: Callable[[sa.Table], sa.ColumnElement[bool]],
     subject: str, arm: str, start: int, end: int,
+    *, unit: str | None = None,
 ) -> sa.Select[tuple[int, int]]:
     statements = []
     for table, start_key, end_key in _MOBILITY_WINDOWS[arm]:
         lo, hi = table.c[start_key], table.c[end_key]
         statements.append(sa.select(lo.label("lo"), hi.label("hi")).where(
             scope(table), table.c.subject_id == subject, lo < end, hi >= start,
-            aggregate_unavailable(table),
+            aggregate_unavailable(table, unit=unit),
         ))
     windows = sa.union(*statements).subquery()
     return sa.select(windows.c.lo, windows.c.hi).order_by(windows.c.lo, windows.c.hi).limit(40)
