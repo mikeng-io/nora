@@ -323,8 +323,14 @@ def release_eligible(repo: Path, event: dict) -> bool:
         "GITHUB_REPOSITORY"
     ):
         return False
+    return _release_diff(repo, base.get("sha", ""), head.get("sha", ""))
+
+
+def _release_diff(repo: Path, base: str, head: str) -> bool:
+    if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head)):
+        return False
     try:
-        range_ = f"{base['sha']}...{head['sha']}"
+        range_ = f"{base}...{head}"
         entries = _diff_entries(repo, range_)
         if not entries or any(
             status != "M" or src_mode != "100644" or dst_mode != "100644"
@@ -334,13 +340,21 @@ def release_eligible(repo: Path, event: dict) -> bool:
         if any(path not in _RELEASE_FILES for path, *_ in entries):
             return False
         for path, *_ in entries:
-            old = _git(repo, "show", f"{base['sha']}:{path}")
-            new = _git(repo, "show", f"{head['sha']}:{path}")
+            old = _git(repo, "show", f"{base}:{path}")
+            new = _git(repo, "show", f"{head}:{path}")
             if not _release_semantic(repo, range_, path, old, new):
                 return False
     except Exception:  # noqa: BLE001 - an unreadable diff is never eligible
         return False
     return True
+
+
+def complete_on_push(
+    repo: Path, event: dict, paths: list[str], *, docs_only: bool,
+) -> bool:
+    return bool(paths) and not docs_only and not _release_diff(
+        repo, event["before"], event["after"],
+    )
 
 
 def base_run_verdict(runs: list[dict]) -> str:
@@ -557,14 +571,19 @@ def _check_ledger(repo: Path, base: str) -> int:
 
 
 def _change_reached(repo: Path):
-    if os.environ["GITHUB_REF"] == "refs/heads/master":
-        base = "HEAD^1"
+    event_name = os.environ.get("GITHUB_EVENT_NAME")
+    if event_name == "schedule":
+        return affected_tests.ALL
+    if event_name == "push":
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+        paths = changed_paths(event, repo)
     else:
-        base = _git(repo, "merge-base", "origin/master", "HEAD").strip()
-    diff = _git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD")
+        base = ("HEAD^1" if os.environ["GITHUB_REF"] == "refs/heads/master"
+                else _git(repo, "merge-base", "origin/master", "HEAD").strip())
+        diff = _git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD")
+        paths = list(filter(None, diff.split("\0")))
     testmon_record.fetch(repo)
-    selected = affected_tests.select(list(filter(None, diff.split("\0"))), repo)
-    return selected
+    return affected_tests.select(paths, repo)
 
 
 def _write_run_report(lines: list[str]) -> None:
@@ -593,6 +612,8 @@ def _candidate_lines(
                     day, reports.attempts(run), _ledger_at(repo, run["head_sha"]),
                 )
             except _LEDGER_ERRORS as exc:
+                if run["event"] == "push" and not reports.shards_requested(run["id"]):
+                    continue
                 print(f"known-red history unavailable for run {run['id']}: {exc}")
                 past = ci_ledger.RunResult(day, set(), set())
             history.append(past)
@@ -606,16 +627,17 @@ def _candidate_lines(
 
 
 def _verify_complete(repo: Path, plan: dict[str, bool], needs: dict) -> bool:
-    backend = needs.get("ory", {})
+    sharded = needs.get("complete-plan", {}).get("result") not in (None, "skipped")
+    backend = needs.get("complete-record" if sharded else "ory", {})
     outputs = backend.get("outputs", {})
     if backend.get("result") != "success":
         _write_run_report([
             "### Backend ledger", "Unavailable: backend job had an infrastructure failure.",
         ])
         return False
-    attempt = int(outputs["acceptance_attempt"])
+    attempt = int(outputs["attempt" if sharded else "acceptance_attempt"])
     entries = ci_ledger.parse_ledger((repo / ci_ledger.LEDGER).read_text())
-    attempts = ci_ledger.downloaded_attempts(repo / "backend-reports", attempt)
+    attempts = ci_ledger.downloaded_attempts(repo / "backend-reports", attempt, sharded=sharded)
     selection = functools.cache(lambda: _change_reached(repo))
     verdict = ci_ledger.compare_attempts(
         attempts, entries, lambda node: _covered(selection(), node.split("::", 1)[0]),
@@ -645,11 +667,44 @@ _LEDGER_ERRORS = (
 )
 
 
+def _complete_cli(args: list[str]) -> int:
+    from scripts import ci_shards
+
+    repo = Path.cwd()
+    command, *values = args
+    if command == "plan":
+        ci_shards.latest_durations(repo)
+        ci_shards.publish_plan(repo)
+    elif command == "shard":
+        return ci_shards.run_shard(int(values[0]))
+    elif command == "merge":
+        ci_shards.merge_shards(Path(values[0]), repo)
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+            print(f"name={testmon_record.artifact_name(repo)}", file=output)
+    elif command == "summary":
+        ci_shards.summarize(values[0])
+    else:
+        raise ValueError(f"Unexpected complete command: {command}")
+    return 0
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["complete"]:
+        return _complete_cli(sys.argv[2:])
+    if sys.argv[1:2] == ["named"]:
+        from scripts import ci_named
+
+        command, plan, output = sys.argv[2:]
+        try:
+            return ci_named.cli(command, Path(plan), Path(output))
+        except _LEDGER_ERRORS as exc:
+            print(f"Named CI unavailable: {exc}", file=sys.stderr)
+            return 1
     repo = Path.cwd()
     if sys.argv[1:] == ["verify"]:
         plan, needs = json.loads(os.environ["PLAN"]), json.loads(os.environ["NEEDS"])
-        if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+        if (needs.get("complete-plan", {}).get("result") in (None, "skipped")
+                and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"):
             return 0 if verify(plan, needs) else 1
         try:
             return 0 if _verify_complete(repo, plan, needs) else 1
@@ -701,14 +756,22 @@ def main() -> int:
         error = ""
     except Exception as exc:  # noqa: BLE001 -- every selector failure broadens and fails CI
         plan, targets, testmon, error = dict.fromkeys(JOBS, True), "ALL", True, str(exc)
+    event_name = os.environ.get("GITHUB_EVENT_NAME")
+    docs_only = bool(paths) and len(docs) == len(paths)
+    complete_push = event_name == "push" and (
+        bool(error) or complete_on_push(repo, event, paths, docs_only=docs_only)
+    )
     # Python CodeQL exceeded the automatic feedback budget in hosted CI.
     # Keep complete analysis available through explicit manual validation.
-    if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+    if event_name == "schedule" or os.environ.get("COMPLETE_DISPATCH") == "true":
+        plan = dict.fromkeys(JOBS, False)
+    if event_name != "workflow_dispatch":
         plan["codeql-python"] = False
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print("plan=" + json.dumps(plan), file=output)
         print("readers=" + json.dumps(targets), file=output)
-        print("docs_only=" + str(bool(paths) and len(docs) == len(paths)).lower(), file=output)
+        print("docs_only=" + str(docs_only).lower(), file=output)
+        print("complete_push=" + str(complete_push).lower(), file=output)
         print("testmon=" + str(testmon).lower(), file=output)
         print("release_eligible=" + str(eligible).lower(), file=output)
         print("selection_error=" + json.dumps(error), file=output)

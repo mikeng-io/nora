@@ -141,7 +141,7 @@
  "nora/__main__.py": {
   "comment_blocks": 17,
   "functions": {
-   "App.run": 282
+   "App.run": 280
   },
   "internal_docstrings": 2
  },
@@ -703,7 +703,7 @@
  },
  "nora/domain/media.py": {
   "comment_blocks": 14,
-  "file_lines": 1047
+  "file_lines": 1031
  },
  "nora/domain/media_join.py": {
   "comment_blocks": 6,
@@ -772,7 +772,7 @@
  },
  "nora/domain/ports.py": {
   "comment_blocks": 18,
-  "file_lines": 3348
+  "file_lines": 3347
  },
  "nora/domain/profile.py": {
   "comment_blocks": 4,
@@ -1105,7 +1105,7 @@
  },
  "nora/infra/sql/audit.py": {
   "comment_blocks": 10,
-  "file_lines": 1176,
+  "file_lines": 1171,
   "functions": {
    "reaction_states": 184
   },
@@ -1633,7 +1633,7 @@
  },
  "nora/obs/metric_specs.py": {
   "comment_blocks": 95,
-  "file_lines": 2620
+  "file_lines": 2616
  },
  "nora/obs/metrics.py": {
   "internal_docstrings": 1
@@ -1798,10 +1798,7 @@
   "internal_docstrings": 6
  },
  "nora/platform/registry.py": {
-  "comment_blocks": 4,
-  "functions": {
-   "AdapterRegistry.from_config": 237
-  },
+  "comment_blocks": 2,
   "internal_docstrings": 1
  },
  "nora/platform/signal/adapter.py": {
@@ -1936,9 +1933,9 @@
   "comment_blocks": 4
  },
  "nora/testing/fakes.py": {
-  "comment_blocks": 18,
+  "comment_blocks": 17,
   "file_lines": 3027,
-  "internal_docstrings": 6
+  "internal_docstrings": 5
  },
  "nora/testing/google_drive.py": {
   "internal_docstrings": 2
@@ -2079,16 +2076,8 @@
   "comment_blocks": 2,
   "internal_docstrings": 1
  },
- "scripts/testmon_record.py": {
-  "internal_docstrings": 1
- },
  "scripts/verify-deploy.py": {
   "comment_blocks": 1
- },
- "scripts/visual_assets.py": {
-  "functions": {
-   "report": 126
-  }
  },
  "tests/architecture/test_agent_skills.py": {
   "internal_docstrings": 1
@@ -2113,12 +2102,8 @@
  "tests/architecture/test_decision_index_ids_are_unique.py": {
   "comment_blocks": 1
  },
- "tests/architecture/test_decision_index_tests_exist.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 5
- },
  "tests/architecture/test_doc_references_resolve.py": {
-  "comment_blocks": 7,
+  "comment_blocks": 5,
   "internal_docstrings": 1
  },
  "tests/architecture/test_doctrine_is_classified.py": {
@@ -2224,7 +2209,7 @@
   "internal_docstrings": 1
  },
  "tests/architecture/test_port_fakes_live_in_nora_testing.py": {
-  "comment_blocks": 3
+  "comment_blocks": 2
  },
  "tests/architecture/test_portal_locales_make_the_same_claims.py": {
   "comment_blocks": 1
@@ -2288,7 +2273,7 @@
  },
  "tests/contract/test_audit_store_contract.py": {
   "file_lines": 1162,
-  "internal_docstrings": 2
+  "internal_docstrings": 1
  },
  "tests/contract/test_blob_store_contract.py": {
   "comment_blocks": 2
@@ -2712,8 +2697,8 @@
   }
  },
  "tests/test_acceptance_rules.py": {
-  "comment_blocks": 50,
-  "file_lines": 1051,
+  "comment_blocks": 38,
+  "file_lines": 928,
   "internal_docstrings": 1
  },
  "tests/test_affected_tests.py": {
@@ -3431,7 +3416,7 @@
  },
  "tests/unit/test_release_deployment.py": {
   "comment_blocks": 2,
-  "file_lines": 1373
+  "file_lines": 1348
  },
  "tests/unit/test_relevance_gate.py": {
   "comment_blocks": 11,
@@ -3502,9 +3487,6 @@
   "file_lines": 896
  },
  "tests/unit/test_summons_reads_the_post.py": {
-  "internal_docstrings": 1
- },
- "tests/unit/test_testmon_record.py": {
   "internal_docstrings": 1
  },
  "tests/unit/test_the_judge_can_remove_a_pass.py": {

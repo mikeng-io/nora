@@ -24,7 +24,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 # ponytail: one advisory per-user/host lease, including pure tests; no cross-host scheduler.
 LOCK_PATH = Path.home() / ".cache/nora/pytest.lock"
 _GENERATION_ENV = "_NORA_PYTEST_GENERATION"
+_REPLAY_ENV = "_NORA_PYTEST_REPLAY"
 _LEASE = pytest.StashKey[Any]()
+_ORDER = pytest.StashKey[int]()
+_REPLAY = pytest.StashKey[Path]()
 TIMING_TESTS = (
     "tests/integration/test_latency.py",
     "tests/unit/test_engagement_pipeline.py",
@@ -73,6 +76,9 @@ def host_lease(path: Path, generation: str | None = None) -> Iterator[str]:
 @pytest.hookimpl(tryfirst=True)
 def pytest_sessionstart(session: pytest.Session) -> None:
     config = session.config
+    replay = os.environ.pop(_REPLAY_ENV, None)
+    if replay:
+        config.stash[_REPLAY] = Path(replay)
     if config.option.collectonly:
         os.environ.pop(_GENERATION_ENV, None)
         return  # Collection runs no fixtures; xdist also disables workers for it.
@@ -104,6 +110,36 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 @pytest.hookimpl(optionalhook=True)
 def pytest_configure_node(node: Any) -> None:
     node.workerinput["nora_test_generation"] = node.config.stash[_LEASE][1]
+
+
+@pytest.hookimpl(tryfirst=True, wrapper=True)
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item],
+) -> Iterator[None]:
+    yield
+    replay = config.stash.get(_REPLAY, None)
+    if replay is None:
+        return
+    by_target: dict[str, list[pytest.Item]] = {}
+    for item in items:
+        by_target.setdefault(item.nodeid, []).append(item)
+        by_target.setdefault(item.nodeid.partition("::")[0], []).append(item)
+    targets = replay.read_text().splitlines()
+    missing = [target for target in targets if target not in by_target]
+    if missing:
+        raise pytest.UsageError(f"Named selection did not collect {missing!r}")
+    items[:] = list(dict.fromkeys(item for target in targets for item in by_target[target]))
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_protocol(item: pytest.Item) -> None:
+    # The worker adds these before its reports (including setup failures) cross xdist.
+    if not item.config.option.xmlpath:
+        return
+    worker = getattr(item.config, "workerinput", {}).get("workerid", "serial")
+    order = item.config.stash.get(_ORDER, 0) + 1
+    item.config.stash[_ORDER] = order
+    item.user_properties.extend([("nora_worker", worker), ("nora_worker_order", str(order))])
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:
@@ -190,19 +226,34 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, choices=range(MAX_WORKERS + 1), default=MAX_WORKERS)
     parser.add_argument("--junit-dir", type=Path)
     parser.add_argument(
+        "--replay", type=Path, help="run a target manifest in order, in one process",
+    )
+    parser.add_argument(
         "--testmon", action="store_true",
         help="record the testmon dependency map (.testmondata) in both phases",
     )
     parser.add_argument("targets", nargs="*")
     args = parser.parse_args(argv)
+    if args.replay is not None and (args.targets or args.testmon):
+        parser.error("--replay requires its own selection without testmon")
     generation = os.environ.pop(_GENERATION_ENV, None)
     try:
         with host_lease(LOCK_PATH, generation) as token:
             env = {**os.environ, _GENERATION_ENV: token}
-            commands = phases(args.targets, args.workers)
+            if args.replay is None:
+                commands = phases(args.targets, args.workers)
+            else:
+                files = dict.fromkeys(
+                    target.partition("::")[0] for target in args.replay.read_text().splitlines()
+                )
+                if not files or "" in files:
+                    parser.error("--replay requires nonempty targets")
+                env[_REPLAY_ENV] = str(args.replay.resolve())
+                commands = [[sys.executable, "-m", "pytest", "-q", "-n", "0", *files]]
             if args.testmon:
                 commands = [[*command, "--testmon"] for command in commands]
             before = pytest_cost.vm_snapshot()
+            failed = False
             try:
                 for phase, command in enumerate(commands):
                     if args.junit_dir is not None:
@@ -212,14 +263,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                         ])
                     print("test phase:", " ".join(command[3:]), flush=True)
                     rc = _run(command, env)
-                    if rc != 0 and not (rc == 5 and len(commands) > 1 and command is commands[0]):
+                    if rc == pytest.ExitCode.TESTS_FAILED:
+                        failed = True
+                    elif rc != 0 and not (rc == 5 and len(commands) > 1 and command is commands[0]):
                         return rc if rc > 0 else 128 - rc
             finally:
                 pytest_cost.attach_vm(PROJECT_ROOT, token, before)
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    return 0
+    return int(failed)
 
 
 if __name__ == "__main__":

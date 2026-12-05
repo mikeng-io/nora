@@ -113,8 +113,9 @@ def test_workflow_join_and_trust_boundary():
     )
     for key in ("github.workflow", "github.event_name", "github.sha"):
         assert key in ci["concurrency"]["group"]
-    assert jobs["checks"]["if"] == "always()"
-    assert set(jobs["checks"]["needs"]) == {"classify", *ci_plan.JOBS}
+    assert jobs["checks"]["if"] == "${{ always() && inputs.level != 'named' }}"
+    assert set(jobs["checks"]["needs"]) == {
+        "classify", "complete-plan", "complete-record", *ci_plan.JOBS}
     assert jobs["checks"]["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify"
     for name in ci_plan.JOBS:
         assert "needs.classify.outputs.plan" in jobs[name]["if"]

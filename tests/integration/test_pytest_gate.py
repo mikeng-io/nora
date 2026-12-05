@@ -268,7 +268,7 @@ def test_phases_preserve_selected_targets_and_keep_timing_out_of_parallel(
 
 
 @pytest.mark.parametrize(("results", "expected", "calls"), [
-    ([0, 0], 0, 2), ([1], 1, 1), ([0, 1], 1, 2),
+    ([0, 0], 0, 2), ([1, 0], 1, 2), ([0, 1], 1, 2), ([1, 2], 2, 2),
     ([2], 2, 1), ([5, 0], 0, 2), ([0, 5], 5, 2), ([-9], 137, 1),
 ])
 def test_phase_failures_propagate_and_the_lease_spans_both_phases(
@@ -353,3 +353,98 @@ def test_phase_reports_preserve_failures_and_do_not_overwrite_each_other(
     cases = [case for report in reports for case in ET.parse(report).iter("testcase")]  # noqa: S314 — generated local reports
     assert len(cases) == 3
     assert sum(case.find("failure") is not None for case in cases) == int(failure)
+
+
+def test_junit_records_real_worker_ids_and_worker_local_order(tmp_path):
+    import xml.etree.ElementTree as ET
+
+    root, _ = _project(tmp_path)
+    (root / "test_second.py").write_text("def test_second():\n    pass\n")
+    report = root / "result.xml"
+    result = _pytest(
+        root, "-n", "2", "--dist", "loadfile", "-o", "junit_family=xunit1",
+        f"--junitxml={report}", "test_generated.py", "test_second.py",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    cases = ET.parse(report).getroot().iter("testcase")  # noqa: S314 — local pytest report
+    workers = {}
+    for case in cases:
+        properties = {prop.attrib["name"]: prop.attrib["value"]
+                      for prop in case.findall("properties/property")}
+        workers[case.attrib["name"]] = (
+            properties.get("nora_worker"), properties.get("nora_worker_order"),
+        )
+    first, second = workers["test_it[0]"], workers["test_it[1]"]
+    assert first[0] in {"gw0", "gw1"}
+    assert [first, second] == [(first[0], "1"), (first[0], "2")]
+    assert workers["test_second"] == ({"gw0": "gw1", "gw1": "gw0"}[first[0]], "1")
+
+
+def test_gate_replay_executes_exact_nodes_in_manifest_order(tmp_path, monkeypatch):
+    root, lock = _project(tmp_path)
+    (root / "test_generated.py").write_text(textwrap.dedent("""
+        triggered = False
+
+        def test_a():
+            assert triggered, 'recorded predecessor was not run first'
+
+        def test_z():
+            global triggered
+            triggered = True
+
+        def test_unselected():
+            raise AssertionError('unselected test started')
+    """))
+    manifest = root / "replay"
+    manifest.write_text("test_generated.py::test_z\ntest_generated.py::test_a\n")
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(gate, "LOCK_PATH", lock)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    assert gate.main(["--replay", str(manifest)]) == 0
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_complete_shard_preserves_directory_fixtures(tmp_path, monkeypatch, pytestconfig, index):
+    from scripts import ci_shards
+
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    (tmp_path / "conftest.py").write_text("pytest_plugins = ['scripts.pytest_gate']\n")
+    parent = tmp_path / "suite"
+    nested = parent / "integration"
+    nested.mkdir(parents=True)
+    for package in (parent, nested):
+        (package / "__init__.py").touch()
+    (nested / "conftest.py").write_text(textwrap.dedent("""
+        import pytest
+
+        @pytest.fixture
+        def harness():
+            return "generated"
+    """))
+    shards = []
+    for shard in range(2):
+        files = [
+            nested / f"test_first_{shard}.py",
+            parent / f"test_root_{shard}.py",
+            nested / f"test_last_{shard}.py",
+        ]
+        for path in files:
+            path.write_text(
+                "def test_scope(harness):\n    assert harness == 'generated'\n"
+                if path.parent == nested else "def test_root():\n    assert True\n"
+            )
+        shards.append([path.relative_to(tmp_path).as_posix() for path in files])
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    monkeypatch.setenv("SHARDS", json.dumps(shards))
+    monkeypatch.setenv("NORA_TEST_MAX_WORKERS", "2")
+    _, generation = pytestconfig.stash[gate._LEASE]
+    monkeypatch.setenv("_NORA_PYTEST_GENERATION", generation)
+
+    assert ci_shards.run_shard(index) == 0
+    reports = tmp_path / "complete-result"
+    assert (reports / "pytest-exit").read_text() == "0"
+    assert set(json.loads((reports / ci_shards.DURATIONS).read_text())) == set(shards[index])

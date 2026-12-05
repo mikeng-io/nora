@@ -17,6 +17,11 @@ case is a missing requirement»).
 2. **Reproduce or locate.** Reproduce it offline, or find the exact failing
    record: the trace, the log line, the row, the job step. If it cannot be
    reproduced, say what would reproduce it and get that.
+   For a hosted-only test failure, use the
+   [named CI procedure](../nora-land/reference.md#hosted-only-test-failure).
+   Run the node twenty times, then its file, then its recorded worker
+   context, then under CPU load. Stop at the rung that reproduces it.
+   Never use a complete run for this investigation.
    Check: you hold the failing input, not a description of it.
 3. **Collect evidence across layers.** Read what each layer actually saw:
    Sentry and SigNoz for errors and traces, container logs, Postgres rows, the

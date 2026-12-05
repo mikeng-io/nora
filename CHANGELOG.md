@@ -1,5 +1,26 @@
 # Changelog
 
+## [7.21.19](https://github.com/mikeng-io/nora/compare/v7.21.18...v7.21.19) (2026-12-05)
+
+
+### Bug Fixes
+
+* **release:** admit the reviewed WhatsApp bridge recipe ([d8ce344](https://github.com/mikeng-io/nora/commit/d8ce344e42cd3fd5158bf2a805d6961d97dac6d5))
+
+## [7.21.18](https://github.com/mikeng-io/nora/compare/v7.21.17...v7.21.18) (2026-12-05)
+
+
+### Features
+
+* **ci:** replay named hosted test failures ([cd660ea](https://github.com/mikeng-io/nora/commit/cd660eadff82574c9d2bc4df246f30e8dd64957e))
+
+
+### Bug Fixes
+
+* **ci:** bind ledger signatures to their source runs ([a2dea72](https://github.com/mikeng-io/nora/commit/a2dea727bf502f7a9b5d0f04d4a88b967da6221a))
+* **ci:** preserve pytest fixture scopes within shards ([945dc25](https://github.com/mikeng-io/nora/commit/945dc2563a3d7255f43f72b02f885d7c7aa4e4ce))
+* **ci:** require ledger provenance for master failures ([ea78a7d](https://github.com/mikeng-io/nora/commit/ea78a7d2fdd616930a3c80fce7b2cd7998268414))
+
 ## [7.21.17](https://github.com/mikeng-io/nora/compare/v7.21.16...v7.21.17) (2026-12-05)
 
 

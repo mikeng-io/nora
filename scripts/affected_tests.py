@@ -70,6 +70,11 @@ if TYPE_CHECKING or __package__:
 else:
     from affected_fixtures import TestDependencies, collectible, imported_names, module_name
 
+if __package__:
+    from scripts.testmon_record import compatible
+else:
+    from testmon_record import compatible
+
 ROOT = Path(__file__).resolve().parents[1]
 
 # The output contract (module docstring): ALL = run everything, NONE = a rule
@@ -399,15 +404,10 @@ def needs_record(path: str) -> bool:
 
 
 def _testmon_targets(repo: Path) -> set[str] | None:
-    """Test files the recorded dependency map selects for the tree as it stands.
-
-    None when the record is absent or unusable — the caller fails closed to
-    ALL. Selection replays read-only (`--testmon-nocollect`); a corrupt record
-    or a crashed collection is a nonzero exit here, also ALL upstream. An
-    environment-mismatched record selects everything (the map's own packages +
-    Python check), which `select` normalises to ALL.
-    """
+    """Collect recorded selections read-only, or return None if unavailable."""
     if not (repo / _TESTMON_DB).is_file():
+        return None
+    if not compatible(repo):
         return None
     try:
         done = subprocess.run(
@@ -611,9 +611,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         print(f"affected_tests: base={base}; worktree="
               f"{args.include_worktree or args.base is None}", file=sys.stderr)
-        if any(needs_record(p) for p in changed) and not (
-            args.repo / _TESTMON_DB
-        ).is_file():
+        if any(needs_record(p) for p in changed) and not compatible(args.repo):
             print(
                 f"affected_tests: dependency record {_fetch_record(args.repo)}",
                 file=sys.stderr,
