@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import functools
 import json
 import os
 import re
@@ -11,10 +12,12 @@ import sys
 import time
 import tomllib
 import xml.etree.ElementTree as ET
+import zipfile
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
 
-from scripts import affected_tests, testmon_record
+from scripts import affected_tests, ci_ledger, testmon_record
 
 JOBS = (
     "python",
@@ -532,10 +535,133 @@ def codeql_findings(event: dict, repo: Path, directory: Path) -> int:
     return blocked
 
 
+def _ledger_at(repo: Path, sha: str) -> dict[str, ci_ledger.Entry]:
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("expected an immutable ledger commit SHA")
+    if not _git(repo, "ls-tree", sha, "--", ci_ledger.LEDGER):
+        return {}
+    return ci_ledger.parse_ledger(_git(repo, "show", f"{sha}:{ci_ledger.LEDGER}"))
+
+
+def _check_ledger(repo: Path, base: str) -> int:
+    previous = _ledger_at(repo, base)
+    proposed = ci_ledger.parse_ledger((repo / ci_ledger.LEDGER).read_text())
+    paths = _git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0")
+    reports = ci_ledger.GitHubReports(repo, os.environ["GITHUB_REPOSITORY"])
+    errors = ci_ledger.check_ledger(
+        previous, proposed, filter(None, paths), datetime.now(UTC).date(), reports.failed_on_master,
+    )
+    for error in errors:
+        print(f"known-red ledger: {error}")
+    return int(bool(errors))
+
+
+def _change_reached(repo: Path):
+    if os.environ["GITHUB_REF"] == "refs/heads/master":
+        base = "HEAD^1"
+    else:
+        base = _git(repo, "merge-base", "origin/master", "HEAD").strip()
+    diff = _git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD")
+    testmon_record.fetch(repo)
+    selected = affected_tests.select(list(filter(None, diff.split("\0"))), repo)
+    return selected
+
+
+def _write_run_report(lines: list[str]) -> None:
+    report = "\n".join(lines)
+    print(report)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(summary).open("a") as output:
+            print(report, file=output)
+
+
+def _candidate_lines(
+    repo: Path, attempts: list[ci_ledger.Results], entries: dict[str, ci_ledger.Entry],
+) -> list[str]:
+    today = datetime.now(UTC).date()
+    reports = ci_ledger.GitHubReports(repo, os.environ["GITHUB_REPOSITORY"])
+    current = int(os.environ["GITHUB_RUN_ID"])
+    run_number = int(os.environ["GITHUB_RUN_NUMBER"])
+    history = [ci_ledger.summarize(reports.run_day(current), attempts, entries)]
+    for run in reports.master_runs(today, run_number):
+        if len(history) < 3 or run["run_attempt"] > 1:
+            day = ci_ledger.run_day(run)
+            try:
+                if run["status"] != "completed" or run["conclusion"] not in ("success", "failure"):
+                    raise ValueError("complete run did not finish")
+                past = ci_ledger.summarize(
+                    day, reports.attempts(run), _ledger_at(repo, run["head_sha"]),
+                )
+            except _LEDGER_ERRORS as exc:
+                print(f"known-red history unavailable for run {run['id']}: {exc}")
+                past = ci_ledger.RunResult(day, set(), set())
+            history.append(past)
+    flaky, removals = ci_ledger.candidates(history, entries, today)
+    return [
+        f"Flaky-entry candidates: {len(flaky)}",
+        *(f"- flaky candidate: {node!r}" for node in flaky),
+        f"Removal candidates: {len(removals)}",
+        *(f"- remove candidate: {node!r}" for node in removals),
+    ]
+
+
+def _verify_complete(repo: Path, plan: dict[str, bool], needs: dict) -> bool:
+    backend = needs.get("ory", {})
+    outputs = backend.get("outputs", {})
+    if backend.get("result") != "success":
+        _write_run_report([
+            "### Backend ledger", "Unavailable: backend job had an infrastructure failure.",
+        ])
+        return False
+    attempt = int(outputs["acceptance_attempt"])
+    entries = ci_ledger.parse_ledger((repo / ci_ledger.LEDGER).read_text())
+    attempts = ci_ledger.downloaded_attempts(repo / "backend-reports", attempt)
+    selection = functools.cache(lambda: _change_reached(repo))
+    verdict = ci_ledger.compare_attempts(
+        attempts, entries, lambda node: _covered(selection(), node.split("::", 1)[0]),
+    )
+    lines = [
+        "### Backend ledger",
+        f"Verdict: {'red' if verdict.red else 'green'}",
+        f"Uncovered or repeated failures: {len(verdict.red)}",
+        *(f"- red: {node!r}" for node in sorted(verdict.red)),
+        f"Covered failures: {len(verdict.covered)}",
+        *(f"- covered: {node!r}" for node in sorted(verdict.covered)),
+        f"Noise: {len(verdict.noise)}",
+        *(f"- noise: {node!r}" for node in sorted(verdict.noise)),
+    ]
+    if os.environ["GITHUB_REF"] == "refs/heads/master":
+        try:
+            lines.extend(_candidate_lines(repo, attempts, entries))
+        except _LEDGER_ERRORS as exc:
+            lines.append(f"Candidate history unavailable: {exc}")
+    _write_run_report(lines)
+    return not verdict.red and verify(plan, needs)
+
+
+_LEDGER_ERRORS = (
+    KeyError, OSError, RuntimeError, ValueError, ET.ParseError, zipfile.BadZipFile,
+    subprocess.SubprocessError,
+)
+
+
 def main() -> int:
-    if sys.argv[1:] == ["verify"]:
-        return 0 if verify(json.loads(os.environ["PLAN"]), json.loads(os.environ["NEEDS"])) else 1
     repo = Path.cwd()
+    if sys.argv[1:] == ["verify"]:
+        plan, needs = json.loads(os.environ["PLAN"]), json.loads(os.environ["NEEDS"])
+        if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+            return 0 if verify(plan, needs) else 1
+        try:
+            return 0 if _verify_complete(repo, plan, needs) else 1
+        except _LEDGER_ERRORS as exc:
+            _write_run_report(["### Backend ledger", f"Unavailable: {exc}"])
+            return 1
+    if len(sys.argv) == 4 and sys.argv[1:3] == ["ledger", "--base"]:
+        try:
+            return _check_ledger(repo, sys.argv[3])
+        except _LEDGER_ERRORS as exc:
+            print(f"known-red ledger unavailable: {exc}")
+            return 1
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     if sys.argv[1:] == ["codeql"]:
         blocked = codeql_findings(event, repo, repo / ".codeql-results")

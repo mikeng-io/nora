@@ -54,7 +54,9 @@ def main() -> int:
         *targets, "tests/domain",
         *PLUMBING_GUARDS,
         "tests/architecture/test_ci_plan.py",
+        "tests/architecture/test_ci_plan_ledger.py",
         "tests/architecture/test_ci_backend_acceptance.py",
+        "tests/architecture/test_known_red_entries_are_owned_and_dated.py",
         "tests/architecture/test_ci_runs_the_plumbing_guards.py",
         "tests/architecture/test_portal_browser_ci.py",
     ]
