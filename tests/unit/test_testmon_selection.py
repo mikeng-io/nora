@@ -6,6 +6,7 @@ has to answer for the tool.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import subprocess
 import sys
@@ -15,6 +16,10 @@ from pathlib import Path
 import pytest
 
 from scripts.affected_tests import ALL, _import_graph, select
+from scripts.fixture_record import RECORD_NAME, FixtureUsage, conftest_hashes, file_hash
+from scripts.testmon_record import dep_hash
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _mini(root: Path) -> Path:
@@ -54,9 +59,12 @@ def _mini(root: Path) -> Path:
 
 
 def _pytest(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    _record_inputs(repo)
     return subprocess.run(  # noqa: S603 - this interpreter, generated repo
-        [sys.executable, "-m", "pytest", "-q", *args],
-        cwd=repo, capture_output=True, text=True, check=False, timeout=120,
+        [sys.executable, "-m", "pytest", "-q", "-p", "scripts.fixture_record",
+         f"--fixture-usage-output={repo / RECORD_NAME}", *args],
+        cwd=repo, env={**os.environ, "PYTHONPATH": str(ROOT)},
+        capture_output=True, text=True, check=False, timeout=120,
     )
 
 
@@ -303,6 +311,14 @@ def test_a_py_change_nothing_depends_on_is_none_only_with_a_valid_record(recorde
 
 def test_a_missing_record_fails_closed_to_all(tmp_path):
     repo = _mini(tmp_path / "repo")
+    _record_inputs(repo)
+    usage = FixtureUsage()
+    usage.conftests = conftest_hashes(repo)
+    usage.tests = {
+        path.relative_to(repo).as_posix(): (file_hash(path), set())
+        for path in (repo / "tests").glob("test_*.py")
+    }
+    usage.write(repo / RECORD_NAME, dep_hash(repo))
     assert not (repo / ".testmondata").exists()
     assert select(["pkg/core.py"], repo) == ALL
 
@@ -342,10 +358,8 @@ def test_a_test_in_a_namespace_subdir_is_all_not_silently_dropped(tmp_path):
     assert done.returncode == 0
     (repo / "pkg/settings.py").write_text("LIMIT = 111\n")
     assert select(["pkg/settings.py"], repo) == ALL
-    # positive control: the SAME layout with __init__.py narrows correctly
+    # Reuse the same complete capture to isolate the graph's package boundary.
     (repo / "tests/sub/__init__.py").write_text("")
-    done = _pytest(repo, "--testmon")
-    assert done.returncode == 0
     selected = select(["pkg/settings.py"], repo)
     assert selected != ALL
     assert "tests/sub/test_target.py" in selected

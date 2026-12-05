@@ -1,52 +1,8 @@
-"""Change-aware test selection.
+"""Select tests for a git diff from static imports, readers and recorded dependencies.
 
-Takes a base ref, reads the changed paths from git, and decides which pytest
-targets are worth running for *that diff*. This backs `make test`, `make
-test-fast` and `make test-affected`: auto compares meaningful staged, unstaged
-and untracked work against HEAD; a clean tree compares HEAD~1 to HEAD. Only
-byte-exact generated untracked LFS post-hooks are ignored. Explicit --base
-preserves ref selection. `make gate` pins origin/master with --include-worktree
-for branch-level validation. `make test-all` and `make full-gate` always run
-the whole serial suite, without this selector.
-
-THE OUTPUT CONTRACT (one line on stdout, three shapes). `ALL` means run the
-whole suite; `NONE` means a narrow rule found that nothing reads the diff, so
-nothing runs; anything else is a space-separated list of pytest targets. The
-EMPTY string is none of these: it means the script died before it could say,
-and the Makefile treats it, and any nonzero exit status, as `ALL`; reading
-empty as "docs-only, run nothing" would let a crash (git missing, an import
-error, a bug in a rule) pass `make gate` with zero tests run. `main` turns ANY
-exception into `ALL` on stdout and the reason on stderr.
-
-Fails closed by construction: `select` classifies EACH changed path, and one
-`ALL` anywhere in the diff makes the whole answer `ALL`. A confident wrong
-subset is the one failure mode this script must never have — a slow correct
-answer beats a fast wrong one.
-
-The selector unions the recorded execution map, static import and fixture
-dependencies, and readers found in test sources. Missing or unusable
-execution records remain ALL for changes that need them. The static graph
-covers collection-time imports and every user of a shared fixture, where
-testmon may only record the first consumer.
-
-Environment files, conftest edits, runtime data under nora/, deleted tests,
-noncanonical agent-skill links and selector errors require ALL. Test edits
-include the architecture tests, which read the test tree. Mutation table
-entries and canonical agent-skill links have explicit reader targets.
-
-What the scan CANNOT see, stated because the omission is the whole risk:
-- a path built with no literal naming the file, directory, glob or extension
-  (`ROOT / name` with `name` read from a data file or computed). The mutation
-  tables are the one such case found and have their own rule above;
-- a read made by code a test calls (a `nora/` function that opens a file): a
-  non-`.py` file so read sits under `nora/`, which is `ALL`, or is named by
-  the test;
-- an import through `importlib` or any computed string (`import_module(
-  "pkg." + name)`): no literal matches and no static edge exists — a module
-  so imported is NOT covered by selection, pinned by
-  `test_a_computed_dynamic_import_is_a_documented_blind_spot`;
-- a file that changes what pytest runs without being read by a test —
-  build, workflow and environment files, which is why they are `ALL` by name.
+The CLI prints ALL, NONE or space-separated pytest targets. An empty result
+on stdout means selection failed. Required records and unresolved paths
+fail closed. Unseen or edited tests widen recorded selection to their importers.
 """
 
 from __future__ import annotations
@@ -61,7 +17,9 @@ import os
 import re
 import subprocess
 import sys
+from collections import defaultdict
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -71,11 +29,12 @@ if TYPE_CHECKING or __package__:
 else:
     import affected_fixtures
     from affected_fixtures import TestDependencies, collectible, imported_names, module_name
-
-if __package__:
-    from scripts.testmon_record import compatible
+if TYPE_CHECKING:
+    from scripts.fixture_record import FixtureUsage
+if TYPE_CHECKING or __package__:
+    from scripts.testmon_record import compatible, dep_hash
 else:
-    from testmon_record import compatible
+    from testmon_record import compatible, dep_hash
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -396,12 +355,9 @@ def _stays_all(path: str) -> bool:
 
 
 def needs_record(path: str) -> bool:
-    """A path the recorded dependency map answers for: a `.py` outside
-    `tests/` that is not an environment file."""
-    return (
-        path.endswith(".py")
-        and not path.startswith("tests/")
-        and not _stays_all(path)
+    """Production Python and test helpers need recorded dependencies."""
+    return path.endswith(".py") and not _stays_all(path) and not (
+        path.startswith("tests/") and collectible(path)
     )
 
 
@@ -431,17 +387,19 @@ def _testmon_targets(repo: Path) -> set[str] | None:
     return files
 
 
-def _fetch_record(repo: Path) -> str:
+def _fetch_record(repo: Path, *, fixtures: bool = False) -> str:
     """Try the shared artifact store for a matching record; fail closed."""
-    script = Path(__file__).resolve().parent / "testmon_record.py"
+    command = "fetch-fixtures" if fixtures else "fetch"
+    arguments = [sys.executable, "-m", "scripts.testmon_record", command, "--repo"]
     try:
         done = subprocess.run(  # noqa: S603 - this interpreter, repo script
-            [sys.executable, str(script), "fetch", "--repo", str(repo)],
+            [*arguments, str(repo.resolve())],
+            cwd=ROOT,
             capture_output=True, text=True, check=False, timeout=180,
         )
     except (OSError, subprocess.SubprocessError):
         return "unavailable (fetch failed)"
-    if done.returncode or not (repo / _TESTMON_DB).is_file():
+    if done.returncode:
         return "unavailable (no matching artifact)"
     return "fetched"
 
@@ -506,6 +464,7 @@ def _validated_graph(
 
 def _static_targets(
     repo: Path, paths: list[str], python_paths: list[str], scan: dict[str, _TestFacts],
+    fixture_state: _FixtureState | None,
 ) -> set[str]:
     if (python_paths or any(path.endswith(".py") for path in paths)) and any(
         not facts.parsed for facts in scan.values()
@@ -518,10 +477,10 @@ def _static_targets(
         graph,
     )
     targets: set[str] = set()
+    if fixture_state is not None:
+        targets.update(fixture_state.targets(python_paths, dependencies))
     for path in paths + python_paths:
         migration = path.startswith(_MIGRATIONS) and path in python_paths
-        if migration:
-            targets.update(dependencies.fixtures.database_tests)
         if path.endswith(".py"):
             targets.update(dependencies.tests_reaching(module_name(path)))
         for reader, facts in scan.items():
@@ -533,6 +492,83 @@ def _static_targets(
             ):
                 targets.update(dependencies.readers_of(reader))
     return targets
+
+
+class _FixtureState:
+    """Bind master fixture evidence to current checkout bytes before selection."""
+
+    def __init__(self, repo: Path, usage: FixtureUsage) -> None:
+        if TYPE_CHECKING or __package__:
+            from scripts.fixture_record import conftest_hashes, file_hash
+        else:
+            from fixture_record import conftest_hashes, file_hash
+
+        @cache
+        def digest(path: str) -> str | None:
+            try:
+                return file_hash(repo / path)
+            except FileNotFoundError:
+                return None
+
+        if not usage.tests or usage.conftests != conftest_hashes(repo):
+            raise ValueError("Fixture record is incomplete or its conftest inventory is stale")
+        self.stale_tests = {path for path, (sha, _) in usage.tests.items() if digest(path) != sha}
+        self.recorded_tests = usage.tests.keys()
+        self.stale_definitions: set[str] = set()
+        self.execution_users: dict[str, set[str]] = defaultdict(set)
+        self.definition_users: dict[str, set[str]] = defaultdict(set)
+        self.stale_users: set[str] = set()
+        self.database_tests: set[str] = set()
+        users: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+        for test, (_, fixtures) in usage.tests.items():
+            if digest(test) is not None:
+                for fixture in fixtures:
+                    users[fixture].add(test)
+        for identity, (sha, executed) in usage.fixtures.items():
+            path, _, argname = identity
+            current = digest(path)
+            if current is None:
+                raise ValueError(f"Recorded fixture definition was removed: {path}")
+            if current != sha:
+                self.stale_definitions.add(path)
+            consumers = users[identity]
+            self.definition_users[path].update(consumers)
+            if argname == "_pg_container":
+                self.database_tests.update(consumers)
+            for file, expected in executed.items():
+                self.execution_users[file].update(consumers)
+                if digest(file) != expected:
+                    self.stale_users.update(consumers)
+
+    def targets(self, changed: list[str], dependencies: TestDependencies) -> set[str]:
+        current_tests = dependencies.tests
+        stale_tests = current_tests & self.stale_tests
+        recheck = (current_tests - self.recorded_tests) | stale_tests
+        targets = set(self.stale_users)
+        for path in self.stale_definitions:
+            if path in current_tests:
+                recheck.add(path)
+            elif not (path in changed and path.startswith("tests/") and needs_record(path)):
+                raise ValueError(f"Recorded fixture definition is stale: {path}")
+            targets.update(self.definition_users[path])
+        targets.update(recheck)
+        for path in recheck:
+            targets.update(dependencies.tests_reaching(module_name(path)))
+        for path in changed:
+            targets.update(self.execution_users.get(path, ()))
+            if path.startswith(_MIGRATIONS):
+                targets.update(self.database_tests)
+            if path.startswith("tests/"):
+                targets.update(self.definition_users.get(path, ()))
+        return targets
+
+
+def _fixture_state(repo: Path) -> _FixtureState:
+    if TYPE_CHECKING or __package__:
+        from scripts.fixture_record import RECORD_NAME, FixtureUsage
+    else:
+        from fixture_record import RECORD_NAME, FixtureUsage
+    return _FixtureState(repo, FixtureUsage.read(repo / RECORD_NAME, dep_hash(repo)))
 
 
 def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> list[str] | str:
@@ -557,6 +593,8 @@ def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> li
         if needs_record(path):
             if testmon:
                 python_paths.append(path)
+            elif path.startswith("tests/"):
+                paths.append(path)
             continue
         if path.startswith("tests/") and collectible(path):
             if not (repo / path).is_file():
@@ -566,7 +604,9 @@ def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> li
             targets.add(_ANY_MD_READER)
         paths.append(path)
 
-    recorded = _testmon_targets(repo) if python_paths else set()
+    recorded = _testmon_targets(repo) if any(
+        not path.startswith("tests/") for path in python_paths
+    ) else set()
     if recorded is None:
         return ALL
     if paths or python_paths:
@@ -576,7 +616,8 @@ def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> li
                 collectible_paths = {rel for rel in scan if collectible(rel)}
                 if collectible_paths and collectible_paths <= recorded:
                     return ALL
-            targets.update(_static_targets(repo, paths, python_paths, scan))
+            state = _fixture_state(repo) if python_paths else None
+            targets.update(_static_targets(repo, paths, python_paths, scan, state))
         except (OSError, ValueError, SyntaxError, RuntimeError):
             return ALL
     targets.update(recorded)
@@ -613,11 +654,17 @@ def main(argv: list[str] | None = None) -> int:
             )
         print(f"affected_tests: base={base}; worktree="
               f"{args.include_worktree or args.base is None}", file=sys.stderr)
-        if any(needs_record(p) for p in changed) and not compatible(args.repo):
-            print(
-                f"affected_tests: dependency record {_fetch_record(args.repo)}",
-                file=sys.stderr,
-            )
+        requiring_record = [path for path in changed if needs_record(path)]
+        if requiring_record:
+            needs_testmon = any(not path.startswith("tests/") for path in requiring_record)
+            if needs_testmon and not compatible(args.repo):
+                print(f"affected_tests: dependency record {_fetch_record(args.repo)}",
+                      file=sys.stderr)
+            try:
+                _fixture_state(args.repo)
+            except (OSError, ValueError):
+                print(f"affected_tests: fixture record {_fetch_record(args.repo, fixtures=True)}",
+                      file=sys.stderr)
         result = select(changed, args.repo)
     except Exception as exc:  # noqa: BLE001 - fail closed on ANY failure
         # Whatever went wrong (no git, no diff base, a bug in a rule), the
