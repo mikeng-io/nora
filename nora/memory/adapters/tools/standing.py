@@ -153,17 +153,8 @@ async def _rollup_read__fetch(c):
         record_requirement(DisclosureRequirement(None, c.row.lineage.section("row")))
     c.through = rollup_iso(c.got.through_ms)
     c.notes: list[str] = []
-    c.unavailable = [
-        {"from": rollup_iso(row.valid_from_ms), "to": rollup_iso(row.valid_to_ms)}
-        for row in c.shown if row.unavailable
-    ]
-    c.shown = [row for row in c.shown if not row.unavailable]
-    if c.unavailable and not c.shown:
-        _record(c.metrics, "rollup_read", "unavailable", kind=c.kind, reason="revoked_input")
-        return (True, None, {
-            "status": "unavailable", "through": c.through,
-            "unavailable_windows": c.unavailable,
-        })
+    if unavailable := _separate_unavailable_windows(c):
+        return (True, None, unavailable)
     if not c.shown:
         _record(
             c.metrics,
@@ -209,6 +200,21 @@ async def _rollup_read__fetch(c):
     if c.unavailable:
         c.result["unavailable_windows"] = c.unavailable
     return (False, None, None)
+
+
+def _separate_unavailable_windows(c):
+    c.unavailable = [
+        {"from": rollup_iso(row.valid_from_ms), "to": rollup_iso(row.valid_to_ms)}
+        for row in c.shown if row.unavailable
+    ]
+    c.shown = [row for row in c.shown if not row.unavailable]
+    if c.unavailable and not c.shown:
+        _record(c.metrics, "rollup_read", "unavailable", kind=c.kind, reason="revoked_input")
+        return {
+            "status": "unavailable", "through": c.through,
+            "unavailable_windows": c.unavailable,
+        }
+    return None
 
 
 async def _rollup_read__finish(c):

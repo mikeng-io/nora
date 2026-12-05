@@ -388,7 +388,6 @@ async def _routine_read__gather(c):
     try:
         c.people: list[dict] = []
         c.unavailable_windows = []
-        held_windows = getattr(c.mobility, "unavailable_windows", None)
         c.no_place = 0
         c.seen_subjects: set[str] = set()
         for _w1 in c.refs:
@@ -397,13 +396,8 @@ async def _routine_read__gather(c):
             if c.subject_id in c.seen_subjects:
                 continue
             c.seen_subjects.add(c.subject_id)
-            if held_windows is not None:
-                windows = await held_windows(c.subject_id, "rhythm", 0, c.now_ms)
-                if windows:
-                    c.unavailable_windows.extend({
-                        "person": c.ref.name, "from": c._been_iso(lo), "to": c._been_iso(hi),
-                    } for lo, hi in windows)
-                    continue
+            if await _routine_read__withhold_unavailable(c):
+                continue
             c.stays = await c.mobility.stays_for_subject(subject_id=c.subject_id)
             c.places = {
                 p.id: p for p in await c.mobility.places_for_subject(subject_id=c.subject_id)
@@ -499,6 +493,17 @@ async def _routine_read__gather(c):
         )
         return (False, "continue", None)
     return (False, None, None)
+
+
+async def _routine_read__withhold_unavailable(c):
+    held_windows = getattr(c.mobility, "unavailable_windows", None)
+    if held_windows is None:
+        return False
+    windows = await held_windows(c.subject_id, "rhythm", 0, c.now_ms)
+    c.unavailable_windows.extend({
+        "person": c.ref.name, "from": c._been_iso(lo), "to": c._been_iso(hi),
+    } for lo, hi in windows)
+    return bool(windows)
 
 
 async def _routine_read__ok_note(c):
