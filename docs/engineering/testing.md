@@ -80,7 +80,7 @@ Held by: `scripts.test_budget` on each complete run, against `tests/budget_basel
 | level | runs | where | when it is owed | bound |
 |---|---|---|---|---|
 | **local** | static checks on the changed files; the tests the change adds or edits; the affected set when its recorded cost fits the local bound | the worktree, under the host lease | before every push | 10 min |
-| **automatic** | static checks; every test in the fast class; the plumbing guards | hosted | every push to a PR; every push to `master` | 5 min, a timeout fails |
+| **automatic** | static checks, including the checks that read only a change's changed lines; every test in the fast class; the plumbing guards | hosted | every push to a PR; every push to `master` | 5 min, a timeout fails |
 | **affected** | the affected set against the PR's base, minus tests that already passed with unchanged inputs on an earlier run of this PR, sharded by recorded cost | hosted | every push to a PR that is ready for review; on demand on a draft | 15 min wall |
 | **named** | test ids that failed in a hosted run of this branch or of `master`, or are in the ledger, or their files or worker context; at most 50, repeated at most 50 times (§7) | hosted; locally any id may run | on demand, to chase a failure | 10 min |
 | **complete** | every test | hosted, sharded | after each merge to `master` that changes code, and nightly | 20 min wall |
