@@ -2,14 +2,14 @@
  {
   "name": "the canonical fallback is dropped (conversation-only custody)",
   "file": "nora/media/adapters/tools/create.py",
-  "old": "            canonical = await _canonical_self(hex_handle, tool)\n",
+  "old": "            canonical = await _canonical_self(marker, tool)\n",
   "new": "            canonical = None\n",
   "target": "tests/unit/test_canonical_self_reference.py -k never_held_it"
  },
  {
   "name": "the canonical fallback is dropped (the skill's handle goes dead)",
   "file": "nora/media/adapters/tools/create.py",
-  "old": "            canonical = await _canonical_self(hex_handle, tool)\n",
+  "old": "            canonical = await _canonical_self(marker, tool)\n",
   "new": "            canonical = None\n",
   "target": "tests/unit/test_canonical_self_reference.py -k embedded_handle"
  },

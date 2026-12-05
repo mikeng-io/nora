@@ -44,7 +44,7 @@ REUSE_RECIPES = {
     'voice-wake': 'fd5ee73065eab7b09c4bf08805c21573bce5296cc1bbdf7b7bf5b1218fe9449b',
     'signal-bridge': 'b5431893d60b9a2a732b7027358bb93724e7312b62904941b13c71587020a4e2',
     'discord-bridge': '3cc65dcaa72c4aed758f0feb217cac20dff60c7f23e09a7cf62ae2486bd9f787',
-    'whatsapp-bridge': '87c1750d428b4b95dabd2a3fb4e1f06926611e1044fce330b93d40ba0f131bfc',
+    'whatsapp-bridge': '69bd5498e547b6f01168737070db1b403b868013461fe9c82a9705c6c6b13923',
     'instagram-bridge': '05604eae52ed58fae938b6044f0915f94369ae46e23697af53ed6dcc4c5039cf',
     'bridge-projection': 'a462cc260c45ee373a39d1af772daa24da76b030463a79217dba5bada41a2c85',
 }
