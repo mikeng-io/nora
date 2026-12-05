@@ -550,6 +550,8 @@ class SqlGraphRead:
         return await self._finish(chosen, admitted, projection)
 
     async def _read_structure(self, ids: tuple[str, ...]) -> _Admitted:
+        if ids and asyncio.get_running_loop().time() >= self._deadline:
+            raise GraphReadError("statement_failed")
         if self._time.system_at is None:
             reuse = self._reuse
             known = {} if reuse is None else reuse.structure

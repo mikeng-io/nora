@@ -100,6 +100,8 @@ async def read_edges(
         return GraphReadResult("unavailable", cause="snapshot_closed"), {}
     if not endpoints:
         return GraphReadResult("ok"), {}
+    if asyncio.get_running_loop().time() >= read._deadline:
+        return GraphReadResult("unavailable", cause="statement_failed"), {}
     cap = min(read._budget.anchors, read._budget.edges)
     keys = tuple(dict.fromkeys(endpoints[:cap]))
     reuse = read._reuse

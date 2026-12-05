@@ -178,6 +178,15 @@ async def test_retrieval_reuse_preserves_edge_caps_and_unavailable(scenario):
         assert bounded[0].stop == GraphStop("edges", "edges")
         assert reuse.edges((root,), (), read._budget.rows) is None
         assert (await read.edge_batch((root,))) == bounded
+        read._deadline = 0
+        expired_edge = await read.edge_batch((keys[0],))
+        expired_structure = await read.open_rows((keys[0],), projection="structure")
+        assert (expired_edge[0].status, expired_edge[0].cause) == (
+            "unavailable", "statement_failed",
+        )
+        assert (expired_structure.status, expired_structure.cause) == (
+            "unavailable", "statement_failed",
+        )
     closed = await read.edge_batch((keys[0],))
     assert closed[0].status == "unavailable" and closed[0].cause == "snapshot_closed"
 
@@ -187,4 +196,7 @@ async def test_retrieval_reuse_preserves_edge_caps_and_unavailable(scenario):
             uncached = graph._read
             assert await uncached.edge_batch((keys[0],)) == complete
             assert await uncached.edge_batch((root,)) == bounded
+            uncached._deadline = 0
+            assert await uncached.edge_batch((keys[0],)) == expired_edge
+            assert await uncached.open_rows((keys[0],), projection="structure") == expired_structure
         assert await uncached.edge_batch((keys[0],)) == closed
