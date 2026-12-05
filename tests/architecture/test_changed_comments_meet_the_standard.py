@@ -326,7 +326,7 @@ def test_enforcement_is_wired_to_the_changed_scope(entry):
         assert any(
             step.get("if") == "github.event_name == 'pull_request'"
             and step.get("env", {}).get("BASE_SHA") == "${{ github.event.pull_request.base.sha }}"
-            and step["env"]["BASE_REF"] == "${{ github.event.pull_request.base.ref }}"
+            and step.get("env", {}).get("BASE_REF") == "${{ github.event.pull_request.base.ref }}"
             and "${{" not in step["run"]
             and step["run"]
             == ('uv run python -m scripts.check_comments --base "$BASE_SHA" --base-ref "$BASE_REF"')
