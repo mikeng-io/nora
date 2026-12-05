@@ -35,6 +35,16 @@ def _record(monkeypatch, *files: str) -> None:
     monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set(files))
 
 
+def _walking_repo(root: Path, consumer: str, extra: dict[str, str] | None = None) -> Path:
+    return _repo(root, {
+        "nora/subject/__init__.py": "",
+        "nora/subject/obtain.py": "",
+        _CONSUMER: consumer,
+        _PEER: _EMPTY,
+        **(extra or {}),
+    })
+
+
 @pytest.mark.parametrize("changed", [_SOURCE, "tests/builders.py", "tests/scoped/helper.py"])
 def test_helpers_select_their_transitive_collectible_importers(tmp_path, monkeypatch, changed):
     repo = _repo(tmp_path, {
@@ -252,9 +262,7 @@ def test_importing_a_conftest_fixture_keeps_its_body_dependencies(
     "from tests.scoped import conftest\n",
     "from tests.scoped.conftest import *\n",
 ], ids=["module", "package-module", "star"])
-def test_a_module_or_star_conftest_import_selects_its_directory(
-    tmp_path, monkeypatch, importing,
-):
+def test_an_opaque_conftest_import_from_a_test_selects_all(tmp_path, monkeypatch, importing):
     repo = _repo(tmp_path, {
         "tests/scoped/conftest.py": """
             import pytest
@@ -267,13 +275,79 @@ def test_a_module_or_star_conftest_import_selects_its_directory(
         _PEER: _EMPTY,
     })
     _record(monkeypatch)
-    assert selector.select([_SOURCE], repo) == [_CONSUMER, _PEER]
+    assert selector.select([_SOURCE], repo) == selector.ALL
 
 
-def test_a_fixture_reexported_over_two_hops_reaches_its_database_consumer(
-    tmp_path, monkeypatch,
+@pytest.mark.parametrize("importing", [
+    "import tests.scoped.conftest\n",
+    "from tests.scoped import conftest\n",
+    "from tests.scoped.conftest import *\n",
+], ids=["module", "package-module", "star"])
+def test_an_opaque_conftest_import_from_a_helper_selects_all(tmp_path, monkeypatch, importing):
+    repo = _repo(tmp_path, {
+        "tests/scoped/conftest.py": """
+            import pytest
+            @pytest.fixture
+            def resource():
+                from nora.source import VALUE
+                return VALUE
+        """,
+        "tests/helper.py": importing,
+        _CONSUMER: _EMPTY,
+    })
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == selector.ALL
+
+
+@pytest.mark.parametrize("importing", [
+    "import tests.scoped.conftest\n",
+    "from tests.scoped.conftest import *\n",
+], ids=["module", "star"])
+def test_an_opaque_conftest_import_from_another_conftest_selects_all(
+    tmp_path, monkeypatch, importing,
 ):
     repo = _repo(tmp_path, {
+        "tests/scoped/conftest.py": """
+            import pytest
+            @pytest.fixture
+            def resource():
+                from nora.source import VALUE
+                return VALUE
+        """,
+        "tests/other/__init__.py": "",
+        "tests/other/conftest.py": importing,
+        _CONSUMER: _EMPTY,
+    })
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == selector.ALL
+
+
+def test_a_computed_opaque_conftest_fixture_closure_selects_all(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {
+        "tests/scoped/conftest.py": """
+            import pytest
+            @pytest.fixture
+            def dynamic(request):
+                return request.getfixturevalue(request.param)
+        """,
+        _CONSUMER: """
+            import pytest
+            import tests.scoped.conftest
+            @pytest.fixture
+            def resource():
+                from nora.source import VALUE
+                return VALUE
+
+            def test_it(): pass
+        """,
+        _PEER: _EMPTY,
+    })
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == selector.ALL
+
+
+def _reexport_repo(root: Path, reexport: str, consumer: str) -> Path:
+    return _repo(root, {
         _MIGRATION: "revision = '0123'",
         "tests/conftest.py": """
             import pytest
@@ -283,15 +357,34 @@ def test_a_fixture_reexported_over_two_hops_reaches_its_database_consumer(
             def pg_template(_pg_container): pass
         """,
         "tests/db_helpers.py": "from tests.conftest import pg_template\n",
-        "tests/reexport.py": "from tests.db_helpers import pg_template\n",
-        _CONSUMER: (
-            "from tests.reexport import pg_template as database\n"
-            "def test_it(database): pass"
-        ),
+        "tests/reexport.py": reexport,
+        _CONSUMER: consumer,
         _PEER: _EMPTY,
     })
+
+
+@pytest.mark.parametrize(("reexport", "consumer"), [
+    (
+        "from tests.db_helpers import *\n",
+        "from tests.reexport import pg_template\ndef test_it(pg_template): pass",
+    ),
+    (
+        "import tests.db_helpers as helpers\npg_template = helpers.pg_template\n",
+        "from tests.reexport import pg_template\ndef test_it(pg_template): pass",
+    ),
+    (
+        "from tests.db_helpers import pg_template\ndatabase = pg_template\n",
+        "from tests.reexport import database\ndef test_it(database): pass",
+    ),
+    (
+        "import tests.db_helpers as helpers\n",
+        "from tests.reexport import helpers\ndef test_it(): pass",
+    ),
+], ids=["star", "attribute", "alias", "module"])
+def test_an_opaque_fixture_reexport_selects_all(tmp_path, monkeypatch, reexport, consumer):
+    repo = _reexport_repo(tmp_path, reexport, consumer + "\n")
     _record(monkeypatch)
-    assert selector.select([_MIGRATION], repo) == [_CONSUMER]
+    assert selector.select([_MIGRATION], repo) == selector.ALL
 
 
 @pytest.mark.parametrize("argument", ["NAMES[0]", "*NAMES"], ids=["expression", "starred"])
@@ -426,6 +519,118 @@ def test_an_unresolved_pkgutil_walk_selects_all(tmp_path, monkeypatch):
     })
     _record(monkeypatch)
     assert selector.select(["nora/source.py"], repo) == selector.ALL
+
+
+@pytest.mark.parametrize("consumer", [
+    """
+        import pkgutil
+        def test_it():
+            list(pkgutil.walk_packages(holder.pkg.__path__, "nora."))
+    """,
+    """
+        import importlib
+        import pkgutil
+        def test_it():
+            package = importlib.import_module("nora.subject")
+            package = None
+            list(pkgutil.walk_packages(package.__path__, "nora."))
+    """,
+    """
+        import pkgutil
+        import nora.subject as package
+        def test_it():
+            package += 1
+            list(pkgutil.walk_packages(package.__path__, "nora."))
+    """,
+    """
+        import pkgutil
+        import nora.subject as package
+        def test_it(package):
+            list(pkgutil.walk_packages(package.__path__, "nora."))
+    """,
+], ids=["unbound-dotted", "reassigned", "augassign-shadow", "parameter-shadow"])
+def test_an_untrusted_pkgutil_owner_or_binding_selects_all(tmp_path, monkeypatch, consumer):
+    repo = _walking_repo(tmp_path, consumer)
+    _record(monkeypatch)
+    assert selector.select(["nora/subject/obtain.py"], repo) == selector.ALL
+
+
+def test_a_pkgutil_alias_bound_to_two_packages_selects_all(tmp_path, monkeypatch):
+    repo = _walking_repo(tmp_path, """
+        import importlib
+        import pkgutil
+        def test_it(flag):
+            if flag:
+                package = importlib.import_module("nora.subject")
+            else:
+                package = importlib.import_module("nora.other")
+            list(pkgutil.walk_packages(package.__path__, "nora."))
+    """, {
+        "nora/other/__init__.py": "",
+        "nora/other/obtain.py": "",
+    })
+    _record(monkeypatch)
+    assert selector.select(["nora/subject/obtain.py"], repo) == selector.ALL
+
+
+@pytest.mark.parametrize("importer", [
+    'importlib.import_module(".subject", "nora")',
+    'importlib.import_module("nora.subject", "nora")',
+], ids=["relative", "two-argument"])
+def test_a_pkgutil_walk_through_an_unsupported_import_module_selects_all(
+    tmp_path, monkeypatch, importer,
+):
+    repo = _walking_repo(tmp_path, f"""
+        import importlib
+        import pkgutil
+        def test_it():
+            package = {importer}
+            list(pkgutil.walk_packages(package.__path__, "nora."))
+    """)
+    _record(monkeypatch)
+    assert selector.select(["nora/subject/obtain.py"], repo) == selector.ALL
+
+
+def test_a_pkgutil_star_import_selects_all(tmp_path, monkeypatch):
+    repo = _walking_repo(tmp_path, """
+        from pkgutil import *
+        import nora.subject
+        def test_it():
+            list(walk_packages(nora.subject.__path__, "nora."))
+    """)
+    _record(monkeypatch)
+    assert selector.select(["nora/subject/obtain.py"], repo) == selector.ALL
+
+
+def test_a_pkgutil_walk_in_a_conftest_selects_all(tmp_path, monkeypatch):
+    repo = _walking_repo(tmp_path, _EMPTY, {
+        "tests/scoped/conftest.py": """
+            import pkgutil
+            import nora.subject
+            def pytest_collection_modifyitems():
+                list(pkgutil.walk_packages(nora.subject.__path__, "nora."))
+        """,
+    })
+    _record(monkeypatch)
+    assert selector.select(["nora/subject/obtain.py"], repo) == selector.ALL
+
+
+def test_a_tests_package_walk_without_an_import_graph_selects_all(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {
+        "tests/walked/__init__.py": "",
+        "tests/walked/helper.py": "",
+        _CONSUMER: """
+            import importlib
+            import pkgutil
+            READER_PACKAGES = ("tests.walked",)
+            def test_it():
+                for name in READER_PACKAGES:
+                    package = importlib.import_module(name)
+                    list(pkgutil.walk_packages(package.__path__, f"{name}."))
+        """,
+    })
+    _record(monkeypatch)
+    assert selector.select(["tests/walked/helper.py"], repo) == selector.ALL
 
 
 @pytest.mark.parametrize("consumer", [

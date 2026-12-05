@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 
@@ -186,66 +186,9 @@ def _literal_strings(node: ast.AST) -> set[str] | None:
     return None
 
 
-def _assignment_values(tree: ast.Module) -> tuple[dict[str, set[str]], set[str]]:
-    import_names = _dynamic_import_names(tree)
-    records: list[tuple[str, set[str], set[str], bool]] = []
-    for node in ast.walk(tree):
-        targets: list[ast.Name] = []
-        value: ast.AST | None = None
-        if isinstance(node, ast.Assign):
-            targets = [target for target in node.targets if isinstance(target, ast.Name)]
-            value = node.value
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            targets = [node.target]
-            value = node.value
-        for target in targets:
-            if value is None:
-                continue
-            literal = _literal_strings(value)
-            if literal is not None:
-                records.append((target.id, literal, set(), False))
-            elif isinstance(value, ast.Call) and _call_name(value.func) in import_names:
-                argument = next(iter(value.args), None)
-                if (name := _literal_name(argument)) is not None:
-                    records.append((target.id, {name}, set(), False))
-                elif isinstance(argument, ast.Name):
-                    records.append((target.id, set(), {argument.id}, False))
-                else:
-                    records.append((target.id, set(), set(), True))
-            elif isinstance(value, ast.Name):
-                records.append((target.id, set(), {value.id}, False))
-        if isinstance(node, ast.For) and isinstance(node.target, ast.Name):
-            literal = _literal_strings(node.iter)
-            if literal is not None:
-                records.append((node.target.id, literal, set(), False))
-            elif isinstance(node.iter, ast.Name):
-                records.append((node.target.id, set(), {node.iter.id}, False))
-            else:
-                records.append((node.target.id, set(), set(), True))
-    values: dict[str, set[str]] = defaultdict(set)
-    unknown: set[str] = set()
-    for _ in range(len(records) + 1):
-        changed = False
-        for target_name, literal, sources, opaque in records:
-            merged = set(literal)
-            for source in sources:
-                merged.update(values[source])
-            if not merged <= values[target_name]:
-                values[target_name].update(merged)
-                changed = True
-            if (
-                opaque or any(source in unknown for source in sources)
-            ) and target_name not in unknown:
-                unknown.add(target_name)
-                changed = True
-        if not changed:
-            break
-    return dict(values), unknown
-
-
 def _module_bindings(tree: ast.Module, path: str) -> dict[str, str]:
     bindings: dict[str, str] = {}
-    for node in ast.walk(tree):
+    for node in tree.body:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 binding = alias.asname or alias.name.split(".")[0]
@@ -260,75 +203,265 @@ def _module_bindings(tree: ast.Module, path: str) -> dict[str, str]:
     return bindings
 
 
-def _pkgutil_walk_names(tree: ast.Module) -> set[str]:
-    names = {"pkgutil.walk_packages", "pkgutil.iter_modules"}
+def _scope_index(
+    tree: ast.Module,
+) -> Callable[[ast.AST], tuple[dict[str, int], dict[str, str]]]:
+    parents = {
+        child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
+    }
+
+    def enclosing(node: ast.AST) -> ast.AST:
+        current = node
+        while current is not tree:
+            current = parents.get(current, tree)
+            if isinstance(
+                current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef),
+            ):
+                return current
+        return tree
+
+    events: dict[ast.AST, list[tuple[str, str, str | None]]] = defaultdict(list)
     for node in ast.walk(tree):
+        scope = enclosing(node)
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "pkgutil" and alias.asname:
-                    names.update(
-                        f"{alias.asname}.{function}"
-                        for function in ("walk_packages", "iter_modules")
-                    )
-        elif isinstance(node, ast.ImportFrom) and node.module == "pkgutil" and not node.level:
-            names.update(
-                alias.asname or alias.name for alias in node.names
-                if alias.name in {"walk_packages", "iter_modules"}
+                binding = alias.asname or alias.name.split(".")[0]
+                events[scope].append(
+                    (binding, "plain-import", alias.name if alias.asname else binding),
+                )
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name != "*":
+                    events[scope].append((alias.asname or alias.name, "import", None))
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            events[scope].append((node.id, "store", None))
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            events[scope].append((node.name, "store", None))
+            arguments = [
+                *node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs,
+                *(arg for arg in (node.args.vararg, node.args.kwarg) if arg is not None),
+            ]
+            events[node].extend((argument.arg, "store", None) for argument in arguments)
+        elif isinstance(node, ast.ClassDef):
+            events[scope].append((node.name, "store", None))
+        elif isinstance(node, ast.Lambda):
+            arguments = [
+                *node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs,
+                *(arg for arg in (node.args.vararg, node.args.kwarg) if arg is not None),
+            ]
+            events[node].extend((argument.arg, "store", None) for argument in arguments)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            events[scope].append((node.name, "store", None))
+
+    def visible(node: ast.AST) -> tuple[dict[str, int], dict[str, str]]:
+        scope = enclosing(node)
+        chain = [scope]
+        while scope is not tree:
+            scope = enclosing(scope)
+            chain.append(scope)
+        counts: dict[str, int] = defaultdict(int)
+        plain_imports: dict[str, str] = {}
+        for current in chain:
+            for name, kind, module in events[current]:
+                counts[name] += 1
+                if kind == "plain-import" and module is not None:
+                    plain_imports[name] = module
+        return dict(counts), plain_imports
+
+    return visible
+
+
+def _plain_import_resolution(
+    owner: ast.AST, counts: dict[str, int], plain_imports: dict[str, str],
+) -> str | None:
+    dotted = _dotted_name(owner)
+    if dotted is None:
+        return None
+    root, *rest = dotted.split(".")
+    if counts.get(root) != 1 or root not in plain_imports:
+        return None
+    return ".".join([plain_imports[root], *rest])
+
+
+def _constant_loop_resolution(
+    tree: ast.Module, owner: str, counts: dict[str, int], call: ast.Call,
+) -> set[str] | None:
+    if counts.get(owner) != 1:
+        return None
+    import_names = _dynamic_import_names(tree)
+    constants: dict[str, set[str]] = {}
+    for statement in tree.body:
+        if (
+            isinstance(statement, ast.Assign) and len(statement.targets) == 1
+            and isinstance(statement.targets[0], ast.Name)
+            and counts.get(statement.targets[0].id) == 1
+            and (values := _literal_strings(statement.value)) is not None
+        ):
+            constants[statement.targets[0].id] = values
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.For) and isinstance(node.target, ast.Name)
+            and isinstance(node.iter, ast.Name)
+            and counts.get(node.target.id) == 1
+            and node.iter.id in constants
+        ):
+            continue
+        for statement in node.body:
+            if not (
+                isinstance(statement, ast.Assign) and len(statement.targets) == 1
+                and isinstance(statement.targets[0], ast.Name)
+                and statement.targets[0].id == owner
+                and isinstance(statement.value, ast.Call)
+                and _call_name(statement.value.func) in import_names
+                and len(statement.value.args) == 1
+                and not statement.value.keywords
+                and isinstance(statement.value.args[0], ast.Name)
+                and statement.value.args[0].id == node.target.id
+            ):
+                continue
+            if any(descendant is call for descendant in ast.walk(node)):
+                return set(constants[node.iter.id])
+    return None
+
+
+def _pkgutil_imports(tree: ast.Module) -> tuple[set[str], set[str], bool]:
+    module_aliases: set[str] = set()
+    function_aliases: set[str] = set()
+    star = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            module_aliases.update(
+                alias.asname or "pkgutil" for alias in node.names if alias.name == "pkgutil"
             )
-    return names
-
-
-def _argument_module_names(
-    node: ast.AST, values: dict[str, set[str]], unknown: set[str],
-) -> tuple[set[str], bool]:
-    if (name := _literal_name(node)) is not None:
-        return {name}, False
-    if isinstance(node, ast.Name):
-        if node.id in unknown:
-            return set(), True
-        if values.get(node.id):
-            return values[node.id], False
-    return set(), True
+        elif isinstance(node, ast.ImportFrom) and node.module == "pkgutil" and not node.level:
+            for alias in node.names:
+                if alias.name == "*":
+                    star = True
+                elif alias.name in {"walk_packages", "iter_modules"}:
+                    function_aliases.add(alias.asname or alias.name)
+    return module_aliases, function_aliases, star
 
 
 def _walked_package_names(
     tree: ast.Module, path: str,
 ) -> tuple[set[str], bool]:
-    walk_names = _pkgutil_walk_names(tree)
-    import_names = _dynamic_import_names(tree)
-    values, unknown = _assignment_values(tree)
-    bindings = _module_bindings(tree, path)
-    packages: set[str] = set()
-    opaque = False
+    visible_bindings = _scope_index(tree)
+    module_aliases, function_aliases, star = _pkgutil_imports(tree)
+    functions = {"walk_packages", "iter_modules"}
+    calls: list[ast.Call] = []
+    opaque = star
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or _call_name(node.func) not in walk_names:
+        if not isinstance(node, ast.Call):
             continue
-        target = next(iter(node.args), None)
-        names: set[str] = set()
-        bad = True
-        if isinstance(target, ast.Attribute) and target.attr == "__path__":
-            owner = target.value
-            if isinstance(owner, ast.Name):
-                if owner.id in unknown:
-                    bad = True
-                elif values.get(owner.id):
-                    names = values[owner.id]
-                    bad = False
-                elif owner.id in bindings:
-                    names = {bindings[owner.id]}
-                    bad = False
-            elif isinstance(owner, ast.Call) and _call_name(owner.func) in import_names:
-                argument = next(iter(owner.args), None)
-                if argument is not None:
-                    names, bad = _argument_module_names(argument, values, unknown)
-            elif (dotted := _dotted_name(owner)) is not None:
-                parts = dotted.split(".")
-                root = bindings.get(parts[0], parts[0])
-                names = {".".join([root, *parts[1:]])}
-                bad = False
-        packages.update(names)
-        opaque |= bad
+        if isinstance(node.func, ast.Name) and node.func.id in function_aliases:
+            opaque = True
+            continue
+        dotted = _dotted_name(node.func)
+        if dotted is None:
+            continue
+        parts = dotted.split(".")
+        if parts[-1] in functions and parts[0] in module_aliases | {"pkgutil"}:
+            calls.append(node)
+    parents = {
+        child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
+    }
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Name) and node.id in function_aliases
+            and isinstance(node.ctx, ast.Load)
+        ):
+            opaque = True
+        if (
+            isinstance(node, ast.Name) and node.id in module_aliases
+            and isinstance(node.ctx, ast.Load)
+        ):
+            parent = parents.get(node)
+            if not (
+                isinstance(parent, ast.Attribute)
+                and any(parent is call.func for call in calls)
+            ):
+                opaque = True
+        if isinstance(node, ast.Attribute) and node.attr in functions:
+            dotted = _dotted_name(node)
+            if (
+                dotted is not None
+                and dotted.split(".")[0] in module_aliases | {"pkgutil"}
+                and not any(node is call.func for call in calls)
+            ):
+                opaque = True
+    if not calls:
+        return set(), opaque
+    if _is_conftest(path):
+        opaque = True
+    packages: set[str] = set()
+    for call in calls:
+        counts, plain_imports = visible_bindings(call)
+        root = (_dotted_name(call.func) or "").split(".", 1)[0]
+        if counts.get(root) != 1 or plain_imports.get(root) != "pkgutil":
+            opaque = True
+            continue
+        target = next(iter(call.args), None)
+        if not isinstance(target, ast.Attribute) or target.attr != "__path__":
+            opaque = True
+            continue
+        owner = target.value
+        resolved = _plain_import_resolution(owner, counts, plain_imports)
+        names = {resolved} if resolved is not None else None
+        if names is None and isinstance(owner, ast.Name):
+            names = _constant_loop_resolution(tree, owner.id, counts, call)
+        if not names:
+            opaque = True
+        else:
+            packages.update(names)
     return packages, opaque
+
+
+def _validate_fixture_reexports(
+    trees: dict[str, ast.Module], exported: dict[str, _Fixture],
+) -> None:
+    exporting = {name.rsplit(".", 1)[0] for name in exported}
+    def is_conftest_module(module: str) -> bool:
+        return module.rsplit(".", 1)[-1] == "conftest"
+
+    def opaque(path: str, shape: str) -> ValueError:
+        return ValueError(f"fixture {shape} re-export is not statically resolvable in {path}")
+
+    for path, tree in trees.items():
+        reexport_module = not collectible(path)
+        bindings = _module_bindings(tree, path)
+        fixture_bindings = {
+            binding for binding, target in bindings.items() if target in exported
+        }
+        for node in tree.body:
+            if isinstance(node, ast.Import):
+                if reexport_module and any(
+                    alias.name in exporting and not is_conftest_module(alias.name)
+                    for alias in node.names
+                ):
+                    raise opaque(path, "module")
+            elif isinstance(node, ast.ImportFrom):
+                prefix = _import_from_prefix(node, path)
+                for alias in node.names:
+                    candidate = f"{prefix}.{alias.name}" if prefix else alias.name
+                    if alias.name == "*":
+                        if prefix in exporting and not is_conftest_module(prefix):
+                            raise opaque(path, "star")
+                    elif (
+                        reexport_module and candidate in exporting
+                        and not is_conftest_module(candidate)
+                    ):
+                        raise opaque(path, "module")
+            elif reexport_module and isinstance(node, (ast.Assign, ast.AnnAssign)):
+                value = node.value
+                if isinstance(value, ast.Name) and value.id in fixture_bindings:
+                    raise opaque(path, "alias")
+                if isinstance(value, ast.Attribute) and (dotted := _dotted_name(value)) is not None:
+                    root = dotted.split(".", 1)[0]
+                    if (
+                        bindings.get(root) in exporting
+                        and not is_conftest_module(bindings[root])
+                    ):
+                        raise opaque(path, "attribute")
 
 
 def _arguments(fn: _Function) -> set[str]:
@@ -535,7 +668,7 @@ class FixtureMap:
     def __init__(
         self, trees: dict[str, ast.Module], tests: set[str],
         sources: dict[str, _FixtureSource], exported: dict[str, _Fixture],
-        helper_requests: dict[str, _Requests], imports: dict[str, frozenset[str]],
+        helper_requests: dict[str, _Requests],
     ) -> None:
         scopes = {
             path: {test for test in tests if _within(test, path)}
@@ -556,18 +689,6 @@ class FixtureMap:
                         fixture = exported[name]
                         local_name = binding if fixture.name == fixture.binding else fixture.name
                         sources[path].fixtures.append(replace(fixture, path=path, name=local_name))
-        conftest_modules = {module_name(path): path for path in scopes}
-        conftest_module_names = set(conftest_modules)
-        opaque_conftests: dict[str, set[str]] = defaultdict(set)
-        for test in tests:
-            if not imports.get(test, frozenset()) & conftest_module_names:
-                continue
-            for imported in _imported_conftest_modules(
-                trees[test], test, conftest_module_names,
-            ):
-                conftest = conftest_modules[imported]
-                opaque_conftests[test].add(conftest)
-                sources[test].fixtures.extend(sources[conftest].fixtures)
         self.conftest_tests = scopes
         self.outside_imports = {path: sources[path].outside_modules for path in scopes}
         self.import_users: dict[str, set[str]] = defaultdict(set)
@@ -587,13 +708,6 @@ class FixtureMap:
             if computed:
                 for fixture in visible:
                     self._attribute(fixture, scopes.get(fixture.path, {test}))
-            for conftest in opaque_conftests.get(test, ()):
-                names = {fixture.name for fixture in visible if fixture.path == conftest}
-                closure, _ = _fixture_closure(_Requests(names=names), visible)
-                impacted = scopes.get(conftest, set()) | {test}
-                for idx in closure:
-                    self._attribute(visible[idx], impacted)
-
     def _attribute(self, fixture: _Fixture, tests: set[str]) -> None:
         if fixture.name == "_pg_container":
             self.database_tests.update(tests)
@@ -618,6 +732,16 @@ class TestDependencies:
             for path, source in sources.items() for fixture in source.fixtures
         }
         exported = _fixture_reexports(trees, exported)
+        _validate_fixture_reexports(trees, exported)
+        conftest_module_names = {
+            module_name(path) for path in trees if _is_conftest(path)
+        }
+        for path, tree in trees.items():
+            if (
+                imports.get(path, frozenset()) & conftest_module_names
+                and _imported_conftest_modules(tree, path, conftest_module_names)
+            ):
+                raise ValueError("opaque conftest import is not statically resolvable")
         conftest_exports = {
             name: fixture.modules for name, fixture in exported.items() if fixture.from_conftest
         }
@@ -646,24 +770,26 @@ class TestDependencies:
                 ) | sources[path].hook_imports
         for module, loaded in hooks.items():
             outgoing[module] = outgoing.get(module, set()) | loaded
-        if graph is not None:
+        for module, packages in walked.items():
+            if graph is None:
+                if any(package == "tests" or package.startswith("tests.") for package in packages):
+                    raise ValueError("tests package walk requires the import graph")
+                continue
             graph_modules = set(graph)
-            repo_roots = {module.split(".")[0] for module in graph_modules}
-            for module, packages in walked.items():
-                members = {
-                    candidate for package in packages for candidate in graph_modules
-                    if candidate == package or candidate.startswith(f"{package}.")
-                }
-                missing = {
-                    package for package in packages
-                    if package.split(".")[0] in repo_roots and not any(
-                        candidate == package or candidate.startswith(f"{package}.")
-                        for candidate in graph_modules
-                    )
-                }
-                if missing:
-                    raise ValueError("pkgutil walked package missing from the import graph")
-                outgoing[module] = outgoing.get(module, set()) | members
+            members = {
+                candidate for package in packages for candidate in graph_modules
+                if candidate == package or candidate.startswith(f"{package}.")
+            }
+            missing = {
+                package for package in packages
+                if not any(
+                    candidate == package or candidate.startswith(f"{package}.")
+                    for candidate in graph_modules
+                )
+            }
+            if missing:
+                raise ValueError("pkgutil walked package missing from the import graph")
+            outgoing[module] = outgoing.get(module, set()) | members
         self.importers: dict[str, set[str]] = defaultdict(set)
         for module, dependencies in outgoing.items():
             parents = {
@@ -681,7 +807,7 @@ class TestDependencies:
                 for importer in self._modules_reaching(module_name(path)):
                     helper_requests[importer].include(source.requests)
         self.fixtures = FixtureMap(
-            trees, self.tests, sources, exported, helper_requests, imports,
+            trees, self.tests, sources, exported, helper_requests,
         )
 
     def _modules_reaching(self, module: str) -> Iterable[str]:
