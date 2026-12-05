@@ -32,7 +32,7 @@ from nora.policy import load_policy
 from nora.testing import FakeAgentRunner, FakeMemoryStore
 from nora.web.voice import register_voice
 from tests.builders import load_example_config, override_config
-from tests.conftest import build_test_doctrine_store
+from tests.doctrine_helpers import build_test_doctrine_store
 from tests.fakes import SinkSender
 from tests.offline_pipeline import build_offline_pipeline
 

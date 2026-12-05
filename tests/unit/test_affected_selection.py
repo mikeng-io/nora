@@ -330,3 +330,53 @@ def test_a_migration_selects_its_directory_readers(tmp_path, monkeypatch):
     })
     _record(monkeypatch)
     assert selector.select([_MIGRATION], repo) == ["tests/architecture/test_scan_migrations.py"]
+
+
+@pytest.mark.parametrize("consumer", [
+    _EMPTY + "import nora.subject.obtain\n",
+    'import importlib\ndef test_it(): importlib.import_module("nora.subject.obtain")\n',
+], ids=["static", "literal-importlib"])
+def test_hook_dependency_selects_only_watched_module_consumers(tmp_path, monkeypatch, consumer):
+    repo = _repo(tmp_path, {
+        "tests/conftest.py": "import tests.isolation_hooks\n",
+        "tests/isolation_hooks.py": 'HOOKS = {"nora.subject.obtain": ("evals.subject_config",)}',
+        "nora/subject/__init__.py": "",
+        "nora/subject/obtain.py": "",
+        "evals/subject_config.py": "",
+        _CONSUMER: consumer,
+    })
+    _record(monkeypatch)
+    assert selector.select(["evals/subject_config.py"], repo) == [_CONSUMER]
+
+
+def test_hook_dependencies_follow_chained_hooks(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {
+        "tests/isolation_hooks.py": (
+            'HOOKS = {"nora.first": ("nora.second",), "nora.second": ("nora.source",)}'
+        ),
+        "nora/first.py": "",
+        "nora/second.py": "",
+        _CONSUMER: "import nora.first\n" + _EMPTY,
+    })
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == [_CONSUMER]
+
+
+def test_nonliteral_hook_dependencies_select_all(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {"tests/isolation_hooks.py": 'HOOKS = {"nora.source": dependencies}'})
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == selector.ALL
+
+
+def test_hook_declaration_is_not_a_read_of_the_watched_module(tmp_path, monkeypatch):
+    changed = "nora/subject/obtain.py"
+    repo = _repo(tmp_path, {
+        "tests/conftest.py": "import tests.isolation_hooks\n",
+        "tests/isolation_hooks.py": 'HOOKS = {"nora.subject.obtain": ("evals.subject_config",)}',
+        "nora/subject/__init__.py": "",
+        "evals/subject_config.py": "",
+        changed: "",
+        _CONSUMER: "import nora.subject.obtain\n" + _EMPTY,
+    })
+    _record(monkeypatch)
+    assert selector.select([changed], repo) == [_CONSUMER]
