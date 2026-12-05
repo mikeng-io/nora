@@ -1,0 +1,511 @@
+"""In-memory peer of the bounded graph-query port."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
+from datetime import datetime
+from math import sqrt
+from typing import TypeVar
+
+from nora.memory import (
+    EXACT_VECTOR_SCOPE_ROWS,
+    EdgeType,
+    EntityGraphKey,
+    GraphReadBudget,
+    GraphReadResult,
+    GraphReadTime,
+    GraphRow,
+    GraphStop,
+    MessageGraphKey,
+    PointerKind,
+    ReadAuthority,
+    ReadBound,
+    ReadingRoom,
+    ReadOperation,
+    ReadProjection,
+    RetrievalUnavailableError,
+)
+
+_Row = TypeVar("_Row")
+
+
+@dataclass(frozen=True, slots=True)
+class FakeGraphVersion:
+    row: GraphRow
+    recorded_at: datetime
+    superseded_at: datetime | None = None
+    audience_rooms: frozenset[str] | None = None
+    excluded_identities: frozenset[str] = frozenset()
+    text: str = ""
+    embedding: tuple[float, ...] = ()
+    embedding_model: str | None = None
+
+
+class FakeGraphQueryEngine:
+    def __init__(self, rooms: Mapping[tuple[str, str], str]) -> None:
+        self._rooms = dict(rooms)
+        self.versions: list[FakeGraphVersion] = []
+        self.revocations: set[tuple[str, str]] = set()
+        self.history_available = True
+        self.search_available = True
+
+    @asynccontextmanager
+    async def open_audience(
+        self,
+        room: ReadingRoom,
+        concerns: frozenset[str],
+        time: GraphReadTime,
+        budget: GraphReadBudget,
+    ) -> AsyncIterator[_FakeGraphRead]:
+        unit = self._rooms.get((room.platform, room.conversation_id))
+        if unit is None or room.expected_unit not in (None, unit):
+            raise RetrievalUnavailableError("reading_room_unavailable")
+        audience = concerns | (room.live.person_ids if room.live is not None else frozenset())
+        read = _FakeGraphRead(
+            unit,
+            room.conversation_id,
+            audience,
+            time,
+            budget,
+            tuple(self.versions),
+            frozenset(self.revocations),
+            self.history_available,
+            self.search_available,
+        )
+        try:
+            yield read
+        finally:
+            read.closed = True
+
+    @asynccontextmanager
+    async def open_mechanical(
+        self,
+        unit: str,
+        time: GraphReadTime,
+        budget: GraphReadBudget,
+    ) -> AsyncIterator[_FakeGraphRead]:
+        async with self._open_unit(unit, "mechanical", time, budget) as read:
+            yield read
+
+    @asynccontextmanager
+    async def open_operator(
+        self,
+        unit: str,
+        time: GraphReadTime,
+        budget: GraphReadBudget,
+    ) -> AsyncIterator[_FakeGraphRead]:
+        async with self._open_unit(unit, "operator", time, budget) as read:
+            yield read
+
+    @asynccontextmanager
+    async def _open_unit(
+        self,
+        unit: str,
+        authority: ReadAuthority,
+        time: GraphReadTime,
+        budget: GraphReadBudget,
+        *,
+        subject: str | None = None,
+    ) -> AsyncIterator[_FakeGraphRead]:
+        if not unit or authority == "audience" or (authority == "subject" and not subject):
+            raise RetrievalUnavailableError("reading_authority_unavailable")
+        read = _FakeGraphRead(
+            unit,
+            None,
+            frozenset(),
+            time,
+            budget,
+            tuple(self.versions),
+            frozenset(self.revocations),
+            self.history_available,
+            self.search_available,
+            authority=authority,
+            subject=subject,
+        )
+        try:
+            yield read
+        finally:
+            read.closed = True
+
+
+class _FakeGraphRead:
+    def __init__(
+        self,
+        unit: str,
+        room: str | None,
+        audience: frozenset[str],
+        time: GraphReadTime,
+        budget: GraphReadBudget,
+        versions: tuple[FakeGraphVersion, ...],
+        revocations: frozenset[tuple[str, str]],
+        history: bool,
+        search: bool,
+        *,
+        authority: ReadAuthority = "audience",
+        subject: str | None = None,
+    ) -> None:
+        self._authority = authority
+        self._subject = subject
+        self._unit = unit
+        self._room = room
+        self._audience = audience
+        self._time = time
+        self._budget = budget
+        self._history = history
+        self._search = search
+        at = time.system_at
+        self._versions = {
+            version.row.graph_id: version
+            for version in versions
+            if version.row.unit == unit
+            and (
+                (
+                    version.recorded_at <= at
+                    and (version.superseded_at is None or at < version.superseded_at)
+                )
+                if at is not None
+                else version.superseded_at is None
+            )
+        }
+        self._revocations = revocations
+        self.closed = False
+
+    @property
+    def unit(self) -> str:
+        return self._unit
+
+    def _eligible(self, key: str) -> FakeGraphVersion | None:
+        version = self._versions.get(key)
+        if version is None:
+            return None
+        row = version.row
+        ceiling = self._time.event_ceiling
+        removed = row.state == "hidden" or (self._unit, key) in self._revocations
+        if (removed and self._authority in ("audience", "subject")) or (
+            ceiling is not None and row.event_time is not None and row.event_time > ceiling
+        ):
+            return None
+        if row.exposure == "operator" and self._authority != "operator":
+            return None
+        if self._authority == "subject" and self._subject not in _identities(row):
+            return None
+        if (
+            self._authority == "audience"
+            and version.audience_rooms is not None
+            and self._room not in version.audience_rooms
+        ):
+            return None
+        if self._audience & version.excluded_identities:
+            return None
+        return version
+
+    def _result(
+        self,
+        values: tuple[_Row, ...],
+        operation: ReadOperation,
+        *,
+        cap: int | None = None,
+        candidate_count: int = 0,
+    ) -> GraphReadResult[_Row]:
+        if self.closed:
+            return GraphReadResult("unavailable", cause="snapshot_closed")
+        if not self._history and self._time.system_at is not None:
+            return GraphReadResult("unavailable", cause="history_index_unavailable")
+        picked = values[: self._budget.rows]
+        if cap is not None and candidate_count > cap:
+            bound: ReadBound = "anchors" if cap == self._budget.anchors else "candidates"
+            return GraphReadResult("partial", picked, GraphStop(operation, bound))
+        if len(values) > self._budget.rows:
+            return GraphReadResult("partial", picked, GraphStop(operation, "rows"))
+        return GraphReadResult("ok", picked)
+
+    async def open_rows(
+        self,
+        graph_ids: tuple[str, ...],
+        *,
+        projection: ReadProjection = "content",
+    ) -> GraphReadResult[GraphRow]:
+        cap = min(self._budget.anchors, self._budget.candidates)
+        picked = []
+        for key in dict.fromkeys(graph_ids[:cap]):
+            if (version := self._eligible(key)) is None:
+                continue
+            row = version.row
+            if row.edge is not None and not all(
+                self._eligible(end) is not None for end in (row.edge.source, row.edge.target)
+            ):
+                continue
+            removed = row.state == "hidden" or (self._unit, key) in self._revocations
+            if projection == "content" and removed:
+                return GraphReadResult(
+                    "unavailable", (replace(row, image=None),), cause="revoked_content"
+                )
+            if projection == "structure":
+                picked.append(replace(row, image=None))
+            elif not row.deleted_source:
+                picked.append(row)
+        return self._result(tuple(picked), "open", cap=cap, candidate_count=len(graph_ids))
+
+    async def resolve_rows(
+        self,
+        graph_ids: tuple[str, ...],
+        *,
+        retain_inactive_anchor: bool = True,
+    ) -> GraphReadResult[GraphRow]:
+        cap = min(self._budget.anchors, self._budget.candidates)
+        picked: dict[str, GraphRow] = {}
+        reaches = {
+            version.row.replaces: version.row.graph_id
+            for version in self._versions.values()
+            if version.row.replaces is not None
+        }
+        for key in dict.fromkeys(graph_ids[:cap]):
+            root = self._eligible(key)
+            if root is None:
+                continue
+            row = root.row
+            for hop in range(self._budget.revision_hops + 1):
+                successor_id = reaches.get(row.graph_id)
+                successor = self._eligible(successor_id) if successor_id else None
+                if successor is None:
+                    break
+                if hop == self._budget.revision_hops:
+                    return GraphReadResult("partial", (), GraphStop("revisions", "revision_hops"))
+                row = successor.row
+            if row.state not in {"retired", "ended", "superseded", "merged", "tombstoned"} or (
+                retain_inactive_anchor and row.graph_id == key and row.state in {"ended", "retired"}
+            ):
+                picked[row.graph_id] = replace(row, image=None)
+        return self._result(
+            tuple(picked.values()),
+            "revisions",
+            cap=cap,
+            candidate_count=len(graph_ids),
+        )
+
+    async def edges(
+        self,
+        endpoints: tuple[str, ...],
+        types: tuple[EdgeType, ...] = (),
+    ) -> GraphReadResult[GraphRow]:
+        cap = min(self._budget.anchors, self._budget.edges)
+        keys = set(endpoints[:cap])
+        linked = []
+        for key, version in sorted(self._versions.items()):
+            edge = version.row.edge
+            if (
+                edge is not None
+                and (not types or edge.type in types)
+                and keys
+                & {
+                    edge.source,
+                    edge.target,
+                }
+            ):
+                linked.append(key)
+        result = await self.open_rows(tuple(linked[:cap]))
+        if result.status == "ok" and (len(linked) > cap or len(endpoints) > cap):
+            return GraphReadResult("partial", result.values, GraphStop("edges", "edges"))
+        return result
+
+    async def lexical(self, query: str) -> GraphReadResult[GraphRow]:
+        def score(candidate: FakeGraphVersion) -> float:
+            return _similarity(candidate.text, query)
+
+        return self._ranked("lexical", score, lambda version: score(version) >= 0.3)
+
+    async def vector(self, embedding: list[float], model: str) -> GraphReadResult[GraphRow]:
+        def score(candidate: FakeGraphVersion) -> float:
+            return _cosine(candidate.embedding, embedding)
+
+        return self._ranked("vector", score, lambda row: row.embedding_model == model)
+
+    def _ranked(self, operation, score, matches):
+        if not self._search or self._time.system_at is not None:
+            cause = (
+                "history_search_index_unavailable"
+                if self._time.system_at is not None
+                else "search_index_unavailable"
+            )
+            return GraphReadResult("unavailable", cause=cause)
+        scoped = tuple(
+            v
+            for v in self._versions.values()
+            if not (
+                v.excluded_identities & self._audience
+                or (
+                    self._time.event_ceiling is not None
+                    and v.row.event_time is not None
+                    and v.row.event_time > self._time.event_ceiling
+                )
+            )
+        )
+        cap = self._budget.candidates
+        if operation == "lexical":
+            candidates = sorted((v for v in scoped if v.text), key=_lexical_plane)
+            examined = sorted(candidates[: cap + 1], key=lambda v: (-score(v), v.row.graph_id))
+        else:
+            candidates = sorted(
+                (v for v in scoped if matches(v)),
+                key=lambda v: (-score(v), v.row.graph_id),
+            )
+            examined = candidates
+            if len(candidates) <= EXACT_VECTOR_SCOPE_ROWS:
+                cap = EXACT_VECTOR_SCOPE_ROWS
+        rows = tuple(
+            replace(version.row, image=None)
+            for version in examined[:cap]
+            if matches(version)
+            and self._eligible(version.row.graph_id) is not None
+            and not version.row.deleted_source
+        )
+        if operation == "vector":
+            values = rows[:self._budget.rows]
+            if len(candidates) > cap and len(values) < self._budget.rows:
+                return GraphReadResult("partial", values, GraphStop("vector", "candidates"))
+            return GraphReadResult("ok", values)
+        result = self._result(rows, operation)
+        if result.status == "ok" and len(candidates) > self._budget.candidates:
+            return GraphReadResult("partial", result.values, GraphStop(operation, "candidates"))
+        return result
+
+    async def message_keys(self, ids: tuple[int, ...]) -> GraphReadResult[MessageGraphKey]:
+        allowed = set(ids[: self._budget.anchors])
+        keys = tuple(
+            MessageGraphKey(native, key)
+            for key, version in self._versions.items()
+            if version.row.source == "messages"
+            and version.row.image is not None
+            and isinstance(native := version.row.image.get("id"), int)
+            and native in allowed
+            and self._eligible(key) is not None
+        )
+        return self._result(keys, "range", cap=self._budget.anchors, candidate_count=len(ids))
+
+    async def entity_keys(
+        self,
+        pointers: tuple[tuple[PointerKind, str], ...],
+    ) -> GraphReadResult[EntityGraphKey]:
+        allowed = set(pointers[: self._budget.anchors])
+        keys = []
+        for key, version in self._versions.items():
+            row = version.row
+            if row.source != "entity" or row.state != "admitted" or row.image is None:
+                continue
+            pointer = row.image.get("pointer_kind"), row.image.get("pointer_ref")
+            if pointer in allowed and self._eligible(key) is not None:
+                keys.append(EntityGraphKey(*pointer, key))
+        return self._result(
+            tuple(keys), "range", cap=self._budget.anchors, candidate_count=len(pointers)
+        )
+
+    async def later_items(self, claim: str, until: datetime) -> GraphReadResult[GraphRow]:
+        root = self._eligible(claim)
+        if root is None:
+            return self._result((), "range")
+        start = root.row.asserted_at or root.row.event_time
+        if start is None:
+            return GraphReadResult("unavailable", cause="claim_evidence_unavailable")
+        known = tuple(v.row for key, v in self._versions.items() if self._eligible(key))
+        subjects = {
+            r.edge.target
+            for r in known
+            if r.edge is not None and r.edge.source == claim and r.edge.type == "about"
+        }
+        identities = {
+            r.pointer[1]
+            for r in known
+            if r.graph_id in subjects and r.pointer is not None and r.pointer[0] == "identity"
+        }
+        witnessed = {
+            r.edge.source
+            for r in known
+            if r.edge is not None and r.edge.target in subjects and r.edge.type == "about"
+        }
+        candidates = tuple(
+            row
+            for row in known
+            if row.kind == "item"
+            and row.state == "live"
+            and row.source != "source_health"
+            and (stamp := row.asserted_at or row.event_time)
+            and start < stamp <= until
+            and (
+                row.graph_id in witnessed
+                or (
+                    row.source == "messages"
+                    and row.image is not None
+                    and identities.intersection(_identities(row))
+                )
+            )
+        )
+        ordered = tuple(
+            sorted(
+                candidates,
+                key=lambda r: (-(r.asserted_at or r.event_time or start).timestamp(), r.graph_id),
+            )
+        )
+        return self._result(ordered, "range")
+
+    async def room_item_count(
+        self,
+        room: str,
+        since: datetime,
+        until: datetime,
+    ) -> GraphReadResult[int]:
+        if room != self._room:
+            return GraphReadResult("unavailable", cause="reading_room_unavailable")
+        keys = [
+            key
+            for key, v in self._versions.items()
+            if v.row.image is not None
+            and v.row.image.get("origin_room") == room
+            and v.row.kind == "item"
+            and v.row.event_time is not None
+            and since < v.row.event_time <= min(until, self._time.event_ceiling or until)
+        ]
+        cap = self._budget.candidates
+        count = sum(self._eligible(key) is not None for key in keys[:cap])
+        if len(keys) > cap:
+            return GraphReadResult("partial", (count,), GraphStop("range", "candidates"))
+        return self._result((count,), "range")
+
+
+def _identities(row: GraphRow) -> tuple[str, ...]:
+    identities = (row.image or {}).get("identities")
+    if not isinstance(identities, (tuple, list)):
+        return ()
+    return tuple(person for person in identities if isinstance(person, str))
+
+
+def _lexical_plane(version: FakeGraphVersion) -> tuple[str, str, bool, float, str]:
+    row = version.row
+    plane = row.image or {}
+    return (
+        str(plane.get("exposure", "internal")),
+        str(plane.get("origin_room") or ""),
+        row.event_time is None,
+        row.event_time.timestamp() if row.event_time is not None else 0,
+        row.graph_id,
+    )
+
+
+def _similarity(left: str, right: str) -> float:
+    def trigrams(text: str) -> set[str]:
+        return {
+            word[i : i + 3]
+            for token in text.casefold().split()
+            if token
+            for word in ("  " + token + " ",)
+            for i in range(len(word) - 2)
+        }
+
+    a, b = trigrams(left), trigrams(right)
+    return len(a & b) / len(a | b) if a or b else 0.0
+
+
+def _cosine(left: tuple[float, ...], right: list[float]) -> float:
+    scale = sqrt(sum(x * x for x in left) * sum(x * x for x in right))
+    return sum(x * y for x, y in zip(left, right, strict=True)) / scale if scale else -1.0

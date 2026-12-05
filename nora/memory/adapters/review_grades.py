@@ -126,5 +126,6 @@ async def _healthy_at(
     latest = sa.select(health.outcome).where(
         health.unit == unit, health.source == source, health.scope == scope,
         health.state == "live", health.occurred_at <= at,
+        visible_to_reads(SOURCE_HEALTH),
     ).order_by(health.at_ms.desc(), health.id.desc()).limit(1)
     return await conn.scalar(latest) in ("up", "ok")

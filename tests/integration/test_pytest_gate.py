@@ -160,6 +160,19 @@ def test_cutover_budget_collects_only_with_an_explicit_selector():
     assert selector in explicit.stdout
 
 
+def test_graph_query_wall_time_collects_only_with_an_explicit_selector():
+    path = "tests/infra/test_graph_query_wall_time.py"
+    selector = f"{path}::test_common_term_search_p95"
+    _, serial = gate.partition((str(ROOT / "tests"),))
+    assert str(ROOT / path) not in serial
+    default = _pytest(ROOT, "--collect-only", "tests/infra")
+    assert default.returncode == 0, default.stderr
+    assert selector not in default.stdout
+    explicit = _pytest(ROOT, "--collect-only", selector)
+    assert explicit.returncode == 0, explicit.stderr
+    assert selector in explicit.stdout
+
+
 def test_interrupt_stops_the_actual_child_and_releases_admission(tmp_path):
     lock = tmp_path / "host.lock"
     child = "import os, signal; print(os.getpid(), flush=True); signal.pause()"

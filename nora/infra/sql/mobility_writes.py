@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.mobility import Stay, Trip
 from nora.domain.rollup import FoldState, lineage_json, presence_lineage, stay_to_json
+from nora.infra.sql.aggregate_revocations import require_build_current
 from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_store import RowData
 from nora.infra.sql.schema import (
@@ -96,6 +97,7 @@ class MobilityWrites:
                     },
                 )
             await self._save_state(conn, build=build, subject_id=subject_id, state=state)
+            await require_build_current(conn, build)
 
     async def _save_state(
         self, conn: AsyncConnection, *, build: int, subject_id: str, state: FoldState,

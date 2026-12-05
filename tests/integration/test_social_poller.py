@@ -131,9 +131,9 @@ class World:
         default_factory=lambda: FakeSocialSubjectIndex({"ada": ADA, "bea": BEA}),
     )
 
-    def poller(self, **settings: Any) -> SocialPoller:
+    def poller(self, *, health: Any = None, **settings: Any) -> SocialPoller:
         return SocialPoller(
-            source=self.source, store=self.store, health=self.health,
+            source=self.source, store=self.store, health=self.health if health is None else health,
             roster=functools.partial(instagram_roster, self.subjects),
             # The re-walk and the recount are off unless a test asks for
             # them: the back-fill's tests count the back-fill's own pages.

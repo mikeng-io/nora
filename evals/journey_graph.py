@@ -115,6 +115,8 @@ class JourneyGraph:
             WHERE unit = :unit AND platform = :platform AND conversation_id = :room
               AND sender_id = :sender AND ts = :sent AND is_nora = 0
               AND platform_message_id IS NOT DISTINCT FROM :native
+              AND hidden_at IS NULL AND state = 'live'
+              AND NOT nora_graph_revoked(unit, graph_id, 'messages', CAST(id AS text))
             """, unit=self.unit, platform=self.room[0], room=self.room[1],
             sender=message.sender_id, sent=message.timestamp, native=message.message_id or None),
             "admitted message")
@@ -132,13 +134,16 @@ class JourneyGraph:
             rows = await _rows(conn, """
                 SELECT candidate.id FROM (
                     SELECT id, pass FROM intention WHERE unit = :unit AND :kind = 'intention'
+                      AND NOT nora_graph_revoked(unit, id)
                     UNION ALL
                     SELECT id, pass FROM claim WHERE unit = :unit AND :kind <> 'intention'
                       AND (part = 'lesson') = (:kind = 'lesson')
+                      AND NOT nora_graph_revoked(unit, id)
                 ) AS candidate
                 WHERE candidate.pass = ANY(:passes) OR EXISTS (
                     SELECT 1 FROM edge WHERE unit = :unit AND type = 'cites'
                       AND src_id = candidate.id AND dst_id = :item
+                      AND NOT nora_graph_revoked(unit, id)
                 )
                 LIMIT 2
                 """, unit=self.unit, kind=kind, passes=list(cause.passes), item=item)
@@ -194,6 +199,7 @@ class JourneyGraph:
         async with self.engine.connect() as conn:
             row = _unique(await _rows(conn, """
                 SELECT trigger FROM intention WHERE unit = :unit AND id = :id AND state = 'open'
+                  AND NOT nora_graph_revoked(unit, id)
                 """, unit=self.unit, id=ref.id), "intention")
         trigger = row["trigger"] if row else None
         if not isinstance(trigger, dict) or trigger.get("kind") != "time":
@@ -386,20 +392,28 @@ class JourneyGraph:
         row = _unique(await _rows(conn, """
             SELECT intention.state, intention.ending, edge.dst_id AS witness,
                    replacement.state AS replacement_state,
-                   replacement.trigger IS DISTINCT FROM intention.trigger AS trigger_changed
+                   CASE WHEN :compare_trigger
+                         AND NOT nora_graph_revoked(intention.unit, intention.id)
+                         AND NOT nora_graph_revoked(replacement.unit, replacement.id)
+                        THEN replacement.trigger IS DISTINCT FROM intention.trigger
+                   END AS trigger_changed
             FROM intention LEFT JOIN edge
               ON edge.unit = intention.unit AND edge.src_id = intention.id
               AND edge.type = 'closed_by' AND edge.state = 'live'
             LEFT JOIN intention AS replacement ON replacement.unit = intention.unit
               AND replacement.replaces = intention.id
             WHERE intention.unit = :unit AND intention.id = :id
-            """, unit=self.unit, id=intention_id), "intention state")
+            """, unit=self.unit, id=intention_id,
+            compare_trigger=spec["state"] == "rescheduled"), "intention state")
         if row is None:
             return False
         state = spec["state"]
         if state == "rescheduled":
-            return (row["state"] == "superseded" and row["replacement_state"] == "open"
-                    and row["trigger_changed"] is True)
+            if row["state"] != "superseded" or row["replacement_state"] != "open":
+                return False
+            if row["trigger_changed"] is None:
+                raise EvidenceError("reschedule evidence is unavailable")
+            return row["trigger_changed"] is True
         ending = spec.get("ending")
         ending_matches = (row["witness"] is not None if ending == "closed_by"
                           else ending is None or row["ending"] == ending)
@@ -417,10 +431,12 @@ class JourneyGraph:
             SELECT head.id FROM revisions AS head
             JOIN claim AS prior ON prior.unit = :unit AND prior.id = head.replaces
             WHERE head.state = 'live' AND prior.state = 'superseded'
+              AND NOT nora_graph_revoked(:unit, head.id)
               AND NOT EXISTS (SELECT 1 FROM revisions WHERE replaces = head.id)
               AND EXISTS (
                   SELECT 1 FROM edge WHERE unit = :unit AND src_id = head.id
                     AND dst_id = :item AND type = 'cites' AND state = 'live'
+                    AND NOT nora_graph_revoked(unit, id)
               )
             """, unit=self.unit, id=claim_id, item=item), "current claim")
         return row is not None
@@ -431,14 +447,18 @@ class JourneyGraph:
         row = _unique(await _rows(conn, """
             SELECT lesson.id FROM claim AS lesson
             WHERE lesson.unit = :unit AND lesson.id = :id AND lesson.part = 'lesson'
+              AND NOT nora_graph_revoked(lesson.unit, lesson.id)
               AND EXISTS (
                   SELECT 1 FROM edge WHERE unit = :unit AND src_id = lesson.id
                     AND dst_id = :item AND type = 'cites' AND state = 'live'
+                    AND NOT nora_graph_revoked(unit, id)
               )
               AND EXISTS (
                   SELECT 1 FROM edge WHERE unit = :unit AND dst_id = lesson.id
                     AND pass = ANY(:passes) AND type IN ('draws_on', 'rests_on')
                     AND state = 'live'
+                    AND NOT nora_graph_revoked(unit, id)
+                    AND NOT nora_graph_revoked(unit, src_id)
               )
             """, unit=self.unit, id=lesson_id, item=item, passes=list(passes)), "lesson")
         return row is not None

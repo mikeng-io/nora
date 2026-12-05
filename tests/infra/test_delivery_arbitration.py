@@ -12,15 +12,19 @@ import sqlalchemy as sa
 
 from nora.agent.ports import adapt
 from nora.agent.toolkit.spec import _spec
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.models import PersonRef
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.memory import ActAuthority, act_pass
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.tools.intentions import _make_intention_commit
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
@@ -33,6 +37,7 @@ from nora.memory.wire import admission, delivery_arbitration
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from nora.subject import sandbox_as_of
 from nora.testing.room_slots import FakeRoomSlots
 from tests.infra.test_act_envelope import _Revisions
 from tests.infra.test_cognitive_graph_admission import (
@@ -151,6 +156,59 @@ async def test_second_open_conflicts_and_its_sibling_is_admitted(engine):
     )
     _duplicate(duplicate, first)
     assert set(await _rows(engine, INTENTION)) == {parent, first, sibling["id"]}
+
+
+@pytest.mark.parametrize("mode", ["live", "restored"])
+@pytest.mark.parametrize("outcome", ["done", "uncertain", "unsent"])
+async def test_intend_commit_applies_current_forget_to_matching_deliveries(
+    engine, clean_pg_url, pg_template, mode, outcome,
+):
+    tool = _tool(engine)
+    parent = await _opened(tool)
+    sentinel = "Generated private scheduling condition"
+    details = {**_open()["condition"], "value": {**_open()["condition"]["value"], "text": sentinel}}
+    first = await _opened(tool, _scheduled(parent, condition=details), shown=(parent,))
+    [control] = await _commit(tool, _scheduled(parent), shown=(parent,))
+    _duplicate(control, first)
+    due_at = datetime.fromisoformat(_TRIGGER["at"])
+    await SqlGraphStimuli(engine).append(GraphStimulus(
+        PASS.unit, "intention_due", first, due_at, "clock", occurrence=due_at.isoformat(),
+    ))
+    claims = SqlProactiveClaims(engine)
+    [old_due] = await claims.due_intentions(due_at)
+    assert (await _recheck(engine, first)).status == "deliver"
+    if outcome != "unsent":
+        await _act(engine, first, outcome)
+    async with engine.connect() as conn:
+        cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    registration = SqlItemRegistration(RegistrationScope(_policy(), _people()), _Revisions())
+    intake = SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine))
+    await intake.forget(unit=PASS.unit, author=PERSON.person_id, targets=(first,), at=cut)
+
+    async def check(db):
+        [result] = await _commit(_tool(db), _scheduled(parent), shown=(parent,))
+        assert first not in str(result) and sentinel not in str(result), result
+        if outcome == "unsent":
+            assert result["status"] == "admitted", result
+            assert result["id"] != first
+        else:
+            reason = "already_delivered" if outcome == "done" else "uncertain_prior"
+            assert (result["status"], result["reason"]) == ("refused", reason), result
+            assert not result.get("field") and "read the" not in result["note"].casefold(), result
+        assert (await _recheck(db, first)).status == "withhold"
+        queued = SqlProactiveClaims(db)
+        assert not await queued.due_intentions(due_at)
+        assert await queued.claim(old_due, due_at) is None
+
+    if mode == "restored":
+        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+            restored = create_sql_engine(url)
+            try:
+                await check(restored)
+            finally:
+                await restored.dispose()
+    else:
+        await check(engine)
 
 
 class _ConcurrentGraph(SqlCognitiveGraph):

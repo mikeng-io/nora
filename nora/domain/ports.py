@@ -185,6 +185,7 @@ from nora.domain.social_stream import Page as Page
 from nora.domain.social_stream import Probe as Probe
 from nora.domain.social_stream import SocialItem as SocialItem
 from nora.domain.social_stream import StorySnapshot as StorySnapshot
+from nora.domain.source_health import HealthTransition as HealthTransition
 from nora.domain.standing import Standing as Standing
 from nora.domain.stimuli import NewStimulus, NewWake, UnitView, WakeGuard, WakeRow
 from nora.domain.utf16 import utf16_len
@@ -1212,7 +1213,7 @@ class SourceHealthLog(Protocol):
 
     async def transitions(
         self, *, source: str, since_ms: int,
-    ) -> tuple[HealthRow, ...] | None:
+    ) -> tuple[HealthTransition, ...] | None:
         """`source`'s `transition` rows at or after `since_ms`, oldest first:
         what a poller that has just started rebuilds its halt and back-off
         from. `None` when they could not be read (logged)."""
@@ -1272,14 +1273,14 @@ class MediaLookup:
     batches (an adoption scan, a Dreamer batch), and a sequential `get` per
     distinct blob is an unbounded number of round trips with no timeout.
 
-    `objects` holds only the rows that EXIST; a sha with no row is simply
-    absent, which is `nothing_found` for that blob and not a failure of the
-    lookup.
+    `objects` holds visible rows. `revoked` contains only requested keys and
+    distinguishes private custody withdrawal from ordinary absence.
     """
 
     available: bool
     objects: Mapping[str, MediaObject] = field(default_factory=dict)
     reason: str = ""
+    revoked: frozenset[str] = frozenset()
 
 
 @runtime_checkable

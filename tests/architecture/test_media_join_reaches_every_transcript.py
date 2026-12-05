@@ -117,7 +117,7 @@ _NOT_A_BUILDER = {
 #: it starts joining (limitation closed — delete it).
 _UNJOINED_BY_OWN_SQL = {
     "nora/memory/adapters/debrief_store.py": (
-        "returns room message text and attachment handles. Cached image or video "
+        "returns room message text and visible attachment handles. Cached image or video "
         "descriptions are absent unless the pass recorded them in a tool result."
     ),
     "nora/infra/sql/snapshot.py": (
@@ -442,15 +442,7 @@ def test_the_unjoined_builders_are_still_unjoined_and_still_say_so(
     source = _source(rel)
     tree = ast.parse(source)
 
-    reads_messages = any(
-        isinstance(node, ast.Attribute)
-        and isinstance(node.value, ast.Attribute)
-        and isinstance(node.value.value, ast.Name)
-        and node.value.value.id == "MESSAGES"
-        and node.value.attr == "c"
-        for node in ast.walk(tree)
-    )
-    assert reads_messages, (
+    assert rel in _discovered_raw_message_readers(), (
         f"{rel} no longer selects from MESSAGES — delete its "
         f"_UNJOINED_BY_OWN_SQL entry rather than leaving a module the gate "
         f"silently checks nothing about"

@@ -105,7 +105,7 @@ async def _same_schema_copy(source_url: str) -> AsyncGenerator[str]:
     async with sandbox_database(
         source_url, template=make_url(source_url).database, disconnect_template=False,
     ) as private:
-        await asyncio.to_thread(prepare_graph_query_schema, private)
+        await asyncio.to_thread(prepare_graph_query_schema, private, reader_indexes=True)
         await asyncio.to_thread(run_migrations, private)
         yield private
 

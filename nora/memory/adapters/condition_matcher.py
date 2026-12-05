@@ -17,6 +17,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
 )
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
+from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.history import HISTORY_TABLES
 from nora.infra.sql.item_retention import expired_between
@@ -96,6 +97,7 @@ class SqlIntentionBatch:
             stmt = sa.select(h.outcome).where(
                 h.unit == unit, h.state == "live", h.source == source[0], h.scope == source[1],
                 h.at_ms <= sa.extract("epoch", sa.func.clock_timestamp()) * 1000,
+                graph_visible(SOURCE_HEALTH),
             ).order_by(h.at_ms.desc(), h.id.desc()).limit(1)
             self._health[key] = await self._conn.scalar(stmt) in {"up", "ok"}
         return self._health[key]
@@ -119,6 +121,7 @@ class SqlIntentionBatch:
                 _OUTCOME.unit == unit, self._sources.act_match(intention, condition),
                 _OUTCOME.graph_id.is_not(None), _OUTCOME.state == "live",
                 _ACT.state == "live",
+                graph_visible(NORA_ACT), graph_visible(NORA_ACT_OUTCOME),
             )
             .order_by(_OUTCOME.id.desc()).limit(1)
         )
@@ -160,7 +163,7 @@ class SqlIntentionBatch:
         m = MESSAGES.c
         stmt = sa.select(MESSAGES).where(
             m.unit == unit, m.person_id == condition.identity_id, m.platform == condition.platform,
-            m.conversation_id == condition.room, m.is_nora == 0, m.state == "live",
+            m.conversation_id == condition.room, m.is_nora == 0, visible_message_parent(),
             m.graph_id.is_not(None), m.asserted_at >= intention["asserted_at"],
             m.body == condition.text,
         )

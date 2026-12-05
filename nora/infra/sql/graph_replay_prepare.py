@@ -8,6 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.graph_stimuli import REPLAY_ITEM_STIMULI
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, REGISTRY, REPLAY_REGISTRY_RANGE
 from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_INPUT,
@@ -21,7 +22,6 @@ from nora.infra.sql.schema import METADATA
 from nora.memory import ITEM_SOURCES
 
 _BATCH = 512
-_STIMULATING = ("new_item", "strong_cue", "failed_act", "watched_source_changed")
 
 
 async def receipt_batch(
@@ -113,7 +113,7 @@ async def _ready_page(
     ids = [gid for group in by_source.values() for gid in group]
     s = GRAPH_STIMULUS.c
     observed = set(await conn.scalars(sa.select(s.graph_id).where(
-        s.unit == unit, s.kind.in_(_STIMULATING), s.graph_id.in_(ids),
+        s.unit == unit, s.kind.in_(REPLAY_ITEM_STIMULI), s.graph_id.in_(ids),
     ))) if ids else set()
     rows = []
     for source, group in by_source.items():
@@ -122,7 +122,7 @@ async def _ready_page(
         if absent:
             unknown[source] += len(absent)
         for row in source_rows:
-            permitted = row["live"] and row["allowed"] and row.get("parent_live", True)
+            permitted = row["live"] and row.get("parent_live", True)
             if not permitted or row["revoked"]:
                 continue
             eligible = True if row["graph_id"] in observed else _recorded_role(source, row)

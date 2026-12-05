@@ -39,6 +39,34 @@ def _worker_state(row):
     return tuple(str(row[field]) for field in _WORKER_STATE)
 
 
+async def test_graph_search_short_vector_tracks_worker_and_projection(engine, llama):
+    _, url = llama
+    gid = await _message(engine)
+    assert await worker(engine, url).run_once() == 1
+    match = sa.text("""
+        SELECT embedding_prefix = subvector(embedding, 1, 256)::halfvec(256)
+          FROM graph_search WHERE unit = :unit AND graph_id = :id
+    """)
+    async with engine.begin() as conn:
+        params = {"unit": _UNIT, "id": gid}
+        assert await conn.scalar(match, params) is True
+        image = await index_image(conn)
+        await conn.execute(sa.update(MESSAGES).where(
+            MESSAGES.c.graph_id == gid, MESSAGES.c.unit == _UNIT,
+        ).values(origin_room="new-room"))
+        assert await conn.scalar(match, params) is True
+        await conn.execute(sa.update(MESSAGES).where(
+            MESSAGES.c.graph_id == gid, MESSAGES.c.unit == _UNIT,
+        ).values(body="A synthetic change to the indexed text"))
+        unembedded = sa.text("""
+            SELECT embedding IS NULL AND embedding_prefix IS NULL
+              FROM graph_search WHERE unit = :unit AND graph_id = :id
+        """)
+        assert await conn.scalar(unembedded, params) is True
+        await _apply_index_image(conn, image)
+        assert await conn.scalar(match, params) is True
+
+
 async def test_graph_search_plane_only_change_preserves_worker_state(engine):
     gid = await _with_worker_state(engine)
     before = await _graph_row(engine, gid)
