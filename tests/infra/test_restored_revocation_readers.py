@@ -8,14 +8,20 @@ import sqlalchemy as sa
 from nora.domain.record_query import RecordQuery
 from nora.infra.sql.audit import SqlRecordStore, reaction_states
 from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, REGISTRY
+from nora.infra.sql.computer_events import SqlComputerEventStore
+from nora.infra.sql.computer_sessions import SqlComputerSessionStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.record_query import SqlRecordQuery
 from nora.infra.sql.schema import METADATA
 from nora.memory.adapters.act_store import SqlActStore
 from nora.subject.sandbox_roster import RecordedRoster
+from nora.testing import FakeSandboxRuntime
 from tests.infra.test_item_registration import _registration
 from tests.integration.snapshot_rows import APPEND, MS0, ROWS
+from tests.unit import test_computer_sessions_tools as computer_tools
+
+computer_people = computer_tools.persons
 
 
 @pytest.fixture
@@ -36,6 +42,28 @@ async def _deny(conn, name, key, unit=""):
     await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
         unit=unit, key_kind=name, key_value=str(key),
     ))
+
+
+async def test_computer_session_list_withholds_revoked_run(engine, computer_people):
+    tools = computer_tools._tools(
+        computer_people, runtime=FakeSandboxRuntime(), events=SqlComputerEventStore(engine),
+        sessions=SqlComputerSessionStore(engine), question="Synthetic task",
+    )
+    await tools["computer_write"](path="retained-file.txt", content="Generated data")
+    await tools["computer_run"](command="echo withheld-run")
+    before = await tools["computer_session_list"]()
+    assert "echo withheld-run" in str(before) and "retained-file.txt" in str(before)
+    async with engine.begin() as conn:
+        events = METADATA.tables["computer_events"]
+        ran = (await conn.scalars(sa.select(events.c.id).where(
+            events.c.tool == "computer_run",
+        ))).all()
+        assert len(ran) == 2
+        for key in ran:
+            await _deny(conn, events.name, key)
+    after = await tools["computer_session_list"]()
+    assert after["status"] == "ok" and "retained-file.txt" in str(after)
+    assert "echo withheld-run" not in str(after)
 
 
 async def test_restored_roster_excludes_hidden_and_revoked_speakers(engine):
