@@ -355,6 +355,55 @@ def test_phase_reports_preserve_failures_and_do_not_overwrite_each_other(
     assert sum(case.find("failure") is not None for case in cases) == int(failure)
 
 
+def test_junit_records_real_worker_ids_and_worker_local_order(tmp_path):
+    import xml.etree.ElementTree as ET
+
+    root, _ = _project(tmp_path)
+    (root / "test_second.py").write_text("def test_second():\n    pass\n")
+    report = root / "result.xml"
+    result = _pytest(
+        root, "-n", "2", "--dist", "loadfile", "-o", "junit_family=xunit1",
+        f"--junitxml={report}", "test_generated.py", "test_second.py",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    cases = ET.parse(report).getroot().iter("testcase")  # noqa: S314 — local pytest report
+    workers = {}
+    for case in cases:
+        properties = {prop.attrib["name"]: prop.attrib["value"]
+                      for prop in case.findall("properties/property")}
+        workers[case.attrib["name"]] = (
+            properties.get("nora_worker"), properties.get("nora_worker_order"),
+        )
+    first, second = workers["test_it[0]"], workers["test_it[1]"]
+    assert first[0] in {"gw0", "gw1"}
+    assert [first, second] == [(first[0], "1"), (first[0], "2")]
+    assert workers["test_second"] == ({"gw0": "gw1", "gw1": "gw0"}[first[0]], "1")
+
+
+def test_gate_replay_executes_exact_nodes_in_manifest_order(tmp_path, monkeypatch):
+    root, lock = _project(tmp_path)
+    (root / "test_generated.py").write_text(textwrap.dedent("""
+        triggered = False
+
+        def test_a():
+            assert triggered, 'recorded predecessor was not run first'
+
+        def test_z():
+            global triggered
+            triggered = True
+
+        def test_unselected():
+            raise AssertionError('unselected test started')
+    """))
+    manifest = root / "replay"
+    manifest.write_text("test_generated.py::test_z\ntest_generated.py::test_a\n")
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(gate, "LOCK_PATH", lock)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    assert gate.main(["--replay", str(manifest)]) == 0
+
+
 @pytest.mark.parametrize("index", [0, 1])
 def test_complete_shard_preserves_directory_fixtures(tmp_path, monkeypatch, pytestconfig, index):
     from scripts import ci_shards
