@@ -19,8 +19,8 @@ prefetch and read tools.
 
 ## Requests
 
-A request names a **read context** and composes **operations**. Its operations
-share one read snapshot.
+A request names a **read context** and may compose more than one **read**.
+A read is one engine session whose operations share one snapshot.
 
 | part | holds |
 |---|---|
@@ -72,6 +72,10 @@ revisions or sources unrelated to the request.
   built first. One snapshot of policy and authority may be reused within a
   request. Rows are read under one read's snapshot and are never carried
   into another read.
+
+  Lexical search ranks a scope exactly when it can examine the scope within
+  the read's budget. Otherwise it ranks the newest part of the scope it can
+  examine and answers partial.
 
   Vector search orders a scope exactly by the indexed vector prefix when it
   can examine the scope within the read's budget. The engine answers the

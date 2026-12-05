@@ -40,6 +40,7 @@ from tests.fixtures.graph_query_measurements import (
     _request_work,
     _statement_count,
 )
+from tests.fixtures.graph_query_provenance import graph_query_provenance as graph_query_provenance
 from tests.fixtures.graph_query_shapes import (
     COMMON_REVIEW_TERM,
     DENSE_FIXTURE_ROWS,
@@ -63,6 +64,8 @@ from tests.infra.test_retrieval_scope import scenario as scope_scenario
 
 scenario = scope_scenario
 called = called_path.called
+
+pytestmark = pytest.mark.usefixtures("graph_query_provenance")
 
 
 async def test_called_graph_assembly_statement_budget(scenario, called, record_property):
@@ -125,15 +128,40 @@ async def test_common_term_search_work_is_bounded(scenario, record_property):
         GraphReadTime(REVIEW_PROBE_NOW),
         None,
         COMMON_REVIEW_TERM,
-        12,
     )
     async with scenario.engine.begin() as conn:
         readings = []
         for first, last in [(1, 300), (301, 3000)]:
-            await seed_review_probe(conn, UNIT, first, last)
-            assert sum(row.matches for row in await conn.execute(statement)) == 13
+            unit = UNIT if first == 1 else "other-lexical-unit"
+            await seed_review_probe(conn, unit, first, last)
+            assert len((await conn.scalars(statement)).all()) == 300
             readings.append(await _measure(conn, _sql(statement)))
-    _require_bounded_growth(*readings, "idx_graph_search_scope", record_property)
+    _require_bounded_growth(*readings, "idx_graph_search_lexical_room_time", record_property)
+
+
+async def test_audience_common_term_search_work_is_bounded(scenario, record_property):
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    engine = wire.graph_query_engine(
+        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+    )
+    budget = GraphReadBudget(12, 12, 4, 12, 12, 12)
+    readings = []
+    for first, last in ((1, 300), (301, 3000)):
+        unit = UNIT if first == 1 else "other-lexical-unit"
+        async with scenario.engine.begin() as conn:
+            await seed_review_probe(conn, unit, first, last)
+        await _analyze_graph_query_tables(scenario.engine, reader_indexes=True)
+        async with engine.open_audience(
+            READ, frozenset(), GraphReadTime(REVIEW_PROBE_NOW), budget,
+        ) as read:
+            with _statement_count(scenario.engine) as statements:
+                result = await read.lexical(COMMON_REVIEW_TERM)
+            assert result.status == "ok" and len(result.values) == 12
+            query, params = next(
+                entry for entry in statements if "scoped_lexical_candidates" in entry[0]
+            )
+            readings.append(_plan_work(await _executed_plan(read._conn, query, params)))
+    _require_bounded_growth(*readings, "idx_graph_search_lexical_room_time", record_property)
 
 
 async def test_lexical_scope_seeks_before_unrelated_rooms(scenario, record_property):
@@ -161,7 +189,7 @@ async def test_lexical_scope_seeks_before_unrelated_rooms(scenario, record_prope
                 entry for entry in statements if "scoped_lexical_candidates" in entry[0]
             )
             readings.append(_plan_work(await _executed_plan(read._conn, sql, args)))
-    _require_bounded_growth(*readings, "idx_graph_search_lexical_room_key", record_property)
+    _require_bounded_growth(*readings, "idx_graph_search_lexical_room_time", record_property)
 
 
 async def test_keyed_open_work_ignores_unrelated_history(scenario, record_property):

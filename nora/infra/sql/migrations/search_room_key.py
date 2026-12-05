@@ -35,6 +35,12 @@ LINEAGE_ROOM_FUNCTION = """
 
 VECTOR_ROOM_INDEX = "idx_graph_search_vector_room_key"
 LEXICAL_ROOM_INDEX = "idx_graph_search_lexical_room_key"
+LEXICAL_TIME_INDEX = "idx_graph_search_lexical_room_time"
+_LEXICAL_TIME_DDL = """
+    CREATE INDEX CONCURRENTLY idx_graph_search_lexical_room_time ON graph_search
+        (unit, lineage_room, (coalesce(occurred_at, asserted_at)) DESC, graph_id)
+        INCLUDE (occurred_at, asserted_at) WHERE table_name IS NOT NULL
+"""
 _REPLACEMENT_INDEXES = {
     VECTOR_ROOM_INDEX: """
         CREATE INDEX CONCURRENTLY idx_graph_search_vector_room_key ON graph_search
@@ -140,18 +146,30 @@ def _index_ready(conn: sa.Connection, name: str) -> bool | None:
     return None if ready is None else bool(ready)
 
 
+def lexical_time_index_ready(conn: sa.Connection) -> bool:
+    return (
+        _index_ready(conn, LEXICAL_TIME_INDEX) is True
+        and _index_ready(conn, LEXICAL_ROOM_INDEX) is None
+    )
+
+
 def room_indexes_ready(conn: sa.Connection) -> bool:
-    return all(_index_ready(conn, name) is True for name in _REPLACEMENT_INDEXES) and all(
-        _index_ready(conn, name) is None for name in _OLD_INDEXES
+    return (
+        _index_ready(conn, VECTOR_ROOM_INDEX) is True
+        and (_index_ready(conn, LEXICAL_ROOM_INDEX) is True or lexical_time_index_ready(conn))
+        and all(_index_ready(conn, name) is None for name in _OLD_INDEXES)
     )
 
 
-def replace_room_indexes(conn: sa.Connection, *, restore_old: bool = False) -> None:
+def replace_room_indexes(
+    conn: sa.Connection, *, restore_old: bool = False, lexical_time: bool = False,
+) -> None:
     """Build and validate replacements on an autocommit migration connection."""
-    create, retire = (
-        (_OLD_INDEXES, _REPLACEMENT_INDEXES) if restore_old else
-        (_REPLACEMENT_INDEXES, _OLD_INDEXES)
-    )
+    stored_indexes = _REPLACEMENT_INDEXES | {LEXICAL_TIME_INDEX: _LEXICAL_TIME_DDL}
+    selected = LEXICAL_TIME_INDEX if lexical_time else LEXICAL_ROOM_INDEX
+    room_indexes = {key: stored_indexes[key] for key in (VECTOR_ROOM_INDEX, selected)}
+    create = _OLD_INDEXES if restore_old else room_indexes
+    known = _OLD_INDEXES.keys() | stored_indexes.keys()
     saved_worker_count = conn.scalar(sa.text("SHOW max_parallel_maintenance_workers"))
     saved_timeout = conn.scalar(sa.text("SHOW lock_timeout"))
     conn.exec_driver_sql("SET max_parallel_maintenance_workers = 0")
@@ -165,7 +183,7 @@ def replace_room_indexes(conn: sa.Connection, *, restore_old: bool = False) -> N
                 conn.exec_driver_sql(ddl)
             if _index_ready(conn, name) is not True:
                 raise RuntimeError(f"search room index is invalid: {name}")
-        for name in retire:
+        for name in sorted(known - create.keys()):
             conn.exec_driver_sql(f"DROP INDEX CONCURRENTLY IF EXISTS {quote(name)}")
         if restore_old:
             conn.exec_driver_sql("""

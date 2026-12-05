@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.subject.sandbox import sandbox_database
+from tests.fixtures.graph_query_provenance import used_graph_template
 
 _ROOT = Path(__file__).resolve().parents[2]
 _CASE_INPUTS = (
@@ -40,10 +41,12 @@ class GraphQueryTemplate:
     foreground: _Foreground | None = None
 
     def clone(self):
+        used_graph_template(self.name, self.digest)
         return sandbox_database(self.cache_url, template=self.name,
                                 name=f"gq_read_{uuid4().hex}", disconnect_template=False)
 
     def receipt(self):
+        used_graph_template(self.name, self.digest)
         return {"template": self.name, "digest": self.digest, "load_seconds": self.load_seconds,
                 "database_bytes": self.database_bytes}
 

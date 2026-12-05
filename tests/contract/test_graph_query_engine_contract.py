@@ -419,9 +419,8 @@ async def test_sparse_search(query_backend, scenario):
     await _put_item(scenario, query_backend, "eligible-more", text=query)
     async with query_backend.open_audience(READ, frozenset(), GraphReadTime(AT), short) as read:
         bounded = await read.lexical(query)
-        assert bounded.status == "partial"
-        assert bounded.stop == GraphStop("lexical", "candidates")
-        assert len(bounded.values) == 1
+        assert bounded.status == "ok"
+        assert [row.graph_id for row in bounded.values] == ["eligible"]
 
 
 async def test_sparse_search_vector(query_backend, scenario):

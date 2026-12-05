@@ -6,14 +6,16 @@ from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 import sqlalchemy as sa
 
 from nora.domain.lineage import ROW, Lineage, message
 from nora.infra.sql.cognitive_graph_schema import CLAIM, FORGET_REQUEST, REGISTRY
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_store import SqlRetrieval, _EngineRetrieval
-from nora.memory.domain.query_engine import GraphStop
+from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, GraphStop
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
+from tests.fixtures.graph_query_provenance import graph_query_provenance as graph_query_provenance
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
@@ -29,6 +31,8 @@ from tests.infra.test_retrieval_scope import scenario as scope_scenario
 
 scenario = scope_scenario
 _EXPECTED = Path(__file__).parent.parent / "fixtures" / "graph-query-audience-golden.json"
+
+pytestmark = pytest.mark.usefixtures("graph_query_provenance")
 
 
 def _public_result(result):
@@ -109,6 +113,33 @@ async def test_graph_query_audience_golden_parity(scenario, record_property):
         assert result == await _audience_readings(scenario)
 
 
+async def test_retention_tombstones_project_only_deleted_source_identity(scenario):
+    subject, citation = "retained-claim", "retained-citation"
+    await scenario.claim(subject, occurred_at=AT, origin_room="signal:private",
+                         content={"text": "sentinel payload"},
+                         excluded_identities=[PERSON], exposure="operator")
+    await scenario.claim(citation)
+    await write_edge(scenario, citation, subject, "cites")
+    await scenario.graph.tombstone(CLAIM, row_id=subject, unit=UNIT, content_hash="test-digest")
+    reader = scenario.service()._reader
+    assert isinstance(reader, SqlRetrieval)
+    budget = GraphReadBudget(4, 4, 4, 4, 4, 10)
+    async with reader._engine.open_audience(READ, frozenset(), GraphReadTime(AT), budget) as read:
+        result = await read.open_rows((subject,), projection="structure")
+        linked = await read.edges((citation,), ("cites",))
+    assert result.status == "ok" and len(result.values) == 1
+    row, = result.values
+    assert (row.graph_id, row.kind, row.unit, row.event_time, row.deleted_source) == (
+        subject, "claim", UNIT, AT, True,
+    )
+    assert (row.source, row.image, row.asserted_at, row.origin_room, row.exposure,
+            row.replaces, row.edge, row.pointer) == ("", None, None, None, None, None, None, None)
+    assert row.content_hash == "test-digest"
+    assert linked.status == "ok" and any(
+        edge.edge is not None and edge.edge.target == subject for edge in linked.values
+    )
+
+
 async def test_retrieval_reuse_is_admitted_and_dies_with_snapshot(scenario):
     item, retained, denied = "snapshot-item", "snapshot-retained", "snapshot-denied"
     await scenario.item(item)
@@ -120,13 +151,20 @@ async def test_retrieval_reuse_is_admitted_and_dies_with_snapshot(scenario):
     assert isinstance(reader, SqlRetrieval)
     args = READ, frozenset(), None, BOUNDS, AT
     async with reader._engine.request_snapshot():
+        snapshot = sa.select(sa.cast(sa.func.pg_current_snapshot(), sa.Text))
+        budget = GraphReadBudget(32, 128, 8, 128, 32, 12)
+        async with reader._engine.open_audience(
+            READ, frozenset(), GraphReadTime(AT), budget,
+        ) as prelude:
+            prelude_conn = prelude._conn
+            prelude_snapshot = await prelude_conn.scalar(snapshot)
         async with reader.open_retrieval(*args) as graph:
             assert isinstance(graph, _EngineRetrieval)
             first = graph._read
             assert await first._conn.get_isolation_level() == "REPEATABLE READ"
             assert await first._conn.scalar(sa.text("SHOW transaction_read_only")) == "on"
-            snapshot = sa.select(sa.cast(sa.func.pg_current_snapshot(), sa.Text))
             held = await first._conn.scalar(snapshot)
+            assert first._conn is prelude_conn and held == prelude_snapshot
             before = await graph.resolve_exact_seeds((item, retained, denied))
             assert before.ids == (item, retained)
             walk = await graph.walk_frontier((retained,), frozenset())

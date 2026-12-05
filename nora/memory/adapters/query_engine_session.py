@@ -360,9 +360,8 @@ class SqlGraphRead:
                         self._time,
                         scope,
                         query,
-                        self._budget.candidates,
                     )
-                    visible, incomplete = await self._confirm_search(ids)
+                    visible, incomplete = await self._confirm_search(ids, limit=self._budget.rows)
                 elif embedding is not None and model is not None:
                     cap = self._budget.candidates
                     ids, exhausted, remaining = await vector_ids(
@@ -384,6 +383,8 @@ class SqlGraphRead:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
+        if operation == "lexical" and exhausted:
+            return GraphReadResult("partial", visible, GraphStop("lexical", "lexical_breadth"))
         if incomplete:
             return GraphReadResult("partial", visible, GraphStop("revisions", "revision_hops"))
         if operation == "vector" and (not exhausted or len(visible) >= self._budget.rows):
@@ -732,6 +733,11 @@ class SqlGraphRead:
         *,
         removed: bool,
     ) -> GraphRow:
+        if route.tombstoned and not removed:
+            return GraphRow(
+                self._unit, route.graph_id, route.kind, "", "tombstoned", route.occurred_at,
+                deleted_source=True, content_hash=route.content_hash,
+            )
         edge = None
         if route.kind == "edge" and (not removed or image.get("type") in _STRUCTURAL):
             edge = GraphEdge(image["src_id"], image["dst_id"], cast(EdgeType, image["type"]))

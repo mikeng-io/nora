@@ -230,7 +230,7 @@ async def test_online_preparation_builds_indexes_with_serial_maintenance(pg_url)
                 "idx_q_registry_ready", "idx_graph_search_scope",
                 "idx_graph_replay_receipt_input_parent", "idx_graph_replay_ready_input_order",
                 "idx_q_due_guess_window", "idx_graph_aggregate_revocation_build",
-                "idx_graph_search_vector_room_key", "idx_graph_search_lexical_room_key",
+                "idx_graph_search_vector_room_key", "idx_graph_search_lexical_room_time",
             )} <= actual.keys(), actual
             assert set(actual.values()) == {0}, actual
             assert await conn.scalar(sa.text("SHOW max_parallel_maintenance_workers")) == (

@@ -14,12 +14,12 @@ from nora.memory.domain.retrieval import ReadingRoom
 ReadAuthority = Literal["audience", "subject", "mechanical", "operator"]
 ReadStatus = Literal["ok", "partial", "unavailable"]
 ReadOperation = Literal["open", "revisions", "edges", "lexical", "vector", "range", "page"]
-ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time"]
+ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time",
+                    "lexical_breadth"]
 ReadProjection = Literal["structure", "content"]
 
-# 9,100 scoped keys took 143 ms p95 on the large fixture. Doubling the scope
-# left too little margin against the 200 ms ceiling.
 EXACT_VECTOR_SCOPE_ROWS = 9100
+LEXICAL_SCOPE_ROWS = 13_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +92,7 @@ class GraphRow:
     origin_room: str | None = None
     exposure: str | None = None
     possible_successor: bool | None = None
+    content_hash: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

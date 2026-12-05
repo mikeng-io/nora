@@ -400,7 +400,7 @@ def _replace_search_room_indexes(url: str) -> None:
     engine = create_engine(sync_url_for(url), isolation_level="AUTOCOMMIT")
     try:
         with _migration_lock(url), engine.connect() as conn:
-            replace_room_indexes(conn)
+            replace_room_indexes(conn, lexical_time=True)
     finally:
         engine.dispose()
 
