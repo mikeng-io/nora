@@ -98,7 +98,7 @@ def check_ledger(
     head: dict[str, Entry],
     paths: Iterable[str],
     today: date,
-    failed_tests: Callable[[int], set[str]],
+    failed_tests: Callable[[int], dict[str, set[str | None]]],
 ) -> list[str]:
     expired = {node for node, entry in head.items() if entry.expires < today}
     new = head.keys() - base.keys()
@@ -114,13 +114,21 @@ def check_ledger(
         f"added changed: {node!r}"
         for node in sorted(head.keys() & base.keys()) if head[node].added != base[node].added
     )
-    sources: dict[int, set[str]] = {}
-    for node in sorted(new):
-        run = head[node].source_run
+    changed_source = {
+        node for node in head.keys() & base.keys()
+        if head[node].source_run != base[node].source_run
+        or not head[node].signatures <= base[node].signatures
+    }
+    sources: dict[int, dict[str, set[str | None]]] = {}
+    for node in sorted(new | changed_source):
+        entry = head[node]
+        run = entry.source_run
         if run not in sources:
             sources[run] = failed_tests(run)
         if node not in sources[run]:
             errors.append(f"run {run} does not prove a master failure for {node!r}")
+        elif not entry.signatures <= sources[run][node]:
+            errors.append(f"run {run} does not prove the claimed signatures for {node!r}")
     return errors
 
 
@@ -395,18 +403,23 @@ class GitHubReports:
             }
         return _report_bytes(files, legacy=artifact["name"] == BACKEND_REPORT, sharded=sharded)
 
-    def failed_on_master(self, run_id: int) -> set[str]:
+    def failed_on_master(self, run_id: int) -> dict[str, set[str | None]]:
         run = self._api(f"actions/runs/{run_id}")
         if (
             run.get("id") != run_id or not self._master(run)
             or run.get("status") != "completed"
             or run.get("conclusion") not in ("success", "failure")
         ):
-            return set()
+            return {}
         try:
-            return {node for report in self.attempts(run) for node in report.failed}
+            attempts = self.attempts(run)
         except ValueError:
-            return set()
+            return {}
+        failed: dict[str, set[str | None]] = {}
+        for report in attempts:
+            for node, signatures in report.failed.items():
+                failed.setdefault(node, set()).update(signatures)
+        return failed
 
     def shards_requested(self, run_id: int) -> bool:
         listing = self._api(f"actions/runs/{run_id}/jobs?per_page=100")

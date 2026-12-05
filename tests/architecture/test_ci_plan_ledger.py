@@ -131,7 +131,8 @@ def test_ledger_diff_only_exempts_removing_expired_entries(operation, extra_path
         if operation == "remove-and-add":
             head[NODE + "[4]"] = entry
     errors = ci_ledger.check_ledger(
-        base, head, [ci_ledger.LEDGER, *extra_paths], TODAY, lambda _: set(head),
+        base, head, [ci_ledger.LEDGER, *extra_paths], TODAY,
+        lambda _: {node: {SIGNATURE} for node in head},
     )
     assert [error.partition(":")[0] for error in errors] == expected
 
@@ -329,7 +330,7 @@ def test_sharded_ledger_sources_require_complete_master_ci(tmp_path, event, miss
         return archive.getvalue()
 
     reports = ci_ledger.GitHubReports(tmp_path, REPO, gh)
-    assert reports.failed_on_master(123) == ({NODE} if accept else set())
+    assert reports.failed_on_master(123) == ({NODE: {SIGNATURE}} if accept else {})
 
 
 @pytest.mark.parametrize(("known", "missing", "verdict"), [
@@ -371,3 +372,35 @@ def test_the_checks_join_uses_the_ledger_for_complete_shards(
     else:
         assert f"Covered failures: {int(known)}" in output
         assert f"Uncovered or repeated failures: {int(not known)}" in output
+
+
+def test_edited_source_run_requires_fresh_failure_evidence():
+    base = ci_ledger.parse_ledger(ENTRY)
+    entry = base[NODE]
+    head = {NODE: replace(entry, source_run=124)}
+    checked = []
+
+    def read(run):
+        checked.append(run)
+        return {NODE: {SIGNATURE}} if run == 123 else {}
+
+    errors = ci_ledger.check_ledger(base, head, [ci_ledger.LEDGER], TODAY, read)
+    assert checked == [124]
+    assert errors == [f"run 124 does not prove a master failure for {NODE!r}"]
+
+
+@pytest.mark.parametrize("new", [False, True])
+def test_ledger_refuses_an_invented_signature_even_when_the_node_failed(tmp_path, new):
+    verified = ci_ledger.parse_ledger(ENTRY)
+    base = {} if new else verified
+    fabricated = f"TypeError {FILE}:19"
+    head = {NODE: replace(verified[NODE], signatures=frozenset({SIGNATURE, fabricated}))}
+    api = _RunAPI(_master_run(), "failure")
+    reports = ci_ledger.GitHubReports(tmp_path, REPO, api)
+
+    assert ci_ledger.check_ledger({}, verified, [ci_ledger.LEDGER], TODAY,
+                                  reports.failed_on_master) == []
+    assert ci_ledger.check_ledger(base, head, [ci_ledger.LEDGER], TODAY,
+                                  reports.failed_on_master) == [
+        f"run 123 does not prove the claimed signatures for {NODE!r}",
+    ]
