@@ -58,9 +58,9 @@ def _report(*, outcome="failed", order=2):
     """.encode()
 
 
-def _history(checkout, *, branch=BRANCH, now=NOW, run_changes=None):
+def _history(checkout, *, branch=BRANCH, now=NOW, run_changes=None, source=ci_ledger.CI_WORKFLOW):
     run = {
-        "id": 17, "path": ci_ledger.CI_WORKFLOW, "event": "pull_request",
+        "id": 17, "path": source, "event": "pull_request",
         "head_branch": branch, "status": "completed", "conclusion": "failure",
         "repository": {"full_name": REPO}, "head_repository": {"full_name": REPO},
         "created_at": (now - timedelta(days=1)).isoformat(), "run_attempt": 1,
@@ -73,9 +73,10 @@ def _history(checkout, *, branch=BRANCH, now=NOW, run_changes=None):
     def api(repo, command, endpoint, *flags, binary=False):
         assert repo == checkout and command == "api"
         path, _, query = endpoint.partition("?")
-        if path.endswith("/workflows/ci.yml/runs"):
+        if "/workflows/" in path:
             assert flags == ("--paginate", "--slurp")
-            runs = [run] if parse_qs(query)["branch"] == [branch] else []
+            runs = [run] if (path.endswith(f"/workflows/{Path(source).name}/runs")
+                             and parse_qs(query)["branch"] == [branch]) else []
             return json.dumps([{"workflow_runs": runs}])
         if path.endswith("/runs/17/artifacts"):
             return json.dumps([{"artifacts": [
@@ -160,6 +161,15 @@ source_run = 17
     assert ci_named.select(checkout, selection, iter(())) == [
         ci_named.Group((FAILED,), None),
     ]
+
+
+def test_named_reads_complete_workflow_master_failures(checkout):
+    selection = ci_named.request(checkout, FAILED, "1", "node", "off")
+    master = _history(
+        checkout, branch="master", run_changes={"event": "schedule"},
+        source=ci_ledger.COMPLETE_WORKFLOW,
+    )
+    assert ci_named.select(checkout, selection, master) == [ci_named.Group((FAILED,), 17)]
 
 
 def test_named_worker_uses_only_that_workers_prefix_in_recorded_order(checkout):

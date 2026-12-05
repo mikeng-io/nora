@@ -1,5 +1,20 @@
 # Changelog
 
+## [7.21.23](https://github.com/mikeng-io/nora/compare/v7.21.22...v7.21.23) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ci:** skip unnecessary complete history lookups ([962a96b](https://github.com/mikeng-io/nora/commit/962a96b22bd8390c3583b77364b7a5d829d8e49e))
+
+## [7.21.22](https://github.com/mikeng-io/nora/compare/v7.21.21...v7.21.22) (2026-12-05)
+
+
+### Maintenance
+
+* **selection:** decouple the root conftest imports ([419cbe5](https://github.com/mikeng-io/nora/commit/419cbe543855f41471f42c3665169e6526223ca3))
+* Merge branch 'master' into test/root-conftest-decoupling ([1854864](https://github.com/mikeng-io/nora/commit/1854864e09ddc87a27a59896bf835802b7507bfc))
+
 ## [7.21.21](https://github.com/mikeng-io/nora/compare/v7.21.20...v7.21.21) (2026-12-05)
 
 

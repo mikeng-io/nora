@@ -448,7 +448,6 @@ def test_native_procedure_is_disabled_until_explicit_cutover():
 @pytest.fixture
 def publisher_source(tmp_path, monkeypatch):
     """Real source history/stamps; API responses distinguish trusted request shapes."""
-    # A runner's workflow revision belongs to the outer repository, not this fixture.
     monkeypatch.delenv('GITHUB_WORKFLOW_SHA', raising=False)
     bundle = load('release_bundle')
     repo = tmp_path / 'source'
@@ -498,11 +497,7 @@ def publisher_source(tmp_path, monkeypatch):
     git('commit', '--allow-empty', '-qm', 'fix: generated master change')
     current = git('rev-parse', 'HEAD')
     git('update-ref', 'refs/remotes/origin/master', current)
-    state = {'current': current, 'released': released, 'calls': [], 'ci': {
-        'head_sha': current, 'head_branch': 'master', 'event': 'push',
-        'path': '.github/workflows/ci.yml', 'repository': {'full_name': 'mikeng-io/nora'},
-        'head_repository': {'full_name': 'mikeng-io/nora'},
-        'status': 'completed', 'conclusion': 'success'}}
+    state = {'current': current, 'released': released, 'calls': []}
 
     def api(repository, path, body=None):
         assert repository == 'mikeng-io/nora' and body is None
@@ -515,12 +510,18 @@ def publisher_source(tmp_path, monkeypatch):
             return {'object': {'sha': state['current']}}
         if path == 'releases/tags/v7.11.0':
             return {'draft': False, 'prerelease': False, 'tag_name': 'v7.11.0'}
-        if path.startswith('actions/workflows/ci.yml/runs?'):
-            assert path == ('actions/workflows/ci.yml/runs?branch=master&event=push'
-                            f'&head_sha={state["current"]}&per_page=1')
-            if state.get('ci_unavailable'):
+        if path.startswith('actions/workflows/'):
+            workflow = path.split('/')[2]
+            query = f'/runs?branch=master&event=push&head_sha={state["current"]}&per_page=1'
+            assert path in [f'actions/workflows/{key}.yml{query}' for key in ('ci', 'complete')]
+            faults = state if state.get('fault_workflow') == workflow else {}
+            if faults.get('ci_unavailable'):
                 raise RuntimeError('CI API unavailable')
-            runs = [] if state.get('ci_missing') else [state['ci']]
+            run = {'head_sha': state['current'], 'head_branch': 'master', 'event': 'push',
+                   'path': f'.github/workflows/{workflow}', 'repository': {'full_name': repository},
+                   'head_repository': {'full_name': repository},
+                   'status': 'completed', 'conclusion': 'success', **faults.get('ci_changes', {})}
+            runs = [] if faults.get('ci_missing') else [run]
             return {'total_count': len(runs), 'workflow_runs': runs}
         raise AssertionError(f'unexpected API operation: {path}')
 
@@ -591,11 +592,13 @@ def test_master_jobs_revalidate_the_pinned_checkout_stamp_and_ancestry(publisher
         bundle.validate_source('mikeng-io/nora', 'master', version, commit)
 
 
+@pytest.mark.parametrize('workflow', ['ci.yml', 'complete.yml'])
 @pytest.mark.parametrize('fault', ['missing', 'pending', 'failed', 'unavailable',
                                   'foreign', 'wrong-source', 'wrong-workflow', 'pr-event'])
 def test_master_build_requires_successful_trusted_exact_source_ci(
-        publisher_source, monkeypatch, fault):
+        publisher_source, monkeypatch, fault, workflow):
     bundle, state, git = publisher_source
+    state['fault_workflow'] = workflow
     if fault in ('missing', 'unavailable'):
         state[f'ci_{fault}'] = True
     else:
@@ -605,14 +608,13 @@ def test_master_build_requires_successful_trusted_exact_source_ci(
                    'wrong-source': {'head_sha': state['released']},
                    'wrong-workflow': {'path': '.github/workflows/other.yml'},
                    'pr-event': {'event': 'pull_request'}}
-        state['ci'].update(changes[fault])
-    built = []
-    real_execute = subprocess.run
+        state['ci_changes'] = changes[fault]
+    built, real_execute = [], subprocess.run
 
     def execute(command, **kwargs):
+        # A falsified admission guard never contacts a registry.
         if command[:3] != ['docker', 'buildx', 'build']:
             return real_execute(command, **kwargs)
-        # A falsified admission guard must never contact a registry during its proof.
         built.append(command)
         Path(command[command.index('--metadata-file') + 1]).write_text(
             json.dumps({'containerimage.digest': 'sha256:' + 'a' * 64}))
@@ -624,8 +626,7 @@ def test_master_build_requires_successful_trusted_exact_source_ci(
                                    '--source', state['current'], '--image', 'app'])
     with pytest.raises((ValueError, RuntimeError), match='CI'):
         bundle.main()
-    assert built == []
-    assert not Path('release-output').exists()  # validation precedes any build/receipt
+    assert built == [] and not Path('release-output').exists()
 
 
 @pytest.mark.parametrize('channel', ['release', 'master', 'master-at-tag'])
@@ -635,7 +636,6 @@ def test_complete_image_build_uses_selected_source_version_and_channel(
     if channel != 'master':
         git('checkout', '--detach', state['released'])
         state['current'] = state['released']
-        state['ci']['head_sha'] = state['released']
         git('update-ref', 'refs/remotes/origin/master', state['released'])
         monkeypatch.setenv('GITHUB_SHA', state['released'])
     selected = bundle.select('mikeng-io/nora', channel.split('-')[0],

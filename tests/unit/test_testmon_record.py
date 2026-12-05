@@ -14,7 +14,7 @@ import pytest
 from testmon.db import DB
 from testmon.process_code import checksums_to_blob
 
-from scripts import testmon_record
+from scripts import ci_ledger, ci_shards, testmon_record
 from scripts.testmon_record import DB_NAME, fetch
 
 REPO = "mikeng-io/nora"
@@ -48,6 +48,7 @@ def _run(**overrides) -> dict:
     return {
         "path": ".github/workflows/ci.yml", "event": "push", "head_branch": "master",
         "status": "completed", "conclusion": "success",
+        "repository": {"full_name": REPO},
         "head_repository": {"full_name": REPO}, "head_sha": GOOD_SHA,
         **overrides,
     }
@@ -61,7 +62,7 @@ def repo(tmp_path, monkeypatch):
     return tmp_path
 
 
-def _serve(monkeypatch, repo, artifacts, runs, *, join="success"):
+def _serve(monkeypatch, repo, artifacts, runs, *, join="success", plans=None):
     """The query is filtered before pagination, as in GitHub's artifact API."""
     archive = _zip(repo)
     reads = []
@@ -82,9 +83,14 @@ def _serve(monkeypatch, repo, artifacts, runs, *, join="success"):
             reads.append(int(url.path.split("/")[-2]) - 1000)
             return archive
         if url.path.endswith("/jobs"):
-            return json.dumps({"jobs": [{"name": "complete-record", "conclusion": join}]})
+            run_id = int(url.path.split("/")[-2])
+            plan = (plans or {}).get(run_id, "success")
+            return json.dumps({"jobs": [
+                {"name": "complete-plan", "conclusion": plan},
+                {"name": "complete-record", "conclusion": join},
+            ]})
         run_id = int(url.path.split("/")[-1])
-        return json.dumps(runs[run_id])
+        return json.dumps({"id": run_id, **runs[run_id]})
 
     monkeypatch.setattr(testmon_record, "_gh", gh)
     return reads
@@ -118,9 +124,10 @@ def test_a_wrong_run_is_not_accepted(repo, monkeypatch, bad_run):
     assert reads == []
 
 
-def test_a_red_master_run_with_a_successful_record_is_accepted(repo, monkeypatch):
+@pytest.mark.parametrize("workflow", ci_ledger.WORKFLOWS)
+def test_a_red_master_run_with_a_successful_record_is_accepted(repo, monkeypatch, workflow):
     artifact = _artifact(testmon_record.artifact_name(repo), 1)
-    reads = _serve(monkeypatch, repo, [artifact], {1: _run(conclusion="failure")})
+    reads = _serve(monkeypatch, repo, [artifact], {1: _run(conclusion="failure", path=workflow)})
     assert fetch(repo) == repo / DB_NAME
     assert reads == [1]
 
@@ -176,3 +183,28 @@ def test_merged_edges_keep_their_fingerprint_when_shard_ids_collide(repo):
         ("test_one", filename, file_sha, bytes(first)),
         ("test_two", filename, file_sha, bytes(second)),
     }
+
+
+def test_only_complete_runs_supply_named_duration_artifacts(repo, monkeypatch):
+    name = "complete-durations"
+    artifacts = [
+        _artifact(name, 1, created="2026-12-01"),
+        _artifact(name, 2, created="2026-12-02"),
+        _artifact(name, 3, created="2026-12-03"),
+    ]
+    runs = {1: _run(), 2: _run(path=ci_ledger.COMPLETE_WORKFLOW), 3: _run()}
+    _serve(monkeypatch, repo, artifacts, runs, plans={3: "skipped"})
+    serve = testmon_record._gh
+
+    def gh(repo, command, endpoint, *flags, binary=False):
+        if endpoint.endswith("/zip"):
+            assert binary and endpoint.endswith("/artifacts/1002/zip")
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w") as zipped:
+                zipped.writestr(ci_shards.DURATIONS, '{"tests/unit/test_example.py": 1}')
+            return archive.getvalue()
+        return serve(repo, command, endpoint, *flags, binary=binary)
+
+    monkeypatch.setattr(testmon_record, "_gh", gh)
+    ci_shards.latest_durations(repo)
+    assert json.loads((repo / ci_shards.DURATIONS).read_text()) == {"tests/unit/test_example.py": 1}
