@@ -15,13 +15,16 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import COGNITION_SESSION, STIMULUS
+from nora.memory.adapters.graph_clock import next_clock_publication
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.wire import graph_clock
 from nora.obs.metrics import Metrics
 from nora.testing.room_slots import FakeRoomSlots
 from tests.fakes import FakeClock
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_condition_matcher import _intention
-from tests.infra.test_item_registration import _PERSON, _ROOM, _UNIT, engine  # noqa: F401
+from tests.infra.test_item_registration import _PERSON, _ROOM, _UNIT, _registration
+from tests.infra.test_item_registration import engine as engine
 
 _EVENT = "generated-due"
 _INSTANT = datetime(2026, 11, 19, 12, 40, tzinfo=UTC)
@@ -134,3 +137,25 @@ async def test_due_detection_runs_without_a_model_pass_or_legacy_time_stimulus(e
     async with engine.connect() as conn:
         for table in (STIMULUS, COGNITION_SESSION):
             assert await conn.scalar(sa.select(sa.func.count()).select_from(table)) == 0
+
+
+async def test_observe_does_not_advance_to_or_evaluate_forgotten_schedules(engine):
+    await _schedule(engine, "deadline", _INSTANT)
+    later = _INSTANT + timedelta(seconds=TICK_SECONDS)
+    await _intention(engine, "visible-deadline", "act_event", {"act_id": "generated-act"},
+                     deadline=later)
+    async with engine.connect() as conn:
+        assert await next_clock_publication(conn, _UNIT) == _INSTANT
+
+    await SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine)).forget(
+        unit=_UNIT, author=_PERSON, targets=(_EVENT,), at=_INSTANT,
+    )
+    async with engine.connect() as conn:
+        next_at = await next_clock_publication(conn, _UNIT)
+    await graph_observe(engine, lambda: later, Metrics(), room_slots=FakeRoomSlots({})).tick()
+    intentions = await _rows(engine, INTENTION)
+    stimuli = await SqlGraphStimuli(engine).read(_UNIT)
+    assert (next_at, intentions[_EVENT]["state"], intentions["visible-deadline"]["state"],
+            [s.graph_id for s in stimuli if s.kind == "deadline"]) == (
+        later, "open", "ended", ["visible-deadline"],
+    )

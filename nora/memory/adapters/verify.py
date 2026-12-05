@@ -41,6 +41,7 @@ class _Batch:
         i = INTENTION.c
         stmt = sa.select(INTENTION).where(
             i.state == "open",
+            ~sa.func.nora_graph_revoked(i.unit, i.id),
             sa.or_(i.deadline <= now, i.drop_when_form == "deadline"),
         ).order_by(i.unit, i.id)
         due = []

@@ -99,14 +99,11 @@ class SqlAdmissionRows:
                 if not keys:
                     break
                 table = METADATA.tables[name]
-                statement = _select(table, graph_id).where(
-                    table.c[graph_id].in_(keys), table.c.unit == unit,
+                values = await conn.execute(
+                    _select(table, graph_id).where(
+                        table.c[graph_id].in_(keys), table.c.unit == unit
+                    )
                 )
-                if graph_id == "graph_id":
-                    statement = statement.where(graph_visible(table))
-                if kind == "aggregate" and "build_id" in table.c:
-                    statement = statement.where(~aggregate_unavailable(table))
-                values = await conn.execute(statement)
                 for row in values.mappings():
                     found[row["id"]] = await self._facts(name, row)
                     keys.discard(row["id"])
@@ -178,6 +175,10 @@ class SqlAdmissionRows:
 
 
 def _select(table: sa.Table, id_column: str) -> sa.Select:
+    visibility = (graph_visible(table) if id_column == "graph_id"
+                  else ~sa.func.nora_graph_revoked(table.c.unit, table.c.id))
+    if table.name in AGGREGATE_FAMILIES and "build_id" in table.c:
+        visibility &= ~aggregate_unavailable(table)
     needed = [table.c[id_column].label("id"), *(table.c[name] for name in _PLANES)]
     needed.append(table.c[identities_column(table.name)].label("identities"))
     needed.append(sa.func.coalesce(table.c.occurred_at, table.c.asserted_at).label(
@@ -202,7 +203,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         ))
         needed.append(stimulus.graph_id.is_not(None).label("aimed_at_nora"))
     if table.name not in _SPEECH:
-        return sa.select(*needed).select_from(source)
+        stmt = sa.select(*needed).select_from(source)
+        return stmt.where(visibility)
     parent = MESSAGES
     sender = parent if table.name == "message_edit" else table
     stmt = sa.select(
@@ -214,10 +216,10 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         (parent.c.is_nora if sender is parent else sa.literal(0)).label("source_is_nora"),
     )
     if table is parent:
-        return stmt.select_from(source)
+        return stmt.select_from(source).where(visibility)
     return stmt.select_from(
-        source.join(
+        source.outerjoin(
             parent,
             (parent.c.id == table.c.message_id) & (parent.c.unit == table.c.unit),
         )
-    ).where(visible_message_parent())
+    ).where(visibility, visible_message_parent())
