@@ -12,6 +12,7 @@ from sqlalchemy.sql import FromClause
 
 from nora.domain.graph_registration import identities_column
 from nora.domain.lineage import Lineage
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -20,6 +21,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     INTENTION,
     REGISTRY,
 )
+from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
@@ -76,7 +78,8 @@ class SqlAdmissionRows:
             (
                 await conn.execute(
                     sa.select(REGISTRY.c.id, REGISTRY.c.kind).where(
-                        REGISTRY.c.unit == unit, REGISTRY.c.id.in_(ids)
+                        REGISTRY.c.unit == unit, REGISTRY.c.id.in_(ids),
+                        ~sa.func.nora_graph_revoked(unit, REGISTRY.c.id),
                     )
                 )
             ).all()
@@ -96,11 +99,14 @@ class SqlAdmissionRows:
                 if not keys:
                     break
                 table = METADATA.tables[name]
-                values = await conn.execute(
-                    _select(table, graph_id).where(
-                        table.c[graph_id].in_(keys), table.c.unit == unit
-                    )
+                statement = _select(table, graph_id).where(
+                    table.c[graph_id].in_(keys), table.c.unit == unit,
                 )
+                if graph_id == "graph_id":
+                    statement = statement.where(graph_visible(table))
+                if kind == "aggregate" and "build_id" in table.c:
+                    statement = statement.where(~aggregate_unavailable(table))
+                values = await conn.execute(statement)
                 for row in values.mappings():
                     found[row["id"]] = await self._facts(name, row)
                     keys.discard(row["id"])
@@ -210,8 +216,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
     if table is parent:
         return stmt.select_from(source)
     return stmt.select_from(
-        source.outerjoin(
+        source.join(
             parent,
             (parent.c.id == table.c.message_id) & (parent.c.unit == table.c.unit),
         )
-    )
+    ).where(visible_message_parent())

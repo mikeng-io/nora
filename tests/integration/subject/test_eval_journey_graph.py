@@ -308,6 +308,27 @@ async def test_rescheduled_means_a_superseded_trigger_with_an_open_replacement(s
     assert await graph.matches("intention", spec)
 
 
+@pytest.mark.parametrize("forgotten", ["before", "after"])
+async def test_reschedule_comparison_requires_both_visible_triggers(scenario, forgotten):
+    await seed_due(scenario, "before", **{"pass": "original"})
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
+    await graph.record("request", Cause(passes=("original",)), {"due": "intention"}, 1)
+    await seed_due(scenario, "after", replaces="before",
+                   trigger={"kind": "time", "at": AT.isoformat(), "zone": "UTC"})
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == "before").values(
+            state="superseded"))
+    spec = {"ref": "due", "state": "rescheduled"}
+    assert await graph.matches("intention", spec)
+
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+        unit=UNIT, author=PERSON, targets=(forgotten,), at=AT,
+    )
+    assert await graph.matches("intention", {**spec, "state": "superseded"})
+    with pytest.raises(EvidenceError, match="reschedule evidence is unavailable"):
+        await graph.matches("intention", spec)
+
+
 async def test_intention_ending_requires_the_expected_ending_and_witness(scenario):
     await seed_due(scenario, "promised", **{"pass": "origin"})
     await scenario.item("witness")
