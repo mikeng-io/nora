@@ -113,6 +113,12 @@ jobs:
           python-version: '3.12'
           enable-cache: false
       - run: uv sync --frozen --extra evals
+      - name: Changed comments follow docs/engineering/comments.md
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: uv run python -m scripts.check_comments --base "$BASE_SHA" --base-ref "$BASE_REF"
       - name: Architecture and documentation contracts
         if: github.event_name == 'workflow_dispatch' && needs.classify.outputs.readers != '"ALL"' && needs.classify.outputs.docs_only != 'true' && needs.classify.result == 'success'
         run: >-
