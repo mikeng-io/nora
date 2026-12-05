@@ -86,7 +86,7 @@
       }
     },
     "discord-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:2c1e46ba2e57aa1fd6734b30cc15d2d891d1de0e8904f297c2be1c9b6b8c277e",
+      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:cc05d65c412a9c313bbceee2d4105a035e528586a22b947e7553dc0b3494dbba",
       "container_name": "discord-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -200,7 +200,7 @@
       }
     },
     "instagram-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:b02944f605ec8ed99e74c39eacc9971333c9df38545da9d9d5388e8fbd4f2cd6",
+      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:4f15b0e012ce062e33685a3c827c06dffcc0f076b5e15799ede7213ae286653f",
       "container_name": "instagram-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -261,7 +261,7 @@
       }
     },
     "bridge-projection": {
-      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:6e59c759570c1b0029ab9fdba1da7b117669a6b6222432590d40794d0be159df",
+      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:e8c321a87dbfdf9bbfb80a0e05cc73c465c8d538d481c7b1cdec9cd5b197bc04",
       "container_name": "bridge-projection",
       "restart": "unless-stopped",
       "networks": [
@@ -311,7 +311,7 @@
       }
     },
     "nora": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:147de552faaa8f5905562529a7a9fca93b407e858d68f285a8e1cb86a7da45b7",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:e26ff25631a922940d92eb0df2d4204e0978f82b697fb037e6addaa0f67f9f97",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -397,7 +397,7 @@
       }
     },
     "http-egress": {
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:54d13e1472543a9815fe9214bdfd12f827e9e60e6f7745a7a95773e91b21e9c6",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:4853dfe52d0d21ebf47ddc33c08a2703b3681f77d05b03a7d61596d3b2fa4e28",
       "restart": "unless-stopped",
       "networks": [
         "nora"
@@ -449,7 +449,7 @@
       ]
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:147de552faaa8f5905562529a7a9fca93b407e858d68f285a8e1cb86a7da45b7",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:e26ff25631a922940d92eb0df2d4204e0978f82b697fb037e6addaa0f67f9f97",
       "container_name": "presence",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -501,7 +501,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:147de552faaa8f5905562529a7a9fca93b407e858d68f285a8e1cb86a7da45b7",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:e26ff25631a922940d92eb0df2d4204e0978f82b697fb037e6addaa0f67f9f97",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -678,7 +678,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-stt@sha256:dec541e60c6bc54931653059217d5f328812fd08ca08fff63e6ef60ab2c2b79d",
+      "image": "ghcr.io/mikeng-io/nora-stt@sha256:e96bcdc7c9d03e6975f594eb9f5eed0dba320f864e8bfaff3029f7bdbd4c4c45",
       "container_name": "stt",
       "restart": "unless-stopped",
       "networks": [
@@ -712,7 +712,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:a33fa923f4ddbf2a27fcd2275b2612a95a73bcfbc37730d93bd6fff870e1e074",
+      "image": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:1196f8d0b2168f8026d04c1d12097a2988cfec3d5d259671c7aad4ded89fb010",
       "container_name": "voice-sidecar",
       "restart": "unless-stopped",
       "networks": [
@@ -803,5 +803,216 @@
     "stt-huggingface-cache": null,
     "audio-controller-state": null,
     "app-downloads": null
+  },
+  "x-nora-ory": {
+    "services": {
+      "ory-provision": {
+        "image": "pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782",
+        "labels": {
+          "io.nora.release.ory": "true"
+        },
+        "networks": [
+          "ory"
+        ],
+        "environment": {
+          "PGHOST": "db",
+          "PGUSER": "nora",
+          "PGDATABASE": "nora",
+          "PGPASSWORD": "${POSTGRES_PASSWORD:-}",
+          "PGSSLMODE": "disable",
+          "PGCONNECT_TIMEOUT": "5",
+          "ORY_KRATOS_DB_PASSWORD": "${ORY_KRATOS_DB_PASSWORD:-}",
+          "ORY_KETO_DB_PASSWORD": "${ORY_KETO_DB_PASSWORD:-}"
+        },
+        "configs": [
+          {
+            "source": "ory-provision",
+            "target": "/etc/ory/provision.sh"
+          }
+        ],
+        "entrypoint": [
+          "/bin/sh",
+          "/etc/ory/provision.sh"
+        ]
+      },
+      "kratos-migrate": {
+        "image": "oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643",
+        "labels": {
+          "io.nora.release.ory": "true"
+        },
+        "networks": [
+          "ory"
+        ],
+        "environment": {
+          "DSN": "${ORY_KRATOS_DSN:-postgres://kratos:${ORY_KRATOS_DB_PASSWORD:-}@db:5432/kratos?sslmode=disable}"
+        },
+        "entrypoint": [
+          "kratos",
+          "migrate",
+          "sql",
+          "-e",
+          "--yes"
+        ]
+      },
+      "keto-migrate": {
+        "image": "oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2",
+        "labels": {
+          "io.nora.release.ory": "true"
+        },
+        "networks": [
+          "ory"
+        ],
+        "environment": {
+          "DSN": "${ORY_KETO_DSN:-postgres://keto:${ORY_KETO_DB_PASSWORD:-}@db:5432/keto?sslmode=disable}"
+        },
+        "configs": [
+          {
+            "source": "ory-keto",
+            "target": "/etc/keto/keto.yaml"
+          },
+          {
+            "source": "ory-namespaces",
+            "target": "/etc/keto/namespaces.ts"
+          }
+        ],
+        "entrypoint": [
+          "keto",
+          "migrate",
+          "up",
+          "-c",
+          "/etc/keto/keto.yaml",
+          "--yes"
+        ]
+      },
+      "kratos": {
+        "image": "oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643",
+        "labels": {
+          "io.nora.release.ory": "true"
+        },
+        "networks": [
+          "ory"
+        ],
+        "restart": "unless-stopped",
+        "environment": {
+          "DSN": "${ORY_KRATOS_DSN:-postgres://kratos:${ORY_KRATOS_DB_PASSWORD:-}@db:5432/kratos?sslmode=disable}",
+          "SECRETS_DEFAULT": "${ORY_KRATOS_SECRET_DEFAULT:-}",
+          "SECRETS_COOKIE": "${ORY_KRATOS_SECRET_COOKIE:-}",
+          "SECRETS_PAGINATION": "${ORY_KRATOS_SECRET_PAGINATION:-}",
+          "SECRETS_CIPHER": "${ORY_KRATOS_SECRET_CIPHER:-}"
+        },
+        "configs": [
+          {
+            "source": "ory-kratos",
+            "target": "/etc/kratos/kratos.yaml"
+          },
+          {
+            "source": "ory-identity-schema",
+            "target": "/etc/kratos/identity.schema.json"
+          }
+        ],
+        "entrypoint": [
+          "/bin/sh",
+          "-ec",
+          "if [ -z \"$$SECRETS_DEFAULT\" ] || [ -z \"$$SECRETS_COOKIE\" ] ||\n   [ -z \"$$SECRETS_PAGINATION\" ] || [ \"$${#SECRETS_CIPHER}\" -ne 32 ]; then\n  echo 'Kratos requires default, cookie, pagination and 32-character cipher secrets' >&2\n  exit 1\nfi\nexec kratos serve -c /etc/kratos/kratos.yaml\n"
+        ],
+        "healthcheck": {
+          "test": [
+            "CMD",
+            "wget",
+            "-q",
+            "-O",
+            "/dev/null",
+            "http://127.0.0.1:4434/admin/health/ready"
+          ],
+          "interval": "2s",
+          "timeout": "3s",
+          "retries": 30
+        }
+      },
+      "keto": {
+        "image": "oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2",
+        "labels": {
+          "io.nora.release.ory": "true"
+        },
+        "networks": [
+          "ory"
+        ],
+        "restart": "unless-stopped",
+        "environment": {
+          "DSN": "${ORY_KETO_DSN:-postgres://keto:${ORY_KETO_DB_PASSWORD:-}@db:5432/keto?sslmode=disable}"
+        },
+        "configs": [
+          {
+            "source": "ory-keto",
+            "target": "/etc/keto/keto.yaml"
+          },
+          {
+            "source": "ory-namespaces",
+            "target": "/etc/keto/namespaces.ts"
+          }
+        ],
+        "command": [
+          "serve",
+          "-c",
+          "/etc/keto/keto.yaml"
+        ],
+        "healthcheck": {
+          "test": [
+            "CMD",
+            "wget",
+            "-q",
+            "-O",
+            "/dev/null",
+            "http://127.0.0.1:4466/health/ready"
+          ],
+          "interval": "2s",
+          "timeout": "3s",
+          "retries": 30
+        }
+      },
+      "db": {
+        "networks": [
+          "nora",
+          "ory"
+        ]
+      },
+      "nora": {
+        "networks": [
+          "ory"
+        ]
+      },
+      "presence": {
+        "networks": [
+          "ory"
+        ]
+      },
+      "analytics": {
+        "networks": [
+          "ory"
+        ]
+      }
+    },
+    "networks": {
+      "ory": {
+        "internal": true
+      }
+    },
+    "configs": {
+      "ory-provision": {
+        "content": "# No shell tracing: psql's password prompts consume the cleartext locally.\nset -eu\npsql -X -w -v ON_ERROR_STOP=1 <<'SQL'\nSELECT format('CREATE ROLE %I', role)\n  FROM (VALUES ('kratos'), ('keto')) AS desired(role)\n WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role)\n\\gexec\nALTER ROLE kratos LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\nALTER ROLE keto LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\n\nSELECT format('CREATE DATABASE %I OWNER %I', db, db)\n  FROM (VALUES ('kratos'), ('keto')) AS desired(db)\n WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = db)\n\\gexec\nBEGIN;\nALTER DATABASE kratos OWNER TO kratos;\nALTER DATABASE keto OWNER TO keto;\nREVOKE CONNECT ON DATABASE nora, kratos, keto FROM PUBLIC;\nREVOKE CONNECT ON DATABASE nora FROM kratos, keto;\nREVOKE CONNECT ON DATABASE kratos FROM keto;\nREVOKE CONNECT ON DATABASE keto FROM kratos;\nSELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)\n  FROM pg_roles\n WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto')\n\\gexec\nCOMMIT;\nSQL\n\nset_password() {\n  # A successful SCRAM login proves the existing verifier already matches.\n  # \\password encrypts on the client before issuing ALTER ROLE.\n  if PGPASSWORD=\"$$2\" psql -X -w -q \\\n    \"user=$$1 dbname=$$1 require_auth=scram-sha-256\" -c 'SELECT 1' >/dev/null 2>&1; then\n    return\n  fi\n  printf '%s\\n%s\\n' \"$$2\" \"$$2\" | psql -X -w -v ON_ERROR_STOP=1 \\\n    -c \"SET password_encryption = 'scram-sha-256'\" -c \"\\password $$1\"\n}\nset_password kratos \"$$ORY_KRATOS_DB_PASSWORD\"\nset_password keto \"$$ORY_KETO_DB_PASSWORD\"\n"
+      },
+      "ory-kratos": {
+        "content": "serve:\n  public:\n    host: 0.0.0.0\n    port: 4433\n    base_url: http://kratos:4433\n  admin:\n    host: 0.0.0.0\n    port: 4434\n    base_url: http://kratos:4434\nlog:\n  leak_sensitive_values: false\nidentity:\n  default_schema_id: nora_identity\n  schemas:\n    - id: nora_identity\n      url: file:///etc/kratos/identity.schema.json\nselfservice:\n  default_browser_return_url: http://kratos:4433/\n  allowed_return_urls:\n    - http://kratos:4433/\n"
+      },
+      "ory-keto": {
+        "content": "serve:\n  read:\n    host: 0.0.0.0\n    port: 4466\n  write:\n    host: 0.0.0.0\n    port: 4467\nlog:\n  leak_sensitive_values: false\nlimit:\n  max_read_depth: 16\nnamespaces:\n  location: file:///etc/keto/namespaces.ts\n  experimental_strict_mode: true\n"
+      },
+      "ory-identity-schema": {
+        "content": "{\n  \"$$id\": \"https://schema.nora.local/managed-identity/identity.schema.json\",\n  \"$$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"title\": \"Nora identity\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"traits\": {\n      \"type\": \"object\",\n      \"description\": \"Descriptive traits only. A platform-originated person may have no email, password or OIDC credential, so no trait carries an ory.sh/kratos extension and nothing here is ownership evidence: bindings and grants live in Nora's binding store and Keto, not in mutable traits.\",\n      \"properties\": {\n        \"display_name\": {\n          \"type\": \"string\",\n          \"description\": \"The person's display name. Descriptive, never matchable.\"\n        },\n        \"social\": {\n          \"type\": \"boolean\",\n          \"description\": \"The social-memory opt-out. false excludes the person's social records from memory reads. Descriptive state only \u2014 ownership and grants stay in Nora's binding store and Keto \u2014 and an absent or malformed value reads as unavailable, never inferred enabled.\"\n        },\n        \"labels\": {\n          \"type\": \"object\",\n          \"description\": \"Operator-authored descriptive labels. Readable metadata, never matchable and never ownership evidence.\",\n          \"additionalProperties\": {\n            \"type\": \"string\"\n          }\n        }\n      },\n      \"additionalProperties\": false\n    }\n  },\n  \"additionalProperties\": false\n}\n"
+      },
+      "ory-namespaces": {
+        "content": "// Managed identity policy for Keto v26.2.0. Computed permits are authoritative\n// in strict mode; writers use grant_<permit> and deny_<permit> relations.\n// Nora validates the single parent and resource containment before writing.\nimport { Namespace, Context } from \"@ory/keto-namespace-types\"\n\nclass Identity implements Namespace {}\n\nclass Workspace implements Namespace {\n  related: {\n    member: Identity[]\n    admin: Identity[]\n    restricted: Identity[]\n    grant_speak: Identity[]\n    grant_view: Identity[]\n    grant_manage_members: Identity[]\n    grant_manage_grants: Identity[]\n    grant_delegate: Identity[]\n    deny_speak: Identity[]\n    deny_view: Identity[]\n    deny_manage_members: Identity[]\n    deny_manage_grants: Identity[]\n    deny_delegate: Identity[]\n  }\n\n  permits = {\n    blocked_speak: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_speak.includes(ctx.subject),\n\n    speak: (ctx: Context) =>\n      !this.permits.blocked_speak(ctx) &&\n      (this.related.grant_speak.includes(ctx.subject)),\n\n    blocked_view: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_view.includes(ctx.subject),\n\n    view: (ctx: Context) =>\n      !this.permits.blocked_view(ctx) &&\n      (this.related.grant_view.includes(ctx.subject)),\n\n    blocked_manage_members: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_manage_members.includes(ctx.subject),\n\n    manage_members: (ctx: Context) =>\n      !this.permits.blocked_manage_members(ctx) &&\n      (this.related.admin.includes(ctx.subject) ||\n        this.related.grant_manage_members.includes(ctx.subject)),\n\n    blocked_manage_grants: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_manage_grants.includes(ctx.subject),\n\n    manage_grants: (ctx: Context) =>\n      !this.permits.blocked_manage_grants(ctx) &&\n      (this.related.admin.includes(ctx.subject) ||\n        this.related.grant_manage_grants.includes(ctx.subject)),\n\n    blocked_delegate: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_delegate.includes(ctx.subject),\n\n    delegate: (ctx: Context) =>\n      !this.permits.blocked_delegate(ctx) &&\n      (this.related.admin.includes(ctx.subject) ||\n        this.related.grant_delegate.includes(ctx.subject)),\n\n  }\n}\n\nclass Unit implements Namespace {\n  related: {\n    workspace: Workspace[]\n    member: Identity[]\n    admin: Identity[]\n    restricted: Identity[]\n    grant_speak: Identity[]\n    grant_view: Identity[]\n    grant_manage_members: Identity[]\n    grant_manage_grants: Identity[]\n    grant_delegate: Identity[]\n    deny_speak: Identity[]\n    deny_view: Identity[]\n    deny_manage_members: Identity[]\n    deny_manage_grants: Identity[]\n    deny_delegate: Identity[]\n  }\n\n  permits = {\n    blocked_speak: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_speak.includes(ctx.subject) ||\n      this.related.workspace.traverse((w) => w.permits.blocked_speak(ctx)),\n\n    speak: (ctx: Context) =>\n      !this.permits.blocked_speak(ctx) &&\n      (this.related.grant_speak.includes(ctx.subject) ||\n        this.related.workspace.traverse((w) => w.permits.speak(ctx))),\n\n    blocked_view: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_view.includes(ctx.subject) ||\n      this.related.workspace.traverse((w) => w.permits.blocked_view(ctx)),\n\n    view: (ctx: Context) =>\n      !this.permits.blocked_view(ctx) &&\n      (this.related.grant_view.includes(ctx.subject) ||\n        this.related.workspace.traverse((w) => w.permits.view(ctx))),\n\n    blocked_manage_members: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_manage_members.includes(ctx.subject) ||\n      this.related.workspace.traverse((w) => w.permits.blocked_manage_members(ctx)),\n\n    manage_members: (ctx: Context) =>\n      !this.permits.blocked_manage_members(ctx) &&\n      (this.related.admin.includes(ctx.subject) ||\n        this.related.grant_manage_members.includes(ctx.subject) ||\n        this.related.workspace.traverse((w) => w.permits.manage_members(ctx))),\n\n    blocked_manage_grants: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_manage_grants.includes(ctx.subject) ||\n      this.related.workspace.traverse((w) => w.permits.blocked_manage_grants(ctx)),\n\n    manage_grants: (ctx: Context) =>\n      !this.permits.blocked_manage_grants(ctx) &&\n      (this.related.admin.includes(ctx.subject) ||\n        this.related.grant_manage_grants.includes(ctx.subject) ||\n        this.related.workspace.traverse((w) => w.permits.manage_grants(ctx))),\n\n    blocked_delegate: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_delegate.includes(ctx.subject) ||\n      this.related.workspace.traverse((w) => w.permits.blocked_delegate(ctx)),\n\n    delegate: (ctx: Context) =>\n      !this.permits.blocked_delegate(ctx) &&\n      (this.related.admin.includes(ctx.subject) ||\n        this.related.grant_delegate.includes(ctx.subject) ||\n        this.related.workspace.traverse((w) => w.permits.delegate(ctx))),\n\n  }\n}\n\nclass Room implements Namespace {\n  related: {\n    unit: Unit[]\n    member: Identity[]\n    admin: Identity[]\n    restricted: Identity[]\n    grant_speak: Identity[]\n    grant_view: Identity[]\n    grant_manage_members: Identity[]\n    grant_manage_grants: Identity[]\n    grant_delegate: Identity[]\n    deny_speak: Identity[]\n    deny_view: Identity[]\n    deny_manage_members: Identity[]\n    deny_manage_grants: Identity[]\n    deny_delegate: Identity[]\n  }\n\n  permits = {\n    blocked_speak: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_speak.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_speak(ctx)),\n\n    speak: (ctx: Context) =>\n      !this.permits.blocked_speak(ctx) &&\n      (this.related.member.includes(ctx.subject) ||\n        this.related.admin.includes(ctx.subject) ||\n        this.related.grant_speak.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.speak(ctx))),\n\n    blocked_view: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_view.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_view(ctx)),\n\n    view: (ctx: Context) =>\n      !this.permits.blocked_view(ctx) &&\n      (this.related.member.includes(ctx.subject) ||\n        this.related.admin.includes(ctx.subject) ||\n        this.related.grant_view.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.view(ctx))),\n\n    blocked_manage_members: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_manage_members.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_manage_members(ctx)),\n\n    manage_members: (ctx: Context) =>\n      !this.permits.blocked_manage_members(ctx) &&\n      (this.related.admin.includes(ctx.subject) ||\n        this.related.grant_manage_members.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.manage_members(ctx))),\n\n    blocked_manage_grants: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_manage_grants.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_manage_grants(ctx)),\n\n    manage_grants: (ctx: Context) =>\n      !this.permits.blocked_manage_grants(ctx) &&\n      (this.related.admin.includes(ctx.subject) ||\n        this.related.grant_manage_grants.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.manage_grants(ctx))),\n\n    blocked_delegate: (ctx: Context) =>\n      this.related.restricted.includes(ctx.subject) ||\n      this.related.deny_delegate.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)),\n\n    delegate: (ctx: Context) =>\n      !this.permits.blocked_delegate(ctx) &&\n      (this.related.admin.includes(ctx.subject) ||\n        this.related.grant_delegate.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.delegate(ctx))),\n\n  }\n}\n"
+      }
+    }
   }
 }
