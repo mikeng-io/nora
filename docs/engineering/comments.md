@@ -63,7 +63,9 @@ as “no longer than three lines” states a bound.
   from the previous version of a file the change modifies, deletes, or renames.
   Content violations carry one line at a time. Each old occurrence can carry
   one matching occurrence, including a rename or a move across files. New files
-  contribute no previous occurrences.
+  contribute no previous occurrences from the base. A matching occurrence in
+  the same path on the incoming side also carries once, using `MERGE_HEAD` for
+  a staged merge and `origin/master` for a base comparison when the ref resolves.
 - Run `python -m scripts.check_comments --staged` for the Git index or
   `python -m scripts.check_comments --base REV` to compare the current commit to
   a base. The pre-commit hook checks the index. The pull-request contracts job

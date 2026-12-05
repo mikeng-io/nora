@@ -229,6 +229,61 @@ def test_worktree_cannot_override_the_staged_blob(repo, capsys):
     assert main(["--staged"], root=repo) == 0
 
 
+def _stage_upstream_merge(repo: Path) -> None:
+    _git(repo, "branch", "topic")
+    _git(repo, "switch", "-c", "upstream")
+    _stage(repo, "shared.py", LONG_BLOCK)
+    _git(repo, "commit", "-qm", "upstream legacy")
+    _git(repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+    _git(repo, "switch", "topic")
+    _git(repo, "merge", "--no-ff", "--no-commit", "upstream")
+
+
+@pytest.mark.parametrize("mode", ["staged", "base"])
+def test_merge_carries_only_matching_occurrences_in_the_same_path(repo, capsys, mode):
+    _stage_upstream_merge(repo)
+    if mode == "base":
+        _git(repo, "commit", "-qm", "merge upstream")
+    args = ["--staged"] if mode == "staged" else ["--base", "HEAD^1"]
+    assert main(args, root=repo) == 0
+    assert capsys.readouterr().err == ""
+
+    _stage(repo, "shared.py", LONG_BLOCK + "\n" + LONG_BLOCK.replace("Fourth.", "New."))
+    if mode == "base":
+        _git(repo, "commit", "-qm", "edit merged source")
+        args = ["--base", "HEAD~2"]
+    assert main(args, root=repo) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        "shared.py:6: comment block has 4 lines (limit 3) (docs/engineering/comments.md)"
+    ]
+
+
+def test_unresolvable_master_ref_neither_errors_nor_carries(repo, capsys):
+    _stage_upstream_merge(repo)
+    _git(repo, "commit", "-qm", "merge upstream")
+    _git(repo, "symbolic-ref", "refs/remotes/origin/master", "refs/heads/absent")
+    assert main(["--base", "HEAD^1"], root=repo) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        "shared.py:1: comment block has 4 lines (limit 3) (docs/engineering/comments.md)"
+    ]
+
+
+def test_many_changed_files_use_a_bounded_number_of_git_processes(repo, monkeypatch, capsys):
+    for i in range(40):
+        _stage(repo, f"sample{i}.py", "value = 0\n")
+    _git(repo, "commit", "-qm", "forty Python files")
+    for i in range(40):
+        _stage(repo, f"sample{i}.py", "value = 1\n")
+    path = "sample with\na newline.py"
+    _stage(repo, path, LONG_BLOCK)
+    trace = repo / ".git" / "command.trace"
+    monkeypatch.setenv("GIT_TRACE", str(trace))
+    assert main(["--staged"], root=repo) == 1
+    assert f"{path}:1: comment block" in capsys.readouterr().err
+    commands = [line for line in trace.read_text().splitlines() if "built-in: git " in line]
+    assert 2 <= len(commands) <= 8, commands
+
+
 @pytest.mark.parametrize("invalid", ["def invalid(:\n", b"# \xff\n"], ids=["syntax", "encoding"])
 def test_unparseable_or_undecodable_head_exits_two(repo, capsys, invalid):
     _stage(repo, "sample.py", invalid)

@@ -17,7 +17,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from scripts.comment_tools import Function, ToolDocstrings
-from scripts.git_changes import blob, changed_files, git
+from scripts.git_changes import BlobReader, changed_files, git
 from scripts.log_markers import LOG_MARKER
 
 LANGUAGES = {
@@ -222,76 +222,170 @@ def _other(text: str, language: str) -> Source:
     return Source(text.split("\n"), comments, _groups(comments), [])
 
 
-def _source(
-    root: Path, revision: str | None, path: str, tools: ToolDocstrings, *, report_only: bool
-) -> Source:
-    try:
-        data = blob(root, revision, path)
-        language = LANGUAGES[Path(path).suffix]
-        if language == "Python":
-            encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
-            text = io.TextIOWrapper(io.BytesIO(data), encoding=encoding).read()
-            return _python(
-                path, text, lambda: tools.lines.get(path, set()), report_only=report_only
+class Snapshot:
+    def __init__(self, root: Path, revision: str | None, blobs: BlobReader):
+        self.revision = revision
+        self.blobs = blobs
+        self.tools = ToolDocstrings(root, revision, blobs)
+
+    def text(self, path: str, *, optional: bool = False) -> str | None:
+        try:
+            data = (
+                self.blobs.get(self.revision, path)
+                if optional
+                else self.blobs.read(self.revision, path)
             )
-        return _other(data.decode("utf-8").replace("\r\n", "\n"), language)
-    except (SyntaxError, ValueError, OSError, tokenize.TokenError) as exc:
-        raise ValueError(f"{path} ({revision or 'index'}): {exc}") from exc
+            if data is None:
+                return None
+            if _language(path) == "Python":
+                encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
+                return io.TextIOWrapper(io.BytesIO(data), encoding=encoding).read()
+            return data.decode("utf-8").replace("\r\n", "\n")
+        except (SyntaxError, ValueError, OSError) as exc:
+            raise ValueError(f"{path} ({self.revision or 'index'}): {exc}") from exc
+
+    def source(self, path: str, text: str, *, report_only: bool = False) -> Source:
+        language = _language(path)
+        try:
+            if language == "Python":
+                return _python(
+                    path, text, lambda: self.tools.lines.get(path, set()), report_only=report_only
+                )
+            return _other(text, language)
+        except (SyntaxError, ValueError, OSError, tokenize.TokenError) as exc:
+            raise ValueError(f"{path} ({self.revision or 'index'}): {exc}") from exc
+
+    def violations(self, path: str, text: str) -> Counter[Key]:
+        return Counter(map(_identity, self.source(path, text).violations()))
 
 
-def _identity(hit: Violation) -> tuple[str, tuple[str, ...]]:
+Key = tuple[str, tuple[str, ...]]
+
+
+def _language(path: str | None) -> str:
+    return LANGUAGES.get(Path(path).suffix, "") if path else ""
+
+
+def _identity(hit: Violation) -> Key:
     return hit.category, hit.text
+
+
+def _anchor(key: Key) -> str:
+    # Each word lies within a source token, including when Python joins literals.
+    return max((word for line in key[1] for word in re.findall(r"\w+", line)), key=len, default="")
+
+
+def _resolve_ref(root: Path, ref: str) -> str:
+    return (
+        git(root, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
+    )
+
+
+def _remaining(
+    hits: list[tuple[str, Violation]], carried: Counter[Key]
+) -> Iterator[tuple[str, Violation]]:
+    for path, hit in hits:
+        key = _identity(hit)
+        if carried[key]:
+            carried[key] -= 1
+        else:
+            yield path, hit
+
+
+def _merge_remaining(
+    hits: list[tuple[str, Violation]], other: Snapshot, base_hits: dict[str, Counter[Key]]
+) -> Iterator[tuple[str, Violation]]:
+    by_path: dict[str, list[tuple[str, Violation]]] = defaultdict(list)
+    for path, hit in hits:
+        by_path[path].append((path, hit))
+    for path, items in by_path.items():
+        carries: Counter[Key] = Counter()
+        text = other.text(path, optional=True)
+        if text is not None and any(_anchor(_identity(hit)) in text for _, hit in items):
+            carries = other.violations(path, text) - base_hits.get(path, Counter())
+        yield from _remaining(items, carries)
+
+
+def _scan(
+    root: Path, base: str | None, blobs: BlobReader, *, report: bool, report_only: bool
+) -> list[tuple[str, Violation]]:
+    old = Snapshot(root, base or "HEAD", blobs)
+    new = Snapshot(root, "HEAD" if base else None, blobs)
+    base_hits: dict[str, Counter[Key]] = {}
+    deferred_base: list[str] = []
+    carried: Counter[Key] = Counter()
+    pending: list[tuple[str, Violation]] = []
+    totals: dict[str, Counter[str]] = defaultdict(Counter)
+    for change in changed_files(root, base):
+        old_path, new_path = change.before, change.after
+        old_lang, new_lang = _language(old_path), _language(new_path)
+        if not new_path or not new_lang:
+            if old_path and old_lang:
+                deferred_base.append(old_path)
+            continue
+        if change.after_mode not in {"100644", "100755"}:
+            raise ValueError(f"{new_path}: expected a regular file, mode {change.after_mode}")
+        text = new.text(new_path)
+        if text is None:
+            raise ValueError(f"{new_path}: missing source")
+        source = new.source(new_path, text, report_only=report_only)
+        hits = [] if report_only else [(new_path, hit) for hit in source.violations()]
+        match_language = old_path is not None and old_lang == new_lang
+        old_text = (
+            old.text(old_path)
+            if old_path and old_lang and (hits or (report and match_language))
+            else None
+        )
+        if report:
+            older_lines = old_text.split("\n") if match_language and old_text is not None else []
+            totals[new_lang].update(source.additions(older_lines))
+        if old_path and old_lang and hits and old_text is not None:
+            old_hits = old.violations(old_path, old_text)
+            base_hits[old_path] = old_hits.copy()
+            pending.extend(_remaining(hits, old_hits))
+            carried.update(old_hits)
+        else:
+            if old_path and old_lang:
+                deferred_base.append(old_path)
+            pending.extend(hits)
+    if report:
+        _report(totals)
+
+    pending.sort(key=lambda item: (item[0], item[1].line))
+    pending = list(_remaining(pending, carried))
+    if pending:
+        anchors = {_anchor(_identity(hit)) for _, hit in pending}
+        pending_paths = {path for path, _ in pending}
+        for path in deferred_base:
+            old_text = old.text(path)
+            if old_text is not None and any(anchor in old_text for anchor in anchors):
+                old_hits = old.violations(path, old_text)
+                if path in pending_paths:
+                    base_hits[path] = old_hits.copy()
+                carried.update(old_hits)
+        pending = list(_remaining(pending, carried))
+    if pending:
+        try:
+            ref = _resolve_ref(root, "origin/master" if base else "MERGE_HEAD")
+        except ValueError:
+            return pending
+        if ref != old.revision:
+            pending = list(_merge_remaining(pending, Snapshot(root, ref, blobs), base_hits))
+    return pending
 
 
 def _check(root: Path, base: str | None, *, report: bool, report_only: bool) -> int:
     if base is not None:
         try:
-            commit = git(root, "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}")
+            base = _resolve_ref(root, base)
         except ValueError as exc:
             raise ValueError(f"cannot resolve base {base!r}: {exc}") from exc
-        base = commit.decode().strip()
-    before_ref, after_ref = (base, "HEAD") if base else ("HEAD", None)
-    old_tools, new_tools = ToolDocstrings(root, before_ref), ToolDocstrings(root, after_ref)
-    carried: Counter[tuple[str, tuple[str, ...]]] = Counter()
-    pending: list[tuple[str, Violation]] = []
-    totals: dict[str, Counter[str]] = defaultdict(Counter)
-    for change in changed_files(root, base):
-        old_path, new_path = change.before, change.after
-        old_lang = LANGUAGES.get(Path(old_path).suffix) if old_path else None
-        new_lang = LANGUAGES.get(Path(new_path).suffix) if new_path else None
-        old_hits: Counter[tuple[str, tuple[str, ...]]] = Counter()
-        old_lines: list[str] = []
-        if old_path and old_lang and (not report_only or new_lang):
-            old = _source(root, before_ref, old_path, old_tools, report_only=report_only)
-            old_lines = old.lines
-            if not report_only:
-                old_hits.update(map(_identity, old.violations()))
-        if new_path and new_lang:
-            if change.after_mode not in {"100644", "100755"}:
-                raise ValueError(f"{new_path}: expected a regular file, mode {change.after_mode}")
-            new = _source(root, after_ref, new_path, new_tools, report_only=report_only)
-            if report:
-                totals[new_lang].update(new.additions(old_lines if old_lang == new_lang else []))
-            if not report_only:
-                for hit in new.violations():
-                    key = _identity(hit)
-                    if old_hits[key]:
-                        old_hits[key] -= 1
-                    else:
-                        pending.append((new_path, hit))
-        carried.update(old_hits)
-    if report:
-        _report(totals)
-    errors = 0
-    for path, hit in sorted(pending, key=lambda item: (item[0], item[1].line)):
-        key = _identity(hit)
-        if carried[key]:
-            carried[key] -= 1
-        else:
-            location = f"{path}:{hit.line}"
-            print(f"{location}: {hit.message} (docs/engineering/comments.md)", file=sys.stderr)
-            errors += 1
-    return int(bool(errors))
+    with BlobReader(root) as blobs:
+        pending = _scan(root, base, blobs, report=report, report_only=report_only)
+    for path, hit in pending:
+        location = f"{path}:{hit.line}"
+        print(f"{location}: {hit.message} (docs/engineering/comments.md)", file=sys.stderr)
+    return int(bool(pending))
 
 
 def _report(totals: dict[str, Counter[str]]) -> None:

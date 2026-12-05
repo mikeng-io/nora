@@ -47,3 +47,50 @@ def changed_files(root: Path, base: str | None) -> list[Change]:
 
 def blob(root: Path, revision: str | None, path: str) -> bytes:
     return git(root, "cat-file", "blob", f"{revision or ''}:{path}")
+
+
+class BlobReader:
+    """Read Git blobs over a single NUL-delimited batch connection."""
+
+    def __init__(self, root: Path):
+        self.root = root
+
+    def __enter__(self) -> BlobReader:
+        self.process = subprocess.Popen(
+            ["git", "cat-file", "--batch", "-Z"],  # noqa: S607
+            cwd=self.root,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.process.__exit__(None, None, None)
+
+    def get(self, revision: str | None, path: str) -> bytes | None:
+        """Read a blob, or return None when the path is absent."""
+        request = os.fsencode(f"{revision or ''}:{path}")
+        stdin, stdout = self.process.stdin, self.process.stdout
+        if stdin is None or stdout is None:
+            raise ValueError("Git blob connection has no pipes")
+        stdin.write(request + b"\0")
+        stdin.flush()
+        header = bytearray()
+        while (byte := stdout.read(1)) != b"\0":
+            if not byte:
+                raise ValueError("Git blob connection closed")
+            header.extend(byte)
+        if header == request + b" missing":
+            return None
+        _, kind, size = header.split()
+        length = int(size)
+        data = stdout.read(length)
+        if len(data) != length or stdout.read(1) != b"\0":
+            raise ValueError("Git returned an incomplete blob")
+        return bytes(data) if kind == b"blob" else None
+
+    def read(self, revision: str | None, path: str) -> bytes:
+        data = self.get(revision, path)
+        if data is None:
+            raise ValueError(f"{revision or 'index'}:{path} is not a blob")
+        return data

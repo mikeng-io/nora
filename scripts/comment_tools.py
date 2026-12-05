@@ -9,7 +9,7 @@ from functools import cached_property
 from importlib.util import resolve_name
 from pathlib import Path
 
-from scripts.git_changes import blob, git
+from scripts.git_changes import BlobReader, git
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 _FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -30,9 +30,10 @@ def _in_scope(node: ast.AST):
 
 
 class ToolDocstrings:
-    def __init__(self, root: Path, revision: str | None):
+    def __init__(self, root: Path, revision: str | None, blobs: BlobReader):
         self.root = root
         self.revision = revision
+        self.blobs = blobs
         self.trees: dict[str, ast.Module] = {}
 
     def _paths(self, pattern: str, path: str) -> list[str]:
@@ -45,7 +46,7 @@ class ToolDocstrings:
 
     def _tree(self, path: str) -> ast.Module:
         if path not in self.trees:
-            self.trees[path] = ast.parse(blob(self.root, self.revision, path), filename=path)
+            self.trees[path] = ast.parse(self.blobs.read(self.revision, path), filename=path)
         return self.trees[path]
 
     @cached_property
