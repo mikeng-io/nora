@@ -98,10 +98,7 @@ min_interval_seconds = 5
 
 [participation]
 enabled = false
-settle_seconds = 10
-max_window_messages = 10
 reasoning_effort = "none"
-cooldown_minutes = 10
 shadow = false
 # shadow_channel = "1234567890123456789/9876543210987654321"  # required when shadow = true
 # shadow_platform = "discord"              # the mirror's platform
@@ -109,18 +106,6 @@ shadow = false
 [proactive]
 reasoning_effort = "low"
 max_tokens = 20000
-
-[relevance_gate]
-enabled = false
-model = "nora-gate"
-reasoning_effort = "none"
-max_tokens = 512
-temperature = 0.0
-timeout_seconds = 20.0
-transcript_rows = 40
-shadow = true
-# shadow_channel = "1234567890123456789/9876543210987654321"  # required when enabled AND shadow
-# shadow_platform = "discord"
 
 [reaction]
 enabled = false

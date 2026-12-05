@@ -98,13 +98,6 @@
     "target": "tests/unit/test_tool_surface.py::test_the_dreamer_loop_reads_are_never_a_tag_turns_tools"
   },
   {
-    "name": "registry: the gate's capability digest offers a tool a reply cannot call",
-    "file": "nora/agent/registry.py",
-    "old": " - self._withheld - (DREAMER_LOOP_TOOLS - TAG_READABLE_LOOP_TOOLS),\n",
-    "new": " - self._withheld,\n",
-    "target": "tests/unit/test_tool_surface.py::test_the_relevance_gates_capability_digest_does_not_offer_what_a_reply_cannot_do"
-  },
-  {
     "name": "registry: rollup_read is offered with no read wired",
     "file": "nora/agent/registry.py",
     "old": "            | (frozenset() if rollup is not None else frozenset({\"rollup_read\"}))\n",

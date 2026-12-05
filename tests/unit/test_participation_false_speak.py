@@ -100,7 +100,7 @@ FALSE_SPEAK_TWINS = [
 
 async def _drive(name: str, body: str, window: list[str], script: list[ScriptedTurn]):
     """One untagged message into a seeded room, through the REAL
-    `ParticipationTrigger` -> `FirePath.speak` path with only the model
+    direct `FirePath.speak` path with only the model
     scripted (`evals.harness.run_case`, the same drive `make
     eval-participation` uses)."""
     case = Case.from_dict({

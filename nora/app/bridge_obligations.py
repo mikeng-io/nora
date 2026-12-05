@@ -1,9 +1,4 @@
-"""The obligations a committed ingest raises downstream — the turn (tag or
-`!!!member` command), participation candidate, stimulus — as
-ONE ordinal sequence per source event. `WorkRunner._run_ingest` owns the
-verdict; this block owns the enqueues, kept at the same payload boundary
-`bridge_payloads` opened.
-"""
+"""Enqueue the turn for an admitted tag or verified room command."""
 
 from __future__ import annotations
 
@@ -16,24 +11,21 @@ from nora.platform.bridge.rehydrate import message_to_dict
 
 async def enqueue_downstream(
     conn: Any, *, store: Any, work: Any, envelope: Any, message: Any,
-    decision: Any, person: Any, row_id: Any, absorbed: bool, unit: Any,
-    observation_status: str | None, room_command: Any, participation: Any,
+    decision: Any, row_id: Any, room_command: Any,
     downstream: dict[str, Any],
 ) -> bool:
-    """Enqueue the turn and participation obligations;
-    returns whether `message` IS a room command (the caller stamps it)."""
+    """Return whether the enqueued turn was a room command."""
     # ONE command-recognition rule for both ingress paths: the predicate the
     # live dispatcher is handed at composition, over the VERIFIED normalized
     # message — a bare `!!!member` never waits on the engage gate.
     command = room_command is not None and room_command(message)
-    ordinal = 1
     if command or decision.engage:
         tag_id = uuid.uuid4().hex[:12]
         await store.set_event_state(
             conn, envelope.event_id, "done", tag_id=tag_id)
         await store.enqueue_work(
             conn, event_id=envelope.event_id, kind="turn",
-            ordinal=ordinal, platform=work.platform,
+            ordinal=1, platform=work.platform,
             account_key=work.account_key,
             conversation_id=work.conversation_id,
             payload={
@@ -48,17 +40,4 @@ async def enqueue_downstream(
                 "admission": None,
                 **downstream,
             })
-        ordinal += 1
-    if not command and decision.relevance_gate and participation is not None:
-        # The dispatcher's `note_message` never fires under bridge mode (no
-        # live listener), so the durable obligation owns it.
-        await store.enqueue_work(
-            conn, event_id=envelope.event_id,
-            kind="participation", ordinal=ordinal,
-            platform=work.platform,
-            account_key=work.account_key,
-            conversation_id=work.conversation_id,
-            payload={"note_message": message_to_dict(message),
-                     **downstream})
-        ordinal += 1
     return command

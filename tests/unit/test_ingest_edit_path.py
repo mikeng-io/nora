@@ -468,31 +468,6 @@ async def test_a_turn_an_edit_opens_is_answered_as_the_original_message():
     assert result.message.body == "@nora dinner?"
 
 
-async def test_an_edit_is_never_a_relevance_gate_candidate():
-    """It is not new room activity; the quiescence trigger counts messages."""
-    import tempfile
-    from pathlib import Path
-
-    from nora.ingest.policy import RelevanceGatePolicy
-    from nora.policy import load_policy
-
-    p = Path(tempfile.mkdtemp()) / "policy.toml"
-    p.write_text(
-        'default = "deny"\n[[conversations]]\nplatform = "signal"\n'
-        'id = "g1"\nlabel = "g1"\npersons = "*"\nrelevance_gate = true\n'
-    )
-    opted_in = RelevanceGatePolicy(load_policy(p))
-    store = FakeRecordStore()
-    plain = await _pipeline(store, policy=opted_in).run(message=_msg("dinner?"))
-    assert plain.decision is not None and plain.decision.relevance_gate, \
-        "positive control: a MESSAGE in this room is a candidate"
-    result = await _pipeline(store, policy=opted_in).run(
-        message=_edit("dinner at 8?"),
-    )
-    assert result.decision is not None
-    assert not result.decision.engage and not result.decision.relevance_gate
-
-
 async def test_an_edited_caption_keeps_the_attachment_handle_without_refetching():
     """No network lets an edit ADD media, so an edit with as many attachments
     as the original holds gets the original's handles back — nothing is

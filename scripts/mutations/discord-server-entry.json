@@ -37,8 +37,8 @@
   {
     "name": "ambient names opt the channel into relevance",
     "file": "nora/policy.py",
-    "old": "        ambient = entry.relevance_gate or _fold(name) in {_fold(n) for n in entry.ambient}",
-    "new": "        ambient = entry.relevance_gate",
+    "old": "        ambient = entry.ambient or _fold(name) in {_fold(n) for n in entry.ambient_channels}",
+    "new": "        ambient = entry.ambient",
     "target": "tests/unit/test_discord_guild_entry.py::test_an_ambient_named_channel_is_a_full_ambient_room"
   },
   {
@@ -51,7 +51,7 @@
   {
     "name": "mention-only rooms are not absorbed",
     "file": "nora/policy.py",
-    "old": "        return not (self.discovered and not self.relevance_gate)",
+    "old": "        return not self.discovered or self.ambient",
     "new": "        return True",
     "target": "tests/unit/test_discord_guild_entry.py::test_a_discovered_channel_is_mention_only_by_default"
   },

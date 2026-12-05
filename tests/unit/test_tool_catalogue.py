@@ -180,34 +180,3 @@ def test_send_reply_is_resident_whatever_its_usage_share():
     fetch it before it could reply is a turn that can fail to end. Re-deriving
     the hot set from fresh call counts must never drop it."""
     assert "send_reply" in HOT_TOOLS
-
-
-def test_the_catalogue_and_the_gate_digest_render_the_same_way():
-    """Two renderings of one thing is the drift DEC-150 deleted the capability
-    block for. `capability_digest` (the Relevance Gate's read-only view) and
-    `tool_catalogue` (the model's full view) share `_digest_lines`, so a tool
-    in both must render identically apart from the resident marker."""
-    registry = ToolRegistry()
-    digest = {
-        line.split(" — ")[0][2:]: line.split(" — ", 1)[-1]
-        for line in registry.capability_digest().splitlines()
-    }
-    catalogue = {
-        line.split(" — ")[0][2:]: line.split(" — ", 1)[-1]
-        for line in registry.tool_catalogue().splitlines()
-    }
-    shared = set(digest) & set(catalogue)
-    assert shared, "the two renderings share no tools — one of them is empty"
-    assert {name: digest[name] for name in shared} == {
-        name: catalogue[name] for name in shared
-    }
-
-
-def test_the_catalogue_covers_more_than_the_gate_digest():
-    """They are scoped to different readers and must not collapse into one.
-    The gate asks «could an answer exist», so it sees read-only tools; the
-    model is about to choose, so it sees the act verbs too."""
-    registry = ToolRegistry()
-    assert len(registry.tool_catalogue().splitlines()) > len(
-        registry.capability_digest().splitlines()
-    )

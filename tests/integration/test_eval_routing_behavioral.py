@@ -244,7 +244,6 @@ def _overrides(upstream, *, search=False):
     overrides = {
         "platforms.signal.enabled": True,
         "platforms.signal.mode": "bridge",
-        "relevance_gate.enabled": False,
         "participation.enabled": False,
         "llm.base_url": upstream.url,
         "llm.model": MODEL,

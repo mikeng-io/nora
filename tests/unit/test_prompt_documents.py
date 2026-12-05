@@ -70,7 +70,6 @@ from nora.engagement.debrief_render import (
     render_debrief_turn,
 )
 from nora.infra.transit.arrivals import Answer, Departure, Direction, describe
-from nora.ingest.relevance_gate import render_context
 from nora.obs.metrics import Metrics
 from nora.skills.loader import SkillStore
 
@@ -290,8 +289,6 @@ BUILDERS = {
     "debrief.fold": lambda body="去邊食", *, name="Grant": render_debrief_input(
         trace=trace(body, name=name), prior=standing(), display_name="Nora",
         metrics=Metrics(), tz=UTC),
-    "relevance_gate": lambda body="去邊食", *, name="Grant": render_context(
-        (row(body, name=name),), now=NOW),
     "skills": skills,
     "arrivals": arrivals,
 }
@@ -352,9 +349,6 @@ SHAPES = {
 <presence description>
 <transcript description fields window>
   <m age at author_id from n>""",
-    "relevance_gate": """
-<transcript description fields>
-  <m age from n>""",
     "skills": """
 <available_skills description fields>
   <skill name when_to_load>""",

@@ -226,30 +226,6 @@ class LostJobHeader:
         )
 
 
-def _gate_note(relevance_score: float | None) -> str:
-    """The Relevance Gate's score, as a sentence she may ignore.
-
-    Rendered as what it IS — a cheap upstream guess made without her notes,
-    facts or memory — and not as an instruction, because the moment it reads as
-    one the second layer stops being a second judgement. The gate found a possible
-    opening; only this turn can decide whether she has a fitting contribution, and the
-    sentence has to leave that decision where it is.
-
-    `None` renders nothing at all rather than "no score": a header that
-    announced the absence would make the gate's own plumbing part of what she
-    reads about the room.
-    """
-    if relevance_score is None:
-        return ""
-    return (
-        f"\nA relevance check upstream scored this room {_figure(relevance_score, '.2f')} "
-        "before you saw it. It read only the transcript and your standing — not "
-        "your notes, facts or memory — so it is a guess about whether the room is "
-        "open to a contribution, never a judgement that you have an answer. Weigh it as such, and "
-        "stay silent anyway if you hold nothing."
-    )
-
-
 @dataclass(frozen=True)
 class ParticipationHeader:
     """The situation paragraph for a participation turn.
@@ -258,12 +234,7 @@ class ParticipationHeader:
     It may close on quiet or volume; earlier calls in the transcript remain real.
     The right to decline it is stated HERE, and only here: what a turn
     is belongs with the turn, and the header is the sentence she reads first.
-    Unlike `ProactiveHeader` it does NOT carry the base rate («most turns like
-    this one end that way»): its effect here is unmeasured, and the Relevance
-    Gate has already screened the window before this turn exists.
     """
-
-    relevance_score: float | None = None
 
     def render(self) -> str:
         return (
@@ -274,7 +245,6 @@ class ParticipationHeader:
             "Decide from the transcript and graph presentations in front of you. If speaking "
             "would add something grounded and welcome, choose the response it needs. If "
             "not, stay silent: silence is a complete answer here, not a failure."
-            f"{_gate_note(self.relevance_score)}"
         )
 
 

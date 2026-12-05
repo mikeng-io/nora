@@ -79,21 +79,14 @@ tools    = []                # MCP servers this room may use, by configured serv
                              # peer id, which is nobody in identity.toml, so
                              # `persons` cannot admit them. Only meaningful on
                              # the home room.
-# relevance_gate = true        # (default false) Opt this room into the Relevance
-                             # Gate: an untagged message may be judged, once
-                             # per quiet-closed window, on whether it deserves
-                             # Nora's attention. Separate from answering when
-                             # tagged. Also needs `[relevance_gate] enabled =
-                             # true` in config.toml (off by default, and shadow
-                             # mode even when on).
-
+# ambient = true               # grant ambient offers for this room
 # Discord, whole server: `guild` names the ONE server id (Copy Server ID in
 # Developer Mode) and every text/announcement/forum channel of it becomes a
 # room of this entry's `unit`, labelled by the channel's own name — the file
 # never carries a channel id. Channels are MENTION-ONLY unless `ambient`
 # names them by name; `ignore` names channels never admitted. A thread or
 # forum post belongs to its parent channel's room, never a room of its own.
-# `persons`/`tools`/`location`/`unit`/`relevance_gate`/`description` apply to
+# `persons`/`tools`/`location`/`unit`/`description` apply to
 # every channel it expands into. Adding, removing or editing this entry and
 # its name lists hot-reloads like any other room edit.
 #
@@ -109,7 +102,7 @@ unit      = "family"
 label     = "Zone 42"
 persons   = ["miles", "ada"]
 ignore    = ["admin-log"]       # never admitted
-ambient   = ["general"]         # fully ambient, like a `relevance_gate` room
+ambient   = ["general"]         # named channels; true grants every admitted channel
 
 # Discord, one channel: guild and channel flattened into one id. A channel
 # covered by both an explicit entry and a server entry takes THIS one.

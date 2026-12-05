@@ -1,4 +1,4 @@
-"""The scoped recall budget and the relevance gate's read boundary."""
+"""The scoped recall budget."""
 
 from __future__ import annotations
 
@@ -97,32 +97,3 @@ async def test_more_sharings_of_a_picture_than_pins_never_outrank_the_rest() -> 
         index, scope, terms=[], person_id=None, hops=0, admits=lambda n: True, media=[SHA],
     )
     assert len(hits) == PINNED_LIMIT and all(h.pin for h in hits)
-
-
-def test_the_relevance_gate_gained_no_memory_reader() -> None:
-    """The gate «never sees notes, facts or the
-    peer card, so it cannot — and must not pretend to» answer «does Nora hold
-    something true to add». That question belongs to the turn BEHIND it, which
-    is what this whole change feeds.
-
-    Asserted on the SOURCE rather than on a rendered prompt, because the
-    rendered-prompt half already exists and is stronger
-    (`tests/unit/test_relevance_gate.py::test_the_prompt_is_exactly_the_
-    instruction_plus_the_two_rendered_blocks` rebuilds it byte-for-byte).
-    This adds the one thing that check cannot see: whether the module has been
-    given a collaborator it could start reading tomorrow.
-    """
-    from pathlib import Path
-
-    source = (
-        Path(__file__).resolve().parents[2] / "nora" / "ingest" / "relevance_gate.py"
-    ).read_text()
-
-    for forbidden in (
-        "MemoryStore", "representation", "peer_card", "people_in_window", "self_account",
-    ):
-        assert forbidden not in source, (
-            f"{forbidden!r} reached nora/ingest/relevance_gate.py — "
-            f"docs/design/cognition/loop.md §2.3 "
-            f"says the gate sees transcript + Standing and nothing else"
-        )

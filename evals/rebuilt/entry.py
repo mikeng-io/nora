@@ -5,10 +5,7 @@ The canonical entries are the live front doors a case may select: `tag`,
 They share one lifecycle (obtain → know → deliver → read) and one `Outcome`,
 so a case drives the deployed object rather than a second assembly of it.
 
-The production relevance gate is not run on the participation path: a suite
-that had to pass a live gate call first would measure the gate's verdict and
-the turn's behaviour in one number. `speak` is called directly, exactly as
-the trigger calls it once the gate has admitted.
+The participation entry drives the composed fire path directly.
 """
 
 from __future__ import annotations
@@ -73,7 +70,7 @@ async def participation(subject: Subject, case: Case, *, now_ms: int) -> Outcome
     platform, conversation_id = subject.room
 
     # The judged line: UNTAGGED by construction, which is what makes it a
-    # participation candidate rather than a tag. Stamped at `now_ms`, which
+    # room message rather than a tag. Stamped at `now_ms`, which
     # `know()` laid the window down to end one minute before, so it is strictly
     # the newest row `recent`'s `(ts, id)` sort sees.
     await arrive(subject, case.input, now_ms=now_ms, person=case.person)
@@ -245,22 +242,12 @@ class EntryPoint:
 
 
 
-#: Both entry points turn on the SAME pair, and that is not duplication: the
-#: quiescence trigger and the room policy belong to the gate, so
-#: `[participation]` and `[relevance_gate]` are one subsystem with two
-#: switches. `nora/config.py`'s `_the_gate_needs_something_behind_it` refuses a
-#: gate with no turn behind it, which is the same fact as a config validator.
-_PARTICIPATION_SUBSYSTEM = {
-    "participation.enabled": True,
-    "relevance_gate.enabled": True,
-}
-
 #: The port's implementations, by the name a case selects. A new suite over an
 #: existing entry point adds NOTHING here; a test pins that.
 ENTRY_POINTS = {
     "public_summons": EntryPoint(drive=public_summons, public_audience=True),
     "participation": EntryPoint(
-        drive=participation, config=_PARTICIPATION_SUBSYSTEM, delivers_input=True,
+        drive=participation, config={"participation.enabled": True}, delivers_input=True,
         drives_a_turn=True,
     ),
     # The tag path needs NOTHING turned on: `[engagement.trigger] enabled` ships

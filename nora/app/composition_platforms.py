@@ -17,7 +17,6 @@ from nora.domain.ports import ChannelDirectory, EngagePolicy, PlatformAdapter, R
 from nora.ingest.policy import (
     CompositePolicy,
     MentionPolicy,
-    RelevanceGatePolicy,
     ReplyToNoraPolicy,
     TriggerTextPolicy,
     VoiceNotePolicy,
@@ -332,11 +331,6 @@ def policies(
     # service only POSTs after the operator said 「喂 Nora」, which is the voice channel's
     # closest thing to an explicit tag — without this, a transcript lands in the audit row…
     engage_policies.append(VoiceWakePolicy())
-    # The participation occasion's room gate: LAST, and only when the occasion is enabled at
-    # all. It never engages — it marks an untagged message in an opted-in room with
-    # `EngageDecision.relevance_gate`, which the dispatcher NOTES with the quiescence…
-    if cfg.relevance_gate.enabled:
-        engage_policies.append(RelevanceGatePolicy(allowlist))
     policy = CompositePolicy(tuple(engage_policies))
     # The room-scoped tools' one platform dependency, built BEFORE the presence reader
     # because the room tools read member counts through it. Built here rather than taken off

@@ -196,7 +196,7 @@ def _channel_mode(policy: Policy, entry: Conversation, ch: DiscordChannel) -> st
             mode = "not admitted (collision or unknown)"
         elif not room.discovered:
             mode = "listed"
-        elif room.relevance_gate:
+        elif room.ambient:
             mode = "ambient"
         else:
             mode = "mention-only"

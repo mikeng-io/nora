@@ -12,7 +12,7 @@ and none of it may import `strands`. This module owns only the two things
 that genuinely need `strands.telemetry` itself: provider/exporter setup
 (`setup_agent_tracing`) and the span pair a RAW `chat.completions.create` call
 needs to open/close in the SDK's own vocabulary
-(`start_raw_model_span`/`end_raw_model_span`) — the relevance gate and eval
+(`start_raw_model_span`/`end_raw_model_span`) — the lesson check and eval
 judge use these thin wrappers rather than reaching
 `strands.telemetry.tracer.get_tracer()` itself, the same pattern
 `ask_text`/`ask_structured` already use for a full Agent invocation.
@@ -183,15 +183,8 @@ def start_raw_model_span(
     provider: str = "",
 ) -> Span | None:
     """Open the `chat` span for a raw `chat.completions.create` call, and
-    **never load-bearing** — the same rule `nora.obs.tracing.span`/`annotate`
-    hold, restated here because this module's raw calls are on the relevance
-    gate's hot path: a broken tracer must not turn into a suppressed
-    admission decision.
+    never let trace failures affect the lesson check or the eval judge.
 
-    The relevance gate's `_RelevanceGateModelClient` stays off the
-    Agent SDK because its verdict must not go through `ask_structured`
-    (see `nora.agent.structured`'s own docstring for the reason). The eval
-    judge also uses these helpers through `nora.subject.raw_model`.
     `nora.infra.vision.client` is also a raw call but does NOT use this —
     this module's own docstring explains why (`nora.infra` cannot reach it).
 

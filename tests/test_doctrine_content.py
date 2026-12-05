@@ -24,10 +24,7 @@ DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 # LeakGuard corpus argument of `tests/test_doctrine_audiences.py` applies to
 # the newest audience exactly as it applied to `heartbeat`), while the
 # occasion-SPECIFIC files are narrow: `participation-conduct` is the offered
-# floor's alone, and `participation` is not hers at all — it is the
-# Relevance Gate's whole instruction, on an audience no other file declares,
-# so it can never leak into a turn she reads. A file quietly gaining or
-# losing an audience is the failure this column exists to catch.
+# floor's alone. A file gaining or losing an audience changes what a turn sees.
 EXPECTED = {
     "engagement": ("constraint", 37, ("tag", "participation")),
     # `proactive` (DEC-162) joins every
@@ -42,7 +39,6 @@ EXPECTED = {
     "voice": ("identity", 20, ("tag", "heartbeat", "participation", "proactive")),
     "conduct": ("conduct", 30, ("tag", "heartbeat", "participation", "proactive")),
     # NOT hers: the gate's system prompt, isolated on its own audience.
-    "participation": ("instrument", 5, ("relevance_gate",)),
     # NOT hers either: the reaction picker's instruction (`nora.agent.reaction`),
     # read after she has written a reply and never shown to her.
     "reaction": ("instrument", 6, ("reaction",)),
@@ -82,7 +78,6 @@ _SCOPE_FOLDER = {
     "participation-conduct": ("rooms", "participation-conduct"),
     "pictures": ("rooms", "pictures"),
     "room-constraints": ("rooms", "constraints"),
-    "participation": ("instruments", "participation"),
     "reaction": ("instruments", "reaction"),
     "speech-format": ("instruments", "speech-format"),
     "public-voice": ("public", "voice"),

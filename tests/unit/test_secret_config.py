@@ -64,11 +64,11 @@ def test_named_endpoints_default_and_raw_route(example_config_path, monkeypatch)
     )
     assert cfg.endpoint("tag")[2] == cfg.llm.model
     from nora.agent.factory import create_client
-    from nora.app.raw_clients import _RelevanceGateModelClient
+    from nora.app.raw_clients import _StructuredCompletionClient
 
     url, key, model = cfg.endpoint("standing")
     client = create_client(base_url=url, api_key=key)
-    raw = _RelevanceGateModelClient(
+    raw = _StructuredCompletionClient(
         client=client,
         model=model,
         max_tokens=16,

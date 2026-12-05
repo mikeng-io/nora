@@ -1,7 +1,7 @@
 """Every raw `chat.completions.create` carries what the SDK path gets for free.
 
-**Two paths in this repo call the model without Strands**: the relevance
-gate and the vision read. That is a deliberate architecture: `03-no-agent-loop.md`
+**Two paths in this repo call the model without Strands**: the lesson
+check and the vision read. That is a deliberate architecture: `03-no-agent-loop.md`
 argues a tools-less adaptor is «a completion wearing an agent's construction»,
 and such an adaptor's inputs are all knowable before the call, so there is no
 loop to justify.
@@ -17,14 +17,7 @@ The gaps are not cosmetic. No retry means one transient 429 is a fail-closed
 JSON parser — the R-27 substitution, an ERROR reported as a PASS. No usage
 means the cost of the highest-frequency model call in the system is invisible.
 
-**Which paths are raw.** The relevance gate is raw on evidence: the SDK's
-structured-output transport breached its suite's safety bar, because Strands
-converts the schema into a tool specification and OmniRoute drops the
-assistant turn's reasoning out of the resulting three-message exchange.
-`tests/architecture/test_the_gate_does_not_form_its_verdict_through_the_sdk.py`
-is what keeps it off that transport, and THIS file is what makes it carry the
-machinery. The debrief and the standing fold stay on the SDK: neither decides
-whether Nora may speak.
+The lesson check and vision read use raw completion clients.
 
 **A STATIC read, and an INVERTED allowlist.** The question is «was a raw call
 forgotten», and a hand-written list cannot answer that about a
@@ -99,18 +92,7 @@ def _enclosing_functions_with_raw_calls(
 #: the reason is written next to it — never omitted to make the gate green.
 #: Reducing a requirement here is a design change and reads as one in review.
 REQUIRED: dict[str, tuple[str, ...]] = {
-    # **`_RelevanceGateModelClient` is raw on evidence.** The relevance gate
-    # decides whether Nora speaks into a room she was not invited into, and the
-    # SDK's structured-output transport breached the suite's safety bar: a
-    # forged `[assistant]:` row was believed. The debrief and the standing fold
-    # stay on the SDK — neither produces a security-relevant verdict — so this
-    # module is a raw call site for exactly one of the clients it holds, and
-    # this entry is what makes that one carry its own machinery rather than
-    # quietly carrying a different subset.
-    #
-    # All three facets, none exempted: `nora.app` may import `nora.obs`, the
-    # call runs while the conversation's slot is held, and a truncated verdict
-    # still parses as JSON into something shorter and wrong.
+    # A timeout, truncation check and token usage are required for the lesson check.
     "nora/app/raw_clients.py": ("timeout", "finish_reason", "usage"),
     "nora/agent/web_browse.py": ("timeout", "finish_reason", "usage"),
     # NOT `usage`, and the reason is structural rather than an oversight:
@@ -221,7 +203,7 @@ def _on_the_call_path(
     one of them silently overwrite the other, and the gate then reads the wrong
     function's body: `nora/app/raw_clients.py` holds two model-client classes
     with a `complete` each (the debrief's serves the standing fold too), and a
-    name-keyed walk would report the relevance gate's correctly-bounded
+    name-keyed walk would report the lesson check's correctly bounded
     `complete` as unbounded because the name resolves to the debrief's. A gate
     that answers about a different function than the one it names is worse than
     no gate — it is the proxy-for-identity failure this file's per-function
