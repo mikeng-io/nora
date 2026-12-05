@@ -32,10 +32,10 @@ conditions outside it are neither newly reviewed nor implicitly passed.
 
 Two review types share this contract. A **code review** runs on app-code changes;
 its lenses follow what changed and can break (application, data/concurrency,
-measurement/operations) within orchestration.md's risk floors, and over-build is
-always a lens: an unasked guard, policy, permission or abstraction is a scope
-finding. A **security review** runs on any change whose triage records a security
-trigger and asks what new way in it opens ([security.md](../../.agents/skills/nora-review/references/security.md)).
+measurement/operations) within orchestration.md's risk floors, and two always run:
+over-build (an unasked guard, policy, permission or abstraction is a scope finding)
+and conformance (the code standards, conventions and contracts the diff reaches). A **security
+review** runs on any change whose triage records a security trigger and asks what new way in it opens ([security.md](../../.agents/skills/nora-review/references/security.md)).
 The devil's advocate is an advisory product and architecture role on briefs and
 designs, never a code-review member.
 
