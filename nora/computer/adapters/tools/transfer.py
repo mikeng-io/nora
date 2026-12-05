@@ -440,7 +440,7 @@ async def _computer_import__take__fetch(c):
                 None,
                 _Stopped(
                     "unavailable",
-                    {"code": c.hex_handle, "reason": ("transcript unreadable")},
+                    {"reason": "transcript unreadable"},
                     {
                         "status": "unavailable",
                         "reason": "the chat could not be read",
@@ -465,7 +465,7 @@ async def _computer_import__take__fetch(c):
                 None,
                 _Stopped(
                     "unavailable",
-                    {"code": c.hex_handle, "reason": ("link lookup unreadable")},
+                    {"reason": "link lookup unreadable"},
                     {
                         "status": "unavailable",
                         "reason": "the chat could not be read",
@@ -504,7 +504,7 @@ async def _computer_import__take__locate(c):
             None,
             _Stopped(
                 "unavailable",
-                {"code": c.hex_handle, "reason": ("search reach truncated")},
+                {"reason": "search reach truncated"},
                 {
                     "status": "unavailable",
                     "reason": "the search was cut short",
@@ -520,10 +520,9 @@ async def _computer_import__take__locate(c):
             None,
             _Stopped(
                 "nothing_found",
-                {"code": c.hex_handle},
+                {},
                 {
                     "status": ("nothing_found"),
-                    "code": c.hex_handle,
                     "note": "Nothing sent in this chat in the "
                     "last 90 days has that code. Say you can't find it rather than guessing.",
                 },

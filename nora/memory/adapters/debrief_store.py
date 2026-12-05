@@ -1,6 +1,6 @@
 """The debrief journal, scoped pass evidence and commit readback.
 
-Room messages keep attachment handles such as [image a3f2c1].
+Room messages keep visible attachment handles such as [image a3f2c1].
 """
 
 from datetime import datetime
@@ -10,6 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.media import without_media_markers
 from nora.infra.sql.audit import transcript_select
 from nora.infra.sql.cognitive_graph_schema import (
     DEBRIEF_OBLIGATION,
@@ -17,6 +18,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
 )
+from nora.infra.sql.graph_revocations import revoked_media_in
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.app.acts import PassItem
@@ -135,8 +137,10 @@ class SqlDebriefStore:
                 item["graph_id"] or f"message:{item['id']}", "message",
                 datetime.fromtimestamp(item["ts"] / 1000, tz=row.created.tzinfo),
                 "nora" if item["is_nora"] else item["person_id"] or "unidentified person",
-                without_reasoning(item["edit_body"] if item["edit_ts"] is not None
-                                  else item["body"]),
+                without_reasoning(without_media_markers(
+                    item["edit_body"] if item["edit_ts"] is not None else item["body"],
+                    item["revoked_media"] or (),
+                )),
                 item["delivery_status"] if item["is_nora"] else None,
             )
             for item in rows if item["id"] is not None
@@ -175,7 +179,8 @@ def _room_transcript(row: DebriefObligation) -> sa.Select:
         m.asserted_at <= row.created, sa.or_(m.ts > settled_ms, initial),
     ).correlate(since, ends).lateral()
     missing = sa.and_(since.c.settled.is_(None), ends.c.size != len(wanted)).label("missing_bound")
-    return sa.select(missing, *floor.c).select_from(
+    revoked = revoked_media_in(floor, row.unit).label("revoked_media")
+    return sa.select(missing, *floor.c, revoked).select_from(
         since.join(ends, sa.true()).outerjoin(floor, sa.true()),
     ).order_by(floor.c.ts, floor.c.id)
 

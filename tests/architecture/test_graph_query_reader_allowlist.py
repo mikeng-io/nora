@@ -94,7 +94,7 @@ _MOBILITY_COVERAGE = Site(
 _DEBRIEF = "nora.memory.adapters.debrief_store"
 _TRANSCRIPT_PAYLOAD = {
     Site(_DEBRIEF, "SqlDebriefStore.room_messages", "8db0df5405291a54d4e1"),
-    Site(_DEBRIEF, "_room_transcript", "7166dcfc7f89a6774f88"),
+    Site(_DEBRIEF, "_room_transcript", "184e4f82d27a4555e4d5"),
 }
 _REWRITTEN_SEAMS = {
     "claim-family-revocations": "e4f59b713c2fc38f95bda385cf656b16572cdd8f",
@@ -324,6 +324,15 @@ def _fused_transcript_has_guarded_payload() -> bool:
         isinstance(node, ast.Assign) and _fingerprint(node.value) == "a735f6a5b8c1342d4962"
         for node in _scoped_nodes(floor)
     ):
+        return False
+    revocations = "nora.infra.sql.graph_revocations"
+    if not all(node_fingerprint(module, name, _current_module) == digest
+               for module, name, digest in (
+                   (_DEBRIEF, "SqlDebriefStore.room_messages", "2e17e4a31d68b0de1990"),
+                   (revocations, "revoked_media_in", "d6a3914edb10b3d38601"),
+                   (revocations, "_media_revoked", "f00ed5f8e4eff35cbe28"),
+                   ("nora.domain.media", "without_media_markers", "3a6bbf2fa8537604f83a"),
+               )):
         return False
     audit = "nora.infra.sql.audit"
     audit_source = ast.parse((_ROOT / "nora/infra/sql/audit.py").read_text())

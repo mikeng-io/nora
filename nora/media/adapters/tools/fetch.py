@@ -278,7 +278,6 @@ async def _media_fetch__resolve_handle(c):
             None,
             {
                 "status": "nothing_found",
-                "code": c.hex_handle,
                 "note": (
                     "I don't see media with that code here. Say you can't find it rather than "
                     "guessing "
@@ -303,7 +302,6 @@ async def _media_fetch__resolve_handle(c):
             None,
             {
                 "status": "unavailable",
-                "code": c.hex_handle,
                 "note": (
                     "I can't look at media right now. Say so, but do not say there is no media "
                     "and do not "
@@ -348,7 +346,6 @@ async def _media_fetch__resolve_handle(c):
             None,
             {
                 "status": "unavailable",
-                "code": c.hex_handle,
                 "note": (
                     "I can't look at media right now. Say so, but do not say there is no media "
                     "and do not "
@@ -391,7 +388,7 @@ async def _media_fetch__match_media(c):
             return (
                 True,
                 None,
-                {"status": "unavailable", "code": c.hex_handle, "note": _TRUNCATED_CODE_NOTE},
+                {"status": "unavailable", "note": _TRUNCATED_CODE_NOTE},
             )
         if not c.matches:
             _record_media(c.metrics, "nothing_found", candidates=0)
@@ -400,7 +397,6 @@ async def _media_fetch__match_media(c):
                 None,
                 {
                     "status": "nothing_found",
-                    "code": c.hex_handle,
                     "note": (
                         "I don't see media sent in this chat in the last 90 days with that code. "
                         "Say you "

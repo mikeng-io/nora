@@ -4256,10 +4256,13 @@
   {
     "module": "nora.memory.adapters.debrief_store",
     "symbol": "_room_transcript",
-    "fingerprint": "7166dcfc7f89a6774f88",
+    "fingerprint": "184e4f82d27a4555e4d5",
     "count": 1,
     "approved_rewrite": "debrief-transcript-fusion",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "7166dcfc7f89a6774f88",
+    "replacement_reason": "The fused transcript includes scoped digest revocations in the existing floor statement.",
+    "proof": "The fused transcript includes scoped digest revocations in the existing floor statement."
   },
   {
     "module": "nora.memory.adapters.debrief_store",

@@ -835,6 +835,13 @@ def enrich_placeholders(
     return rendered.rstrip() if revoked and rendered != body else rendered
 
 
+def without_media_markers(body: str | None, revoked_digests: Iterable[str]) -> str | None:
+    if body is None:
+        return None
+    handles = frozenset(digest[:HANDLE_CHARS] for digest in revoked_digests)
+    return enrich_placeholders(body, {}, revoked=handles)
+
+
 def render_placeholder(label: str, handle: str = "", description: str = "") -> str:
     """`[image]` before custody, `[image a3f2c1]` after it, and
     `[image a3f2c1: a plate of noodles - …]` once something has read the bytes.

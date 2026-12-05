@@ -395,4 +395,16 @@ def visible_message_parent() -> sa.ColumnElement[bool]:
 
 def visible_media(sha256: Any = None, *, unit: Any = None) -> sa.ColumnElement[bool]:
     key = MEDIA_OBJECTS.c.sha256 if sha256 is None else sha256
-    return ~sa.func.nora_media_revoked(unit, key)
+    return ~_media_revoked(unit, key)
+
+
+def _media_revoked(unit: Any, digest: Any) -> sa.ColumnElement[bool]:
+    return sa.func.nora_media_revoked(unit, digest)
+
+
+def revoked_media_in(source: sa.FromClause, unit: str) -> sa.ColumnElement[Any]:
+    """Project revoked digests in the caller's transcript statement."""
+    digests = sa.func.nora_attachment_digests(source.c.media_json).column_valued("digest")
+    return sa.select(sa.func.array_agg(digests)).where(
+        _media_revoked(unit, digests),
+    ).correlate(source).scalar_subquery()

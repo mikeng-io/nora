@@ -48,6 +48,7 @@ from nora.domain.media import (
     placeholders_in,
     render_placeholder,
     sanitize_description,
+    without_media_markers,
 )
 from nora.domain.models import TranscriptRow, UnattributedRow
 from nora.domain.ports import MediaLookup, MediaObjectStore
@@ -292,15 +293,14 @@ def _without_media(row: Row, withheld: frozenset[str]) -> Row:
     if not revoked:
         return row
     # Custody ties marker removal to this specific message.
-    handles = frozenset(sha[:HANDLE_CHARS] for sha in revoked)
     items = [item for item in json.loads(row.media_json or "[]")
              if not isinstance(item, dict) or str(item.get("sha256", "")) not in revoked]
     kept = json.dumps(items) if items else None
-    body = enrich_placeholders(row.body, {}, revoked=handles) if row.body is not None else None
+    body = without_media_markers(row.body, revoked)
     if isinstance(row, UnattributedRow):
         return replace(row, body=body, media_json=kept)
     if (edit := row.edit) is not None and edit.was is not None:
-        first = enrich_placeholders(edit.was, {}, revoked=handles)
+        first = without_media_markers(edit.was, revoked)
         return replace(row, body=body, media_json=kept, edit=replace(edit, was=first))
     return replace(row, body=body, media_json=kept)
 
