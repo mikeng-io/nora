@@ -200,10 +200,33 @@ a costly file without a current mutation proof is checked first.
 Held by: `test_every_test_file_has_a_mutation_row` (a shrink-only baseline);
 `scripts.test_budget`; review.
 
-## 9. Building against tests
+## 9. When a test fails
 
-- Fix against the named failing tests: run them locally or at the named level,
-  then push. The next affected run covers the rest.
+A failing run hands back its failing ids, their messages and its artifacts.
+Those are the input to the next step; another run is not.
+
+1. **Classify each failure before touching code.** The run report does this:
+   - *in the ledger*: not this change's; carry on;
+   - *in the affected set*: this change's until shown otherwise;
+   - *setup, collection or service error*: unavailable, not red. Rerun the
+     failed shard once; a repeat is an infrastructure defect, filed with its
+     cause.
+2. **Reproduce by id.** Run the failing ids locally. If they pass locally, climb
+   the named-level ladder (§7). Do not push to find out.
+3. **Fix against the ids.** Change the code, or the test when the change
+   intends the new behaviour (the test is updated in the same PR, never
+   loosened). Rerun only those ids until green, then push. The next affected
+   run reruns those ids plus whatever the fix touched.
+4. **Stop at the third failure.** A test that is still red after two fix
+   attempts on one PR is not fixed by a third push. Stop, find the root cause
+   (`nora-diagnose`), and report it. The run report counts consecutive red runs
+   per test id on the PR and marks the third.
+
+Held by: the run report's classification and attempt count; review. Stopping
+at the third attempt is `NOT ENFORCED` beyond the report.
+
+## 10. Building against tests
+
 - Never dispatch a run to find out what fails. The failing ids from the last run
   are the input to the next fix.
 - A test that fails on `master` is a bug now: it is fixed, or entered in the
