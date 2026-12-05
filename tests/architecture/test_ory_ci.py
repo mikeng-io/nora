@@ -136,7 +136,7 @@ def test_the_journey_job_mirrors_the_ory_gate_wiring():
     jobs = _ory_jobs()
     ory, journey = jobs["ory"], jobs["ory-journey"]
     assert journey["if"] == ory["if"].replace("['ory']", "['ory-journey']")
-    assert journey["timeout-minutes"] == ory["timeout-minutes"]
+    assert journey["timeout-minutes"] == "${{ github.event_name == 'workflow_dispatch' && 90 || 5 }}"
     assert journey["env"] == ory["env"]
     names = [s.get("name") for s in journey["steps"]]
     for required in (
@@ -176,6 +176,6 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     assert "playwright install --with-deps chromium" in portal["run"]
     assert "if targets == 'ALL'" in full["run"]
     assert "--ignore" not in full["run"] and "continue-on-error" not in full
-    assert "&& 90 || 5" in job["timeout-minutes"]
+    assert "&& 120 || 5" in job["timeout-minutes"]
     assert job["env"]["NORA_TEST_MAX_WORKERS"] == "4"
     assert not any(s.get("name") == full["name"] for s in jobs["contracts"]["steps"])
