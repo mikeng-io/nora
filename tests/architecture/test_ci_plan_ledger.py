@@ -494,6 +494,56 @@ def test_candidate_history_and_new_sources_cross_the_workflow_split(tmp_path):
     )
 
 
+@pytest.mark.parametrize("unavailable", [None, "jobs", "zip"])
+def test_candidate_history_skips_older_single_attempt_lookups(tmp_path, unavailable):
+    runs = {
+        day: _master_run(
+            id=day, created_at=f"2026-01-{day:02}T00:00:00Z", head_sha=f"{day:040x}",
+            run_attempt=2 if day in (10, 11) else 1,
+        )
+        for day in range(10, 16)
+    }
+    jobs_requested = []
+
+    def gh(repo, command, endpoint, *flags, binary=False):
+        assert repo == tmp_path and command == "api"
+        path, _, query = endpoint.removeprefix(f"repos/{REPO}/actions/").partition("?")
+        if path.startswith("workflows/"):
+            assert query.startswith("branch=master&created=") and "--slurp" in flags
+            listed = list(runs.values()) if path == "workflows/ci.yml/runs" else []
+            return json.dumps([{"workflow_runs": listed}])
+        if path == "runs/15":
+            return json.dumps(runs[15])
+        resource, raw_id, action = path.split("/")
+        run_id = int(raw_id)
+        if resource == "runs" and action == "jobs":
+            jobs_requested.append(run_id)
+            if run_id == 11 and unavailable == "jobs":
+                raise RuntimeError("jobs temporarily unavailable")
+            return json.dumps({"jobs": []})
+        if resource == "runs" and action == "artifacts":
+            return json.dumps([{"artifacts": [
+                {"id": run_id, "name": "backend-acceptance", "expired": False},
+            ]}])
+        assert resource == "artifacts" and action == "zip" and binary
+        if run_id == 11 and unavailable == "zip":
+            raise RuntimeError("artifact temporarily unavailable")
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("phase-0.xml", _xml({NAME: "passed"}))
+        return archive.getvalue()
+
+    reports = ci_ledger.GitHubReports(tmp_path, REPO, gh)
+    history = reports.candidate_history(
+        TODAY, 15, [ci_ledger.Results(passed={NODE})], {}, lambda _: {},
+    )
+    assert jobs_requested == [14, 13, 11, 10]
+    assert [(result.day.day, result.passed) for result in history] == [
+        (15, {NODE}), (14, {NODE}), (13, {NODE}),
+        (11, set() if unavailable else {NODE}), (10, {NODE}),
+    ]
+
+
 def test_edited_source_run_requires_fresh_failure_evidence():
     base = ci_ledger.parse_ledger(ENTRY)
     entry = base[NODE]

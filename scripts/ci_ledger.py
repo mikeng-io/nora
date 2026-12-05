@@ -520,35 +520,23 @@ class GitHubReports:
             }
         return runs
 
-    def master_runs(self, today: date, current: dict) -> Iterable[dict]:
-        since = today - timedelta(days=DAYS)
+    def master_runs(self, current: dict, *, since: date | None = None) -> list[dict]:
         cutoff = _run_order(current)
-        endpoints = [
-            f"actions/workflows/{Path(path).name}/runs?branch=master" for path in WORKFLOWS
-        ]
-
-        def precedes(run: dict) -> bool:
-            return self._master(run) and run["id"] != current["id"] and _run_order(run) < cutoff
-
-        recent = {
-            run["id"]: run for endpoint in endpoints
-            for page in self._api(f"{endpoint}&created=%3E%3D{since}&per_page=100", paginate=True)
-            for run in page["workflow_runs"] if precedes(run)
-        }
-        count = 0
-        for run in sorted(recent.values(), key=_run_order, reverse=True):
-            if self.complete_master(run):
-                count += 1
-                yield run
-        if count < 2:
-            older = {
-                run["id"]: run for endpoint in endpoints
-                for run in self._api(f"{endpoint}&per_page=10")["workflow_runs"]
-                if run["id"] not in recent and precedes(run)
-            }
-            for run in sorted(older.values(), key=_run_order, reverse=True):
-                if self.complete_master(run):
-                    yield run
+        runs = {}
+        for path in WORKFLOWS:
+            endpoint = f"actions/workflows/{Path(path).name}/runs?branch=master"
+            if since is None:
+                pages = [self._api(f"{endpoint}&per_page=10")]
+            else:
+                pages = self._api(f"{endpoint}&created=%3E%3D{since}&per_page=100", paginate=True)
+            for page in pages:
+                for run in page["workflow_runs"]:
+                    if (
+                        self._master(run) and run["id"] != current["id"]
+                        and _run_order(run) < cutoff
+                    ):
+                        runs[run["id"]] = run
+        return sorted(runs.values(), key=_run_order, reverse=True)
 
     def candidate_history(
         self, today: date, current: int, attempts: list[Results],
@@ -556,16 +544,26 @@ class GitHubReports:
     ) -> list[RunResult]:
         run = self._api(f"actions/runs/{current}")
         history = [summarize(_run_order(run)[0].date(), attempts, entries)]
-        for past in self.master_runs(today, run):
-            if len(history) >= 3 and past["run_attempt"] <= 1:
-                continue
-            day = _run_order(past)[0].date()
-            try:
-                if (past["status"] != "completed"
-                        or past["conclusion"] not in ("success", "failure")):
-                    raise ValueError("complete run did not finish")
-                history.append(summarize(day, self.attempts(past), ledger_at(past["head_sha"])))
-            except EVIDENCE_ERRORS as exc:
-                print(f"known-red history unavailable for run {past['id']}: {exc}")
-                history.append(RunResult(day, set(), set()))
+
+        def collect(past_runs: Iterable[dict]) -> None:
+            for past in past_runs:
+                if len(history) >= 3 and past["run_attempt"] <= 1:
+                    continue
+                day = _run_order(past)[0].date()
+                try:
+                    if not self.complete_level(past):
+                        continue
+                    if (past["status"] != "completed"
+                            or past["conclusion"] not in ("success", "failure")):
+                        raise ValueError("complete run did not finish")
+                    history.append(summarize(day, self.attempts(past), ledger_at(past["head_sha"])))
+                except EVIDENCE_ERRORS as exc:
+                    print(f"known-red history unavailable for run {past['id']}: {exc}")
+                    history.append(RunResult(day, set(), set()))
+
+        recent = self.master_runs(run, since=today - timedelta(days=DAYS))
+        collect(recent)
+        if len(history) < 3:
+            seen = {past["id"] for past in recent}
+            collect(past for past in self.master_runs(run) if past["id"] not in seen)
         return history
