@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.models import EditTarget
 from nora.domain.record_query import RecordQuery
 from nora.infra.sql.audit import SqlRecordStore, reaction_states
 from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, REGISTRY
@@ -64,6 +65,29 @@ async def test_computer_session_list_withholds_revoked_run(engine, computer_peop
     after = await tools["computer_session_list"]()
     assert after["status"] == "ok" and "retained-file.txt" in str(after)
     assert "echo withheld-run" not in str(after)
+
+
+async def test_edit_target_keeps_the_native_key_without_revoked_payload(engine):
+    store = SqlRecordStore(engine)
+    affected = {**ROWS["messages"](0), "body": "Withheld source", "platform_message_id": "held"}
+    control = {**ROWS["messages"](1), "body": "Retained source", "platform_message_id": "control"}
+    async with engine.begin() as conn:
+        await _insert(conn, "messages", affected)
+        await _insert(conn, "messages", control)
+
+    async def edit_target(key):
+        return await store.find_edited(conversation_id="g1", target=EditTarget(message_id=key),
+                                       sender_id=affected["sender_id"])
+
+    before = await edit_target("held")
+    assert before is not None and before.body == "Withheld source"
+    async with engine.begin() as conn:
+        await _deny(conn, "messages", affected["id"])
+    target = await edit_target("held")
+    assert target is not None and target.id == affected["id"] and target.hidden
+    assert "Withheld source" not in str(target)
+    retained = await edit_target("control")
+    assert retained is not None and retained.body == "Retained source" and not retained.hidden
 
 
 async def test_restored_roster_excludes_hidden_and_revoked_speakers(engine):
