@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.19](https://github.com/mikeng-io/nora/compare/v7.21.18...v7.21.19) (2026-12-05)
+
+
+### Bug Fixes
+
+* **release:** admit the reviewed WhatsApp bridge recipe ([d8ce344](https://github.com/mikeng-io/nora/commit/d8ce344e42cd3fd5158bf2a805d6961d97dac6d5))
+
 ## [7.21.18](https://github.com/mikeng-io/nora/compare/v7.21.17...v7.21.18) (2026-12-05)
 
 
