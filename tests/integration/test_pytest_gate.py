@@ -329,6 +329,36 @@ def test_failed_run_keeps_a_cost_receipt_without_double_counting_workers(tmp_pat
     assert phase["servers"] == []
 
 
+def test_setup_plan_leaves_the_unstarted_pg_container_unmeasured(tmp_path):
+    root, _ = _project(tmp_path)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    conftest = root / "conftest.py"
+    conftest.write_text(conftest.read_text() + textwrap.dedent("""
+        import pytest
+
+        @pytest.fixture(scope='session')
+        def _pg_container():
+            yield object()
+    """))
+    (root / "test_generated.py").write_text(textwrap.dedent("""
+        from pathlib import Path
+
+        def test_it(_pg_container):
+            Path('body-ran').write_text('ran')
+    """))
+
+    result = _pytest(root, "--setup-plan")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "SETUP    S _pg_container" in result.stdout
+    assert not (root / "body-ran").exists()
+    receipt, = (root / ".git").glob("nora-test-cost-*.json")
+    phase, = json.loads(receipt.read_text())["phases"]
+    assert phase["selected_count"] == 1
+    assert phase["fixture_setups"] == {}
+    assert phase["servers"] == []
+
+
 @pytest.mark.parametrize("failure", [False, True])
 def test_phase_reports_preserve_failures_and_do_not_overwrite_each_other(
     tmp_path, monkeypatch, failure,
