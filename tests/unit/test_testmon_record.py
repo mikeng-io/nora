@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from testmon.db import DB
+from testmon.process_code import checksums_to_blob
 
 from scripts import testmon_record
 from scripts.testmon_record import DB_NAME, fetch
@@ -143,3 +144,35 @@ def test_newest_valid_record_wins_when_a_newer_producer_is_rejected(repo, monkey
     reads = _serve(monkeypatch, repo, artifacts, runs)
     assert fetch(repo) == repo / DB_NAME
     assert reads == [2]
+
+
+def test_merged_edges_keep_their_fingerprint_when_shard_ids_collide(repo):
+    records = []
+    filename, file_sha = "pkg/helper.py", "a" * 40
+    first, second = checksums_to_blob([11]), checksums_to_blob([22])
+    for node, checksum in (("test_one", first), ("test_two", second)):
+        record = repo / f"{node}.sqlite"
+        with DB(str(record)) as db, db.con:
+            environment, _ = db.fetch_or_create_environment("default", "", "3.12.9")
+            execution = db.con.execute(
+                "INSERT INTO test_execution (environment_id, test_name) VALUES (?, ?)",
+                (environment, node),
+            ).lastrowid
+            fingerprint = db.fetch_or_create_file_fp(filename, file_sha, checksum)
+            db.con.execute(
+                "INSERT INTO test_execution_file_fp VALUES (?, ?)", (execution, fingerprint),
+            )
+        records.append(record)
+
+    with closing(sqlite3.connect(testmon_record.merge(repo, records))) as db:
+        edges = set(db.execute("""
+            SELECT test_name, filename, fsha, method_checksums
+            FROM test_execution_file_fp AS edge
+            JOIN test_execution AS test ON test.id = edge.test_execution_id
+            JOIN file_fp AS fp ON fp.id = edge.fingerprint_id
+        """))
+
+    assert edges == {
+        ("test_one", filename, file_sha, bytes(first)),
+        ("test_two", filename, file_sha, bytes(second)),
+    }
