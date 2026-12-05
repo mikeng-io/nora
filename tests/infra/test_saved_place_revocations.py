@@ -1,6 +1,9 @@
 """Room tools read their own unit's saved places through the shared store."""
 
 from dataclasses import replace
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 import sqlalchemy as sa
@@ -8,12 +11,13 @@ import sqlalchemy as sa
 from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs
 from nora.domain.rollup import FoldState
+from nora.infra.sql import mobility as mobility_sql
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
-from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, PRESENCE_PLACES
+from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, PRESENCE_PLACES, PRESENCE_STAYS
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.obs.metrics import Metrics
 from nora.persons import Life360Membership
@@ -264,5 +268,53 @@ async def test_unplaced_mobility_requires_one_registered_unit(clean_pg_url, pers
         )
         await _assert_mobility_place(visible, route, _LABEL, 1.0)
         await _assert_mobility_withheld(refused, _LABEL)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("tool", ["where_been", "routine_read"])
+async def test_mobility_refusal_uses_only_request_boundaries(
+    clean_pg_url, persons, monkeypatch, tool,
+):
+    monkeypatch.setattr(mobility_sql, "time", SimpleNamespace(time=lambda: ROUTINE_NOW.timestamp()))
+    registration = _registration(persons)
+    engine = create_sql_engine(clean_pg_url)
+    mobility = SqlMobilityStore(engine, registration=registration)
+    local = ZoneInfo("Asia/Hong_Kong")
+    try:
+        await _seed_mobility(mobility, _LABEL)
+        stay = PRESENCE_STAYS.c
+        async with engine.connect() as conn:
+            forgotten = (await conn.execute(sa.select(
+                stay.graph_id, stay.started_ts, stay.ended_ts,
+            ).where(stay.unit == "unit-a").order_by(stay.started_ts).limit(1))).one()
+            at = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+        start = datetime.fromtimestamp(forgotten.started_ts / 1000, local)
+        end = datetime.fromtimestamp(forgotten.ended_ts / 1000, local)
+        left, _ = _mobility_tools(persons, registration, mobility, "room-a")
+        right, _ = _mobility_tools(persons, registration, mobility, "room-b")
+        if tool == "where_been":
+            params = {"what": "day", "date": start.date().isoformat(), "name": "Grant"}
+            request_start = start.replace(hour=0, minute=0, second=0)
+            request_end = request_start + timedelta(days=1)
+        else:
+            params = {"date": "2026-09-08", "from_hour": 19, "to_hour": 23, "name": "Grant"}
+            request_start = datetime(2026, 9, 8, 19, tzinfo=local)
+            request_end = request_start.replace(hour=23)
+        before = await left[tool](**params)
+        assert before["status"] == "ok" and before["people"], before
+        await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+            unit="unit-a", author="grant_carver", targets=(forgotten.graph_id,), at=at,
+        )
+        answer = await left[tool](**params)
+        assert answer["status"] == "unavailable" and not answer.get("people"), answer
+        assert answer["unavailable_windows"] == [{
+            "person": before["people"][0]["person"],
+            "from": request_start.isoformat(), "to": request_end.isoformat(),
+        }], answer
+        assert start.isoformat() not in str(answer) and end.isoformat() not in str(answer)
+        assert _LABEL not in str(answer) and "duration" not in str(answer)
+        clean = await right[tool](**params)
+        assert clean == before, clean
     finally:
         await engine.dispose()

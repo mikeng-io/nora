@@ -47,7 +47,7 @@ from nora.domain.rollup import (
     StoredCorridor,
     stay_from_json,
 )
-from nora.infra.sql.aggregate_revocations import aggregate_unavailable, held_mobility_windows
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable, held_mobility_overlap
 from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_revocations import graph_visible
@@ -184,14 +184,18 @@ class SqlMobilityStore(MobilityWrites):
     def build_id(self) -> int | None:
         return self._build_id
 
-    def _build_scope(self, build: tuple[Any, bool], table: sa.Table) -> Any:
+    def _build_scope(
+        self, build: tuple[Any, bool], table: sa.Table, *, unavailable: bool = False,
+    ) -> Any:
         build_id, legacy = build
         row = table.c
         unit = self._audience_unit
-        visible = sa.and_(row.build_id == build_id, row.state == "live",
-                          graph_visible(table, unit=unit))
+        visible = graph_visible(table, unit=unit)
+        if unavailable:
+            visible = sa.or_(~visible, aggregate_unavailable(table, unit=unit))
+        scoped = sa.and_(row.build_id == build_id, row.state == "live", visible)
         if unit is not None and not legacy:
-            return visible & (row.unit == unit)
+            return scoped & (row.unit == unit)
 
         scope = table.alias("scope_copy")
         # An unavailable unit copy still displaces the subject's unplaced build.
@@ -206,7 +210,7 @@ class SqlMobilityStore(MobilityWrites):
             .correlate(table)
             .scalar_subquery()
         )
-        return visible & row.unit.is_not_distinct_from(canonical)
+        return scoped & row.unit.is_not_distinct_from(canonical)
 
     def _in_build(self, build: tuple[Any, bool], table: sa.Table) -> Any:
         return sa.and_(self._build_scope(build, table),
@@ -224,10 +228,13 @@ class SqlMobilityStore(MobilityWrites):
         self, subject: str, arm: str, start: int, end: int,
     ) -> tuple[tuple[int, int], ...]:
         build = await self._read_scope(subject)
-        query = held_mobility_windows(lambda table: self._build_scope(build, table),
-                                      subject, arm, start, end, unit=self._audience_unit)
+        query = held_mobility_overlap(
+            lambda table: self._build_scope(build, table, unavailable=True),
+            subject, arm, start, end,
+        )
         async with self._engine.connect() as conn:
-            return tuple((row.lo, row.hi) for row in await conn.execute(query))
+            result = await conn.execute(query)
+            return ((start, end),) if result.scalar_one() else ()
 
     async def _read_build(self) -> int:
         """The build a read reads: the bound one, else the current one. With

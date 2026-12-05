@@ -47,7 +47,7 @@ from nora.domain.observations import (
     to_row_reactions,
 )
 from nora.domain.ports import RoomActivity
-from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
+from nora.infra.sql.graph_revocations import graph_visible, visible_media, visible_message_parent
 from nora.infra.sql.item_registration import (
     SqlItemRegistration,
     epoch_ms,
@@ -154,7 +154,10 @@ def transcript_select(
         return stmt
     attachments = sa.func.jsonb_array_elements(sa.cast(MESSAGES.c.media_json, pg.JSONB))
     blob = attachments.column_valued("attachment")
-    held = sa.select(1).where(sa.func.jsonb_typeof(blob.op("->")("sha256")) == "string")
+    held = sa.select(1).where(
+        sa.func.jsonb_typeof(blob.op("->")("sha256")) == "string",
+        visible_media(blob.op("->>")("sha256")),
+    )
     if kind != "media":
         essence = sa.func.split_part(blob.op("->>")("media_type"), ";", 1)
         mime = sa.func.lower(sa.func.btrim(essence))

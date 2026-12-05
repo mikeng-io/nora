@@ -31,10 +31,13 @@ async def executor_item_planes(
     context = active.pass_context if active is not None else None
     parent = None
     if task_id is not None:
-        parent = (await conn.execute(sa.select(NORA_ACT).where(
-            NORA_ACT.c.executor == "computer.dispatch",
-            NORA_ACT.c.idempotency_key == str(task_id),
-        ))).mappings().one_or_none()
+        act = NORA_ACT.c
+        parent = (await conn.execute(sa.select(
+            act.id, act.unit, act.origin_room, act.identities, act.writer, act.occasion,
+            act["pass"], act.trace, act.model, act.rev_code, act.rev_instruction, act.rev_skill,
+            act.rev_config, act.rev_identity, act.rev_policy,
+        ).where(act.executor == "computer.dispatch", act.idempotency_key == str(task_id)),
+        )).mappings().one_or_none()
     stamp = {}
     if parent is not None:
         unit, room = parent["unit"], parent["origin_room"]

@@ -499,11 +499,12 @@ async def _routine_read__withhold_unavailable(c):
     held_windows = getattr(c.mobility, "unavailable_windows", None)
     if held_windows is None:
         return False
-    windows = await held_windows(c.subject_id, "rhythm", 0, c.now_ms)
-    c.unavailable_windows.extend({
-        "person": c.ref.name, "from": c._been_iso(lo), "to": c._been_iso(hi),
-    } for lo, hi in windows)
-    return bool(windows)
+    if not await held_windows(c.subject_id, "rhythm", 0, c.now_ms):
+        return False
+    c.unavailable_windows.append({
+        "person": c.ref.name, "from": c.window["from_iso"], "to": c.window["to_iso"],
+    })
+    return True
 
 
 async def _routine_read__ok_note(c):

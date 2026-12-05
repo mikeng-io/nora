@@ -35,6 +35,7 @@ from aiohttp.test_utils import TestServer
 
 from nora.app.social_poller import SocialPoller, relist_max_pages
 from nora.config import SocialPollConfig
+from nora.domain.ports import SourceHealthLog
 from nora.domain.social_stream import (
     Failed,
     FailureKind,
@@ -48,6 +49,8 @@ from nora.domain.social_stream import (
 )
 from nora.infra.social.instagram_source import InstagramSocialSource, _when
 from nora.infra.social.subjects import instagram_roster
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import (
     EVENTS,
@@ -59,9 +62,13 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM_COUNT,
     SOCIAL_ITEM_STATE,
     SOCIAL_POLL,
+    SOURCE_HEALTH,
 )
 from nora.infra.sql.social_stream import SqlSocialStreamStore
+from nora.infra.sql.source_health import SqlSourceHealthLog
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.obs.metrics import Metrics
+from nora.subject import sandbox_as_of
 from nora.testing import (
     FakeBlobStore,
     FakeMediaObjectStore,
@@ -131,9 +138,9 @@ class World:
         default_factory=lambda: FakeSocialSubjectIndex({"ada": ADA, "bea": BEA}),
     )
 
-    def poller(self, **settings: Any) -> SocialPoller:
+    def poller(self, *, health: SourceHealthLog | None = None, **settings: Any) -> SocialPoller:
         return SocialPoller(
-            source=self.source, store=self.store, health=self.health,
+            source=self.source, store=self.store, health=self.health if health is None else health,
             roster=functools.partial(instagram_roster, self.subjects),
             # The re-walk and the recount are off unless a test asks for
             # them: the back-fill's tests count the back-fill's own pages.
@@ -746,6 +753,56 @@ async def test_a_restart_mid_back_off_waits_it_out_and_keeps_doubling(world) -> 
     assert world.probes() == [ADA, BEA]
     details = [r.detail for r in world.health.rows if r.outcome == "backed_off"]
     assert details == ["upstream_rejected 900s", "upstream_rejected 1800s"]
+
+
+@pytest.mark.parametrize("outcome", ["locked", "backed_off"])
+async def test_restored_poller_keeps_a_forgotten_login_brake(clean_pg_url, pg_template, outcome):
+    from tests.infra.test_item_registration import _registration
+
+    engine = create_sql_engine(clean_pg_url)
+    world = World(store=SqlSocialStreamStore(engine), engine=engine)
+    now_ms = int(world.clock().timestamp() * 1000)
+    graph_id = "generated-login-brake"
+    unit = "generated-poller-unit"
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.insert(REGISTRY).values(
+                unit=unit, id=graph_id, kind="item", table_name=SOURCE_HEALTH.name,
+            ))
+            await conn.execute(sa.insert(SOURCE_HEALTH).values(
+                source="social.instagram", scope="", event="transition", outcome=outcome,
+                at_ms=now_ms, detail="Synthetic private provider note 923s", unit=unit,
+                graph_id=graph_id, state="live",
+            ))
+        async with engine.connect() as conn:
+            cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+        await SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine)).forget(
+            unit=unit, author="generated", targets=(graph_id,), at=cut,
+        )
+        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _):
+            target = create_sql_engine(url)
+            try:
+                restored = World(
+                    store=SqlSocialStreamStore(target), engine=target, clock=world.clock,
+                )
+                health = SqlSourceHealthLog(target)
+                rows = await health.transitions(source="social.instagram", since_ms=now_ms)
+                assert rows and "private provider note" not in repr(rows)
+                world.clock.at(seconds=922)
+                await restored.poller(health=health).tick()
+                assert not restored.probes()
+                if outcome == "locked":
+                    assert await health.record(
+                        source="social.instagram", scope="", event="transition", outcome="cleared",
+                        at_ms=int(world.clock().timestamp() * 1000),
+                    )
+                world.clock.at(seconds=924)
+                await restored.poller(health=health).tick()
+                assert restored.probes()
+            finally:
+                await target.dispose()
+    finally:
+        await engine.dispose()
 
 
 async def test_a_restart_that_cannot_read_the_login_history_probes_nothing(world) -> None:

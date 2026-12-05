@@ -66,6 +66,17 @@ class RestoreRevocations:
         data = json.dumps(readback, separators=(",", ":"))
         object.__setattr__(self, "digest", hashlib.sha256(data.encode()).hexdigest())
 
+    def revokes_native(
+        self, source: str, native: str | None, *, unit: str | None = None,
+        graph_id: str | None = None,
+    ) -> bool:
+        """Apply the current overlay to a native row acquired outside the restore database."""
+        return any(
+            (not scope or unit is None or scope == unit)
+            and ((kind == source and key == native) or (kind == "graph" and key == graph_id))
+            for scope, kind, key in self.keys
+        )
+
 
 # Shares the historical-cut source's server and credentials. Production
 # sources use the *_eval convention enforced by the eval CLI.
@@ -365,6 +376,7 @@ def visible_message_parent() -> sa.ColumnElement[bool]:
                    graph_visible(MESSAGES))
 
 
-def visible_media() -> sa.ColumnElement[bool]:
+def visible_media(sha256: Any = None) -> sa.ColumnElement[bool]:
+    key = MEDIA_OBJECTS.c.sha256 if sha256 is None else sha256
     return ~sa.func.nora_graph_revoked(sa.null(), sa.null(), MEDIA_OBJECTS.name,
-                                      MEDIA_OBJECTS.c.sha256)
+                                      key)

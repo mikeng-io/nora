@@ -594,9 +594,17 @@ def _statement_dependencies(
                 visit(module, owner, assignment, binding)
         if isinstance(node, ast.Attribute) and node.attr in _SQL_TABLE_NAMES:
             tables.add(_SQL_TABLE_NAMES[node.attr])
-        if isinstance(node, ast.Attribute) and _callee(node.value) in {"c", "columns"}:
+        def columns_of(value: ast.AST) -> bool:
+            if _callee(value) in {"c", "columns"}:
+                return True
+            assignments = binding.values.get(value.id, ()) if isinstance(value, ast.Name) else ()
+            return bool(assignments) and all(
+                _callee(item) in {"c", "columns"} for item in assignments
+            )
+
+        if isinstance(node, ast.Attribute) and columns_of(node.value):
             columns.add(node.attr)
-        if isinstance(node, ast.Subscript) and _callee(node.value) in {"c", "columns"}:
+        if isinstance(node, ast.Subscript) and columns_of(node.value):
             columns.add(node.slice.value if isinstance(node.slice, ast.Constant)
                         and isinstance(node.slice.value, str) else "<dynamic column>")
         if isinstance(node, ast.Subscript) and _callee(node.value) == "tables":

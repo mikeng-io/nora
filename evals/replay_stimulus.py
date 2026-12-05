@@ -52,11 +52,8 @@ async def _journal(conn: AsyncConnection, row: Any) -> Envelope | None:
 
 
 def _require_visible(row: Any, overlay: RestoreRevocations) -> None:
-    if row["hidden_at"] is not None or any(
-        (not unit or row["unit"] is None or unit == row["unit"]) and (
-            (kind == "messages" and key == str(row["id"]))
-            or (kind == "graph" and key == row["graph_id"])
-        ) for unit, kind, key in overlay.keys
+    if row["hidden_at"] is not None or overlay.revokes_native(
+        "messages", str(row["id"]), unit=row["unit"], graph_id=row["graph_id"],
     ):
         raise EvidenceError("replay message or quote is revoked")
 
