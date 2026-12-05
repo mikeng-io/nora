@@ -1,0 +1,142 @@
+"""Find callable docstrings exposed by Nora's native tool registrations."""
+
+from __future__ import annotations
+
+import ast
+import os
+from collections import defaultdict
+from functools import cached_property
+from importlib.util import resolve_name
+from pathlib import Path
+
+from scripts.git_changes import blob, git
+
+Function = ast.FunctionDef | ast.AsyncFunctionDef
+_FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
+_CATALOG = "nora/agent/catalog/entries/__init__.py"
+
+
+def _string(node: ast.AST | None) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _in_scope(node: ast.AST):
+    for child in ast.iter_child_nodes(node):
+        yield child
+        if not isinstance(child, (*_FUNCTION, ast.ClassDef)):
+            yield from _in_scope(child)
+
+
+class ToolDocstrings:
+    def __init__(self, root: Path, revision: str | None):
+        self.root = root
+        self.revision = revision
+        self.trees: dict[str, ast.Module] = {}
+
+    def _paths(self, pattern: str, path: str) -> list[str]:
+        revision = (self.revision,) if self.revision else ("--cached",)
+        matches = git(
+            self.root, "grep", "-l", "-z", "-F", "-e", pattern, *revision, "--", path, no_match=True
+        )
+        prefix = f"{self.revision}:" if self.revision else ""
+        return [os.fsdecode(field).removeprefix(prefix) for field in matches.split(b"\0") if field]
+
+    def _tree(self, path: str) -> ast.Module:
+        if path not in self.trees:
+            self.trees[path] = ast.parse(blob(self.root, self.revision, path), filename=path)
+        return self.trees[path]
+
+    @cached_property
+    def _names(self) -> set[str]:
+        if not self._paths("_KEY_ORDER", _CATALOG):
+            return set()
+        for node in self._tree(_CATALOG).body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "_KEY_ORDER" for t in node.targets
+            ):
+                return set(ast.literal_eval(node.value))
+        raise ValueError(f"{_CATALOG}: tool order is missing")
+
+    def _imported(
+        self, path: str, node: ast.ImportFrom, name: str, seen: frozenset
+    ) -> set[tuple[str, Function]]:
+        for alias in node.names:
+            if (alias.asname or alias.name) != name:
+                continue
+            stem = path.removesuffix(".py").replace("/", ".")
+            module = resolve_name("." * node.level + (node.module or ""), stem.rpartition(".")[0])
+            target = module.replace(".", "/") + ".py"
+            return self._resolve(target, (self._tree(target),), ast.Name(id=alias.name), seen)
+        return set()
+
+    def _resolve(
+        self, path: str, scopes: tuple[ast.AST, ...], value: ast.AST, seen: frozenset = frozenset()
+    ) -> set[tuple[str, Function]]:
+        if isinstance(value, ast.Call):
+            if isinstance(value.func, ast.Attribute):
+                return self._resolve(path, scopes, value.args[0], seen) if value.args else set()
+            tools = set()
+            for module, factory in self._resolve(path, scopes, value.func, seen):
+                outer = (self._tree(module),) if module != path else scopes
+                for node in _in_scope(factory):
+                    if isinstance(node, ast.Return) and node.value is not None:
+                        tools.update(self._resolve(module, (*outer, factory), node.value, seen))
+            return tools
+        if not isinstance(value, ast.Name):
+            return set()
+        for index in range(len(scopes) - 1, -1, -1):
+            scope = scopes[index]
+            key = (path, scope, value.id)
+            if key in seen:
+                continue
+            resolved = set()
+            for node in _in_scope(scope):
+                if isinstance(node, _FUNCTION) and node.name == value.id:
+                    resolved.add((path, node))
+                elif isinstance(node, ast.Assign) and any(
+                    isinstance(t, ast.Name) and t.id == value.id for t in node.targets
+                ):
+                    resolved.update(
+                        self._resolve(path, scopes[: index + 1], node.value, seen | {key})
+                    )
+                elif isinstance(node, ast.ImportFrom):
+                    resolved.update(self._imported(path, node, value.id, seen | {key}))
+            if resolved:
+                return resolved
+        return set()
+
+    @cached_property
+    def lines(self) -> dict[str, set[int]]:
+        found: dict[str, set[int]] = defaultdict(set)
+        if not self._names:
+            return found
+        for path in self._paths("toolkit.spec import", "nora") + self._paths("ToolSpec(", "nora"):
+            if not path.endswith(".py"):
+                continue
+            tree = self._tree(path)
+            parent = {
+                child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
+            }
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                    continue
+                if node.func.id == "_spec" and len(node.args) >= 2:
+                    name, call = node.args[:2]
+                elif node.func.id == "ToolSpec":
+                    keywords = {kw.arg: kw.value for kw in node.keywords}
+                    name, call = keywords.get("name"), keywords.get("call")
+                else:
+                    continue
+                if call is None or _string(name) not in self._names:
+                    continue
+                scopes: list[ast.AST] = [tree]
+                current = parent.get(node)
+                while current is not None:
+                    if isinstance(current, _FUNCTION):
+                        scopes.insert(1, current)
+                    current = parent.get(current)
+                for module, function in self._resolve(path, tuple(scopes), call):
+                    found[module].add(function.lineno)
+        return found

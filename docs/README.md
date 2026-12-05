@@ -135,6 +135,7 @@
 | engineering | [engineering/bridge-acceptance.md](engineering/bridge-acceptance.md) | the build order and executable acceptance for the platform bridges' durable handoff |
 | engineering | [engineering/code-map.md](engineering/code-map.md) | how the code is grouped by area and layer, and where each package lives |
 | engineering | [engineering/code-standards.md](engineering/code-standards.md) | the code standards every change follows |
+| engineering | [engineering/comments.md](engineering/comments.md) | what changed source comments and docstrings may contain |
 | engineering | [engineering/computer-unit-migration.md](engineering/computer-unit-migration.md) | the offline cutover that moves room workspaces to unit workspaces, and how it is checked |
 | engineering | [engineering/conventions-rationale.md](engineering/conventions-rationale.md) | why the repository conventions are shaped the way they are |
 | engineering | [engineering/conventions.md](engineering/conventions.md) | the repository conventions for branches, commits, PRs and merges |
