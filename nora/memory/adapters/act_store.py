@@ -15,6 +15,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
 )
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration, item_graph_id
 from nora.memory.adapters.admission_store import _stamp
 from nora.memory.app.acts import PassItem
@@ -180,10 +181,11 @@ class SqlActStore:
                  sa.func.jsonb_build_object("reason", output.silence_reason)),
                 else_=output.content,
             ).label("content"),
-        ).where(output.unit == unit, output["pass"] == pass_id, output.state == "live")
+        ).where(output.unit == unit, output["pass"] == pass_id, output.state == "live",
+                graph_visible(NORA_PASS_OUTPUT))
         deliveries = (
             act.unit == unit, act["pass"] == pass_id, act.act_kind == "delivery",
-            act.state == "live",
+            act.state == "live", graph_visible(ACT),
         )
         acts = sa.select(
             act.graph_id, sa.literal("send"), act.asserted_at, sa.literal("nora"),
@@ -195,7 +197,7 @@ class SqlActStore:
             sa.func.jsonb_build_object("act", act.id, "outcome", outcome.verdict,
                                        "result", outcome.result),
         ).select_from(OUTCOME.join(ACT, (outcome.act_id == act.id) & (outcome.unit == act.unit))
-                      ).where(*deliveries, outcome.state == "live")
+                      ).where(*deliveries, outcome.state == "live", graph_visible(OUTCOME))
         items = outputs.union_all(acts, outcomes).subquery()
         async with self._engine.connect() as conn:
             rows = await conn.execute(sa.select(items).where(items.c.graph_id.is_not(None))

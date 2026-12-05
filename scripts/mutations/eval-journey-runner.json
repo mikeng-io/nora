@@ -128,8 +128,8 @@
   {
     "name": "Missing ID refuses replay",
     "file": "evals/replay_stimulus.py",
-    "old": "FROM messages WHERE id = :id",
-    "new": "FROM messages WHERE id <= :id",
+    "old": "FROM messages m WHERE id = :id",
+    "new": "FROM messages m WHERE id <= :id",
     "target": "tests/integration/subject/test_eval_journey_runner.py::test_replay_sends_the_source_message_through_the_front_door[missing]"
   },
   {

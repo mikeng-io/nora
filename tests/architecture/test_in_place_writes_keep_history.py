@@ -163,13 +163,16 @@ def test_every_in_place_table_keeps_history_or_names_its_step() -> None:
     )
 
 
-def test_only_the_snapshot_switches_capture_off() -> None:
+def test_only_snapshot_copy_and_route_backfill_switch_capture_off() -> None:
     users = sorted(
         str(p.relative_to(ROOT)) for p in (ROOT / "nora").rglob("*.py")
         if "migrations" not in p.parts
         and ("CAPTURE_SETTING" in (t := p.read_text(encoding="utf-8")) or CAPTURE_SETTING in t)
     )
-    assert users == ["nora/infra/sql/history.py", "nora/infra/sql/snapshot_at.py"]
+    assert users == [
+        "nora/infra/sql/history.py", "nora/infra/sql/registry_routes.py",
+        "nora/infra/sql/snapshot_at.py",
+    ]
 
 
 def test_every_variable_table_write_is_pinned() -> None:

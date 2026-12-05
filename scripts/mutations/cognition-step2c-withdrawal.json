@@ -2,8 +2,8 @@
   {
     "name": "a hidden message actually stops reaching a transcript read",
     "file": "nora/infra/sql/audit.py",
-    "old": "hidden: sa.ColumnElement[bool] = MESSAGES.c.hidden_at.is_(None)",
-    "new": "hidden: sa.ColumnElement[bool] = sa.true()",
+    "old": "hidden = sa.and_(MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))",
+    "new": "hidden = graph_visible(MESSAGES)",
     "target": "tests/infra/test_withdrawal.py::test_hide_message_hides_a_row_once_and_a_snapshot_before_it_restores_the_row"
   },
   {

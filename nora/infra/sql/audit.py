@@ -47,6 +47,7 @@ from nora.domain.observations import (
     to_row_reactions,
 )
 from nora.domain.ports import RoomActivity
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import (
     SqlItemRegistration,
     epoch_ms,
@@ -78,7 +79,10 @@ def _latest_edit(*, edits_before: int | None = None, known_before: int | None = 
     stmt = sa.select(
         MESSAGE_EDIT.c.ts, MESSAGE_EDIT.c.body, MESSAGE_EDIT.c.raw_json,
         MESSAGE_EDIT.c.mentions_json, MESSAGE_EDIT.c.mention_persons_json,
-    ).where(MESSAGE_EDIT.c.message_id == MESSAGES.c.id)
+    ).where(
+        MESSAGE_EDIT.c.message_id == MESSAGES.c.id,
+        graph_visible(MESSAGE_EDIT, unit=MESSAGES.c.unit),
+    )
     if edits_before is not None:
         stmt = stmt.where(MESSAGE_EDIT.c.ts <= edits_before)
     if known_before is not None:
@@ -119,7 +123,7 @@ def transcript_select(
     """
     latest = _latest_edit(edits_before=edits_before, known_before=known_before)
     turn_id = turn_id_for_message()
-    hidden: sa.ColumnElement[bool] = MESSAGES.c.hidden_at.is_(None)
+    hidden = sa.and_(MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
     if known_before is not None:
         hidden = sa.and_(hidden, sa.cast(MESSAGES.c.created_at, sa.DateTime(timezone=True))
                          <= datetime.fromtimestamp(known_before / 1000, UTC))
@@ -206,18 +210,17 @@ async def reaction_states(
     withheld rather than folded from a truncated set. All inputs share
     the statement's snapshot, so a concurrent append cannot pair newer
     counts with older provenance or invalidate a cap's completeness
-    check. A target with no recorded rows — on either table — stays
-    absent, so `reactions=None` keeps meaning "nothing recorded".
+    check. A target with no recorded rows keeps `reactions=None`.
 
-    `before_ms` bounds the fold by each row's own event time — the
-    as-of read a historical session makes (`record_query.by_refs`'s
-    `as_of_ms`): a reaction recorded later than T simply was not there
-    at T, on either table. Unbounded (None) is every live caller."""
+    `before_ms` bounds each input's event time for historical callers.
+    Live callers use `None`."""
     if not message_ids:
         return {}
     obs = PLATFORM_OBSERVATION
-    in_targets: sa.ColumnElement[bool] = MESSAGE_REACTION.c.message_id.in_(message_ids)
-    in_obs = sa.and_(obs.c.source_kind == "reaction", obs.c.target_message_id.in_(message_ids))
+    in_targets = sa.and_(MESSAGE_REACTION.c.message_id.in_(message_ids),
+                         graph_visible(MESSAGE_REACTION))
+    in_obs = sa.and_(obs.c.source_kind == "reaction", obs.c.target_message_id.in_(message_ids),
+                     graph_visible(obs))
     if before_ms is not None:
         in_targets = sa.and_(in_targets, MESSAGE_REACTION.c.ts <= before_ms)
         in_obs = sa.and_(
@@ -578,6 +581,7 @@ class SqlRecordStore:
                         sa.select(MESSAGE_DELETE.c.message_id)
                         .where(
                             MESSAGE_DELETE.c.message_id.in_([r.id for r in rows]),
+                            graph_visible(MESSAGE_DELETE),
                             *([] if as_of_ms is None
                               else [MESSAGE_DELETE.c.ts <= as_of_ms]),
                         )

@@ -420,6 +420,21 @@ async def test_a_source_that_is_the_subjects_own_database_is_refused(sandbox) ->
         await sandbox_from_snapshot(sandbox, source_url=sandbox.database_url, before_ms=BEFORE_MS)
 
 
+async def test_renumbered_sandbox_refuses_current_source_revocations(sandbox, source):
+    engine = create_sql_engine(source.url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("""
+                UPDATE messages SET hidden_at = :withdrawn
+                 WHERE id = (SELECT min(id) FROM messages)
+            """), {"withdrawn": BEFORE_MS + 1})
+    finally:
+        await engine.dispose()
+    with pytest.raises(ValueError, match="renumbered snapshot cannot apply current revocations"):
+        await _seed(sandbox, source)
+    assert await _rows(sandbox) == []
+
+
 async def test_a_subject_whose_clock_is_not_the_moment_is_refused(
     source, pg_template, tmp_path,
 ) -> None:

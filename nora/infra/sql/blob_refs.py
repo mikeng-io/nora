@@ -68,6 +68,7 @@ _TRACE = "a log of what a turn or session was shown; nothing reads bytes through
 #: another name, and name no blob that must stay, and why.
 NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("graph_replay_receipt", "inputs"): "graph identifiers and content digests",
+    ("graph_replay_ready_state", "unavailable_inputs"): "counts of unprovable inputs by source",
     ("graph_stimulus_claim", "graph_id"): "stimulus graph reference",
     ("nora_pass_output", "authority_intention"): "graph reference authorizing the output",
     ("debrief_obligation", "proposal_ids"): "graph identifiers of attempted operations",
@@ -124,6 +125,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("document_revision", "spec"): "a document's layout; its pictures are `media`",
     ("video_readings", "sha256"): "a reading cached by the bytes it read; it needs no bytes",
     ("graph_search", "text"): "lexical text only; the source tables own blob custody",
+    ("graph_search", "lineage"): _LINEAGE,
     ("memory_node", "sha256"): "the index, derived from the rows above and rebuilt from them",
     ("memory_node", "lineage"): _LINEAGE,
     ("blob_tombstone", "sha256"): "bytes already deleted",

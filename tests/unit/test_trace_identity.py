@@ -184,14 +184,17 @@ def test_the_provider_that_setup_registers_carries_the_processor(monkeypatch):
     registered: list[TracerProvider] = []
     monkeypatch.setattr(telemetry.trace, "set_tracer_provider", registered.append, raising=True)
     telemetry.setup_agent_tracing(
-        sampler=build_sampler(), service_name="nora", exporter="otlp_http",
-        endpoint="http://127.0.0.1:1/v1/traces", headers_env="",
+        sampler=build_sampler(), service_name="nora", exporter="console",
+        endpoint="", headers_env="",
     )
     exporter = InMemorySpanExporter()
     provider = registered[0]
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
-    with provider.get_tracer("t").start_as_current_span(
-        "engagement", attributes={"nora.conversation_id": "g1/c2"},
-    ):
-        pass
-    assert _attrs(exporter)["engagement"]["session.id"] == "g1/c2"
+    try:
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+        with provider.get_tracer("t").start_as_current_span(
+            "engagement", attributes={"nora.conversation_id": "g1/c2"},
+        ):
+            pass
+        assert _attrs(exporter)["engagement"]["session.id"] == "g1/c2"
+    finally:
+        provider.shutdown()

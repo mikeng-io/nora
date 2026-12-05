@@ -70,7 +70,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
@@ -78,6 +78,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.infra.sql.aggregate_writes import AggregateWrites, rollup_key
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.graph_replay_prepare import restore_receipt_inputs
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationsUnavailableError,
+    install_revocations_in,
+    read_revocations_in,
+)
 from nora.infra.sql.history import (
     APPEND_ONLY,
     CAPTURE_SETTING,
@@ -86,6 +93,7 @@ from nora.infra.sql.history import (
     append_only_as_of,
     as_of,
 )
+from nora.infra.sql.registry_routes import RegistryRoutesUnavailableError, restore_routes
 from nora.infra.sql.schema import (
     CONFIG_REVISION,
     DEPLOY_REVISION,
@@ -193,6 +201,8 @@ class SeedReport:
     #: edit of a message pruned before T): not copied, counted.
     orphaned: dict[str, int]
     history_rows: int
+    #: Copying a cut restores receipt membership. Registration bootstraps ready inputs later.
+    replay_readiness: Literal["not_ready"] = "not_ready"
 
 
 def _require_aware(at: datetime) -> None:
@@ -602,7 +612,10 @@ async def _refuse_a_target_that_holds_rows(conn: AsyncConnection) -> None:
         )
 
 
-async def seed(source: AsyncEngine, target: AsyncEngine, at: datetime) -> SeedReport:
+async def seed(
+    source: AsyncEngine, target: AsyncEngine, at: datetime, *,
+    revocations: RestoreRevocations | None = None,
+) -> SeedReport:
     """Copy every restorable store as of `at` from `source` into `target`.
 
     `target` must be a different, migrated database whose restorable tables
@@ -630,6 +643,11 @@ async def seed(source: AsyncEngine, target: AsyncEngine, at: datetime) -> SeedRe
             )
         await dst.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
         await _refuse_a_target_that_holds_rows(dst)
+        try:
+            overlay = revocations if revocations is not None else await read_revocations_in(src)
+            await install_revocations_in(dst, overlay)
+        except RevocationsUnavailableError as exc:
+            raise SnapshotRefusedError(str(exc)) from exc
         computed = AggregateWrites(SqlCognitiveGraph(target), None)
         for table in copied_tables():
             if table in APPEND_ONLY and not await _has_table(src, table):
@@ -653,6 +671,11 @@ async def seed(source: AsyncEngine, target: AsyncEngine, at: datetime) -> SeedRe
                 orphaned[table] = offered - inserted
             await _reset_sequences(dst, table)
         history_rows = await _copy_history(src, dst, at)
+        try:
+            await restore_routes(dst)
+        except RegistryRoutesUnavailableError as exc:
+            raise SnapshotRefusedError(str(exc)) from exc
+        await restore_receipt_inputs(dst)
         await _rebuild_derived(dst)
     return SeedReport(at=at, copied=copied, orphaned=orphaned, history_rows=history_rows)
 

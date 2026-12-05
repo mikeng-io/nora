@@ -26,9 +26,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.media import MediaObject
 from nora.domain.ports import MediaLookup
+from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION
 from nora.infra.sql.schema import MEDIA_OBJECTS
 
 log = logging.getLogger("nora.infra.sql.media_objects")
+
+
+def _readable_media() -> sa.Select[Any]:
+    revoked = GRAPH_RESTORE_REVOCATION.c
+    return sa.select(MEDIA_OBJECTS).where(~sa.exists().where(
+        revoked.key_kind == MEDIA_OBJECTS.name, revoked.key_value == MEDIA_OBJECTS.c.sha256,
+    ))
 
 
 class SqlMediaObjectStore:
@@ -241,7 +249,7 @@ class SqlMediaObjectStore:
             conditions.append(MEDIA_OBJECTS.c.source.in_(sources))
         if since_ms > 0:
             conditions.append(MEDIA_OBJECTS.c.created_at_ms >= since_ms)
-        stmt = sa.select(MEDIA_OBJECTS)
+        stmt = _readable_media()
         if conditions:
             stmt = stmt.where(sa.and_(*conditions))
         stmt = stmt.order_by(MEDIA_OBJECTS.c.created_at_ms.desc()).limit(limit)
@@ -256,7 +264,7 @@ class SqlMediaObjectStore:
         )
 
     async def get(self, *, sha256: str) -> MediaObject | None:
-        stmt = sa.select(MEDIA_OBJECTS).where(
+        stmt = _readable_media().where(
             MEDIA_OBJECTS.c.sha256 == sha256
         )
         try:
@@ -283,7 +291,7 @@ class SqlMediaObjectStore:
         caller would render as complete."""
         if not sha256s:
             return MediaLookup(available=True, objects={})
-        stmt = sa.select(MEDIA_OBJECTS).where(
+        stmt = _readable_media().where(
             MEDIA_OBJECTS.c.sha256.in_(sha256s)
         )
         try:
@@ -309,7 +317,7 @@ class SqlMediaObjectStore:
         rows sharing the handle, so a window cut short would turn a real
         collision into a silent default."""
         stmt = (
-            sa.select(MEDIA_OBJECTS)
+            _readable_media()
             .where(MEDIA_OBJECTS.c.sha256.like(handle + "%"))
             .order_by(MEDIA_OBJECTS.c.created_at_ms.desc())
             .limit(limit)
@@ -326,7 +334,7 @@ class SqlMediaObjectStore:
         """`by_prefix`'s read with the axis it lacks: `available=False` when
         the index could not be read, never an empty answer."""
         stmt = (
-            sa.select(MEDIA_OBJECTS)
+            _readable_media()
             .where(MEDIA_OBJECTS.c.sha256.like(handle + "%"))
             .order_by(MEDIA_OBJECTS.c.created_at_ms.desc())
             .limit(limit)

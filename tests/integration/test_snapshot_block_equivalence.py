@@ -235,7 +235,10 @@ async def _run_block_gate(
     (recorded_dir / "policy.toml").write_text(POLICY)
     (recorded_dir / "identity.toml").write_text(IDENTITY)
 
-    with _eval_database(pg_admin, pg_template, name) as url:
+    with (
+        _eval_database(pg_admin, pg_template, name.removesuffix("_eval")),
+        _eval_database(pg_admin, pg_template, name) as url,
+    ):
         cfg = build_config(SubjectSpec(
             database_url=url, workdir=tmp_path / "declared", room=ROOM,
             config=recorded_config, policy=POLICY, identity=IDENTITY))

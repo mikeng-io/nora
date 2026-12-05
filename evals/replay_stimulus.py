@@ -14,6 +14,7 @@ from evals.case import Anchor, Replay
 from nora.domain.models import NormalizedMessage, Quote
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import Envelope, JourneyDriver, message_from_dict, message_to_dict
+from nora.subject.sandbox_restore import RestoreRevocations, acquire_replay_revocations
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,19 +51,40 @@ async def _journal(conn: AsyncConnection, row: Any) -> Envelope | None:
     return Envelope.from_fields(events[0]) if events else None
 
 
-async def _stored_message(conn: AsyncConnection, row: Any) -> NormalizedMessage:
+def _require_visible(row: Any, overlay: RestoreRevocations) -> None:
+    if row["hidden_at"] is not None or any(
+        (not unit or row["unit"] is None or unit == row["unit"]) and (
+            (kind == "messages" and key == str(row["id"]))
+            or (kind == "graph" and key == row["graph_id"])
+        ) for unit, kind, key in overlay.keys
+    ):
+        raise EvidenceError("replay message or quote is revoked")
+
+
+async def _quote_author(
+    conn: AsyncConnection, row: Any, quoted_ts: int, overlay: RestoreRevocations,
+) -> str:
+    authors = (await conn.execute(text("""
+        SELECT sender_id, id, hidden_at, to_jsonb(m)->>'unit' AS unit,
+               to_jsonb(m)->>'graph_id' AS graph_id FROM messages m
+        WHERE platform = :platform AND conversation_id = :conversation_id AND ts = :quoted_ts
+        LIMIT 2
+    """), {**row, "quoted_ts": quoted_ts})).mappings().all()
+    if len(authors) != 1:
+        raise EvidenceError("replay quote does not resolve to one source message")
+    _require_visible(authors[0], overlay)
+    return str(authors[0]["sender_id"])
+
+
+async def _stored_message(
+    conn: AsyncConnection, row: Any, overlay: RestoreRevocations,
+) -> NormalizedMessage:
     if row["media_json"]:
         raise EvidenceError("replay attachments require the recorded source envelope")
     quote = None
     if row["quoted_ts"] is not None:
-        authors = (await conn.execute(text("""
-            SELECT sender_id FROM messages
-            WHERE platform = :platform AND conversation_id = :conversation_id AND ts = :quoted_ts
-            LIMIT 2
-            """), dict(row))).scalars().all()
-        if len(authors) != 1:
-            raise EvidenceError("replay quote does not resolve to one source message")
-        quote = Quote(quoted_ts=row["quoted_ts"], author_id=authors[0], text="")
+        author = await _quote_author(conn, row, row["quoted_ts"], overlay)
+        quote = Quote(quoted_ts=row["quoted_ts"], author_id=author, text="")
     return NormalizedMessage(
         row["platform"], row["conversation_id"], row["conversation_type"],
         row["sender_id"], row["sender_name"], row["ts"], row["body"] or "",
@@ -74,6 +96,7 @@ async def _stored_message(conn: AsyncConnection, row: Any) -> NormalizedMessage:
 
 async def read_replay(source_url: str, anchor: Anchor, replay: Replay) -> RecordedInput:
     """Read one visible post-cut inbound message, keeping source content private."""
+    overlay = await acquire_replay_revocations(source_url)
     engine = create_async_engine(source_url)
     try:
         async with engine.connect() as conn:
@@ -81,17 +104,25 @@ async def read_replay(source_url: str, anchor: Anchor, replay: Replay) -> Record
             scope = {"id": replay.source_id, "platform": anchor.platform,
                      "room": anchor.conversation_id, "cut": anchor.before_ms}
             row = (await conn.execute(text("""
-                SELECT platform, conversation_id, conversation_type, sender_id, sender_name,
+                SELECT id, hidden_at, to_jsonb(m)->>'unit' AS unit,
+                       to_jsonb(m)->>'graph_id' AS graph_id,
+                       platform, conversation_id, conversation_type, sender_id, sender_name,
                        ts, body, raw_json, media_json, mentions_json, quoted_ts, platform_message_id
-                FROM messages WHERE id = :id AND platform = :platform AND conversation_id = :room
-                  AND ts > :cut AND is_nora = 0 AND hidden_at IS NULL
+                FROM messages m WHERE id = :id AND platform = :platform AND conversation_id = :room
+                  AND ts > :cut AND is_nora = 0
                 """), scope)).mappings().one_or_none()
             if row is None:
                 raise EvidenceError("replay id is absent from post-cut inbound room messages")
+            _require_visible(row, overlay)
             original = await _journal(conn, row)
             attachments = original.attachments if original else ()
             message = (message_from_dict(original.message or {}) if original
-                       else await _stored_message(conn, row))
+                       else await _stored_message(conn, row, overlay))
+            if original and message.quote is not None:
+                await _quote_author(conn, row, message.quote.quoted_ts, overlay)
+            denied_media = {key for _, kind, key in overlay.keys if kind == "media_objects"}
+            if denied_media.intersection(a.get("sha256") for a in attachments):
+                raise EvidenceError("replay attachment is revoked")
             source = row["platform"], row["conversation_id"], row["sender_id"], row["ts"]
             if (message.platform, message.conversation_id, message.sender_id, message.timestamp
                     ) != source:

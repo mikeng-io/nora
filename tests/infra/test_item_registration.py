@@ -287,6 +287,7 @@ async def test_item_writer_registers_with_its_planes(engine: AsyncEngine, name: 
     source = ITEM_SOURCES[name]
     assert row["unit"] == _UNIT
     assert registered["kind"] == row["kind"] == "item"
+    assert registered["table_name"] == name
     assert registered["state"] == row["state"] == "live"
     assert row["basis"] == "observed"
     assert (row["exposure"], row["writer"]) == (source.exposure, source.writer)
@@ -322,6 +323,7 @@ async def test_executor_writer_registers_with_its_pass_planes(
 
     assert (row["unit"], row["origin_room"], row["identities"]) == (_UNIT, _ROOM, [_PERSON])
     assert registered["kind"] == row["kind"] == "item"
+    assert registered["table_name"] == name
     assert registered["state"] == row["state"] == "live"
     assert row["basis"] == "observed"
     assert row["valid_from"] == row["occurred_at"]

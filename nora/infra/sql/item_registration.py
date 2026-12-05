@@ -43,6 +43,10 @@ _PER_UNIT_SOURCES = frozenset({
 })
 
 
+def stimulates_graph_item(source: str, *, own: bool = False, failed: bool = False) -> bool:
+    return failed or (not own and source not in _OWN_ITEMS | _CONTEXT_ITEMS)
+
+
 def epoch_ms(value: int | None) -> datetime | None:
     return None if value is None else _EPOCH + timedelta(milliseconds=value)
 
@@ -333,9 +337,9 @@ class SqlItemRegistration:
             values["id"] = row_id
             key = (row_id,)
         graph_id = item_graph_id(table.name, key, unit)
-        await _register_item(conn, graph_id, unit)
+        await _register_item(conn, table, graph_id, unit)
         values["graph_id"] = graph_id
-        if failed or (not own and table.name not in _OWN_ITEMS | _CONTEXT_ITEMS):
+        if stimulates_graph_item(table.name, own=own, failed=failed):
             at = occurred_at or asserted_at
             if at is None:
                 at = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()
@@ -347,9 +351,13 @@ class SqlItemRegistration:
         return values
 
 
-async def _register_item(conn: AsyncConnection, graph_id: str, unit: str) -> None:
+async def _register_item(
+    conn: AsyncConnection, table: sa.Table, graph_id: str, unit: str,
+) -> None:
     c = REGISTRY.c
-    stmt = pg_insert(REGISTRY).values(id=graph_id, unit=unit, kind="item")
+    stmt = pg_insert(REGISTRY).values(
+        id=graph_id, unit=unit, kind="item", table_name=table.name,
+    )
     # Both unique constraints can arbitrate concurrent first observations.
     if await conn.scalar(stmt.on_conflict_do_nothing().returning(c.id)) is not None:
         return

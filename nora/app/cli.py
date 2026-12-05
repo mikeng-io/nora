@@ -853,9 +853,7 @@ def parse_instant(text: str) -> datetime:
 
 
 async def cmd_snapshot(args: argparse.Namespace) -> int:
-    """`nora snapshot --at T` — what every restorable store held at T, what
-    was in force, and what cannot be restored; with `--into`, seeded into
-    that (empty, migrated) database."""
+    """Plan a historical snapshot and optionally seed it into an empty, migrated database."""
     at = parse_instant(str(args.at))
     source_url = args.source or _database_url(_config(args))
     dry = bool(args.dry_run) or (args.into is None and args.files_out is None)
@@ -891,6 +889,7 @@ async def cmd_snapshot(args: argparse.Namespace) -> int:
                 f"seeded {_redacted(str(args.into))}: {sum(seeded.copied.values())} rows "
                 f"in {len(seeded.copied)} tables, {seeded.history_rows} history rows"
             )
+            print(f"  replay readiness {seeded.replay_readiness}")
             for table, count in sorted(seeded.orphaned.items()):
                 print(f"  not copied: {count} {table} rows whose parent was not held at T")
     finally:

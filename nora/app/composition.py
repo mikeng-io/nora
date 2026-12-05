@@ -1192,7 +1192,7 @@ async def _compose_dependencies(
                 model=fingerprint(cfg.memory.index.embedder_model),
                 model_file=model_file(cfg.memory.index.embedder_model),
                 batch=cfg.memory.index.embed_batch,
-                metrics=metrics,
+                metrics=metrics, units=allowlist.unit_workspaces,
             )
             if cfg.memory.index.embed
             else None

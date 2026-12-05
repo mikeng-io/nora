@@ -21,6 +21,13 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from nora import memory as memory_area
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_replay_prepare import bootstrap_ready
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationsUnavailableError,
+    authority_url,
+    capture_restore_revocations,
+)
 from nora.infra.sql.schema import MESSAGES
 from nora.persons import Persons, load_persons
 from nora.platform.discord.channels import StaticChannelDirectory
@@ -28,6 +35,7 @@ from nora.policy import Policy
 from nora.subject.bridge_stubs import GuildChannels
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox import _maintenance, sandbox_as_of
+from nora.subject.sandbox_restore import verify_restored_cut
 
 _LOG = logging.getLogger(__name__)
 
@@ -69,6 +77,7 @@ async def _register(url: str, cut: datetime, policy: Policy, persons: Persons,
     engine = create_sql_engine(url)
     try:
         counts = await memory_area.wire.register_rows(engine, policy=policy, persons=persons)
+        unavailable = await bootstrap_ready(engine)
         async with engine.connect() as conn:
             rows = await conn.execute(sa.select(
                 REGISTRY.c.kind, sa.func.count(),
@@ -85,6 +94,7 @@ async def _register(url: str, cut: datetime, policy: Policy, persons: Persons,
         registered={family: report.registered for family, report in counts.items()},
         items=totals.get("item", 0), aggregates=totals.get("aggregate", 0),
         messages_with_unit=messages_with_unit, seconds=time.monotonic() - started,
+        replay_unavailable=unavailable,
     )
 
 
@@ -98,7 +108,10 @@ class RegisteredTemplates:
         self._source_cut = source_cut
         self._code_sha = code_sha
         self._owner = uuid4().hex[:12]
-        self._templates: dict[tuple[str, str, datetime, str, str, str, str], str] = {}
+        self._templates: dict[
+            tuple[str, str, datetime, str, str, str, str, str], tuple[str, AsyncExitStack]
+        ] = {}
+        self._revocations: dict[str, RestoreRevocations] = {}
         self._lock = asyncio.Lock()
 
     def database_name(self, source_url: str, *, registered: bool = False) -> str:
@@ -138,17 +151,52 @@ class RegisteredTemplates:
         policy: str, identity: str, channels: GuildChannels | None,
     ) -> str:
         snapshot = json.dumps(channels, sort_keys=True, separators=(",", ":"))
-        key = (source_url, self._source_cut, cut, self._code_sha,
-               _digest(policy), _digest(identity), _digest(snapshot))
         async with self._lock:
+            loaded_policy, persons = _registration_inputs(policy, identity, channels)
+            authority = authority_url(source_url)
+            previous = self._revocations.get(authority)
+            try:
+                overlay = await capture_restore_revocations(authority, previous)
+            except RevocationsUnavailableError as exc:
+                await self._evict(source_url)
+                raise EvidenceError(str(exc)) from None
+            if previous is not None and overlay != previous:
+                await self._evict(source_url)
+            self._revocations[authority] = overlay
+            if (evidence := current()) is not None:
+                evidence.record("revocation.acquired", acquisition="registered_template",
+                                **overlay.mark.as_revocation_receipt())
+            key = (source_url, self._source_cut, cut, self._code_sha,
+                   _digest(policy), _digest(identity), _digest(snapshot), overlay.digest)
             if key not in self._templates:
-                started = time.monotonic()
-                loaded_policy, persons = _registration_inputs(policy, identity, channels)
-                name = self.database_name(source_url, registered=True)
-                async with AsyncExitStack() as pending:
-                    url, _ = await pending.enter_async_context(
-                        sandbox_as_of(source_url, cut, template=blank, name=name))
-                    await _register(url, cut, loaded_policy, persons, started=started)
-                    self._stack.push_async_callback(pending.pop_all().aclose)
-                    self._templates[key] = name
-            return self._templates[key]
+                try:
+                    started = time.monotonic()
+                    name = self.database_name(source_url, registered=True)
+                    async with AsyncExitStack() as pending:
+                        url, _ = await pending.enter_async_context(
+                            sandbox_as_of(
+                                source_url, cut, template=blank, name=name, revocations=overlay,
+                            ))
+                        await _register(url, cut, loaded_policy, persons, started=started)
+                        owner = pending.pop_all()
+                        self._stack.push_async_callback(owner.aclose)
+                        self._templates[key] = (name, owner)
+                except RevocationsUnavailableError as exc:
+                    await self._evict(source_url)
+                    raise EvidenceError(str(exc)) from None
+            return self._templates[key][0]
+
+    async def verify_trial(self, source_url: str, database_url: str) -> None:
+        async with self._lock:
+            try:
+                await verify_restored_cut(source_url, database_url, acquisition="registered_trial",
+                                          previous=self._revocations.get(authority_url(source_url)))
+            except RevocationsUnavailableError as exc:
+                await self._evict(source_url)
+                raise EvidenceError(str(exc)) from None
+
+    async def _evict(self, source_url: str) -> None:
+        for key in tuple(self._templates):
+            if key[0] == source_url:
+                _, owner = self._templates.pop(key)
+                await owner.aclose()

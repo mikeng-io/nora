@@ -8,10 +8,12 @@ one sandbox; every row is synthetic.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from alembic import command
 
 from nora.infra.embedder import fingerprint
 from nora.infra.sql import graph_search_embed
@@ -19,6 +21,7 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.migrations_runner import alembic_config
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
 from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_index import (
@@ -34,6 +37,7 @@ MODEL_ID = "synthetic-embedder.gguf@0000feedbeef"
 MODEL = fingerprint(MODEL_ID)
 OTHER = fingerprint("another-embedder.gguf@0000deadbeef")
 UNIT = "u"
+ASSERTED = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _vector(i: int) -> list[float]:
@@ -47,6 +51,7 @@ def _claim(row_id: str, text: str) -> dict:
         "id": row_id, "unit": UNIT, "kind": "claim", "basis": "inferred",
         "reasoning": "deduced", "confidence": "medium", "state": "live",
         "exposure": "internal", "writer": "generated", "part": "fact",
+        "asserted_at": ASSERTED,
         "content": {"text": text},
     }
 
@@ -230,7 +235,7 @@ async def test_a_source_older_than_the_graph_index_is_refused(clean_pg_url):
                 "SELECT 1 FROM information_schema.tables "
                 "WHERE table_schema = 'public' AND table_name = 'graph_search'"
             )) == 1  # positive control: the fixture starts migrated
-            await conn.execute(sa.text("DROP TABLE graph_search"))
+        command.downgrade(alembic_config(clean_pg_url), "0174_claim_support")
         with pytest.raises(
             GraphIndexRefusedError, match="predates migration 0175_graph_search",
         ):
