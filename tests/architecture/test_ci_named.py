@@ -134,6 +134,13 @@ def test_named_refuses_foreign_stale_and_incomplete_reports(checkout, run_change
         ci_named.select(checkout, selection, _history(checkout, run_changes=run_changes))
 
 
+def test_named_refuses_a_pull_request_run_as_master_evidence(checkout):
+    selection = ci_named.request(checkout, FAILED, "1", "node", "off")
+    master_pr = _history(checkout, branch="master", run_changes={"event": "pull_request"})
+    with pytest.raises(ValueError, match="No eligible hosted failure"):
+        ci_named.select(checkout, selection, master_pr)
+
+
 def test_named_can_admit_a_master_failure_or_a_known_red_entry(checkout):
     selection = ci_named.request(checkout, FAILED, "1", "node", "off")
     master = _history(checkout, branch="master", run_changes={"event": "push"})

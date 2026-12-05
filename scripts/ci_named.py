@@ -108,8 +108,12 @@ class HostedReports(ci_ledger.GitHubReports):
             pages = self._api(f"actions/workflows/ci.yml/runs?{query}", paginate=True)
             for page in pages:
                 for run in page["workflow_runs"]:
+                    trusted = (
+                        self._master(run) if ref == "master"
+                        else self.matches_run(run, ref, _EVENTS)
+                    )
                     if (
-                        not self.matches_run(run, ref, _EVENTS)
+                        not trusted
                         or run["status"] != "completed"
                         or run["conclusion"] not in ("success", "failure")
                         or not cutoff <= datetime.fromisoformat(run["created_at"]) <= now
