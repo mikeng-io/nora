@@ -75,7 +75,7 @@ least that answers them.
 
 | Change | Usual review |
 |---|---|
-| Not app code: docs, agent skills, tests, evals, CI, hooks, scripts, the site, images | none: the orchestrator reads the diff and checks the changed property |
+| Not app code: docs, agent skills, tests, evals, CI, hooks, scripts, the site, images | none: the orchestrator reads the diff and checks the changed property and its conformance (the code standards' rows it reaches: tests, comments, documents) |
 | App code: what ships in a release image or runs on the host (`nora/`, `app/`, `deploy/`, Dockerfiles, compose, migrations) | code review, light |
 | App code that changes live behaviour on merge: defaults, prompts, doctrine, tool text, routing, model settings | code review, full |
 | Disclosure, security, locks/concurrency, hot-table migrations, new model spending | code review, full, with critical execution capability |

@@ -31,7 +31,7 @@ packets, synthesis) follows [references/council.md](references/council.md).
    `git diff <base>...<head>`. A repair re-check uses
    `git diff <previously-reviewed-head>..<head>` plus unresolved findings and
    previously unavailable required evidence, including an unchanged candidate.
-   Read back `## Produced by` (once master enforces it) and every commit's
+   Read back `## Produced by` and every commit's
    provenance trailers against the actual builder and reviewer runs; a missing
    or wrong producer is unmet.
    Check: the actual candidate matches the assignment; preserve unrelated work.
@@ -74,6 +74,18 @@ and what it can break, not a fixed panel:
 | data/concurrency | can state be lost, duplicated or raced across retries, commits or cancellation? when state/lifetime changes |
 | measurement/operations | does the check measure its claim, and does config/release reach the real consumer? when evidence or wiring changes |
 | over-build | does it add a guard, policy, permission or abstraction the brief did not ask for? always |
+| conformance | does each changed line follow the rules, conventions and contracts it reaches? always; see below |
+
+**Conformance** checks the diff against
+[code-standards.md](../../../docs/engineering/code-standards.md): the
+cross-cutting rows and each per-stack section the diff reaches, including the
+[comment standard](../../../docs/engineering/comments.md) and the Tests rows
+(`nora-test`: needed, right level, positive control, not decorative). It also
+checks `docs/engineering/conventions.md`, `CONTRIBUTING.md`, and the contracts the
+change touches: ADRs and `docs/design/decisions.md` rows, design-bundle
+invariants and terms, and port, tool and wire contracts. A row held by a test or
+gate is read from that check's result, never re-audited by hand. A row held by
+*review* is this lens's work. A finding names the rule or contract it breaks.
 
 Security is its own review ([references/security.md](references/security.md)),
 run as a separate member when triage records a security trigger; a code
