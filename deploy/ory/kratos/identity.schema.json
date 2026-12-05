@@ -1,7 +1,7 @@
 {
-  "$id": "https://schema.nora.local/managed-identity/person.schema.json",
+  "$id": "https://schema.nora.local/managed-identity/identity.schema.json",
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Nora person",
+  "title": "Nora identity",
   "type": "object",
   "properties": {
     "traits": {

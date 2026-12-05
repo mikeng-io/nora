@@ -1,14 +1,9 @@
 """The pinned Kratos v26.2.0 admin surface Nora uses (`identity.md`).
 
-Kratos owns the managed identity record and its lifecycle — `state` gates
-real session checks — while Nora's binding store owns which platform
-accounts a person holds. Traits carry only descriptive fields
-(`deploy/ory/kratos/person.schema.json`): nothing here is ownership evidence.
-
-`external_id` is the correlation key: the service creates with the canonical
-`person_id`, and a 409 answers by read-back (`GET /admin/identities/by/
-external/{id}`) — the existing identity is evidence of the person, never of
-an account binding.
+Kratos owns identity lifecycle (`state` gates sessions); Nora's store owns platform accounts.
+Traits are descriptive only (`deploy/ory/kratos/identity.schema.json`), never ownership evidence.
+`external_id` is the correlation key: creates use canonical `person_id`, and a 409
+resolves by read-back (`GET /admin/identities/by/external/{id}`).
 """
 
 from __future__ import annotations
@@ -39,7 +34,7 @@ class KratosIdentity:
     """The parts of a Kratos identity Nora reads — id, correlation key,
     state, the descriptive traits and the admin-only metadata."""
 
-    identity_id: str
+    kratos_identity_id: str
     external_id: str | None
     state: str
     traits: dict[str, Any]
@@ -49,9 +44,9 @@ class KratosIdentity:
 def _parse_identity(body: Any) -> KratosIdentity | None:
     if not isinstance(body, dict):
         return None
-    identity_id = body.get("id")
+    kratos_identity_id = body.get("id")
     state = body.get("state")
-    if (not isinstance(identity_id, str) or not identity_id.strip()
+    if (not isinstance(kratos_identity_id, str) or not kratos_identity_id.strip()
             or not isinstance(state, str) or state not in {"active", "inactive"}):
         return None
     traits = body.get("traits")
@@ -64,7 +59,7 @@ def _parse_identity(body: Any) -> KratosIdentity | None:
     ):
         return None
     return KratosIdentity(
-        identity_id=identity_id,
+        kratos_identity_id=kratos_identity_id,
         external_id=external_id if isinstance(external_id, str) else None,
         state=state,
         traits=traits,
@@ -89,7 +84,7 @@ class KratosClient:
     admin_url: str
     timeout_seconds: float = 5.0
     api_key: str | None = None
-    schema_id: str = "nora_person"
+    schema_id: str = "nora_identity"
 
     async def create_identity(
         self, *, external_id: str, traits: dict[str, Any],
@@ -126,19 +121,19 @@ class KratosClient:
             return denied("external-id-conflict"), None
         return unavailable(result.detail), None
 
-    async def get_identity(self, identity_id: str) -> tuple[Outcome, KratosIdentity | None]:
+    async def get_identity(self, kratos_identity_id: str) -> tuple[Outcome, KratosIdentity | None]:
         """`GET /admin/identities/{id}` — `denied("absent")` on 404."""
         result = await request(
             self.session,
             "GET",
-            _path(self.admin_url, "admin", "identities", identity_id),
+            _path(self.admin_url, "admin", "identities", kratos_identity_id),
             api_key=self.api_key,
             timeout_seconds=self.timeout_seconds,
             expected={200: HttpStatus.OK, 404: HttpStatus.ABSENT},
         )
         if result.status is HttpStatus.OK:
             identity = _parse_identity(result.body)
-            if identity is None or identity.identity_id != identity_id:
+            if identity is None or identity.kratos_identity_id != kratos_identity_id:
                 return unavailable("malformed-body"), None
             return complete(), identity
         if result.status is HttpStatus.ABSENT:
@@ -180,12 +175,12 @@ class KratosClient:
             return CheckResult(Verdict.ALLOWED)
         return check_denied(f"state:{identity.state}")
 
-    async def set_state(self, *, identity_id: str, active: bool) -> Outcome:
+    async def set_state(self, *, kratos_identity_id: str, active: bool) -> Outcome:
         """`PATCH /admin/identities/{id}` — JSON-patch `state`."""
         result = await request(
             self.session,
             "PATCH",
-            _path(self.admin_url, "admin", "identities", identity_id),
+            _path(self.admin_url, "admin", "identities", kratos_identity_id),
             json_body=[
                 {
                     "op": "replace",
@@ -199,7 +194,7 @@ class KratosClient:
         )
         if result.status is HttpStatus.OK:
             identity = _parse_identity(result.body)
-            if (identity is None or identity.identity_id != identity_id
+            if (identity is None or identity.kratos_identity_id != kratos_identity_id
                     or identity.state != ("active" if active else "inactive")):
                 return unavailable("state-readback-mismatch")
             return complete()
@@ -208,7 +203,7 @@ class KratosClient:
         return unavailable(result.detail)
 
     async def set_display_name(
-        self, *, identity_id: str, display_name: str
+        self, *, kratos_identity_id: str, display_name: str
     ) -> Outcome:
         """`PATCH /admin/identities/{id}` — JSON-patch only
         `/traits/display_name`, so every other trait, credential and the
@@ -217,7 +212,7 @@ class KratosClient:
         result = await request(
             self.session,
             "PATCH",
-            _path(self.admin_url, "admin", "identities", identity_id),
+            _path(self.admin_url, "admin", "identities", kratos_identity_id),
             json_body=[
                 {
                     # `add` covers a never-set display_name as well as a
@@ -233,7 +228,7 @@ class KratosClient:
         )
         if result.status is HttpStatus.OK:
             identity = _parse_identity(result.body)
-            if (identity is None or identity.identity_id != identity_id
+            if (identity is None or identity.kratos_identity_id != kratos_identity_id
                     or identity.traits.get("display_name") != display_name):
                 return unavailable("display-name-readback-mismatch")
             return complete()
@@ -241,12 +236,12 @@ class KratosClient:
             return denied("absent")
         return unavailable(result.detail)
 
-    async def drop_sessions(self, *, identity_id: str) -> Outcome:
+    async def drop_sessions(self, *, kratos_identity_id: str) -> Outcome:
         """Delete sessions; a zero-row 404 requires an empty-list read-back."""
         result = await request(
             self.session,
             "DELETE",
-            _path(self.admin_url, "admin", "identities", identity_id, "sessions"),
+            _path(self.admin_url, "admin", "identities", kratos_identity_id, "sessions"),
             api_key=self.api_key,
             timeout_seconds=self.timeout_seconds,
             expected={204: HttpStatus.OK, 404: HttpStatus.ABSENT},
@@ -254,12 +249,12 @@ class KratosClient:
         if result.status is HttpStatus.OK:
             return complete()
         if result.status is HttpStatus.ABSENT:
-            found, identity = await self.get_identity(identity_id)
+            found, identity = await self.get_identity(kratos_identity_id)
             if identity is None:
                 return found
             sessions = await request(
                 self.session, "GET",
-                _path(self.admin_url, "admin", "identities", identity_id, "sessions"),
+                _path(self.admin_url, "admin", "identities", kratos_identity_id, "sessions"),
                 api_key=self.api_key, timeout_seconds=self.timeout_seconds,
                 expected={200: HttpStatus.OK},
             )

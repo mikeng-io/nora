@@ -50,7 +50,7 @@ The managed identity schema carries descriptive traits only — a display name, 
 social-memory opt-out and the non-matchable labels — because a
 platform-originated identity may have no email, password or OIDC credential at
 all. The declared schema source lives at
-`deploy/ory/kratos/person.schema.json`: credentialless, closed to additional
+`deploy/ory/kratos/identity.schema.json`: credentialless, closed to additional
 properties and carrying no account ownership in mutable traits. No fake email
 is manufactured to satisfy a schema; batch upsert and credential attachment
 are not part of this integration.

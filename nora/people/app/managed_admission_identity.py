@@ -28,7 +28,7 @@ class AdmissionIdentity:
     lifecycle state, descriptive traits and the admin metadata the import's
     ownership evidence lives in."""
 
-    identity_id: str
+    kratos_identity_id: str
     external_id: str | None
     state: str
     traits: dict[str, Any]
@@ -92,7 +92,7 @@ async def ensure_owned(
         if (view.external_id != external_id or not identity_owned(view, marker)
                 or view.state != "active"):
             return unavailable("owner-evidence-mismatch"), None
-        return complete(), view.identity_id
+        return complete(), view.kratos_identity_id
     if outcome.detail != "external-id-conflict":
         return outcome, None
     # A remote create committed before this process lost its local
@@ -107,7 +107,7 @@ async def ensure_owned(
         return denied("kratos-foreign-identity"), None
     if view.state != "active":
         return unavailable(f"identity-state:{view.state}"), None
-    return complete("read-back"), view.identity_id
+    return complete("read-back"), view.kratos_identity_id
 
 
 def initial_traits_match(

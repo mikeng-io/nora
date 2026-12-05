@@ -101,7 +101,7 @@ def _pg_tool(command, url, archive, postgres):
 def _manifest(directory):
     root = Path(__file__).resolve().parents[2]
     files = [root / "deploy/ory/kratos/kratos.dev.yaml",
-             root / "deploy/ory/kratos/person.schema.json",
+             root / "deploy/ory/kratos/identity.schema.json",
              root / "deploy/ory/keto/keto.dev.yaml", root / "deploy/ory/keto/namespaces.ts"]
     value = {"images": [KRATOS_IMAGE, KETO_IMAGE],
              "configuration": {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
