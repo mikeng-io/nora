@@ -1357,6 +1357,11 @@ procedure, then obtain operator approval for the concrete source/configuration,
 backup set and scope of the switch. Do not substitute manual account reassignment
 or stale file fallback for the handoff.
 
+After the handoff, run the local
+[operator bootstrap](../engineering/managed-identity-handoff.md#bootstrap-the-first-admin)
+to delegate management authority to the approved canonical person at the
+chosen workspace or unit.
+
 The coordinated backup includes Nora PostgreSQL, installed Kratos/Keto stores,
 matching configuration/schema/OPL and pinned images. Stop identity writers,
 provisioning and reconciliation before capture; cleanly stop

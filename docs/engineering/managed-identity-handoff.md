@@ -100,6 +100,33 @@ unavailable, never fresh.
 Exit codes: `0` complete/ok · `2` refused · `3` incomplete or unavailable
 (retry the same command).
 
+## Bootstrap the first admin
+
+After the handoff completes, use `managed_operator_bootstrap` locally with the
+same prepared managed target and policy. Supply the approved canonical person ID
+and the workspace or unit that person will administer.
+
+```bash
+uv run python -m scripts.managed_operator_bootstrap plan \
+    --policy policy.toml --scope-kind unit --scope-id "$BOOTSTRAP_SCOPE" \
+    --delegatee "$BOOTSTRAP_PERSON" \
+    --kratos-admin-url http://127.0.0.1:4434 \
+    --keto-read-url http://127.0.0.1:4466 \
+    --keto-write-url http://127.0.0.1:4467
+```
+
+Set `BOOTSTRAP_SCOPE` and `BOOTSTRAP_PERSON` to the approved IDs. Set
+`DATABASE_URL` through the installation's private environment or supply
+`--database-url`. For protected Ory listeners, pass the key variable names
+using `--kratos-admin-key-env` and `--keto-key-env`.
+
+Review the read-only plan, then repeat the invocation with `apply` in place of
+`plan`. It delegates `manage_members`, `manage_grants`, and `delegate` at that
+scope. Exit `0` confirms the plan or the completed delegation, `2` means
+refused, and `3` means unavailable or incomplete. Repeat the same `apply`
+after an interruption to resume its journal. A completed retry returns the
+recorded result.
+
 ## What is preserved — and what is not yet representable
 
 Preserved exactly: stable `person_id`s, multiple same-platform accounts

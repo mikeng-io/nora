@@ -1,0 +1,103 @@
+"""Acceptance of the installation command's private operation boundary."""
+
+import ast
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
+from nora.domain.managed import ManagedPerson, PersonLifecycle
+from nora.domain.management import ActorKind, Delegation, Scope, ScopeKind, TargetKind
+from nora.people import wire
+from nora.people.app.managed import ManagedServices
+from nora.testing.managed import FakeAuthorityBackend, FakeBindingStore, FakeTopologySource
+from nora.testing.managed_registry import FakeIdentityRegistry, FakeLinkRequests
+from scripts.managed_operator_bootstrap import run
+
+PERSON = "generated-bootstrap-person"
+UNIT = "generated-bootstrap-unit"
+PERMITS = frozenset({"manage_members", "manage_grants", "delegate"})
+
+
+@pytest.fixture
+def command(tmp_path, monkeypatch):
+    policy = tmp_path / "policy.toml"
+    policy.write_text(f"""\
+[[conversations]]
+platform = "signal"
+id = "generated-room"
+label = "Generated room"
+unit = "{UNIT}"
+persons = ["{PERSON}"]
+""")
+    bindings = FakeBindingStore()
+    bindings.people[PERSON] = ManagedPerson(PERSON, PersonLifecycle.ACTIVE)
+    backend = FakeAuthorityBackend()
+    services = ManagedServices(
+        bindings, backend, FakeTopologySource(units={UNIT: "default"}, workspaces={"default"}),
+        FakeIdentityRegistry(), FakeLinkRequests(),
+    )
+    submit = AsyncMock(wraps=services.authority.apply)
+    services.authority.apply = submit
+    monkeypatch.setattr(wire, "managed_services", lambda **_: services)
+
+    def arguments(action, *, kind="unit", scope_id=UNIT):
+        return [
+            action, "--scope-kind", kind, "--scope-id", scope_id, "--delegatee", PERSON,
+            "--policy", str(policy), "--database-url", "postgresql+asyncpg://localhost/generated",
+            "--kratos-admin-url", "http://127.0.0.1:1",
+            "--keto-read-url", "http://127.0.0.1:2", "--keto-write-url", "http://127.0.0.1:3",
+        ]
+
+    return arguments, submit, backend
+
+
+@pytest.mark.parametrize(("kind", "scope_id"), [("unit", UNIT), ("workspace", "default")])
+async def test_apply_submits_one_installation_delegate(command, capsys, kind, scope_id):
+    arguments, submit, _ = command
+    assert await run(arguments("apply", kind=kind, scope_id=scope_id)) == 0
+    submit.assert_awaited_once()
+    op, = submit.await_args.args
+    assert op.kind == "delegate"
+    assert op.actor.kind is ActorKind.INSTALLATION
+    assert op.target.kind is TargetKind.SCOPE
+    assert op.target.scope == Scope(ScopeKind(kind), scope_id)
+    assert op.payload == Delegation(PERSON, PERMITS)
+    assert capsys.readouterr().out == "complete: complete\n"
+
+
+async def test_room_scope_is_refused_before_submission(command, capsys):
+    arguments, submit, _ = command
+    assert await run(arguments("apply", kind="room")) == 2
+    assert capsys.readouterr().err == "refused: invalid-arguments\n"
+    submit.assert_not_awaited()
+
+
+async def test_plan_submits_nothing(command, capsys):
+    arguments, submit, _ = command
+    assert await run(arguments("plan")) == 0
+    assert capsys.readouterr().out == "plan: delegate-management\n"
+    submit.assert_not_awaited()
+
+
+async def test_unreachable_keto_exits_3_and_reports_nothing_complete(command, capsys):
+    arguments, submit, backend = command
+    backend.down = True
+    assert await run(arguments("apply")) == 3
+    submit.assert_awaited_once()
+    captured = capsys.readouterr()
+    assert captured.out.startswith("unavailable: ")
+    assert "complete" not in captured.out
+    assert captured.err == ""
+
+
+def test_no_nora_module_imports_the_bootstrap():
+    runtime = Path(__file__).resolve().parents[2] / "nora"
+    for source in runtime.rglob("*.py"):
+        for node in ast.walk(ast.parse(source.read_bytes(), filename=str(source))):
+            if isinstance(node, ast.ImportFrom):
+                assert "managed_operator_bootstrap" not in (node.module or "").split("."), source
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                assert all(
+                    "managed_operator_bootstrap" not in name.name.split(".") for name in node.names
+                ), source

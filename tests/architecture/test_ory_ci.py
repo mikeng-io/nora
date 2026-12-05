@@ -68,6 +68,7 @@ EXPECTED_ORY_MODULES = frozenset({
     "tests/contract/test_admission_probe_contract.py",
     "tests/infra/test_managed_admission_sql.py",
     "tests/integration/test_managed_admission_ory.py",
+    "tests/integration/test_managed_operator_bootstrap_ory.py",
     "tests/integration/test_managed_export_ory.py",
     "tests/integration/test_managed_identity_journey.py",
     "tests/integration/test_managed_identity_restore.py",
