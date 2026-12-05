@@ -565,7 +565,7 @@ async def test_app_run_starts_a_listener_for_every_adapter_not_just_signal(env, 
         def promote(self) -> None:
             pass
 
-    from nora.domain.models import PlatformIdentity
+    from nora.domain.ports import PlatformIdentity
 
     app = await build_app(env)
     second = _SecondAdapter()
