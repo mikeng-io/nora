@@ -9,15 +9,19 @@ import sqlalchemy as sa
 from evals.frontdoor import Admitted
 from evals.journey_graph import Cause, JourneyGraph
 from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import Act, ActAuthority, ActEnvelope, DebriefObligation, Outcome
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.domain.acts import ActIdentity
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import envelope
+from nora.subject.sandbox import sandbox_as_of
 from tests.infra.test_graph_debrief import CONTEXT, wiring
+from tests.infra.test_item_registration import _registration
 from tests.infra.test_proactive_claims import DUE, seed_due
-from tests.infra.test_retrieval_scope import AT, ROOM, UNIT, write_edge
+from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 
 _DRIVER = SimpleNamespace(task=None)
@@ -122,6 +126,56 @@ async def test_lesson_check_requires_the_source_citation_and_the_later_pass_depe
     assert await graph.matches("lesson", spec)
     assert not await graph.matches("lesson", {**spec, "cites": "unrelated"})
     assert not await graph.matches("lesson", {**spec, "used_by": "different"})
+
+
+@pytest.mark.parametrize("mode", ["live", "restored"])
+@pytest.mark.parametrize("forget", ["correction", "lesson", "support"])
+async def test_journey_lesson_does_not_score_revoked_evidence(
+    scenario, clean_pg_url, pg_template, mode, forget,
+):
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
+    await seed_due(scenario, "decision")
+    specs = {}
+    for label in ("affected", "control"):
+        correction = f"{label}-correction"
+        lesson = f"{label}-lesson"
+        pass_id = f"{label}-pass"
+        await scenario.item(correction)
+        await scenario.claim(lesson, part="lesson", **{"pass": pass_id})
+        await write_edge(scenario, lesson, correction, "cites")
+        await write_edge(scenario, "decision", lesson, "rests_on")
+        await graph.record(correction, Cause(await _admitted(scenario, correction), (pass_id,)),
+                           {lesson: "lesson"}, 1)
+        specs[label] = {"ref": lesson, "cites": correction, "used_by": "question"}
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(EDGE).where(EDGE.c.type == "rests_on").values(
+            **{"pass": "later"}))
+        affected_support = await conn.scalar(sa.select(EDGE.c.id).where(
+            EDGE.c.unit == UNIT, EDGE.c.dst_id == "affected-lesson", EDGE.c.type == "rests_on",
+        ))
+    await graph.record("question", Cause(passes=("later",)), {}, 1)
+    assert await graph.matches("lesson", specs["affected"])
+    assert await graph.matches("lesson", specs["control"])
+    cut = await scenario.now()
+    target = affected_support if forget == "support" else f"affected-{forget}"
+    assert target is not None
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+        unit=UNIT, author=PERSON, targets=(target,), at=AT,
+    )
+
+    async def check():
+        assert not await graph.matches("lesson", specs["affected"])
+        assert await graph.matches("lesson", specs["control"])
+
+    if mode == "restored":
+        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+            graph.engine = create_sql_engine(url)
+            try:
+                await check()
+            finally:
+                await graph.engine.dispose()
+    else:
+        await check()
 
 
 async def test_rescheduled_means_a_superseded_trigger_with_an_open_replacement(scenario):

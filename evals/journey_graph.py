@@ -115,6 +115,8 @@ class JourneyGraph:
             WHERE unit = :unit AND platform = :platform AND conversation_id = :room
               AND sender_id = :sender AND ts = :sent AND is_nora = 0
               AND platform_message_id IS NOT DISTINCT FROM :native
+              AND hidden_at IS NULL AND state = 'live'
+              AND NOT nora_graph_revoked(unit, graph_id, 'messages', CAST(id AS text))
             """, unit=self.unit, platform=self.room[0], room=self.room[1],
             sender=message.sender_id, sent=message.timestamp, native=message.message_id or None),
             "admitted message")
@@ -431,14 +433,18 @@ class JourneyGraph:
         row = _unique(await _rows(conn, """
             SELECT lesson.id FROM claim AS lesson
             WHERE lesson.unit = :unit AND lesson.id = :id AND lesson.part = 'lesson'
+              AND NOT nora_graph_revoked(lesson.unit, lesson.id)
               AND EXISTS (
                   SELECT 1 FROM edge WHERE unit = :unit AND src_id = lesson.id
                     AND dst_id = :item AND type = 'cites' AND state = 'live'
+                    AND NOT nora_graph_revoked(unit, id)
               )
               AND EXISTS (
                   SELECT 1 FROM edge WHERE unit = :unit AND dst_id = lesson.id
                     AND pass = ANY(:passes) AND type IN ('draws_on', 'rests_on')
                     AND state = 'live'
+                    AND NOT nora_graph_revoked(unit, id)
+                    AND NOT nora_graph_revoked(unit, src_id)
               )
             """, unit=self.unit, id=lesson_id, item=item, passes=list(passes)), "lesson")
         return row is not None
