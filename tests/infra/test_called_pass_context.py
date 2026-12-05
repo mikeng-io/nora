@@ -7,6 +7,7 @@ from xml.etree import ElementTree
 import pytest
 
 from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
 from nora.agent.prefill import engagement_floor
 from nora.domain.framing import TAG_HEADER
 from nora.domain.models import Quote
@@ -33,6 +34,11 @@ scenario = scope_scenario
 
 def elements(rendered):
     return ElementTree.fromstring(f"<context>{rendered}</context>")  # noqa: S314
+
+
+def message_graph_ids(scenario, access):
+    lineage = LineagePolicy.from_policy(scenario.policy, access=access)
+    return wire.message_graph_ids(scenario.engine, access, lineage)
 
 
 async def _prompt(graph, ctx, row, now, *, unit=UNIT, catalogue=""):
@@ -81,7 +87,7 @@ async def called(scenario):
 async def test_called_presents_the_floor_and_scoped_profiles_in_assembled_order(scenario, called):
     access, ctx, row, now = called
     assembler, retrieval = _counted(scenario)
-    graph = EngagementGraph(access, wire.message_graph_ids(scenario.engine), assembler)
+    graph = EngagementGraph(access, message_graph_ids(scenario, access), assembler)
 
     _, rendered, shown = await _prompt(
         graph, ctx, row, now, catalogue="- memory_read: Read a row.",
@@ -105,7 +111,7 @@ async def test_called_presents_the_floor_and_scoped_profiles_in_assembled_order(
 async def test_called_anchor_failure_leaves_the_floor_and_names_the_cause(scenario, called):
     access, ctx, row, now = called
     assembler, retrieval = _counted(scenario)
-    ids = wire.message_graph_ids(scenario.engine)
+    ids = message_graph_ids(scenario, access)
 
     class BrokenIds:
         async def read(self, room, unit, wanted):
@@ -132,7 +138,7 @@ async def test_a_room_without_a_unit_does_not_read_message_graph_ids(scenario, c
     access, ctx, row, now = called
     assembler, retrieval = _counted(scenario)
     reads = []
-    real_ids = wire.message_graph_ids(scenario.engine)
+    real_ids = message_graph_ids(scenario, access)
 
     class CountedIds:
         async def read(self, room, unit, ids):
@@ -156,7 +162,7 @@ async def test_a_called_pass_carries_the_graph_lesson_and_no_legacy_block(scenar
     assembler, _retrieval = _counted(scenario)
 
     _, rendered, shown = await _prompt(
-        EngagementGraph(access, wire.message_graph_ids(scenario.engine), assembler),
+        EngagementGraph(access, message_graph_ids(scenario, access), assembler),
         ctx, row, now,
     )
 
@@ -173,7 +179,7 @@ async def test_called_uses_standing_and_keeps_room_situations(scenario, called):
     assembler, _retrieval = _counted(scenario)
 
     _, rendered, shown = await _prompt(
-        EngagementGraph(access, wire.message_graph_ids(scenario.engine), assembler),
+        EngagementGraph(access, message_graph_ids(scenario, access), assembler),
         ctx, row, now,
     )
 
@@ -197,7 +203,7 @@ async def test_called_standing_omits_unreadable_unit_intentions(scenario, called
     assembler, _retrieval = _counted(scenario)
 
     _, rendered, shown = await _prompt(
-        EngagementGraph(access, wire.message_graph_ids(scenario.engine), assembler),
+        EngagementGraph(access, message_graph_ids(scenario, access), assembler),
         ctx, row, now,
     )
 

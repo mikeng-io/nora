@@ -7,12 +7,11 @@ from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.subagents_context import SubagentsContextReader
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
-from nora.memory import wire
 from nora.memory.adapters.pass_assembly import PassAssembler
 from nora.memory.app.retrieval import RetrievalService
 from nora.testing import FakeAgentRunner, FakeComputeJobStore, ScriptedTurn
 from tests.infra.test_called_pass_context import called as called
-from tests.infra.test_called_pass_context import elements
+from tests.infra.test_called_pass_context import elements, message_graph_ids
 from tests.infra.test_pass_anchors import reader
 from tests.infra.test_pass_assembly import CountedRetrieval
 from tests.infra.test_retrieval_scope import ROOM
@@ -36,7 +35,7 @@ async def test_ambient_presents_window_people_and_the_room_floor_in_assembled_or
     await jobs.create(_job(room=("signal", ROOM), title="Generated task in this room"))
     await jobs.create(_job(title="Generated task in another room"))
     subagents = SubagentsContextReader(jobs=jobs, clock=lambda: now, metrics=metrics)
-    graph = EngagementGraph(access, wire.message_graph_ids(scenario.engine), assembler)
+    graph = EngagementGraph(access, message_graph_ids(scenario, access), assembler)
     runner_calls = []
     runner = FakeAgentRunner([ScriptedTurn(final_text="")], on_call=runner_calls.append)
     path = _fire_path(

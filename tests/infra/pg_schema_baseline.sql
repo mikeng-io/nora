@@ -2070,6 +2070,7 @@ CREATE INDEX idx_q_claim_room_time ON public.claim USING btree (unit, origin_roo
 CREATE INDEX idx_q_claim_support_graph ON public.claim_support USING btree (unit, graph_id);
 CREATE INDEX idx_q_computer_events_graph ON public.computer_events USING btree (unit, graph_id);
 CREATE INDEX idx_q_dispute_graph ON public.dispute USING btree (unit, graph_id);
+CREATE INDEX idx_q_due_guess_window ON public.claim USING btree (unit, window_end, id) WHERE ((part = 'guess'::text) AND (state = ANY (ARRAY['live'::text, 'awaiting_weighing'::text])));
 CREATE INDEX idx_q_edge_dst_id_time ON public.edge USING btree (unit, dst_id, type, occurred_at, id);
 CREATE INDEX idx_q_edge_src_id_time ON public.edge USING btree (unit, src_id, type, occurred_at, id);
 CREATE INDEX idx_q_entity_pointer ON public.entity USING btree (unit, pointer_kind, pointer_ref);

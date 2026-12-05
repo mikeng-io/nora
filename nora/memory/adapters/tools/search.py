@@ -3,10 +3,8 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 from datetime import datetime
-from typing import cast
 
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
@@ -20,11 +18,13 @@ from nora.agent.toolkit.results import (
 )
 from nora.domain.lineage import LiveRoom
 from nora.memory.adapters.graph_row_render import render_graph_rows
-from nora.memory.adapters.retrieval_scope import RetrievalAccess, scoped_rows
+from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.app.act_scope import active_act_authority, pass_shown
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import PassScope
+from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors, RetrievalUnavailableError
 
 log = logging.getLogger("nora.tools")
@@ -32,7 +32,7 @@ log = logging.getLogger("nora.tools")
 
 class GraphReadTools:
     def __init__(
-        self, retrieval: RetrievalService, engine: AsyncEngine, access: IdentityAccess,
+        self, retrieval: RetrievalService, engine: SqlGraphQueryEngine, access: IdentityAccess,
         lineage: LineagePolicy,
     ) -> None:
         self._retrieval = retrieval
@@ -66,6 +66,7 @@ class GraphReadTools:
         )
         concerns = scope.concerns if scope is not None else frozenset()
         subject_note = ""
+        identity_id = None
         try:
             target, resolved, dm_rooms = await self._access.authority(reading, concerns, historical)
             if target.room is None or (scope is not None and resolved.unit != scope.unit) or (
@@ -95,18 +96,20 @@ class GraphReadTools:
                     }
                 identity_id = matches[0].person_id
                 concerns |= {identity_id}
-                pointer = await self._pointer(
-                    reading, concerns, historical, identity_id, ceiling=clock,
-                )
-                if pointer is None:
-                    subject_note = " Nothing is remembered about them as a subject."
-                else:
-                    anchors = replace(anchors, graph_ids=(pointer,))
             shown = pass_shown()
-            result = await self._retrieval.retrieve(
-                reading, anchors, bounds, concerns=concerns, as_of=historical,
-                already_shown=frozenset(shown or ()), now=now,
-            )
+            async with self._engine.request_snapshot():
+                if identity_id is not None:
+                    pointer = await self._pointer(
+                        reading, concerns, GraphReadTime(now, clock, historical), identity_id,
+                    )
+                    if pointer is None:
+                        subject_note = " Nothing is remembered about them as a subject."
+                    else:
+                        anchors = replace(anchors, graph_ids=(pointer,))
+                result = await self._retrieval.retrieve(
+                    reading, anchors, bounds, concerns=concerns, as_of=historical,
+                    already_shown=frozenset(shown or ()), now=now,
+                )
             if result.status == "unavailable":
                 return {"status": "unavailable", "note": f"Graph read unavailable: {result.cause}."}
             rows = render_graph_rows(
@@ -118,6 +121,8 @@ class GraphReadTools:
                 shown.update(row.graph_id for row in result.rows)
         except (RetrievalUnavailableError, sa.exc.SQLAlchemyError, OSError) as exc:
             cause = str(exc) if isinstance(exc, RetrievalUnavailableError) else "statement_failed"
+            if cause == "snapshot_unavailable":
+                cause = "statement_failed"
             return {"status": "unavailable", "note": f"Graph read unavailable: {cause}."}
 
         if result.status == "partial":
@@ -134,18 +139,15 @@ class GraphReadTools:
         return _memory_result(payload) if result.rows else payload
 
     async def _pointer(
-        self, reading: ReadingRoom, concerns: frozenset[str], historical: datetime | None,
-        identity: str, *, ceiling: datetime | None = None,
+        self, reading: ReadingRoom, concerns: frozenset[str], time: GraphReadTime, identity: str,
     ) -> str | None:
-        target, scope, dm_rooms = await self._access.authority(reading, concerns, historical)
-        async with self._engine.connect() as raw:
-            conn = await raw.execution_options(isolation_level="REPEATABLE READ")
-            rows = (await scoped_rows(conn, scope, target, dm_rooms, ceiling=ceiling)).c
-            return cast(str | None, await conn.scalar(sa.select(rows.graph_id).where(
-                rows.kind == "entity", rows.state == "admitted",
-                rows.image["pointer_kind"].astext == "identity",
-                rows.image["pointer_ref"].astext == identity,
-            ).order_by(rows.graph_id).limit(1)))
+        async with self._engine.open_audience(
+            reading, concerns, time, GraphReadBudget(1, 16, 8, 8, 1, 12),
+        ) as read:
+            result = await read.entity_keys((("identity", identity),))
+        if result.status != "ok":
+            raise RetrievalUnavailableError(result.cause or "identity_pointer_bound")
+        return result.values[0].graph_id if result.values else None
 
 
 _GRAPH_NOTES = {

@@ -653,6 +653,10 @@ sa.Index("idx_q_source_health_time", METADATA.tables["source_health"].c.unit,
          METADATA.tables["source_health"].c.source, METADATA.tables["source_health"].c.scope,
          METADATA.tables["source_health"].c.occurred_at)
 sa.Index("idx_q_claim_review", CLAIM.c.unit, CLAIM.c.state, CLAIM.c.valid_to, CLAIM.c.id)
+sa.Index(
+    "idx_q_due_guess_window", CLAIM.c.unit, CLAIM.c.window_end, CLAIM.c.id,
+    postgresql_where=sa.text("part = 'guess' AND state IN ('live', 'awaiting_weighing')"),
+)
 sa.Index("idx_q_intention_review", INTENTION.c.unit, INTENTION.c.state,
          INTENTION.c.review_time, INTENTION.c.id)
 sa.Index("idx_q_entity_pointer", ENTITY.c.unit, ENTITY.c.pointer_kind, ENTITY.c.pointer_ref)

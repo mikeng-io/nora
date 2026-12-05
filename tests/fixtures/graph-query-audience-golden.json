@@ -1,0 +1,112 @@
+{
+  "exact-revision": {
+    "status": "ok",
+    "limits": [],
+    "cause": null,
+    "new_count": 2,
+    "rows": [
+      {
+        "id": "generated-revision",
+        "kind": "claim",
+        "basis": "inferred",
+        "state": "live",
+        "distance": 0,
+        "already_shown": false,
+        "edges": [
+          [
+            "cites",
+            "generated-revision",
+            "generated-message"
+          ],
+          [
+            "about",
+            "generated-revision",
+            "generated-topic"
+          ]
+        ],
+        "evidence": [
+          [
+            "generated-message",
+            false
+          ]
+        ],
+        "content": {
+          "text": "Synthetic revision"
+        }
+      },
+      {
+        "id": "generated-message",
+        "kind": "item",
+        "basis": "observed",
+        "state": "live",
+        "distance": 1,
+        "already_shown": true,
+        "edges": [
+          [
+            "cites",
+            "generated-revision",
+            "generated-message"
+          ]
+        ],
+        "evidence": [],
+        "content": {
+          "body": "Synthetic observed evidence"
+        }
+      },
+      {
+        "id": "generated-topic",
+        "kind": "entity",
+        "basis": "computed",
+        "state": "admitted",
+        "distance": 1,
+        "already_shown": false,
+        "edges": [
+          [
+            "about",
+            "generated-revision",
+            "generated-topic"
+          ]
+        ],
+        "evidence": [],
+        "content": {
+          "name": "Synthetic topic",
+          "aliases": null
+        }
+      }
+    ]
+  },
+  "visible-evidence": {
+    "status": "partial",
+    "limits": [
+      "depth"
+    ],
+    "cause": null,
+    "new_count": 1,
+    "rows": [
+      {
+        "id": "generated-revision",
+        "kind": "claim",
+        "basis": "inferred",
+        "state": "live",
+        "distance": 0,
+        "already_shown": false,
+        "edges": [
+          [
+            "about",
+            "generated-revision",
+            "generated-topic"
+          ]
+        ],
+        "evidence": [
+          [
+            "generated-message",
+            false
+          ]
+        ],
+        "content": {
+          "text": "Synthetic revision"
+        }
+      }
+    ]
+  }
+}

@@ -207,7 +207,7 @@ def graph_read_tools(
     embedder: QueryEmbedder | None, embedding_model: str | None,
 ) -> GraphReadTools:
     return GraphReadTools(retrieval(engine, access, lineage, embedder, embedding_model),
-                          engine, access, lineage)
+                          graph_query_engine(engine, access, lineage), access, lineage)
 
 
 def debrief_store(engine: AsyncEngine) -> SqlDebriefStore:
@@ -216,8 +216,10 @@ def debrief_store(engine: AsyncEngine) -> SqlDebriefStore:
     ))
 
 
-def message_graph_ids(engine: AsyncEngine) -> SqlMessageGraphIds:
-    return SqlMessageGraphIds(engine)
+def message_graph_ids(
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+) -> SqlMessageGraphIds:
+    return SqlMessageGraphIds(graph_query_engine(engine, access, lineage))
 
 
 def pass_assembler(

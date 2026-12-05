@@ -9,7 +9,9 @@ from nora.infra.sql.migrations_runner import prepare_claim_revocations, prepare_
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--claim-revocations", action="store_true")
+    phases = parser.add_mutually_exclusive_group()
+    phases.add_argument("--claim-revocations", action="store_true")
+    phases.add_argument("--reader-indexes", action="store_true")
     args = parser.parse_args()
     url = os.environ.get("DATABASE_URL")
     if not url:
@@ -17,7 +19,9 @@ def main() -> None:
     if args.claim_revocations:
         prepare_claim_revocations(url)
         return
-    expand, backfill, index, rows = prepare_graph_query_schema(url)
+    expand, backfill, index, rows = prepare_graph_query_schema(
+        url, reader_indexes=args.reader_indexes,
+    )
     print(json.dumps({
         "expand_seconds": expand, "backfill_seconds": backfill,
         "index_seconds": index, "routes_updated": rows,

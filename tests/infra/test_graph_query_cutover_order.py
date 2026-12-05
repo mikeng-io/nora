@@ -14,6 +14,7 @@ from nora.infra.sql.graph_revocations import read_revocations_in
 from nora.infra.sql.migrations_runner import (
     alembic_config,
     current_revision,
+    head_revision,
     prepare_claim_revocations,
     prepare_graph_query_schema,
     run_migrations,
@@ -171,7 +172,7 @@ async def test_online_preparation_retries_a_contended_index(pg_url):
             # A single DDL attempt permits at most 750ms of lock waiting.
             await asyncio.sleep(0.9)
         await asyncio.to_thread(run_migrations, pg_url)
-        assert await asyncio.to_thread(current_revision, pg_url) == "0194_claim_revocations_ready"
+        assert await asyncio.to_thread(current_revision, pg_url) == head_revision()
     finally:
         await engine.dispose()
 

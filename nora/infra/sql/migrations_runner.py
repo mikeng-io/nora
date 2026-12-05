@@ -268,7 +268,9 @@ def run_migrations(url: str) -> None:
         command.upgrade(alembic_config(url), "head")
 
 
-def prepare_graph_query_schema(url: str) -> tuple[float, float, float, int]:
+def prepare_graph_query_schema(
+    url: str, *, reader_indexes: bool = False,
+) -> tuple[float, float, float, int]:
     """Run online expansion before startup. Return phase seconds and updated rows."""
     import asyncio
 
@@ -323,11 +325,19 @@ def prepare_graph_query_schema(url: str) -> tuple[float, float, float, int]:
     asyncio.run(repair(backfill_receipt_inputs))
     asyncio.run(repair(bootstrap_ready))
     replay_ready = time.monotonic()
+    reader_seconds = 0.0
+    revocation_seconds = 0.0
+    if reader_indexes:
+        prepare_claim_revocations(url)
+        started_indexes = time.monotonic()
+        revocation_seconds = started_indexes - replay_ready
+        build_online_indexes("0195_due_guess_window")
+        reader_seconds = time.monotonic() - started_indexes
     return (
         expanded - started + replay_expanded - search_backfilled,
         (backfilled - access_indexed + search_backfilled - scope_indexed
-         + replay_ready - replay_expanded),
-        access_indexed - expanded + scope_indexed - backfilled, changed,
+         + replay_ready - replay_expanded + revocation_seconds),
+        access_indexed - expanded + scope_indexed - backfilled + reader_seconds, changed,
     )
 
 
