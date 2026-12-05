@@ -20,8 +20,7 @@ import pytest
 
 import scripts.affected_tests as affected
 from scripts.affected_tests import ALL, NONE, git_changed_paths, main, select
-from scripts.fixture_record import RECORD_NAME, FixtureUsage, file_hash
-from scripts.testmon_record import dep_hash
+from tests.unit.test_affected_selection import builders_repo
 
 REPO = Path(__file__).resolve().parents[1]
 UNIVERSAL_DOC_READER = "tests/architecture/test_doc_references_resolve.py"
@@ -85,42 +84,16 @@ def test_a_non_collectible_helper_alone_selects_all():
     assert select(["tests/conftest.py"]) == ALL
 
 
-@pytest.fixture
-def recorded_builders(tmp_path):
-    repo = _synthetic(tmp_path, **{
-        "test_config.py": (REPO / "tests/test_config.py").read_text(),
-        "test_whereis.py": (REPO / "tests/test_whereis.py").read_text(),
-        "test_fixture_consumer.py": _TRIVIAL,
-        "builders.py": (REPO / "tests/builders.py").read_text(),
-    })
-    (repo / "tests/__init__.py").touch()
-    (repo / "pyproject.toml").touch()
-    (repo / "uv.lock").touch()
-    usage = FixtureUsage()
-    usage.tests = {
-        path.relative_to(repo).as_posix(): (file_hash(path), set())
-        for path in (repo / "tests").glob("test_*.py")
-    }
-    fixture = ("tests/builders.py", "recorded_builder", "recorded_builder")
-    usage.tests["tests/test_fixture_consumer.py"][1].add(fixture)
-    usage.fixtures[fixture] = file_hash(repo / "tests/builders.py"), {}
-    usage.write(repo / RECORD_NAME, dep_hash(repo))
-    return repo
+def test_a_shared_test_helper_selects_its_importers(tmp_path):
+    selected = select(["tests/builders.py"], builders_repo(tmp_path))
+    assert selected != ALL and "tests/test_whereis.py" not in selected
+    assert {"tests/test_config.py", "tests/test_fixture_consumer.py"} <= set(selected)
 
 
-def test_a_shared_test_helper_selects_its_importers(recorded_builders):
-    selected = select(["tests/builders.py"], recorded_builders)
-    assert selected != ALL
-    assert "tests/test_config.py" in selected
-    assert "tests/test_fixture_consumer.py" in selected
-    assert "tests/test_whereis.py" not in selected
-
-
-def test_a_real_test_file_mixed_with_a_helper_selects_the_union(recorded_builders):
-    selected = select(["tests/test_whereis.py", "tests/builders.py"], recorded_builders)
-    assert selected != ALL
-    assert {"tests/test_whereis.py", "tests/test_config.py",
-            "tests/test_fixture_consumer.py", META} <= set(selected)
+def test_a_real_test_file_mixed_with_a_helper_selects_the_union(tmp_path):
+    selected = select(["tests/test_whereis.py", "tests/builders.py"], builders_repo(tmp_path))
+    assert selected != ALL and {META, "tests/test_whereis.py", "tests/test_config.py",
+                                "tests/test_fixture_consumer.py"} <= set(selected)
 
 
 def test_a_real_test_file_alone_still_selects_narrowly():

@@ -243,3 +243,29 @@ def test_fixture_usage_uses_complete_master_artifact_admission(repo, monkeypatch
     else:
         assert installed is None and not (repo / RECORD_NAME).exists()
     assert bool(reads) == (bad_record in (None, "key"))
+
+
+def test_escape_selection_uses_the_previous_fixture_record_then_restores_both(
+    tmp_path, monkeypatch,
+):
+    from scripts import ci_plan
+
+    fixtures = tmp_path / RECORD_NAME
+    execution = tmp_path / ci_plan.testmon_record.DB_NAME
+    fixtures.write_text("current fixtures")
+    execution.write_text("current execution")
+    monkeypatch.setattr(ci_plan, "changed_paths", lambda event, repo: ["nora/changed.py"])
+    monkeypatch.setattr(ci_plan.testmon_record, "fetch", lambda repo: execution.write_text("prior"))
+    monkeypatch.setattr(ci_plan.testmon_record, "fetch_fixtures",
+                        lambda repo: fixtures.write_text("prior"))
+
+    def select(paths, repo):
+        assert paths == ["nora/changed.py"]
+        assert [path.read_text() for path in (fixtures, execution)] == ["prior", "prior"]
+        return ["tests/test_affected.py"]
+
+    monkeypatch.setattr(ci_plan.affected_tests, "select", select)
+    lines = ci_plan._escape(tmp_path, {})
+    assert "unavailable" not in "\n".join(lines)
+    assert fixtures.read_text() == "current fixtures"
+    assert execution.read_text() == "current execution"

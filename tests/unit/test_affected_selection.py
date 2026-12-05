@@ -62,6 +62,24 @@ def _record(
     return usage
 
 
+def builders_repo(tmp_path: Path) -> Path:
+    root = Path(__file__).resolve().parents[2]
+    repo = _repo(tmp_path, {
+        path: (root / path).read_text()
+        for path in ("tests/test_config.py", "tests/test_whereis.py", "tests/builders.py")
+    } | {"tests/test_fixture_consumer.py": _EMPTY})
+    usage = FixtureUsage()
+    usage.tests = {
+        path.relative_to(repo).as_posix(): (file_hash(path), set())
+        for path in (repo / "tests").glob("test_*.py")
+    }
+    fixture = ("tests/builders.py", "recorded_builder", "recorded_builder")
+    usage.tests["tests/test_fixture_consumer.py"][1].add(fixture)
+    usage.fixtures[fixture] = file_hash(repo / "tests/builders.py"), {}
+    usage.write(repo / RECORD_NAME, dep_hash(repo))
+    return repo
+
+
 def _assert_selected(selected: list[str] | str, record_property, *paths: str) -> None:
     record_property("master_or_candidate_selection", json.dumps(selected))
     assert selected == selector.ALL or set(paths) <= set(selected), selected

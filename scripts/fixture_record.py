@@ -25,6 +25,15 @@ def file_hash(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def record_key(repo: Path) -> str:
+    """Use the runner's dependency inputs for a generated suite with neither manifest."""
+    from scripts.testmon_record import ROOT, dep_hash
+
+    if (repo / "uv.lock").exists() or (repo / "pyproject.toml").exists():
+        return dep_hash(repo)
+    return dep_hash(ROOT)
+
+
 def conftest_hashes(repo: Path) -> dict[str, str]:
     def unreadable(error: OSError) -> None:
         raise error
@@ -370,11 +379,9 @@ def _append_phase(path: Path, phase: FixtureUsage, key: str) -> FixtureUsage:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    from scripts.testmon_record import dep_hash
-
     root = config.rootpath
     workers = bool(getattr(config.option, "numprocesses", 0))
     recorder = Recorder(root) if hasattr(config, "workerinput") or not workers else None
     if recorder is not None:
         config.pluginmanager.register(recorder)
-    config.pluginmanager.register(Publication(config, dep_hash(root), recorder))
+    config.pluginmanager.register(Publication(config, record_key(root), recorder))

@@ -102,7 +102,7 @@ def run_shard(index: int) -> int:
     if not record.is_file():
         raise ValueError(f"Shard {index} produced no dependency record")
     usage = fixture_record.FixtureUsage.read(
-        bundle / fixture_record.RECORD_NAME, testmon_record.dep_hash(Path.cwd()),
+        bundle / fixture_record.RECORD_NAME, fixture_record.record_key(Path.cwd()),
     )
     if usage.tests.keys() != set(files):
         raise ValueError(f"Shard {index} produced an invalid fixture file inventory")
