@@ -82,9 +82,17 @@ Held by: `scripts.test_budget` on each complete run, against `tests/budget_basel
 | **local** | static checks on the changed files; the tests the change adds or edits; the affected set when its recorded cost fits the local bound | the worktree, under the host lease | before every push | 10 min |
 | **automatic** | static checks; every test in the fast class; the plumbing guards | hosted | every push to a PR; every push to `master` | 5 min, a timeout fails |
 | **affected** | the affected set against the PR's base, minus tests that already passed with unchanged inputs on an earlier run of this PR, sharded by recorded cost | hosted | every push to a PR that is ready for review; on demand on a draft | 15 min wall |
-| **named** | at most 50 explicit test ids or test files (never a directory), repeated at most 50 times, in the context asked for (§7) | hosted or local | on demand, to chase a failure | 10 min |
+| **named** | test ids that failed in a hosted run of this branch, or their files or worker context; at most 50, repeated at most 50 times (§7) | hosted, or any ids locally | on demand, to chase a failure | 10 min |
 | **complete** | every test | hosted, sharded | after each merge to `master` that changes code, and nightly | 20 min wall |
 
+- The affected and complete runs use as many shards as their recorded cost
+  needs to stay within their bound. When the selector correctly returns
+  everything (a lock-file change), the affected run is the size of a complete
+  run and is still the affected run; its bound is the complete bound.
+  Held by: the shard planner in `scripts.ci_plan`; `test_ci_plan`.
+- The named level takes only ids from a failed hosted run of the same branch,
+  so it cannot be pointed at the suite in pieces.
+  Held by: the named-level input check; `test_ci_plan`.
 - The **fast class** is every test whose recorded hosted duration is under
   0.1 s, from the latest complete run on `master`; a test with no record is in
   it until a run records it.
@@ -119,6 +127,10 @@ The affected set is the union of four sources, each used for what it can see:
   everything. A module reached through a `conftest.py` selects by the fixture
   map, because the record attributes a session or module fixture only to the
   first test that ran it.
+- A module whose names a `conftest.py` uses outside a fixture body (a
+  collection hook, a parametrization, module-level code) can change what is
+  collected without running in any test: it selects every test under that
+  `conftest.py`'s directory.
 - A migration selects every test that requests a database fixture.
 - Everything is selected only for a change to the environment (`uv.lock`,
   `pyproject.toml`, the workflows, a `Dockerfile`, a `conftest.py`), to a
@@ -247,9 +259,8 @@ at the third attempt is `NOT ENFORCED` beyond the report.
 - A test that fails on `master` is a bug now: it is fixed, or entered in the
   ledger with its cause, before work ships on top of it.
 
-Held by: no complete run on a PR ref; the named level's bounds; the affected
-level's incremental selection. Using a named run as a probe is `NOT ENFORCED`
-beyond those bounds.
+Held by: no complete run on a PR ref; the named level accepts only ids that
+already failed; the affected level's incremental selection.
 
 ## Ownership
 
