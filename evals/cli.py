@@ -3,6 +3,7 @@
 import argparse
 import math
 import os
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -100,27 +101,13 @@ def eval_parser() -> argparse.ArgumentParser:
     ap.add_argument("--measure", choices=MEASURES, default="protocol",
                     help="the bound claim: `protocol` rehearsal (behavior "
                          "UNMEASURED, including declared gateway fixtures) or "
-                         "`behavioral` — journeys with a declared gateway")
+                         "`behavioral` — declared journeys or tool selection with a model gateway")
     ap.add_argument(
         "--case", action="append", dest="cases", metavar="NAME",
         help="run only these cases of the named corpus; repeatable. A "
              "re-measurement asks about the cases that moved, and paying for "
              "a whole corpus to re-draw four of them is how a sample count "
              "gets chosen by budget instead of by the question.",
-    )
-    ap.add_argument(
-        "--memory-surface", choices=("graph", "off"), default="graph",
-        help="eval-only subject-composition arm: graph memory reads, or the "
-             "same cases with memory_search/memory_read absent",
-    )
-    ap.add_argument(
-        "--print-input", metavar="CASE",
-        help="render CASE's model input (the standing fold's system and user "
-             "prompt) and print it, calling no model — run on each arm and "
-             "diff, before any suite is paid for. One corpus only. The MASTER "
-             "arm is master with the harness commit applied (it applies "
-             "unchanged: evals/, nora/subject/standing_fold.py, the corpus); "
-             "the branch arm is the branch. See evals/corpora/standing.yaml.",
     )
     ap.add_argument(
         "--source-url", default=os.environ.get("NORA_EVAL_SOURCE_URL", ""),
@@ -161,12 +148,6 @@ def eval_parser() -> argparse.ArgumentParser:
         ),
     )
     ap.add_argument(
-        "--positions", action="store_true",
-        help="print every draw's written standing position and its length "
-             "(the standing corpus; #445). Terminal only: it is a room's own "
-             "position, never paste it anywhere public",
-    )
-    ap.add_argument(
         "--reasons", action="store_true",
         help="print every case's grader reason, PASS included — for a "
              "routing corpus that is the list of tools each draw executed",
@@ -185,10 +166,6 @@ def eval_parser() -> argparse.ArgumentParser:
         help=f"start a run estimated over {BUDGET_MINUTES} minutes. Only when the "
              "operator asked for a full run: the host's eval lock is shared",
     )
-    ap.add_argument("--context-arm", choices=("full", "rules", "flash"), default="full",
-                    help="experiment-only tag exposure filter; retrieval stays unchanged")
-    ap.add_argument("--context-report", type=Path,
-                    help="write selector receipts and exposure sizes, without room content")
     _run_args(ap)
     return ap
 
@@ -220,3 +197,170 @@ def _run_args(ap: argparse.ArgumentParser) -> None:
              "provider-token or spend estimate. Requires --run-budget: the "
              "flag alone installs nothing and refuses rather than being "
              "ignored.")
+
+
+def approve_parser() -> argparse.ArgumentParser:
+    """`python -m evals approve`: record one operator decision out-of-band."""
+    ap = argparse.ArgumentParser(prog="python -m evals approve")
+    ap.add_argument("kind", choices=sorted(["plan", "lock", "calibration-set"]))
+    ap.add_argument("hash", help="lowercase sha256 hex digest being approved")
+    return ap
+
+
+def calibrate_parser() -> argparse.ArgumentParser:
+    """`python -m evals calibrate`: the canonical judge's calibration run."""
+    ap = argparse.ArgumentParser(prog="python -m evals calibrate")
+    ap.add_argument("--judge", required=True, help="eval_judge model alias")
+    ap.add_argument("--config", type=Path, required=True)
+    ap.add_argument("--calibration-set", type=Path,
+                    default=(Path(__file__).resolve().parent / "calibration"
+                    / "execution-traps.yaml"))
+    ap.add_argument("--run-budget", required=True,
+                    metavar="REQUESTS[,IN[,OUT[,MINUTES]]]")
+    ap.add_argument("--run-input-bytes", type=run_input_bytes, metavar="BYTES")
+    return ap
+
+
+def approve_main(argv: list[str]) -> int:
+    from evals.approvals import ApprovalError, append_approval
+    args = approve_parser().parse_args(argv)
+    try:
+        append_approval(args.kind, args.hash)
+    except ApprovalError as exc:
+        print(f"approval refused: {exc}")
+        return 2
+    print(f"approved {args.kind} {args.hash}")
+    return 0
+
+
+def lock_main(argv: list[str]) -> int:
+    from evals.calibrate import calibration_evidence_root
+    from evals.judge_lock import CALIBRATION_PATH, LOCK_PATH, LockError, activate_lock, lock_hash
+
+    parser = argparse.ArgumentParser(prog="python -m evals lock")
+    parser.add_argument("--receipt", required=True, metavar="ID")
+    parser.add_argument("--judge", required=True, metavar="ALIAS")
+    parser.add_argument("--subject", required=True, metavar="MODEL")
+    args = parser.parse_args(argv)
+    try:
+        lock = activate_lock(
+            args.receipt, judge_alias=args.judge, subject_model=args.subject,
+            evidence_root=calibration_evidence_root().expanduser(),
+            lock_path=LOCK_PATH, calibration_path=CALIBRATION_PATH,
+        )
+    except (LockError, OSError, ValueError) as exc:
+        print(f"lock refused: {exc}")
+        return 2
+    print(f"judge lock: {lock_hash(lock)}")
+    return 0
+
+
+def subject_config_main(argv: list[str]) -> int:
+    from evals.approvals import ApprovalError
+    from evals.judge_lock import LOCK_PATH, LockError, load_lock
+    from evals.subject_config import CutoverError, materialise_cutover
+    from nora.subject.config_schema import ConfigError, PersonsError, StartupError
+
+    parser = argparse.ArgumentParser(prog="python -m evals subject-config")
+    parser.add_argument("--deployment-config", required=True, type=Path)
+    parser.add_argument("--deployment-identity", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--judge-model", metavar="ALIAS")
+    parser.add_argument(
+        "--embedder-url", metavar="URL",
+        help="the embedder as published to this host, when the deployment's URL names "
+             "a container network")
+    args = parser.parse_args(argv)
+    try:
+        lock = load_lock(LOCK_PATH)
+        changed, digests = materialise_cutover(
+            example=Path(__file__).resolve().parents[1] / "config.example.toml",
+            deployment=args.deployment_config, identity=args.deployment_identity,
+            out=args.out, judge_model=args.judge_model, embedder_url=args.embedder_url,
+            subject_model=lock.subject_model if lock.receipt_id is not None else None,
+        )
+    except (ApprovalError, OSError, UnicodeError):
+        message = "subject input or output unavailable"
+    except (ConfigError, CutoverError, LockError, PersonsError, StartupError) as exc:
+        message = str(exc)
+    else:
+        print("changed paths: " + (", ".join(changed) or "(none)"))
+        for name, digest in digests.items():
+            print(f"{name} sha256: {digest}")
+        return 0
+    print(f"subject config refused: {message}", file=sys.stderr)
+    return 2
+
+
+def calibrate_main(argv: list[str]) -> int:
+    """The live entry point: host lock, explicit finite dispatch budget, approval first."""
+    import asyncio
+
+    from opentelemetry import trace
+
+    from evals.approvals import ApprovalError, require_approval
+    from evals.backbone import _prefill_capture
+    from evals.calibrate import (
+        CalibratedItem,
+        CalibrationError,
+        calibration_evidence_root,
+        digest_bytes,
+        parse_calibration_set,
+        receipt_payload,
+        run_calibration,
+        write_receipt,
+    )
+    from evals.judge import CanonicalJudge
+    from nora.domain.run_budget import active_run_budget
+    from nora.subject.eval_evidence import EvidenceError, RunEvidence
+    from nora.subject.obtain import MIN_REDACTABLE_CREDENTIAL, model_endpoint, read_eval_credentials
+    from nora.subject.run_budget_transport import bounded_http_client
+    from nora.subject.run_id import new_run_id
+    from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
+
+    args = calibrate_parser().parse_args(argv)
+    try:
+        set_bytes = args.calibration_set.read_bytes()
+        require_approval("calibration-set", digest_bytes(set_bytes))
+        calibration = parse_calibration_set(set_bytes)
+        budget = run_budget_for(args.run_budget, input_bytes=args.run_input_bytes)
+        if budget is None:
+            raise ValueError("calibration requires --run-budget")
+        base_url, api_key, effective = model_endpoint(args.config, "eval_judge", args.judge)
+        with eval_host_lock() as lock_fd:
+            _prefill_capture()
+            evidence_root = calibration_evidence_root().expanduser()
+            if api_key and len(api_key) < MIN_REDACTABLE_CREDENTIAL:
+                raise CalibrationError("a configured credential is too short to redact")
+            # The routed key can come from a secret file beside the supplied config.
+            secrets = [api_key, *read_eval_credentials(args.config)]
+            token = active_run_budget.set(budget)
+            try:
+                evidence = RunEvidence(
+                    run_id=new_run_id(), lock_fd=lock_fd, private_root=evidence_root,
+                    metadata={"purpose": "calibration", "judge_alias": effective,
+                              "calibration_set_digest": calibration.digest},
+                    secrets=secrets,
+                )
+
+                async def run() -> tuple[str, list[CalibratedItem]]:
+                    async with bounded_http_client() as client:
+                        judge = CanonicalJudge(
+                            base_url=base_url, api_key=api_key, model=effective, client=client)
+                        return await run_calibration(
+                            judge=judge, calibration=calibration, evidence=evidence, budget=budget)
+
+                with evidence.capture(trace.get_tracer_provider()):
+                    served, results = asyncio.run(run())
+                receipt = receipt_payload(
+                    set_digest=calibration.digest, served_model=served,
+                    evidence_run=evidence.path.name, results=results)
+                write_receipt(receipt, evidence_root)
+            finally:
+                active_run_budget.reset(token)
+    except (ApprovalError, CalibrationError, EvalLockHeldError, EvidenceError, ValueError,
+            OSError) as exc:
+        print(f"calibration refused: {exc}")
+        return 2
+    print(f"calibration receipt: {receipt['receipt_id']}")
+    return 0

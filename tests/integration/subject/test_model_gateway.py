@@ -395,6 +395,20 @@ async def test_other_external_effects_stay_refused(upstream, environment):
             services.check()
 
 
+async def test_a_denied_hostname_never_reaches_boundary_evidence(upstream, environment):
+    async with environment() as services:
+        async with httpx.AsyncClient() as client:
+            with pytest.raises(PermissionError):
+                await client.get("http://generated-denied.invalid:9/x")
+        with pytest.raises(EvidenceError) as raised:
+            services.check()
+    text = str(raised.value)
+    assert "external_dependency_not_isolated" in text
+    assert "http:hostname" in text
+    assert "generated-denied.invalid" not in text
+    assert "generated-denied.invalid" not in json.dumps(services.denied)
+
+
 async def test_a_refusal_never_retains_credentials(upstream, environment):
     url, _ = upstream
     async with environment() as services:
@@ -405,7 +419,9 @@ async def test_a_refusal_never_retains_credentials(upstream, environment):
                     headers={"Authorization": "Bearer generated-key"})
         denied = json.dumps(services.denied)
         assert "generated-key" not in denied
-        assert all(set(row) == {"operation", "cause"} for row in services.denied)
+        assert all(set(row) == {"operation", "cause", "detail"} for row in services.denied)
+        assert all(row["detail"] in {"hostname", "tcp-endpoint", "unix-path", "network-endpoint"}
+                   for row in services.denied)
 
 
 async def test_bind_config_admits_the_declared_endpoint_only(

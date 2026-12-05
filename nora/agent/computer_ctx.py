@@ -18,7 +18,6 @@ from nora.agent.catalog.surface import _AUDIT_TASKS
 from nora.agent.toolkit.results import _audit_safe, _record
 from nora.domain.computer import (
     ComputerToolSettings,
-    computer_dm_scope,
     computer_unit_scope,
 )
 from nora.domain.computer_events import (
@@ -46,16 +45,14 @@ def _cctx__resolve_scope(c):
     c.computer_platform = c.room.platform if c.room is not None else ""
     if c.room is None:
         c.bound_computer_scope = ""
-    elif c.conversation_type == "group":
-        c.computer_unit = c._unit()
-        c.bound_computer_scope = computer_unit_scope(c.computer_unit) if c.computer_unit else ""
-    else:
-        c._dm_scope_id = (
-            c.computer_dm_scope_for(c.computer_platform, c.bound_conversation_id)
-            if c.computer_dm_scope_for is not None
-            else None
+    elif c.computer_scope_for is not None:
+        c.bound_computer_scope = c.computer_scope_for(
+            c.computer_platform, c.bound_conversation_id, c.conversation_type,
+            supplied_unit=c.supplied_unit,
         )
-        c.bound_computer_scope = computer_dm_scope(c._dm_scope_id) if c._dm_scope_id else ""
+    else:
+        unit = c._unit() if c.conversation_type == "group" else None
+        c.bound_computer_scope = computer_unit_scope(unit) if unit else ""
 
     def _computer_dirty() -> None:
         """A mutating segment landed: the context block's cache must re-read"""
@@ -512,7 +509,7 @@ def build_computer_ctx(deps):
         computer=deps.computer,
         computer_admission=deps.computer_admission,
         computer_context_invalidate=deps.computer_context_invalidate,
-        computer_dm_scope_for=deps.computer_dm_scope_for,
+        computer_scope_for=deps.computer_scope_for,
         computer_events=deps.computer_events,
         computer_leases=deps.computer_leases,
         computer_sessions=deps.computer_sessions,
@@ -527,6 +524,7 @@ def build_computer_ctx(deps):
         room=deps.room,
         subagent_job=deps.subagent_job,
         _unit=deps._unit,
+        supplied_unit=deps.supplied_unit,
         bound_conversation_id=deps.bound_conversation_id,
         now_fn=deps.now_fn,
     )

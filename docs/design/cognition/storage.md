@@ -24,7 +24,7 @@ rebuildable; it is never the truth.
 | entities | one table | admitted, merged, retired |
 | claims | one table | revisions append; a stale base is refused |
 | intentions | one table | revisions append; ended with its outcome, and with a closed-by edge to its witness wherever its condition has one (a deadline ending has none: verify records the clock instant) |
-| registry | one row per graph row: its id, kind and unit | written with the row |
+| registry | one row per graph row: its id, kind, table and unit | written with the row |
 | edges | **one table for every edge between any two rows**, citations included | revisions append |
 
 Every table carries the planes under the same names and meanings: identity,
@@ -55,7 +55,8 @@ is in.
   coverage**, never as observed absence; a condition over it evaluates
   unknown.
 - A forget request from a person hides at once what it names from rendering and
-  retrieval; physical deletion follows the source's horizon or the request's
+  retrieval, in every later read, a restore or replay of an earlier moment
+  included; physical deletion follows the source's horizon or the request's
   own terms.
 - Aggregates rebuild from what remains, at their watermark.
 - Working state ends by its own conditions: an intention's drop-when, deadline
@@ -63,9 +64,30 @@ is in.
 
 ## Access
 
-- Retrieval walks the edge table from scoped anchors and loads current rows
-  from their tables ([loop](loop.md)).
-- The unit is applied before any ranking or walk.
+- Reads reach rows by five indexed paths:
+  - the registry by id, which names the row's kind and table;
+  - the edge table by endpoint, type and time;
+  - the search index by text and vector, carrying the unit and the scope,
+    lifecycle and time planes that narrow its candidates;
+  - keyed lookups and ranges on a kind's or a source's table, such as
+    admitted entity pointers, a room's open intentions, the reviews now due,
+    earlier verdicts of the same class, a revision's successor, a subject's
+    or room's items over a time range, or the inputs no replay receipt covers
+    yet;
+  - recorded history by unit, row identity and the system time each version
+    was held, for a read as of a past moment or over a system-time range.
+- A table's planes are read as its own columns; a row's content is read only
+  once it is selected. The search index is derived; the canonical tables stay
+  the truth for full scope checks and content.
+- Every read of registered graph state goes through the
+  [query engine](query-engine.md). Code's
+  operational and evidence reads (compute, condition matching, waking and
+  schedule admission, verify, grade admission, delivery arbitration) open the
+  rows they name and the bounded ranges they need, such as one source's
+  health over a window. They never assemble a subgraph.
+- Work over a whole range (backfill, rebuild, restore, retention, export,
+  replay coverage) is a declared job outside any pass, paged and measured as
+  one; no pass invokes it.
 - Only code writes. Model proposals reach a table only through admission.
 
 ## Why this shape

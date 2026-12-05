@@ -70,6 +70,7 @@ _BLOCK = re.compile(
 _PRESENTATION = re.compile(r"^<([a-z_]+)([^\n>]*?)\s*/>$", re.MULTILINE)
 _OF = re.compile(r'\sof="([^"]+)"')
 _UNAVAILABLE = re.compile(r'\bstatus="unavailable"')
+_CAUSE = re.compile(r'\bcause="([^"]+)"')
 
 
 def blocks_of(prefill_text: str) -> dict[str, str]:
@@ -166,13 +167,36 @@ class BlockDiff:
     missing: tuple[str, ...]
     #: rendered from the restore, absent from the turn
     extra: tuple[str, ...]
-    #: blocks that report `status="unavailable"` on either side
+    #: blocks that report `status="unavailable"` on either side, with the
+    #: side and the read's stated cause
     unavailable: tuple[str, ...]
 
     @property
     def equal(self) -> bool:
         return (bool(self.compared)
                 and not (self.differs or self.missing or self.extra or self.unavailable))
+
+
+def _unavailable_cause(block_text: str) -> str | None:
+    opening = _opening_tag(block_text)
+    if not _UNAVAILABLE.search(opening):
+        return None
+    cause = _CAUSE.search(opening)
+    return cause.group(1) if cause else "cause_unstated"
+
+
+def _unavailable_labels(
+    names: set[str], recorded: Mapping[str, str], restored: Mapping[str, str],
+) -> tuple[str, ...]:
+    labels = []
+    for name in sorted(names):
+        sides = []
+        for side, blocks in (("recorded", recorded), ("restore", restored)):
+            if name in blocks and (cause := _unavailable_cause(blocks[name])) is not None:
+                sides.append(f"{side}: {cause}")
+        if sides:
+            labels.append(f"{name}({', '.join(sides)})")
+    return tuple(labels)
 
 
 def compare_blocks(recorded: Mapping[str, str], restored: Mapping[str, str]) -> BlockDiff:
@@ -188,8 +212,5 @@ def compare_blocks(recorded: Mapping[str, str], restored: Mapping[str, str]) -> 
         )),
         missing=tuple(sorted(n for n in names if n in recorded and n not in restored)),
         extra=tuple(sorted(n for n in names if n in restored and n not in recorded)),
-        unavailable=tuple(sorted(
-            n for n in names
-            if (n in recorded and _UNAVAILABLE.search(_opening_tag(recorded[n])))
-            or (n in restored and _UNAVAILABLE.search(_opening_tag(restored[n]))))),
+        unavailable=_unavailable_labels(names, recorded, restored),
     )

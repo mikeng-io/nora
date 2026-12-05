@@ -162,6 +162,38 @@ async def test_the_explicit_message_must_come_from_the_awaited_person(engine):
     )[matching]["graph_id"]
 
 
+async def test_historical_identity_event_requires_a_message_after_the_intention(engine):
+    before = _AT - timedelta(seconds=1)
+    after = _AT + timedelta(seconds=1)
+    now = before
+    registration = _registration(clock=lambda: now)
+    writer = _Writer(engine, registration)
+    store = SqlRecordStore(engine, registration=registration)
+    text = "I accept the generated option."
+    message = replace(writer._message(), body=text)
+    prior = await store.append(
+        message=replace(message, timestamp=int(before.timestamp() * 1000)), person_id=_PERSON,
+    )
+    await _intention(engine, "waiting", "identity_event", {
+        "identity_id": _PERSON, "platform": "signal", "room": _ROOM, "text": text,
+    }, asserted_at=_AT)
+    await _health(engine, "signal", "up", at=before)
+    now = after
+    engine.update_execution_options(semantic_clock=lambda: now)
+    matcher = condition_matcher(engine)
+    await matcher.run_once()
+    assert await _endings(engine) == {"waiting": None}
+
+    later = await store.append(
+        message=replace(message, timestamp=int(after.timestamp() * 1000)), person_id=_PERSON,
+    )
+    await matcher.run_once()
+    assert await _endings(engine) == {"waiting": "achieved"}
+    rows = await _rows(engine, MESSAGES)
+    assert (await _edges(engine))["waiting"]["dst_id"] == rows[later]["graph_id"]
+    assert rows[later]["graph_id"] != rows[prior]["graph_id"]
+
+
 async def _head(engine, operation: Operation, state: str):
     store = SqlObservationStore(engine, registration=_registration())
     await store.append(

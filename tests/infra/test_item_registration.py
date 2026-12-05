@@ -99,7 +99,7 @@ class _FixedRevisions:
         return _REVISIONS.copy()
 
 
-def _registration(*, multiple: bool = False) -> SqlItemRegistration:
+def _registration(*, multiple: bool = False, clock=None) -> SqlItemRegistration:
     owner = PersonRef(_PERSON, "Generated")
     people = Persons(
         {_PERSON: owner}, {("signal", _AUTHOR): _PERSON},
@@ -114,7 +114,7 @@ def _registration(*, multiple: bool = False) -> SqlItemRegistration:
     policy = Policy(
         rooms, _by_id={(c.platform, key): c for c in rooms for key in c.ids},
     )
-    return SqlItemRegistration(RegistrationScope(policy, people), _FixedRevisions())
+    return SqlItemRegistration(RegistrationScope(policy, people), _FixedRevisions(), clock=clock)
 
 
 @pytest.fixture
@@ -287,6 +287,7 @@ async def test_item_writer_registers_with_its_planes(engine: AsyncEngine, name: 
     source = ITEM_SOURCES[name]
     assert row["unit"] == _UNIT
     assert registered["kind"] == row["kind"] == "item"
+    assert registered["table_name"] == name
     assert registered["state"] == row["state"] == "live"
     assert row["basis"] == "observed"
     assert (row["exposure"], row["writer"]) == (source.exposure, source.writer)
@@ -322,6 +323,7 @@ async def test_executor_writer_registers_with_its_pass_planes(
 
     assert (row["unit"], row["origin_room"], row["identities"]) == (_UNIT, _ROOM, [_PERSON])
     assert registered["kind"] == row["kind"] == "item"
+    assert registered["table_name"] == name
     assert registered["state"] == row["state"] == "live"
     assert row["basis"] == "observed"
     assert row["valid_from"] == row["occurred_at"]
@@ -476,6 +478,22 @@ async def test_one_item_per_observing_unit(engine: AsyncEngine, name: str) -> No
             network="instagram", since=datetime(1970, 1, 1, tzinfo=UTC),
         )
         assert len(calls) == 1
+
+
+async def test_a_source_health_row_is_a_graph_item_that_raises_no_stimulus(
+    engine: AsyncEngine,
+) -> None:
+    await _Writer(engine, _registration()).write("source_health")
+    await _Writer(engine, _registration()).write("social_item")
+    table = METADATA.tables["source_health"]
+    async with engine.connect() as conn:
+        graph_id = (await conn.execute(sa.select(table.c.graph_id))).scalar_one()
+        registered = (await conn.execute(
+            sa.select(REGISTRY.c.id).where(REGISTRY.c.id == graph_id),
+        )).scalar_one_or_none()
+        sources = (await conn.execute(sa.select(GRAPH_STIMULUS.c.source))).scalars().all()
+    assert graph_id is not None and registered == graph_id
+    assert sources == ["social_item"]
 
 
 async def test_a_person_item_raises_a_stimulus_and_nora_s_own_item_raises_none(

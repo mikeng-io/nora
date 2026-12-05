@@ -9,8 +9,8 @@
   {
     "name": "major 2: a hidden message is returned by the reference read",
     "file": "nora/infra/sql/audit.py",
-    "old": "hidden: sa.ColumnElement[bool] = MESSAGES.c.hidden_at.is_(None)",
-    "new": "hidden: sa.ColumnElement[bool] = sa.true()",
+    "old": "hidden = sa.and_(MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))",
+    "new": "hidden = graph_visible(MESSAGES)",
     "target": "tests/infra/test_record_query.py::test_by_refs_never_returns_a_message_the_withdrawal_cascade_hid"
   },
   {

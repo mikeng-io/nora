@@ -1,0 +1,51 @@
+[
+  {
+    "name": "the bridge ignores declared action outcomes",
+    "file": "nora/subject/bridge_stubs.py",
+    "old": "            if action[\"op\"] in outcomes:\n                return ActionReply(outcomes[action[\"op\"]])\n",
+    "new": "",
+    "target": "tests/integration/subject/test_bridge_stub_actions.py::test_declared_reaction_uncertain_reaches_the_tool tests/integration/subject/test_bridge_stub_actions.py::test_declared_send_rejected"
+  },
+  {
+    "name": "an undeclared action loses its confirmed default",
+    "file": "nora/subject/bridge_stubs.py",
+    "old": "return ActionReply(\"confirmed\", platform_ms=clock_ms())",
+    "new": "return ActionReply(\"rejected\")",
+    "target": "tests/integration/subject/test_bridge_stub_actions.py::test_undeclared_send_is_confirmed"
+  },
+  {
+    "name": "the declared outcome takes precedence over a down transport",
+    "file": "nora/subject/bridge_stubs.py",
+    "old": "if self.transports.get(\"signal\", \"up\") != \"up\":\n                return ActionReply(\"rejected\", kind=\"transport\", message=\"Signal is not up\")",
+    "new": "if self.transports.get(\"signal\", \"up\") != \"up\" and action[\"op\"] not in outcomes:\n                return ActionReply(\"rejected\", kind=\"transport\", message=\"Signal is not up\")",
+    "target": "tests/integration/subject/test_bridge_stub_actions.py::test_transport_rejection_precedes_a_declared_outcome"
+  },
+  {
+    "name": "the case accepts a platform without an action executor",
+    "file": "nora/subject/case_world.py",
+    "old": "actions = _object(value, set(), {\"signal\"})",
+    "new": "actions = _object(value, set(), {\"signal\", \"discord\", \"unknown\"})",
+    "target": "tests/unit/test_eval_case.py::test_world_refuses_invalid_action_declarations_at_load[platform] tests/unit/test_eval_case.py::test_world_refuses_invalid_action_declarations_at_load[no-executor]"
+  },
+  {
+    "name": "the case accepts an op outside the bridge vocabulary",
+    "file": "nora/subject/case_world.py",
+    "old": "outcomes = _object(actions[\"signal\"], set(), set(SIGNAL_OPS))",
+    "new": "outcomes = _object(actions[\"signal\"], set(), set(SIGNAL_OPS) | {\"unknown\"})",
+    "target": "tests/unit/test_eval_case.py::test_world_refuses_invalid_action_declarations_at_load[op]"
+  },
+  {
+    "name": "the case accepts an outcome outside the declared states",
+    "file": "nora/subject/case_world.py",
+    "old": "    if any(state not in (\"rejected\", \"uncertain\") for state in outcomes.values()):\n        raise ValueError(\"invalid world action outcome\")\n",
+    "new": "",
+    "target": "tests/unit/test_eval_case.py::test_world_refuses_invalid_action_declarations_at_load"
+  },
+  {
+    "name": "an actions-only world does not require a per-case proof",
+    "file": "tests/architecture/test_eval_cases_are_proven.py",
+    "old": "or world.handles or world.actions",
+    "new": "or world.handles",
+    "target": "tests/architecture/test_eval_cases_are_proven.py::test_a_per_case_trigger_without_its_proof_turns_the_gate_red[actions]"
+  }
+]

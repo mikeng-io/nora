@@ -394,11 +394,11 @@ def test_the_blocks_own_attributes_come_first_and_its_framing_last():
     block's identity in the same two places in every block it is ever handed.
     """
     rendered = ContextBlock(
-        name="peer_card", order=10,
-        attrs=(("person", "Grant"),),
+        name="notes", order=10,
+        attrs=(("title", "Grant"),),
         body=compose_fixture("- likes espresso"),
     ).render()
-    assert rendered.startswith('<peer_card person="Grant" description="')
+    assert rendered.startswith('<notes title="Grant" description="')
     assert rendered.index('description="') < rendered.index("\n")
 
 

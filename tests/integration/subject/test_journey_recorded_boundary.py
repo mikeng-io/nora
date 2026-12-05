@@ -50,9 +50,11 @@ RECORDING = {
         "bridge": [{"method": "GET", "path": "/v1/self",
                     "response": {"status": 200, "json": {
                         "primary": "+85290000001", "aliases": []}}},
-                   {"method": "GET", "path": "/v1/groups",
-                    "response": {"status": 200, "json": [
-                        {"id": "g1", "members": [["+852111"], ["+852222"]]}]}}],
+                   {"method": "POST", "path": "/v1/reads",
+                    "response": {"status": 200, "json": {
+                        "available": True,
+                        "members": [{"number": "+852111"}, {"number": "+852222"}],
+                        "observed_ms": 1}}}],
     },
 }
 
@@ -109,11 +111,12 @@ async def test_the_declared_recording_serves_history_and_the_real_action_seam(
                         bound.platforms.signal.base_url + "/v1/self") as r:
                     assert r.status == 200
                     assert (await r.json())["primary"] == "+85290000001"
-                async with client.get(
-                        bound.platforms.signal.base_url + "/v1/groups") as r:
+                async with client.post(
+                        bound.platforms.signal.base_url + "/v1/reads",
+                        json={"op": "roster", "params": {"conversation_id": "g1"}}) as r:
                     assert r.status == 200
-                    assert (await r.json()) == [
-                        {"id": "g1", "members": [["+852111"], ["+852222"]]}]
+                    assert (await r.json())["members"] == [
+                        {"number": "+852111"}, {"number": "+852222"}]
                 async with client.post(
                         bound.platforms.signal.base_url + "/v1/actions",
                         json=_send("generated-action-1", rid)) as r:
@@ -172,7 +175,7 @@ async def test_a_mismatched_request_is_a_named_error_after_the_caught_500(
         async with plan.open(clean_pg_url) as env:
             async with aiohttp.ClientSession() as client:
                 signal = env.urls["platforms.signal.base_url"]
-                async with client.get(signal + "/v1/groups") as r:
+                async with client.get(signal + "/v1/no-such-read") as r:
                     assert r.status == 500
                 async with client.get(signal + "/v1/self") as r:
                     assert r.status == 200
@@ -222,9 +225,12 @@ async def test_each_open_gets_independent_consumption_state(
     async with plan.open(clean_pg_url) as env:
         async with aiohttp.ClientSession() as client:
             signal = env.urls["platforms.signal.base_url"]
-            for path in ("/v1/self", "/v1/groups"):
-                async with client.get(signal + path) as r:
-                    assert r.status == 200
+            async with client.get(signal + "/v1/self") as r:
+                assert r.status == 200
+            async with client.post(
+                    signal + "/v1/reads",
+                    json={"op": "roster", "params": {"conversation_id": "g1"}}) as r:
+                assert r.status == 200
         env.check()
     with pytest.raises(EvidenceError, match="external_response_not_consumed"):
         async with plan.open(clean_pg_url) as env:
@@ -437,3 +443,121 @@ async def test_journey_spans_export_after_isolation_without_opening_the_sink(
     stage, = [s for s in spans if s.name == "journey.stage"]
     assert stage.parent_span_id == root.span_id
     assert stage.trace_id == root.trace_id
+
+
+async def test_a_journey_world_serves_signal_reads_and_keeps_actions(
+        clean_pg_url, tmp_path, monkeypatch):
+    """One generated cohort case through `experiment_for` and its task: the
+    world owns the Signal roster read, and the production journey opening
+    wires the real action/RPC routes ahead of the world's catch-all."""
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+    monkeypatch.setenv("NORA_BRIDGE_TOKEN", "generated-token")
+    import nora.platform.registry as registry
+    from nora.subject.obtain import _DEFAULT_IDENTITY
+    from nora.testing.causal_protocol import CAUSAL_TIMING
+    from tests.integration.subject.test_case_world import (
+        _journey_world,
+        _report_cause,
+        _run_journey_cli,
+        _self_row,
+    )
+
+    monkeypatch.setattr(registry, "_BRIDGE_IDENTITY_WAIT_SECONDS", 0.2)
+    policy = (default_policy(("signal", "g1"), unit="generated-unit")
+              .replace('persons = "*"', 'persons = ["miles_novak"]')
+              + "home_room = true\nproactive = true\n")
+    services = _journey_world([
+        _self_row(),
+        {"method": "GET", "path": "/v1/health",
+         "response": {"status": 200, "json": {"ok": True}}},
+        {"method": "POST", "path": "/v1/reads", "match": {"op": "roster"},
+         "unavailable": "the rehearsal has no roster evidence"},
+    ], policy=policy, overrides={
+        "cognition.quiet_seconds": 0.5,
+        **CAUSAL_TIMING,
+    })
+    assert services.identity == _DEFAULT_IDENTITY
+    steps = [{"send": "generated input", "tagged": True}]
+    action_replies = []
+    import dataclasses
+
+    from evals.rebuilt.entry import ENTRY_POINTS
+
+    port = ENTRY_POINTS["autonomous_journey"]
+    drive = port.drive
+
+    async def drive_then_act(*args, **kwargs):
+        outcome = await drive(*args, **kwargs)
+        subject = args[0]
+        engine = create_sql_engine(subject.database_url)
+        try:
+            rid = await _pending_row(SqlBridgeStore(engine))
+            async with aiohttp.ClientSession() as client:
+                async with client.post(
+                        subject.cfg.platforms.signal.base_url + "/v1/reads",
+                        json={"op": "roster",
+                              "params": {"conversation_id": "g1"}}) as response:
+                    assert response.status == 503
+                async with client.post(
+                        subject.cfg.platforms.signal.base_url + "/v1/actions",
+                        json=_send("generated-world-action", rid)) as response:
+                    action_replies.append((response.status, await response.json()))
+        finally:
+            await engine.dispose()
+        return outcome
+
+    monkeypatch.setitem(
+        ENTRY_POINTS, "autonomous_journey",
+        dataclasses.replace(port, drive=drive_then_act))
+    _cli, retained, _evidence = await _run_journey_cli(
+        tmp_path, clean_pg_url, "actions", services, steps)
+    verdict, states = _report_cause(retained)
+    assert verdict["label"] == "ERROR", verdict
+    assert states["nora.effects"]["cause"] == "external_response_unavailable", states
+    log = services.external.request_log
+    assert any(row["path"] == "/v1/reads" for row in log), log
+    assert any(row["path"] == "/v1/actions" for row in log), log
+    assert any(row["path"] == "/api/v1/rpc" for row in log), log
+    assert action_replies and action_replies[0][0] == 200, action_replies
+    assert action_replies[0][1]["state"] == "confirmed", action_replies
+    assert services.daemon is not None and services.daemon.rpc_calls == ["send"]
+    assert services.daemon.groups == []
+
+
+def test_a_journey_refuses_signal_in_both_generated_and_world():
+    """The same disjointness positional playback has: generated Signal cannot
+    silently override a binding the world declared."""
+    from nora.subject.case_world import CaseWorld
+
+    world = CaseWorld({
+        "bindings": {"platforms.signal.base_url": "bridge"},
+        "endpoints": {"bridge": []},
+    })
+    with pytest.raises(ValueError, match="generated bindings"):
+        JourneyServices(policy=default_policy(("signal", "g1")), external=world,
+                        generated_bindings=("platforms.signal.base_url",))
+
+
+def test_a_behavioral_journey_refuses_a_world_with_generated_signal():
+    """Even disjoint bindings refuse at preflight: a behavioral draw cannot
+    pair world evidence with the generated bridge's hard-coded roster."""
+    from evals.journey_cohort import bound_journey_services
+    from evals.measurement import BEHAVIORAL
+    from nora.subject.case_world import CaseWorld
+    from nora.subject.model_gateway import ModelGateway
+
+    world = CaseWorld({
+        "bindings": {"platforms.discord.base_url": "discord"},
+        "endpoints": {"discord": []},
+    })
+    gateway = ModelGateway(upstream="http://127.0.0.1:9/v1",
+                           models=frozenset({"nora", "alpha", "beta"}))
+    plan = JourneyServices(
+        policy=default_policy(("signal", "g1")), judge_models=("alpha", "beta"),
+        model_gateway=gateway, external=world,
+        generated_bindings=("platforms.signal.base_url",))
+    case = SimpleNamespace(name="generated-behavioral")
+    with pytest.raises(ValueError, match="generated Signal"):
+        bound_journey_services("autonomous_journey", [case],
+                               {"generated-behavioral": plan},
+                               judges=("alpha", "beta"), measurement=BEHAVIORAL)

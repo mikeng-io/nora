@@ -110,6 +110,7 @@ from nora.config import Config
 from nora.config_reload import ReloadFiles
 from nora.doctrine.loader import Doctrine, DoctrineStore
 from nora.domain.computer_exports import ComputerExportStore
+from nora.domain.computer_vms import ScopedEndpoint
 from nora.domain.documents import DocumentStore, RoomKey
 from nora.domain.media_join import MediaJoin
 from nora.domain.ports import (
@@ -395,7 +396,7 @@ async def build_dependencies(
     *,
     clock: Callable[[], datetime] = wall_clock,
     operational_clock: Callable[[], datetime] | None = None,
-    include_graph_reads: bool = True,
+    eval_computer: ScopedEndpoint | None = None, graph_read_timeout_seconds: float | None = None,
 ) -> Dependencies:
     """Build the process graph from cfg and return its runtime Dependencies.
 
@@ -406,23 +407,21 @@ async def build_dependencies(
     `clock` sets the time that passes see. `operational_clock` defaults to it
     and drives deadlines, leases and idle expiry. The eval subject can freeze
     the time a pass sees while maintenance uses wall time.
-
     **Startup failure closes what it built.** Each acquisition registers
     with the `StartupOwner` before the next `await`; a raise or a cancel
     unwinds it in shutdown order and the ORIGINAL error propagates. A
     returned `Dependencies` transfers ownership to `close_dependencies`.
     """
     return await StartupOwner.run(
-        _compose_dependencies, cfg,
-        clock=clock, operational_clock=operational_clock,
-        include_graph_reads=include_graph_reads)
+        _compose_dependencies, cfg, clock=clock, operational_clock=operational_clock,
+        eval_computer=eval_computer, graph_read_timeout_seconds=graph_read_timeout_seconds,
+    )
 
 
 async def _compose_dependencies(
     cfg: Config, *, clock: Callable[[], datetime],
-    operational_clock: Callable[[], datetime] | None,
-    include_graph_reads: bool,
-    owner: StartupOwner,
+    operational_clock: Callable[[], datetime] | None, eval_computer: ScopedEndpoint | None,
+    graph_read_timeout_seconds: float | None, owner: StartupOwner,
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
@@ -449,8 +448,8 @@ async def _compose_dependencies(
     persons = _stores_identity.persons
     reload_files: ReloadFiles = _stores_identity.reload_files
     _stores_backend = await identity_backend(
-        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons,
-        owner=owner)
+        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner,
+        semantic_clock=None if clock is wall_clock else clock)
     engine = _stores_backend.database.engine
     _stores_managed = _stores_backend.managed
     access = _stores_backend.access
@@ -478,13 +477,12 @@ async def _compose_dependencies(
         allowlist=allowlist, background=lambda: background, cfg=cfg,
         clock=clock, compute_jobs=compute_jobs,
         computer_context=lambda: computer_context, engine=engine,
-        metrics=metrics, op_clock=op_clock, owner=owner,
+        metrics=metrics, op_clock=op_clock, owner=owner, eval_computer=eval_computer,
     )
     browser_manager = _computer.browser_manager
     computer = _computer.computer
     computer_admission = _computer.computer_admission
     computer_context = _computer.computer_context
-    computer_dm_scope_for = _computer.computer_dm_scope_for
     computer_events = _computer.computer_events
     computer_leases = _computer.computer_leases
     computer_probe = _computer.computer_probe
@@ -529,8 +527,8 @@ async def _compose_dependencies(
     document_service = _documents_service.document_service
     documents_context = _documents_service.documents_context
     _subagents_subjects = _subagents_wire.subjects(
-        cfg=cfg, compute_jobs=compute_jobs, document_service=document_service, metrics=metrics
-    )
+        cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service,
+        metrics=metrics)
     subagents_context = _subagents_subjects.subagents_context
     _media_join = _media_wire.join(cfg=cfg, media_objects=media_objects, metrics=metrics)
     media_join = _media_join.media_join
@@ -601,7 +599,6 @@ async def _compose_dependencies(
     presence_reader = _platforms_policies.presence_reader
     rosters = _platforms_policies.rosters
     room_commands = _people_wire.room_management(_stores_managed.services, rosters=rosters)
-
     onboarding_runner = onboarding(
         cfg=cfg, managed_services=_stores_managed.services,
         discord_control=discord_control, discord_token=discord_token).onboarding
@@ -778,18 +775,16 @@ async def _compose_dependencies(
     profile_reader = _memory_wire.pass_assembler(engine, access, lineage, None, None)
     engagement_graph = EngagementGraph(
         access, _memory_wire.message_graph_ids(engine), profile_reader,
+        timeout_seconds=12 if graph_read_timeout_seconds is None else graph_read_timeout_seconds,
     )
-    graph_reads = (
-        _memory_wire.configured_graph_reads(cfg, engine, access, lineage)
-        if include_graph_reads else None
-    )
+    graph_reads = _memory_wire.configured_graph_reads(cfg, engine, access, lineage)
     _agent_registry = build_registry(
         allowlist=allowlist, blobs=blobs,
         browser=browser, browser_manager=browser_manager,
         cfg=cfg,
         clock=clock, computer=computer, computer_admission=computer_admission,
         computer_context=computer_context,
-        computer_dm_scope_for=computer_dm_scope_for, computer_events=computer_events,
+        computer_scope_for=computer_scope_for, computer_events=computer_events,
         computer_exports=computer_exports, computer_leases=computer_leases,
         computer_sessions=computer_sessions, computer_settings=computer_settings,
         content_checks=content_checks,
@@ -954,7 +949,7 @@ async def _compose_dependencies(
     )
     fire_path = _fire_path.fire_path
     proactive_poller = build_proactive(
-        _memory_wire, engine, cfg.heartbeat, op_clock, slots,
+        _memory_wire, engine, cfg.heartbeat, clock, slots,
         FireRoom(access, audit, persons_view, quote_window, presence_reader, allowlist,
                  registry.adapters, rosters, preview_source),
         FireAgent(proactive_runner, tool_registry, doctrine_store, cfg.doctrine.canary,
@@ -1028,7 +1023,7 @@ async def _compose_dependencies(
         model_client_for=model_client_for,
         persons=persons_view,
         route_model=route_model,
-        slots=slots,
+        slots=slots, clock=None if clock is wall_clock else clock,
     )
     gate = _fire_gate.gate
     participation_trigger = _fire_gate.participation_trigger
@@ -1057,7 +1052,7 @@ async def _compose_dependencies(
         registry=registry,
         slots=slots,
         owner=owner,
-        room_command=room_commands.is_command,
+        room_command=room_commands.is_command, clock=None if clock is wall_clock else clock,
     )
     bridge_runtime = _bridge_runtime.bridge_runtime
     _dreamer_wiring = enabled(
@@ -1107,8 +1102,7 @@ async def _compose_dependencies(
     computer_sweeper = _computer_sweeper.computer_sweeper
     return Dependencies(
         config_reload=reload_files, discord_control=discord_control,
-        audit=audit,
-        persons=persons_view, access=access,
+        audit=audit, persons=persons_view, access=access,
         managed_services=_stores_managed.services, managed_session=_stores_managed.session,
         managed_link_delivery=link_delivery,
         metrics=metrics,
@@ -1188,8 +1182,9 @@ async def _compose_dependencies(
         social_poller=social_poller,
         social_perception=social_perception,
         story_expiry=story_expiry,
-        graph_observe=graph_observe(engine, op_clock, metrics, fetch_client or search_client,
-            analytics=cfg.analytics, room_slots=WakeRoomSlots(policy, slots)),
+        graph_observe=graph_observe(engine, clock, metrics, fetch_client or search_client,
+            operational_clock=op_clock, analytics=cfg.analytics,
+            room_slots=WakeRoomSlots(policy, slots)),
         memory_embed=(
             MemoryEmbedWorker(
                 engine,
@@ -1197,7 +1192,7 @@ async def _compose_dependencies(
                 model=fingerprint(cfg.memory.index.embedder_model),
                 model_file=model_file(cfg.memory.index.embedder_model),
                 batch=cfg.memory.index.embed_batch,
-                metrics=metrics,
+                metrics=metrics, units=allowlist.unit_workspaces,
             )
             if cfg.memory.index.embed
             else None

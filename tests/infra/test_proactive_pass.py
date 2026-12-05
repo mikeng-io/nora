@@ -1,5 +1,7 @@
 """The proactive occasion through the real graph, tool surface and debrief."""
 
+import contextlib
+import re
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -16,6 +18,7 @@ from nora.app.graph_observe import graph_observe
 from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire
 from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
 from nora.doctrine.loader import DoctrineStore
+from nora.domain.block_types import BLOCK_TYPES
 from nora.domain.ports import SendResult
 from nora.domain.quote_window import QuoteWindow
 from nora.domain.tag_trace import TagTrace
@@ -72,6 +75,14 @@ class ScriptedRunner:
 
 
 def setup(scenario, runner, *answers, proactive=True, sender=None, now=NOW, room_slots=None):
+    def unbounded_timeout(_seconds: float):
+        runner.fire_timeouts = getattr(runner, "fire_timeouts", 0) + 1
+        return contextlib.nullcontext()
+
+    async def immediate_wait_for(awaitable, **_kwargs):
+        runner.settlement_waits = getattr(runner, "settlement_waits", 0) + 1
+        return await awaitable
+
     rooms = tuple(replace(room, proactive=proactive) for room in scenario.policy.rooms())
     policy = Policy(rooms, _by_id={(room.platform, room.primary_id): room for room in rooms})
     scenario = replace(scenario, policy=policy)
@@ -94,6 +105,7 @@ def setup(scenario, runner, *answers, proactive=True, sender=None, now=NOW, room
     agent = FireAgent(
         runner, registry, DoctrineStore(Path("nora/doctrine"), metrics=metrics),
         "fixture-canary", "Nora", 16, {}, False, 4, metrics, debrief.revisions, None, None,
+        timeout=unbounded_timeout, wait_for=immediate_wait_for,
     )
     turn = ProactiveFire(room, agent, _assembler(scenario), claims, acts, debrief,
                          wire.delivery_arbitration(scenario.engine, policy), lambda: now)
@@ -122,8 +134,13 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     offsets = []
     for part in order:
         offsets.append(prompt.index(part, offsets[-1] + 1 if offsets else 0))
-    for block in ("<peer_card", "<standing", "<notes", "<past_facts", "<peer_history"):
+    for block in ("<peer_card", "<notes", "<past_facts", "<peer_history"):
         assert block not in prompt
+    # `standing` names the graph's block, so pin it to the graph's description and due intention.
+    assert len(re.findall(r"<standing\b", prompt)) == 1
+    [standing] = re.findall(r"<standing\b[^>]*>.*?</standing>", prompt, re.S)
+    assert BLOCK_TYPES["standing"].description in standing
+    assert re.search(r"(?m)^intention: scheduled \|", standing)
     assert request["doctrine"].sha256
 
 
@@ -199,6 +216,8 @@ async def test_the_proactive_surface_moves_its_trigger_with_a_shown_item(scenari
     runner = ScriptedRunner((("intention_commit", {"operations": [move]}),))
     poller, _, _ = setup(scenario, runner, [])
     await poller.poll()
+    assert runner.fire_timeouts == 1
+    assert runner.settlement_waits == 1
     [outcome] = runner.results
     assert outcome["status"] == "ok", outcome
     intentions = await _rows(scenario.engine, INTENTION)
@@ -238,8 +257,8 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
         "now", "online_now", "parking_status", "place_info", "reaction_send",
         "reverse_geocode", "room_list", "room_read", "route", "routine_read", "saved_places",
         "search_gifs", "send_gif", "send_reply", "transit", "version_list",
-        "version_read", "weather", "web_fetch", "web_search", "where_been", "where_is", "x_read",
-        "x_search",
+        "version_read", "weather", "web_fetch", "web_search", "where_been", "where_is", "who_said",
+        "x_read", "x_search",
     }
 
 
@@ -561,6 +580,8 @@ async def test_migrated_series_delivers_the_remaining_anchored_occurrences(scena
         runner = ScriptedRunner((_SEND,))
         worker, _, _ = setup(scenario, runner, [], sender=sender, now=due)
         await worker.poll()
+        assert runner.fire_timeouts == 1
+        assert runner.settlement_waits == 1
         await matcher.run_once()
         [saved] = (await _rows(scenario.engine, INTENTION)).values()
         assert saved["state"] == ("open" if due == SERIES_PENDING else "ended")

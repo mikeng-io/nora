@@ -104,7 +104,7 @@ async def test_real_app_bridge_admission_settles_before_cancellation(
     cfg = build_config(spec)
     requests, actions, errors, owners = [], [], [], {}
     daemon = FakeSignalDaemon(sent_at_ms=int(time.time() * 1000) + 10000)
-    apps = services(cfg, requests)
+    apps = services(cfg, requests, daemon)
     if tagged:
         model = reply_service(cfg, requests, errors)
         for key in tuple(apps):

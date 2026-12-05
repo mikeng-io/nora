@@ -1,12 +1,5 @@
 [
   {
-    "name": "3 eval: the story case names no person",
-    "file": "evals/corpora/tool_selection_cognition.yaml",
-    "old": "    input: \"Miles posted 2 story frames\"\n",
-    "new": "    input: \"a member of room A posted 2 story frames\"\n",
-    "target": "tests/unit/test_tool_selection_cognition_corpus.py::test_no_real_name_or_quoted_message_appears_in_any_case_input"
-  },
-  {
     "name": "4 helper: the opt-out leaves out the current id only",
     "file": "nora/infra/sql/social_stream.py",
     "old": "    return SqlSocialStreamStore(\n        engine, opted_out=LiveSet(persons.social_off_ids), metrics=metrics,\n        registration=registration,\n    )\n",

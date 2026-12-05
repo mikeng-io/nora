@@ -58,8 +58,8 @@ def _deny():
     )
 
 
-def _scanner(allow=None, placeholders=None):
-    return P.Scanner(_deny(), allow or P.Allowlist(), placeholders or set())
+def _scanner(allow=None, placeholders=None, meter=None):
+    return P.Scanner(_deny(), allow or P.Allowlist(), placeholders or set(), meter=meter)
 
 
 def _rules(text: str, sc=None) -> list[str]:
@@ -73,20 +73,11 @@ def _fullwidth(s: str) -> str:
 # ---- denylist: one real value, every spelling
 
 
-@pytest.mark.parametrize(
-    "form",
-    [
-        NAME,
-        NAME.upper(),
-        NAME.lower(),
-        f"{GIVEN.lower()}_{FAMILY.lower()}",
-        f"{GIVEN.lower()}{FAMILY}",
-        f"{GIVEN}{FAMILY}".lower(),
-        f"test_{GIVEN.lower()}_{FAMILY.lower()}_x",
-        f'"hi\\n{NAME}: ok"',
-        f"{GIVEN}-{FAMILY}",
-    ],
-)
+@pytest.mark.parametrize("form", [
+    NAME, NAME.upper(), NAME.lower(), f"{GIVEN.lower()}_{FAMILY.lower()}",
+    f"{GIVEN.lower()}{FAMILY}", f"{GIVEN}{FAMILY}".lower(),
+    f"test_{GIVEN.lower()}_{FAMILY.lower()}_x", f'"hi\\n{NAME}: ok"', f"{GIVEN}-{FAMILY}",
+])
 def test_denylist_name_every_spelling(form):
     assert "denylist:text" in _rules(f"x = {form!r}\n")
 
@@ -95,46 +86,27 @@ def test_denylist_name_needs_every_token():
     assert _rules(f"hello {GIVEN} and {_invented_word()} {FAMILY}\n") == []
 
 
-@pytest.mark.parametrize(
-    "form",
-    [
-        PHONE,
-        f"+44 {NSN[:4]} {NSN[4:]}",
-        f"+44-{NSN[:4]}-{NSN[4:]}",
-        f"+44.{NSN[:4]}.{NSN[4:]}",
-        f"0{NSN}",
-        f"(0{NSN[:4]}) {NSN[4:]}",
-        f"44{NSN}@s.whatsapp.net",
-        _fullwidth(PHONE),
-        PHONE[:6] + "\u200b" + PHONE[6:],
-    ],
-)
+@pytest.mark.parametrize("form", [
+    PHONE, f"+44 {NSN[:4]} {NSN[4:]}", f"+44-{NSN[:4]}-{NSN[4:]}", f"+44.{NSN[:4]}.{NSN[4:]}",
+    f"0{NSN}", f"(0{NSN[:4]}) {NSN[4:]}", f"44{NSN}@s.whatsapp.net", _fullwidth(PHONE),
+    PHONE[:6] + "\u200b" + PHONE[6:],
+])
 def test_denylist_phone_every_spelling(form):
     assert "denylist:number" in _rules(f'sender = "{form}"\n')
 
 
-@pytest.mark.parametrize(
-    "form",
-    [
-        UUID,
-        UUID.upper(),
-        UUID.replace("-", ""),
-        UUID.replace("-", "").upper(),
-        f"id={UUID[:8]} short",
-    ],
-)
+@pytest.mark.parametrize("form", [
+    UUID, UUID.upper(), UUID.replace("-", ""), UUID.replace("-", "").upper(),
+    f"id={UUID[:8]} short",
+])
 def test_denylist_uuid_dashless_upper_and_prefix(form):
     assert "denylist:uuid" in _rules(f"{form}\n")
 
 
-@pytest.mark.parametrize(
-    "form",
-    [
-        GID,
-        GID.replace("+", "-").replace("/", "_").rstrip("="),
-        GID.replace("+", "%2B").replace("/", "%2F").replace("=", "%3D"),
-    ],
-)
+@pytest.mark.parametrize("form", [
+    GID, GID.replace("+", "-").replace("/", "_").rstrip("="),
+    GID.replace("+", "%2B").replace("/", "%2F").replace("=", "%3D"),
+])
 def test_denylist_signal_group_every_encoding(form):
     assert "denylist:b64" in _rules(f"group={form}\n")
 
@@ -995,9 +967,23 @@ def test_expansion_is_time_boxed(monkeypatch):
 
 
 def test_a_2mb_line_of_encoded_segments_scans_in_linear_time():
-    """Four times the encoded input costs at most six times the CPU."""
+    """Four times the input uses less than six times the scan and allocation work."""
     import base64
-    import time
+    import tracemalloc
+
+    class DecodeWork:
+        def __init__(self) -> None:
+            self.characters = 0
+            self.temporary_bytes = 0
+            self.previous_live_bytes = 0
+
+        def add(self, characters: int) -> None:
+            self.characters += characters
+            # Sum temporary Python allocation peaks between work checkpoints.
+            live, peak = tracemalloc.get_traced_memory()
+            self.temporary_bytes += peak - max(live, self.previous_live_bytes)
+            self.previous_live_bytes = live
+            tracemalloc.reset_peak()
 
     segs = [
         base64.b64encode(f"plain words number {i:06d} %41 &amp; \\u0041".encode()).decode()
@@ -1006,17 +992,27 @@ def test_a_2mb_line_of_encoded_segments_scans_in_linear_time():
     line = ("x = '" + " %41 &amp; \\u0041 ".join(segs) + "'")[:2_000_000]
     assert len(line) == 2_000_000
 
-    def cpu_seconds(size):
-        scanner = _scanner()
-        t0 = time.process_time()
-        result = scanner.scan_text(line[:size] + "\n" + NAME + "\n", "f.py")
-        elapsed = time.process_time() - t0
+    def decode_work(size):
+        meter = DecodeWork()
+        scanner = _scanner(meter=meter)
+        text = line[:size] + "\n" + NAME + "\n"
+        tracemalloc.start()
+        try:
+            result = scanner.scan_text(text, "f.py")
+        finally:
+            tracemalloc.stop()
         assert any(f.rule == "denylist:text" for f in result.findings)
-        return elapsed
+        assert meter.characters > 0
+        assert meter.temporary_bytes > 0
+        return meter
 
-    small = cpu_seconds(500_000)
-    large = cpu_seconds(2_000_000)
-    assert large < 6 * small, (small, large)
+    small = decode_work(500_000)
+    large = decode_work(2_000_000)
+    assert large.characters < 6 * small.characters, (small.characters, large.characters)
+    assert large.temporary_bytes < 6 * small.temporary_bytes, (
+        small.temporary_bytes,
+        large.temporary_bytes,
+    )
 
 
 def test_extra_commit_headers_are_read_and_signatures_skipped():

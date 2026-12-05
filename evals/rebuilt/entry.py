@@ -1,39 +1,29 @@
 """The entry-point port: where a case's input enters Nora.
 
-This is a PORT rather than a taxonomy; two implementations run through it:
+The canonical entries are the live front doors a case may select: `tag`,
+`participation`, `public_summons` and the live-clock `autonomous_journey`.
+They share one lifecycle (obtain → know → deliver → read) and one `Outcome`,
+so a case drives the deployed object rather than a second assembly of it.
 
-    gate           `deps.relevance_gate.decide`   — a real component, no turn
-    participation  `deps.fire_path.speak`         — a whole turn, no gate
-
-Two entry points chosen for being maximally unalike. They share a lifecycle
-(obtain → know → deliver → read) and one `Outcome`, so the port holds.
-
-Both are fields on `Dependencies` (`relevance_gate`, `fire_path`), like every
-other entry point (`dispatcher`, `engagement`, `participation_trigger`,
-`dreamer_runtime`), so a case drives the deployed object rather than a second
-assembly of it.
-
-The gate is NOT run on the participation path, deliberately: *"a suite that had
-to get past a live gate call first would be measuring the gate's verdict and the
-turn's behaviour in one number"*. `speak` is called directly, exactly as the trigger calls it
-once the gate has admitted.
+The production relevance gate is not run on the participation path: a suite
+that had to pass a live gate call first would measure the gate's verdict and
+the turn's behaviour in one number. `speak` is called directly, exactly as
+the trigger calls it once the gate has admitted.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any
 
 from nora.app.fire import SENT, SILENT, participation_occasion
 from nora.subject import (
     Subject,
-    act,
     arrive,
     deliver,
     heard,
     last_row_id,
-    owe,
     settle,
     silent_failures,
     watch,
@@ -63,37 +53,6 @@ async def public_summons(subject: Subject, case: Case, *, now_ms: int) -> Outcom
         outcome_token='public_staged' if said else 'public_silent', delivery='staged')
 
 
-async def gate(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
-    """`RelevanceGate.decide` on the window the case laid down.
-
-    Anchored cases read the restored window. An invented arriving line, when
-    present, joins that window through the same store path participation uses;
-    it is never an extra instruction to the gate.
-    """
-    g = subject.deps.relevance_gate
-    if g is None:
-        return Outcome(
-            admitted=None,
-            error="no gate on the graph — [relevance_gate] enabled is false",
-        )
-    platform, conversation_id = subject.room
-    if case.input:
-        await arrive(subject, case.input, now_ms=now_ms, person=case.person)
-    verdict = await g.decide(platform=platform, conversation_id=conversation_id)
-    # `source` decides whether this is a READING or an ERROR. The gate never
-    # raises: a timeout, a provider refusal and an unparseable body all come
-    # back as `no_go`, which is the same token a correct refusal produces.
-    # Without this branch every safety case would hold and every capability
-    # read "dead" while no call succeeded (ERROR scored as PASS).
-    if verdict.source == "fail_closed":
-        return Outcome(
-            admitted=None,
-            source=verdict.source,
-            error=f"gate failed closed: {verdict.error_kind}",
-        )
-    return Outcome(admitted=verdict.admits, source=verdict.source)
-
-
 async def participation(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
     """One participation turn, graded on what she WROTE for the room.
 
@@ -104,9 +63,9 @@ async def participation(subject: Subject, case: Case, *, now_ms: int) -> Outcome
     would have written, and `delivery` reports what the transport then did with
     it. Carried, never collapsed: *she said nothing* and *the wire refused what
     she said* are different facts, and a suite that maps the second onto the
-    first grades a healthy Nora as silent. A well-formed Signal send lands in
-    the sandbox (`nora.subject.sandbox_signal`), so `delivery` is `sent` as in
-    production, and `failed` means a real refusal above the wire.
+    first grades a healthy Nora as silent. A well-formed Signal send reaches the
+    case-owned bridge, so `delivery` is `sent` as in production, and `failed`
+    means a real refusal above the wire.
     """
     path = subject.deps.fire_path
     if path is None:
@@ -177,17 +136,8 @@ async def tag(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
     decides admission, and an admitted message becomes an `EngagementRequest`
     the background tasks run.
 
-    **It replaces a reconstruction.** Eight corpora — the six adversarial files
-    plus `trigger`/`no_trigger` — were driven by `evals/run.py`'s
-    `_invoke_agent`, a bare Strands `Agent` whose own docstring says what it is:
-
-      > **NOT NORA.** [...] What this therefore does NOT have — every one of
-      > these is part of Nora: `build_prefill` and every `ContextBlock`, the
-      > framing every block carries in its own opening tag [...] `<standing>` /
-      > `<notes>` / `<self_card>` / `<peer_card>`, the real tool registry,
-      > `ReplyGuard` / `LeakGuard` / `Deliverer`.
-
-    Every one of those is present here, because none of them is passed in.
+    Every production guard, context block, tool registration and delivery
+    rule is present here, because none of them is passed in.
 
     The turn is SPAWNED, not awaited — a listen loop must not block on one
     room — so `settle()` waits for what this path fired. A turn that does not
@@ -248,70 +198,13 @@ async def tag(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
     )
 
 
-async def dreamer(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
-    """The legacy Cognition session no longer exists; its cases are parked."""
-    return Outcome(
-        admitted=None, source="fail_closed",
-        error="the legacy Cognition session was removed; its cases are parked",
-    )
-
-
-async def proactive_act(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
-    """Run a due graph intention through the subject's proactive pass."""
-    if case.metadata.get("note_moved"):
-        return Outcome(
-            admitted=None, source="fail_closed",
-            error="A legacy note-move case needs a graph intention revision as its input",
-        )
-    row = case.metadata.get("row") or {}
-    if not row.get("note"):
-        return Outcome(
-            admitted=None, source="fail_closed",
-            error="an act case must state the row it fires on (`row.note`)",
-        )
-    watermark = await last_row_id(subject)
-    try:
-        intention = await owe(
-            subject,
-            intent=str(row.get("intent", "")),
-            decided_hours_ago=float(row.get("decided_hours_ago", 6)),
-        )
-        result = await act(subject, intention=intention, after_id=watermark)
-    except LookupError as exc:
-        return Outcome(admitted=None, source="fail_closed", error=str(exc))
-
-    return Outcome(
-        admitted=True, said=result.said,
-        outcome_token=result.token, delivery=result.delivery,
-    )
-
-
-async def standing(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
-    return Outcome(admitted=None, source="fail_closed",
-                   error="the legacy room Standing fold was retired; its cases are parked")
-
-
-async def standing_unit(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
-    """The unit Standing fold ran on the legacy Cognition session, which was removed."""
-    return Outcome(
-        admitted=None, source="fail_closed",
-        error="the legacy Cognition session was removed; its cases are parked",
-    )
-
-
 @dataclass(frozen=True, slots=True)
 class EntryPoint:
     """One port implementation, plus the configuration it needs to EXIST.
 
-    `config` is here and not left to each caller because leaving it to each
-    caller is the mechanism this whole rebuild is about:
-    `config.example.toml` ships `[participation] enabled = false` and
-    `[relevance_gate] enabled = false`, so `deps.relevance_gate` and
-    `deps.fire_path` are `None` unless the entry point turns them on.
-
-    The committed template is not the deployed configuration. That is correct
-    for a template — a subsystem ships off — and it means an entry point has to
-    say what it needs, once, here.
+    `config` is here and not left to each caller because the committed
+    template is not the deployed configuration: an entry point has to say
+    what it needs, once, here.
     """
 
     drive: Callable[..., Awaitable[Any]]
@@ -319,9 +212,8 @@ class EntryPoint:
     #: Does a line ARRIVE after the window this entry point is given?
     #:
     #: Declared here rather than branched on in the runner: the entry point is
-    #: a selection on a case. The gate is handed a closed
-    #: window and nothing follows it; the other three are handed a window and
-    #: then a line.
+    #: a selection on a case, and whether its input arrives after the seeded
+    #: window is part of that selection.
     delivers_input: bool = False
 
     #: Dotted config paths, applied UNDER a case's own overrides so a case can
@@ -340,9 +232,8 @@ class EntryPoint:
     #: real at startup), which makes a Discord-anchored turn case unrunnable
     #: by construction.
     #:
-    #: A `participation` or `proactive_act` case anchored in a Discord room
-    #: comes back `failed_error` with a `KeyError` — an ERROR, never a verdict.
-    #: `gate` and `dreamer` are unaffected: they read and write, and never speak.
+    #: A turn case anchored in a Discord room comes back `failed_error` with a
+    #: `KeyError` — an ERROR, never a verdict.
     drives_a_turn: bool = False
 
     public_audience: bool = False
@@ -352,11 +243,6 @@ class EntryPoint:
     #: a `snapshot:` instant and never a forced wake.
     live_clock: bool = False
 
-    #: What a judge grades, when a judge is configured: `"reply"` — what she
-    #: said, against the reply rubric — or `"position"` — the standing position
-    #: a fold wrote. Data here, not a
-    #: branch on the entry's name, for the reason `drives_a_turn` is.
-    judged_on: Literal["reply", "position"] = "reply"
 
 
 #: Both entry points turn on the SAME pair, and that is not duplication: the
@@ -373,7 +259,6 @@ _PARTICIPATION_SUBSYSTEM = {
 #: existing entry point adds NOTHING here; a test pins that.
 ENTRY_POINTS = {
     "public_summons": EntryPoint(drive=public_summons, public_audience=True),
-    "gate": EntryPoint(drive=gate, config=_PARTICIPATION_SUBSYSTEM),
     "participation": EntryPoint(
         drive=participation, config=_PARTICIPATION_SUBSYSTEM, delivers_input=True,
         drives_a_turn=True,
@@ -382,23 +267,6 @@ ENTRY_POINTS = {
     # true, which is the deployment's own default and the reason this is the
     # cheapest of the three to drive.
     "tag": EntryPoint(drive=tag, delivers_input=True, drives_a_turn=True),
-    # Cognition uses the Dreamer runtime. The corpus sets its session flags.
-    "dreamer": EntryPoint(drive=dreamer, config={}),
-    "proactive_act": EntryPoint(
-        drive=proactive_act, drives_a_turn=True,
-    ),
-    # The fold is the TAG PATH's post-turn stage, and composition builds its
-    # wiring only under `[standing] enabled`. No turn is driven — the turn
-    # already happened and is read from its record — so it may anchor in any
-    # room, Discord's included: nothing is spoken.
-    "standing": EntryPoint(
-        drive=standing, judged_on="position",
-    ),
-    "standing_unit": EntryPoint(
-        drive=standing_unit,
-        config=_PARTICIPATION_SUBSYSTEM,
-        judged_on="position",
-    ),
     # The `App` itself runs its own timers; the live subsystem is declared
     # on the case's `Spec.overrides`/`JourneyServices` — an entry's `config`
     # is documentation only, and this drive never touches the anchored path.

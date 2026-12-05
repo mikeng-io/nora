@@ -38,8 +38,9 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING, TypeVar
 
 from alembic import command
 from alembic.config import Config
@@ -48,10 +49,17 @@ from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncEngine
+
+_Repair = TypeVar("_Repair")
 
 log = logging.getLogger("nora.infra.sql.migrations_runner")
 
 _MIGRATIONS = Path(__file__).resolve().parent / "migrations"
+_ONLINE_INDEX_RETRY_SECONDS = 120.0
 
 #: Session-level advisory lock key serializing `run_migrations`/`stamp_head`
 #: across concurrent processes racing Alembic against the same database (see
@@ -258,6 +266,69 @@ def run_migrations(url: str) -> None:
     no-op — and returns exactly as it would have running alone."""
     with _migration_lock(url):
         command.upgrade(alembic_config(url), "head")
+
+
+def prepare_graph_query_schema(url: str) -> tuple[float, float, float, int]:
+    """Run online expansion before startup. Return phase seconds and updated rows."""
+    import asyncio
+
+    from nora.infra.sql.engine import create_sql_engine
+    from nora.infra.sql.graph_replay_prepare import backfill_receipt_inputs, bootstrap_ready
+    from nora.infra.sql.registry_routes import backfill_routes, backfill_search_planes
+
+    async def repair(backfill: Callable[[AsyncEngine], Awaitable[_Repair]]) -> _Repair:
+        engine = create_sql_engine(url)
+        try:
+            return await backfill(engine)
+        finally:
+            await engine.dispose()
+
+    def advance(target: str) -> None:
+        with _migration_lock(url):
+            history = [r.revision for r in directory.iterate_revisions("heads", "base")]
+            current = current_revision(url)
+            if current is None or history.index(current) > history.index(target):
+                command.upgrade(config, target)
+
+    def build_online_indexes(target: str) -> None:
+        deadline = time.monotonic() + _ONLINE_INDEX_RETRY_SECONDS
+        while True:
+            try:
+                advance(target)
+                return
+            except OperationalError as exc:
+                # Concurrent index DDL can wait behind autovacuum. Retry the
+                # same revision after releasing the migration lock. Each DDL
+                # attempt keeps its own short lock timeout.
+                if getattr(exc.orig, "sqlstate", None) != "55P03" or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.25)
+
+    config = alembic_config(url)
+    directory = ScriptDirectory.from_config(config)
+    started = time.monotonic()
+    advance("0185_registry_route")
+    expanded = time.monotonic()
+    build_online_indexes("0186_query_access")
+    advance("0187_query_validate")
+    access_indexed = time.monotonic()
+    changed = asyncio.run(repair(backfill_routes))
+    backfilled = time.monotonic()
+    build_online_indexes("0189_search_scope_index")
+    scope_indexed = time.monotonic()
+    asyncio.run(repair(backfill_search_planes))
+    search_backfilled = time.monotonic()
+    advance("0191_replay_membership")
+    replay_expanded = time.monotonic()
+    asyncio.run(repair(backfill_receipt_inputs))
+    asyncio.run(repair(bootstrap_ready))
+    replay_ready = time.monotonic()
+    return (
+        expanded - started + replay_expanded - search_backfilled,
+        (backfilled - access_indexed + search_backfilled - scope_indexed
+         + replay_ready - replay_expanded),
+        access_indexed - expanded + scope_indexed - backfilled, changed,
+    )
 
 
 def stamp_head(url: str) -> None:

@@ -4,7 +4,7 @@
     "file": "nora/domain/standing_revise.py",
     "old": "    if base_revision_id != current_revision_id:",
     "new": "    if False:",
-    "target": "tests/unit/test_standing_revise.py::test_a_base_behind_the_current_revision_is_stale tests/unit/test_cognition_live_writes.py::test_a_standing_revise_against_a_stale_base_is_refused"
+    "target": "tests/unit/test_standing_revise.py::test_a_base_behind_the_current_revision_is_stale"
   },
   {
     "name": "m4: a Rollup key no read returned is accepted",

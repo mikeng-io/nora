@@ -6,7 +6,7 @@ import hashlib
 import json
 import logging
 import os
-from collections.abc import Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
@@ -36,9 +36,15 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _OWN_ITEMS = frozenset({
     "nora_act", "nora_act_outcome", "nora_pass_output", "computer_events", "tool_call_log",
 })
+# Source health is context for a wake started for any reason, never a reason for one.
+_CONTEXT_ITEMS = frozenset({"source_health"})
 _PER_UNIT_SOURCES = frozenset({
     "social_item", "social_item_count", "social_item_state", "social_poll", "source_health",
 })
+
+
+def stimulates_graph_item(source: str, *, own: bool = False, failed: bool = False) -> bool:
+    return failed or (not own and source not in _OWN_ITEMS | _CONTEXT_ITEMS)
 
 
 def epoch_ms(value: int | None) -> datetime | None:
@@ -273,9 +279,16 @@ class RuntimeRevisions:
 class SqlItemRegistration:
     """Prepares the registry reference and planes on the writer's connection."""
 
-    def __init__(self, scope: RegistrationScope, revisions: Revisions) -> None:
+    def __init__(
+        self, scope: RegistrationScope, revisions: Revisions,
+        *, clock: Callable[[], datetime] | None = None,
+    ) -> None:
         self.scope = scope
         self._revisions = revisions
+        self._clock = clock
+
+    def semantic_now(self) -> datetime | None:
+        return self._clock() if self._clock is not None else None
 
     def revisions(self) -> Mapping[str, str | None]:
         return self._revisions.current()
@@ -303,6 +316,8 @@ class SqlItemRegistration:
         key: tuple[Any, ...] | None = None, asserted_at: datetime | None = None,
         cues: tuple[str, ...] = (), own: bool = False, failed: bool = False,
     ) -> dict[str, Any]:
+        if asserted_at is None:
+            asserted_at = self.semantic_now()
         people = tuple(person for person in identities if person)
         values: dict[str, Any] = {
             "unit": unit, "identities": sorted(set(people)),
@@ -322,9 +337,9 @@ class SqlItemRegistration:
             values["id"] = row_id
             key = (row_id,)
         graph_id = item_graph_id(table.name, key, unit)
-        await _register_item(conn, graph_id, unit)
+        await _register_item(conn, table, graph_id, unit)
         values["graph_id"] = graph_id
-        if failed or (not own and table.name not in _OWN_ITEMS):
+        if stimulates_graph_item(table.name, own=own, failed=failed):
             at = occurred_at or asserted_at
             if at is None:
                 at = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()
@@ -336,9 +351,13 @@ class SqlItemRegistration:
         return values
 
 
-async def _register_item(conn: AsyncConnection, graph_id: str, unit: str) -> None:
+async def _register_item(
+    conn: AsyncConnection, table: sa.Table, graph_id: str, unit: str,
+) -> None:
     c = REGISTRY.c
-    stmt = pg_insert(REGISTRY).values(id=graph_id, unit=unit, kind="item")
+    stmt = pg_insert(REGISTRY).values(
+        id=graph_id, unit=unit, kind="item", table_name=table.name,
+    )
     # Both unique constraints can arbitrate concurrent first observations.
     if await conn.scalar(stmt.on_conflict_do_nothing().returning(c.id)) is not None:
         return

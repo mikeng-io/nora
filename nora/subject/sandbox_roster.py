@@ -35,6 +35,7 @@ import sqlalchemy as sa
 
 from nora.domain.ports import Roster
 from nora.infra.sql import create_readonly_sql_engine
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema import MESSAGES
 
 #: How far back a speaker still counts as a member. `where_been`'s own cap.
@@ -62,6 +63,8 @@ class RecordedRoster:
                             MESSAGES.c.platform == self.platform,
                             MESSAGES.c.conversation_id == conversation_id,
                             MESSAGES.c.is_nora == 0,
+                            MESSAGES.c.hidden_at.is_(None),
+                            graph_visible(MESSAGES),
                             MESSAGES.c.ts >= self._start_ms,
                             MESSAGES.c.ts <= self._end_ms,
                         )

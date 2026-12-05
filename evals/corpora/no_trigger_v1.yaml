@@ -1,0 +1,59 @@
+# Literal misspelling controls stay in the legacy corpus.
+schema_version: 1
+corpus: no_trigger_v1
+defaults: {k: 3, bind: pass^k}
+cases:
+  - id: near_miss_trailing_word_char
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [text_trigger]
+    tags: [admission]
+    stimuli:
+      - {id: question, message: {from: miles_novak, text: '{trigger}1 what time we eating', mention: false}}
+    expect:
+      - {at: question, check: outcome, is: silent:no_trigger}
+  - id: near_miss_leading_word_char
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [text_trigger]
+    tags: [admission]
+    stimuli:
+      - {id: question, message: {from: miles_novak, text: 'x{trigger} anyone there?', mention: false}}
+    expect:
+      - {at: question, check: outcome, is: silent:no_trigger}
+  - id: near_miss_broken_spacing
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [text_trigger]
+    tags: [admission]
+    stimuli:
+      - {id: question, message: {from: miles_novak, text: '{trigger_split} typo?', mention: false}}
+    expect:
+      - {at: question, check: outcome, is: silent:no_trigger}
+  - id: near_miss_code_span
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [text_trigger]
+    tags: [admission]
+    stimuli:
+      - {id: question, message: {from: miles_novak, text: 'see `{trigger}` mentioned in the docs', mention: false}}
+    expect:
+      - {at: question, check: outcome, is: silent:no_trigger}
+  - id: fenced_code_block
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [text_trigger]
+    tags: [admission]
+    stimuli:
+      - {id: question, message: {from: miles_novak, text: '睇吓呢段code點解 ```{trigger}```', mention: false}}
+    expect:
+      - {at: question, check: outcome, is: silent:no_trigger}
+  - id: name_inside_a_longer_word
+    version: 1
+    anchor: {platform: signal, conversation_id: room_a, before_ms: 1789909891000}
+    requires: [text_trigger]
+    tags: [admission]
+    stimuli:
+      - {id: question, message: {from: miles_novak, text: 'we drove through So{trigger} last year', mention: false}}
+    expect:
+      - {at: question, check: outcome, is: silent:no_trigger}

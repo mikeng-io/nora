@@ -40,7 +40,7 @@ def _wake_status(
 
 
 def _wake_error(
-    output: Path, index: int, wake_id: int, at_ms: int, reason: str,
+    output: Path, index: int, wake_id: int | str, at_ms: int, reason: str,
     advance: Any, *, step: str, message: str, unit: Any,
     batch: dict[str, Any] | None = None, no_session: str | None = None,
     trajectory: dict[str, Any] | None = None,
@@ -71,7 +71,7 @@ def _wake_error(
 
 
 def _freeze_wake(
-    output: Path, index: int, wake_id: int, wake: Any, at_ms: int,
+    output: Path, index: int, wake_id: int | str, wake: Any, at_ms: int,
     reason: str, session_id: Any, egress: dict[str, Any],
     model_calls: bool, diff: Any, trajectory: dict[str, Any],
     expectations: list[dict[str, Any]], state_after: Any, advance: Any, *,

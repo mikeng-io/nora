@@ -164,8 +164,8 @@ def _ctx(engine: Any, boundary: Any, *, session_id: Any = 7,
 
 def _subject() -> Any:
     return SimpleNamespace(
-        deps=SimpleNamespace(metrics=SimpleNamespace(
-            get=lambda *args, **kwargs: None)),
+        deps=SimpleNamespace(clock=lambda: datetime.fromtimestamp(1.234, UTC),
+                             metrics=SimpleNamespace(get=lambda *args, **kwargs: None)),
         cfg=SimpleNamespace())
 
 

@@ -29,7 +29,6 @@ import signal
 import socket
 import subprocess
 import time
-from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -65,6 +64,7 @@ from nora.web.management_auth import AuthenticationIssuer, AuthenticationVerifie
 from nora.web.management_sessions import register_session_routes
 from nora.web.otp import register_otp_routes
 from tests.conftest import build_test_doctrine_store
+from tests.integration.browser_driver import _Browser
 from tests.integration.managed_ory import ory as ory
 from tests.integration.test_managed_identity_journey import (
     BEARER,
@@ -174,50 +174,6 @@ class _PortalWorld:
                            path=path, body=body, http=http, binding=binding))
 
 
-class _Browser:
-    """The stdio actuator: pytest sends one JSON command, gets one result back.
-
-    Every round-trip goes through a worker thread so the test's event loop —
-    which is serving the aiohttp boundary the Next server calls — never blocks.
-    """
-
-    def __init__(self) -> None:
-        self._proc = subprocess.Popen(  # noqa: S603 -- fixed local node argv
-            ["node", str(DRIVER)], cwd=str(APP_DIR),
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, text=True, bufsize=1)
-        self._seq = 0
-        ready = json.loads(self._proc.stdout.readline())
-        assert ready.get("ready"), "browser driver did not launch"
-
-    async def cmd(self, **command) -> dict:
-        self._seq += 1
-        command["id"] = self._seq
-        return await asyncio.wait_for(asyncio.to_thread(self._roundtrip, command), 300)
-
-    def _roundtrip(self, command: dict) -> dict:
-        self._proc.stdin.write(json.dumps(command) + "\n")
-        self._proc.stdin.flush()
-        line = self._proc.stdout.readline()
-        if not line:
-            raise RuntimeError("browser driver exited mid-command")
-        reply = json.loads(line)
-        assert reply["id"] == command["id"]
-        if not reply.get("ok"):
-            raise AssertionError(
-                f"browser command {command['cmd']} failed: {reply.get('error')}")
-        return reply.get("result") or {}
-
-    def close(self) -> None:
-        with suppress(Exception):
-            self._roundtrip({"id": 0, "cmd": "shutdown"})
-        try:
-            self._proc.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            self._proc.kill()
-            self._proc.wait(timeout=15)
-
-
 def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -243,6 +199,28 @@ async def _dump_browser_state(browser: _Browser, world: _PortalWorld,
         (await browser.cmd(cmd="responses", name=name))["responses"], indent=1))
     (EVIDENCE / f"{name}-pageerrors.txt").write_text(
         "\n".join((await browser.cmd(cmd="pageerrors", name=name))["errors"]))
+
+
+async def _documents_listed(browser: _Browser, world: _PortalWorld,
+                            name: str, base: str, title: str) -> None:
+    """Require the documents response, a settled render, then the visible row."""
+    response = await browser.cmd(cmd="wait_response", name=name,
+                                 path="/api/v1/documents", method="GET")
+    if response["status"] != 200:
+        await _dump_browser_state(browser, world, name, base)
+    assert response["status"] == 200, (
+        f"documents response for {name}: {response['status']} "
+        f"(responses/pageerrors in {EVIDENCE})")
+    await browser.cmd(cmd="render_settled", name=name)
+    listed = await browser.cmd(cmd="wait_text", name=name, text=title)
+    if not listed["visible"]:
+        (EVIDENCE / f"{name}-documents.html").write_text(
+            (await browser.cmd(cmd="html", name=name))["html"])
+        (EVIDENCE / f"{name}-pageerrors.txt").write_text(
+            "\n".join((await browser.cmd(cmd="pageerrors", name=name))["errors"]))
+    assert listed["visible"], (
+        f"documents page missing {title!r} after HTTP 200 "
+        f"(html/pageerrors in {EVIDENCE})")
 
 
 async def _send_code(browser: _Browser, world: _PortalWorld, name: str,
@@ -552,14 +530,9 @@ async def _signal_portal(browser, world, base, person_a, person_b):
     assert recorded.snapshot["binding"] == binding
 
     # ---- the scoped portal view, through the browser ----
+    await browser.cmd(cmd="arm_response", name="a", path="/api/v1/documents", method="GET")
     await browser.cmd(cmd="goto", name="a", url=f"{base}/en/documents")
-    listed = await browser.cmd(cmd="wait_text", name="a", text="A note")
-    if not listed["visible"]:
-        (EVIDENCE / "a-documents.html").write_text(
-            (await browser.cmd(cmd="html", name="a"))["html"])
-        (EVIDENCE / "a-pageerrors.txt").write_text(
-            "\n".join((await browser.cmd(cmd="pageerrors", name="a"))["errors"]))
-    assert listed["visible"], f"documents page missing 'A note' (html/pageerrors in {EVIDENCE})"
+    await _documents_listed(browser, world, "a", base, "A note")
     assert not (await browser.cmd(cmd="visible", name="a", text="B note"))["visible"]
     await browser.cmd(cmd="screenshot", name="a",
                       path=str(EVIDENCE / "signal-documents.png"))
@@ -618,8 +591,9 @@ async def _whatsapp_portal(browser, world, base):
     assert wa_managed["authentication"]["method"] == "whatsapp_code"
     assert wa_managed["authentication"]["account"] == ident_json(WA_B)
     assert wa_managed["binding"] == await world.binding(WA_B)
+    await browser.cmd(cmd="arm_response", name="b", path="/api/v1/documents", method="GET")
     await browser.cmd(cmd="goto", name="b", url=f"{base}/en/documents")
-    assert (await browser.cmd(cmd="wait_text", name="b", text="B note"))["visible"]
+    await _documents_listed(browser, world, "b", base, "B note")
     assert not (await browser.cmd(cmd="visible", name="b", text="A note"))["visible"]
     await browser.cmd(cmd="screenshot", name="b",
                       path=str(EVIDENCE / "whatsapp-documents.png"))

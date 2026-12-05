@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any, Literal, Protocol
@@ -55,10 +55,14 @@ class EngagementGraph:
     def __init__(
         self, access: IdentityAccess, ids: MessageIds | None = None,
         assembler: Assembler | None = None,
+        *, timeout_seconds: float = 12,
+        timeout: Callable[[float], Any] = asyncio.timeout,
     ) -> None:
         self._access = access
         self._ids = ids
         self._assembler = assembler
+        self._timeout_seconds = timeout_seconds
+        self._timeout = timeout
 
     async def prompt(
         self, pass_name: EngagementPass, ctx: TagContext, *, floor: Sequence[ContextBlock],
@@ -91,7 +95,7 @@ class EngagementGraph:
         if self._assembler is None:
             return _unavailable(floor, "graph_reader_unavailable")
         try:
-            async with asyncio.timeout(12):
+            async with self._timeout(self._timeout_seconds):
                 try:
                     if scope.unit and not ctx.room_members and room is not None:
                         view = await room.scope()

@@ -331,21 +331,21 @@
  {
   "name": "each line is decoded and matched again",
   "file": "scripts/pii_scan.py",
-  "old": "                for layer in decoded_layers(line):",
+  "old": "                for layer in decoded_layers(line, meter=self.meter):",
   "new": "                for layer in []:",
   "target": "tests/unit/test_pii_scan.py::test_denylisted_name_in_every_encoding"
  },
  {
   "name": "JSON escapes decode",
   "file": "scripts/pii_scan.py",
-  "old": "            if \"\\\\u\" in cur or \"\\\\x\" in cur or \"\\\\U\" in cur:\n                cands.append(_json_unescape(cur))",
-  "new": "            if False:\n                cands.append(_json_unescape(cur))",
+  "old": "            if \"\\\\u\" in cur or \"\\\\x\" in cur or \"\\\\U\" in cur:\n                _decode_work(meter, len(cur))\n                cands.append(_json_unescape(cur))",
+  "new": "            if False:\n                _decode_work(meter, len(cur))\n                cands.append(_json_unescape(cur))",
   "target": "tests/unit/test_pii_scan.py::test_denylisted_name_in_every_encoding"
  },
  {
   "name": "URL encoding decodes",
   "file": "scripts/pii_scan.py",
-  "old": "                cands.append(urllib.parse.unquote_plus(cur, errors=\"replace\"))",
+  "old": "                cands.append(_unquote_plus(cur, meter))",
   "new": "                pass",
   "target": "tests/unit/test_pii_scan.py::test_denylisted_name_in_every_encoding"
  },
@@ -359,7 +359,7 @@
  {
   "name": "base64 segments decode",
   "file": "scripts/pii_scan.py",
-  "old": "            cands += _b64_texts(cur)",
+  "old": "            cands += _b64_texts(cur, meter)",
   "new": "            pass",
   "target": "tests/unit/test_pii_scan.py::test_denylisted_name_in_every_encoding"
  },
@@ -569,14 +569,14 @@
  {
   "name": "html entities without a semicolon decode",
   "file": "scripts/pii_scan.py",
-  "old": "            if \"&\" in cur:\n                cands.append(html.unescape(cur))",
-  "new": "            if \"&\" in cur and \";\" in cur:\n                cands.append(html.unescape(cur))",
+  "old": "            if \"&\" in cur:\n                _decode_work(meter, len(cur))\n                cands.append(html.unescape(cur))",
+  "new": "            if \"&\" in cur and \";\" in cur:\n                _decode_work(meter, len(cur))\n                cands.append(html.unescape(cur))",
   "target": "tests/unit/test_pii_scan.py::test_more_encodings_of_a_name"
  },
  {
   "name": "hex runs decode",
   "file": "scripts/pii_scan.py",
-  "old": "            cands += _hex_texts(cur)",
+  "old": "            cands += _hex_texts(cur, meter)",
   "new": "            pass",
   "target": "tests/unit/test_pii_scan.py::test_more_encodings_of_a_name"
  },

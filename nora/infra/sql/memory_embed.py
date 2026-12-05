@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -49,6 +49,7 @@ class MemoryEmbedWorker:
         self, engine: AsyncEngine, embedder: LlamaEmbedder, *,
         model: str, model_file: str, batch: int,
         metrics: Any = None, clock: Callable[[], float] = time.time,
+        units: Callable[[], Iterable[str]] | None = None,
     ) -> None:
         self._engine = engine
         self._embedder = embedder
@@ -57,6 +58,7 @@ class MemoryEmbedWorker:
         self._batch = batch
         self._metrics = metrics
         self._clock = clock
+        self._units = units
         self._ready = False
 
     async def _prepare(self) -> bool:
@@ -85,10 +87,15 @@ class MemoryEmbedWorker:
             return 0
         now = self._clock()
         async with self._engine.connect() as conn:
-            picked = await graph_search_embed.pick(conn, limit=self._batch, now_ms=int(now * 1000))
+            units = tuple(self._units()) if self._units is not None else None
+            picked = await graph_search_embed.pick(
+                conn, limit=self._batch, now_ms=int(now * 1000), units=units,
+            )
         tried = 0
         for item in picked:
             outcome = await self._one(item)
+            if outcome is None:
+                continue
             tried += 1
             self._count(outcome)
             if outcome == "unavailable":
@@ -99,22 +106,25 @@ class MemoryEmbedWorker:
         if self._metrics is not None:
             self._metrics.inc("nora_memory_embed_total", outcome=outcome)
 
-    async def _one(self, item: GraphEmbeddable) -> EmbedOutcome:
+    async def _one(self, item: GraphEmbeddable) -> EmbedOutcome | None:
         """Embed one row's text and store or record the result."""
-        truncated = False
         try:
-            if nothing_to_embed(item.kind, item.text):
-                await self._failed(item, "empty")
-                return "empty"
-            embedded = await self._embedder.embed_document(item.text)
-            vector = embedded.vector
-            truncated = embedded.truncated
             async with self._engine.begin() as conn:
-                stored = await graph_search_embed.store(
-                    conn, item, vector=vector, model=self._model,
+                if not await graph_search_embed.lock_current(conn, item):
+                    return None
+                if nothing_to_embed(item.kind, item.text):
+                    await graph_search_embed.failed(
+                        conn, item, error="empty", now_ms=int(self._clock() * 1000), counts=True,
+                    )
+                    return "empty"
+            embedded = await self._embedder.embed_document(item.text)
+            async with self._engine.begin() as conn:
+                current = await graph_search_embed.lock_current(conn, item)
+                stored = current and await graph_search_embed.store(
+                    conn, item, vector=embedded.vector, model=self._model,
                     now_ms=int(self._clock() * 1000),
                 )
-            if truncated and stored and self._metrics is not None:
+            if embedded.truncated and stored and self._metrics is not None:
                 self._metrics.inc("nora_memory_embed_truncated_total", kind=item.kind)
             return "ok"
         except EmbedderUnavailableError as exc:

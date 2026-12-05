@@ -209,6 +209,7 @@ def visible_to_reads(
             request.unit == c.unit, request.state == "live",
             request.targets.overlap(array(targets)),
         ),
+        ~sa.func.nora_graph_revoked(c.unit, identity),
     )
 
 
@@ -259,7 +260,7 @@ class SqlCognitiveGraph:
             return existing
         pointer_id = f"{unit}:identity:{identity}"
         created = await conn.scalar(pg_insert(REGISTRY).values(
-            id=pointer_id, unit=unit, kind="entity",
+            id=pointer_id, unit=unit, kind="entity", table_name=ENTITY.name,
         ).on_conflict_do_nothing().returning(REGISTRY.c.id))
         if created is not None:
             await conn.execute(sa.insert(ENTITY).values(
@@ -275,7 +276,9 @@ class SqlCognitiveGraph:
         conn: AsyncConnection, table: sa.Table, row: Mapping[str, Any],
     ) -> None:
         await conn.execute(
-            sa.insert(REGISTRY).values(id=row["id"], kind=row["kind"], unit=row["unit"])
+            sa.insert(REGISTRY).values(
+                id=row["id"], kind=row["kind"], unit=row["unit"], table_name=table.name,
+            )
         )
         try:
             await conn.execute(sa.insert(table).values(dict(row)))
@@ -415,9 +418,11 @@ class SqlCognitiveGraph:
             build_lineage=Lineage(), minimum="internal",
         )
         unit, intention_id = intention["unit"], intention["id"]
+        clock = self._engine.get_execution_options().get("semantic_clock")
+        stamp = clock() if clock is not None else sa.func.clock_timestamp()
         ended = await conn.scalar(sa.update(INTENTION).where(
             INTENTION.c.unit == unit, INTENTION.c.id == intention_id, INTENTION.c.state == "open",
-        ).values(state="ended", ending=ending, ended_at=sa.func.clock_timestamp())
+        ).values(state="ended", ending=ending, ended_at=stamp)
           .returning(INTENTION.c.ended_at))
         if ended is None:
             return
@@ -491,7 +496,9 @@ class SqlCognitiveGraph:
         graph_id = None
         if unit is not None:
             graph_id = aggregate_graph_id(table.name, key, identity_interval or interval)
-            stmt = pg_insert(REGISTRY).values(id=graph_id, unit=unit, kind="aggregate")
+            stmt = pg_insert(REGISTRY).values(
+                id=graph_id, unit=unit, kind="aggregate", table_name=table.name,
+            )
             await conn.execute(
                 stmt.on_conflict_do_update(
                     index_elements=["id", "unit"],

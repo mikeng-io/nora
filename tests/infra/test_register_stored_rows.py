@@ -7,7 +7,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.graph_registration import identities_column
-from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, GRAPH_STIMULUS, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES, METADATA, SOURCE_HEALTH
 from nora.memory.adapters.stored_row_registration import SqlStoredRows
@@ -136,6 +136,9 @@ async def test_stored_rows_match_live_planes_leave_unscoped_out_and_validate(eng
             table = METADATA.tables[name]
             rows = sa.select(table).where(table.c.graph_id.is_not(None))
             for row in (await conn.execute(rows)).mappings():
+                assert await conn.scalar(sa.select(REGISTRY.c.table_name).where(
+                    REGISTRY.c.id == row["graph_id"], REGISTRY.c.unit == row["unit"],
+                )) == name
                 assert row["asserted_at"] == _stored_assertion(name, row), name
                 assert all(
                     row[revision] is None for revision in PLANES - COMPARED - {"asserted_at"}
@@ -156,6 +159,22 @@ async def _probes(engine, number):
             INSERT INTO source_health (source, scope, event, outcome, at_ms, recorded_at)
             SELECT 'presence', :circle, 'poll', 'ok', n, :at FROM generate_series(1, :n) n
         """), {"circle": _CIRCLE, "n": number, "at": AT})
+
+
+async def test_registration_skips_revoked_unregistered_probe(engine):
+    await _probes(engine, 2)
+    row = SOURCE_HEALTH.c
+    async with engine.begin() as conn:
+        revoked_id = await conn.scalar(sa.select(row.id).where(row.at_ms == 1))
+        await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
+            unit=_UNIT, key_kind=SOURCE_HEALTH.name, key_value=str(revoked_id),
+        ))
+    command = RegisterStoredRows(SqlStoredRows(engine, _rollup_registration().scope))
+    report = await command.run()
+    assert report[SOURCE_HEALTH.name].registered == 1
+    async with engine.connect() as conn:
+        registered = await conn.scalars(sa.select(row.at_ms).where(row.graph_id.is_not(None)))
+        assert registered.all() == [2]
 
 
 async def test_interrupted_batch_rolls_back_and_rerun_finishes(engine):

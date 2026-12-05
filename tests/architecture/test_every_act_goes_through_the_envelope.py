@@ -138,6 +138,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'hashlib',
  'hmac',
  'html',
+ 'http.HTTPStatus',  # Reason phrases for replayed HTTP responses.
  'httpx',
  'httpx2',
  'importlib',
@@ -151,6 +152,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'logging',
  'math',
  'mimetypes',
+ 'multidict',  # Case-insensitive headers for replayed HTTP responses.
  'mypy_boto3_s3',
  'nora',
  'openai',
@@ -221,6 +223,9 @@ ORY_OWN_RECORDS = {
 # This inventory includes transport reads, custody and other non-act uses.
 KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.stream': 1,
                                'HistoricalRead.stream self._inner.stream': 1},
+ 'agent/punctuation.py': {'DashFreeOpenAIModel.stream super().stream': 1},
+ 'agent/run_budget_transport.py': {'_dispatch stream': 1},
+ 'agent/span_parity.py': {'_ValidationObserver.stream self._tool.stream': 1},
  'agent/computer_ctx.py': {'_cctx__make_blob_row._computer_blob c.blob_store.put': 1},
  'agent/guards.py': {'Deliverer.deliver send': 1,
                      'Deliverer.deliver.send adapter.send': 1,
@@ -302,6 +307,10 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                             'SqlDocumentStore.set_state sa.insert DOCUMENT_STATE': 1},
  'infra/sql/item_retention.py': {'tombstone_items sa.delete table': 1},
  'infra/sql/graph_entry_about.py': {'_about_relation sa.delete LEGACY_RELATION_EVIDENCE': 1},
+ # Derived state is replaced by the declared replay bootstrap and private restore jobs.
+ 'infra/sql/graph_replay_prepare.py': {'_ready_unit sa.delete GRAPH_REPLAY_READY_INPUT': 1},
+ 'infra/sql/graph_revocations.py': {'install_revocations_in sa.delete GRAPH_RESTORE_REVOCATION': 1,
+                                   'install_revocations_in sa.delete GRAPH_SEARCH': 1},
  'infra/sql/history.py': {'append_only_as_of conn.stream': 1, 'as_of conn.stream': 1},
  'infra/sql/memory_index.py': {'_delete sa.delete MEMORY_NODE': 1,
                                '_delete_edges sa.delete MEMORY_EDGE': 1,
@@ -390,10 +399,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'social/adapters/tools/web.py': {'_web_fetch__guards c.blob_store.delete': 1,
                                   '_web_fetch__guards c.blob_store.put': 1,
                                   '_web_fetch__guards c.fetched_pages.put': 1},
- 'subject/context_filter.py': {'exposure patch': 2,
-                               "flash client.post url.rstrip('/') + '/chat/completions'": 1},
  'subject/eval_evidence.py': {'revision.git subprocess.check_output': 1},
- 'subject/lexical_seed.py': {'_load sa.delete MESSAGES': 1},
  'subject/sandbox_index.py': {'_apply_index_image sa.delete GRAPH_SEARCH': 1,
                                'index_sandbox cache.put cache_key': 1},
  'testing/fakes.py': {'FakeSandboxRuntime.edit self.put': 1,
@@ -415,7 +421,11 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'people/app/holder_link.py': {'HolderLinkService.request_link PendingLink.request operation': 1},
  'platform/signal/consent.py': {'SignalLinkDelivery.deliver.send self._sender.send': 1,
                                'SignalLinkDelivery.deliver send': 1},
- 'subject/environment.py': {'IsolatedServices._start_redis asyncio.create_subprocess_exec': 1},
+ 'subject/environment.py': {
+     'IsolatedServices._start_redis asyncio.create_subprocess_exec': 1,
+     # The middleware hands an admitted request to aiohttp's transport.
+     'IsolatedServices._guard_aiohttp.request.route send': 1,
+ },
  **ORY_OWN_RECORDS,
 }
 

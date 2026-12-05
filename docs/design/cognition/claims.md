@@ -67,4 +67,5 @@ average of its members. Nora's profile describes how she has come across.
 - A trait loses authority when it is no longer re-evidenced. Counterexamples
   stay attached. Assent to Nora's own guess does not confirm it.
 - Correction is a revision, never a rewrite. A restore reads history as of its
-  moment with the authored inputs then in force.
+  moment with the authored inputs then in force, less what a person has asked
+  to forget since.

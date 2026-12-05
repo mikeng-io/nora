@@ -1,7 +1,7 @@
 """Closed-lifecycle wake census controls for the autonomous journey.
 
 Each control drives the REAL `autonomous_journey` entry — the real step
-collector, the real `wait_closed_wakes`/`rows` reads, the post-shutdown
+collector, the real graph-claim wait, the post-shutdown
 census, the denominator binding and the retained `report.json` — over
 REAL disposable-SQL wake rows. The production wakes are generated rows
 written at an arranged instant through the driver's own seams (the
@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import contextlib
 import json
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -28,17 +30,14 @@ import sqlalchemy as sa
 
 import evals.rebuilt.autonomous_journey as journey_mod
 from evals.rebuilt.autonomous_journey import autonomous_journey
+from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, GRAPH_STIMULUS_CLAIM, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import (
-    COGNITION_SESSION,
-    COGNITION_WAKE,
-    COGNITION_WAKE_OUTCOME,
-)
+from nora.infra.sql.schema import MESSAGES
 from nora.policy import load_policy
-from nora.subject.effects import prepare_effect_reads
+from nora.subject.effects import graph_wake_passes, prepare_effect_reads
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import read_events
-from nora.subject.journey import JourneyDriver
+from nora.subject.journey import JourneyDriver, envelope
 from nora.subject.obtain import SubjectSpec, build_config, default_policy
 from scripts.cognition_loop.judges import JUDGE_INPUT_MAX_BYTES
 from tests.integration.subject.test_autonomous_finalize_controls import (
@@ -53,6 +52,7 @@ pytestmark = pytest.mark.fresh_database
 UNIT = "generated-unit"
 ROOM = ("signal", "g1")
 MODELS = ("generated-a", "generated-b")
+AT = datetime(2020, 1, 1, tzinfo=UTC)
 
 PLAN = {
     "steps": [{"send": "generated hello"}, {"until_wakes": 1},
@@ -91,6 +91,8 @@ class _Driver(JourneyDriver):
 
     async def start(self) -> None:
         await prepare_effect_reads(self.engine, self.subject.environment)
+        self.opening_wakes = {(row["unit"], row["id"])
+                              for row in await graph_wake_passes(self.engine)}
 
     async def stop(self) -> None:
         try:
@@ -99,19 +101,20 @@ class _Driver(JourneyDriver):
         finally:
             await self.engine.dispose()
 
-    async def wait_closed_wakes(self, count: int, *,
-                                seconds: float) -> list[Any]:
+    async def wait_graph_claim_closed(self, **identity: Any) -> dict[str, Any]:
         if self._produce is not None:
-            await self._produce(self.engine, count)
-        return await super().wait_closed_wakes(count, seconds=seconds)
+            await self._produce(self.engine)
+        return await super().wait_graph_claim_closed(**identity)
 
     async def ingress(self, body: str, *, event_id: str,
                       tagged: bool = False) -> Any:
         """The send's own settled admission: `done`, declined engagement
         — the generated turn records rather than fabricating a reply."""
-        incoming = SimpleNamespace(body=body, event_id=event_id,
-                                   sent_ms=1234)
-        event = {"id": event_id, "state": "done",
+        ordinal = int(event_id.rsplit("-", 1)[1])
+        incoming = replace(envelope(SimpleNamespace(_account_key="generated"), "g1",
+                                    1200 + ordinal, body=body), event_id=event_id)
+        event = {"id": event_id, "state": "done", "platform": "signal",
+                 "conversation_id": "g1",
                  "admission": {"engage": False, "reason": "generated",
                                "relevance_gate": None}}
         work = [{"id": 1, "kind": "ingest", "state": "done"}]
@@ -141,30 +144,40 @@ class _Judges:
                            "entry_ids": []})
 
 
-async def _settled_rows(engine: Any, *, wake_id: int, session_id: Any,
-                        unit: str = UNIT, outcome: str = "closed") -> None:
-    """A real closed wake's generated rows: wake, session, outcome."""
+async def _claim_rows(engine: Any, *, wake_id: int,
+                      unit: str = UNIT, state: str = "closed",
+                      message: bool = True) -> None:
+    """One generated graph message and the durable pass it belongs to."""
+    graph_id, pass_id = f"item-{wake_id}", f"wake-{wake_id}"
+    claimed = AT + timedelta(seconds=wake_id)
     async with engine.begin() as conn:
-        await conn.execute(sa.insert(COGNITION_WAKE).values(
-            id=wake_id, unit=unit, mode="live", reason="strong_cue",
-            from_stimulus_id=0, through_stimulus_id=0, stimulus_count=0,
-            eligible_count=0, at_ms=1200 + wake_id, tracked=1))
-        if session_id is not None:
-            await conn.execute(sa.insert(COGNITION_SESSION).values(
-                id=session_id, unit=unit, mode="live", wake_id=wake_id,
-                started_at_ms=1200 + wake_id, from_stimulus_id=0,
-                through_stimulus_id=0, situation={}, agenda={}))
-        await conn.execute(sa.insert(COGNITION_WAKE_OUTCOME).values(
-            wake_id=wake_id, unit=unit, session_id=session_id,
-            outcome=outcome, at_ms=1300 + wake_id))
+        await conn.execute(sa.insert(REGISTRY).values(id=graph_id, unit=unit, kind="item"))
+        if message:
+            await conn.execute(sa.insert(MESSAGES).values(
+                unit=unit, graph_id=graph_id, platform="signal", conversation_id="g1",
+                conversation_type="group", sender_id="generated", sender_name="Generated",
+                ts=1200 + wake_id, platform_message_id=str(1200 + wake_id),
+                body=f"generated-body-{wake_id}"))
+        key = {"unit": unit, "kind": "new_item", "graph_id": graph_id, "occurrence": ""}
+        await conn.execute(sa.insert(GRAPH_STIMULUS).values(
+            **key, eligible_at=claimed, recorded_at=claimed,
+            source="generated", room="signal:g1"))
+        await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
+            **key, claimant="wake", state=state, pass_id=pass_id, claimed=claimed,
+            settled=claimed + timedelta(seconds=1) if state == "closed" else None))
 
 
-def _record_window(evidence: Any, session_id: Any) -> None:
-    """One complete canonical session window via the real `record` seam."""
+def _record_window(evidence: Any, wake_id: int) -> None:
+    """One complete graph pass's generated model exchange."""
+    trace_id = f"{wake_id:032x}"
     dropped = {"kind", "order", "event_id", "time_ns", "run_id", "case_id",
                "trace_id", "span_id"}
-    for event in _session_events(session_id):
-        evidence.record(event["kind"], **{
+    evidence.record("event", name="generated pass marker", trace_id=trace_id,
+                    attributes={"nora.wake.pass_id": f"wake-{wake_id}"})
+    for event in _session_events(wake_id):
+        if (event.get("name") or "").startswith("nora.session."):
+            continue
+        evidence.record(event["kind"], trace_id=trace_id, **{
             key: value for key, value in event.items() if key not in dropped})
 
 
@@ -187,7 +200,7 @@ async def _world(clean_pg_url: str, tmp_path: Path, monkeypatch):
             cfg=cfg, unit=UNIT, database_url=clean_pg_url, room=ROOM,
             environment=env,
             deps=SimpleNamespace(
-                bridge_runtime=SimpleNamespace(),
+                bridge_runtime=SimpleNamespace(), clock=lambda: AT,
                 metrics=SimpleNamespace(get=lambda *args, **kwargs: None),
                 config_reload=SimpleNamespace(
                     policy=load_policy(spec.workdir / "policy.toml")),
@@ -227,12 +240,12 @@ async def test_census_exact_population_passes(clean_pg_url, tmp_path,
     """Positive control: the census records exactly the produced
     population and the retained report reconciles — ids, slots and
     receipts all agree, judges ran for both wakes."""
-    produced = iter([(1, 7), (2, 8)])
+    produced = iter([1, 2])
 
-    async def produce(engine, wanted):
-        wake_id, session_id = next(produced)
-        await _settled_rows(engine, wake_id=wake_id, session_id=session_id)
-        _record_window(sdk_evidence, session_id)
+    async def produce(engine):
+        wake_id = next(produced)
+        await _claim_rows(engine, wake_id=wake_id)
+        _record_window(sdk_evidence, wake_id)
 
     calls: list[str] = []
     _patch(monkeypatch, calls=calls, produce=produce)
@@ -251,14 +264,15 @@ async def test_census_exact_population_passes(clean_pg_url, tmp_path,
     assert json.loads(lines[0]) == {
         "coverage": retained["coverage"], "outcome": retained["outcome"],
     }
-    assert retained["expected_cases"][0]["wakes"] == [1, 2]
+    assert retained["expected_cases"][0]["wakes"] == ["wake-1", "wake-2"]
     assert retained["run"]["wake_census"] == {
-        "observed": [1, 2], "declared": 2}
+        "observed": ["wake-1", "wake-2"], "declared": 2}
     receipts = retained["receipts"]
-    assert [row["id"] for row in receipts["wakes"]] == [1, 2]
-    assert all(row["outcome"] == "closed" for row in receipts["outcomes"])
+    assert sorted(row["pass_id"] for row in receipts["graph_claims"]) == [
+        "wake-1", "wake-2"]
+    assert all(row["state"] == "closed" for row in receipts["graph_claims"])
     record = _census_record(sdk_evidence)
-    assert record["observed"] == [1, 2] == record["reported"]
+    assert record["observed"] == ["wake-1", "wake-2"] == record["reported"]
     sdk_evidence.record("run_finished")
 
 
@@ -268,9 +282,9 @@ async def test_extra_wake_at_the_wait_fails_the_census(
     the wait itself names the disagreement, ZERO judge requests are made,
     and the census keeps both real ids as unaccounted evidence — the run
     and its coverage cannot PASS."""
-    async def produce(engine, wanted):
-        await _settled_rows(engine, wake_id=1, session_id=7)
-        await _settled_rows(engine, wake_id=2, session_id=8)
+    async def produce(engine):
+        await _claim_rows(engine, wake_id=1)
+        await _claim_rows(engine, wake_id=2)
 
     calls: list[str] = []
     _patch(monkeypatch, calls=calls, produce=produce)
@@ -283,18 +297,177 @@ async def test_extra_wake_at_the_wait_fails_the_census(
     assert retained["status"] == "ERROR"
     assert retained["coverage"]["status"] == "ERROR"
     assert retained["run"]["wake_census"] == {
-        "observed": [1, 2], "declared": 1}
+        "observed": ["wake-1", "wake-2"], "declared": 1}
     errors = json.dumps(retained["errors"])
     assert "expected exactly one new wake" in errors
-    assert "absent from the report: [1, 2]" in errors
-    assert "beyond the 1 declared slots: [2]" in errors
+    assert "absent from the report: ['wake-1', 'wake-2']" in errors
+    assert "beyond the 1 declared slots: ['wake-2']" in errors
     wakes = retained["cases"][0]["wakes"]
-    assert [row["recorded_wake_id"] for row in wakes] == [1, 2]
+    assert [row["recorded_wake_id"] for row in wakes] == ["wake-1", "wake-2"]
     assert all(row["step"] == "census" and row["expectations"] == []
                for row in wakes)
     record = _census_record(sdk_evidence)
-    assert record["observed"] == [1, 2] and record["reported"] == []
+    assert record["observed"] == ["wake-1", "wake-2"] and record["reported"] == []
     sdk_evidence.record("run_finished")
+
+
+async def test_wake_count_error_projects_origin_without_message_bodies(
+        clean_pg_url, tmp_path, monkeypatch, evaluation_config, sdk_evidence):
+    """The count failure carries the census it read: pass ids, claim states,
+    stimulus keys and times, a verifiable origin where the messages join proves
+    one, `unavailable` where it does not — and no message body or text field."""
+    async def produce(engine):
+        await _claim_rows(engine, wake_id=1)
+        await _claim_rows(engine, wake_id=2, message=False)
+
+    calls: list[str] = []
+    _patch(monkeypatch, calls=calls, produce=produce)
+    async with _world(clean_pg_url, tmp_path, monkeypatch) as subject:
+        outcome = await autonomous_journey(subject, _case(PLAN_ONE),
+                                           now_ms=0)
+    assert outcome.error is not None
+    retained = _report(sdk_evidence, _case(PLAN_ONE))
+    assert any("wake diagnostic " in error for error in retained["errors"])
+    failure = next(error for error in retained["errors"]
+                   if "wake diagnostic " in error)
+    diagnostic = json.loads(failure.split("wake diagnostic ", 1)[1])
+    assert diagnostic["expected_pass_id"] == "wake-1"  # noqa: S105 — a pass id, not a credential
+    assert [row["pass_id"] for row in diagnostic["unseen_passes"]] == ["wake-1", "wake-2"]
+    first, second = diagnostic["unseen_passes"]
+    for row, wake_id in ((first, 1), (second, 2)):
+        assert row["unit"] == UNIT
+        assert row["claimed"] == f"2020-01-01T00:00:0{wake_id}+00:00"
+        assert row["settled"] == f"2020-01-01T00:00:0{wake_id + 1}+00:00"
+        assert row["claim_states"] == ["closed"]
+        assert row["attempts"] == 0
+        (stimulus,) = row["stimuli"]
+        assert stimulus["kind"] == "new_item"
+        assert stimulus["key"] == {"graph_id": f"item-{wake_id}", "occurrence": ""}
+        assert stimulus["source"] == "generated"
+        assert stimulus["eligible_at"] == f"2020-01-01T00:00:0{wake_id}+00:00"
+        assert stimulus["recorded_at"] == f"2020-01-01T00:00:0{wake_id}+00:00"
+        assert stimulus["claim"] == {
+            "state": "closed", "attempts": 0,
+            "claimed": f"2020-01-01T00:00:0{wake_id}+00:00",
+            "settled": f"2020-01-01T00:00:0{wake_id + 1}+00:00",
+        }
+    first_origin = first["stimuli"][0]["origin"]
+    assert type(first_origin["row_id"]) is int
+    assert first_origin["platform_message_id"] == "1201"
+    assert second["stimuli"][0]["origin"] == "unavailable"
+
+    def keys(node: Any) -> set[str]:
+        if isinstance(node, dict):
+            return {key for key, value in node.items()} | {
+                nested for value in node.values() for nested in keys(value)}
+        if isinstance(node, list):
+            return {nested for value in node for nested in keys(value)}
+        return set()
+
+    assert not ({"body", "text"} & keys(diagnostic))
+    assert "generated-body-1" not in json.dumps(diagnostic)
+    sdk_evidence.record("run_finished")
+
+
+async def test_claim_wait_timeout_names_the_units_passes_and_unclaimed_stimuli(
+        clean_pg_url, tmp_path, monkeypatch):
+    """A claim wait that times out says which of slow, never claimed or never
+    closed it was: the unit's passes with claim states and times, the stimuli
+    no wake has claimed with their eligibility, the expected input, and no
+    message body. Another unit's pass is not this unit's census."""
+    async with _world(clean_pg_url, tmp_path, monkeypatch) as subject:
+        driver = _Driver(subject)
+        try:
+            await _claim_rows(driver.engine, wake_id=1, state="claimed")
+            await _claim_rows(driver.engine, wake_id=2, unit="generated-other-unit")
+            eligible = AT + timedelta(seconds=3)
+            async with driver.engine.begin() as conn:
+                await conn.execute(sa.insert(REGISTRY).values(
+                    id="item-3", unit=UNIT, kind="item"))
+                await conn.execute(sa.insert(GRAPH_STIMULUS).values(
+                    unit=UNIT, kind="new_item", graph_id="item-3", occurrence="",
+                    eligible_at=eligible, recorded_at=eligible, source="generated",
+                    room="signal:g1"))
+            with pytest.raises(TimeoutError) as raised:
+                await driver.wait_graph_claim_closed(
+                    unit=UNIT, platform="signal", conversation_id="g1",
+                    platform_message_id="1201", sent_ms=1201, seconds=0.3)
+        finally:
+            await driver.engine.dispose()
+    message = str(raised.value)
+    prefix = "the expected graph wake claim did not close within 0.3s; wake diagnostic "
+    assert message.startswith(prefix)
+    diagnostic = json.loads(message.removeprefix(prefix))
+    assert diagnostic["expected"] == {"platform_message_id": "1201", "sent_ms": 1201}
+    assert diagnostic["unit"] == UNIT
+    (open_pass,) = diagnostic["passes"]
+    assert (open_pass["pass_id"], open_pass["claim_states"]) == ("wake-1", ["claimed"])
+    assert (open_pass["claimed"], open_pass["settled"]) == ("2020-01-01T00:00:01+00:00", None)
+    assert diagnostic["unclaimed_stimuli"] == [{
+        "kind": "new_item", "key": {"graph_id": "item-3", "occurrence": ""},
+        "source": "generated", "eligible_at": "2020-01-01T00:00:03+00:00",
+        "recorded_at": "2020-01-01T00:00:03+00:00",
+    }]
+    assert "generated-body" not in message
+
+
+async def test_a_reads_own_timeout_is_not_the_claim_waits_deadline(
+        clean_pg_url, tmp_path, monkeypatch):
+    """Only the wait's own expired deadline is reported as a claim that did
+    not close; an inner timeout before it propagates unchanged."""
+    async with _world(clean_pg_url, tmp_path, monkeypatch) as subject:
+        driver = _Driver(subject)
+
+        def inner_timeout() -> None:
+            raise TimeoutError("generated inner timeout")
+
+        monkeypatch.setattr(driver, "_require_running", inner_timeout)
+        try:
+            with pytest.raises(TimeoutError) as raised:
+                await driver.wait_graph_claim_closed(
+                    unit=UNIT, platform="signal", conversation_id="g1",
+                    platform_message_id="1201", sent_ms=1201, seconds=10)
+        finally:
+            await driver.engine.dispose()
+    assert str(raised.value) == "generated inner timeout"
+
+
+async def test_wait_diagnostic_reads_one_snapshot(clean_pg_url, tmp_path, monkeypatch):
+    """A wake claim committed between the diagnostic's two reads lands in
+    neither: the stimulus stays listed as unclaimed, never vanishes."""
+    import nora.subject.wake_census as census_mod
+
+    async with _world(clean_pg_url, tmp_path, monkeypatch) as subject:
+        driver = _Driver(subject)
+        writer = create_sql_engine(clean_pg_url)
+        original = census_mod.wake_census_read
+
+        async def census_then_claim(engine: Any) -> Any:
+            read = await original(engine)
+            async with writer.begin() as conn:
+                await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
+                    unit=UNIT, kind="new_item", graph_id="item-3", occurrence="",
+                    claimant="wake", state="claimed",
+                    pass_id="wake-3",  # noqa: S106 — a pass id, not a credential
+                    claimed=AT + timedelta(seconds=4)))
+            return read
+
+        try:
+            eligible = AT + timedelta(seconds=3)
+            async with driver.engine.begin() as conn:
+                await conn.execute(sa.insert(REGISTRY).values(
+                    id="item-3", unit=UNIT, kind="item"))
+                await conn.execute(sa.insert(GRAPH_STIMULUS).values(
+                    unit=UNIT, kind="new_item", graph_id="item-3", occurrence="",
+                    eligible_at=eligible, recorded_at=eligible, source="generated",
+                    room="signal:g1"))
+            monkeypatch.setattr(census_mod, "wake_census_read", census_then_claim)
+            diagnostic = await census_mod.wake_wait_diagnostic(driver.engine, UNIT)
+        finally:
+            await writer.dispose()
+            await driver.engine.dispose()
+    assert diagnostic["passes"] == []
+    assert [row["key"]["graph_id"] for row in diagnostic["unclaimed_stimuli"]] == ["item-3"]
 
 
 async def test_extra_wake_during_finalization_fails_the_census(
@@ -303,14 +476,14 @@ async def test_extra_wake_during_finalization_fails_the_census(
     last wait, before shutdown: the judged wake keeps its verdict, the
     extra stays ungraded as a census row, and the run cannot PASS."""
 
-    async def produce(engine, wanted):
-        await _settled_rows(engine, wake_id=1, session_id=7)
-        _record_window(sdk_evidence, 7)
+    async def produce(engine):
+        await _claim_rows(engine, wake_id=1)
+        _record_window(sdk_evidence, 1)
 
     async def extra() -> None:
         engine = create_sql_engine(clean_pg_url)
         try:
-            await _settled_rows(engine, wake_id=2, session_id=None)
+            await _claim_rows(engine, wake_id=2)
         finally:
             await engine.dispose()
 
@@ -325,19 +498,19 @@ async def test_extra_wake_during_finalization_fails_the_census(
     assert retained["status"] == "ERROR"
     assert retained["coverage"]["status"] == "ERROR"
     assert retained["run"]["wake_census"] == {
-        "observed": [1, 2], "declared": 1}
+        "observed": ["wake-1", "wake-2"], "declared": 1}
     errors = json.dumps(retained["errors"])
-    assert "absent from the report: [2]" in errors
-    assert "beyond the 1 declared slots: [2]" in errors
+    assert "absent from the report: ['wake-2']" in errors
+    assert "beyond the 1 declared slots: ['wake-2']" in errors
     wakes = retained["cases"][0]["wakes"]
-    assert [row["recorded_wake_id"] for row in wakes] == [1, 2]
+    assert [row["recorded_wake_id"] for row in wakes] == ["wake-1", "wake-2"]
     assert wakes[0]["status"] == "PASS"
     assert wakes[1]["step"] == "census" and wakes[1]["expectations"] == []
     assert json.loads(
         (sdk_evidence.path / "journey-generated-wake-census"
-         / "wake-1-2.json").read_text())["error"]["step"] == "census"
+         / "wake-1-wake-2.json").read_text())["error"]["step"] == "census"
     record = _census_record(sdk_evidence)
-    assert record["observed"] == [1, 2] and record["reported"] == [1]
+    assert record["observed"] == ["wake-1", "wake-2"] and record["reported"] == ["wake-1"]
     sdk_evidence.record("run_finished")
 
 
@@ -347,16 +520,12 @@ async def test_late_unsettled_wake_at_shutdown_fails_the_census(
     written during `stop`, never closed: the census names it unsettled
     and unaccounted, and the run cannot PASS."""
 
-    async def produce(engine, wanted):
-        await _settled_rows(engine, wake_id=1, session_id=7)
-        _record_window(sdk_evidence, 7)
+    async def produce(engine):
+        await _claim_rows(engine, wake_id=1)
+        _record_window(sdk_evidence, 1)
 
     async def on_stop(engine) -> None:
-        async with engine.begin() as conn:
-            await conn.execute(sa.insert(COGNITION_WAKE).values(
-                id=2, unit=UNIT, mode="live", reason="strong_cue",
-                from_stimulus_id=0, through_stimulus_id=0,
-                stimulus_count=0, eligible_count=0, at_ms=1400, tracked=1))
+        await _claim_rows(engine, wake_id=2, state="claimed")
 
     calls: list[str] = []
     _patch(monkeypatch, calls=calls, produce=produce, on_stop=on_stop)
@@ -369,13 +538,13 @@ async def test_late_unsettled_wake_at_shutdown_fails_the_census(
     assert retained["status"] == "ERROR"
     assert retained["coverage"]["status"] == "ERROR"
     assert retained["run"]["wake_census"] == {
-        "observed": [1, 2], "declared": 1}
+        "observed": ["wake-1", "wake-2"], "declared": 1}
     errors = json.dumps(retained["errors"])
-    assert "never closed: [2]" in errors
-    assert "absent from the report: [2]" in errors
-    assert "beyond the 1 declared slots: [2]" in errors
+    assert "never closed: ['wake-2']" in errors
+    assert "absent from the report: ['wake-2']" in errors
+    assert "beyond the 1 declared slots: ['wake-2']" in errors
     record = _census_record(sdk_evidence)
-    assert record["observed"] == [1, 2] and record["reported"] == [1]
+    assert record["observed"] == ["wake-1", "wake-2"] and record["reported"] == ["wake-1"]
     sdk_evidence.record("run_finished")
 
 
@@ -385,12 +554,12 @@ async def test_foreign_wake_at_shutdown_is_named_not_counted(
     evidence, never bound to this unit's declared slots — the run cannot
     PASS while the in-scope population itself still reconciles."""
 
-    async def produce(engine, wanted):
-        await _settled_rows(engine, wake_id=1, session_id=7)
-        _record_window(sdk_evidence, 7)
+    async def produce(engine):
+        await _claim_rows(engine, wake_id=1)
+        _record_window(sdk_evidence, 1)
 
     async def on_stop(engine) -> None:
-        await _settled_rows(engine, wake_id=9, session_id=None,
+        await _claim_rows(engine, wake_id=9,
                             unit="foreign-unit")
 
     calls: list[str] = []
@@ -402,10 +571,10 @@ async def test_foreign_wake_at_shutdown_is_named_not_counted(
     retained = _report(sdk_evidence, _case(PLAN_ONE))
     assert retained["status"] == "ERROR"
     assert retained["run"]["wake_census"] == {
-        "observed": [1], "declared": 1}
-    assert retained["expected_cases"][0]["wakes"] == [1]
+        "observed": ["wake-1"], "declared": 1}
+    assert retained["expected_cases"][0]["wakes"] == ["wake-1"]
     errors = json.dumps(retained["errors"])
     assert "foreign unit" in errors
     record = _census_record(sdk_evidence)
-    assert record["observed"] == [1] and record["reported"] == [1]
+    assert record["observed"] == ["wake-1"] and record["reported"] == ["wake-1"]
     sdk_evidence.record("run_finished")
