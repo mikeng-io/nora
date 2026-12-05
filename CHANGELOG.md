@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.21](https://github.com/mikeng-io/nora/compare/v7.21.20...v7.21.21) (2026-12-05)
+
+
+### Maintenance
+
+* Merge branch 'master' into test/ledger-sdk-journey-signatures ([2eebaf0](https://github.com/mikeng-io/nora/commit/2eebaf0975a48458f7056acf535263dcd1160cb3))
+
 ## [7.21.20](https://github.com/mikeng-io/nora/compare/v7.21.19...v7.21.20) (2026-12-05)
 
 
