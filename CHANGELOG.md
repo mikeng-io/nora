@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.21.17](https://github.com/mikeng-io/nora/compare/v7.21.16...v7.21.17) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ci:** retain imported fixtures and migration readers ([37d0296](https://github.com/mikeng-io/nora/commit/37d0296f17bd0d1be00e614ccf11aaf1c01c69af))
+* **ci:** scope affected tests by helper and fixture dependencies ([d4ea74a](https://github.com/mikeng-io/nora/commit/d4ea74a20ef12f1f717ef8e95542aaa433ab6338))
+
 ## [7.21.16](https://github.com/mikeng-io/nora/compare/v7.21.15...v7.21.16) (2026-12-05)
 
 
