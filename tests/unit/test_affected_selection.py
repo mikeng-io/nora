@@ -1,0 +1,332 @@
+"""The selector's static rules on small, generated source trees."""
+
+from pathlib import Path
+from textwrap import dedent
+
+import pytest
+
+from scripts import affected_tests as selector
+
+_SOURCE = "nora/source.py"
+_PURE = "tests/test_pure.py"
+_CONSUMER = "tests/scoped/test_consumer.py"
+_PEER = "tests/scoped/test_peer.py"
+_EMPTY = "def test_it(): pass\n"
+_MIGRATION = "nora/infra/sql/migrations/versions/0123_change.py"
+
+
+def _repo(root: Path, files: dict[str, str]) -> Path:
+    for path, source in {
+        "nora/__init__.py": "",
+        _SOURCE: "VALUE = 1\n",
+        "tests/__init__.py": "",
+        "tests/scoped/__init__.py": "",
+        _PURE: _EMPTY,
+        **files,
+    }.items():
+        file = root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(dedent(source), encoding="utf-8")
+    return root
+
+
+def _record(monkeypatch, *files: str) -> None:
+    # Substitute the external replay, keeping the selector and graph real.
+    monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set(files))
+
+
+@pytest.mark.parametrize("changed", [_SOURCE, "tests/builders.py", "tests/scoped/helper.py"])
+def test_helpers_select_their_transitive_collectible_importers(tmp_path, monkeypatch, changed):
+    repo = _repo(tmp_path, {
+        "tests/builders.py": "from nora.source import VALUE",
+        "tests/scoped/helper.py": "from tests.builders import VALUE",
+        _CONSUMER: "from .helper import VALUE\n" + _EMPTY,
+        _PEER: (
+            ("from tests.builders import VALUE\n" if changed != "tests/scoped/helper.py" else "")
+            + _EMPTY
+        ),
+    })
+    _record(monkeypatch)
+    expected = [_CONSUMER] if changed == "tests/scoped/helper.py" else [_CONSUMER, _PEER]
+    assert selector.select([changed], repo) == expected
+
+
+@pytest.mark.parametrize(("consumer", "extra_fixtures", "autouse", "expected"), [
+    ("def test_it(resource): pass", "", False, [_CONSUMER]),
+    (_EMPTY, "", True, [_CONSUMER, _PEER]),
+    (
+        "def test_it(wrapper): pass",
+        "@pytest.fixture\ndef wrapper(resource): pass",
+        False,
+        [_CONSUMER],
+    ),
+    ('pytestmark = pytest.mark.usefixtures("resource")\n' + _EMPTY, "", False, [_CONSUMER]),
+    ('def test_it(request): request.getfixturevalue("resource")', "", False, [_CONSUMER]),
+    (
+        'def test_it(request, fixture_name): request.getfixturevalue(fixture_name)',
+        '@pytest.fixture\ndef fixture_name(): return "resource"',
+        False,
+        [_CONSUMER, _PEER],
+    ),
+], ids=["session", "autouse", "chain", "usefixtures", "literal", "computed"])
+def test_fixture_dependencies_select_their_consumers(
+    tmp_path, monkeypatch, consumer, extra_fixtures, autouse, expected,
+):
+    repo = _repo(tmp_path, {
+        "tests/scoped/conftest.py": (
+            "import pytest\nfrom nora.source import VALUE\n"
+            f"@pytest.fixture(scope='session', autouse={autouse})\n"
+            "def resource(): return VALUE\n" + extra_fixtures
+        ),
+        _CONSUMER: "import pytest\n" + consumer,
+        _PEER: _EMPTY,
+    })
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == expected
+
+
+def test_session_fixture_adds_consumers_missing_from_the_execution_record(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {
+        "tests/scoped/conftest.py": """
+            import pytest
+            @pytest.fixture(scope="session")
+            def resource():
+                from nora.source import VALUE
+                return VALUE
+        """,
+        _CONSUMER: "def test_it(resource): pass",
+        _PEER: "def test_it(resource): pass",
+    })
+    _record(monkeypatch, _CONSUMER)
+    assert selector.select([_SOURCE], repo) == [_CONSUMER, _PEER]
+
+
+@pytest.mark.parametrize("use", [
+    "def pytest_collection_modifyitems(items): return VALUE",
+    "@pytest.fixture(params=[VALUE])\ndef resource(request): return request.param",
+    "SETTING = VALUE",
+], ids=["hook", "parametrization", "constant"])
+def test_conftest_use_outside_fixture_bodies_selects_its_directory(tmp_path, monkeypatch, use):
+    repo = _repo(tmp_path, {
+        "tests/scoped/conftest.py": "import pytest\nfrom nora.source import VALUE\n" + use,
+        _CONSUMER: _EMPTY,
+        _PEER: _EMPTY,
+    })
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == [_CONSUMER, _PEER]
+
+
+def test_migrations_select_the_postgres_fixture_closure(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {
+        _MIGRATION: "revision = '0123'",
+        "tests/conftest.py": """
+            import pytest
+            @pytest.fixture
+            def _pg_container(): pass
+            @pytest.fixture
+            def pg_admin(_pg_container): pass
+            @pytest.fixture
+            def pg_template(pg_admin): pass
+            @pytest.fixture
+            def pg_url(pg_template): pass
+        """,
+        "tests/scoped/conftest.py": """
+            from pytest import fixture
+            @fixture
+            def leased_db(pg_url): pass
+        """,
+        _CONSUMER: "def test_it(pg_template): pass",
+        _PEER: "def test_it(leased_db): pass",
+        "tests/db_helpers.py": """
+            import pytest
+            @pytest.fixture
+            def database(pg_admin): pass
+        """,
+        "tests/test_imported_fixture.py": (
+            "from tests.db_helpers import database as local_db\n"
+            "def test_it(local_db): pass"
+        ),
+        "tests/test_admin.py": "def test_it(pg_admin): pass",
+        "tests/test_url.py": "def test_it(pg_url): pass",
+    })
+    _record(monkeypatch)
+    assert selector.select([_MIGRATION], repo) == [
+        _CONSUMER, _PEER,
+        "tests/test_admin.py", "tests/test_imported_fixture.py", "tests/test_url.py",
+    ]
+
+
+@pytest.mark.parametrize("path", [
+    "uv.lock", "pyproject.toml", ".python-version", "Makefile", "Dockerfile",
+    "deploy/site/Dockerfile", "deploy/komodo/Periphery.Dockerfile", "deploy/infra/Dockerfile.ci",
+    "docker-compose.yml", "alembic.ini", ".github/workflows/ci.yml",
+    ".githooks/pre-commit", "tests/scoped/conftest.py", "nora/resources.json",
+    ".claude/skills/redirect",
+])
+def test_environment_runtime_data_and_noncanonical_skill_links_select_all(tmp_path, path):
+    repo = _repo(tmp_path, {_CONSUMER: _EMPTY})
+    assert selector.select([_CONSUMER], repo) == ["tests/architecture", _CONSUMER]
+    assert selector.select([_CONSUMER, path], repo) == selector.ALL
+
+
+@pytest.mark.parametrize("renamed", [False, True])
+def test_deleted_or_renamed_test_selects_all(tmp_path, renamed):
+    repo = _repo(tmp_path, {_CONSUMER: _EMPTY})
+    assert selector.select([_CONSUMER], repo) == ["tests/architecture", _CONSUMER]
+    deleted = "tests/scoped/test_deleted.py"
+    changed = [_CONSUMER, deleted] if renamed else [deleted]
+    assert selector.select(changed, repo) == selector.ALL
+
+
+def test_missing_or_mismatched_record_selects_all(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {_CONSUMER: "from nora.source import VALUE\n" + _EMPTY})
+    assert selector.select([_SOURCE], repo) == selector.ALL
+    # A mismatched testmon environment asks for all available tests.
+    _record(monkeypatch, _CONSUMER, _PURE)
+    assert selector.select([_SOURCE], repo) == selector.ALL
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == [_CONSUMER]
+
+
+def test_selector_error_selects_all(tmp_path):
+    repo = _repo(tmp_path, {_CONSUMER: "def malformed(\n"})
+    assert selector.select([_CONSUMER], repo) == selector.ALL
+    (repo / _CONSUMER).write_text(_EMPTY, encoding="utf-8")
+    assert selector.select([_CONSUMER], repo) == ["tests/architecture", _CONSUMER]
+
+
+@pytest.mark.parametrize("extension", ["toml", "json"])
+def test_test_data_selects_its_readers_and_their_consumers(tmp_path, extension):
+    data = f"tests/fixtures/values.{extension}"
+    repo = _repo(tmp_path, {
+        data: "{}",
+        "tests/builders.py": f"def read(): return open({data!r}).read()",
+        _CONSUMER: "from tests.builders import read\ndef test_it(): read()",
+        _PEER: f"def test_it(): open({data!r}).read()",
+    })
+    assert selector.select([data], repo) == [_CONSUMER, _PEER]
+
+
+def test_a_document_and_its_test_reader_narrow_independently(tmp_path):
+    document = "docs/example.md"
+    repo = _repo(tmp_path, {
+        document: "# Example",
+        _CONSUMER: f"def test_it(): open({document!r}).read()",
+    })
+    assert selector.select([document], repo) == [
+        "tests/architecture/test_doc_references_resolve.py", _CONSUMER,
+    ]
+    assert selector.select([_CONSUMER], repo) == ["tests/architecture", _CONSUMER]
+
+
+@pytest.mark.parametrize(("consumer", "expected"), [
+    (
+        "from tests.scoped.conftest import resource as shared\ndef test_it(shared): pass",
+        [_CONSUMER, "tests/test_importer.py"],
+    ),
+    (
+        "def test_it():\n    from tests.scoped.conftest import resource\n    resource()",
+        [_CONSUMER, "tests/test_importer.py"],
+    ),
+], ids=["module-import", "function-import"])
+def test_importing_a_conftest_fixture_keeps_its_body_dependencies(
+    tmp_path, monkeypatch, consumer, expected,
+):
+    repo = _repo(tmp_path, {
+        "tests/scoped/conftest.py": """
+            import pytest
+            @pytest.fixture
+            def resource():
+                from nora.source import VALUE
+                return VALUE
+        """,
+        _CONSUMER: "def test_it(resource): pass",
+        "tests/test_importer.py": consumer,
+    })
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == expected
+
+
+@pytest.mark.parametrize("argument", ["NAMES[0]", "*NAMES"], ids=["expression", "starred"])
+def test_computed_usefixtures_selects_the_conftest_directory(tmp_path, monkeypatch, argument):
+    repo = _repo(tmp_path, {
+        "tests/scoped/conftest.py": """
+            import pytest
+            @pytest.fixture
+            def resource():
+                from nora.source import VALUE
+                return VALUE
+        """,
+        _CONSUMER: f'import pytest\nNAMES = ["resource"]\n'
+        f'pytestmark = pytest.mark.usefixtures({argument})\n' + _EMPTY,
+        _PEER: _EMPTY,
+    })
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == [_CONSUMER, _PEER]
+
+
+def test_a_request_in_a_nested_helper_selects_its_database_consumer(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {
+        _MIGRATION: "revision = '0123'",
+        "tests/conftest.py": """
+            import pytest
+            @pytest.fixture
+            def _pg_container(): pass
+            @pytest.fixture
+            def pg_template(_pg_container): pass
+        """,
+        "tests/scoped/fixtures.py": """
+            def open_database(request):
+                return request.getfixturevalue("pg_template")
+        """,
+        "tests/scoped/helper.py": "from .fixtures import open_database",
+        _CONSUMER: (
+            "from .helper import open_database\ndef test_it(request): open_database(request)"
+        ),
+        _PEER: _EMPTY,
+    })
+    _record(monkeypatch)
+    assert selector.select([_MIGRATION], repo) == [_CONSUMER]
+
+
+def test_a_literal_fixture_request_in_a_hook_selects_its_scope(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {
+        "tests/scoped/conftest.py": """
+            import pytest
+            @pytest.fixture
+            def resource():
+                from nora.source import VALUE
+                return VALUE
+
+            def pytest_runtest_call(item):
+                item._request.getfixturevalue("resource")
+        """,
+        _CONSUMER: _EMPTY,
+        _PEER: _EMPTY,
+    })
+    _record(monkeypatch)
+    assert selector.select([_SOURCE], repo) == [_CONSUMER, _PEER]
+
+
+def test_a_migration_selects_its_directory_readers(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {
+        _MIGRATION: "revision = '0123'",
+        "tests/architecture/__init__.py": "",
+        "tests/architecture/test_scan_migrations.py": """
+            import ast
+            from pathlib import Path
+            VERSIONS = Path.cwd() / "nora" / "infra" / "sql" / "migrations" / "versions"
+            def test_revisions():
+                for file in VERSIONS.glob("*.py"):
+                    ast.parse(file.read_text())
+        """,
+        "tests/architecture/test_scan_other_python.py": """
+            import ast
+            from pathlib import Path
+            def test_sources():
+                for file in Path("scripts").glob("*.py"):
+                    ast.parse(file.read_text())
+        """,
+    })
+    _record(monkeypatch)
+    assert selector.select([_MIGRATION], repo) == ["tests/architecture/test_scan_migrations.py"]

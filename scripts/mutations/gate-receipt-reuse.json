@@ -1,10 +1,10 @@
 [
   {
-    "name": "tests Markdown guides use readers",
+    "name": "tests Markdown guides include the repository-wide document reader",
     "file": "scripts/affected_tests.py",
-    "old": "return Path(path).name == \"README.md\" and not path.startswith(\"tests/fixtures/\")",
-    "new": "return False",
-    "target": "tests/test_affected_tests.py::test_tests_readme_uses_readers_but_helpers_and_fixture_markdown_stay_broad"
+    "old": "        if path.endswith(\".md\"):\n            targets.add(_ANY_MD_READER)",
+    "new": "        if False:\n            targets.add(_ANY_MD_READER)",
+    "target": "tests/test_affected_tests.py::test_tests_readme_and_fixture_markdown_use_readers"
   },
   {
     "name": "only exact generated untracked hooks are noise",
