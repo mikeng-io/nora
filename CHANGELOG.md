@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.25](https://github.com/mikeng-io/nora/compare/v7.21.24...v7.21.25) (2026-12-05)
+
+
+### Maintenance
+
+* **infra:** run disposable Postgres in memory and admit three jobs ([40fbe0d](https://github.com/mikeng-io/nora/commit/40fbe0d6cd48a9171a1c674cd97474f94951a44f))
+
 ## [7.21.24](https://github.com/mikeng-io/nora/compare/v7.21.23...v7.21.24) (2026-12-05)
 
 
