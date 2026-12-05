@@ -134,13 +134,16 @@ class JourneyGraph:
             rows = await _rows(conn, """
                 SELECT candidate.id FROM (
                     SELECT id, pass FROM intention WHERE unit = :unit AND :kind = 'intention'
+                      AND NOT nora_graph_revoked(unit, id)
                     UNION ALL
                     SELECT id, pass FROM claim WHERE unit = :unit AND :kind <> 'intention'
                       AND (part = 'lesson') = (:kind = 'lesson')
+                      AND NOT nora_graph_revoked(unit, id)
                 ) AS candidate
                 WHERE candidate.pass = ANY(:passes) OR EXISTS (
                     SELECT 1 FROM edge WHERE unit = :unit AND type = 'cites'
                       AND src_id = candidate.id AND dst_id = :item
+                      AND NOT nora_graph_revoked(unit, id)
                 )
                 LIMIT 2
                 """, unit=self.unit, kind=kind, passes=list(cause.passes), item=item)
@@ -196,6 +199,7 @@ class JourneyGraph:
         async with self.engine.connect() as conn:
             row = _unique(await _rows(conn, """
                 SELECT trigger FROM intention WHERE unit = :unit AND id = :id AND state = 'open'
+                  AND NOT nora_graph_revoked(unit, id)
                 """, unit=self.unit, id=ref.id), "intention")
         trigger = row["trigger"] if row else None
         if not isinstance(trigger, dict) or trigger.get("kind") != "time":
@@ -419,10 +423,12 @@ class JourneyGraph:
             SELECT head.id FROM revisions AS head
             JOIN claim AS prior ON prior.unit = :unit AND prior.id = head.replaces
             WHERE head.state = 'live' AND prior.state = 'superseded'
+              AND NOT nora_graph_revoked(:unit, head.id)
               AND NOT EXISTS (SELECT 1 FROM revisions WHERE replaces = head.id)
               AND EXISTS (
                   SELECT 1 FROM edge WHERE unit = :unit AND src_id = head.id
                     AND dst_id = :item AND type = 'cites' AND state = 'live'
+                    AND NOT nora_graph_revoked(unit, id)
               )
             """, unit=self.unit, id=claim_id, item=item), "current claim")
         return row is not None

@@ -47,7 +47,7 @@ from nora.domain.observations import (
     to_row_reactions,
 )
 from nora.domain.ports import RoomActivity
-from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.item_registration import (
     SqlItemRegistration,
     epoch_ms,
@@ -1008,9 +1008,8 @@ class SqlRecordStore:
                 MESSAGES.c.media_json,
             )
             .where(MESSAGES.c.person_id.is_(None), MESSAGES.c.is_nora == 0)
-            # A withdrawn message is never attributed: it would otherwise reach
-            # a person's memory the day its sender is first mapped.
-            .where(MESSAGES.c.hidden_at.is_(None))
+            # A withdrawn message stays out when its sender is first mapped.
+            .where(visible_message_parent())
             .order_by(MESSAGES.c.ts.asc(), MESSAGES.c.id.asc())
             .limit(limit)
         )
@@ -1063,6 +1062,7 @@ class SqlRecordStore:
         ).where(
             MESSAGES.c.conversation_id == conversation_id,
             MESSAGES.c.is_nora == 0,
+            visible_message_parent(),
         )
         if platform is not None:
             stmt = stmt.where(MESSAGES.c.platform == platform)

@@ -1,7 +1,7 @@
 """Watch admission, provider egress and Observe's durable outcomes."""
 
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
@@ -27,6 +27,7 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
 )
 from nora.infra.sql.schema import FETCHED_PAGES, SOURCE_HEALTH
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.watch_results import SqlWatchResults
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.watches import WATCH_INTERVAL, WATCH_LIMIT, WatchPoller
@@ -44,6 +45,7 @@ from nora.memory.wire import admission
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from nora.subject import sandbox_as_of
 from nora.testing.room_slots import FakeRoomSlots
 from tests.fakes import FakeClock
 
@@ -279,6 +281,36 @@ async def test_watch_polls_at_its_cadence_and_records_only_changes(world):
     await poller.run_once()
     assert len(await world.rows(WATCH_RESULT)) == 2
     assert len(set(await world.stimuli()) - before) == 2
+
+
+@pytest.mark.parametrize("mode", ["live", "restored"])
+async def test_observe_never_polls_a_watch_whose_source_was_forgotten(
+    world, clean_pg_url, pg_template, mode,
+):
+    await world.watch()
+    retained_url = "https://public.example/unrelated"
+    retained = await world.watch(retained_url, id="retained-watch")
+    async with world.engine.connect() as conn:
+        cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    await SqlMemoryIntake(world.engine, world.registration, SqlCognitiveGraph(world.engine)).forget(
+        unit="unit-a", author="generated-person", targets=("target",), at=cut,
+    )
+
+    async def check(current):
+        clock, page = FakeClock(_AT.timestamp()), _Page(["result one", "result two"])
+        await _poller(current, page, clock).run_once()
+        assert page.calls == [retained_url]
+        assert [row["watch_edge"] for row in await current.rows(WATCH_RESULT)] == [retained]
+
+    if mode == "restored":
+        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+            restored = create_sql_engine(url)
+            try:
+                await check(replace(world, engine=restored))
+            finally:
+                await restored.dispose()
+    else:
+        await check(world)
 
 
 async def test_watch_failure_records_unhealthy_observation_without_stimulating(world):
