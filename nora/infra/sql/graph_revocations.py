@@ -408,3 +408,15 @@ def revoked_media_in(source: sa.FromClause, unit: str) -> sa.ColumnElement[Any]:
     return sa.select(sa.func.array_agg(digests)).where(
         _media_revoked(unit, digests),
     ).correlate(source).scalar_subquery()
+
+
+async def revoked_media_digests(
+    conn: AsyncConnection, *, unit: str, digests: tuple[str, ...],
+) -> frozenset[str]:
+    if not digests:
+        return frozenset()
+    keys = sa.bindparam("digests", type_=sa.ARRAY(sa.Text))
+    digest = sa.func.unnest(keys).column_valued("digest")
+    rows = await conn.scalars(sa.select(digest).where(_media_revoked(unit, digest)),
+                              {"digests": list(digests)})
+    return frozenset(rows)

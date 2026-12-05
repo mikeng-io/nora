@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import AsyncExitStack
+from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
@@ -32,6 +33,7 @@ from nora.memory.domain.debrief import DebriefObligation
 from nora.obs.metrics import Metrics
 from nora.policy import Conversation, Policy
 from nora.subject import sandbox_as_of
+from nora.subject.evidence import EvidenceUnavailableError, evidence_at
 from nora.testing import FakeBlobStore
 from tests.fakes import SinkSender
 from tests.infra.test_item_registration import _FixedRevisions
@@ -138,6 +140,18 @@ async def test_transcript_erases_only_revoked_custody_markers(
         assert third == f"Missing ordinary media [image {_MISSING.handle}]"
         assert _REVOKED.handle not in str(after)
         assert (await primary["media_fetch"](code=_VISIBLE.handle))["status"] == "ok"
+
+        evidence_subject = SimpleNamespace(
+            unit="friends", room=("signal", "g1"),
+            database_url=target.url.render_as_string(hide_password=False),
+        )
+        held = await evidence_at(evidence_subject, at=cut, messages=(first_message,),
+                                 media=(_VISIBLE.sha256,))
+        assert held.messages[0].body == f"Some parent text [image {_VISIBLE.handle}]"
+        assert held.messages[0].media == ((_VISIBLE.sha256, _VISIBLE.media_type),)
+        with pytest.raises(EvidenceUnavailableError) as denied:
+            await evidence_at(evidence_subject, at=cut, media=(_REVOKED.sha256,))
+        assert _REVOKED.sha256 not in str(denied.value)
 
         debrief = SqlDebriefStore(target, SqlActStore(target, registration))
         floor = DebriefObligation(

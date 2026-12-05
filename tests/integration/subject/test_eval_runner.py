@@ -12,6 +12,8 @@ from zoneinfo import ZoneInfo
 import pytest
 import tomli_w
 import yaml
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 
 from evals.case import Stimulus, World, load_corpus
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
@@ -240,16 +242,27 @@ async def test_recall_judge_reads_one_rendered_snapshot_with_roster_masking_and_
                                                 "Generated profile", url, ()),), window_days=3),
         names={"ada": ADA.name}, display_name="Nora", tz=ZoneInfo("UTC"))
     model = GeneratedModel()
-    with evidence_run(tmp_path):
-        trial = await runner(clean_pg_url, pg_template, model, tmp_path, overrides={
-            "analytics.tz_name": "UTC",
-        }).run(case((say("ask"),), (judged("ask"),), facts={
-            "snapshot_records": {"messages": [message_id], "window_days": 3},
-        }))
+    projections = []
+
+    def record_build_columns(conn, cursor, statement, parameters, context, executemany):
+        if "image->>'status' = 'current'" in statement and "FROM row_history" in statement:
+            projections.append(tuple(column[0] for column in cursor.description))
+
+    event.listen(Engine, "after_cursor_execute", record_build_columns)
+    try:
+        with evidence_run(tmp_path):
+            trial = await runner(clean_pg_url, pg_template, model, tmp_path, overrides={
+                "analytics.tz_name": "UTC",
+            }).run(case((say("ask"),), (judged("ask"),), facts={
+                "snapshot_records": {"messages": [message_id], "window_days": 3},
+            }))
+    finally:
+        event.remove(Engine, "after_cursor_execute", record_build_columns)
     assert trial.verdict == PASS, trial
     assert _judge_facts(model) == [("db:snapshot", expected)]
     assert "from Ada: [Google Doc link " in expected and url not in expected
     assert "- none: no outing was recorded in that window." in expected
+    assert projections == [("build_id",)]
 
 
 async def test_a_failed_check_skips_the_judge_and_is_scoped_to_its_own_stimulus(
