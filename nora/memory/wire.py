@@ -44,6 +44,7 @@ from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.profile_snapshot import PROFILE_METADATA as PROFILE_METADATA
 from nora.memory.adapters.profile_snapshot import PROFILE_PARTS as PROFILE_PARTS
 from nora.memory.adapters.profile_snapshot import profile_snapshot as profile_snapshot
+from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.register_stored import (
     MissingRegistrationGuildError as MissingRegistrationGuildError,
 )
@@ -86,6 +87,12 @@ from nora.policy import Policy
 
 def subject_claims(engine: AsyncEngine) -> SqlSubjectClaims:
     return SqlSubjectClaims(engine)
+
+
+def graph_query_engine(
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+) -> SqlGraphQueryEngine:
+    return SqlGraphQueryEngine(engine, access, lineage)
 
 
 def tool_specs(deps):
