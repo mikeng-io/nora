@@ -8,6 +8,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 
+_HOOK_FILE = "tests/isolation_hooks.py"
+
 
 def module_name(path: str) -> str:
     return path.removesuffix(".py").replace("/", ".").removesuffix(".__init__")
@@ -58,6 +60,79 @@ def _walk(nodes: Iterable[ast.AST], *, skip: Iterable[ast.AST] = ()) -> Iterable
 
 def _literal_name(node: ast.AST) -> str | None:
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _hook_value(tree: ast.Module) -> ast.Dict:
+    stores = [node for node in ast.walk(tree) if (
+        isinstance(node, ast.Name) and node.id == "HOOKS"
+        and isinstance(node.ctx, (ast.Store, ast.Del))
+    )]
+    assignments = [
+        node.value for node in tree.body if (
+            isinstance(node, ast.Assign) and len(stores) == 1 and stores[0] in node.targets
+        ) or (
+            isinstance(node, ast.AnnAssign) and len(stores) == 1 and stores[0] is node.target
+        )
+    ]
+    if len(assignments) != 1 or not isinstance(assignments[0], ast.Dict):
+        raise ValueError("isolation HOOKS must be a literal dict")
+    return assignments[0]
+
+
+def declared_hooks(tree: ast.Module) -> dict[str, set[str]]:
+    """Read the hook graph without executing the test helper."""
+    mapping = _hook_value(tree)
+    hooks: dict[str, set[str]] = {}
+    for key, value in zip(mapping.keys, mapping.values, strict=True):
+        watched = _literal_name(key) if key is not None else None
+        if watched is None or watched in hooks or not isinstance(value, ast.Tuple):
+            raise ValueError("isolation HOOKS must map unique string keys to literal tuples")
+        loaded = {_literal_name(item) for item in value.elts}
+        if None in loaded:
+            raise ValueError("isolation HOOKS dependencies must be string literals")
+        hooks[watched] = {name for name in loaded if name is not None}
+    return hooks
+
+
+def hook_literal_ids(tree: ast.Module, path: str) -> set[int]:
+    # The declaration describes graph edges. It is not a read of the modules.
+    return {id(node) for node in ast.walk(_hook_value(tree))} if path == _HOOK_FILE else set()
+
+
+def _hook_imports(
+    nodes: Iterable[ast.AST], watched: set[str], calls: set[str],
+) -> set[str]:
+    modules: set[str] = set()
+    for node in nodes:
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        if isinstance(fn, ast.Name):
+            call = fn.id
+        elif isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name):
+            call = f"{fn.value.id}.{fn.attr}"
+        else:
+            continue
+        if call not in calls:
+            continue
+        argument = node.args[0] if node.args else next(
+            (kw.value for kw in node.keywords if kw.arg == "name"), None,
+        )
+        name = _literal_name(argument) if argument is not None else None
+        if name is not None and name in watched:
+            modules.add(name)
+    return modules
+
+
+def _dynamic_import_names(tree: ast.Module) -> set[str]:
+    names = {"importlib.import_module"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(f"{a.asname}.import_module" for a in node.names
+                         if a.name == "importlib" and a.asname)
+        elif isinstance(node, ast.ImportFrom) and node.module == "importlib" and not node.level:
+            names.update(a.asname or a.name for a in node.names if a.name == "import_module")
+    return names
 
 
 def _arguments(fn: _Function) -> set[str]:
@@ -142,9 +217,10 @@ class _FixtureSource:
     fixtures: list[_Fixture]
     outside_modules: set[str]
     requests: _Requests
+    hook_imports: set[str]
 
 
-def _fixture_source(tree: ast.Module, path: str) -> _FixtureSource:
+def _fixture_source(tree: ast.Module, path: str, watched: set[str]) -> _FixtureSource:
     definitions = list(_fixture_definitions(tree))
     bodies = [stmt for fn, _ in definitions for stmt in fn.body]
     fixture_functions = {fn for fn, _ in definitions}
@@ -156,6 +232,9 @@ def _fixture_source(tree: ast.Module, path: str) -> _FixtureSource:
     outside_names = {node.id for node in outside if isinstance(node, ast.Name)}
     requests = _Requests()
     requests.scan(outside)
+    dynamic_import_names = _dynamic_import_names(tree) if watched else set()
+    outside_hook_imports = _hook_imports(outside, watched, dynamic_import_names)
+    hook_imports = set(outside_hook_imports)
     fixtures = []
     used_in_bodies: set[str] = set()
     for fn, marker in definitions:
@@ -165,6 +244,10 @@ def _fixture_source(tree: ast.Module, path: str) -> _FixtureSource:
         modules = imported_names(body, path) | {
             module for name in names for module in bindings.get(name, ())
         }
+        if watched:
+            fixture_hook_imports = _hook_imports(body, watched, dynamic_import_names)
+            modules.update(fixture_hook_imports)
+            hook_imports.update(fixture_hook_imports)
         options = (
             {option.arg: option.value for option in marker.keywords}
             if isinstance(marker, ast.Call) else {}
@@ -187,6 +270,7 @@ def _fixture_source(tree: ast.Module, path: str) -> _FixtureSource:
         if name in outside_names or name not in used_in_bodies
         for mod in modules
     }
+    outside_modules.update(outside_hook_imports)
     for node in outside:
         if (
             isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
@@ -195,7 +279,7 @@ def _fixture_source(tree: ast.Module, path: str) -> _FixtureSource:
             and collectible(path)
         ):
             requests.names.update(_arguments(node))
-    return _FixtureSource(fixtures, outside_modules, requests)
+    return _FixtureSource(fixtures, outside_modules, requests, hook_imports)
 
 
 def _within(test: str, conftest: str) -> bool:
@@ -288,7 +372,9 @@ class TestDependencies:
         graph: dict[str, set[str]] | None = None,
     ) -> None:
         self.tests = {path for path in trees if collectible(path)}
-        sources = {path: _fixture_source(tree, path) for path, tree in trees.items()}
+        hooks = declared_hooks(trees[_HOOK_FILE]) if _HOOK_FILE in trees else {}
+        watched = set(hooks)
+        sources = {path: _fixture_source(tree, path, watched) for path, tree in trees.items()}
         exported = {
             f"{module_name(path)}.{fixture.binding}": fixture
             for path, source in sources.items() for fixture in source.fixtures
@@ -308,7 +394,9 @@ class TestDependencies:
             else:
                 outgoing[module] = outgoing.get(module, set(names)) | (
                     names & conftest_exports.keys()
-                )
+                ) | sources[path].hook_imports
+        for module, loaded in hooks.items():
+            outgoing[module] = outgoing.get(module, set()) | loaded
         self.importers: dict[str, set[str]] = defaultdict(set)
         for module, dependencies in outgoing.items():
             parents = {

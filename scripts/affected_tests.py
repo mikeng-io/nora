@@ -66,8 +66,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING or __package__:
+    from scripts import affected_fixtures
     from scripts.affected_fixtures import TestDependencies, collectible, imported_names, module_name
 else:
+    import affected_fixtures
     from affected_fixtures import TestDependencies, collectible, imported_names, module_name
 
 if __package__:
@@ -223,12 +225,12 @@ def _joined_path_suffix(node: ast.expr) -> str:
 
 def _facts_of(source: str, rel: str = "") -> _TestFacts:
     tree = ast.parse(source)
-    docstrings = _docstring_ids(tree)
+    ignored = _docstring_ids(tree) | affected_fixtures.hook_literal_ids(tree, rel)
     literals: set[str] = set()
     traverses = False
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if id(node) in docstrings:
+            if id(node) in ignored:
                 continue
             value = node.value
             if "ls-files" in value:
