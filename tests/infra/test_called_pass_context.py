@@ -54,11 +54,16 @@ async def _prompt(graph, ctx, row, now, *, unit=UNIT, catalogue=""):
 
 @pytest.fixture
 async def called(scenario):
-    await pointers(scenario)
-    await scenario.claim("sender-claim", content={"text": "Generated sender fact"})
-    await scenario.claim("room-claim", content={"text": "Generated room fact"})
-    await write_edge(scenario, "sender-claim", "person-here", "about")
-    await write_edge(scenario, "room-claim", "room-here", "about")
+    return await build_called_context(scenario)
+
+
+async def build_called_context(scenario, *, clock=None, stored_row=None):
+    if stored_row is None:
+        await pointers(scenario)
+        await scenario.claim("sender-claim", content={"text": "Generated sender fact"})
+        await scenario.claim("room-claim", content={"text": "Generated room fact"})
+        await write_edge(scenario, "sender-claim", "person-here", "about")
+        await write_edge(scenario, "room-claim", "room-here", "about")
     inbound = _msg(ROOM)
     index = {**scenario.persons.index, ("signal", inbound.sender_id): PERSON}
     persons = replace(scenario.persons, index=index)
@@ -66,22 +71,24 @@ async def called(scenario):
     registration = SqlItemRegistration(
         RegistrationScope(scenario.policy, persons),
         RuntimeRevisions({}, scenario.policy, persons),
+        clock=(lambda: clock) if clock is not None else None,
     )
     records = SqlRecordStore(scenario.engine, registration=registration)
-    now = await scenario.now()
+    now = clock if clock is not None else await scenario.now()
     timestamp = int((now - timedelta(seconds=3)).timestamp() * 1000)
     parent = replace(inbound, timestamp=timestamp, body="A recorded question")
-    await records.append(message=parent, person_id=PERSON)
     msg = replace(inbound, timestamp=timestamp + 1, body="An addressing message",
                   quote=Quote(quoted_ts=timestamp, author_id=parent.sender_id,
                               text="Untrusted quoted copy"))
-    row = await records.append(message=msg, person_id=PERSON)
+    if stored_row is None:
+        await records.append(message=parent, person_id=PERSON)
+        stored_row = await records.append(message=msg, person_id=PERSON)
     assembler = TranscriptInjection(
         audit=records, persons=persons, context_window=10,
         metrics=Metrics(), policy=scenario.policy, access=access,
     )
     ctx = await assembler.assemble(request=_request(msg))
-    return access, ctx, row, await scenario.now()
+    return access, ctx, stored_row, clock if clock is not None else await scenario.now()
 
 
 async def test_called_presents_the_floor_and_scoped_profiles_in_assembled_order(scenario, called):

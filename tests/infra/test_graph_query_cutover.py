@@ -38,6 +38,7 @@ from tests.fixtures.graph_query_shapes import (
     REGISTRY_ROWS,
     populate_cutover_fixture,
 )
+from tests.fixtures.graph_query_templates import persistent_fixture_url, populated_template
 from tests.test_composition import cfg as cfg
 from tests.test_composition import owned_dependencies as owned_dependencies
 
@@ -245,7 +246,9 @@ async def _prepared_vector_plan(engine):
     vector = [1.0, *([0.0] * 2047)]
     async with engine.begin() as conn:
         with _statement_count(engine) as statements:
-            ids, partial = await vector_ids(conn, unit, time, scope, "generated", vector, 12)
+            ids, approximate, _ = await vector_ids(
+                conn, unit, time, scope, "generated", vector, 12,
+            )
         assert ids
         plans = [await _executed_plan(conn, sql, args) for sql, args in statements
                  if "FROM graph_search" in sql]
@@ -262,7 +265,7 @@ async def _prepared_vector_plan(engine):
     assert all(scan["kind"] != "Seq Scan" for scan in scans), scans
     return {"rows": sum(work[0] for work in plans_work), "scans": scans,
             "buffers": sum(work[1] for work in plans_work), "returned": len(ids),
-            "partial": partial}
+            "approximate": approximate}
 
 
 async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
@@ -310,12 +313,31 @@ async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
                    }, vector_seed)
 
 
-async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypatch):
-    await _revision(pg_url, _BASE)
-    engine = create_sql_engine(pg_url)
+async def _seed_cutover_template(url):
+    await _revision(url, _BASE)
+    engine = create_sql_engine(url)
     try:
         async with engine.begin() as conn:
             await populate_cutover_fixture(conn)
+    finally:
+        await engine.dispose()
+
+
+async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypatch):
+    cached = None
+    if persistent_fixture_url() is not None:
+        cached = await populated_template("cutover-0184", _BASE, _seed_cutover_template)
+        source = make_url(cached.cache_url).set(database=cached.name)
+        template_url = source.render_as_string(hide_password=False)
+        load_seconds = cached.load_seconds
+    else:
+        template_url = pg_url
+        started = monotonic()
+        await _seed_cutover_template(template_url)
+        load_seconds = monotonic() - started
+    engine = create_sql_engine(template_url)
+    try:
+        async with engine.begin() as conn:
             assert await conn.scalar(sa.text("SELECT count(*) FROM registry")) == REGISTRY_ROWS
             assert await conn.scalar(sa.text("SELECT count(*) FROM source_health")) == HEALTH_ROWS
             history_before = await _history_counts(conn)
@@ -332,11 +354,12 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
     finally:
         await engine.dispose()
 
-    template = make_url(pg_url).database
+    template = make_url(template_url).database
     runs = []
     for loaded in (False, True, True, True):
         name = f"cutover_{uuid4().hex}"
-        async with sandbox_database(pg_url, template=template, name=name) as url:
+        async with sandbox_database(template_url, template=template, name=name,
+                                    disconnect_template=False) as url:
             runs.append(await _run_cutover(url, cfg, monkeypatch, history_before, loaded=loaded))
     _, *loaded_runs = runs
     phases = (
@@ -350,7 +373,8 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
         "postgres": [list(row) for row in settings], "runs": [asdict(run) for run in runs],
         "loaded_min_median_max": measurements,
         "machine": platform.machine(), "cpu_count": os.cpu_count(),
-        "fixture_database_bytes": database_bytes,
+        "fixture_database_bytes": database_bytes, "fixture_load_seconds": load_seconds,
+        "fixture_template": cached.receipt() if cached else None,
     }
     record_property("graph_query_cutover", json.dumps(receipt))
     print(json.dumps(receipt))  # retained by the named timing gate
@@ -392,6 +416,7 @@ async def _measure_revocation_cutover(url, cfg, monkeypatch):
             started = monotonic()
             await asyncio.to_thread(prepare_claim_revocations, url)
             preparation = monotonic() - started
+            await asyncio.to_thread(prepare_graph_query_schema, url, reader_indexes=True)
             ready, _ = await asyncio.to_thread(
                 lambda: asyncio.run(_post_prepare_ready(url, cfg, monkeypatch)),
             )
