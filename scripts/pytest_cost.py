@@ -40,6 +40,8 @@ def pytest_fixture_setup(fixturedef, request):
     outcome = yield
     if outcome.excinfo is not None or fixturedef.argname not in _FIXTURES:
         return
+    if request.config.option.setupplan:
+        return
     counts = cost(request.config)["fixture_setups"]
     name = fixturedef.argname
     counts[name] = counts.get(name, 0) + 1
