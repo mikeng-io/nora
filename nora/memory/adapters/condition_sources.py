@@ -5,6 +5,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.lineage import ROW, Lineage, split_room
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import NORA_ACT
 from nora.infra.sql.cognitive_graph_store import RowData
 from nora.infra.sql.schema import (
@@ -67,7 +68,7 @@ class ConditionSources:
             c = table.c
             stmt = sa.select(table).where(c.unit == unit, c.graph_id == graph_id, c.state == "live")
             if "build_id" in c:
-                stmt = stmt.where(c.build_id == _CURRENT_BUILD)
+                stmt = stmt.where(c.build_id == _CURRENT_BUILD, ~aggregate_unavailable(table))
             result = await self._conn.execute(stmt.with_for_update(read=True))
             row = result.mappings().one_or_none()
             if row is not None:

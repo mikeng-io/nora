@@ -101,7 +101,11 @@ class RollupRunner:
         return self._params
 
     async def projection_time(self) -> int | None:
-        return await self._units.projection_time()
+        through = await self._units.projection_time()
+        current = await self._rollups.current_build()
+        if current is not None and current.needs_rebuild:
+            return max(current.through_ms, through or 0)
+        return through
 
     async def run(
         self, *, build_id: int, through_ms: int, raise_stimuli: bool = True,
@@ -176,6 +180,7 @@ class RollupRunner:
             current is not None and current.code_version == CODE_VERSION
             and current.params_sha256 == self._params
             and current.through_ms <= through_ms
+            and not current.needs_rebuild
         ):
             return current.id
         log.info(

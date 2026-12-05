@@ -52,7 +52,7 @@ def _make_rollup_read(deps):
 
         SHOULD: name people as they are named here. Rows come oldest first,
         each with `kind`, `subject`, `from` and `to`, the key a note cites it
-        by. Statuses: ok, nothing_found, ambiguous, unavailable.
+        by. Statuses: ok, partial, nothing_found, ambiguous, unavailable.
 
         Args:
             kind: stay, trip or daybook is one person; colocation and outing
@@ -153,6 +153,17 @@ async def _rollup_read__fetch(c):
         record_requirement(DisclosureRequirement(None, c.row.lineage.section("row")))
     c.through = rollup_iso(c.got.through_ms)
     c.notes: list[str] = []
+    c.unavailable = [
+        {"from": rollup_iso(row.valid_from_ms), "to": rollup_iso(row.valid_to_ms)}
+        for row in c.shown if row.unavailable
+    ]
+    c.shown = [row for row in c.shown if not row.unavailable]
+    if c.unavailable and not c.shown:
+        _record(c.metrics, "rollup_read", "unavailable", kind=c.kind, reason="revoked_input")
+        return (True, None, {
+            "status": "unavailable", "through": c.through,
+            "unavailable_windows": c.unavailable,
+        })
     if not c.shown:
         _record(
             c.metrics,
@@ -184,16 +195,19 @@ async def _rollup_read__fetch(c):
         c.notes.append(_ROLLUP_WITHHELD)
     if any("unlabelled" in str(r.get("place", "")) for r in c.out):
         c.notes.append(_ROLLUP_UNLABELLED)
+    status = "partial" if c.unavailable else "ok"
     _record(
         c.metrics,
         "rollup_read",
-        "ok",
+        status,
         kind=c.kind,
         rows=len(c.out),
         withheld=c.withheld,
         more=c.got.more,
     )
-    c.result: dict = {"status": "ok", "through": c.through, "rows": c.out}
+    c.result: dict = {"status": status, "through": c.through, "rows": c.out}
+    if c.unavailable:
+        c.result["unavailable_windows"] = c.unavailable
     return (False, None, None)
 
 

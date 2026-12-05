@@ -12,6 +12,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
@@ -200,6 +201,8 @@ def _live_image(source: str, table: sa.Table, *, content: bool) -> Any:
     ]
     if source == "entity":
         pairs.extend(("possible_successor", _entity_has_successor(table)))
+    if source in AGGREGATE_FAMILIES and "build_id" in table.c:
+        pairs.extend(("aggregate_unavailable", aggregate_unavailable(table)))
     return sa.func.jsonb_build_object(*pairs, type_=JSONB)
 
 
@@ -311,10 +314,15 @@ def _history_rows(
     revoked = _row_revoked(unit, source, versions.c.graph_id, id_key, claim_key, message_id)
     if not content:
         fields = (*_PLANES, *_EXTRA_SCOPE.get(source, ()))
-        image = sa.func.jsonb_build_object(
-            *(value for name in fields for value in (name, image[name])),
-            type_=JSONB,
-        )
+        pairs: list[Any] = [value for name in fields for value in (name, image[name])]
+        if source in AGGREGATE_FAMILIES and "build_id" in METADATA.tables[source].c:
+            native = id_key if source != "presence_place_rhythm" else sa.cast(
+                sa.func.jsonb_build_array(image["subject_id"], image["place_id"]), sa.Text,
+            )
+            pairs.extend(("aggregate_unavailable", sa.func.nora_aggregate_unavailable(
+                unit, source, native,
+            )))
+        image = sa.func.jsonb_build_object(*pairs, type_=JSONB)
     return sa.select(versions.c.graph_id, image.label("image"), revoked.label("revoked")).where(
         versions.c.op != "delete",
     )

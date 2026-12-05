@@ -274,6 +274,7 @@ def prepare_graph_query_schema(
     """Run online expansion before startup. Return phase seconds and updated rows."""
     import asyncio
 
+    from nora.infra.sql.aggregate_revocations import backfill_aggregate_revocations
     from nora.infra.sql.engine import create_sql_engine
     from nora.infra.sql.graph_replay_prepare import backfill_receipt_inputs, bootstrap_ready
     from nora.infra.sql.registry_routes import backfill_routes, backfill_search_planes
@@ -333,6 +334,10 @@ def prepare_graph_query_schema(
         revocation_seconds = started_indexes - replay_ready
         build_online_indexes("0195_due_guess_window")
         reader_seconds = time.monotonic() - started_indexes
+        aggregate_start = time.monotonic()
+        build_online_indexes("0197_aggregate_revocations")
+        asyncio.run(repair(backfill_aggregate_revocations))
+        revocation_seconds += time.monotonic() - aggregate_start
     return (
         expanded - started + replay_expanded - search_backfilled,
         (backfilled - access_indexed + search_backfilled - scope_indexed

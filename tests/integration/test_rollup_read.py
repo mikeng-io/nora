@@ -13,28 +13,44 @@ placeholders.
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 import sqlalchemy as sa
 
+from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.agent.tools import build_tools
 from nora.agent.whereis import Circle
 from nora.domain.rollup_read import RollupReadQuery
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.rollup_read import SqlRollupRead
 from nora.infra.sql.rollups import SqlRollupStore
-from nora.infra.sql.schema import MESSAGES, PRESENCE_STAYS
+from nora.infra.sql.schema import (
+    MESSAGES,
+    PRESENCE_DERIVED_PLACES,
+    PRESENCE_STAYS,
+    PRESENCE_TRIPS,
+    ROLLUP_BUILD,
+    ROLLUP_OUTING,
+)
 from nora.infra.transit import TransitClient
+from nora.memory import GraphReadBudget, GraphReadTime, ReadingRoom, wire
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
+from nora.subject import sandbox_as_of
 from nora.testing import FakeRecordStore, FakeRosterSource
 from tests.fakes import SinkSender
-from tests.integration.test_rollup_builds import _START, _WATERMARK, _runner, _seed, _t
+from tests.infra.test_item_registration import _registration
+from tests.integration.snapshot_rows import ROWS
+from tests.integration.test_rollup_builds import _START, _WATERMARK, UNIT, _runner, _seed, _t, _ts
 
 DAY = 86_400_000
 NOW = datetime(2026, 9, 30, 4, 0, tzinfo=UTC)
@@ -115,7 +131,7 @@ def _world(tmp_path):
 
 
 def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOTH,
-          rollup=True, lineage=True, metrics=None, name="rollup_read"):
+          rollup=True, lineage=True, metrics=None, name="rollup_read", now=NOW):
     policy, persons = _world(tmp_path)
     circle = Circle(
         circle_id="c1", person_ids=frozenset({"a", "b"}),
@@ -127,7 +143,10 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
         store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
         persons=persons, deliverer=SinkSender(),
         metrics=metrics or Metrics(), room=room, transit_source=_UNREACHABLE,
-        clock=lambda: NOW,
+        clock=lambda: now,
+        mobility=SqlMobilityStore(engine) if name == "where_been" else None,
+        presence_circles=(circle,) if name == "where_been" else (),
+        location_trusted=True,
         rollup=SqlRollupRead(engine) if rollup else None,
         lineage=LineagePolicy.from_policy(policy, circles=(circle,)) if lineage else None,
     )
@@ -136,6 +155,222 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
 
 async def _call(tool, **kwargs):
     return await tool._tool_func(**kwargs)
+
+
+_FORGOTTEN_ROLLUP = "Generated private rollup place"
+_CONTROL_ROLLUP = "Generated unrelated rollup place"
+
+
+async def _store_rollup_pair(engine, kind, *, starts=None):
+    table = {"outing": ROLLUP_OUTING, "stay": PRESENCE_STAYS,
+             "trip": PRESENCE_TRIPS, "place": PRESENCE_DERIVED_PLACES}[kind]
+    starts = starts or (_t(0, 12), _t(0, 13))
+    async with engine.begin() as conn:
+        await conn.execute(ROLLUP_BUILD.insert().values(
+            **{**ROWS["rollup_build"](0), "status": "current", "through_ms": _WATERMARK},
+        ))
+        for index, label in enumerate((_FORGOTTEN_ROLLUP, _CONTROL_ROLLUP)):
+            start = starts[index]
+            end = start + 600_000
+            lineage = [["presence", "a", None]]
+            graph_id = f"generated-{kind}-{index}"
+            if kind in ("stay", "place"):
+                place_id = f"generated-place-{index}"
+                await conn.execute(REGISTRY.insert().values(
+                    id=place_id, unit="friends", kind="aggregate",
+                    table_name=PRESENCE_DERIVED_PLACES.name,
+                ))
+                place = {
+                    **ROWS["presence_derived_places"](index), "subject_id": "a", "circle_id": "c1",
+                    "label": label, "source_kind": "home", "build_lineage": lineage,
+                    "unit": "friends", "graph_id": place_id,
+                    "first_seen_ts": start, "last_seen_ts": end,
+                }
+                await conn.execute(PRESENCE_DERIVED_PLACES.insert().values(place))
+                if kind == "place":
+                    continue
+                fields = {"subject_id": "a", "person_id": "a", "circle_id": "c1",
+                          "started_ts": start, "ended_ts": end, "place_id": place["id"]}
+            elif kind == "trip":
+                fields = {"subject_id": "a", "circle_id": "c1", "started_ts": start,
+                          "ended_ts": end, "distance_m": 1000 * (index + 1)}
+            else:
+                fields = {"place_label": label, "valid_from_ms": start, "valid_to_ms": end}
+            await conn.execute(REGISTRY.insert().values(
+                id=graph_id, unit="friends", kind="aggregate", table_name=table.name,
+            ))
+            await conn.execute(table.insert().values({
+                **ROWS[table.name](index), **fields, "unit": "friends", "graph_id": graph_id,
+                "build_lineage": lineage,
+            }))
+    return f"generated-{kind}-0"
+
+
+def _rollup_query(kind):
+    return {"kind": kind, "subject": "Ada, Ben" if kind == "outing" else "Ada", "interval": DAY0}
+
+
+@pytest.mark.parametrize("kind", ["outing", "stay"])
+@pytest.mark.parametrize("mode", ["current", "restored"])
+async def test_called_rollup_omits_a_named_forgotten_aggregate(
+    engine, clean_pg_url, pg_template, tmp_path, kind, mode,
+):
+    graph_id = await _store_rollup_pair(engine, kind)
+    query = _rollup_query(kind)
+    before = await _call(_tool(engine, tmp_path), **query)
+    assert before["status"] == "ok" and len(before["rows"]) == 2, before
+    assert _FORGOTTEN_ROLLUP in json.dumps(before) and _CONTROL_ROLLUP in json.dumps(before)
+    async with engine.connect() as conn:
+        cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    await intake.forget(unit="friends", author="a", targets=(graph_id,), at=cut)
+    if mode == "restored":
+        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _):
+            restored = create_sql_engine(url)
+            try:
+                after = await _call(_tool(restored, tmp_path), **query)
+            finally:
+                await restored.dispose()
+    else:
+        after = await _call(_tool(engine, tmp_path), **query)
+    assert after["status"] == "ok", after
+    assert _CONTROL_ROLLUP in json.dumps(after), after
+    assert _FORGOTTEN_ROLLUP not in json.dumps(after), after
+    assert len(after["rows"]) == 1, after
+
+
+@pytest.mark.parametrize("kind", ["outing", "stay"])
+async def test_live_system_as_of_omits_the_named_forgotten_aggregate(
+    engine, tmp_path, kind,
+):
+    hidden = await _store_rollup_pair(engine, kind)
+    control = f"generated-{kind}-1"
+    async with engine.connect() as conn:
+        cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    policy, people = _world(tmp_path)
+    access = IdentityAccess.for_files(people, policy)
+    lineage = LineagePolicy.from_policy(policy, access=access)
+    graph = wire.graph_query_engine(engine, access, lineage)
+    budget = GraphReadBudget(4, 4, 2, 4, 4, 10)
+    time = GraphReadTime(cut, system_at=cut)
+    room = ReadingRoom("signal", "group-1")
+    async with graph.open_audience(room, frozenset(), time, budget) as read:
+        before = await read.open_rows((hidden, control))
+        assert before.status == "ok"
+        assert {row.graph_id for row in before.values} == {hidden, control}
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    await intake.forget(unit="friends", author="a", targets=(hidden,), at=cut)
+    async with graph.open_audience(room, frozenset(), time, budget) as read:
+        after = await read.open_rows((hidden, control))
+        assert after.status == "ok"
+        assert [row.graph_id for row in after.values] == [control]
+
+
+@pytest.mark.parametrize("kind", ["stay", "trip", "place"])
+@pytest.mark.parametrize("mode", ["current", "restored"])
+async def test_called_where_been_omits_a_named_forgotten_aggregate(
+    engine, clean_pg_url, pg_template, tmp_path, kind, mode,
+):
+    now = datetime.now(UTC)
+    local_day = now.astimezone(ZoneInfo("Asia/Hong_Kong")).date() - timedelta(days=1)
+    noon = datetime(local_day.year, local_day.month, local_day.day, 12,
+                    tzinfo=ZoneInfo("Asia/Hong_Kong"))
+    starts = (int(noon.timestamp() * 1000), int((noon + timedelta(hours=1)).timestamp() * 1000))
+    graph_id = await _store_rollup_pair(engine, kind, starts=starts)
+    query = {"name": "Ada", "what": "places" if kind == "place" else "day",
+             "date": local_day.isoformat()}
+    view = {"stay": "stays", "trip": "trips", "place": "places"}[kind]
+
+    async def read(store):
+        return await _call(_tool(store, tmp_path, name="where_been", now=now), **query)
+
+    before = await read(engine)
+    assert before["status"] == "ok" and len(before["people"][0][view]) == 2, before
+    observed = before["people"][0][view]
+    if kind == "trip":
+        times = {item["started_ts"]: item["started_iso"] for item in observed}
+        sentinel, control = (times[start] for start in starts)
+    else:
+        sentinel, control = _FORGOTTEN_ROLLUP, _CONTROL_ROLLUP
+    assert sentinel in json.dumps(before) and control in json.dumps(before), before
+    async with engine.connect() as conn:
+        cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    await intake.forget(unit="friends", author="a", targets=(graph_id,), at=cut)
+    if mode == "restored":
+        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _):
+            restored = create_sql_engine(url)
+            try:
+                after = await read(restored)
+            finally:
+                await restored.dispose()
+    else:
+        after = await read(engine)
+    assert after["status"] == "ok" and control in json.dumps(after), after
+    assert sentinel not in json.dumps(after) and len(after["people"][0][view]) == 1, after
+
+
+async def _seed_daybook_pair(engine):
+    unrelated = type(UNIT)(
+        unit="elsewhere", rooms=(("signal", "group-3"),), members=("a",),
+        accounts={("signal", "acct-a"): "a"},
+    )
+    units = (UNIT, unrelated)
+    async with engine.begin() as conn:
+        for index, (unit, room) in enumerate((
+            ("friends", "group-1"), ("friends", "group-1"), ("elsewhere", "group-3"),
+        )):
+            ts = _t(0, 9 + index)
+            graph_id = f"generated-daybook-input-{index}"
+            await conn.execute(REGISTRY.insert().values(
+                id=graph_id, unit=unit, kind="item", table_name="messages",
+            ))
+            await conn.execute(MESSAGES.insert().values(
+                platform="signal", conversation_id=room, conversation_type="group",
+                sender_id="acct-a", person_id="a", ts=ts, created_at=_ts(ts + 1000).isoformat(),
+                body=f"Generated daybook observation {index}", is_nora=0, unit=unit,
+                origin_room=f"signal:{room}", graph_id=graph_id, identities=["a"],
+                lineage=[["message", None, f"signal:{room}"]],
+            ))
+    await _runner(engine, units=units).rebuild(through_ms=_WATERMARK)
+    return units
+
+
+@pytest.mark.parametrize("mode", ["live", "restored"])
+async def test_rollup_rebuild_leaves_forgotten_inputs_out_of_the_daybook(
+    engine, clean_pg_url, pg_template, tmp_path, mode,
+):
+    units = await _seed_daybook_pair(engine)
+    before = await _read_daybook_pair(engine, tmp_path)
+    assert [row["messages"] for row in before] == [2, 1], before
+    async with engine.connect() as conn:
+        cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    await intake.forget(unit="friends", author="a", targets=("generated-daybook-input-0",), at=cut)
+    if mode == "restored":
+        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _):
+            restored = create_sql_engine(url)
+            try:
+                await _runner(restored, units=units).rebuild(through_ms=_WATERMARK)
+                after = await _read_daybook_pair(restored, tmp_path)
+            finally:
+                await restored.dispose()
+    else:
+        await _runner(engine, units=units).rebuild(through_ms=_WATERMARK)
+        after = await _read_daybook_pair(engine, tmp_path)
+    assert after[0]["messages"] == 1 and after[0]["rooms"] == {"Big room": 1}, after
+    assert after[1] == before[1]
+
+
+async def _read_daybook_pair(engine, tmp_path):
+    elsewhere = FakeRosterSource(groups={"group-3": (frozenset({"+85200000001"}),)})
+    tools = (_tool(engine, tmp_path), _tool(engine, tmp_path, room_id="group-3", roster=elsewhere))
+    out = []
+    for tool in tools:
+        result = await _call(tool, kind="daybook", subject="Ada", interval=DAY0)
+        assert result["status"] == "ok" and len(result["rows"]) == 1, result
+        out.append(result["rows"][0])
+    return out
 
 
 def _q(kind, subjects=("a",), *, start=_START, end=_WATERMARK, **kw):

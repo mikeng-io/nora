@@ -78,6 +78,7 @@ from nora.domain.social_stream import (
     cursor_is_bad,
 )
 from nora.infra.sql.blob_refs import held_elsewhere
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.schema import (
     BLOB_TOMBSTONE,
@@ -230,8 +231,6 @@ class Relist:
 
 
 class SqlSocialStreamStore(SocialItemWrites):
-    """Record and read the social stream."""
-
     def _readable(self) -> list[Any]:
         """One readable copy of each logical item, respecting opt-outs and hiding."""
         i, s = SOCIAL_ITEM, SOCIAL_ITEM_STATE
@@ -242,7 +241,7 @@ class SqlSocialStreamStore(SocialItemWrites):
         first = i.alias("original_item")
         copied = sa.exists().where(first.c.network == i.c.network, first.c.item_id == i.c.item_id,
             sa.tuple_(first.c.recorded_at, first.c.id) < sa.tuple_(i.c.recorded_at, i.c.id))
-        where: list[Any] = [~stated, ~copied]
+        where: list[Any] = [~stated, ~copied, graph_visible(i)]
         if self._opted_out:
             where.append(i.c.person.not_in(sorted(self._opted_out)))
         return where
@@ -310,7 +309,8 @@ class SqlSocialStreamStore(SocialItemWrites):
         )
         first = (
             sa.select(p.c.person, sa.func.min(p.c.recorded_at))
-            .where(p.c.person.in_(who), p.c.outcome.not_in(_UNANSWERED), p.c.recorded_at <= at)
+            .where(p.c.person.in_(who), p.c.outcome.not_in(_UNANSWERED),
+                   p.c.recorded_at <= at, graph_visible(p))
             .group_by(p.c.person)
         )
         if network is not None:

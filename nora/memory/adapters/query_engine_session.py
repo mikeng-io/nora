@@ -638,6 +638,7 @@ class SqlGraphRead:
                 admitted[key][0]
                 for key in content_ids
                 if not admitted[key][0].tombstoned and not admitted[key][2]
+                and not admitted[key][1].get("aggregate_unavailable")
             ),
             self._time,
             content=True,
@@ -648,6 +649,10 @@ class SqlGraphRead:
             payload = payloads.get(key)
             if payload is not None and payload[1]:
                 raise GraphReadError("revocation_snapshot_changed")
+            if projection == "content" and image.get("aggregate_unavailable"):
+                rows.append((self._project(route, image, None, removed=removed),
+                             "aggregate_input_revoked"))
+                continue
             if key in content_ids and payload is None and not (route.tombstoned or removed):
                 raise GraphReadError("row_version_unavailable")
             row = self._project(route, image, payload[0] if payload else None, removed=removed)

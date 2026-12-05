@@ -60,6 +60,8 @@ is in.
   own terms.
   What a forget names includes every revision of a named claim.
 - Aggregates rebuild from what remains, at their watermark.
+  A summary built before a forget that could have fed it is unavailable until
+  rebuilt and stays unavailable in a restore.
 - Working state ends by its own conditions: an intention's drop-when, deadline
   or review time, never by silent expiry.
 

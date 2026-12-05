@@ -174,6 +174,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "graph_search": "derived",
     "graph_restore_revocation": "derived",
     "graph_claim_revocation": "derived",
+    "graph_aggregate_revocation": "derived",
     "memory_node": "legacy",
     "memory_projection_queue": "legacy",
     "music_queue": "operational",

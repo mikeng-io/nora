@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql.selectable import NamedFromClause
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, GRAPH_SEARCH
 from nora.infra.sql.engine import create_readonly_sql_engine
@@ -19,6 +20,9 @@ from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 _MARK = "_source_mark"
 _BOUND = 100_000
+_HIDDEN_PRESENCE = (
+    "presence_stays", "presence_trips", "presence_derived_places", "presence_places",
+)
 
 
 class RevocationsUnavailableError(ValueError):
@@ -49,10 +53,17 @@ class RevocationMark:
 class RestoreRevocations:
     mark: RevocationMark
     keys: tuple[tuple[str, str, str], ...]
+    rollup_inputs: tuple[tuple[str | None, str | None, int | None, datetime], ...] = ()
     digest: str = field(init=False)
 
     def __post_init__(self) -> None:
-        data = json.dumps([self.mark.as_revocation_receipt(), self.keys], separators=(",", ":"))
+        readback: list[object] = [self.mark.as_revocation_receipt(), self.keys]
+        if self.rollup_inputs:
+            readback.append(tuple(
+                (unit, graph_id, native, at.isoformat())
+                for unit, graph_id, native, at in self.rollup_inputs
+            ))
+        data = json.dumps(readback, separators=(",", ":"))
         object.__setattr__(self, "digest", hashlib.sha256(data.encode()).hexdigest())
 
 
@@ -87,6 +98,7 @@ async def read_revocations_in(
 ) -> RestoreRevocations:
     revision = (await conn.scalars(sa.text("SELECT version_num FROM alembic_version"))).one()
     modern = await conn.scalar(sa.text("SELECT to_regclass('forget_request') IS NOT NULL"))
+    hidden_presence = ()
     if not modern:
         disputes = (await conn.execute(sa.text(
             "SELECT count(*), max(recorded_at) FROM profile_dispute"
@@ -104,6 +116,11 @@ async def read_revocations_in(
         mark = RevocationMark(revision, *hidden, *disputes)
     else:
         mark = await _graph_mark(conn, revision)
+        hidden_presence = await _hidden_presence_keys(conn)
+        if hidden_presence:
+            latest = max(row[4] for row in hidden_presence)
+            mark = RevocationMark(revision, mark.count + len(hidden_presence),
+                                  max(latest, mark.latest) if mark.latest is not None else latest)
     if not modern and previous is not None and previous.mark == mark:
         return previous
     if mark.count > _BOUND:
@@ -115,9 +132,73 @@ async def read_revocations_in(
                 "SELECT to_regclass('graph_claim_revocation') IS NOT NULL",
             )))
             keys = await _graph_keys(conn, indexed=indexed)
+            keys = tuple(sorted(set(keys) | {
+                key for unit, graph_id, source, native, _ in hidden_presence
+                for key in ((unit, "graph", graph_id), (unit, source, native)) if key[2]
+            }))
         else:
             keys = await _legacy_message_keys(conn)
-    return RestoreRevocations(mark, keys)
+    rollup_inputs = await _rollup_inputs(conn, modern=modern) if mark.count else ()
+    rollup_inputs += tuple(
+        (unit, graph_id, None, at) for unit, graph_id, _, _, at in hidden_presence
+    )
+    return RestoreRevocations(mark, keys, rollup_inputs)
+
+
+async def _hidden_presence_keys(
+    conn: AsyncConnection,
+) -> tuple[tuple[str, str, str, str, datetime], ...]:
+    selects = [f"""
+        SELECT coalesce(p.unit, ''), p.graph_id, '{name}', coalesce(to_jsonb(p)->>'id', ''),
+               coalesce(h.recorded_at, p.asserted_at)
+        FROM {name} p LEFT JOIN row_history h ON h.table_name = '{name}'
+            AND h.superseded_at IS NULL AND h.image->>'unit' = p.unit
+            AND coalesce(h.image->>'graph_id', h.image->>'id') = p.graph_id
+        WHERE p.state = 'hidden'
+    """ for name in _HIDDEN_PRESENCE]  # noqa: S608 — schema-owned table names.
+    query = " UNION ALL ".join(selects) + " ORDER BY 1, 2, 3, 4 LIMIT :limit"
+    rows = (await conn.execute(sa.text(query), {"limit": _BOUND + 1})).all()
+    if len(rows) > _BOUND or any(row[1] is None for row in rows):
+        raise RevocationsUnavailableError("hidden presence coverage is unavailable")
+    return tuple((row[0], row[1], row[2], row[3], row[4]) for row in rows)
+
+
+async def _rollup_inputs(
+    conn: AsyncConnection, *, modern: bool,
+) -> tuple[tuple[str | None, str | None, int | None, datetime], ...]:
+    legacy = """
+        SELECT NULL::text AS unit, NULL::text AS graph_id, m.id AS native_id,
+               to_timestamp(m.hidden_at / 1000.0) AS revoked_at
+        FROM messages m WHERE m.hidden_at IS NOT NULL
+    """
+    current = """
+        SELECT f.unit, target.id, coalesce(m.id, (native.image->>'id')::bigint),
+               coalesce(recorded.recorded_at, f.asserted_at)
+        FROM forget_request f CROSS JOIN LATERAL unnest(f.targets) target(id)
+        LEFT JOIN row_history recorded ON recorded.table_name = 'forget_request'
+            AND recorded.superseded_at IS NULL
+            AND recorded.row_key = jsonb_build_object('id', f.id)
+        LEFT JOIN messages m ON m.unit = f.unit AND m.graph_id = target.id
+        LEFT JOIN LATERAL (
+            SELECT image FROM row_history
+            WHERE table_name = 'messages' AND image->>'unit' = f.unit
+              AND coalesce(image->>'graph_id', image->>'id') = target.id
+            ORDER BY recorded_at DESC, id DESC LIMIT 1
+        ) native ON m.id IS NULL
+        WHERE f.state = 'live'
+    """
+    held_hides = """
+        SELECT m.unit, m.graph_id, m.id, coalesce(h.recorded_at, m.asserted_at)
+        FROM messages m LEFT JOIN row_history h ON h.table_name = 'messages'
+            AND h.superseded_at IS NULL AND h.row_key = jsonb_build_object('id', m.id)
+        WHERE m.state = 'hidden' AND m.hidden_at IS NULL
+    """
+    sql = " UNION ALL ".join((legacy, current, held_hides)) if modern else legacy
+    rows = (await conn.execute(sa.text(sql + " ORDER BY 1, 2, 3, 4 LIMIT :limit"),
+                               {"limit": _BOUND + 1})).all()
+    if len(rows) > _BOUND:
+        raise RevocationsUnavailableError("the current Rollup revocation set exceeds the bound")
+    return tuple((row[0], row[1], row[2], row[3]) for row in rows)
 
 
 async def _legacy_message_keys(conn: AsyncConnection) -> tuple[tuple[str, str, str], ...]:
@@ -151,6 +232,11 @@ async def _graph_mark(conn: AsyncConnection, revision: str) -> RevocationMark:
             WHERE c.state = 'hidden'
             UNION ALL
             SELECT to_timestamp(hidden_at / 1000.0) FROM messages WHERE hidden_at IS NOT NULL
+            UNION ALL
+            SELECT coalesce(h.recorded_at, m.asserted_at) FROM messages m
+            LEFT JOIN row_history h ON h.table_name = 'messages' AND h.superseded_at IS NULL
+                AND h.row_key = jsonb_build_object('id', m.id)
+            WHERE m.state = 'hidden' AND m.hidden_at IS NULL
         ) marks
     """))).one()
     return RevocationMark(revision, *row)
@@ -191,7 +277,7 @@ async def _graph_keys(
             UNION SELECT unit, id FROM claim WHERE state = 'hidden'
         ), {key_query}, messages_denied(unit, id, media) AS (
             SELECT coalesce(m.unit, ''), m.id::text, m.media_json FROM messages m
-                WHERE m.hidden_at IS NOT NULL
+                WHERE m.hidden_at IS NOT NULL OR m.state = 'hidden'
             UNION
             SELECT m.unit, m.id::text, m.media_json FROM messages m
             JOIN revoked r ON (m.unit, m.graph_id) = (r.unit, r.id)
@@ -225,7 +311,9 @@ async def restore_mark_in(conn: AsyncConnection) -> str | None:
     return None if value is None else str(json.loads(value)["digest"])
 
 
-async def install_revocations_in(conn: AsyncConnection, overlay: RestoreRevocations) -> None:
+async def install_revocations_in(
+    conn: AsyncConnection, overlay: RestoreRevocations, *, held_rows_loaded: bool = True,
+) -> None:
     """Replace the restore overlay on a private target before content is read."""
     await conn.execute(sa.delete(GRAPH_RESTORE_REVOCATION))
     mark = json.dumps({"digest": overlay.digest, **overlay.mark.as_revocation_receipt()})
@@ -236,14 +324,27 @@ async def install_revocations_in(conn: AsyncConnection, overlay: RestoreRevocati
     await conn.execute(sa.delete(GRAPH_SEARCH).where(sa.func.nora_graph_revoked(
         GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.graph_id,
     )))
+    if held_rows_loaded:
+        await install_rollup_revocations_in(conn, overlay)
 
 
-def graph_visible(table: sa.Table, *, unit: Any = None) -> sa.ColumnElement[bool]:
+async def install_rollup_revocations_in(conn: AsyncConnection, overlay: RestoreRevocations) -> None:
+    await conn.execute(sa.text("DELETE FROM graph_aggregate_revocation WHERE restored"))
+    for unit, graph_id, native, at in overlay.rollup_inputs:
+        await conn.execute(sa.text("""
+            SELECT nora_mark_aggregate_target(:unit, :graph_id, :native, :at, true)
+        """), {"unit": unit, "graph_id": graph_id, "native": native, "at": at})
+
+
+def graph_visible(table: NamedFromClause, *, unit: Any = None) -> sa.ColumnElement[bool]:
     """Guard a held or current native row even when it had no graph identity at the cut."""
     columns = table.c
     scope = columns.unit if unit is None else sa.func.coalesce(columns.unit, unit)
+    native = table.original if isinstance(table, sa.Alias) else table
+    source = native.name if isinstance(native, sa.Table) else table.name
     return ~sa.func.nora_graph_revoked(
-        scope, columns.graph_id, table.name, sa.cast(columns.id, sa.Text),
+        scope, columns.get("graph_id", sa.null()), source,
+        sa.cast(columns.get("id", sa.null()), sa.Text),
     )
 
 
