@@ -17,7 +17,11 @@ import pytest
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.surface import ToolScope
 from nora.memory.adapters.tools.wake import WAKE_HISTORY_TOOLS, WAKE_TOOLS
-from tests.architecture.graph_reader_composed_guards import composed_guard_sites, node_fingerprint
+from tests.architecture.graph_reader_composed_guards import (
+    composed_guard_sites,
+    debrief_media_is_guarded,
+    node_fingerprint,
+)
 from tests.architecture.graph_reader_off_e6 import is_off_e6
 from tests.architecture.graph_reader_scan import (
     Site,
@@ -306,7 +310,7 @@ def reader_sites():
     guarded: Counter[Site] = Counter()
     scanned = _scan_tree(_ROOT, guarded=guarded)
     direct = Counter({site: count for site, count in scanned.items() if not _engine_site(site)})
-    if _fused_transcript_has_guarded_payload():
+    if _fused_transcript_has_guarded_payload() and debrief_media_is_guarded(_current_module):
         for site in _TRANSCRIPT_PAYLOAD:
             guarded[site] = direct[site]
     for site in composed_guard_sites(_current_module):
@@ -324,15 +328,6 @@ def _fused_transcript_has_guarded_payload() -> bool:
         isinstance(node, ast.Assign) and _fingerprint(node.value) == "a735f6a5b8c1342d4962"
         for node in _scoped_nodes(floor)
     ):
-        return False
-    revocations = "nora.infra.sql.graph_revocations"
-    if not all(node_fingerprint(module, name, _current_module) == digest
-               for module, name, digest in (
-                   (_DEBRIEF, "SqlDebriefStore.room_messages", "2e17e4a31d68b0de1990"),
-                   (revocations, "revoked_media_in", "d6a3914edb10b3d38601"),
-                   (revocations, "_media_revoked", "f00ed5f8e4eff35cbe28"),
-                   ("nora.domain.media", "without_media_markers", "3a6bbf2fa8537604f83a"),
-               )):
         return False
     audit = "nora.infra.sql.audit"
     audit_source = ast.parse((_ROOT / "nora/infra/sql/audit.py").read_text())

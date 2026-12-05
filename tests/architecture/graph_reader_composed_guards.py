@@ -21,6 +21,7 @@ _REACTIONS = "nora.infra.sql.observations"
 _SEARCH = "nora.memory.adapters.graph_search"
 _EFFECTS = "nora.subject.effects"
 _INDEX = "nora.subject.sandbox_index"
+_DEBRIEF = "nora.memory.adapters.debrief_store"
 
 # Each section pins the projection, its shared guard and the intervening
 # routing. A SQL guard on one branch cannot establish the rest of a union.
@@ -64,6 +65,15 @@ _COMPOSITIONS = (
                _adoptable_state="3b4434e248c195ac900f", _source_adoption="aa2f0b6b1c321d07a110"),
     ),
 )
+
+
+def debrief_media_is_guarded(load: Callable[[str], str | None]) -> bool:
+    return all(node_fingerprint(module, name, load) == digest for module, name, digest in (
+        (_DEBRIEF, "SqlDebriefStore.room_messages", "2e17e4a31d68b0de1990"),
+        (_REVOCATIONS, "revoked_media_in", "d6a3914edb10b3d38601"),
+        (_REVOCATIONS, "_media_revoked", "f00ed5f8e4eff35cbe28"),
+        ("nora.domain.media", "without_media_markers", "3a6bbf2fa8537604f83a"),
+    ))
 
 
 @cache
