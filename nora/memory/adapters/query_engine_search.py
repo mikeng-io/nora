@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.infra.sql.schema import EMBEDDING_INDEXED_DIMENSIONS
+from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS, GraphReadTime
 from nora.memory.domain.retrieval import RetrievalScope
 
@@ -18,6 +19,7 @@ _MIN_HNSW_BREADTH = 64
 _MAX_HNSW_BREADTH = 1000
 # Bound iterative work by the request, independently of unrelated table growth.
 _HNSW_SCAN_LIMIT = 96
+
 
 def _ann_settings(candidates: int) -> dict[str, str]:
     breadth = min(_MAX_HNSW_BREADTH, max(_MIN_HNSW_BREADTH, 2 * candidates))
@@ -129,19 +131,19 @@ async def vector_ids(
     model: str,
     vector: list[float],
     candidates: int,
-) -> tuple[tuple[str, ...], bool]:
+) -> tuple[tuple[str, ...], bool, tuple[str, ...]]:
     s = GRAPH_SEARCH.c
     model_rows = (s.embedding_model == model, s.embedding.is_not(None))
     eligibility = _search_scope(unit, time, audience)
     scoped = await _exact_vector_scope(
-        conn, (s.unit == unit, *model_rows), eligibility, vector, audience,
+        conn, unit, model_rows, eligibility, vector, audience, candidates,
     )
     if scoped is not None:
-        return scoped, False
+        return scoped[0], False, scoped[1]
     approximate = await _approximate_vector_ids(
         conn, (*model_rows, *eligibility), vector, candidates,
     )
-    return approximate, True
+    return approximate, True, ()
 
 
 async def _approximate_vector_ids(
@@ -149,10 +151,16 @@ async def _approximate_vector_ids(
 ) -> tuple[str, ...]:
     # Filtering follows index exploration, so breadth exceeds the returned work cap.
     settings = _ann_settings(candidates)
-    if settings:
-        await conn.execute(sa.select(*(
-            sa.func.set_config(name, value, True) for name, value in settings.items()
-        )))
+    ready = await conn.scalar(sa.select(sa.true(), *(
+        sa.func.set_config(name, value, True) for name, value in settings.items()
+    )).where(sa.text("""EXISTS (
+        SELECT 1 FROM pg_index
+        WHERE indexrelid = to_regclass('idx_graph_search_embedding_256')
+          AND indrelid = to_regclass('graph_search')
+          AND indisvalid AND indisready AND indislive
+    )""")))
+    if ready is not True:
+        raise GraphReadError("vector_index_unavailable")
     dimensions = EMBEDDING_INDEXED_DIMENSIONS
     s = GRAPH_SEARCH.c
     short = sa.cast(
@@ -165,7 +173,9 @@ async def _approximate_vector_ids(
     )
     nearest = (
         sa.select(s.graph_id, s.embedding)
-        .where(*filters)
+        # Room/model keys are access conditions on the exact path. Keep them
+        # as one boolean filter here so a scope index cannot drive a full sort.
+        .where(sa.case((sa.and_(*filters), sa.true()), else_=sa.false()))
         .order_by(short.cosine_distance(vector[:dimensions]))
         .limit(candidates)
         .cte("ann_vector_candidates")
@@ -182,36 +192,79 @@ async def _approximate_vector_ids(
 
 
 async def _exact_vector_scope(
-    conn: AsyncConnection, embedding: tuple[Any, ...], eligibility: tuple[Any, ...],
-    vector: list[float],
-    audience: RetrievalScope | None,
-) -> tuple[str, ...] | None:
+    conn: AsyncConnection, unit: str, model_rows: tuple[Any, ...], eligibility: tuple[Any, ...],
+    vector: list[float], audience: RetrievalScope | None, candidates: int,
+) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    s = GRAPH_SEARCH.c
+    # A large scope needs only a bounded answer from the index keys. Skip the
+    # prefix projection and heap scoring entirely when that scope is too large.
+    keys = _ordered_vector_scope(unit, model_rows, audience, (s.graph_id,)).subquery()
+    count = sa.select(sa.func.count().label("size")).select_from(keys).cte(
+        "vector_scope_count",
+    ).prefix_with("MATERIALIZED", dialect="postgresql")
+    fits = sa.select(count.c.size <= EXACT_VECTOR_SCOPE_ROWS).scalar_subquery()
+    distance = s.embedding_prefix.cosine_distance(vector[:EMBEDDING_INDEXED_DIMENSIONS])
+    sample = _ordered_vector_scope(unit, model_rows, audience, (
+        s.graph_id, sa.and_(*eligibility).label("eligible"), distance.label("distance"),
+    )).subquery()
+    scope = sa.select(*sample.c).where(fits).cte("vector_scope_sample").prefix_with(
+        "MATERIALIZED", dialect="postgresql",
+    )
+    first = sa.select(scope.c.graph_id).where(scope.c.eligible).order_by(
+        scope.c.distance, scope.c.graph_id,
+    ).limit(candidates)
+    prefix = first.cte("exact_vector_shortlist").prefix_with("MATERIALIZED", dialect="postgresql")
+    # Read full vectors only after the bounded prefix shortlist has been selected.
+    score = sa.select(s.embedding.cosine_distance(vector).label("distance")).where(
+        s.unit == unit, *model_rows, s.graph_id == prefix.c.graph_id,
+    ).limit(1).lateral()
+    ranked = sa.select(prefix.c.graph_id, score.c.distance).select_from(
+        prefix.join(score, sa.true()),
+    ).cte("exact_vector_ranks").prefix_with("MATERIALIZED", dialect="postgresql")
+    scored = ranked.c.graph_id.is_not(None)
+    matches = sa.select(
+        scope.c.graph_id, scope.c.eligible, scored.label("ranked"),
+        ranked.c.distance.label("full_distance"),
+        sa.case((~scored, scope.c.distance)).label("prefix_distance"),
+    ).select_from(scope.outerjoin(ranked, scope.c.graph_id == ranked.c.graph_id))
+    overflow = sa.select(sa.cast(sa.null(), sa.Text), sa.false(), sa.false(), sa.null(), sa.null())
+    result = sa.union_all(matches, overflow.where(~fits)).subquery()
+    statement = sa.select(result.c.graph_id, result.c.eligible, result.c.ranked).order_by(
+        result.c.full_distance.nulls_last(), result.c.prefix_distance, result.c.graph_id,
+    )
+    rows = (await conn.execute(statement)).all()
+    if rows and rows[0].graph_id is None:
+        return None
+    return (tuple(row.graph_id for row in rows if row.ranked),
+            tuple(row.graph_id for row in rows if row.eligible and not row.ranked))
+
+
+def _ordered_vector_scope(
+    unit: str, model_rows: tuple[Any, ...], audience: RetrievalScope | None,
+    columns: tuple[Any, ...],
+) -> sa.Select[Any]:
     s = GRAPH_SEARCH.c
     room = sa.func.nora_graph_lineage_room(s.lineage)
-    eligible = sa.and_(*eligibility).label("eligible")
-    stream = sa.select(s.graph_id, s.embedding, eligible).where(*embedding)
+    stream = sa.select(*columns).where(s.unit == unit, *model_rows)
     limit = EXACT_VECTOR_SCOPE_ROWS + 1
     if audience is None or audience.search_rooms is None:
-        sample = stream.order_by(room, s.graph_id).limit(limit)
-    else:
-        origins = sorted(audience.search_rooms | audience.search_dm_rooms | {""})
-        room_keys = sa.bindparam("scope_rooms", origins, type_=ARRAY(sa.Text))
-        keys = sa.func.unnest(room_keys).table_valued("room").render_derived(name="scope_rooms")
-        # Seek the index separately for each permitted key. The outer limit
-        # counts keys before eligibility so denials cannot grow this work.
-        part = stream.where(room == keys.c.room).order_by(s.graph_id).limit(limit).lateral()
-        sample = sa.select(part.c.graph_id, part.c.embedding, part.c.eligible).select_from(
-            keys.join(part, sa.true()),
-        ).limit(limit)
-    scope = sample.cte("vector_scope_sample").prefix_with("MATERIALIZED", dialect="postgresql").c
-    # The overflow probe touches the bounded keys without scoring their full vectors.
-    score = sa.case(
-        ((sa.func.count().over() <= EXACT_VECTOR_SCOPE_ROWS) & scope.eligible,
-         scope.embedding.cosine_distance(vector)),
-    )
-    rows = (await conn.execute(
-        sa.select(scope.graph_id, scope.eligible).order_by(score, scope.graph_id)
-    )).all()
-    if len(rows) > EXACT_VECTOR_SCOPE_ROWS:
-        return None
-    return tuple(row.graph_id for row in rows if row.eligible)
+        return stream.order_by(room, s.graph_id).limit(limit)
+    keys = _lineage_room_keys(audience)
+    # Seek each allowed room key and guard the total work across rooms.
+    part = stream.where(room == keys.c.room).order_by(s.graph_id).limit(limit).lateral()
+    return sa.select(*part.c).select_from(keys.join(part, sa.true())).limit(limit)
+
+
+async def rerank_vector_ids(
+    conn: AsyncConnection, unit: str, model: str, vector: list[float], ids: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Read full vectors only for the shortlisted, admitted graph IDs."""
+    if not ids:
+        return ()
+    s = GRAPH_SEARCH.c
+    ranked = tuple(await conn.scalars(sa.select(s.graph_id).where(
+        s.unit == unit, s.graph_id.in_(ids), s.embedding_model == model, s.embedding.is_not(None),
+    ).order_by(s.embedding.cosine_distance(vector), s.graph_id)))
+    # A resolved head may have no embedding of its own yet. Keep its prefix
+    # position relative to the other unembedded heads.
+    return tuple(dict.fromkeys((*ranked, *ids)))

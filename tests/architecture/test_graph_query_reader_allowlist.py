@@ -122,6 +122,7 @@ _ENGINE_SQL_OWNERS = (
             "lexical_ids",
             "vector_ids",
             "_exact_vector_scope",
+            "_ordered_vector_scope",
             "_approximate_vector_ids",
             "rerank_vector_ids",
         )

@@ -31,7 +31,7 @@ from nora.memory.adapters.query_engine_rows import (
     read_routes,
     read_versions,
 )
-from nora.memory.adapters.query_engine_search import lexical_ids, vector_ids
+from nora.memory.adapters.query_engine_search import lexical_ids, rerank_vector_ids, vector_ids
 from nora.memory.adapters.retrieval_scope import _permits
 from nora.memory.domain.graph import EdgeType, PointerKind
 from nora.memory.domain.pass_inputs import ReviewTarget
@@ -381,19 +381,24 @@ class SqlGraphRead:
                         query,
                         self._budget.candidates,
                     )
+                    visible, incomplete = await self._confirm_search(ids)
                 elif embedding is not None and model is not None:
-                    ids, exhausted = await vector_ids(
-                        self._conn,
-                        self._unit,
-                        self._time,
-                        scope,
-                        model,
-                        embedding,
-                        self._budget.candidates,
+                    cap = self._budget.candidates
+                    ids, exhausted, remaining = await vector_ids(
+                        self._conn, self._unit, self._time, scope, model, embedding, cap,
                     )
+                    visible, incomplete = await self._confirm_search(
+                        ids, limit=None if exhausted else cap,
+                    )
+                    if remaining and not incomplete and len(visible) < cap:
+                        later, incomplete = await self._confirm_search(remaining, limit=cap)
+                        by_id = {row.graph_id: row for row in (*visible, *later)}
+                        ranked = await rerank_vector_ids(
+                            self._conn, self._unit, model, embedding, tuple(by_id)[:cap],
+                        )
+                        visible = tuple(by_id[key] for key in ranked)
                 else:
                     raise GraphReadError("search_input_unavailable")
-                visible, incomplete = await self._confirm_search(ids)
         except GraphReadError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
@@ -414,15 +419,18 @@ class SqlGraphRead:
             )
         return GraphReadResult("ok", visible)
 
-    async def _confirm_search(self, ids: tuple[str, ...]) -> tuple[tuple[GraphRow, ...], bool]:
+    async def _confirm_search(
+        self, ids: tuple[str, ...], *, limit: int | None = None,
+    ) -> tuple[tuple[GraphRow, ...], bool]:
+        target = self._budget.rows if limit is None else limit
         confirmed: dict[str, GraphRow] = {}
         for batch in batched(ids, self._budget.candidates):
             rows = await self._open(batch, "structure")
             roots = {row.graph_id: row for row, _ in rows if not row.deleted_source}
             visible, incomplete = await self._resolve_from(roots, False)
             confirmed.update((row.graph_id, row) for row in visible)
-            if incomplete or len(confirmed) >= self._budget.rows:
-                return tuple(confirmed.values()), incomplete
+            if incomplete or len(confirmed) >= target:
+                return tuple(confirmed.values())[:limit], incomplete
         return tuple(confirmed.values()), False
 
     async def message_keys(self, ids: tuple[int, ...]) -> GraphReadResult[MessageGraphKey]:

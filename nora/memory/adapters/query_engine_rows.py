@@ -246,10 +246,14 @@ def live_route_statement(unit: str) -> sa.Select[Any]:
     paths = {source: _structure_at_route(source, unit)
              for source in (*_KIND_TABLES, *ITEM_SOURCES, *AGGREGATE_FAMILIES)}
     image_at_route = sa.case(paths, value=r.table_name)
+    # A native version already checks revocation of both keys. Only a route
+    # without a version needs a separate check of its registry key.
+    route_only = sa.func.jsonb_build_array(
+        sa.null(), sa.func.nora_graph_revoked(r.unit, r.id), type_=JSONB,
+    )
     return sa.select(
         r.id, r.table_name, r.kind, r.state, r.occurred_at,
-        sa.func.nora_graph_revoked(r.unit, r.id),
-        sa.case((r.state != "tombstoned", image_at_route), else_=None),
+        sa.func.coalesce(sa.case((r.state != "tombstoned", image_at_route)), route_only),
     ).where(r.unit == unit)
 
 
@@ -258,12 +262,12 @@ def live_route_values(rows) -> tuple[
 ]:
     routes = {}
     versions = {}
-    for key, table_name, kind, state, occurred, revoked, version, *_ in rows:
+    for key, table_name, kind, state, occurred, version, *_ in rows:
         source = _check_source(table_name, kind)
+        image, revoked = version
         routes[key] = RowRoute(key, source, kind, state == "tombstoned", bool(revoked), occurred)
-        if version is not None:
-            image, row_revoked = version
-            versions[key] = (image, bool(row_revoked))
+        if image is not None:
+            versions[key] = (image, bool(revoked))
     return routes, versions
 
 
@@ -279,7 +283,7 @@ async def read_known_live_rows(
     r = REGISTRY.c
     query = sa.select(
         key, r.table_name, r.kind, r.state, r.occurred_at, rows.c.image,
-        sa.or_(rows.c.revoked, sa.func.nora_graph_revoked(unit, key)).label("revoked"),
+        sa.func.coalesce(rows.c.revoked, sa.func.nora_graph_revoked(unit, key)).label("revoked"),
     ).select_from(routed).outerjoin(
         REGISTRY, (r.unit == unit) & (r.id == key),
     ).outerjoin(rows, rows.c.graph_id == key)

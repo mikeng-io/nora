@@ -72,13 +72,14 @@ revisions or sources unrelated to the request.
   built first. One snapshot of policy and authority may be reused within a
   request; rows never are.
 
-  Vector search orders a scope exactly when it can examine it within the
-  read's budget. A larger scope uses an approximate index with the scope
-  applied inside the search. The engine re-orders the candidates it examined
-  by exact distance and confirms scope on each. Approximate search does not
-  claim the nearest match in the unit. When scope,
-  exclusions or forget requests reject candidates and the search's breadth is
-  reached before the request's slots are filled, the answer is partial.
+  Vector search orders a scope exactly by the indexed vector prefix when it
+  can examine the scope within the read's budget. A larger scope uses an
+  approximate index with the scope applied inside the search. The engine
+  re-orders its shortlist by exact full-vector distance and confirms full scope
+  on each candidate. Approximate search does not claim the nearest match in
+  the unit. When scope, exclusions or forget requests reject candidates and
+  the search's breadth is reached before the request's slots are filled, the
+  answer is partial.
 
 - Every operation runs under its own work bound. Candidates left unexamined
   when a bound is reached make the answer partial, never a silent omission and
