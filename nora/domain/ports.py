@@ -849,8 +849,8 @@ class RecordStore(Protocol):
         message by the timestamp of the REVISION the replier saw, while the
         transcript keeps the message at its original `ts`; so a `ts` no
         message carries but one of its edits does resolves to that message's
-        own `ts`. Any other `ts` comes back unchanged — an exact message match
-        always wins."""
+        own `ts` when both are visible. Any other `ts` comes back unchanged.
+        An exact message match always wins."""
         ...
 
     async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
@@ -900,7 +900,7 @@ class RecordStore(Protocol):
         size and report a busy room as exactly as busy as the limit."""
         ...
 
-    async def stats(self) -> dict[str, Any]: ...
+    async def stats(self) -> dict[str, Any]: ...  # Physical counts and schema revision.
 
     async def aclose(self) -> None: ...
 

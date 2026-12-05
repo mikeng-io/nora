@@ -646,8 +646,8 @@ class SqlRecordStore:
         """See `nora.domain.ports.RecordStore.depth_to`.
 
         One indexed query, `idx_messages_conv_ts (conversation_id, ts DESC)` —
-        the same index `recent` already seeks. `count(*) FILTER (WHERE ts >=
-        :ts)` is `recent`'s own `ts DESC, id DESC` depth to the OLDEST row
+        the same index `recent` already seeks. Count visible rows at or after
+        `ts` to match `recent`'s `ts DESC, id DESC` depth to the OLDEST row
         carrying this timestamp (a duplicated `ts` sorts its lowest-`id` row
         last within the tie, which is also `nora.agent.prefill._by_ts`'s
         tie-break — the two must agree, or this would size a window that
@@ -657,9 +657,10 @@ class SqlRecordStore:
         must not be handed back as though it does.
         """
         stmt = sa.select(
-            sa.func.count().filter(MESSAGES.c.ts >= ts).label("depth"),
+            sa.func.count().label("depth"),
             sa.func.count().filter(MESSAGES.c.ts == ts).label("matches"),
-        ).where(MESSAGES.c.conversation_id == conversation_id)
+        ).where(MESSAGES.c.conversation_id == conversation_id, MESSAGES.c.ts >= ts,
+                MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
         async with self._engine.connect() as conn:
             row = (await conn.execute(stmt)).one()
         return int(row.depth) if row.matches else None
@@ -813,12 +814,12 @@ class SqlRecordStore:
         )
 
     async def quoted_ts_of(self, *, conversation_id: str, ts: int) -> int:
-        """See `nora.domain.ports.RecordStore.quoted_ts_of`."""
         exact = sa.select(MESSAGES.c.ts).where(
             MESSAGES.c.conversation_id == conversation_id, MESSAGES.c.ts == ts,
         ).limit(1)
         via_edit = (
-            sa.select(MESSAGES.c.ts)
+            sa.select(sa.case((visible_message_parent() & graph_visible(MESSAGE_EDIT),
+                               MESSAGES.c.ts)).label("ts"))
             .select_from(MESSAGES.join(MESSAGE_EDIT, MESSAGE_EDIT.c.message_id == MESSAGES.c.id))
             .where(MESSAGES.c.conversation_id == conversation_id, MESSAGE_EDIT.c.ts == ts)
             .order_by(MESSAGES.c.id.asc())
@@ -828,7 +829,7 @@ class SqlRecordStore:
             if (await conn.execute(exact)).first() is not None:
                 return ts
             row = (await conn.execute(via_edit)).first()
-        return int(row.ts) if row is not None else ts
+        return int(row.ts) if row is not None and row.ts is not None else ts
 
     async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
         """See `nora.domain.ports.RecordStore.append_edit`. One INSERT; the
@@ -1104,15 +1105,13 @@ class SqlRecordStore:
             sa.func.count(),
             sa.func.count(sa.distinct(MESSAGES.c.conversation_id)),
             sa.func.coalesce(sa.func.sum(MESSAGES.c.is_nora), 0),
-            sa.func.coalesce(sa.func.max(MESSAGES.c.ts), 0),
         ).select_from(MESSAGES)
         async with self._engine.connect() as conn:
-            total, conversations, nora, latest = (await conn.execute(stmt)).one()
+            total, conversations, nora = (await conn.execute(stmt)).one()
         return {
             "messages": int(total),
             "conversations": int(conversations),
             "nora_messages": int(nora),
-            "latest_ts": int(latest),
             "schema_revision": head_revision(),
         }
 
