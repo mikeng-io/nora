@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.21.26](https://github.com/mikeng-io/nora/compare/v7.21.25...v7.21.26) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ci:** preserve generated shard fixture capture ([bd0e514](https://github.com/mikeng-io/nora/commit/bd0e5147dd24d68d8769d4404e5f8e4a7933047c))
+* **ci:** select fixture consumers from complete-run evidence ([b85ae37](https://github.com/mikeng-io/nora/commit/b85ae37cf52f4d3e8e7b0a1bf5617237b963a33f))
+
 ## [7.21.25](https://github.com/mikeng-io/nora/compare/v7.21.24...v7.21.25) (2026-12-05)
 
 
