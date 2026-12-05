@@ -262,7 +262,7 @@ class CannedPresenceReader:
             speed_kmh=42.0,  # above whereis._SPEED_FLOOR_KMH → movement branch
         )
 
-    async def places_for(self, *, circle_id: str) -> list[SavedPlace]:
+    async def places_for(self, *, circle_id: str, unit: str | None = None) -> list[SavedPlace]:
         return [
             SavedPlace(
                 circle_id=circle_id, place_id="saved:work", name="返工",

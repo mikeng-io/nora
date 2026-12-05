@@ -120,6 +120,7 @@ def presence(cfg, engine, metrics, persons, access=None) -> PresenceWiring:
             engine, **selected,
             retention_days=cfg.presence.retention_days,
             metrics=metrics,
+            registration=engine.get_execution_options().get("item_registration"),
         )
     return PresenceWiring(presence_circles=presence_circles, presence_store=presence_store)
 

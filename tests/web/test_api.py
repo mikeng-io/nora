@@ -40,7 +40,7 @@ class FakePresenceReader:
     async def latest_fix(self, *, circle_id: str, person_id: str) -> PresenceFix | None:
         return self._fixes.get(person_id)
 
-    async def places_for(self, *, circle_id: str) -> list:
+    async def places_for(self, *, circle_id: str, unit: str | None = None) -> list:
         return []
 
     async def window(

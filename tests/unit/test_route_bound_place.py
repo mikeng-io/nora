@@ -223,7 +223,7 @@ async def test_a_saved_place_wins_over_a_bound_name_of_the_same_words(persons):
     from nora.domain.presence import SavedPlace
 
     class _Presence:
-        async def places_for(self, *, circle_id):
+        async def places_for(self, *, circle_id, unit=None):
             return [SavedPlace(circle_id=circle_id, place_id="h", name="Home",
                                lat=22.11, lng=114.22, updated_ms=0, radius_m=50.0)]
 
