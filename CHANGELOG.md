@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.23](https://github.com/mikeng-io/nora/compare/v7.21.22...v7.21.23) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ci:** skip unnecessary complete history lookups ([962a96b](https://github.com/mikeng-io/nora/commit/962a96b22bd8390c3583b77364b7a5d829d8e49e))
+
 ## [7.21.22](https://github.com/mikeng-io/nora/compare/v7.21.21...v7.21.22) (2026-12-05)
 
 
