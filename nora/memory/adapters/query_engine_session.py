@@ -103,6 +103,7 @@ class SqlGraphRead:
 
     def close(self) -> None:
         self._closed = True
+        self._reuse = None
 
     async def review_targets(self) -> AsyncIterator[tuple[ReviewTarget, ...]]:
         if self._closed or self._authority != "mechanical":

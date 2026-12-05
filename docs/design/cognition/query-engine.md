@@ -70,7 +70,8 @@ revisions or sources unrelated to the request.
   before admitting it to a ranked slot, a frontier or a load. A search score
   orders candidates; it is not admission. A set of everything visible is never
   built first. One snapshot of policy and authority may be reused within a
-  request; rows never are.
+  request. Rows are read under one read's snapshot and are never carried
+  into another read.
 
   Vector search orders a scope exactly by the indexed vector prefix when it
   can examine the scope within the read's budget. A larger scope uses an

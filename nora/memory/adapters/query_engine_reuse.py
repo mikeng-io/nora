@@ -21,6 +21,8 @@ class RetrievalReadReuse:
         self._endpoints: dict[str, GraphRow] = {}
 
     def remember_structure(self, rows: Admitted) -> None:
+        # Edges need both endpoints admitted. Only remember them through remember_edges.
+        rows = {key: value for key, value in rows.items() if value[0].kind != "edge"}
         if len(self.structure.keys() | rows.keys()) <= self._row_cap:
             self.structure.update(rows)
 

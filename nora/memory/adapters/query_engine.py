@@ -59,6 +59,8 @@ class SqlGraphQueryEngine:
         concerns: frozenset[str],
         time: GraphReadTime,
         budget: GraphReadBudget,
+        *,
+        consume_request_snapshot: bool = False,
     ) -> AsyncIterator[SqlGraphRead]:
         deadline = asyncio.get_running_loop().time() + budget.seconds
         try:
@@ -71,7 +73,7 @@ class SqlGraphQueryEngine:
             authority = _Audience(
                 self._access.access, target, scope, dm_rooms, _rooms(target.room), room
             )
-            async with _read_snapshot(self._engine) as conn:
+            async with _read_snapshot(self._engine, consume_bound=consume_request_snapshot) as conn:
                 session = SqlGraphRead(
                     conn, scope.unit, "audience", time, budget, deadline, authority
                 )
@@ -180,11 +182,17 @@ async def _unit_session(
 async def _read_snapshot(
     engine: AsyncEngine,
     transaction: AsyncConnection | None = None,
+    *,
+    consume_bound: bool = False,
 ) -> AsyncIterator[AsyncConnection]:
     bound = _bound_snapshot.get()
     if transaction is None and bound is not None:
         task, conn = bound
         if task is asyncio.current_task() and conn.engine is engine and conn.in_transaction():
+            if consume_bound:
+                # The anchors and first retrieval are one read. Another acquisition
+                # in this request must see forgets committed since that read began.
+                _bound_snapshot.set(None)
             yield conn
             return
     if transaction is not None:

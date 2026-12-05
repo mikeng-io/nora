@@ -63,7 +63,9 @@ class SqlRetrieval:
             rows=frontier,
             seconds=12,
         )
-        async with self._engine.open_audience(room, concerns, time, budget) as read:
+        async with self._engine.open_audience(
+            room, concerns, time, budget, consume_request_snapshot=True,
+        ) as read:
             yield _EngineRetrieval(read, bounds, self._model)
 
 
