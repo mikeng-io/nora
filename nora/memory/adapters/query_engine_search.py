@@ -470,9 +470,10 @@ def _ordered_vector_keys(
     limit = EXACT_VECTOR_SCOPE_ROWS + 1
     if audience is not None and audience.search_rooms is not None:
         stream = stream.where(room.in_(_permitted_room_keys(audience)))
-        if time.seed_window is not None:
-            stream = stream.where(*_seed_range(time))
-    return stream.order_by(room, newest.desc(), s.graph_id).limit(limit)
+    elif time.seed_window is not None:
+        # Unscoped window reads need the raw pre-ceiling keys for their witness.
+        time = GraphReadTime(time.clock, time.event_ceiling)
+    return stream.where(*_seed_range(time)).order_by(room, newest.desc(), s.graph_id).limit(limit)
 
 
 async def rerank_vector_ids(

@@ -496,6 +496,29 @@ def is_text_call(node: ast.Call, binding: SQLBindings) -> bool:
     return False
 
 
+def reads_named_relation(
+    node: ast.Call, binding: SQLBindings, graph_tables: frozenset[str],
+) -> bool:
+    if not isinstance(node.func, ast.Attribute):
+        return False
+    method = node.func.attr
+    if (method in {"table", "Table"}
+            and dotted_name(node.func.value).partition(".")[0] in binding.sqlalchemy_imports):
+        name = node.args[0] if node.args else next(
+            (keyword.value for keyword in node.keywords if keyword.arg == "name"), None,
+        )
+        return not isinstance(name, ast.Constant) or name.value in graph_tables
+    if method == "select_from":
+        for relation in node.args:
+            if isinstance(relation, ast.Call) and is_text_call(relation, binding):
+                name = sql_argument(relation)
+                if not isinstance(name, ast.Constant) or reads_graph_sql(
+                    f"SELECT 1 FROM {name.value}", graph_tables,  # noqa: S608 — parsed only.
+                ):
+                    return True
+    return False
+
+
 def wrapped_graph_sql(
     node: ast.Call, binding: SQLBindings, boundary: bool,
     parse: Callable[[ast.AST, dict[str, str]], str], is_graph: Callable[[str], bool],

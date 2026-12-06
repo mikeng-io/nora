@@ -85,10 +85,9 @@ async def measure_real_shape(
     async with request_database(scenario.engine, template) as db:
         world = replace(scenario, engine=db)
         messages = await _normalize(db, embedded)
-        setup, requests = await request_cases_from_template(
+        (_, _, _, now), requests = await request_cases_from_template(
             world, template.foreground, check_called_profiles=not in_window,
         )
-        _, _, _, now = setup
         cases = {name: requests[name] for name in ("called", "debrief", "wake", "review")}
         access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
         lineage = LineagePolicy.from_policy(world.policy, access=access)

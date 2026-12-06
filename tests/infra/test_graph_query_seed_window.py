@@ -84,6 +84,26 @@ async def test_vector_window_precedes_count_and_global_shortlist(
     assert any("ann_vector_candidates" in sql for sql, _ in statements) == approximate
 
 
+@pytest.mark.parametrize("unscoped", (False, True), ids=("audience", "unscoped"))
+async def test_vector_ceiling_without_window_excludes_future_keys_before_count(
+    scenario, monkeypatch, unscoped,
+):
+    monkeypatch.setattr("nora.memory.adapters.query_engine_search.EXACT_VECTOR_SCOPE_ROWS", 1)
+    await _items(scenario, ("at-ceiling",), AT, embedding=FAR)
+    await _items(scenario, ("after-ceiling",), LATER, embedding=NEAR)
+    engine = _engine(scenario)
+    time = GraphReadTime(LATER, event_ceiling=AT)
+    reader = (engine.open_mechanical(UNIT, time, BUDGET) if unscoped
+              else engine.open_audience(READ, frozenset(), time, BUDGET))
+    with _statement_count(scenario.engine) as statements:
+        async with reader as read:
+            result = await read.vector(NEAR, MODEL)
+    assert result.status == "ok", result
+    assert tuple(row.graph_id for row in result.values) == ("at-ceiling",), result
+    assert any("exact_vector_shortlist" in sql for sql, _ in statements)
+    assert not any("ann_vector_candidates" in sql for sql, _ in statements), result
+
+
 async def test_lexical_explicit_end_is_applied_before_the_newest_sample(scenario, monkeypatch):
     monkeypatch.setattr("nora.memory.adapters.query_engine_search.LEXICAL_SCOPE_ROWS", 3)
     await _items(scenario, ("inside",), RECENT, body=QUERY + " note")

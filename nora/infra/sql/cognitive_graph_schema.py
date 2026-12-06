@@ -404,16 +404,13 @@ sa.Index(
     "idx_graph_search_vector_room_time", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.embedding_model,
     GRAPH_SEARCH.c.lineage_room,
     sa.func.coalesce(GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.asserted_at).desc(),
-    GRAPH_SEARCH.c.graph_id,
-    postgresql_include=["occurred_at", "asserted_at"],
+    GRAPH_SEARCH.c.graph_id, postgresql_include=["occurred_at", "asserted_at"],
     postgresql_where=GRAPH_SEARCH.c.embedding.is_not(None),
 )
 sa.Index(
-    "idx_graph_search_lexical_room_time", GRAPH_SEARCH.c.unit,
-    GRAPH_SEARCH.c.lineage_room,
+    "idx_graph_search_lexical_room_time", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.lineage_room,
     sa.func.coalesce(GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.asserted_at).desc(),
-    GRAPH_SEARCH.c.graph_id,
-    postgresql_include=["occurred_at", "asserted_at"],
+    GRAPH_SEARCH.c.graph_id, postgresql_include=["occurred_at", "asserted_at"],
     postgresql_where=GRAPH_SEARCH.c.table_name.is_not(None),
 )
 

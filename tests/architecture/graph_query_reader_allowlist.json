@@ -3036,6 +3036,17 @@
   },
   {
     "module": "nora.infra.sql.snapshot_at",
+    "symbol": "_reset_sequences",
+    "fingerprint": "0f996a2d9c1a4a8bd44e",
+    "count": 1,
+    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
+    "guard": "excused",
+    "excuse": "operational-metadata",
+    "scanner_proof": "preparation-columns",
+    "proof": "Only the maximum of each catalog-selected serial key in the restored table is used to reset its sequence. The statement result is discarded."
+  },
+  {
+    "module": "nora.infra.sql.snapshot_at",
     "symbol": "plan",
     "fingerprint": "115409ee02422b27b909",
     "count": 1,

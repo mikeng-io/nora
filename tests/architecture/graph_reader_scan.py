@@ -36,6 +36,7 @@ from tests.architecture.graph_sql_literal_bindings import (
     local_typed_parameters,
     raw_sql_boundary,
     reads_graph_sql,
+    reads_named_relation,
     resolve_literal_use,
     sql_argument,
     sql_object_builders,
@@ -228,7 +229,8 @@ class _Bindings:
                 continue
             if isinstance(part, (ast.Name, ast.Attribute)) and _callee(part) in self.tables:
                 return True
-            if isinstance(part, ast.Call) and _callee(part.func) in self.summaries:
+            if isinstance(part, ast.Call) and (_callee(part.func) in self.summaries
+                    or reads_named_relation(part, self, _TABLES)):
                 return True
             if (
                 isinstance(part, ast.Subscript)

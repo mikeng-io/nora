@@ -22,6 +22,7 @@ _REPLAY = "nora.infra.sql.graph_replay_prepare"
 _REVOCATIONS = "nora.infra.sql.graph_revocations"
 _ROUTING = "nora.infra.sql.registry_routes"
 _REFRESH_MIGRATION = "nora.infra.sql.migrations.versions.0188_graph_search_scope"
+_RESET_SEQUENCES = Site("nora.infra.sql.snapshot_at", "_reset_sequences", "0f996a2d9c1a4a8bd44e")
 _SOURCE = Site(_REPLAY, "_source_rows", "9bf81dc9489d7ad058ea")
 _CLAIM_PAGE = Site("nora.infra.sql.claim_revocation_prepare", "_page", "77f4cabf2e24ea2863a4")
 _ROOM_FILL = Site("nora.infra.sql.migrations_runner", "prepare_graph_query_schema.check_room_fill",
@@ -67,8 +68,8 @@ _CONSTANT_QUERIES = {
     _CLAIM_PAGE: ("seed.unit, seed.id", "unit, id", "unit, unnest(targets) AS id"),
     _ROOM_FILL: ("EXISTS (SELECT 1",),
 }
-PREPARATION_SITES = {_SOURCE, *_CONSTANT_QUERIES, *_RESTORED_INPUTS, *_RECEIPT_SITES, *_MARKS,
-                     *_ROUTE_QUERIES, *_STAGE_PAGE}
+PREPARATION_SITES = {_SOURCE, _RESET_SEQUENCES, *_CONSTANT_QUERIES, *_RESTORED_INPUTS,
+                     *_RECEIPT_SITES, *_MARKS, *_ROUTE_QUERIES, *_STAGE_PAGE}
 
 
 def _body(source: str, symbol: str) -> list[ast.AST]:
@@ -233,6 +234,29 @@ def _restored_inputs(site: Site, source: str, body: list[ast.AST]) -> None:
         assert re.findall(r"native\.(\w+)", folded) == ["image"]
 
 
+def _sequence_columns(source: str, site: Site) -> None:
+    owner, = (node for node, name in _symbols(ast.parse(source)) if name == site.symbol)
+    assert isinstance(owner, ast.AsyncFunctionDef), site
+    # Only catalog-selected serial keys reach max(). The setval result is discarded.
+    structural = ast.parse("""
+serials = (await conn.execute(sa.text(
+    "SELECT column_name FROM information_schema.columns "
+    "WHERE table_schema = 'public' AND table_name = :t "
+    "AND (is_identity = 'YES' OR column_default LIKE 'nextval(%')"
+), {"t": table})).scalars().all()
+relation = sa.table(table, schema="public")
+for column in serials:
+    maximum: sa.ColumnElement[int] = sa.func.max(sa.column(column))
+    await conn.execute(
+        sa.select(sa.func.setval(
+            sa.func.pg_get_serial_sequence(sa.bindparam("t"), sa.bindparam("c")), maximum,
+        )).select_from(relation).having(maximum.is_not(None)),
+        {"t": conn.dialect.identifier_preparer.format_table(relation), "c": column},
+    )
+""")
+    assert list(map(ast.dump, owner.body)) == list(map(ast.dump, structural.body)), site
+
+
 def prove_preparation_columns(site: Site, load: Callable[[str], str | None]) -> None:
     source = load(site.module) or ""
     body = _body(source, site.symbol)
@@ -246,7 +270,9 @@ def prove_preparation_columns(site: Site, load: Callable[[str], str | None]) -> 
         _restored_inputs(site, source, body)
         return
     call = _statement(body, site)
-    if site == _SOURCE:
+    if site == _RESET_SEQUENCES:
+        _sequence_columns(source, site)
+    elif site == _SOURCE:
         _source_columns(body)
     elif site in _RECEIPT_SITES:
         _receipt_columns(body)

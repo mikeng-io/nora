@@ -32,6 +32,23 @@ def test_graph_reader_gate_rejects_imported_graph_sql(consumer):
         _require_equal(_scan_modules(sources), sites)
 
 
+@pytest.mark.parametrize("read", (
+    "relation = sa.table(NAME, sa.column('id'))\n"
+    "    return conn.execute(sa.select(relation.c.id))",
+    "relation = sa.Table(NAME, sa.MetaData())\n"
+    "    return conn.execute(sa.select(sa.literal_column('id')).select_from(relation))",
+    "return conn.execute(sa.select(sa.literal_column('id')).select_from(sa.text(NAME)))",
+), ids=("lightweight-table", "metadata-table", "text-from"))
+def test_graph_reader_gate_rejects_unregistered_named_relations(read):
+    module = "nora.named_relation_control"
+    source = f"import sqlalchemy as sa\ndef read(conn):\n    {read}"
+    excluded = _scan_modules({module: ast.parse(source.replace("NAME", "'non_graph_cache'"))})
+    assert not excluded
+    discovered = _scan_modules({module: ast.parse(source.replace("NAME", "'claim'"))})
+    with pytest.raises(AssertionError, match="new"):
+        _require_equal(discovered, excluded)
+
+
 def test_unresolved_raw_execute_is_pinned_and_non_graph_literals_are_ignored():
     module = "evals.dynamic_control"
     source = """
