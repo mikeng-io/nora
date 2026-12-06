@@ -1,0 +1,114 @@
+name: Affected
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: affected-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  affected-plan:
+    if: github.event.pull_request.draft == false
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python-env
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run python -m scripts.ci_plan affected plan
+      - if: steps.plan.outputs.reused == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: affected-selection
+          path: affected-selection/
+          if-no-files-found: error
+
+  affected-shard:
+    needs: affected-plan
+    if: needs.affected-plan.outputs.count != '0'
+    timeout-minutes: 14
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.affected-plan.outputs.matrix) }}
+    env:
+      NORA_TEST_MAX_WORKERS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python-env
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.1'
+      - name: Install backend test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y redis-server
+          npm ci --prefix app
+          npm exec --prefix app -- playwright install --with-deps chromium
+      - name: Start disposable pinned Ory services
+        run: docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90
+      - name: Run planned test files
+        env:
+          SHARDS: ${{ needs.affected-plan.outputs.shards }}
+          SHARD: ${{ matrix.shard }}
+          NORA_TEST_CHROME_REQUIRED: '1'
+        run: |
+          NORA_TEST_CHROME="$(node -e 'process.stdout.write(require("./app/node_modules/playwright").chromium.executablePath())')"
+          export NORA_TEST_CHROME
+          uv run python -m scripts.ci_plan affected shard "$SHARD"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-acceptance-shard-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: affected-result/
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Fail the shard when its tests failed
+        run: test "$(cat affected-result/pytest-exit)" = 0
+
+  acceptance:
+    needs: [affected-plan, affected-shard]
+    if: ${{ !cancelled() && github.event.pull_request.draft == false }}
+    timeout-minutes: 3
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the plan
+        if: needs.affected-plan.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: affected-selection
+          path: affected-selection
+      - name: Download shard reports
+        if: needs.affected-shard.result == 'success' || needs.affected-shard.result == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: backend-acceptance-shard-*
+          path: backend-reports
+      - name: Judge the affected run
+        if: ${{ !cancelled() }}
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 -m scripts.ci_plan verify affected

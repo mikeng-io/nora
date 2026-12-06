@@ -102,6 +102,8 @@ class HostedReports(ci_ledger.GitHubReports):
         cutoff = now - timedelta(days=30)
         sources = [(ci_ledger.CI_WORKFLOW, ref) for ref in dict.fromkeys((branch, "master"))]
         sources.append((ci_ledger.COMPLETE_WORKFLOW, "master"))
+        if branch != "master":
+            sources.append((ci_ledger.AFFECTED_WORKFLOW, branch))
         for workflow, ref in sources:
             query = urlencode({
                 "branch": ref, "created": f">={cutoff.date()}",

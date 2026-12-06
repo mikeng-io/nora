@@ -1,0 +1,241 @@
+"""The affected level's workflow: when it runs, what it may read, and what it uploads."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+from scripts import ci_shards
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github/workflows"
+SOURCE = (WORKFLOWS / "affected.yml").read_text()
+WORKFLOW = yaml.safe_load(SOURCE)
+JOBS = WORKFLOW["jobs"]
+SERVICE_STEPS = (
+    "actions/setup-node@",
+    "Install backend test dependencies",
+    "Start disposable pinned Ory services",
+)
+
+
+def _service_steps(job: dict) -> list[dict]:
+    return [step for step in job["steps"]
+            if step.get("uses", "").startswith(SERVICE_STEPS) or step.get("name") in SERVICE_STEPS]
+
+
+def test_it_runs_on_pull_request_events_only():
+    assert WORKFLOW[True] == {"pull_request": {
+        "types": ["opened", "synchronize", "reopened", "ready_for_review"],
+    }}
+    assert "pull_request_target" not in SOURCE and "workflow_dispatch" not in SOURCE
+
+
+def test_a_draft_event_skips_every_job_and_a_ready_one_concludes_acceptance():
+    plan, shard, acceptance = JOBS["affected-plan"], JOBS["affected-shard"], JOBS["acceptance"]
+    assert set(JOBS) == {"affected-plan", "affected-shard", "acceptance"}
+    assert plan["if"] == "github.event.pull_request.draft == false"
+    assert shard["needs"] == "affected-plan"
+    assert acceptance["needs"] == ["affected-plan", "affected-shard"]
+    assert acceptance["if"] == "${{ !cancelled() && github.event.pull_request.draft == false }}"
+
+
+def test_zero_shards_skip_the_shard_job_by_its_own_condition():
+    shard = JOBS["affected-shard"]
+    assert shard["if"] == "needs.affected-plan.outputs.count != '0'"
+    matrix = "${{ fromJSON(needs.affected-plan.outputs.matrix) }}"
+    assert shard["strategy"]["matrix"]["shard"] == matrix
+    assert "always()" not in shard["if"] and "cancelled()" not in shard["if"]
+
+
+def test_permissions_are_read_only_and_no_secret_is_read():
+    assert WORKFLOW["permissions"] == {"contents": "read"}
+    for name, job in JOBS.items():
+        granted = job.get("permissions", {})
+        assert set(granted.items()) <= {("contents", "read"), ("actions", "read")}, name
+    assert "secrets." not in SOURCE
+    assert all(step.get("with", {}).get("persist-credentials") is False
+               for job in JOBS.values() for step in job["steps"]
+               if step.get("uses", "").startswith("actions/checkout@"))
+
+
+def test_a_newer_run_for_the_same_pull_request_cancels_the_older():
+    assert WORKFLOW["concurrency"] == {
+        "group": "affected-${{ github.event.pull_request.number }}", "cancel-in-progress": True,
+    }
+
+
+def test_jobs_check_out_full_history_and_keep_their_timeouts():
+    for name, minutes in (("affected-plan", 5), ("affected-shard", 14), ("acceptance", 3)):
+        assert JOBS[name]["timeout-minutes"] == minutes, name
+    for name in ("affected-plan", "affected-shard"):
+        checkout = JOBS[name]["steps"][0]
+        assert checkout["uses"].startswith("actions/checkout@")
+        assert checkout["with"]["fetch-depth"] == 0, name
+
+
+def test_python_jobs_set_up_through_the_shared_action():
+    for name in ("affected-plan", "affected-shard"):
+        steps = JOBS[name]["steps"]
+        assert {"uses": "./.github/actions/setup-python-env"} in steps, name
+    assert "astral-sh/setup-uv" not in SOURCE and "uv sync" not in SOURCE
+    runs = [step["run"] for step in JOBS["acceptance"]["steps"] if "run" in step]
+    assert runs == ["python3 -m scripts.ci_plan verify affected"]
+
+
+def test_shards_never_fail_fast_and_run_with_the_complete_shards_services():
+    shard = JOBS["affected-shard"]
+    assert shard["strategy"]["fail-fast"] is False
+    complete = yaml.safe_load((WORKFLOWS / "complete.yml").read_text())["jobs"]["complete-shard"]
+    assert _service_steps(shard) == _service_steps(complete)
+    assert len(_service_steps(shard)) == len(SERVICE_STEPS)
+    assert shard["env"] == complete["env"]
+    run = next(step for step in shard["steps"] if step.get("name") == "Run planned test files")
+    assert run["env"]["NORA_TEST_CHROME_REQUIRED"] == "1"
+    assert run["run"].rstrip().endswith('uv run python -m scripts.ci_plan affected shard "$SHARD"')
+
+
+@pytest.mark.parametrize(("exit_code", "fails"), [("0", False), ("1", True)])
+def test_a_shard_uploads_its_report_and_then_fails_on_failed_tests(tmp_path, exit_code, fails):
+    steps = JOBS["affected-shard"]["steps"]
+    run = next(i for i, step in enumerate(steps) if step.get("name") == "Run planned test files")
+    upload, verdict = steps[run + 1:]
+    assert upload["uses"].startswith("actions/upload-artifact@") and "if" not in upload
+    assert upload["with"]["path"] == "affected-result/"
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert "if" not in verdict
+    (tmp_path / "affected-result").mkdir()
+    (tmp_path / "affected-result/pytest-exit").write_text(exit_code)
+    result = subprocess.run(  # noqa: S603 - trusted repo workflow
+        ["bash", "-eo", "pipefail", "-c", verdict["run"]], cwd=tmp_path, check=False,
+    )
+    assert (result.returncode != 0) is fails
+
+
+def test_it_writes_no_record_and_uploads_only_reports_and_the_plan():
+    assert "--testmon" not in SOURCE
+    uploads = [step for job in JOBS.values() for step in job["steps"]
+               if step.get("uses", "").startswith("actions/upload-artifact@")]
+    assert [step["with"]["name"] for step in uploads] == [
+        "affected-selection",
+        "backend-acceptance-shard-${{ matrix.shard }}-${{ github.run_attempt }}",
+    ]
+    assert JOBS["affected-plan"]["steps"][-1]["if"] == "steps.plan.outputs.reused == 'false'"
+    names = re.findall(r"name: (\S+)", SOURCE)
+    assert not [name for name in names
+                if name.startswith(("testmon-data", "fixture-usage", "complete-durations"))]
+
+
+def test_the_automatic_level_runs_the_affected_level_guards():
+    from scripts import ci_fast_tests
+
+    source = Path(ci_fast_tests.__file__).read_text()
+    for guard in (
+        "tests/architecture/test_affected_workflow.py",
+        "tests/architecture/test_runs_report_their_selection.py",
+        "tests/architecture/test_ci_named.py",
+    ):
+        assert f'"{guard}"' in source, guard
+
+
+def test_the_inventory_comes_from_pytests_own_deselection_in_that_run(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "test_kept.py").write_text("def test_kept():\n    pass\n")
+    (project / "test_marked.py").write_text(
+        "import pytest\n\npytestmark = pytest.mark.network\n\ndef test_marked():\n    pass\n",
+    )
+    seen = tmp_path / "seen"
+    seen.mkdir()
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "PYTEST_PLUGINS": "scripts.ci_shards",
+           ci_shards.INVENTORY_ENV: str(seen)}
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-n", "2", "-p", "no:cacheprovider",
+         "-m", "not network", "test_kept.py", "test_marked.py"],
+        cwd=project, env=env, capture_output=True, text=True, check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    records = [json.loads(path.read_text()) for path in seen.glob("*.json")]
+    assert len(records) == 2
+    assert all(record == {"selected": ["test_kept.py"], "deselected": ["test_marked.py"]}
+               for record in records)
+
+
+def _fake_gate(monkeypatch, code, outcomes, *, deselected=(), selected=()):
+    """Stand in for the pytest_gate process: its JUnit report and its processes' inventory."""
+    from tests.architecture.test_ci_plan_ledger import _xml
+
+    calls = []
+
+    def run(command, *, check, env):
+        calls.append(command)
+        junit = Path(command[command.index("--junit-dir") + 1])
+        for file, cases in outcomes.items():
+            (junit / f"phase-{len(list(junit.iterdir()))}.xml").write_bytes(_xml(cases, file))
+        if not outcomes:
+            (junit / "phase-0.xml").write_bytes(_xml({}))
+        record = {"selected": sorted({*outcomes, *selected}), "deselected": sorted(deselected)}
+        (Path(env[ci_shards.INVENTORY_ENV]) / "worker.json").write_text(json.dumps(record))
+        assert "scripts.ci_shards" in env["PYTEST_PLUGINS"].split(",")
+        return subprocess.CompletedProcess(command, code)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    return calls
+
+
+KEPT, SMOKE = "tests/unit/test_kept.py", "tests/test_smoke_example.py"
+PLANNED = sorted([KEPT, SMOKE])
+
+
+@pytest.mark.parametrize(("code", "exit_file"), [(0, "0"), (1, "1")])
+def test_a_shard_records_its_inventory_and_pytests_exit(tmp_path, monkeypatch, code, exit_file):
+    monkeypatch.chdir(tmp_path)
+    outcome = "failure" if code else "passed"
+    calls = _fake_gate(monkeypatch, code, {KEPT: {"test_kept": outcome}}, deselected=[SMOKE])
+    assert ci_shards.run_affected_shard(0, [SMOKE, KEPT]) == 0
+    assert calls == [[sys.executable, "-m", "scripts.pytest_gate", "--junit-dir",
+                      ci_shards.AFFECTED_RESULT, *PLANNED]]
+    bundle = tmp_path / ci_shards.AFFECTED_RESULT
+    assert json.loads((bundle / "inventory.json").read_text()) == {
+        "planned": PLANNED, "deselected": [SMOKE],
+    }
+    assert (bundle / "pytest-exit").read_text() == exit_file
+
+
+def test_a_planned_file_with_neither_a_case_nor_a_deselection_fails_the_shard(
+    tmp_path, monkeypatch,
+):
+    monkeypatch.chdir(tmp_path)
+    _fake_gate(monkeypatch, 0, {KEPT: {"test_kept": "passed"}}, selected=[SMOKE])
+    with pytest.raises(ValueError, match=f"omits planned files: {SMOKE}"):
+        ci_shards.run_affected_shard(0, [KEPT, SMOKE])
+
+
+@pytest.mark.parametrize(("deselected", "succeeds"), [([SMOKE, KEPT], True), ([SMOKE], False)])
+def test_pytest_collecting_nothing_passes_only_when_every_file_is_deselected(
+    tmp_path, monkeypatch, deselected, succeeds,
+):
+    monkeypatch.chdir(tmp_path)
+    _fake_gate(monkeypatch, 5, {}, deselected=deselected)
+    if succeeds:
+        assert ci_shards.run_affected_shard(0, [KEPT, SMOKE]) == 0
+        bundle = tmp_path / ci_shards.AFFECTED_RESULT
+        assert json.loads((bundle / "inventory.json").read_text())["deselected"] == PLANNED
+        assert (bundle / "pytest-exit").read_text() == "0"
+    else:
+        with pytest.raises(ValueError, match="omits planned files"):
+            ci_shards.run_affected_shard(0, [KEPT, SMOKE])
+
+
+def test_a_shard_stops_on_a_pytest_error_without_a_report(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _fake_gate(monkeypatch, 2, {KEPT: {"test_kept": "passed"}})
+    assert ci_shards.run_affected_shard(0, [KEPT]) == 2
+    assert not (tmp_path / ci_shards.AFFECTED_RESULT / "pytest-exit").exists()
