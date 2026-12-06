@@ -45,10 +45,12 @@ ROOT = Path(__file__).resolve().parents[1]
 ALL = "ALL"
 NONE = "NONE"
 
+_LOCAL_ACTIONS = ".github/actions/"
+
 # Code trees whose `.md` is not documentation for selection purposes. `nora/`
 # non-`.py` files are runtime-loaded at computed paths, so `nora/**` non-`.py`
 # is ALL outright; the other trees' `.md` narrows to its readers.
-_CODE_TREE_PREFIXES = ("nora/", "evals/", "scripts/")
+_CODE_TREE_PREFIXES = ("nora/", "evals/", "scripts/", _LOCAL_ACTIONS)
 
 # The recorded dependency map (module docstring), one SQLite file per checkout.
 _TESTMON_DB = ".testmondata"
@@ -59,7 +61,7 @@ _ALWAYS_ALL_PATHS = frozenset({
     "pyproject.toml", "uv.lock", ".python-version", "Makefile", "Dockerfile",
     "docker-compose.yml", "alembic.ini",
 })
-_ALWAYS_ALL_PREFIXES = (".github/workflows/", ".githooks/")
+_ALWAYS_ALL_PREFIXES = (".github/workflows/", _LOCAL_ACTIONS, ".githooks/")
 _MIGRATIONS = "nora/infra/sql/migrations/versions/"
 
 # Whole-directory docs trees: a data file under them is looked up in the scan.

@@ -1,5 +1,19 @@
 # Changelog
 
+## [7.21.32](https://github.com/mikeng-io/nora/compare/v7.21.31...v7.21.32) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** keep the test record key across release commits ([735a0ca](https://github.com/mikeng-io/nora/commit/735a0ca8b7f69f2d487309b928d9d2292bc1a2a2))
+
+## [7.21.31](https://github.com/mikeng-io/nora/compare/v7.21.30...v7.21.31) (2026-12-06)
+
+
+### Maintenance
+
+* share pinned Python setup across workflows ([143f531](https://github.com/mikeng-io/nora/commit/143f53117d5781d83e958ed33f1cefb5a8fb1635))
+
 ## [7.21.30](https://github.com/mikeng-io/nora/compare/v7.21.29...v7.21.30) (2026-12-06)
 
 
