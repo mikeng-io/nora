@@ -56,6 +56,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -99,6 +100,15 @@ async def _main(args: argparse.Namespace) -> int:
         return 2
     recorded = blocks_of(args.prefill_text)
     workdir = Path(args.workdir)
+    from nora.subject.eval_evidence import EvidenceError
+    from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV, require_revocation_authority
+
+    # Refuse before any connection: the restore below needs the revocation authority.
+    try:
+        authority = require_revocation_authority(os.environ.get(REVOCATION_AUTHORITY_ENV))
+    except EvidenceError as exc:
+        print(f"refusing to restore: {exc}", file=sys.stderr)
+        return 2
     source = create_readonly_sql_engine(args.source)
     try:
         forced, _ = await materialise(source, at, workdir / "in_force")
@@ -142,7 +152,6 @@ async def _main(args: argparse.Namespace) -> int:
     from nora.subject.obtain import read_eval_credentials
     from nora.subject.recorded_services import RecordedServices
     from nora.subject.sandbox import eval_host_lock
-
     recording = RecordedServices.load(args.services)
     with eval_host_lock() as lock_fd:
         evidence = RunEvidence(
@@ -154,7 +163,9 @@ async def _main(args: argparse.Namespace) -> int:
             secrets=read_eval_credentials(in_force / "config.toml"))
         _prefill_capture()
         with evidence.capture(trace.get_tracer_provider()):
-            async with sandbox_as_of(args.source, at) as (url, report):
+            async with sandbox_as_of(
+                args.source, at, revocation_authority_url=authority,
+            ) as (url, report):
                 print(f"restored {sum(report.copied.values())} rows "
                       f"as of {at.isoformat()}")
                 from nora.infra.sql import create_sql_engine

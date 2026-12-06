@@ -225,7 +225,12 @@ async def test_called_rollup_omits_a_named_forgotten_aggregate(
     intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
     await intake.forget(unit="friends", author="a", targets=(graph_id,), at=cut)
     if mode == "restored":
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _):
             restored = create_sql_engine(url)
             try:
                 after = await _call(_tool(restored, tmp_path), **query)
@@ -298,7 +303,12 @@ async def test_called_where_been_omits_a_named_forgotten_aggregate(
     intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
     await intake.forget(unit="friends", author="a", targets=(graph_id,), at=cut)
     if mode == "restored":
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _):
             restored = create_sql_engine(url)
             try:
                 after = await read(restored)
@@ -348,7 +358,12 @@ async def test_rollup_rebuild_leaves_forgotten_inputs_out_of_the_daybook(
     intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
     await intake.forget(unit="friends", author="a", targets=("generated-daybook-input-0",), at=cut)
     if mode == "restored":
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _):
             restored = create_sql_engine(url)
             try:
                 await _runner(restored, units=units).rebuild(through_ms=_WATERMARK)

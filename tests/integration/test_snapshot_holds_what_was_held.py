@@ -250,7 +250,12 @@ async def test_a_snapshot_at_each_moment_holds_exactly_what_was_held(
     assert hidden == "delete"  # the cascade was recorded: hidden, and kept
 
     for at, held in ((t1, held_t1), (t2, held_t2)):
-        async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (url, report):
+        async with sandbox_as_of(
+            clean_pg_url,
+            at,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, report):
             restored_engine = create_sql_engine(url)
             try:
                 restored = await _held(restored_engine)
@@ -294,7 +299,12 @@ async def test_a_history_version_missing_a_later_column_restores_it_as_null(
     finally:
         await engine.dispose()
 
-    async with sandbox_as_of(clean_pg_url, t1, template=pg_template) as (url, report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        t1,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (url, report):
         restored_engine = create_sql_engine(url)
         try:
             async with restored_engine.connect() as conn:
@@ -337,7 +347,9 @@ async def test_restore_routes_pre_column_registry(pg_url: str, pg_template: str)
     await asyncio.to_thread(prepare_graph_query_schema, pg_url)
     run_migrations(pg_url)
 
-    async with sandbox_as_of(pg_url, cut, template=pg_template) as (url, report):
+    async with sandbox_as_of(
+        pg_url, cut, revocation_authority_url=pg_url, template=pg_template
+    ) as (url, report):
         restored = create_sql_engine(url)
         try:
             async with restored.connect() as conn:
@@ -370,7 +382,12 @@ async def test_snapshot_restores_scoped_rollup_written_before_graph_planes(
                 "WHERE table_name = 'rollup_tie'"
             ))
         at = await _clock(engine)
-        async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (url, report):
+        async with sandbox_as_of(
+            clean_pg_url,
+            at,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, report):
             target = create_sql_engine(url)
             try:
                 async with target.connect() as conn:

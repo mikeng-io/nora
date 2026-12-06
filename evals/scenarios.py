@@ -239,6 +239,7 @@ def experiment_for(
     services: Mapping[str, Any] | None = None,
     cohort: Any = None,
     measurement: Any = None,
+    revocation_authority_url: str | None = None,
 ) -> tuple[Experiment, Any]:
     """A ready-to-run `(Experiment, task)` pair for one corpus."""
     from evals.backbone import JourneyGrader
@@ -266,7 +267,7 @@ def experiment_for(
         if contract is not None:
             cases = [contract.bind_case(name, case) for case in cases]
         spec = Spec(
-            source_url=source_url,
+            source_url=source_url, revocation_authority_url=revocation_authority_url,
             services=plans,
             entry=corpus_entry(name),
             measurement=measurement,
@@ -279,7 +280,7 @@ def experiment_for(
     if sample > 1:
         cases = [draw for base in cases for draw in sampled(base, sample)]
     spec = Spec(
-        source_url=source_url,
+        source_url=source_url, revocation_authority_url=revocation_authority_url,
         services=services,
         entry=CORPUS_ENTRY[name],
         judge=judge if name in JUDGED_CORPORA else None,

@@ -149,10 +149,20 @@ def runner(
                    **(overrides or {})},
     )
     return Runner(
-        source_url=source_url, subject=spec, model=model, judge_model=JUDGE,
-        budget=budget or RunBudget(max_requests=12, max_output_tokens=400_000,
-                                   stop_after_total_tokens=20_000),
-        rubrics=rubrics(tmp_path, gates=gates), wait_seconds=wait_seconds, template=template,
+        revocation_authority_url=source_url,
+        source_url=source_url,
+        subject=spec,
+        model=model,
+        judge_model=JUDGE,
+        budget=budget
+        or RunBudget(
+            max_requests=12,
+            max_output_tokens=400_000,
+            stop_after_total_tokens=20_000,
+        ),
+        rubrics=rubrics(tmp_path, gates=gates),
+        wait_seconds=wait_seconds,
+        template=template,
         registered_templates=registered_templates,
     )
 

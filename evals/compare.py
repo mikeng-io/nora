@@ -16,7 +16,7 @@ from pydantic import BaseModel, ValidationError
 
 from evals.case import Bind
 from evals.outcome import PASS
-from evals.plan import Plan, SourceCut
+from evals.plan import Plan, RevocationAuthority, SourceCut
 from evals.receipt import case_statistics
 from evals.receipt_integrity import receipt_content_id
 from evals.terminal import safe_print as print
@@ -53,6 +53,7 @@ class _Receipt(BaseModel, strict=True):
     subject_sha: str
     lock_hash: str
     source_cut: SourceCut
+    revocation_authority: RevocationAuthority | None = None
     cases: list[_CaseRow]
     trials: list[_TrialRow]
     corpora: list[_CorpusRow]
@@ -102,6 +103,8 @@ def _load_arm(directory: Path) -> _Arm:
         raise ValueError("lock_hash does not match plan.json")
     if receipt.source_cut != plan.source_cut:
         raise ValueError("source_cut does not match plan.json")
+    if receipt.revocation_authority != plan.revocation_authority:
+        raise ValueError("revocation_authority does not match plan.json")
 
     planned_cases = {(row.corpus, case) for row in plan.corpora for case in row.cases}
     cases = {(row.corpus, row.id): row for row in receipt.cases}
@@ -140,6 +143,8 @@ def _check_comparability(left: _Arm, right: _Arm) -> None:
         raise ValueError("embedder fingerprint differs")
     if left.plan.source_cut != right.plan.source_cut:
         raise ValueError("source_cut differs")
+    if left.plan.revocation_authority != right.plan.revocation_authority:
+        raise ValueError("revocation_authority differs")
 
 
 def _measurement(arm: _Arm, key: CaseKey, group: str) -> dict[str, object] | None:

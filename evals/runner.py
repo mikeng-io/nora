@@ -279,8 +279,10 @@ class Runner:
         model_gateway: ModelGateway | None = None,
         embedder: EmbedderDependency | None = None, computer_scope: str | None = None,
         registered_templates: RegisteredTemplates | None = None,
+        revocation_authority_url: str | None = None,
     ) -> None:
         self.source_url = source_url
+        self._revocation_authority_url = revocation_authority_url
         self.spec = subject
         self.model = model
         self.judge_model = judge_model
@@ -359,7 +361,8 @@ class Runner:
         channels = self._discord_channels
         bridge = BridgeStubs(case.world.transports, case.world.handles, channels)
         async with AsyncExitStack() as stack:
-            templates = self._registered_templates or RegisteredTemplates(stack)
+            templates = self._registered_templates or RegisteredTemplates(
+                stack, revocation_authority_url=self._revocation_authority_url)
             template = await templates.get(
                 self.source_url, cut, blank=self.template,
                 policy=self.spec.policy or default_policy(room),
@@ -390,6 +393,7 @@ class Runner:
         built = await index_sandbox(
             subject.database_url, source_url=self.source_url, model_id=index.embedder_model,
             cache=self._index_cache, key=(subject.room, case.anchor.before_ms, seed_digest),
+            revocation_authority_url=self._revocation_authority_url,
             require_vectors=index.embed,
         )
         evidence = current()
@@ -594,7 +598,9 @@ class Runner:
         replay = isinstance(message, Replay)
         if replay:
             assert isinstance(message, Replay)
-            recorded = await read_replay(self.source_url, case.anchor, message)
+            recorded = await read_replay(
+                self.source_url, case.anchor, message,
+                revocation_authority_url=self._revocation_authority_url)
             stamp = recorded.message.timestamp
             at = datetime.fromtimestamp(stamp / 1000, UTC)
             clock.advance(max(at - clock(), timedelta()))

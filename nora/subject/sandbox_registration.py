@@ -31,7 +31,6 @@ from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.graph_revocations import (
     RestoreRevocations,
     RevocationsUnavailableError,
-    authority_url,
     capture_restore_revocations,
 )
 from nora.infra.sql.schema import MESSAGES
@@ -41,7 +40,7 @@ from nora.policy import Policy
 from nora.subject.bridge_stubs import GuildChannels
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox import _maintenance, sandbox_as_of
-from nora.subject.sandbox_restore import verify_restored_cut
+from nora.subject.sandbox_restore import require_revocation_authority, verify_restored_cut
 
 _LOG = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -179,12 +178,13 @@ class RegisteredTemplates:
 
     def __init__(
         self, stack: AsyncExitStack, *, source_cut: str = "", code_sha: str = "",
-        keep: bool = False,
+        keep: bool = False, revocation_authority_url: str | None = None,
     ) -> None:
         self._stack = stack
         self._source_cut = source_cut
         self._code_sha = code_sha
         self._keep = keep
+        self._revocation_authority_url = revocation_authority_url
         self._owner = uuid4().hex[:12]
         self._templates: dict[_Key, tuple[str, AsyncExitStack | None]] = {}
         self._revocations: dict[str, RestoreRevocations] = {}
@@ -275,7 +275,7 @@ class RegisteredTemplates:
                 _digest(policy), _digest(identity), _digest(snapshot), overlay.digest)
 
     async def _overlay(self, source_url: str) -> RestoreRevocations:
-        authority = authority_url(source_url)
+        authority = require_revocation_authority(self._revocation_authority_url)
         previous = self._revocations.get(authority)
         try:
             overlay = await capture_restore_revocations(authority, previous)
@@ -309,6 +309,7 @@ class RegisteredTemplates:
                     url, _ = await pending.enter_async_context(
                         sandbox_as_of(
                             source_url, cut, template=blank, name=name, revocations=overlay,
+                            revocation_authority_url=self._revocation_authority_url,
                         ))
                 await _register(url, cut, policy, persons, started=started)
                 if kept is not None:
@@ -328,8 +329,9 @@ class RegisteredTemplates:
     async def verify_trial(self, source_url: str, database_url: str) -> None:
         async with self._lock:
             try:
-                await verify_restored_cut(source_url, database_url, acquisition="registered_trial",
-                                          previous=self._revocations.get(authority_url(source_url)))
+                authority = require_revocation_authority(self._revocation_authority_url)
+                await verify_restored_cut(authority, database_url, acquisition="registered_trial",
+                                          previous=self._revocations.get(authority))
             except RevocationsUnavailableError as exc:
                 await self._evict(source_url, changed=False)
                 raise EvidenceError(str(exc)) from None

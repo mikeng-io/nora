@@ -50,7 +50,7 @@ async def test_replay_embedder_check_uses_effective_subject_config(
     monkeypatch.setattr(spike, "index_sandbox", indexed)
     await spike.index_replay_sandbox(
         SimpleNamespace(database_url="generated-sandbox", cfg=effective),
-        source_url="generated-source",
+        revocation_authority_url="generated-source", source_url="generated-source",
     )
     if embed:
         checked.assert_awaited_once_with(
@@ -58,8 +58,12 @@ async def test_replay_embedder_check_uses_effective_subject_config(
     else:
         checked.assert_not_awaited()
     indexed.assert_awaited_once_with(
-        "generated-sandbox", source_url="generated-source",
-        model_id="generated-subject.gguf@0000feedbeef", require_vectors=embed)
+        "generated-sandbox",
+        source_url="generated-source",
+        revocation_authority_url="generated-source",
+        model_id="generated-subject.gguf@0000feedbeef",
+        require_vectors=embed,
+    )
 
 
 async def test_effective_embedder_refusal_prevents_index_preparation(tmp_path, monkeypatch):
@@ -77,7 +81,7 @@ async def test_effective_embedder_refusal_prevents_index_preparation(tmp_path, m
     with pytest.raises(GraphIndexRefusedError, match="generated unavailable"):
         await spike.index_replay_sandbox(
             SimpleNamespace(database_url="generated-sandbox", cfg=effective),
-            source_url="generated-source")
+            revocation_authority_url="generated-source", source_url="generated-source")
     indexed.assert_not_awaited()
 
 

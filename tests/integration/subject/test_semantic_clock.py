@@ -296,7 +296,12 @@ async def test_restored_participation_cooldown_uses_semantic_time(
     finally:
         await source.dispose()
 
-    async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (sandbox_url, _report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        cut,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (sandbox_url, _report):
         engine = create_async_engine(sandbox_url)
         store = SqlBridgeStore(engine)
         state = SqlParticipationStateStore(engine)

@@ -49,6 +49,11 @@ from tests.integration.subject.test_eval_journey_runner import _REPLAY_TEXT, _so
 pytestmark = pytest.mark.fresh_database
 
 
+@pytest.fixture(autouse=True)
+def _revocation_authority(clean_pg_url, monkeypatch):
+    monkeypatch.setenv("NORA_EVAL_REVOCATION_AUTHORITY_URL", clean_pg_url)
+
+
 async def _approve_plan(
     inputs, source, *, max_requests=20, live=False, expected_upstream=None, prefill=None,
 ):
@@ -313,7 +318,7 @@ async def test_live_trial_is_error_when_subject_names_an_undeclared_model(
     configure_live_models(inputs.config, url)
     budget = RunBudget(max_requests=20, max_output_tokens=400_000)
     runner = Runner(
-        source_url=clean_pg_url, subject=SubjectSpec(
+        revocation_authority_url=clean_pg_url, source_url=clean_pg_url, subject=SubjectSpec(
             database_url="", workdir=tmp_path / "unused", config=inputs.config,
             policy=POLICY, identity=IDENTITY, overrides={"llm.model": "generated-undeclared"}),
         model=GeneratedModel(), judge_model=ROUTED_JUDGE, rubrics=inputs.rubrics,

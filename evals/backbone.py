@@ -1009,6 +1009,7 @@ class Spec:
     full_restore: bool = False
     #: The measurement claim bound before dispatch — stamped on every draw.
     measurement: Measurement = PROTOCOL
+    revocation_authority_url: str | None = dataclasses.field(default=None, repr=False)
 
 
 #: Where the deployment's policy and roster live. Copied verbatim into each
@@ -1114,7 +1115,10 @@ async def _sandbox_for(spec: Spec, now: datetime) -> AsyncIterator[str]:
     restorable store as of `now` (`sandbox_as_of`, `Spec.full_restore`).
     Both are cloned from the same blank template and dropped on exit."""
     if spec.full_restore:
-        async with sandbox_as_of(spec.source_url, now, template=spec.template) as (url, _):
+        async with sandbox_as_of(
+            spec.source_url, now, template=spec.template,
+            revocation_authority_url=spec.revocation_authority_url,
+        ) as (url, _):
             yield url
     else:
         async with sandbox_database(spec.source_url, template=spec.template) as url:
@@ -1262,17 +1266,16 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                     )
             transport = None
             if spec.full_restore:
-                # Already seeded, every store, before `obtain()`: this reads
-                # back what the drive needs and VERIFIES the row map is the
-                # identity (`restored_room`'s own docstring).
+                # Full restores preserve the original row IDs.
                 seeded = await restored_room(
                     subject, source_url=spec.source_url, before_ms=before_ms,
+                    revocation_authority_url=spec.revocation_authority_url,
                 )
             else:
                 seeded = await sandbox_from_snapshot(
                     subject,
                     source_url=spec.source_url,
-                    before_ms=before_ms,
+                    revocation_authority_url=spec.revocation_authority_url, before_ms=before_ms,
                     leave_room_for_arrival=port.delivers_input,
                 )
             # A case about a document she already made
@@ -1288,6 +1291,7 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
             # `index_sandbox` adds the digest of the searchable rows seeding projects.
             built = await index_sandbox(
                 subject.database_url, source_url=spec.source_url,
+                revocation_authority_url=spec.revocation_authority_url,
                 model_id=subject.cfg.memory.index.embedder_model,
                 cache=_INDEX_CACHE,
                 key=(
@@ -1505,7 +1509,8 @@ async def _drive_journey(case: Case, spec: Spec, *, recording: Any) -> dict[str,
                         (case.metadata or {}).get("snapshot"),
                         case_name=case.name or "unnamed",
                         source_url=spec.source_url, template=spec.template,
-                        full_restore=spec.full_restore, now=now) as initial,
+                        full_restore=spec.full_restore, now=now,
+                        revocation_authority_url=spec.revocation_authority_url) as initial,
                     recording.open(initial.database_url, redis=True) as environment):
             plan = getattr(environment, "world", None)
             if plan is None or getattr(plan, "subject_spec", None) is None:

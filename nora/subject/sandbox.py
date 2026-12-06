@@ -138,7 +138,12 @@ from nora.persons import Persons
 from .knowledge import AccountSeed, Knowledge, Message, NoteSeed, ReminderSeed, know
 from .obtain import Subject
 from .run_id import new_run_id
-from .sandbox_restore import bind_renumbered_cut, require_renumberable_cut, verify_restored_cut
+from .sandbox_restore import (
+    bind_renumbered_cut,
+    require_renumberable_cut,
+    require_revocation_authority,
+    verify_restored_cut,
+)
 from .sandbox_restore import sandbox_as_of as sandbox_as_of
 
 __all__ = [
@@ -863,6 +868,7 @@ async def sandbox_from_snapshot(
     *,
     source_url: str,
     before_ms: int,
+    revocation_authority_url: str | None = None,
     leave_room_for_arrival: bool = True,
 ) -> Sandboxed:
     """Seed the subject's sandbox with what Nora knew about ITS OWN room —
@@ -906,8 +912,9 @@ async def sandbox_from_snapshot(
             f"{before_ms}; compose it with SubjectSpec.now at the moment, or "
             "every age the model sees is measured against the wrong instant"
         )
+    authority = require_revocation_authority(revocation_authority_url)
     platform, conversation_id = subject.room
-    revocations = await require_renumberable_cut(source_url, subject.unit)
+    revocations = await require_renumberable_cut(authority, subject.unit)
     engine = create_readonly_sql_engine(source_url)
     try:
         shot = await snapshot(
@@ -932,7 +939,7 @@ async def sandbox_from_snapshot(
             f"before {before_ms}; a moment before the room's first line is "
             "not a moment, and an unknown id reads exactly the same"
         )
-    await bind_renumbered_cut(source_url, subject.database_url, revocations)
+    await bind_renumbered_cut(authority, subject.database_url, revocations)
     written = await know(
         subject, as_knowledge(shot), now_ms=before_ms,
         leave_room_for_arrival=leave_room_for_arrival,
@@ -964,6 +971,7 @@ async def restored_room(
     *,
     source_url: str,
     before_ms: int,
+    revocation_authority_url: str | None = None,
 ) -> Sandboxed:
     """What the drive needs from a sandbox `sandbox_as_of` already filled.
 
@@ -1002,6 +1010,7 @@ async def restored_room(
             f"{before_ms}; compose it with SubjectSpec.now at the moment, or "
             "every age the model sees is measured against the wrong instant"
         )
+    authority = require_revocation_authority(revocation_authority_url)
     platform, conversation_id = subject.room
     at = datetime.fromtimestamp(before_ms / 1000, tz=UTC)
 
@@ -1043,7 +1052,7 @@ async def restored_room(
             f"{len(held - restored)} missing); a full restore copies ids "
             "verbatim, so the row map is the identity only when the two agree"
         )
-    await verify_restored_cut(source_url, subject.database_url, acquisition="restored_room")
+    await verify_restored_cut(authority, subject.database_url, acquisition="restored_room")
     join: MediaJoin = subject.deps.media_join
     shown = await join.enrich(
         await subject.deps.audit.recent(conversation_id=conversation_id, limit=len(held)),

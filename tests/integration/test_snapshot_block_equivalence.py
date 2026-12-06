@@ -312,6 +312,7 @@ async def _run_block_gate(
             prefill_text=prefill_text, services=str(services_path),
             workdir=str(tmp_path / "snap"), set=[])
         controls.default_mode = restore_read
+        monkeypatch.setenv("NORA_EVAL_REVOCATION_AUTHORITY_URL", url)
         rc = await snap._main(args)
         controls.default_mode = "normal"
         out, err = capsys.readouterr()

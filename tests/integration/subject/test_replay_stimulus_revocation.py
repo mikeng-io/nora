@@ -18,7 +18,7 @@ from tests.integration.subject.test_eval_index_restore import UNIT, _deferred_fo
 
 
 @pytest.mark.parametrize("refuse", ["replay", "quote", "authority"])
-async def test_replay_reads_current_authority_before_releasing_input(pg_url, monkeypatch, refuse):
+async def test_replay_reads_current_authority_before_releasing_input(pg_url, refuse):
     engine = create_sql_engine(pg_url)
     try:
         async with engine.begin() as conn:
@@ -36,20 +36,18 @@ async def test_replay_reads_current_authority_before_releasing_input(pg_url, mon
         await engine.dispose()
     name = make_url(pg_url).database
     async with sandbox_database(
-        pg_url, template=name, name=f"{name}_eval", disconnect_template=False,
+        pg_url, template=name, name=f"{name}_history", disconnect_template=False,
     ) as clone:
         anchor = Anchor(*ROOM, CUT_MS)
         replay = Replay(2)
-        before = await read_replay(clone, anchor, replay)
+        authority = pg_url
+        before = await read_replay(clone, anchor, replay, revocation_authority_url=authority)
         assert before.message.body == "generated replay"
         assert before.message.quote and before.message.quote.author_id == "generated"
         if refuse == "authority":
             unreachable = make_url(pg_url).set(database=f"missing_{uuid4().hex}")
-            monkeypatch.setattr(
-                "nora.subject.sandbox_restore.authority_url",
-                lambda _: unreachable.render_as_string(hide_password=False),
-            )
+            authority = unreachable.render_as_string(hide_password=False)
         else:
             await _deferred_forget(pg_url, refuse)
         with pytest.raises(EvidenceError, match=r"revoked|unavailable"):
-            await read_replay(clone, anchor, replay)
+            await read_replay(clone, anchor, replay, revocation_authority_url=authority)

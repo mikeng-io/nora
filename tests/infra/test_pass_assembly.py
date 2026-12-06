@@ -290,7 +290,12 @@ async def test_called_room_list_omits_forgotten_message_activity(
         unit=UNIT, author=PERSON, targets=("forgotten-room-activity",), at=NOW,
     )
     if mode == "restored":
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
             restored = create_sql_engine(url)
             try:
                 after, retained = await activity(restored)

@@ -80,7 +80,8 @@ async def _graded(
         metadata={"expect": expect, "snapshot": source.snapshot, **(metadata or {})},
     )
     spec = Spec(
-        source_url=source.url, entry=entry, overrides=_NO_PROVIDER,
+        source_url=source.url, revocation_authority_url=source.url,
+        entry=entry, overrides=_NO_PROVIDER,
         policy=source.policy, identity=source.identity, template=source.template,
     )
     result = await offline_drive(case, spec)
@@ -145,7 +146,8 @@ async def test_a_graph_surface_sandbox_is_indexed_from_the_sources_vectors(
     case = Case(name="probe/graph", input="anyway what time is lunch",
                 metadata={"expect": "silence", "snapshot": source.snapshot})
     spec = Spec(
-        source_url=source.url, entry="tag", overrides=_NO_PROVIDER,
+        source_url=source.url, revocation_authority_url=source.url,
+        entry="tag", overrides=_NO_PROVIDER,
         policy=source.policy, identity=source.identity, template=source.template,
     )
     # `_drive` raises; `nora_task` turns it into the draw's ERROR.

@@ -3,6 +3,7 @@
 import hashlib
 import json
 
+import pytest
 import yaml
 
 from evals import runner_cli
@@ -10,6 +11,14 @@ from evals.judge_lock import JudgeLock, write_lock
 from evals.plan import SourceCut, plan_main
 from nora.infra.embedder import fingerprint
 from tests.integration.subject.eval_runner_support import declared_case
+
+
+@pytest.fixture(autouse=True)
+def _generated_revocation_authority(monkeypatch):
+    monkeypatch.setenv(
+        "NORA_EVAL_REVOCATION_AUTHORITY_URL",
+        "postgresql+asyncpg://generated:generated@127.0.0.1:2/generated_authority",
+    )
 
 
 def test_run_plan_refuses_embedder_fingerprint_drift_before_reading_the_source(

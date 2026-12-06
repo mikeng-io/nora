@@ -45,6 +45,7 @@ async def build(
     plan = Plan.read(args.plan.read_bytes())
     if clean_head(root) != plan.subject_sha:
         raise ValueError("subject SHA changed")
+    authority = plan.verify_revocation_authority(args.revocation_authority_url)
     if await read_cut(args.source_url) != plan.source_cut:
         raise ValueError("source cut changed")
     subject, trials = OfflineRun(root=root)._load_trials(plan, args)
@@ -57,15 +58,16 @@ async def build(
     secrets = read_eval_credentials(args.config) if args.config else ()
     with eval_host_lock() as lock_fd:
         _prefill_capture()
+        metadata = plan.model_dump(include={"subject_sha", "revocation_authority"})
         evidence = RunEvidence(run_id="templates", lock_fd=lock_fd,
-                               private_root=args.evidence_root,
-                               metadata={"subject_sha": plan.subject_sha}, secrets=secrets)
+                               private_root=args.evidence_root, metadata=metadata,
+                               secrets=secrets)
         with evidence.capture(trace.get_tracer_provider()):
             async with AsyncExitStack() as stack:
                 stack.push_async_callback(close_private_blank_templates)
                 templates = RegisteredTemplates(
                     stack, source_cut=plan.source_cut.model_dump_json(),
-                    code_sha=plan.subject_sha, keep=True)
+                    code_sha=plan.subject_sha, keep=True, revocation_authority_url=authority)
                 await templates.sweep(args.source_url)
                 return await templates.prebuild(
                     args.source_url, cuts, blank=template, policy=subject.policy or "",

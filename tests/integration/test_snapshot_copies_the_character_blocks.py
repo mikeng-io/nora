@@ -208,7 +208,12 @@ async def test_an_eval_turn_carries_the_unit_and_person_accounts_as_of_then(
         await engine.dispose()
 
     async with (
-        sandbox_as_of(source.url, at, template=pg_template) as (url, _report),
+        sandbox_as_of(
+            source.url,
+            at,
+            revocation_authority_url=source.url,
+            template=pg_template,
+        ) as (url, _report),
         offline_subject(SubjectSpec(
             database_url=url, workdir=tmp_path / "restored", room=source.room,
             policy=source.policy, identity=source.identity, now=NOW,

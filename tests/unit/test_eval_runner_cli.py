@@ -7,12 +7,13 @@ import stat
 import subprocess
 import tomllib
 from dataclasses import replace
+from functools import partial
 
 import httpx
 import pytest
 import tomli_w
 
-from evals import judge_lock, runner_cli
+from evals import judge_lock, runner_cli, templates_cli
 from evals.__main__ import main as eval_main
 from evals.approvals import append_approval
 from evals.case import Counterfactual
@@ -42,11 +43,19 @@ from tests.integration.subject.eval_runner_support import (
 )
 
 SOURCE = "postgresql+asyncpg://generated:generated@127.0.0.1:1/generated_eval"
+AUTHORITY_SENTINEL = "generated-authority-secret"
+AUTHORITY = f"postgresql+asyncpg://generated:{AUTHORITY_SENTINEL}@127.0.0.1:2/generated_authority"
+AUTHORITY_ID = {
+    "driver": "postgresql+asyncpg", "host": "127.0.0.1", "port": 2,
+    "database": "generated_authority",
+}
 CUT = SourceCut(source="generated_eval", alembic_head="revision", watermark_ms=42)
 
 
 @pytest.fixture(autouse=True)
 def _offline_startup_sweep(monkeypatch):
+    monkeypatch.setenv("NORA_EVAL_REVOCATION_AUTHORITY_URL", AUTHORITY)
+
     async def sweep(_templates, _source):
         return ()
 
@@ -107,17 +116,20 @@ def test_plan_is_canonical_and_keeps_the_corpus_without_dispatch(tmp_path, input
     assert data == (json.dumps(plan, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
                                allow_nan=False) + "\n").encode()
     assert set(plan) == {"schema_version", "subject_sha", "subject_pins", "lock_hash", "source_cut",
-                         "budget", "model_gateway", "corpora", "restore_check"}
+                         "budget", "model_gateway", "corpora", "restore_check",
+                         "revocation_authority"}
     assert plan["schema_version"] == 2 and plan["model_gateway"] is plan["restore_check"] is None
     assert plan["subject_pins"] == {"relevance_gate": False, "participation": False}
     assert plan["source_cut"] == CUT.model_dump()
+    assert plan["revocation_authority"] == AUTHORITY_ID
+    assert AUTHORITY_SENTINEL.encode() not in data
     assert plan["budget"] == {
         "estimated_requests": 6, "max_requests": 6, "max_output_tokens": 40_000}
     assert plan["corpora"] == [{"corpus": "generated", "k": 2, "bind": "pass@k",
                                "cases": ["a@1", "z@1"]}]
     preview = capsys.readouterr().out
     assert hashlib.sha256(data).hexdigest() in preview
-    assert SOURCE not in preview
+    assert SOURCE not in preview and AUTHORITY_SENTINEL not in preview
     assert not list(inputs.evidence.glob("run-*"))
 
 
@@ -267,6 +279,39 @@ def test_run_refuses_a_mismatching_plan(inputs_for, capsys, changes, error):
     approved(inputs, **changes)
     assert run(inputs) == 2
     assert error in capsys.readouterr().err
+    assert not list(inputs.evidence.glob("run-*"))
+
+
+@pytest.mark.parametrize("action", ["run", "build"])
+def test_run_and_build_refuse_a_changed_authority(inputs_for, capsys, monkeypatch, action):
+    inputs = inputs_for(declared_case("a"))
+    assert prepare(inputs) == 0
+    approved(inputs)
+    monkeypatch.setenv("NORA_EVAL_REVOCATION_AUTHORITY_URL",
+                       AUTHORITY.replace("generated_authority", "other_authority"))
+    if action == "run":
+        rc = run(inputs)
+    else:
+        monkeypatch.setattr(templates_cli, "build", partial(templates_cli.build, root=inputs.root))
+        rc = templates_cli.templates_main(
+            ["build", "--plan", str(inputs.plan), "--source-url", SOURCE])
+    assert rc == 2
+    error = capsys.readouterr().err
+    assert "revocation authority changed" in error
+    assert AUTHORITY_SENTINEL not in error
+    assert not list(inputs.evidence.glob("run-*"))
+
+
+def test_run_refuses_a_plan_without_an_authority(inputs_for, capsys):
+    inputs = inputs_for(declared_case("a"))
+    assert prepare(inputs) == 0
+    legacy = json.loads(inputs.plan.read_bytes())
+    del legacy["revocation_authority"]
+    inputs.plan.write_bytes(canonical_bytes(legacy))
+    approved(inputs)
+
+    assert run(inputs) == 2
+    assert "plan has no revocation authority; create a new plan" in capsys.readouterr().err
     assert not list(inputs.evidence.glob("run-*"))
 
 
@@ -438,7 +483,8 @@ def test_silence_binds_only_if_every_planned_trial_passes(inputs_for):
     assert receipt == json.loads((directory.path / "receipt.json").read_bytes())
     assert set(receipt) == {"schema_version", "plan_digest", "subject_sha", "lock_hash",
                             "source_cut", "validity", "stopped", "trials", "cases", "corpora",
-                            "usage", "receipt_id"}
+                            "usage", "receipt_id", "revocation_authority"}
+    assert receipt["revocation_authority"] == AUTHORITY_ID
     assert receipt["cases"] == [
         {"id": "quiet@1", "corpus": "generated", "group": "counterfactual",
          "pass_at_k": True, "pass_hat_k": False},

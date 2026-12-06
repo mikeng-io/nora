@@ -303,7 +303,12 @@ async def test_observe_never_polls_a_watch_whose_source_was_forgotten(
         assert [row["watch_edge"] for row in await current.rows(WATCH_RESULT)] == [retained]
 
     if mode == "restored":
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
             restored = create_sql_engine(url)
             try:
                 await check(replace(world, engine=restored))

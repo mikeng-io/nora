@@ -23,6 +23,14 @@ from nora.subject.recorded_services import RecordedServices
 from scripts import snapshot_block_equivalence as snap
 
 
+@pytest.fixture(autouse=True)
+def _generated_revocation_authority(monkeypatch):
+    monkeypatch.setenv(
+        "NORA_EVAL_REVOCATION_AUTHORITY_URL",
+        "postgresql+asyncpg://generated:generated@127.0.0.1:2/generated_authority",
+    )
+
+
 class _RecordingOpened(RuntimeError):
     """The probe's `RecordedServices.load` ran; raised to stop the run before
     the recorded environment, subject or render would need real services."""

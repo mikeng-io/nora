@@ -82,11 +82,28 @@ async def test_a_reused_index_equals_the_one_a_build_makes(source, pg_template):
         first = await _sandbox(stack, source[0], pg_template)
         reused = await _sandbox(stack, source[0], pg_template)
         built = await _sandbox(stack, source[0], pg_template)
-        a = await index_sandbox(first[0], source_url=source[0], model_id=MODEL_ID,
-                                cache=cache, key=KEY)
-        b = await index_sandbox(reused[0], source_url=source[0], model_id=MODEL_ID,
-                                cache=cache, key=KEY)
-        c = await index_sandbox(built[0], source_url=source[0], model_id=MODEL_ID)
+        a = await index_sandbox(
+            first[0],
+            revocation_authority_url=source[0],
+            source_url=source[0],
+            model_id=MODEL_ID,
+            cache=cache,
+            key=KEY,
+        )
+        b = await index_sandbox(
+            reused[0],
+            revocation_authority_url=source[0],
+            source_url=source[0],
+            model_id=MODEL_ID,
+            cache=cache,
+            key=KEY,
+        )
+        c = await index_sandbox(
+            built[0],
+            revocation_authority_url=source[0],
+            source_url=source[0],
+            model_id=MODEL_ID,
+        )
         assert not a.reused and b.reused and not c.reused
         assert await _digest(reused[1]) == await _digest(built[1])
         assert await _counts(reused[1]) == await _counts(built[1]) == (3, 3)
@@ -99,11 +116,23 @@ async def test_a_sandbox_seeded_otherwise_is_built_not_reused(source, pg_templat
     async with AsyncExitStack() as stack:
         first = await _sandbox(stack, source[0], pg_template)
         other = await _sandbox(stack, source[0], pg_template, rows=other_rows)
-        await index_sandbox(first[0], source_url=source[0], model_id=MODEL_ID,
-                            cache=cache, key=KEY)
+        await index_sandbox(
+            first[0],
+            revocation_authority_url=source[0],
+            source_url=source[0],
+            model_id=MODEL_ID,
+            cache=cache,
+            key=KEY,
+        )
         with pytest.raises(GraphIndexRefusedError, match="under its floor"):
-            await index_sandbox(other[0], source_url=source[0], model_id=MODEL_ID,
-                                cache=cache, key=KEY)
+            await index_sandbox(
+                other[0],
+                revocation_authority_url=source[0],
+                source_url=source[0],
+                model_id=MODEL_ID,
+                cache=cache,
+                key=KEY,
+            )
         [built] = cache._entries.values()
         assert built.image.rows  # positive control: the first build was cached
         assert all(row[0] != "c-extra" for row in built.image.rows)
@@ -114,10 +143,22 @@ async def test_another_declared_key_is_built_not_reused(source, pg_template):
     async with AsyncExitStack() as stack:
         first = await _sandbox(stack, source[0], pg_template)
         second = await _sandbox(stack, source[0], pg_template)
-        await index_sandbox(first[0], source_url=source[0], model_id=MODEL_ID,
-                            cache=cache, key=KEY)
-        b = await index_sandbox(second[0], source_url=source[0], model_id=MODEL_ID,
-                                cache=cache, key=(*KEY, "another"))
+        await index_sandbox(
+            first[0],
+            revocation_authority_url=source[0],
+            source_url=source[0],
+            model_id=MODEL_ID,
+            cache=cache,
+            key=KEY,
+        )
+        b = await index_sandbox(
+            second[0],
+            revocation_authority_url=source[0],
+            source_url=source[0],
+            model_id=MODEL_ID,
+            cache=cache,
+            key=(*KEY, "another"),
+        )
         assert not b.reused
         assert len(cache._entries) == 2  # positive control: both builds are present
 
@@ -132,10 +173,22 @@ async def test_a_reused_index_still_reads_its_coverage_back(source, pg_template)
     async with AsyncExitStack() as stack:
         first = await _sandbox(stack, source[0], pg_template)
         second = await _sandbox(stack, source[0], pg_template)
-        await index_sandbox(first[0], source_url=source[0], model_id=MODEL_ID,
-                            cache=cache, key=KEY)
-        reused = await index_sandbox(second[0], source_url=source[0], model_id=MODEL_ID,
-                                     cache=cache, key=KEY)
+        await index_sandbox(
+            first[0],
+            revocation_authority_url=source[0],
+            source_url=source[0],
+            model_id=MODEL_ID,
+            cache=cache,
+            key=KEY,
+        )
+        reused = await index_sandbox(
+            second[0],
+            revocation_authority_url=source[0],
+            source_url=source[0],
+            model_id=MODEL_ID,
+            cache=cache,
+            key=KEY,
+        )
         assert reused.reused
         assert reused.source.embedded == 4  # positive control: the two sides differ
         assert reused.coverage.embedded == 3 and reused.coverage.owed == 0
@@ -149,17 +202,34 @@ async def test_a_source_whose_worker_state_moved_is_built_not_reused(source, pg_
     cache = IndexCache()
     async with AsyncExitStack() as stack:
         first = await _sandbox(stack, source[0], pg_template)
-        a = await index_sandbox(first[0], source_url=source[0], model_id=MODEL_ID,
-                                cache=cache, key=KEY)
+        a = await index_sandbox(
+            first[0],
+            revocation_authority_url=source[0],
+            source_url=source[0],
+            model_id=MODEL_ID,
+            cache=cache,
+            key=KEY,
+        )
         original = await _digest(first[1])
         async with source[1].begin() as conn:
             await conn.execute(sa.update(GRAPH_SEARCH).values(
                 embedded_at=GRAPH_SEARCH.c.embedded_at + 3_600_000))
         moved = await _sandbox(stack, source[0], pg_template)
         fresh = await _sandbox(stack, source[0], pg_template)
-        b = await index_sandbox(moved[0], source_url=source[0], model_id=MODEL_ID,
-                                cache=cache, key=KEY)
-        c = await index_sandbox(fresh[0], source_url=source[0], model_id=MODEL_ID)
+        b = await index_sandbox(
+            moved[0],
+            revocation_authority_url=source[0],
+            source_url=source[0],
+            model_id=MODEL_ID,
+            cache=cache,
+            key=KEY,
+        )
+        c = await index_sandbox(
+            fresh[0],
+            revocation_authority_url=source[0],
+            source_url=source[0],
+            model_id=MODEL_ID,
+        )
         assert not a.reused and not b.reused and not c.reused
         assert await _counts(moved[1]) == (3, 3)
         assert await _digest(moved[1]) == await _digest(fresh[1])
@@ -171,15 +241,27 @@ async def test_an_applied_index_that_does_not_fit_the_sandbox_is_refused(source,
     async with AsyncExitStack() as stack:
         first = await _sandbox(stack, source[0], pg_template)
         second = await _sandbox(stack, source[0], pg_template)
-        await index_sandbox(first[0], source_url=source[0], model_id=MODEL_ID,
-                            cache=cache, key=KEY)
+        await index_sandbox(
+            first[0],
+            revocation_authority_url=source[0],
+            source_url=source[0],
+            model_id=MODEL_ID,
+            cache=cache,
+            key=KEY,
+        )
         [(key, built)] = cache._entries.items()
         cache._entries[key] = dataclasses.replace(
             built, image=dataclasses.replace(built.image, rows=built.image.rows[:-1]),
         )
         with pytest.raises(GraphIndexRefusedError, match="reuse must equal a build"):
-            await index_sandbox(second[0], source_url=source[0], model_id=MODEL_ID,
-                                cache=cache, key=KEY)
+            await index_sandbox(
+                second[0],
+                revocation_authority_url=source[0],
+                source_url=source[0],
+                model_id=MODEL_ID,
+                cache=cache,
+                key=KEY,
+            )
         # Rollback restores the rows the seeding triggers wrote, with no adopted vector.
         assert await _counts(second[1]) == (3, 0)
 
@@ -203,11 +285,23 @@ async def test_a_reuse_whose_written_rows_differ_from_the_image_is_rolled_back(
     async with AsyncExitStack() as stack:
         first = await _sandbox(stack, source[0], pg_template)
         second = await _sandbox(stack, source[0], pg_template)
-        await index_sandbox(first[0], source_url=source[0], model_id=MODEL_ID,
-                            cache=cache, key=KEY)
+        await index_sandbox(
+            first[0],
+            revocation_authority_url=source[0],
+            source_url=source[0],
+            model_id=MODEL_ID,
+            cache=cache,
+            key=KEY,
+        )
         with pytest.raises(GraphIndexRefusedError, match="rows actually written"):
-            await index_sandbox(second[0], source_url=source[0], model_id=MODEL_ID,
-                                cache=cache, key=KEY)
+            await index_sandbox(
+                second[0],
+                revocation_authority_url=source[0],
+                source_url=source[0],
+                model_id=MODEL_ID,
+                cache=cache,
+                key=KEY,
+            )
         # Outcome probe, not an argument pin: read the rows back after the
         # refusal — the sandbox holds only what its seeding triggers wrote,
         # no adopted vector and no drifted row.
@@ -221,8 +315,14 @@ async def test_a_build_refused_under_its_floor_is_not_kept(source, pg_template):
     async with AsyncExitStack() as stack:
         low = await _sandbox(stack, source[0], pg_template, rows=rows)
         with pytest.raises(GraphIndexRefusedError, match="under its floor"):
-            await index_sandbox(low[0], source_url=source[0], model_id=MODEL_ID,
-                                cache=cache, key=KEY)
+            await index_sandbox(
+                low[0],
+                revocation_authority_url=source[0],
+                source_url=source[0],
+                model_id=MODEL_ID,
+                cache=cache,
+                key=KEY,
+            )
         assert not cache._entries
         assert await _counts(low[1]) == (13, 3)  # positive control: the build did happen
 
