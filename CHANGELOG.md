@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.37](https://github.com/mikeng-io/nora/compare/v7.21.36...v7.21.37) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** count only positional pytest arguments as a row's named files ([61b396b](https://github.com/mikeng-io/nora/commit/61b396b1d8932393a3b61b43a653e74b15f410f7))
+
 ## [7.21.36](https://github.com/mikeng-io/nora/compare/v7.21.35...v7.21.36) (2026-12-06)
 
 
