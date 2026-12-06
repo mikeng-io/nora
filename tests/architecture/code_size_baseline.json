@@ -1846,12 +1846,9 @@
   "internal_docstrings": 4
  },
  "nora/policy.py": {
-  "comment_blocks": 29,
-  "file_lines": 1116,
-  "functions": {
-   "load_policy": 276
-  },
-  "internal_docstrings": 7
+  "comment_blocks": 12,
+  "file_lines": 833,
+  "internal_docstrings": 4
  },
  "nora/presence/__main__.py": {
   "comment_blocks": 3,

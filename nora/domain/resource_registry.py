@@ -1,0 +1,334 @@
+"""The resource tree and the channel observations that survive a directory outage."""
+
+from __future__ import annotations
+
+import logging
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from urllib.parse import quote, unquote
+
+from nora.domain.access_contract import Identity, RegisteredResource, ResourceAddress, ResourceKind
+from nora.domain.ports import ChannelDirectory
+from nora.domain.self_presence import PLATFORM_NAMES
+
+DEFAULT_WORKSPACE = "default"
+log = logging.getLogger(__name__)
+
+
+def fold_room_name(name: str) -> str:
+    return " ".join(name.split()).casefold()
+
+
+@dataclass(frozen=True)
+class Conversation:
+    """File room or space settings alongside the existing persons listing."""
+
+    platform: str
+    ids: frozenset[str]         # Primary and alternate ids match identically.
+    persons: frozenset[str] | None   # None admits every sender.
+    label: str = ""
+    tools: frozenset[str] = frozenset()
+    location: bool = False
+    primary_id: str = ""
+    unit: str = "nora"
+    relevance_gate: bool = False
+    home_room: bool = False
+    proactive: bool = False
+    description: str | None = None
+    voice: bool = False
+    music_channel: str | None = None
+    guild: str = ""
+    ignore: frozenset[str] = frozenset()
+    ambient: frozenset[str] = frozenset()
+    discovered: bool = False
+
+    @property
+    def absorbed(self) -> bool:
+        """Whether this room feeds memory and ambient processing."""
+        return not (self.discovered and not self.relevance_gate)
+
+
+@dataclass(frozen=True)
+class ChannelObservation:
+    guild_id: str
+    channel_id: str
+    name: str
+    retired: bool = False
+    registered: bool = False
+
+
+class DiscoveredRooms:
+    """Latest channel sightings and the rooms that have been registered from them."""
+
+    def __init__(self) -> None:
+        self._guilds: dict[str, dict[str, ChannelObservation]] = {}
+        self._pending: dict[tuple[str, str], ChannelObservation] = {}
+        self._listings: dict[str, frozenset[str]] = {}
+        self._pending_listings: dict[str, frozenset[str]] = {}
+
+    def restore(self, rows: Iterable[ChannelObservation]) -> None:
+        for row in rows:
+            self._guilds.setdefault(row.guild_id, {}).setdefault(row.channel_id, row)
+
+    def observed(self, guild_id: str) -> tuple[ChannelObservation, ...]:
+        rows = self._guilds.get(guild_id, {})
+        return tuple(rows[channel_id] for channel_id in sorted(rows))
+
+    def apply_listing(self, guild_id: str, listing: Mapping[str, str] | None) -> None:
+        if listing is None:
+            return
+        channel_ids = frozenset(listing)
+        if self._listings.get(guild_id) != channel_ids:
+            self._listings[guild_id] = channel_ids
+            self._pending_listings[guild_id] = channel_ids
+        known = self._guilds.setdefault(guild_id, {})
+        for channel_id, name in listing.items():
+            old = known.get(channel_id)
+            self._put(ChannelObservation(
+                guild_id, channel_id, name, registered=old is not None and old.registered,
+            ))
+        for channel_id in known.keys() - channel_ids:
+            old = known[channel_id]
+            self._put(ChannelObservation(
+                guild_id, channel_id, old.name, retired=True, registered=old.registered,
+            ))
+
+    def register(self, row: ChannelObservation) -> None:
+        if not row.registered:
+            self._put(ChannelObservation(row.guild_id, row.channel_id, row.name, registered=True))
+
+    def _put(self, row: ChannelObservation) -> None:
+        known = self._guilds[row.guild_id]
+        if known.get(row.channel_id) != row:
+            known[row.channel_id] = row
+            self._pending[row.guild_id, row.channel_id] = row
+
+    def pending(self) -> tuple[tuple[ChannelObservation, ...], dict[str, frozenset[str]]]:
+        return tuple(self._pending.values()), self._pending_listings.copy()
+
+    def saved(
+        self, rows: Iterable[ChannelObservation], listings: Mapping[str, frozenset[str]],
+    ) -> None:
+        for row in rows:
+            key = row.guild_id, row.channel_id
+            if self._pending.get(key) == row:
+                del self._pending[key]
+        for guild_id, channel_ids in listings.items():
+            if self._pending_listings.get(guild_id) == channel_ids:
+                del self._pending_listings[guild_id]
+
+
+def _unit_address(unit: str) -> ResourceAddress:
+    # A slash encodes the empty key because quoting encodes literal slashes.
+    return ResourceAddress(ResourceKind.UNIT, quote(unit, safe="") or "/")
+
+
+def space_address(platform: str, guild_id: str) -> ResourceAddress:
+    return ResourceAddress(ResourceKind.SPACE, f"{quote(platform, safe='')}/{quote(guild_id)}")
+
+
+def room_address(platform: str, primary_id: str) -> ResourceAddress:
+    key = f"{quote(platform, safe='')}/{quote(primary_id)}"
+    return ResourceAddress(ResourceKind.GROUP_ROOM, key)
+
+
+class PolicyRegistry:
+    """Declared resources with the current view of discovered rooms."""
+
+    def __init__(
+        self, conversations: tuple[Conversation, ...], *,
+        units: Mapping[str, str], units_declared: bool,
+        declared_ids: dict[tuple[str, str], Conversation],
+        spaces: Mapping[tuple[str, str], Conversation],
+        voice_rooms: Mapping[tuple[str, str], Conversation],
+        music_rooms: Mapping[tuple[str, str], Conversation],
+        channels: ChannelDirectory | None, discovery: DiscoveredRooms | None,
+        primary: str | None,
+    ) -> None:
+        self._declared = tuple(room for room in conversations if not room.guild)
+        self._ids = declared_ids
+        if not self._ids:
+            self._ids.update(
+                ((room.platform, cid), room) for room in self._declared for cid in room.ids
+            )
+        self._spaces = spaces or {
+            (space.platform, space.guild): space for space in conversations if space.guild
+        }
+        self._channels = channels
+        self._discovery = discovery if discovery is not None else DiscoveredRooms()
+        self._units_declared = units_declared
+        self._room_units = frozenset(room.unit for room in conversations)
+        self._workspaces_by_unit = (
+            dict(units) if units_declared else dict.fromkeys(self._room_units, DEFAULT_WORKSPACE)
+        )
+        self._voice = voice_rooms
+        self._music = music_rooms
+        self._primary = primary
+        self._resources: dict[ResourceAddress, RegisteredResource] = {}
+        self._workspace_addresses = frozenset(
+            ResourceAddress(ResourceKind.WORKSPACE, quote(workspace, safe=""))
+            for workspace in (
+                set(self._workspaces_by_unit.values()) if units_declared else {DEFAULT_WORKSPACE}
+            )
+        )
+        for workspace in self._workspace_addresses:
+            self._resources[workspace] = RegisteredResource(workspace, None)
+        for unit, workspace_id in self._workspaces_by_unit.items():
+            address = _unit_address(unit)
+            parent = ResourceAddress(ResourceKind.WORKSPACE, quote(workspace_id, safe=""))
+            self._resources[address] = RegisteredResource(address, parent)
+        for (platform, guild_id), space in self._spaces.items():
+            address = space_address(platform, guild_id)
+            self._resources[address] = RegisteredResource(
+                address, _unit_address(space.unit),
+            )
+        for room in self._declared:
+            primary_id = room.primary_id or min(room.ids, default="")
+            address = room_address(room.platform, primary_id)
+            parent = self._room_parent(room)
+            self._resources[address] = RegisteredResource(address, parent)
+        self._names = {(room.unit, fold_room_name(room.label)) for room in conversations}
+        self._network_names = {name.casefold() for name in PLATFORM_NAMES.values()}
+        self._refused: set[tuple[str, str]] = set()
+
+    def _room_parent(self, room: Conversation) -> ResourceAddress:
+        for cid in room.ids:
+            guild_id, separator, _ = cid.partition("/")
+            if separator and (room.platform, guild_id) in self._spaces:
+                return space_address(room.platform, guild_id)
+        return _unit_address(room.unit)
+
+    def primary_unit(self) -> ResourceAddress | None:
+        if self._primary is None:
+            return None
+        return _unit_address(self._primary)
+
+    def direct_room_identity(self, address: ResourceAddress) -> Identity | None:
+        return None
+
+    def workspaces(self) -> frozenset[ResourceAddress]:
+        return self._workspace_addresses
+
+    def lookup(self, address: ResourceAddress) -> RegisteredResource | None:
+        declared = self._resources.get(address)
+        if declared is not None or address.kind is not ResourceKind.GROUP_ROOM:
+            return declared
+        platform, _, cid = address.key.partition("/")
+        discovered, _ = self._discovered_for(unquote(platform), unquote(cid))
+        return discovered if discovered is not None and discovered.address == address else None
+
+    def conversation(self, platform: str, cid: str) -> Conversation | None:
+        declared = self._ids.get((platform, cid))
+        if declared is not None:
+            return declared
+        resource, room = self._discovered_for(platform, cid)
+        return room if resource is not None and not resource.retired else None
+
+    def rooms(self) -> tuple[Conversation, ...]:
+        return (*self._declared, *(room for held, room in self._read_rooms() if not held.retired))
+
+    def refresh(self) -> None:
+        self._read_rooms()
+
+    def _discovered_for(
+        self, platform: str, cid: str,
+    ) -> tuple[RegisteredResource | None, Conversation | None]:
+        guild_id, separator, channel_id = cid.partition("/")
+        if not separator or not channel_id or (platform, guild_id) not in self._spaces:
+            return None, None
+        for held, room in self._read_rooms():
+            if room.platform == platform and room.primary_id == cid:
+                return held, room
+        return None, None
+
+    def _read_rooms(self) -> list[tuple[RegisteredResource, Conversation]]:
+        if self._channels is None:
+            return []
+        observations: list[tuple[Conversation, ChannelObservation]] = []
+        listed_guilds: set[str] = set()
+        for (_, guild_id), entry in self._spaces.items():
+            try:
+                listing = self._channels.guild_channels(guild_id=guild_id)
+            except Exception as exc:  # noqa: BLE001 - an adapter failure is an unavailable read.
+                log.warning("channel directory read unavailable for server %s (%s)",
+                            guild_id, type(exc).__name__)
+                listing = None
+            self._discovery.apply_listing(guild_id, listing)
+            if listing is not None:
+                listed_guilds.add(guild_id)
+            observations.extend((entry, row) for row in self._discovery.observed(guild_id))
+        counts = Counter(
+            (entry.unit, fold_room_name(row.name))
+            for entry, row in observations if not row.retired
+        )
+        rooms = []
+        for entry, row in observations:
+            cid = f"{row.guild_id}/{row.channel_id}"
+            if (entry.platform, cid) in self._ids:
+                continue
+            if not self._accepts(entry, row, counts):
+                continue
+            if not row.registered:
+                if row.retired or row.guild_id not in listed_guilds:
+                    continue
+                self._discovery.register(row)
+            room = self._discovered_room(entry, cid, row.name)
+            resource = RegisteredResource(
+                room_address(room.platform, cid), space_address(room.platform, row.guild_id),
+                retired=row.retired,
+            )
+            rooms.append((resource, room))
+        return rooms
+
+    def _accepts(
+        self, entry: Conversation, row: ChannelObservation, counts: Counter[tuple[str, str]],
+    ) -> bool:
+        name = fold_room_name(row.name)
+        if not row.channel_id.strip() or not name:
+            return False
+        if name in {fold_room_name(excluded) for excluded in entry.ignore}:
+            return False
+        music = self._music.get((entry.platform, entry.guild))
+        if music is not None and music.music_channel == row.channel_id:
+            return False
+        key = (entry.unit, name)
+        if counts[key] > 1 or key in self._names or name in self._network_names:
+            if (entry.guild, row.channel_id) not in self._refused:
+                self._refused.add((entry.guild, row.channel_id))
+                log.warning("discord server-entry admission refused: label-collision")
+            return False
+        return True
+
+    def _discovered_room(self, entry: Conversation, cid: str, name: str) -> Conversation:
+        ambient = entry.relevance_gate or fold_room_name(name) in {
+            fold_room_name(channel) for channel in entry.ambient
+        }
+        return Conversation(
+            platform=entry.platform, ids=frozenset({cid}), primary_id=cid,
+            persons=entry.persons, unit=entry.unit, label=name, tools=entry.tools,
+            description=entry.description, location=entry.location,
+            relevance_gate=ambient, discovered=True,
+        )
+
+    def workspace_of(self, unit: str) -> str | None:
+        return self._workspaces_by_unit.get(unit) if self._units_declared else DEFAULT_WORKSPACE
+
+    def unit_workspaces(self) -> dict[str, str]:
+        return {
+            unit: self.workspace_of(unit) or DEFAULT_WORKSPACE for unit in sorted(self._room_units)
+        }
+
+    def location_flags(self, unit: str) -> set[bool]:
+        return {
+            room.location for room in (*self._declared, *self._spaces.values()) if room.unit == unit
+        }
+
+    def voice_room(self, platform: str, guild_id: str) -> Conversation | None:
+        return self._voice.get((platform, guild_id))
+
+    def music_room(self, platform: str, guild_id: str) -> Conversation | None:
+        return self._music.get((platform, guild_id))
+
+    def home_rooms(self) -> dict[str, Conversation]:
+        return {room.unit: room for room in self._declared if room.home_room}

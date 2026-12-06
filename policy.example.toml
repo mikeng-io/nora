@@ -208,3 +208,5 @@ persons  = "*"               # Anyone in this chat, including senders Nora canno
 #
 # [units.family]
 # workspace = "home"
+
+# primary = true             # Optional, on at most one unit.

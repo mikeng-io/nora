@@ -340,6 +340,13 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `SqlRecordStore.since` shares the name with `RunEvidence.since`
         # (nora/subject/eval_evidence.py).
         "since",
+        # The registry store's flush and hydrate have namesakes on
+        # ReasoningStripWatch, GraphFetched and Debounce. Both are called
+        # by the runtime wiring in nora/app/composition_runtime.py.
+        "flush", "hydrate",
+        # ComputePoller calls SqlComputeJobStore.pending through its port.
+        # DiscoveredRooms.pending also supplies the registry store's batch.
+        "pending",
     }
 )
 
@@ -370,7 +377,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "otp.py",
         "participation_state.py", "profile.py", "profile_inputs.py", "presence.py",
         "reasoning_strip.py", "record_query.py",
-        "reminders.py", "revisions.py", "rollup_read.py", "rollups.py",
+        "reminders.py", "resource_registry.py", "revisions.py", "rollup_read.py", "rollups.py",
         "snapshot_at.py", "social_stream.py",
         "stimuli.py",
         "source_health.py", "tag_debounce.py",
