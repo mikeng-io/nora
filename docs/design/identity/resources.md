@@ -76,8 +76,8 @@ channel.
 - **Discovery registers; it never grants.** A discovered room is reachable only
   through what [access](access.md) allows on it or on an ancestor.
 - **A declared channel shadows discovery.** When the operator also declares a
-  channel of a space, the declaration supplies its settings and may close its
-  allows ([access](access.md#evaluation)); it stays a room of the space.
+  channel of a space, the declaration supplies its settings; it stays a room of the
+  space, and its access is statements like any room's.
 - An excluded channel is never registered, so no statement can reach it.
 - **The registry is durable.** A discovered room stays registered across restarts.
   A read that is stale, partial or failed removes nothing and leaves an unseen room
@@ -94,14 +94,13 @@ channel.
 ## Settings
 
 A resource carries settings that describe it. Settings are not grants: who may
-speak, view, talk privately or manage is always a statement in [access](access.md).
-The one setting a verdict reads is a room's **closed** mark.
+speak, view, talk privately or manage is always a statement in [access](access.md),
+and no setting changes a verdict.
 
 | setting | on | means |
 |---|---|---|
 | label and description | room, space | the room's address within its unit, and what it is for |
 | conversation ids | room | every platform id the room carries, of which one is primary |
-| closed | room of a space | the room ignores speak and view allows from its space ([access](access.md#evaluation)); set when a channel of a space is also declared with its own list |
 | ambient | room, space | whether an ambient offer may run for unaddressed messages ([loop](../cognition/loop.md)); a space's rooms are mention-only unless the space names them ambient. Every admitted message is recorded either way |
 | relevance gate | room, space | whether the optional relevance gate stands in front of the room's ambient offer ([loop](../cognition/loop.md)); it applies only where the room is ambient |
 | tools | room, space | the tool servers a room may use |
@@ -118,15 +117,15 @@ settings are its own.
 ## One registry in both backends
 
 The registry is Nora's, and the operator's configuration declares it under either
-backend. The managed backend receives the registry's containment and closed marks,
-so its inheritance follows the same tree; a grant store never creates a resource or
+backend. The managed backend receives the registry's containment, so its
+inheritance follows the same tree; a grant store never creates a resource or
 a parent of its own.
 
 - A statement naming an address the registry has never held is refused, not stored.
 - A parent changes only in the registry: an operator edit for a declared resource,
   the platform's report for a discovered one. Until the managed store reads back
-  the new containment or closed mark, the resource is unavailable, never denied and
-  never answered from the old state.
+  the new containment, the resource is unavailable, never denied and never answered
+  from the old parent.
 
 Workspace structure, a unit's workspace and the primary unit change only at a
 restart ([access](access.md#live-policy-change)).

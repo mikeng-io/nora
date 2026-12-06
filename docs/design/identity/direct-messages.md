@@ -26,8 +26,8 @@ admitted and kept continuous across a person's accounts.
 **A direct room is owned by its identity.** Nora is the other party, never a
 subject.
 
-- The identity is its only member: it may speak and view there, and nobody else
-  holds any action on it.
+- Only its identity talks with Nora there, and only while allowed `direct`;
+  nobody else holds any action on it.
 - It is **sealed**: no statement on the primary unit, its workspace or anywhere
   else in the tree reaches it, and no unit or workspace administrator manages it.
 - The installation decides only whether it may exist, by allowing or denying

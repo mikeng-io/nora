@@ -3,7 +3,7 @@ class: design
 subject: the access model, its two stores, and the one management boundary that changes it
 owns:
   - admission
-  - access model: "one set of statements, each allowing or denying a subject an action on a resource, evaluated the same way in both backends"
+  - access model: "the one contract of both backends: the resource registry and a set of statements, each allowing or denying a subject an action on a resource"
   - access statement: "a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance"
   - access action: "one of the closed set of things a statement allows or denies: speak, view, direct, manage members, manage grants, delegate"
   - statement source: "who wrote a statement, the operator, a management operation or one roster; it decides what a retraction removes and never changes a verdict"
@@ -23,10 +23,11 @@ links:
 
 ## The access model
 
-Access is one model in both backends: a set of **statements**, each allowing or
-denying a subject an action on a [resource](resources.md). A verdict reads only the
-statements and the [resource registry](resources.md): the same statements over the
-same registry give the same answer in either store.
+Access is one contract in both backends: the [resource registry](resources.md) and
+a set of **statements**, each allowing or denying a subject an action on a
+resource. A verdict reads nothing else, so the same statements over the same
+registry give the same answer in either store. Each store is a way of holding this
+contract; neither has a rule of its own.
 
 | part | is |
 |---|---|
@@ -51,38 +52,32 @@ removes and travels with the statement in a handoff, and it never changes a verd
 ### Evaluation
 
 - **Deny by default.** Nothing is allowed until a statement allows it, and Nora
-  refuses to start if the model allows nothing.
+  refuses to start if the contract allows nothing.
 - **Allows and denies reach down the tree.** A statement on a workspace, unit or
   space covers every resource beneath it; a whole Discord server is one statement
   on its space.
 - **Deny always wins**, at its resource and below, over any allow from any level.
-- **A closed room ignores its space's speak and view.** A channel of a space that
-  the operator also declares with its own list is marked closed
-  ([resources](resources.md#settings)): speak and view allows on the space stop at
-  it, while allows from its unit and workspace, management allows and every deny
-  still reach it. This is how one channel of an open server is narrowed to its own
-  list.
-- **A direct room is sealed.** No statement on the tree reaches it; its identity
-  is its only member ([direct messages](direct-messages.md#ownership)).
+  To give one channel of a server a narrower audience, grant on the channels rather
+  than the server, or deny on the channel.
+- **A direct room is sealed.** No statement on the tree reaches it
+  ([direct messages](direct-messages.md#ownership)).
 - ***Anyone* is bounded.** It may only be allowed speak or view, never denied, and
-  never given `direct` or a management action. An identity's own deny, restriction
-  or suspension overrides an *anyone* allow; an unresolved sender matches *anyone*
-  statements and nothing else.
-### Shorthands
+  never given `direct` or a management action. An identity's own deny or suspension
+  overrides an *anyone* allow; an unresolved sender matches *anyone* statements and
+  nothing else.
 
-The policy file and the management operations also write shorthands. Each is a
-fixed set of statements under its source; nothing but statements and the registry
-feeds a verdict.
+### Only statements
 
-| shorthand | is |
-|---|---|
-| **member** of a room | allow speak and view on that room; a member of a unit, space or workspace gains nothing |
-| **restricted** on a resource | deny every action that resource can carry |
-| **administrator** of a resource | allow the three management actions there, and speak and view when the resource is a room |
-| a room's or space's list of identities | allow speak and view on it to each; a declared channel of a space with its own list is also marked closed |
-| a room or space open to any sender | allow speak and view on it to *anyone* |
-| the list of identities allowed private conversation | allow `direct` on the primary unit to each |
-
+- **Membership is an observation, not access.** A roster says who is in a room; it
+  allows nothing by itself. Onboarding a collection writes ordinary statements under
+  that roster's source, and leaving it retracts only those.
+- **An administrator is statements.** Administering a resource is being allowed the
+  management actions on it; speaking there is a separate statement.
+- **Restricting is statements.** Shutting an identity out of a resource is a deny of
+  each action there.
+- **A store may write several statements at once** — a list of identities, every
+  action — but what it holds is the statements; the contract has no shorthand of its
+  own.
 - **Subjects are identities, never platform ids**, so adding an account to an
   identity covers it everywhere the identity is already allowed. *Anyone* admits
   unresolved senders too, which widens neither what the room reads nor what it
@@ -90,37 +85,38 @@ feeds a verdict.
 - **A platform's roles and rosters are observations.** Nora allows nothing for being
   a server owner, a platform administrator or the holder of a platform role, and no
   statement names a role.
-- **The model is closed.** A new action, subject, resource kind or shorthand is a
-  change to the model in both stores at once, never a rule only one of them knows.
+- **The contract is closed.** A new action, subject or resource kind is a change to
+  the contract in both stores at once, never a rule only one of them knows.
 
 A registered room needs **speak** for Nora to answer a sender there; a
-[direct room](direct-messages.md) needs its identity to be allowed **direct**. Tool use, delivery,
-background work and web reads check current access, not only the inbound gate.
+[direct room](direct-messages.md) needs its identity to be allowed **direct**. Tool
+use, delivery, background work and web reads check current access, not only the
+inbound gate.
 
-## One model, two stores
+## One contract, two stores
 
 | | file backend | managed backend |
 |---|---|---|
-| statements | the policy file: a general statement form and its shorthands | the scoped grant store, written through the management boundary |
+| holds | the policy file: the registry's declarations and the statements | the registry's containment and a scoped grant store of the same statements |
+| written by | the operator, editing the file | the management boundary |
 | evaluated by | Nora's evaluator | the store's declared permission model |
-| resources | the [resource registry](resources.md) | the same registry, its containment published to the store |
 
-- **The policy file holds the whole model.** Anything the managed store can hold,
-  the file can write, as a statement or a shorthand; a key that expands into
-  nothing the model holds is a load error. In file mode the operator is the only
-  writer: management statements are held and checked, and no in-room or web
-  operation edits the file.
-- **Both evaluators answer alike.** One conformance set of statements, shorthands,
-  unresolved senders, suspended identities and unregistered addresses, with the
+- **The policy file is the contract written down**, not a format with rules of its
+  own. Whatever the managed store can hold, the file can write, and the reverse.
+  An installation's earlier policy file is converted once into the contract; there
+  is no compatibility layer.
+- **In file mode the operator is the only writer.** Management statements are held
+  and checked; no in-room or web operation edits the file.
+- **Both evaluators answer alike.** One conformance set of statements, unresolved
+  senders, suspended identities, direct rooms and unregistered addresses, with the
   expected verdicts, runs against both, so a store that answers differently fails
   the build.
 - **Every consumer asks the selected backend**: admission, tools, delivery, the web
   app, presence and the bridges' admission projection. Nothing reads grants from the
   policy file beside it.
 - **A handoff moves one statement set.** Moving either way exports the statements
-  with their sources and the registry's closed marks, imports them and asks both
-  evaluators the same questions before the switch; a disagreement refuses the
-  switch before anything changes.
+  with their sources, imports them and asks both evaluators the same questions
+  before the switch; a disagreement refuses the switch before anything changes.
 
 ## Scoped authority
 

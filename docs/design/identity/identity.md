@@ -90,7 +90,7 @@ them, while everything downstream trusts the identity completely.
 - A deployment selects one backend at startup. Managed grants are never merged
   with file allowlists, and a failed managed service never falls back to a
   permissive or stale file. Moving either way is an explicit validated handoff of
-  one statement set ([access](access.md#one-model-two-stores)).
+  one statement set ([access](access.md#one-contract-two-stores)).
 - The canonical identity is stable under either backend. The managed record is
   correlated to it, and historical references keep their original identity.
 - Each admitted identity is protected from its first durable publication; it is

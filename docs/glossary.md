@@ -9,7 +9,7 @@
 | A-n | an architectural invariant, one row with its design link and its test or NOT ENFORCED |  | [design/decisions.md](design/decisions.md) |
 | accepted risk | a risk the operator has ruled out of scope, so a finding that only restates it is not a defect |  | [design/security/README.md](design/security/README.md) |
 | access action | one of the closed set of things a statement allows or denies: speak, view, direct, manage members, manage grants, delegate |  | [design/identity/access.md](design/identity/access.md) |
-| access model | one set of statements, each allowing or denying a subject an action on a resource, evaluated the same way in both backends |  | [design/identity/access.md](design/identity/access.md) |
+| access model | the one contract of both backends: the resource registry and a set of statements, each allowing or denying a subject an action on a resource |  | [design/identity/access.md](design/identity/access.md) |
 | access statement | a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance |  | [design/identity/access.md](design/identity/access.md) |
 | account link |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | admission |  |  | [design/identity/access.md](design/identity/access.md) |
