@@ -82,6 +82,7 @@ three times becomes a row here.
 | A gate's result is its exit code. | The rc is captured and read, never through a pipe or a backgrounded `echo`. | review; `nora-land` |
 | Validation follows impact. | Focused local checks prove the changed behaviour; never a full local pre-PR suite. The hosted fast baseline and the on-demand full suite are reported separately, and a skipped run claims nothing. Automatic checks take three minutes, five at most; a timeout fails. | `test_ci_plan`; `nora-land` |
 | A merge, deploy or fix is claimed only after it is read back. | The merge commit is on `origin/master`, the container runs the image, or the row exists. | `nora-land`; `nora-readback` |
+| A brief names checks that exist and jobs that run them. | Each existing test a Done-when item names is found by an exact `def <name>(` search at the brief's base, the named workflow job runs it, and a unit's write set comes from a search for what the unit changes. | `nora-dispatch` pre-flight; `nora-review` brief review |
 | Cite only what was opened. | A file, test or function named in a PR was read in that session; a definition is not a caller. | review |
 | The merge names the reviewed head. | `gh pr merge --merge --match-head-commit <reviewed sha>`; a push after review is reviewed again. | `nora-land` |
 
