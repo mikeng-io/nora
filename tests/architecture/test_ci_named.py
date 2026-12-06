@@ -58,7 +58,10 @@ def _report(*, outcome="failed", order=2):
     """.encode()
 
 
-def _history(checkout, *, branch=BRANCH, now=NOW, run_changes=None, source=ci_ledger.CI_WORKFLOW):
+def _history(
+    checkout, *, branch=BRANCH, now=NOW, run_changes=None, source=ci_ledger.CI_WORKFLOW,
+    artifact="backend-acceptance-1", member="backend-results/phase-0.xml",
+):
     run = {
         "id": 17, "path": source, "event": "pull_request",
         "head_branch": branch, "status": "completed", "conclusion": "failure",
@@ -68,7 +71,7 @@ def _history(checkout, *, branch=BRANCH, now=NOW, run_changes=None, source=ci_le
     }
     archive = io.BytesIO()
     with ZipFile(archive, "w") as bundle:
-        bundle.writestr("backend-results/phase-0.xml", _report())
+        bundle.writestr(member, _report())
 
     def api(repo, command, endpoint, *flags, binary=False):
         assert repo == checkout and command == "api"
@@ -80,7 +83,7 @@ def _history(checkout, *, branch=BRANCH, now=NOW, run_changes=None, source=ci_le
             return json.dumps([{"workflow_runs": runs}])
         if path.endswith("/runs/17/artifacts"):
             return json.dumps([{"artifacts": [
-                {"id": 31, "name": "backend-acceptance-1", "expired": False},
+                {"id": 31, "name": artifact, "expired": False},
             ]}])
         assert path.endswith("/artifacts/31/zip") and binary
         return archive.getvalue()
@@ -223,3 +226,20 @@ def test_named_reports_each_repeat_and_applies_fixed_load_only_when_requested(
     assert [row["repeat"] for row in result["repeats"]] == [1, 2]
     assert [row["groups"][0]["outcomes"][FAILED] for row in result["repeats"]] == completed
     assert len(loads) == (4 if stress == "on" else 0) and all(load.stopped for load in loads)
+
+
+@pytest.mark.parametrize(("run_branch", "admitted"), [(BRANCH, True), ("other", False)],
+                         ids=["this-branch", "another-branch"])
+def test_named_admits_a_failure_from_this_branchs_affected_run_only(
+    checkout, run_branch, admitted,
+):
+    selection = ci_named.request(checkout, FAILED, "1", "node", "off")
+    history = _history(
+        checkout, source=ci_ledger.AFFECTED_WORKFLOW, run_changes={"head_branch": run_branch},
+        artifact="backend-acceptance-shard-2-1", member="phase-0.xml",
+    )
+    if admitted:
+        assert ci_named.select(checkout, selection, history) == [ci_named.Group((FAILED,), 17)]
+    else:
+        with pytest.raises(ValueError, match="No eligible hosted failure"):
+            ci_named.select(checkout, selection, history)

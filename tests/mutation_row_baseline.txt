@@ -8,8 +8,6 @@ tests/architecture/test_bounded_reads_are_counted.py
 tests/architecture/test_bridge_healthchecks_do_not_leak_the_token_into_argv.py
 tests/architecture/test_changed_comments_meet_the_standard.py
 tests/architecture/test_ci_backend_acceptance.py
-tests/architecture/test_ci_named.py
-tests/architecture/test_ci_plan_ledger.py
 tests/architecture/test_ci_runs_the_plumbing_guards.py
 tests/architecture/test_ci_shard_plan.py
 tests/architecture/test_code_stays_within_size_limits.py
@@ -361,6 +359,7 @@ tests/test_whatsapp_react.py
 tests/test_whatsapp_self_id.py
 tests/test_whatsapp_send.py
 tests/test_who_said.py
+tests/unit/test_access_contract.py
 tests/unit/test_adoption.py
 tests/unit/test_agent_mcp.py
 tests/unit/test_agent_ports.py

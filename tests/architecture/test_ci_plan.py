@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from scripts import ci_plan
+from tests.architecture.test_ci_release_eligibility import _RELEASE_BUMP, _release_repo
 
 
 @pytest.fixture(autouse=True)
@@ -437,196 +438,6 @@ def test_automatic_join_uses_the_classifier_for_each_automatic_event(
         assert output.read_text().strip() == f"complete_push={str(kind == 'code-push').lower()}"
 
 
-def _release_repo(
-    root: Path, edits: dict[str, str], *, base_over: dict[str, str] | None = None,
-    delete: list[str] | None = None, chmod: dict[str, int] | None = None,
-) -> dict:
-    """A real git repo + release-shaped event for release_eligible."""
-    def run(*args):
-        return subprocess.run(["git", *args], cwd=root, check=True,  # noqa: S603 - fixed git argv, tmp repo
-                              capture_output=True, text=True)
-    root.mkdir(parents=True, exist_ok=True)
-    run("init", "-q")
-    run("config", "user.email", "t@t")
-    run("config", "user.name", "t")
-    base_files = {
-        "nora/__init__.py": '__version__ = "1.0.0"\n',
-        "pyproject.toml": '[project]\nversion = "1.0.0"\n',
-        "uv.lock": '[[package]]\nname = "nora"\nversion = "1.0.0"\n'
-                   '[[package]]\nname = "dep"\nversion = "3"\n',
-        ".release-please-manifest.json": '{\n  ".": "1.0.0"\n}\n',
-        "CHANGELOG.md": "# changelog\n",
-        **(base_over or {}),
-    }
-    for rel, content in base_files.items():
-        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text(content)
-    run("add", ".")
-    run("commit", "-qm", "base")
-    base = run("rev-parse", "HEAD").stdout.strip()
-    for rel, content in edits.items():
-        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text(content)
-    for rel in delete or []:
-        run("rm", "-q", rel)
-    run("add", "-A")
-    for rel in chmod or {}:
-        # the mode is set in the index, not on the filesystem: the diff under
-        # test is a git mode change (100644 -> 100755), nothing else
-        run("update-index", "--chmod=+x", rel)
-    run("commit", "-qm", "release bump")
-    head = run("rev-parse", "HEAD").stdout.strip()
-    return {"pull_request": {
-        "base": {"sha": base},
-        "head": {"sha": head, "ref": ci_plan.RELEASE_HEAD_REF,
-                 "repo": {"full_name": "mikeng-io/nora"}},
-    }}
-
-
-_RELEASE_BUMP = {
-    "nora/__init__.py": '__version__ = "1.0.1"\n',
-    "pyproject.toml": '[project]\nversion = "1.0.1"\n',
-    "uv.lock": '[[package]]\nname = "nora"\nversion = "1.0.1"\n'
-               '[[package]]\nname = "dep"\nversion = "3"\n',
-    ".release-please-manifest.json": '{\n  ".": "1.0.1"\n}\n',
-    "CHANGELOG.md": "# changelog\n\n## 1.0.1\n",
-}
-
-
-def test_a_real_release_diff_is_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo(tmp_path, _RELEASE_BUMP)
-    assert ci_plan.release_eligible(tmp_path, event)
-
-
-@pytest.mark.parametrize("extra", [
-    {"nora/agent/whereis.py": "x = 1\n"},
-    {"nora/__init__.py": '__version__ = "1.0.1"\nprint("hi")\n'},
-    {"scripts/affected_tests.py": "x = 1\n"},
-])
-def test_a_runtime_or_content_change_is_not_eligible(tmp_path, monkeypatch, extra):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo(tmp_path, {**_RELEASE_BUMP, **extra})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_fork_head_is_not_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo(tmp_path, _RELEASE_BUMP)
-    event["pull_request"]["head"]["repo"]["full_name"] = "someone-else/nora"
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_function_local_version_edit_is_not_eligible(tmp_path, monkeypatch):
-    """`__version__ = "safe"` inside a function is not the release field —
-    the AST compare, not line spelling, must reject it."""
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    base_init = ('__version__ = "1.0.0"\n\n'
-                 'def f():\n    __version__ = "safe"\n    return __version__\n')
-    head_init = base_init.replace('"safe"', '"broken"')
-    event = _release_repo(
-        tmp_path, {**_RELEASE_BUMP, "nora/__init__.py": head_init},
-        base_over={"nora/__init__.py": base_init})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_version_edit_in_an_unrelated_toml_section_is_not_eligible(
-    tmp_path, monkeypatch,
-):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    base = '[project]\nversion = "1.0.0"\n[tool.x]\nversion = "9"\n'
-    # the release bump lands AND an unrelated section changes
-    head = '[project]\nversion = "1.0.1"\n[tool.x]\nversion = "10"\n'
-    event = _release_repo(
-        tmp_path, {**_RELEASE_BUMP, "pyproject.toml": head},
-        base_over={"pyproject.toml": base})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_deleted_release_file_is_not_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    edits = {k: v for k, v in _RELEASE_BUMP.items() if k != "uv.lock"}
-    event = _release_repo(tmp_path, edits, delete=["uv.lock"])
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_mode_change_is_not_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo(
-        tmp_path, _RELEASE_BUMP, chmod={"CHANGELOG.md": 0o755})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_side_effect_version_expression_is_not_eligible(
-    tmp_path, monkeypatch,
-):
-    """`__version__ = str(print(...))` parses equal after scrubbing but is
-    not the version line — the strict byte rule rejects it."""
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo(
-        tmp_path,
-        {**_RELEASE_BUMP,
-         "nora/__init__.py": '__version__ = str(print("SIDE EFFECT"))\n'})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_docstring_line_spelling_the_version_is_not_eligible(
-    tmp_path, monkeypatch,
-):
-    """A docstring line that spells `__version__ = "x.y.z"` passes the byte
-    pattern — only the AST compare knows it is not the assignment."""
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    base_init = '__version__ = "1.0.0"\n"""release notes."""\n'
-    head_init = '__version__ = "1.0.0"\n__version__ = "9.9.9"\n"""rel."""\n'
-    event = _release_repo(
-        tmp_path, {**_RELEASE_BUMP, "nora/__init__.py": head_init},
-        base_over={"nora/__init__.py": base_init})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_coding_cookie_change_is_not_eligible(tmp_path, monkeypatch):
-    """A `# coding:` change parses to an identical AST but runs different —
-    two hunks is already ineligible; non-ASCII makes it doubly so."""
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    base_init = '# coding: utf-8\n__version__ = "1.0.0"\n"""café."""\n'
-    head_init = ('# coding: latin-1\n__version__ = "1.0.1"\n"""café."""\n')
-    event = _release_repo(
-        tmp_path, {**_RELEASE_BUMP, "nora/__init__.py": head_init},
-        base_over={"nora/__init__.py": base_init})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_second_hunk_beside_the_version_bump_is_not_eligible(
-    tmp_path, monkeypatch,
-):
-    """Even a comment/whitespace line next to the bump fails: release PRs
-    change nothing else — that strictness is intended."""
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    head_init = '# touched\n__version__ = "1.0.1"\n'
-    event = _release_repo(
-        tmp_path, {**_RELEASE_BUMP, "nora/__init__.py": head_init},
-        base_over={"nora/__init__.py": '__version__ = "1.0.0"\n'})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_crlf_or_bom_version_line_is_not_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    for i, init in enumerate(
-        ('__version__ = "1.0.1"\r\n', '\ufeff__version__ = "1.0.1"\n')
-    ):
-        root = tmp_path / str(i)
-        event = _release_repo(
-            root, {**_RELEASE_BUMP, "nora/__init__.py": init})
-        assert not ci_plan.release_eligible(root, event)
-
-
-def test_an_unrelated_branch_name_is_not_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo(tmp_path, _RELEASE_BUMP)
-    event["pull_request"]["head"]["ref"] = "feature/x"
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
 @pytest.mark.parametrize("event", [
     {"before": "a" * 40, "after": "b" * 40},
     {"schedule": "cron"},
@@ -663,65 +474,6 @@ def test_the_escape_report_is_unavailable_when_the_diff_cannot_be_read(
     assert lines[0] == "### Escape report"
     assert "unavailable" in lines[1]
     assert "object not found" in lines[1]
-
-
-def _release_repo_with_symlink(root: Path, mode: int = 0o120000) -> dict:
-    """Base/head where nora/__init__.py is a symlink (or a mode-100755 file):
-    the raw diff is modification-only but the object is not a regular file."""
-    def run(*args):
-        return subprocess.run(["git", *args], cwd=root, check=True,  # noqa: S603
-                              capture_output=True, text=True)
-    root.mkdir(parents=True, exist_ok=True)
-    run("init", "-q")
-    run("config", "user.email", "t@t")
-    run("config", "user.name", "t")
-    for rel, content in {
-        "pyproject.toml": '[project]\nversion = "1.0.0"\n',
-        "uv.lock": '[[package]]\nname = "nora"\nversion = "1.0.0"\n',
-        ".release-please-manifest.json": '{\n  ".": "1.0.0"\n}\n',
-        "CHANGELOG.md": "# changelog\n",
-        "real_v1.py": "X = 10\n", "real_v2.py": "X = 11\n",
-    }.items():
-        (root / rel).write_text(content)
-    link = root / "nora/__init__.py"
-    link.parent.mkdir(parents=True)
-    if mode == 0o120000:
-        link.symlink_to('__version__ = "1.0.0"')
-        run("add", ".")
-        run("commit", "-qm", "base")
-        base = run("rev-parse", "HEAD").stdout.strip()
-        link.unlink()
-        link.symlink_to('__version__ = "1.0.1"')
-    else:
-        (root / "nora").mkdir(exist_ok=True)
-        link.write_text('__version__ = "1.0.0"\n')
-        run("add", ".")
-        run("update-index", "--chmod=+x", "nora/__init__.py")
-        run("commit", "-qm", "base")
-        base = run("rev-parse", "HEAD").stdout.strip()
-        link.write_text('__version__ = "1.0.1"\n')
-    run("add", "-A")
-    if mode != 0o120000:
-        run("update-index", "--chmod=+x", "nora/__init__.py")
-    run("commit", "-qm", "retarget")
-    head = run("rev-parse", "HEAD").stdout.strip()
-    return {"pull_request": {
-        "base": {"sha": base},
-        "head": {"sha": head, "ref": ci_plan.RELEASE_HEAD_REF,
-                 "repo": {"full_name": "mikeng-io/nora"}},
-    }}
-
-
-def test_a_symlink_retarget_is_not_a_release_diff(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo_with_symlink(tmp_path / "ln")
-    assert not ci_plan.release_eligible(tmp_path / "ln", event)
-
-
-def test_an_executable_release_file_is_not_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo_with_symlink(tmp_path / "x", mode=0o100755)
-    assert not ci_plan.release_eligible(tmp_path / "x", event)
 
 
 @pytest.mark.parametrize("event_name", ["pull_request", "push", "workflow_dispatch"])
@@ -798,3 +550,171 @@ def test_pull_requests_always_run_the_portal_browser_item5_gate(tmp_path, monkey
     assert ci_plan.verify(plan, needs)
     needs["portal-browser"]["result"] = "skipped"
     assert not ci_plan.verify(plan, needs)
+
+
+
+SUITE = [f"tests/unit/test_{index:02d}.py" for index in range(12)]
+RECORDED = dict.fromkeys(SUITE, 10.0)
+
+
+def _affected_event(tmp_path, edits=None):
+    base = dict.fromkeys(SUITE, "def test_ok():\n    pass\n")
+    base["nora/feature.py"] = "VALUE = 1\n"
+    event = _release_repo(tmp_path, edits or {"nora/feature.py": "VALUE = 2\n"}, base_over=base)
+    event["pull_request"]["head"]["ref"] = "feature/affected"
+    return event
+
+
+def _planned(plan):
+    return sorted(file for shard in plan["shards"] for file in shard)
+
+
+def _affected_plan(tmp_path, selection, *, edits=None, durations=RECORDED, missing=()):
+    from scripts import ci_affected
+
+    def select(paths, repo):
+        if isinstance(selection, Exception):
+            raise selection
+        return selection(paths, repo) if callable(selection) else selection
+
+    sources = ci_affected.Sources(
+        fetch_records=lambda repo: list(missing), select=select,
+        durations=durations if callable(durations) else lambda repo: durations,
+    )
+    event = _affected_event(tmp_path, edits)
+    return ci_affected.plan(tmp_path, event, sources), event
+
+
+def test_affected_plan_shards_a_narrow_selection_by_its_recorded_share(tmp_path):
+    plan, event = _affected_plan(tmp_path, SUITE[:2])
+    assert (plan["base"], plan["head"]) == (
+        event["pull_request"]["base"]["sha"], event["pull_request"]["head"]["sha"])
+    assert plan["changed"] == ["nora/feature.py"] and plan["selection"] == SUITE[:2]
+    assert (plan["selected_seconds"], plan["suite_seconds"]) == (20, 120)
+    assert plan["shards"] == [[SUITE[0]], [SUITE[1]]]
+    assert plan["seconds"] == dict.fromkeys(SUITE[:2], 10.0) and not plan["release"]
+
+
+def test_affected_plan_runs_every_file_in_twelve_shards_for_all(tmp_path):
+    plan, _ = _affected_plan(tmp_path, ci_plan.affected_tests.select,
+                             edits={"Makefile": "# comment\n"})
+    assert plan["selection"] == "ALL" and plan["cause"] == "Makefile selects every test"
+    assert len(plan["shards"]) == 12 and _planned(plan) == SUITE
+
+
+def test_affected_plan_with_an_empty_selection_plans_no_shard(tmp_path):
+    from scripts import ci_affected
+
+    plan, _ = _affected_plan(tmp_path, [])
+    assert plan["selection"] == [] and plan["shards"] == []
+    assert "Shards: 0" in ci_affected.selection_lines(plan)
+
+
+@pytest.mark.parametrize(("selection", "missing", "cause"), [
+    (SUITE[:1], ["dependency record"], "dependency record unavailable for nora/feature.py"),
+    (SUITE[:1], ["fixture record"], "fixture record unavailable for nora/feature.py"),
+    (RuntimeError("broken rule"), [], "selector failed: RuntimeError: broken rule"),
+])
+def test_affected_plan_answers_all_without_a_record_or_a_working_selector(
+    tmp_path, selection, missing, cause,
+):
+    plan, _ = _affected_plan(tmp_path, selection, missing=missing)
+    assert plan["selection"] == "ALL" and plan["cause"] == cause
+    assert _planned(plan) == SUITE
+
+
+def _unreachable(repo):
+    raise RuntimeError("no hosted duration record")
+
+
+@pytest.mark.parametrize("durations", [
+    None, {}, [], {SUITE[0]: float("nan")}, {SUITE[0]: float("inf")}, {SUITE[0]: -1.0},
+    dict.fromkeys(SUITE, 0), _unreachable,
+], ids=["absent", "empty", "unreadable", "nan", "infinite", "negative", "zero-sum",
+        "unfetchable"])
+@pytest.mark.parametrize(("selection", "count"), [(SUITE[:5], 5), ("ALL", 12)])
+def test_affected_plan_splits_by_file_count_without_a_usable_duration_record(
+    tmp_path, durations, selection, count,
+):
+    plan, _ = _affected_plan(tmp_path, selection, durations=durations)
+    assert len(plan["shards"]) == count and plan["suite_seconds"] is None
+    assert _planned(plan) == (SUITE if selection == "ALL" else selection)
+    assert "duration record" in plan["durations"]
+
+
+def test_affected_plan_expands_a_directory_target_to_its_test_files(tmp_path):
+    edits = {"nora/feature.py": "V = 2\n",
+             "tests/integration/test_other.py": "def test_ok():\n    pass\n"}
+    plan, _ = _affected_plan(tmp_path, ["tests/unit"], edits=edits)
+    assert _planned(plan) == SUITE
+    assert plan["unrecorded"] == []
+
+
+def test_affected_plan_counts_a_new_test_file_at_the_mean_recorded_cost(tmp_path):
+    new = "tests/unit/test_new.py"
+    plan, _ = _affected_plan(tmp_path, [new], edits={new: "def test_ok():\n    pass\n"},
+                             durations={**RECORDED, SUITE[0]: 130.0})
+    assert plan["unrecorded"] == [new] and plan["seconds"] == {new: 20.0}
+    assert (plan["selected_seconds"], plan["suite_seconds"]) == (20.0, 260.0)
+    assert plan["shards"] == [[new]]
+
+
+def test_affected_plan_never_plans_more_shards_than_files(tmp_path):
+    heavy = {**dict.fromkeys(SUITE, 1.0), SUITE[0]: 1000.0, SUITE[1]: 1000.0}
+    plan, _ = _affected_plan(tmp_path, SUITE[:2], durations=heavy)
+    assert plan["shards"] == [[SUITE[0]], [SUITE[1]]]
+
+
+def test_a_release_pull_request_plans_nothing_and_says_so(tmp_path, monkeypatch):
+    from scripts import ci_affected
+    from tests.architecture.test_ci_release_eligibility import _RELEASE_BUMP
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
+    event = _release_repo(tmp_path, _RELEASE_BUMP)
+    plan = ci_affected.plan(tmp_path, event, ci_affected.Sources(
+        fetch_records=_unreachable, select=_unreachable, durations=_unreachable,
+    ))
+    assert plan["release"] and plan["shards"] == [] and plan["changed"] == []
+    assert ci_affected.selection_lines(plan)[-1].startswith("Release PR: nothing is owed here")
+
+
+@pytest.mark.parametrize(("files", "selected", "suite", "count"), [
+    (0, 0.0, 100.0, 0),
+    (1, 0.01, 100.0, 1),
+    (40, 1.0, 100.0, 1),
+    (40, 100.0, 100.0, 12),
+    (40, 99.0, 100.0, 12),
+    (40, 50.0, 100.0, 6),
+    (3, 100.0, 100.0, 3),
+    (40, None, None, 12),
+    (5, 0.0, 0.0, 5),
+    (3, 0.0, 100.0, 1),
+])
+def test_affected_shard_count_follows_the_recorded_share(files, selected, suite, count):
+    from scripts import ci_affected
+
+    assert ci_affected.shard_count(files, selected, suite) == count
+
+
+def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch):
+    from scripts import ci_affected
+
+    first, event = _affected_plan(tmp_path, SUITE[:3])
+    written = json.loads(json.dumps(first))
+    later, reused = ci_affected.plan_once(
+        tmp_path, event, 2, earlier=lambda repo: written,
+        sources=ci_affected.Sources(fetch_records=_unreachable, select=_unreachable),
+    )
+    assert reused and later == first
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    ci_affected.publish(tmp_path, later, reused)
+    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert values["reused"] == "true" and json.loads(values["shards"]) == first["shards"]
+    assert json.loads((tmp_path / "affected-selection/plan.json").read_text()) == first
+    replanned, reused = ci_affected.plan_once(
+        tmp_path, event, 1, earlier=_unreachable,
+        sources=ci_affected.Sources(fetch_records=lambda repo: [], select=lambda p, r: [],
+                                    durations=lambda repo: RECORDED),
+    )
+    assert not reused and replanned["shards"] == []

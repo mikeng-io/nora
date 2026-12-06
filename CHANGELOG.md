@@ -1,5 +1,17 @@
 # Changelog
 
+## [7.21.35](https://github.com/mikeng-io/nora/compare/v7.21.34...v7.21.35) (2026-12-06)
+
+
+### Features
+
+* **people:** state the access contract once, in the domain ([898974b](https://github.com/mikeng-io/nora/commit/898974badacb47c48bbd565c03f297f3917d6bd1))
+
+
+### Bug Fixes
+
+* **people:** fail closed on a broken access lineage and an unregistered export ([80483e7](https://github.com/mikeng-io/nora/commit/80483e79250b8fbade81673a9d1a67857692ba4e))
+
 ## [7.21.34](https://github.com/mikeng-io/nora/compare/v7.21.33...v7.21.34) (2026-12-06)
 
 

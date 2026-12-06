@@ -833,6 +833,25 @@ line it names and watch it go red — per CLAUSE, not per change. One author
 truthfully reported falsifying three properties of one feature, and the fourth
 clause was the one that shipped the defect.
 
+## A brief names checks that exist and jobs that run them
+
+A brief review confirms a brief; it does not discover what the brief should
+say. Three first rounds returned blockers that the author's own searches would
+have caught, so the rule became a standard.
+
+- **The browser replacement (NOR-21, PR #806).** Two revocation tests named by
+  prefix did not exist, ten files naming the removed tool sat outside every
+  unit's write set, and one clause of an item had no check.
+- **The WhatsApp reconnect brief (NOR-117).** It named three Node tests without
+  checking that hosted CI had a job that ran them.
+- **The access-contract build (NOR-151).** It named the wrong workflow job for
+  an integration test, and said unit tests ran only in the dispatched run when
+  the fast baseline runs them on every PR.
+
+The check is cheap: an exact `def <name>(` search for each named test, a read
+of the workflow for the job that runs it, and a `git grep` for the names a unit
+changes, compared with the unit's own list.
+
 ## The five operational constraints (spec §2, with corrections)
 
 These came from the retired stack-refactor brief and are preserved here

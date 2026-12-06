@@ -2086,7 +2086,7 @@
   "comment_blocks": 2,
   "internal_docstrings": 1
  },
- "tests/architecture/test_ci_plan.py": {
+ "tests/architecture/test_ci_release_eligibility.py": {
   "internal_docstrings": 1
  },
  "tests/architecture/test_computer_metrics_are_primed.py": {

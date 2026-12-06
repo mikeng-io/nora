@@ -600,16 +600,7 @@ def _verify_complete(
     verdict = ci_ledger.compare_attempts(
         attempts, entries, lambda node: _covered(selection(), node.split("::", 1)[0]),
     )
-    lines = [
-        "### Backend ledger",
-        f"Verdict: {'red' if verdict.red else 'green'}",
-        f"Uncovered or repeated failures: {len(verdict.red)}",
-        *(f"- red: {node!r}" for node in sorted(verdict.red)),
-        f"Covered failures: {len(verdict.covered)}",
-        *(f"- covered: {node!r}" for node in sorted(verdict.covered)),
-        f"Noise: {len(verdict.noise)}",
-        *(f"- noise: {node!r}" for node in sorted(verdict.noise)),
-    ]
+    lines = ci_ledger.verdict_lines(verdict)
     if sharded and os.environ["GITHUB_REF"] == "refs/heads/master":
         try:
             lines.extend(_candidate_lines(repo, attempts, entries))
@@ -656,6 +647,10 @@ def _verify_workflow(repo: Path, workflow: str) -> bool:
         return _verify_complete(
             repo, dict.fromkeys(COMPLETE_JOBS, True), needs, COMPLETE_JOBS, sharded=True,
         )
+    if workflow == "affected":
+        from scripts import ci_affected
+
+        return ci_affected.verify()
     if workflow != "automatic":
         raise ValueError(f"Unexpected verify workflow: {workflow}")
     plan = json.loads(os.environ["PLAN"])
@@ -680,6 +675,10 @@ def _classify_complete(repo: Path, event: dict) -> int:
 def main() -> int:
     if sys.argv[1:2] == ["complete"]:
         return _complete_cli(sys.argv[2:])
+    if sys.argv[1:2] == ["affected"]:
+        from scripts import ci_affected
+
+        return ci_affected.cli(sys.argv[2:])
     if sys.argv[1:2] == ["named"]:
         from scripts import ci_named
 
