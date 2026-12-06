@@ -541,3 +541,16 @@ def test_plan_excludes_the_cases_another_selector_names(inputs_for, capsys):
     assert prepare(inputs, *options, "--exclude", "generated-unknown") == 2
     assert prepare(inputs, *options, "--exclude", "generated") == 2
     assert "exclusions remove every selected case" in capsys.readouterr().err
+
+
+def test_keep_templates_is_an_explicit_run_option():
+    seen = []
+
+    class Recording:
+        async def run(self, args):
+            seen.append(args.keep_templates)
+            return 0
+
+    assert runner_cli.run_main(["--plan", "p.json"], offline=Recording()) == 0
+    assert runner_cli.run_main(["--plan", "p.json", "--keep-templates"], offline=Recording()) == 0
+    assert seen == [False, True]

@@ -91,7 +91,6 @@ async def load_selected(
             read.unit,
             scheduled,
             ceiling,
-            read._budget.candidates,
         )
     rows = []
     for row in selected:

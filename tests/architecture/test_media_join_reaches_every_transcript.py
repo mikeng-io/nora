@@ -204,23 +204,12 @@ def _discovered_raw_message_readers(root: pathlib.Path | None = None) -> set[str
         # INSIDE `audit.py`, so a module building a transcript through it reads
         # bodies with its own SQL while naming no `body` column at all; without
         # this clause such a module would silently fall out of the set.
-        hit = any(
-            (
-                isinstance(node, ast.Attribute)
-                and node.attr == "body"
-                and isinstance(node.value, ast.Attribute)
-                and isinstance(node.value.value, ast.Name)
-                and node.value.value.id == "MESSAGES"
-                and node.value.attr == "c"
-            )
-            or (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "transcript_select"
-            )
+        if _reads_messages(tree) or any(
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "transcript_select"
             for node in ast.walk(tree)
-        )
-        if hit:
+        ):
             found.add(rel)
     return found
 
@@ -411,6 +400,33 @@ def test_the_unjoined_by_own_sql_set_is_not_hand_maintained() -> None:
         f"{sorted(stale)} — delete the entry rather than leaving the gate "
         f"checking nothing."
     )
+
+
+def _messages_columns(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Attribute) and node.attr == "c"
+            and isinstance(node.value, ast.Name) and node.value.id == "MESSAGES")
+
+
+def _reads_messages(tree: ast.Module) -> bool:
+    """Read the message body directly or through an alias of the column collection."""
+    aliases = {target.id for node in ast.walk(tree)
+               if isinstance(node, ast.Assign) and _messages_columns(node.value)
+               for target in node.targets if isinstance(target, ast.Name)}
+    return any(
+        isinstance(node, ast.Attribute) and node.attr == "body" and (
+            _messages_columns(node.value)
+            or (isinstance(node.value, ast.Name) and node.value.id in aliases)
+        )
+        for node in ast.walk(tree)
+    )
+
+
+def test_a_messages_alias_counts_only_when_a_column_is_read_through_it() -> None:
+    bound = "m = MESSAGES.c\n"
+    assert not _reads_messages(ast.parse(bound))
+    assert not _reads_messages(ast.parse(bound + "stmt = select(m.id)\n"))
+    assert _reads_messages(ast.parse(bound + "stmt = select(m.body)\n"))
+    assert _reads_messages(ast.parse("stmt = select(MESSAGES.c.body)\n"))
 
 
 @pytest.mark.parametrize("rel,reason", sorted(_UNJOINED_BY_OWN_SQL.items()))

@@ -496,10 +496,9 @@ async def _routine_read__gather(c):
 
 
 async def _routine_read__withhold_unavailable(c):
-    held_windows = getattr(c.mobility, "unavailable_windows", None)
-    if held_windows is None:
+    if not hasattr(c.mobility, "unavailable_windows"):
         return False
-    if not await held_windows(c.subject_id, "rhythm", 0, c.now_ms):
+    if not await c.mobility.unavailable_windows(c.subject_id, "rhythm", 0, c.now_ms):
         return False
     c.unavailable_windows.append({
         "person": c.ref.name, "from": c.window["from_iso"], "to": c.window["to_iso"],

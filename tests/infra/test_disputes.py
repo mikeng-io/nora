@@ -152,7 +152,8 @@ async def test_delete_now_tombstones_a_page_and_refetch_remains_hidden(engine):
     assert await pages.get(conversation_id=_ROOM, url=initial.url, now=_AT) is None
     assert graph_id not in await _visible(engine, REGISTRY)
     await pages.put(page=initial)
-    assert await pages.get(conversation_id=_ROOM, url=initial.url, now=_AT)
+    # The live forget still names the page's identity, so the cache does not serve it again.
+    assert await pages.get(conversation_id=_ROOM, url=initial.url, now=_AT) is None
     assert not await _visible(engine, FETCHED_PAGES)
 
 

@@ -10,6 +10,7 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGE_REACTION, MESSAGES, ROLLUP_OUTING
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from nora.memory.adapters.tools.shared import _ROLLUP_UNAVAILABLE
 from nora.subject import sandbox_as_of
 from nora.testing import FakeRosterSource
 from tests.infra.test_item_registration import _registration
@@ -143,4 +144,7 @@ async def test_forgotten_stay_leaves_its_held_outing_unavailable(engine, tmp_pat
     assert after["status"] == "partial", after
     assert after["rows"] == [before["rows"][1]], after
     assert after["unavailable_windows"], after
+    # The status-note scan cannot see this partial: its status is a variable and
+    # its note joins in a later step, so the note is asserted here.
+    assert _ROLLUP_UNAVAILABLE in after.get("note", ""), after
     assert _FORGOTTEN_ROLLUP not in json.dumps(after), after

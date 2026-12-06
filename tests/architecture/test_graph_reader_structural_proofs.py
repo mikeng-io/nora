@@ -370,7 +370,7 @@ def require_mobility_overlap_proof(load: Callable[[str], str | None]) -> None:
         ("nora.location.adapters.tools.been", "_where_been__been_through._been_through",
          "70debe81c58ae04c3d22"),
         ("nora.location.adapters.tools.routine_read", "_routine_read__withhold_unavailable",
-         "984444a00a5fb0779f52"),
+         "97e47e5cdb27d6353514"),
     ):
         assert node_fingerprint(module, symbol, load) == fingerprint, (module, symbol)
 

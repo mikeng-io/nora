@@ -287,7 +287,7 @@ class OnlinePreparationBatch:
         log.info("Online graph preparation: %s starting batch size %d", self.step, self.size,
                  extra={"online_batch_step": self.step, "online_batch_size": self.size})
 
-    def halve(self, exc: DBAPIError) -> None:
+    def _halve(self, exc: DBAPIError) -> None:
         if self.size == 1:
             raise RuntimeError(
                 f"Online graph preparation stopped at {self.step}: "
@@ -378,7 +378,7 @@ async def online_preparation_attempts(
                 if isinstance(exc, DBAPIError) and not _online_lock_timeout(exc):
                     if batch is None or not _online_statement_timeout(exc):
                         raise
-                    batch.halve(exc)
+                    batch._halve(exc)
                     pause = 0.0
                     return
                 _online_lock_failure(exc, step, number, deadline)
@@ -440,7 +440,8 @@ def prepare_graph_query_schema(
     config = alembic_config(url, serial_index_maintenance=True)
     directory = ScriptDirectory.from_config(config)
     started = time.monotonic()
-    from_before_search_planes = reader_indexes and _before_search_planes(url, directory)
+    # Either phase that fills the search planes projects their room key in the same fill.
+    from_before_search_planes = _before_search_planes(url, directory)
     config.attributes["prepare_search_room_key"] = from_before_search_planes
     advance("0185_registry_route")
     expanded = time.monotonic()

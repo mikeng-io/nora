@@ -184,15 +184,15 @@
   {
     "name": "Ranked retrieval expires claims on the retrieval clock",
     "file": "nora/memory/adapters/retrieval_store.py",
-    "old": "ceiling=bounds.ceiling, now=now,",
-    "new": "ceiling=bounds.ceiling,",
+    "old": "bounds.ceiling or now, bounds.ceiling,",
+    "new": "bounds.ceiling or datetime.now().astimezone(), bounds.ceiling,",
     "target": "tests/infra/test_retrieval_walk.py::test_ranked_claim_expiry_uses_the_retrieval_time"
   },
   {
     "name": "Review anchors expire claims on the pass clock",
     "file": "nora/memory/adapters/pass_anchors.py",
-    "old": "ceiling=ceiling, now=now,",
-    "new": "ceiling=ceiling,",
+    "old": "ceiling or scope.as_of or now, ceiling,",
+    "new": "ceiling or scope.as_of or datetime.now(UTC), ceiling,",
     "target": "tests/infra/test_pass_anchors.py::test_review_anchors_use_semantic_time_for_claim_expiry"
   },
   {

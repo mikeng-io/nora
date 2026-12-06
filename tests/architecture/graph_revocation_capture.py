@@ -27,7 +27,7 @@ _CAPTURE_PATHS = {
     ("nora.subject.sandbox_restore", "_fresh_overlay", "capture_restore_revocations"): 1,
     ("nora.subject.sandbox_restore", "verify_restored_cut", "capture_restore_revocations"): 1,
     ("nora.subject.sandbox_restore", "sandbox_as_of", "capture_restore_revocations"): 1,
-    ("nora.subject.sandbox_registration", "RegisteredTemplates.get",
+    ("nora.subject.sandbox_registration", "RegisteredTemplates._overlay",
      "capture_restore_revocations"): 1,
     ("nora.subject.sandbox_index", "IndexCache.acquire_revocations",
      "capture_restore_revocations"): 1,

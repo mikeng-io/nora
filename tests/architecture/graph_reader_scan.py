@@ -4,14 +4,10 @@ from __future__ import annotations
 
 import ast
 import hashlib
-import io
 import re
-import subprocess
-import tarfile
 from collections import Counter
 from collections.abc import Callable
 from functools import cache, cached_property
-from pathlib import Path
 from typing import NamedTuple
 
 from nora.infra.sql import cognitive_graph_schema, schema
@@ -49,7 +45,6 @@ from tests.architecture.test_graph_reads_apply_visibility import (
     applies_visibility,
 )
 
-_ROOT = Path(__file__).resolve().parents[2]
 _TABLES = (
     frozenset(AGGREGATE_FAMILIES)
     | frozenset(ITEM_SOURCES)
@@ -314,7 +309,28 @@ def _imported_helpers(module: str, module_nodes: list[ast.AST], summaries: set[s
     return local_helpers
 
 
+# A module's summaries depend only on its tree and the helper names it can see,
+# so a later fixpoint pass or another revision with the same inputs reuses them.
+_SUMMARIES: dict[tuple[str, str, frozenset[str]], frozenset[str]] = {}
+
+
+def _tree_digest(tree: ast.Module) -> str:
+    digest: str | None = getattr(tree, "_scan_digest", None)
+    if digest is None:
+        digest = hashlib.blake2b(ast.dump(tree).encode(), digest_size=16).hexdigest()
+        tree._scan_digest = digest  # type: ignore[attr-defined]
+    return digest
+
+
 def _summaries(module: str, tree: ast.Module, known: set[str]) -> set[str]:
+    helpers = frozenset(_imported_helpers(module, _scoped_nodes(tree), known))
+    key = (module, _tree_digest(tree), helpers)
+    if key not in _SUMMARIES:
+        _SUMMARIES[key] = frozenset(_module_summaries(module, tree, known))
+    return set(_SUMMARIES[key])
+
+
+def _module_summaries(module: str, tree: ast.Module, known: set[str]) -> set[str]:
     _, scopes = _binding_scopes(module, tree, known)
     return {
         f"{module}.{owner}"
@@ -727,41 +743,6 @@ def _statement_dependencies(
                 if text and folded == site.fingerprint:
                     visit(site.module, site.symbol, ast.Constant(text), binding)
     return frozenset(tables), frozenset(columns)
-
-
-def _scan_tree(
-    root: Path, *, guarded: Counter[Site] | None = None,
-    unresolved_sql: Counter[Site] | None = None,
-) -> Counter[Site]:
-    modules = {}
-    for package in ("nora", "evals"):
-        for path in sorted((root / package).rglob("*.py")):
-            module = ".".join(path.relative_to(root).with_suffix("").parts)
-            modules[module] = ast.parse(path.read_text(), filename=str(path))
-    return _scan_modules(modules, guarded=guarded, unresolved_sql=unresolved_sql)
-
-
-@cache
-def _scan_revision(revision: str) -> Counter[Site]:
-    archive = subprocess.run(  # noqa: S603 — the revision is a verified Git commit.
-        ["git", "archive", revision, "nora", "evals"],
-        cwd=_ROOT,
-        check=True,
-        capture_output=True,
-        timeout=20,
-    ).stdout
-    modules = {}
-    with tarfile.open(fileobj=io.BytesIO(archive)) as files:
-        for member in files.getmembers():
-            path = Path(member.name)
-            if not member.isfile() or path.suffix != ".py":
-                continue
-            stream = files.extractfile(member)
-            assert stream is not None
-            with stream:
-                module = ".".join(path.with_suffix("").parts)
-                modules[module] = ast.parse(stream.read(), filename=member.name)
-    return _scan_modules(modules)
 
 
 def _scan_modules(

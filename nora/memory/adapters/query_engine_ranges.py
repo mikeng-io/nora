@@ -14,6 +14,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     INTENTION_VERDICT,
     LESSON_TALLY,
 )
+from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory.domain.registration import ITEM_SOURCES
 
@@ -103,21 +104,23 @@ async def occurrence_counts(
     unit: str,
     intentions: tuple[str, ...],
     ceiling: datetime | None,
-    cap: int,
 ) -> tuple[dict[str, int], bool]:
+    """Published occurrences per intention, and whether the count is unavailable."""
     stimulus = GRAPH_STIMULUS.c
-    candidates = sa.select(stimulus.graph_id).where(
+    statement = sa.select(stimulus.graph_id, sa.func.count()).where(
         stimulus.unit == unit,
         stimulus.graph_id.in_(intentions),
         stimulus.kind == "intention_due",
-    )
+        visible_to_reads(GRAPH_STIMULUS),
+    ).group_by(stimulus.graph_id)
     if ceiling is not None:
-        candidates = candidates.where(stimulus.recorded_at <= ceiling)
-    rows = tuple(await conn.scalars(candidates.limit(cap + 1)))
-    counts: dict[str, int] = {}
-    for key in rows[:cap]:
-        counts[key] = counts.get(key, 0) + 1
-    return counts, len(rows) > cap
+        statement = statement.where(stimulus.recorded_at <= ceiling)
+    try:
+        async with conn.begin_nested():
+            return dict((await conn.execute(statement)).tuples().all()), False
+    except sa.exc.SQLAlchemyError:
+        # An unread count leaves the trigger undecided: the read reports it partial.
+        return {}, True
 
 
 async def room_item_ids(
