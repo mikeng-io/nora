@@ -16,11 +16,16 @@ import tempfile
 import zipfile
 from collections.abc import Iterator
 from contextlib import closing
-from pathlib import Path
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import TypeVar
 from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_NAME = ".testmondata"
+RECORD_NAME = ".fixture-usage.json"
+FixtureId = tuple[str, str, str]
+_READ_SCHEMA = 3
 _ARTIFACT_PREFIX = "testmon-data"
 _HASH_KEY = "nora:dep_hash"
 _HEAD_KEY = "nora:head_sha"
@@ -184,14 +189,223 @@ def fetch(repo: Path) -> Path | None:
         return None
 
 
+def _repo_path(value: object, *, root: bool = False) -> str:
+    if root and value == ".":
+        return "."
+    if not isinstance(value, str) or "\\" in value or "\0" in value:
+        raise ValueError("Invalid repository path in fixture record")
+    forbidden = {"", ".", "..", ".git", ".venv", "site-packages"}
+    if forbidden.intersection(value.split("/")):
+        raise ValueError("Invalid repository path in fixture record")
+    return value
+
+
+def _path(value: object) -> str:
+    path = _repo_path(value)
+    if not path.endswith(".py"):
+        raise ValueError("Invalid repository Python path in fixture record")
+    return path
+
+
+@dataclass
+class RepoReads:
+    listed: set[str] = field(default_factory=set)
+    opened: set[str] = field(default_factory=set)
+    repo_wide: bool = False
+
+    def update(self, other: RepoReads) -> None:
+        self.listed.update(other.listed)
+        self.opened.update(other.opened)
+        self.repo_wide |= other.repo_wide
+
+    def encode(self) -> list:
+        return [sorted(self.listed), sorted(self.opened), self.repo_wide]
+
+    @classmethod
+    def decode(cls, value: object) -> RepoReads:
+        if not isinstance(value, list) or len(value) != 3:
+            raise ValueError("Malformed recorded reads")
+        listed, opened, repo_wide = value
+        if not (isinstance(listed, list) and isinstance(opened, list)
+                and type(repo_wide) is bool):
+            raise ValueError("Malformed recorded read paths")
+        return cls({_repo_path(path, root=True) for path in listed},
+                   {_repo_path(path) for path in opened}, repo_wide)
+
+
+def _hash(value: object) -> str:
+    if (not isinstance(value, str) or len(value) != 64
+            or any(char not in "0123456789abcdef" for char in value)):
+        raise ValueError("Invalid SHA-256 in fixture record")
+    return value
+
+
+def _fixture_id(value: object) -> FixtureId:
+    if (not isinstance(value, list) or len(value) != 3
+            or any(not isinstance(part, str) or not part for part in value)):
+        raise ValueError("Invalid fixture identity")
+    return _path(value[0]), value[1], value[2]
+
+
+def _hashes(data: dict) -> dict[str, str]:
+    return {_path(path): _hash(digest) for path, digest in data.items()}
+
+
+class FixtureUsage:
+    """The JSON record shared by workers, phases, shards and the selector."""
+
+    def __init__(self) -> None:
+        self.tests: dict[str, tuple[str, set[FixtureId]]] = {}
+        self.fixtures: dict[FixtureId, tuple[str, dict[str, str]]] = {}
+        self.conftests: dict[str, str] = {}
+        self.reads: dict[str, RepoReads] = {}
+        self.fixture_reads: dict[FixtureId, RepoReads] = {}
+        self.conftest_reads: dict[str, RepoReads] = {}
+        self.unattributed: dict[str, int] = {}
+        self.deselected: set[str] = set()
+
+    def _test_reads(self, test: str, fixtures: set[FixtureId]) -> RepoReads:
+        reads = RepoReads()
+        if test in self.reads:
+            reads.update(self.reads[test])
+        for fixture in fixtures & self.fixture_reads.keys():
+            reads.update(self.fixture_reads[fixture])
+        for parent in PurePosixPath(test).parents:
+            conftest = (parent / "conftest.py").as_posix()
+            if conftest in self.conftest_reads:
+                reads.update(self.conftest_reads[conftest])
+        return reads
+
+    def encode(self, key: str) -> dict:
+        return {
+            "read_schema": _READ_SCHEMA,
+            "dep_hash": key,
+            "reads": {test: self._test_reads(test, fixtures).encode()
+                      for test, (_, fixtures) in sorted(self.tests.items())},
+            "fixture_reads": [[list(identity), reads.encode()]
+                              for identity, reads in sorted(self.fixture_reads.items())],
+            "conftest_reads": {path: reads.encode()
+                               for path, reads in sorted(self.conftest_reads.items())},
+            "unattributed": dict(sorted(self.unattributed.items())),
+            "deselected": sorted(self.deselected),
+            "tests": {
+                path: [digest, [list(fixture) for fixture in sorted(fixtures)]]
+                for path, (digest, fixtures) in sorted(self.tests.items())
+            },
+            "fixtures": [
+                [list(fixture), digest, dict(sorted(executed.items()))]
+                for fixture, (digest, executed) in sorted(self.fixtures.items())
+            ],
+            "conftests": dict(sorted(self.conftests.items())),
+        }
+
+    @classmethod
+    def decode(cls, data: dict, key: str) -> FixtureUsage:
+        if data.get("read_schema") != _READ_SCHEMA:
+            raise ValueError("Fixture record has no supported read evidence")
+        if data["dep_hash"] != key:
+            raise ValueError("Fixture record has a different dependency hash")
+        if not isinstance(data["tests"], dict) or not isinstance(data["fixtures"], list):
+            raise ValueError("Malformed fixture record inventories")
+        usage = cls()
+        for path, (digest, fixtures) in data["tests"].items():
+            if not isinstance(fixtures, list):
+                raise ValueError("Malformed test fixture closure")
+            usage.tests[_path(path)] = _hash(digest), set(map(_fixture_id, fixtures))
+        for fixture, digest, executed in data["fixtures"]:
+            identity = _fixture_id(fixture)
+            if identity in usage.fixtures:
+                raise ValueError("Duplicate fixture identity")
+            usage.fixtures[identity] = _hash(digest), _hashes(executed)
+        if any(not used <= usage.fixtures.keys() for _, used in usage.tests.values()):
+            raise ValueError("Test refers to a missing fixture identity")
+        usage.conftests = _hashes(data["conftests"])
+        if any(PurePosixPath(path).name != "conftest.py" for path in usage.conftests):
+            raise ValueError("Invalid conftest inventory")
+        usage.reads = {_path(path): RepoReads.decode(reads)
+                       for path, reads in data["reads"].items()}
+        usage.fixture_reads = {_fixture_id(identity): RepoReads.decode(reads)
+                               for identity, reads in data["fixture_reads"]}
+        usage.conftest_reads = {_path(path): RepoReads.decode(reads)
+                                for path, reads in data["conftest_reads"].items()}
+        if (
+            usage.reads.keys() != usage.tests.keys()
+            or not usage.fixture_reads.keys() <= usage.fixtures.keys()
+            or not usage.conftest_reads.keys() <= usage.conftests.keys()
+        ):
+            raise ValueError("Recorded reads have an invalid owner inventory")
+        if not isinstance(data["unattributed"], dict) or any(
+            not isinstance(event, str) or type(count) is not int or count < 1
+            for event, count in data["unattributed"].items()
+        ):
+            raise ValueError("Invalid unattributed read counts")
+        usage.unattributed = data["unattributed"].copy()
+        if not isinstance(data["deselected"], list):
+            raise ValueError("Malformed deselected test inventory")
+        usage.deselected = set(map(_path, data["deselected"]))
+        if not usage.deselected <= usage.tests.keys():
+            raise ValueError("Deselected file is missing from the test inventory")
+        return usage
+
+    @classmethod
+    def read(cls, path: Path, key: str) -> FixtureUsage:
+        try:
+            return cls.decode(json.loads(path.read_bytes()), key)
+        except (AttributeError, KeyError, TypeError) as exc:
+            raise ValueError("Malformed fixture record") from exc
+
+    def write(self, path: Path, key: str) -> None:
+        with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+            staged = Path(temp) / path.name
+            staged.write_text(json.dumps(self.encode(key), separators=(",", ":")), encoding="utf-8")
+            staged.replace(path)
+
+    def merge(self, other: FixtureUsage, *, workers: bool = False) -> None:
+        if self.conftests != other.conftests:
+            raise ValueError("Fixture records have different conftest inventories")
+        # A selected item on either side prevents the entire file counting as zero.
+        self.deselected = (
+            (self.deselected - other.tests.keys())
+            | (other.deselected - self.tests.keys())
+            | (self.deselected & other.deselected)
+        )
+        for path, (digest, used) in other.tests.items():
+            if path in self.tests:
+                previous_digest, previous_tests = self.tests[path]
+                if not workers or previous_digest != digest:
+                    raise ValueError(f"Overlapping test files in fixture records: {path}")
+                previous_tests.update(used)
+            else:
+                self.tests[path] = digest, used.copy()
+        for identity, (digest, executed) in other.fixtures.items():
+            previous_digest, previous_files = self.fixtures.setdefault(identity, (digest, {}))
+            if previous_digest != digest or any(
+                path in previous_files and previous_files[path] != sha
+                for path, sha in executed.items()
+            ):
+                raise ValueError(f"Inconsistent fixture dependencies: {identity}")
+            previous_files.update(executed)
+        _merge_reads(self.reads, other.reads)
+        _merge_reads(self.fixture_reads, other.fixture_reads)
+        _merge_reads(self.conftest_reads, other.conftest_reads)
+        for event, count in other.unattributed.items():
+            self.unattributed[event] = self.unattributed.get(event, 0) + count
+
+
+_Owner = TypeVar("_Owner", str, FixtureId)
+
+
+def _merge_reads(ours: dict[_Owner, RepoReads], theirs: dict[_Owner, RepoReads]) -> None:
+    for owner, reads in theirs.items():
+        ours.setdefault(owner, RepoReads()).update(reads)
+
+
 def fixture_artifact_name(repo: Path) -> str:
     return f"fixture-usage-{dep_hash(repo)}"
 
 
 def fetch_fixtures(repo: Path) -> Path | None:
     """Read fixture evidence through the same complete-master admission as testmon."""
-    from scripts.fixture_record import RECORD_NAME, FixtureUsage
-
     try:
         name, key = _repo_name(repo), dep_hash(repo)
         for artifact, _ in _record_artifacts(repo, name, fixture_artifact_name(repo)):

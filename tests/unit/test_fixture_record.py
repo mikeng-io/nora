@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -360,10 +361,15 @@ def test_session_finish_ignores_only_the_named_runner_command(mini_repo, runner)
     )
     record = run_mini_record(mini_repo)
     assert _attributed(record) == [[], ["data/target.py"], False]
-    assert record["unattributed"] == ({} if runner else {"subprocess.Popen": 1})
+    events = record.get("unattributed", {})
+    if runner:
+        assert not events
+    else:
+        assert list(events.values()) == [1]
+        assert re.fullmatch(r"subprocess\.Popen git at conftest\.py:\d+", next(iter(events)))
 
 
-def test_process_from_a_thread_without_context_is_unattributed(mini_repo):
+def test_process_from_a_thread_is_charged_to_its_starter(mini_repo):
     _write(
         mini_repo,
         "test_reads.py",
@@ -379,8 +385,8 @@ def test_process_from_a_thread_without_context_is_unattributed(mini_repo):
     """,
     )
     record = run_mini_record(mini_repo)
-    assert record.get("unattributed") == {"subprocess.Popen": 1}
-    assert _attributed(record) == [[], [], False]
+    assert _attributed(record) == [[], [], True]
+    assert not record["unattributed"]
 
 
 def test_conftest_import_reads_cover_only_their_subtree(mini_repo):
@@ -438,13 +444,10 @@ def test_runner_and_generated_io_are_excluded(mini_repo):
     assert not record["unattributed"]
 
 
-def test_daemon_read_during_the_next_test_is_unattributed(mini_repo):
-    _write(
-        mini_repo,
-        "test_reads.py",
-        """
+def test_daemon_read_during_the_next_test_keeps_its_starter(mini_repo):
+    _write(mini_repo, "shared.py", """
         from pathlib import Path
-        from threading import Event, Thread
+        from threading import Event
 
         signal = Event()
         done = Event()
@@ -453,18 +456,25 @@ def test_daemon_read_during_the_next_test_is_unattributed(mini_repo):
             assert signal.wait(5)
             assert Path("data/target.py").read_text()
             done.set()
+    """)
+    _write(mini_repo, "test_first.py", """
+        from shared import read_later
+        from threading import Thread
 
         def test_start():
             Thread(target=read_later, daemon=True).start()
+    """)
+    _write(mini_repo, "test_second.py", """
+        from shared import signal, done
 
         def test_release():
             signal.set()
             assert done.wait(5)
-    """,
-    )
+    """)
     record = run_mini_record(mini_repo)
-    assert record.get("unattributed") == {"open: data/target.py": 1}
-    assert _attributed(record) == [[], [], False]
+    assert _attributed(record, "test_first.py") == [[], ["data/target.py"], False]
+    assert _attributed(record, "test_second.py") == [[], [], False]
+    assert not record["unattributed"]
 
 
 @pytest.mark.parametrize("parameter_root", [False, True], ids=["tmp-path", "parameter-root"])
@@ -487,3 +497,130 @@ def test_outside_scans_do_not_enter_the_repo_record(mini_repo, parameter_root):
     record = run_mini_record(mini_repo)
     assert _attributed(record) == [[], ["data/target.py"], False]
     assert not record["unattributed"]
+
+
+def test_threading_http_server_request_keeps_the_starter(mini_repo):
+    _write(mini_repo, "test_reads.py", """
+        import subprocess
+        import sys
+        from http.client import HTTPConnection
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from pathlib import Path
+        from threading import Thread
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                subprocess.run([sys.executable, "-c", "pass"], check=True)
+                body = Path("data/target.py").read_bytes()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(body)
+
+        def test_request():
+            with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+                thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+                thread.start()
+                try:
+                    client = HTTPConnection(*server.server_address, timeout=5)
+                    try:
+                        client.request("GET", "/")
+                        assert client.getresponse().read() == b"VALUE = 1"
+                    finally:
+                        client.close()
+                finally:
+                    server.shutdown()
+                    thread.join()
+    """)
+    record = run_mini_record(mini_repo)
+    assert _attributed(record) == [[], ["data/target.py"], True]
+    assert not record["unattributed"]
+
+
+def test_pool_reads_follow_each_submission_across_tests(mini_repo):
+    _write(mini_repo, "conftest.py", """
+        from concurrent.futures import ThreadPoolExecutor
+        import pytest
+
+        @pytest.fixture(scope="session")
+        def pool():
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                yield executor
+    """)
+    _write(mini_repo, "data/other.py", "VALUE = 2")
+    for test, target in (("test_first.py", "target.py"), ("test_second.py", "other.py")):
+        _write(mini_repo, test, f"""
+            from pathlib import Path
+            def test_submit(pool):
+                assert pool.submit(Path("data/{target}").read_text).result(timeout=5)
+        """)
+    record = run_mini_record(mini_repo)
+    assert _attributed(record, "test_first.py") == [[], ["data/target.py"], False]
+    assert _attributed(record, "test_second.py") == [[], ["data/other.py"], False]
+    assert not record["unattributed"]
+
+
+@pytest.mark.parametrize("pool", [False, True], ids=["thread", "pool"])
+def test_session_start_worker_has_no_owner(mini_repo, pool):
+    work = (
+        "with ThreadPoolExecutor() as pool: pool.submit(read).result(timeout=5)"
+        if pool else "worker = Thread(target=read); worker.start(); worker.join()"
+    )
+    _write(mini_repo, "conftest.py", f"""
+        from concurrent.futures import ThreadPoolExecutor
+        from pathlib import Path
+        from threading import Thread
+
+        def read():
+            assert Path("data/target.py").read_text()
+
+        def pytest_sessionstart():
+            {work}
+    """)
+    _write(mini_repo, "test_reads.py", "def test_ok(): pass")
+    record = run_mini_record(mini_repo)
+    assert list(record.get("unattributed", {}).values()) == [1]
+    assert re.fullmatch(r"open at conftest\.py:\d+", next(iter(record["unattributed"])))
+    assert _attributed(record) == [[], [], False]
+
+
+def test_thread_carries_owner_and_leaves_other_contextvars_alone(mini_repo):
+    _write(mini_repo, "test_reads.py", """
+        from contextvars import ContextVar
+        from pathlib import Path
+        from threading import Thread
+
+        unrelated = ContextVar("unrelated", default="default")
+
+        def test_thread():
+            results = []
+            def read():
+                results.append((unrelated.get(), Path("data/target.py").read_text()))
+            unrelated.set("caller")
+            worker = Thread(target=read)
+            worker.start()
+            worker.join()
+            assert results == [("default", "VALUE = 1")]
+    """)
+    record = run_mini_record(mini_repo)
+    assert _attributed(record) == [[], ["data/target.py"], False]
+    assert not record["unattributed"]
+
+
+@pytest.mark.parametrize("workers", [0, 2])
+def test_only_fully_deselected_files_are_recorded_as_deselected(mini_repo, workers):
+    _write(mini_repo, "pyproject.toml", """
+        [tool.pytest.ini_options]
+        addopts = "-m 'not network'"
+        markers = ["network: omitted"]
+    """)
+    skipped = dedent("""
+        import pytest
+
+        @pytest.mark.network
+        def test_omitted(): pass
+    """)
+    _write(mini_repo, "test_omitted.py", skipped)
+    _write(mini_repo, "test_mixed.py", skipped + "def test_kept(): pass\n")
+    record = run_mini_record(mini_repo, workers=workers)
+    assert record.get("deselected") == ["test_omitted.py"]
+    assert set(record["tests"]) == {"test_omitted.py", "test_mixed.py"}

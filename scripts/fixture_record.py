@@ -5,29 +5,34 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import inspect
-import json
 import os
 import platform
 import stat
 import subprocess
 import sys
-import tempfile
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path, PurePosixPath
-from threading import Lock
+from threading import Lock, Thread
 from types import CodeType, FrameType
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 import pytest
 
-RECORD_NAME = ".fixture-usage.json"
-FixtureId = tuple[str, str, str]
-_READ_SCHEMA = 2
+if TYPE_CHECKING or __package__:
+    from scripts.testmon_record import RECORD_NAME as RECORD_NAME
+    from scripts.testmon_record import FixtureId, RepoReads
+    from scripts.testmon_record import FixtureUsage as FixtureUsage
+else:
+    from testmon_record import RECORD_NAME as RECORD_NAME
+    from testmon_record import FixtureId, RepoReads
+    from testmon_record import FixtureUsage as FixtureUsage
+
 _PROCESS_PREFIXES = ("os.fork", "os.spawn", "os.posix_spawn", "os.exec")
 _RUNNER_DIRECTORIES = {
     ".git", ".venv", "site-packages", "__pycache__", ".pytest_cache", "complete-result",
@@ -65,204 +70,6 @@ def conftest_hashes(repo: Path) -> dict[str, str]:
             path = directory / "conftest.py"
             files[path.relative_to(repo).as_posix()] = file_hash(path)
     return files
-
-
-def _repo_path(value: object, *, root: bool = False) -> str:
-    if root and value == ".":
-        return "."
-    if not isinstance(value, str) or "\\" in value or "\0" in value:
-        raise ValueError("Invalid repository path in fixture record")
-    forbidden = {"", ".", "..", ".git", ".venv", "site-packages"}
-    if forbidden.intersection(value.split("/")):
-        raise ValueError("Invalid repository path in fixture record")
-    return value
-
-
-def _path(value: object) -> str:
-    path = _repo_path(value)
-    if not path.endswith(".py"):
-        raise ValueError("Invalid repository Python path in fixture record")
-    return path
-
-
-@dataclass
-class RepoReads:
-    listed: set[str] = field(default_factory=set)
-    opened: set[str] = field(default_factory=set)
-    repo_wide: bool = False
-
-    def update(self, other: RepoReads) -> None:
-        self.listed.update(other.listed)
-        self.opened.update(other.opened)
-        self.repo_wide |= other.repo_wide
-
-    def encode(self) -> list:
-        return [sorted(self.listed), sorted(self.opened), self.repo_wide]
-
-    @classmethod
-    def decode(cls, value: object) -> RepoReads:
-        if not isinstance(value, list) or len(value) != 3:
-            raise ValueError("Malformed recorded reads")
-        listed, opened, repo_wide = value
-        if not (isinstance(listed, list) and isinstance(opened, list)
-                and type(repo_wide) is bool):
-            raise ValueError("Malformed recorded read paths")
-        return cls({_repo_path(path, root=True) for path in listed},
-                   {_repo_path(path) for path in opened}, repo_wide)
-
-
-def _hash(value: object) -> str:
-    if (not isinstance(value, str) or len(value) != 64
-            or any(char not in "0123456789abcdef" for char in value)):
-        raise ValueError("Invalid SHA-256 in fixture record")
-    return value
-
-
-def _fixture_id(value: object) -> FixtureId:
-    if (not isinstance(value, list) or len(value) != 3
-            or any(not isinstance(part, str) or not part for part in value)):
-        raise ValueError("Invalid fixture identity")
-    return _path(value[0]), value[1], value[2]
-
-
-def _hashes(data: dict) -> dict[str, str]:
-    return {_path(path): _hash(digest) for path, digest in data.items()}
-
-
-class FixtureUsage:
-    """The JSON record shared by workers, phases, shards and the selector."""
-
-    def __init__(self) -> None:
-        self.tests: dict[str, tuple[str, set[FixtureId]]] = {}
-        self.fixtures: dict[FixtureId, tuple[str, dict[str, str]]] = {}
-        self.conftests: dict[str, str] = {}
-        self.reads: dict[str, RepoReads] = {}
-        self.fixture_reads: dict[FixtureId, RepoReads] = {}
-        self.conftest_reads: dict[str, RepoReads] = {}
-        self.unattributed: dict[str, int] = {}
-
-    def _test_reads(self, test: str, fixtures: set[FixtureId]) -> RepoReads:
-        reads = RepoReads()
-        if test in self.reads:
-            reads.update(self.reads[test])
-        for fixture in fixtures & self.fixture_reads.keys():
-            reads.update(self.fixture_reads[fixture])
-        for parent in PurePosixPath(test).parents:
-            conftest = (parent / "conftest.py").as_posix()
-            if conftest in self.conftest_reads:
-                reads.update(self.conftest_reads[conftest])
-        return reads
-
-    def encode(self, key: str) -> dict:
-        return {
-            "read_schema": _READ_SCHEMA,
-            "dep_hash": key,
-            "reads": {test: self._test_reads(test, fixtures).encode()
-                      for test, (_, fixtures) in sorted(self.tests.items())},
-            "fixture_reads": [[list(identity), reads.encode()]
-                              for identity, reads in sorted(self.fixture_reads.items())],
-            "conftest_reads": {path: reads.encode()
-                               for path, reads in sorted(self.conftest_reads.items())},
-            "unattributed": dict(sorted(self.unattributed.items())),
-            "tests": {
-                path: [digest, [list(fixture) for fixture in sorted(fixtures)]]
-                for path, (digest, fixtures) in sorted(self.tests.items())
-            },
-            "fixtures": [
-                [list(fixture), digest, dict(sorted(executed.items()))]
-                for fixture, (digest, executed) in sorted(self.fixtures.items())
-            ],
-            "conftests": dict(sorted(self.conftests.items())),
-        }
-
-    @classmethod
-    def decode(cls, data: dict, key: str) -> FixtureUsage:
-        if data.get("read_schema") != _READ_SCHEMA:
-            raise ValueError("Fixture record has no supported read evidence")
-        if data["dep_hash"] != key:
-            raise ValueError("Fixture record has a different dependency hash")
-        if not isinstance(data["tests"], dict) or not isinstance(data["fixtures"], list):
-            raise ValueError("Malformed fixture record inventories")
-        usage = cls()
-        for path, (digest, fixtures) in data["tests"].items():
-            if not isinstance(fixtures, list):
-                raise ValueError("Malformed test fixture closure")
-            usage.tests[_path(path)] = _hash(digest), set(map(_fixture_id, fixtures))
-        for fixture, digest, executed in data["fixtures"]:
-            identity = _fixture_id(fixture)
-            if identity in usage.fixtures:
-                raise ValueError("Duplicate fixture identity")
-            usage.fixtures[identity] = _hash(digest), _hashes(executed)
-        if any(not used <= usage.fixtures.keys() for _, used in usage.tests.values()):
-            raise ValueError("Test refers to a missing fixture identity")
-        usage.conftests = _hashes(data["conftests"])
-        if any(PurePosixPath(path).name != "conftest.py" for path in usage.conftests):
-            raise ValueError("Invalid conftest inventory")
-        usage.reads = {_path(path): RepoReads.decode(reads)
-                       for path, reads in data["reads"].items()}
-        usage.fixture_reads = {_fixture_id(identity): RepoReads.decode(reads)
-                               for identity, reads in data["fixture_reads"]}
-        usage.conftest_reads = {_path(path): RepoReads.decode(reads)
-                                for path, reads in data["conftest_reads"].items()}
-        if (
-            usage.reads.keys() != usage.tests.keys()
-            or not usage.fixture_reads.keys() <= usage.fixtures.keys()
-            or not usage.conftest_reads.keys() <= usage.conftests.keys()
-        ):
-            raise ValueError("Recorded reads have an invalid owner inventory")
-        if not isinstance(data["unattributed"], dict) or any(
-            not isinstance(event, str) or type(count) is not int or count < 1
-            for event, count in data["unattributed"].items()
-        ):
-            raise ValueError("Invalid unattributed read counts")
-        usage.unattributed = data["unattributed"].copy()
-        return usage
-
-    @classmethod
-    def read(cls, path: Path, key: str) -> FixtureUsage:
-        try:
-            return cls.decode(json.loads(path.read_bytes()), key)
-        except (AttributeError, KeyError, TypeError) as exc:
-            raise ValueError("Malformed fixture record") from exc
-
-    def write(self, path: Path, key: str) -> None:
-        with tempfile.TemporaryDirectory(dir=path.parent) as temp:
-            staged = Path(temp) / path.name
-            staged.write_text(json.dumps(self.encode(key), separators=(",", ":")), encoding="utf-8")
-            staged.replace(path)
-
-    def merge(self, other: FixtureUsage, *, workers: bool = False) -> None:
-        if self.conftests != other.conftests:
-            raise ValueError("Fixture records have different conftest inventories")
-        for path, (digest, used) in other.tests.items():
-            if path in self.tests:
-                previous_digest, previous_tests = self.tests[path]
-                if not workers or previous_digest != digest:
-                    raise ValueError(f"Overlapping test files in fixture records: {path}")
-                previous_tests.update(used)
-            else:
-                self.tests[path] = digest, used.copy()
-        for identity, (digest, executed) in other.fixtures.items():
-            previous_digest, previous_files = self.fixtures.setdefault(identity, (digest, {}))
-            if previous_digest != digest or any(
-                path in previous_files and previous_files[path] != sha
-                for path, sha in executed.items()
-            ):
-                raise ValueError(f"Inconsistent fixture dependencies: {identity}")
-            previous_files.update(executed)
-        _merge_reads(self.reads, other.reads)
-        _merge_reads(self.fixture_reads, other.fixture_reads)
-        _merge_reads(self.conftest_reads, other.conftest_reads)
-        for event, count in other.unattributed.items():
-            self.unattributed[event] = self.unattributed.get(event, 0) + count
-
-
-_Owner = TypeVar("_Owner", str, FixtureId)
-
-
-def _merge_reads(ours: dict[_Owner, RepoReads], theirs: dict[_Owner, RepoReads]) -> None:
-    for owner, reads in theirs.items():
-        ours.setdefault(owner, RepoReads()).update(reads)
 
 
 def merge_records(paths: Iterable[Path], target: Path, key: str) -> None:
@@ -327,13 +134,25 @@ class AuditReads:
             return path[len(self.prefix):]
         return "." if path == self.root else None
 
-    def _note(self, event: str, *, opened: str | None = None, listed: str | None = None) -> None:
+    def _note(
+        self, event: str, *, opened: str | None = None, listed: str | None = None,
+        process: tuple | None = None,
+    ) -> None:
         owner = self.owner.get()
         with self.lock:
             if not self.enabled:
                 return
             if owner is None:
-                key = f"{event}: {opened or listed}" if opened or listed else event
+                program = f" {_program_name(event, process)}" if process is not None else ""
+                frame = sys._getframe(1)
+                location = "unknown"
+                while frame is not None:
+                    name = frame.f_code.co_filename
+                    if name != __file__ and (relative := self._relative(name)) in self.files:
+                        location = f"{relative}:{frame.f_lineno}"
+                        break
+                    frame = frame.f_back
+                key = f"{event}{program} at {location}"
                 self.unattributed[key] = self.unattributed.get(key, 0) + 1
                 return
             reads = self.reads.get(owner)
@@ -438,7 +257,16 @@ class AuditReads:
                     return
             elif self._relative(".") is None:
                 return
-            self._note(event)
+            self._note(event, process=args)
+
+
+def _program_name(event: str, args: tuple) -> str:
+    if event == "os.system":
+        return "sh"
+    if event.startswith("os.fork"):
+        return os.path.basename(sys.executable)
+    program = args[1] if event == "os.spawn" else args[0]
+    return os.path.basename(os.fsdecode(program))
 
 
 def _caller_site(frame: FrameType) -> tuple[str, str]:
@@ -514,6 +342,8 @@ class Recorder:
         self.fixtures: dict[FixtureId, set[str]] = {}
         self.dependencies: dict[FixtureId, set[FixtureId]] = defaultdict(set)
         self.item: pytest.Item | None = None
+        self.deselected: set[str] = set()
+        self.selected: set[str] = set()
         self.path_of = cache(self._path_of)
         self.identity_of = cache(self._identity_of)
 
@@ -627,6 +457,10 @@ class Recorder:
                         if (identity := self.identity_of(definition)) is not None
                     )
         yield
+        self.selected.update(path for item in items if (path := self.path_of(str(item.path))))
+
+    def pytest_deselected(self, items: list[pytest.Item]) -> None:
+        self.deselected.update(path for item in items if (path := self.path_of(str(item.path))))
 
     def pytest_collectreport(self, report: pytest.CollectReport) -> None:
         if "::" not in report.nodeid and (path := self.path_of(report.nodeid)) is not None:
@@ -671,6 +505,7 @@ class Recorder:
                 path: digest(path) for path in executed
             }
         usage.conftests = conftest_hashes(self.root)
+        usage.deselected = self.deselected - self.selected
         with self.audit.lock:
             self.audit.enabled = False
             usage.unattributed = self.audit.unattributed.copy()
@@ -714,6 +549,53 @@ def _audit_event(event: str, args: tuple) -> None:
         audit.audit(event, args)
 
 
+@contextmanager
+def _thread_owners(audit: AuditReads) -> Iterator[None]:
+    start, submit = Thread.start, ThreadPoolExecutor.submit
+
+    def start_owned(thread: Thread) -> None:
+        owner = audit.owner.get()
+        if owner is None:
+            return start(thread)
+        run = thread.run
+        original = vars(thread).get("run")
+
+        def restore() -> None:
+            if original is None:
+                vars(thread).pop("run", None)
+            else:
+                thread.run = original  # type: ignore[method-assign]
+
+        def run_owned() -> None:
+            restore()
+            with audit.owning(owner):
+                run()
+
+        # Thread.start returns only after the thread bootstraps, not after it runs.
+        thread.run = run_owned  # type: ignore[method-assign]
+        try:
+            start(thread)
+        except BaseException:
+            restore()
+            raise
+
+    def submit_owned(pool: ThreadPoolExecutor, fn: Any, /, *args: Any, **kwargs: Any) -> Any:
+        owner = audit.owner.get()
+
+        def work() -> Any:
+            with audit.owning(owner):
+                return fn(*args, **kwargs)
+
+        # A newly created pool thread is infrastructure for later submissions too.
+        with audit.owning(None):
+            return submit(pool, work)
+
+    with patch.object(Thread, "start", start_owned), patch.object(
+        ThreadPoolExecutor, "submit", submit_owned,
+    ):
+        yield
+
+
 @pytest.hookimpl(tryfirst=True, wrapper=True)
 def pytest_load_initial_conftests(early_config: pytest.Config) -> Iterator[Any]:
     from _pytest import config, python
@@ -741,6 +623,9 @@ def pytest_load_initial_conftests(early_config: pytest.Config) -> Iterator[Any]:
     config.import_path = import_conftest
     python.import_path = import_test
     early_config.add_cleanup(cleanup)
+    owners = _thread_owners(audit)
+    owners.__enter__()
+    early_config.add_cleanup(lambda: owners.__exit__(None, None, None))
     return (yield)
 
 
