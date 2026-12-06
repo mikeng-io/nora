@@ -88,7 +88,8 @@
     "file": "nora/infra/sql/rollups.py",
     "old": "                MESSAGES.c.id <= mark.message_id,\n                MESSAGES.c.hidden_at.is_(None),\n                graph_visible(MESSAGES, unit=unit.unit),\n            )\n            .order_by(MESSAGES.c.id, quoted.c.id)",
     "new": "                MESSAGES.c.id <= mark.message_id,\n                graph_visible(MESSAGES, unit=unit.unit),\n            )\n            .order_by(MESSAGES.c.id, quoted.c.id)",
-    "target": "tests/integration/test_rollup_read.py::test_a_message_hidden_after_a_build_stops_counting_at_the_next_one"
+    "target": "tests/integration/test_rollup_read.py::test_a_message_hidden_after_a_build_stops_counting_at_the_next_one",
+    "comment": "The target fixture seeds native messages with no graph identity, so graph_visible cannot see their hidden_at; this direct predicate is their only guard."
   },
   {
     "name": "surface: a tag turn is offered the Dreamer loop's reads",
