@@ -161,7 +161,8 @@ async def test_sdk_cases_use_real_subjects_in_distinct_owned_services(
     cases = [Case(name=f"generated-{index}", input="Generated question", metadata={
         "expect": "either", "snapshot": {"platform": "signal", "conversation_id": "g1",
                                       "before_ms": NOW}}) for index in range(2)]
-    spec = Spec(source_url=clean_pg_url, entry="tag", identity=IDENTITY,
+    spec = Spec(source_url=clean_pg_url, revocation_authority_url=clean_pg_url,
+                entry="tag", identity=IDENTITY,
                 policy=default_policy(("signal", "g1")), overrides=overrides,
                 services={case.name: recording(
                     cfg, path="/wrong" if broken is True and i == 1 else "/v1/chat/completions")

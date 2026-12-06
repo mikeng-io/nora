@@ -300,12 +300,14 @@ def _run_one(
     subject_overrides: dict[str, Any] | None = None,
     contract: GradingContract | None = None, services: dict[str, Any] | None = None,
     cohort: Any = None, measurement: Measurement = PROTOCOL,
+    revocation_authority_url: str | None = None,
 ) -> bool:
     experiment, task = experiment_for(
         name, source_url=source_url, judge=judge, sample=sample, only=only,
         overrides=subject_overrides,
         contract=contract, services=services,
         cohort=cohort, measurement=measurement,
+        revocation_authority_url=revocation_authority_url,
     )
     report = experiment.run_evaluations(task=task)
     coverage, outcome = accounted(report, experiment, measurement=measurement)
@@ -649,15 +651,11 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
                     services=(args.service_inputs.corpora.get(name)
                               if args.service_inputs else None),
                     cohort=getattr(args, "bound_cohort", None),
-                    measurement=measurement) and ok
+                    measurement=measurement,
+                    revocation_authority_url=args.revocation_authority_url) and ok
             return 0 if ok else 1
         finally:
-            # Drop this run's own private blank template, if `_blank_template`
-            # ever had to build one (branch-ahead/behind divergence) — then
-            # ASSERT the two SHARED databases moved not at all. A `finally`,
-            # not only the success path: a case that raised, OR a SIGTERM
-            # turned into the `SystemExit` above, must not skip the check
-            # that would have caught a mutation, and cleanup runs before the
+            # Check shared databases even on a case failure or SIGTERM. Cleanup precedes the
             # assertion so a private copy never counts as "left behind"
             # against the shared names it was built to protect.
             asyncio.run(close_private_blank_templates())

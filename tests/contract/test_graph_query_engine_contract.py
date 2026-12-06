@@ -629,7 +629,12 @@ async def test_current_claim_revocation_applies_in_all_modes(
         )
         assert set(indexed) == {_CONTROL, _DEPENDENT}
 
-    async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        cut,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (url, _report):
         held = create_sql_engine(url)
         try:
             assert await _graph_ids(replace(scenario, engine=held), _BEFORE, _CONTROL) == {_CONTROL}

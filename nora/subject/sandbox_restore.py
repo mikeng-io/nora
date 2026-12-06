@@ -6,6 +6,7 @@ from collections.abc import AsyncGenerator
 from datetime import datetime
 
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.infra.sql import create_readonly_sql_engine, snapshot_at
@@ -15,7 +16,6 @@ from nora.infra.sql.graph_revocations import (
 )
 from nora.infra.sql.graph_revocations import (
     RevocationsUnavailableError,
-    authority_url,
     capture_restore_revocations,
     install_revocations_in,
     restore_mark_in,
@@ -31,11 +31,32 @@ from nora.infra.sql.migrations_runner import (
 from nora.infra.sql.snapshot_at import SeedReport
 from nora.subject.eval_evidence import EvidenceError, current
 
+REVOCATION_AUTHORITY_ENV = "NORA_EVAL_REVOCATION_AUTHORITY_URL"
 
-async def acquire_replay_revocations(source_url: str) -> RestoreRevocations:
-    """Acquire the source proof for a replay without giving evals an infra dependency."""
+
+def require_revocation_authority(url: str | None) -> str:
+    if not url or not url.strip():
+        raise EvidenceError(f"no revocation authority is configured ({REVOCATION_AUTHORITY_ENV})")
     try:
-        overlay = await capture_restore_revocations(authority_url(source_url))
+        address = make_url(url)
+    except (ArgumentError, ValueError):
+        raise EvidenceError(f"invalid revocation authority ({REVOCATION_AUTHORITY_ENV})") from None
+    if (address.drivername != "postgresql+asyncpg" or not address.host or not address.database
+            or {"host", "port", "database", "dsn"} & address.query.keys()
+            or (address.port is not None and not 0 < address.port < 65536)):
+        raise EvidenceError(f"invalid revocation authority ({REVOCATION_AUTHORITY_ENV})")
+    if address.port is None:
+        return address.set(port=5432).render_as_string(hide_password=False)
+    return url
+
+
+async def acquire_replay_revocations(
+    revocation_authority_url: str | None,
+) -> RestoreRevocations:
+    """Acquire the source proof for a replay without giving evals an infra dependency."""
+    authority = require_revocation_authority(revocation_authority_url)
+    try:
+        overlay = await capture_restore_revocations(authority)
     except RevocationsUnavailableError as exc:
         raise EvidenceError(str(exc)) from None
     if (evidence := current()) is not None:
@@ -44,8 +65,8 @@ async def acquire_replay_revocations(source_url: str) -> RestoreRevocations:
     return overlay
 
 
-async def require_renumberable_cut(source_url: str, unit: str) -> RestoreRevocations:
-    overlay = await capture_restore_revocations(authority_url(source_url))
+async def require_renumberable_cut(authority: str, unit: str) -> RestoreRevocations:
+    overlay = await capture_restore_revocations(authority)
     if (evidence := current()) is not None:
         evidence.record("revocation.acquired", acquisition="renumbered_snapshot",
                         **overlay.mark.as_revocation_receipt())
@@ -54,17 +75,17 @@ async def require_renumberable_cut(source_url: str, unit: str) -> RestoreRevocat
     return overlay
 
 
-async def _fresh_overlay(source_url: str, previous: RestoreRevocations) -> RestoreRevocations:
-    overlay = await capture_restore_revocations(authority_url(source_url), previous)
+async def _fresh_overlay(authority: str, previous: RestoreRevocations) -> RestoreRevocations:
+    overlay = await capture_restore_revocations(authority, previous)
     if overlay != previous:
         raise RevocationsUnavailableError("source revocations changed while acquiring the restore")
     return overlay
 
 
 async def bind_renumbered_cut(
-    source_url: str, database_url: str, previous: RestoreRevocations,
+    authority: str, database_url: str, previous: RestoreRevocations,
 ) -> None:
-    overlay = await _fresh_overlay(source_url, previous)
+    overlay = await _fresh_overlay(authority, previous)
     target = create_sql_engine(database_url)
     try:
         async with target.begin() as conn:
@@ -74,17 +95,18 @@ async def bind_renumbered_cut(
 
 
 async def verify_restored_cut(
-    source_url: str, database_url: str, *, acquisition: str,
+    revocation_authority_url: str | None, database_url: str, *, acquisition: str,
     previous: RestoreRevocations | None = None,
 ) -> None:
     """Refuse a copied artifact when its installed source proof is no longer current."""
+    authority = require_revocation_authority(revocation_authority_url)
     target = create_readonly_sql_engine(database_url)
     try:
         async with target.connect() as conn:
             installed = await restore_mark_in(conn)
     finally:
         await target.dispose()
-    overlay = await capture_restore_revocations(authority_url(source_url), previous)
+    overlay = await capture_restore_revocations(authority, previous)
     if overlay.digest != installed:
         raise RevocationsUnavailableError("source revocations changed while acquiring the restore")
     if (evidence := current()) is not None:
@@ -113,7 +135,7 @@ async def _same_schema_copy(source_url: str) -> AsyncGenerator[str]:
 @contextlib.asynccontextmanager
 async def sandbox_as_of(
     source_url: str, at: datetime, *, template: str | None = None, name: str | None = None,
-    revocations: RestoreRevocations | None = None,
+    revocations: RestoreRevocations | None = None, revocation_authority_url: str | None = None,
 ) -> AsyncGenerator[tuple[str, SeedReport]]:
     """A fresh sandbox (`sandbox_database`) holding EVERY restorable store as
     it stood at `at` in the source — `nora snapshot --at T`'s seeding, into
@@ -129,8 +151,10 @@ async def sandbox_as_of(
     """
     from nora.subject.sandbox import sandbox_database
 
-    overlay = (revocations if revocations is not None
-               else await capture_restore_revocations(authority_url(source_url)))
+    authority = require_revocation_authority(revocation_authority_url)
+    overlay = revocations
+    if overlay is None:
+        overlay = await capture_restore_revocations(authority)
     if (evidence := current()) is not None:
         evidence.record("revocation.acquired", acquisition="sandbox_open",
                         **overlay.mark.as_revocation_receipt())
@@ -143,5 +167,5 @@ async def sandbox_as_of(
             finally:
                 await source.dispose()
                 await target.dispose()
-        await verify_restored_cut(source_url, url, acquisition="sandbox_copy", previous=overlay)
+        await verify_restored_cut(authority, url, acquisition="sandbox_copy", previous=overlay)
         yield url, report

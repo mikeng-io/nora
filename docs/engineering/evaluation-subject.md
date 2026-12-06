@@ -58,6 +58,12 @@ third-party memory is neither fed nor read.
 For E6, the runner restores each historical cut into a private Postgres
 template and runs the cutover's stored-row registration with the subject's
 policy and identity and the channel directory from `NORA_EVAL_DISCORD_CHANNELS`.
+
+Set `NORA_EVAL_REVOCATION_AUTHORITY_URL` privately for historical cuts.
+It is required for template builds, restores, and indexing. The run plan and
+receipt record the authority's driver, host, port, and database. Build and run
+require the configured authority to match the plan.
+
 The run caches the template by source cut, historical cut, subject commit,
 and digests of policy, identity and the channel snapshot. A template build
 records the cut, registered counts per family, item and aggregate counts,

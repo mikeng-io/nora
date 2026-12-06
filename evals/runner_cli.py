@@ -11,7 +11,7 @@ import sys
 import tomllib
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import yaml
@@ -59,6 +59,7 @@ from nora.subject.eval_evidence import CredentialRedactor, EvidenceError, RunEvi
 from nora.subject.obtain import SubjectSpec, read_eval_credentials, read_eval_model_config
 from nora.subject.sandbox import EvalLockHeldError, close_private_blank_templates, eval_host_lock
 from nora.subject.sandbox_registration import RegisteredTemplates
+from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV
 
 Model = Callable[[web.Request], Awaitable[web.StreamResponse]]
 Diagnostic = Callable[[RestoreCheck, str, Path], bool]
@@ -68,9 +69,11 @@ async def _unavailable_model(_request: web.Request) -> web.StreamResponse:
     raise web.HTTPServiceUnavailable(text="no offline model supplied")
 
 
-def _diagnose(check: RestoreCheck, source_url: str, run_dir: Path, config: Path) -> bool:
+def _diagnose(
+    check: RestoreCheck, source_url: str, run_dir: Path, config: Path, authority: str,
+) -> bool:
     redactor = CredentialRedactor(read_eval_credentials(config))
-    env = os.environ | {"NORA_EVAL_EXCHANGES": str(run_dir)}
+    env = os.environ | {"NORA_EVAL_EXCHANGES": str(run_dir), REVOCATION_AUTHORITY_ENV: authority}
     argv = list(check.argv)
     for index, flag in enumerate(argv[::2]):
         if flag in check.inputs:
@@ -93,6 +96,7 @@ class _Preflight:
     subject: SubjectSpec
     trials: list[tuple[str, Case, int]]
     identity_backend: str
+    revocation_authority_url: str = field(repr=False)
 
 
 class OfflineRun:
@@ -136,6 +140,7 @@ class OfflineRun:
             raise ValueError("embedder dependency changed (URL or fingerprint)")
         if not args.source_url:
             raise ValueError("a source URL is required")
+        authority = plan.verify_revocation_authority(args.revocation_authority_url)
         if await self.read_cut(args.source_url) != plan.source_cut:
             raise ValueError("source cut changed")
         if plan.restore_check is not None:
@@ -152,7 +157,7 @@ class OfflineRun:
         if calibrated != lock:
             raise LockError("judge lock changed during preflight")
         trials.sort(key=lambda trial: "smoke" not in trial[1].tags)
-        return _Preflight(plan, lock, subject, trials, cfg.identity.backend)
+        return _Preflight(plan, lock, subject, trials, cfg.identity.backend, authority)
 
     def _load_trials(
         self, plan: Plan, args: argparse.Namespace,
@@ -195,7 +200,8 @@ class OfflineRun:
         stack = AsyncExitStack()
         templates = RegisteredTemplates(
             stack, source_cut=plan.source_cut.model_dump_json(), code_sha=plan.subject_sha,
-            keep=getattr(args, "keep_templates", False))
+            keep=getattr(args, "keep_templates", False),
+            revocation_authority_url=prepared.revocation_authority_url)
         # The restore diagnostic takes its own eval host lock in a subprocess.
         with eval_host_lock():
             directory.record_sweep(await templates.sweep(args.source_url))
@@ -205,7 +211,8 @@ class OfflineRun:
             try:
                 restored = (self.diagnose(plan.restore_check, args.source_url, directory.path)
                             if self.diagnose is not None else _diagnose(
-                                plan.restore_check, args.source_url, directory.path, args.config))
+                                plan.restore_check, args.source_url, directory.path, args.config,
+                                prepared.revocation_authority_url))
             except (OSError, subprocess.SubprocessError):
                 restored = False
             restore_status = "pass" if restored else "fail"
@@ -239,7 +246,7 @@ class OfflineRun:
             _prefill_capture()
             evidence = RunEvidence(
                 run_id=directory.name, lock_fd=lock_fd, private_root=directory,
-                metadata={"subject_sha": plan.subject_sha},
+                metadata=plan.model_dump(include={"subject_sha", "revocation_authority"}),
                 secrets=secrets,
             )
             records: list[RecordedTrial] = []
@@ -254,6 +261,7 @@ class OfflineRun:
                             model_gateway=gateway,
                             embedder=plan.embedder, computer_scope=computer_scope,
                             registered_templates=templates,
+                            revocation_authority_url=prepared.revocation_authority_url,
                         )
                         records, stopped = await _execute(runner, smoke, rest)
             except EvidenceError as exc:

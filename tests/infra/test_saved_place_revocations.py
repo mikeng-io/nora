@@ -100,7 +100,12 @@ async def test_saved_place_revocation_never_substitutes_other_units_copy(
             assert not await _tool_sees_place(store, persons, registration, "room-a", tool_name)
             assert await _tool_sees_place(store, persons, registration, "room-b", tool_name)
         else:
-            async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+            async with sandbox_as_of(
+                clean_pg_url,
+                cut,
+                revocation_authority_url=clean_pg_url,
+                template=pg_template,
+            ) as (url, _report):
                 held = PresenceStore(create_sql_engine(url), registration=registration)
                 try:
                     assert not await _tool_sees_place(
@@ -140,7 +145,12 @@ async def test_unplaced_saved_place_requires_unique_unit_and_current_visibility(
         await SqlMemoryIntake(engine, registration, graph).forget(
             unit="unit-a", author="miles_novak", targets=(graph_id,), at=_AT,
         )
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
             held = PresenceStore(create_sql_engine(url), registration=registration)
             try:
                 assert not await _tool_sees_place(

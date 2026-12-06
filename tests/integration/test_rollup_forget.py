@@ -43,7 +43,12 @@ async def test_held_daybook_is_unavailable_after_forget(
     intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
     await intake.forget(unit="friends", author="a", targets=("generated-daybook-input-0",), at=cut)
     if mode == "restored":
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _):
             restored = create_sql_engine(url)
             try:
                 await _check_held_daybook(restored, tmp_path, before[1])

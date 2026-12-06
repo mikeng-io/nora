@@ -56,6 +56,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -142,6 +143,7 @@ async def _main(args: argparse.Namespace) -> int:
     from nora.subject.obtain import read_eval_credentials
     from nora.subject.recorded_services import RecordedServices
     from nora.subject.sandbox import eval_host_lock
+    from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV
 
     recording = RecordedServices.load(args.services)
     with eval_host_lock() as lock_fd:
@@ -154,7 +156,9 @@ async def _main(args: argparse.Namespace) -> int:
             secrets=read_eval_credentials(in_force / "config.toml"))
         _prefill_capture()
         with evidence.capture(trace.get_tracer_provider()):
-            async with sandbox_as_of(args.source, at) as (url, report):
+            async with sandbox_as_of(
+                args.source, at, revocation_authority_url=os.environ.get(REVOCATION_AUTHORITY_ENV),
+            ) as (url, report):
                 print(f"restored {sum(report.copied.values())} rows "
                       f"as of {at.isoformat()}")
                 from nora.infra.sql import create_sql_engine

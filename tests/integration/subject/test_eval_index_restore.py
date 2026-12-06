@@ -93,14 +93,14 @@ async def _deferred_forget(url, graph_id=GRAPH_ID):
         await engine.dispose()
 
 
-async def test_post_cut_revocation_blocks_registration_indexing(pg_url, pg_template, tmp_path):
+async def test_template_uses_revocations_from_configured_authority(pg_url, pg_template, tmp_path):
     await _cut_before_registration(pg_url, tmp_path)
     name = make_url(pg_url).database
     async with AsyncExitStack() as stack:
         clone = await stack.enter_async_context(sandbox_database(
-            pg_url, template=name, name=f"{name}_eval", disconnect_template=False,
+            pg_url, template=name, name=f"{name}_history", disconnect_template=False,
         ))
-        templates = RegisteredTemplates(stack)
+        templates = RegisteredTemplates(stack, revocation_authority_url=pg_url)
         with evidence_run(tmp_path) as evidence:
             older = await _request_template(templates, clone, pg_template)
             await _deferred_forget(pg_url)
@@ -142,7 +142,7 @@ async def test_forget_during_copy_refuses_before_registration(pg_url, pg_templat
 
     monkeypatch.setattr(sandbox_restore.snapshot_at, "seed", forget_after_copy)
     async with AsyncExitStack() as stack:
-        templates = RegisteredTemplates(stack)
+        templates = RegisteredTemplates(stack, revocation_authority_url=pg_url)
         with evidence_run(tmp_path) as evidence, pytest.raises(
             EvidenceError, match="revocations changed",
         ):
@@ -167,31 +167,39 @@ async def test_restored_room_rechecks_authority_before_transcript_read(pg_url, p
     async def stale_transcript(**kwargs):
         pytest.fail("read the restored transcript after its source revocations moved")
 
-    async with sandbox_as_of(pg_url, cut, template=pg_template) as (url, _):
+    async with sandbox_as_of(
+        pg_url, cut, revocation_authority_url=pg_url, template=pg_template
+    ) as (url, _):
         await _deferred_forget(pg_url)
         deps = SimpleNamespace(clock=lambda: cut, audit=SimpleNamespace(recent=stale_transcript),
                                media_join=SimpleNamespace(enrich=None))
         subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=url, deps=deps)
         with pytest.raises(ValueError, match="revocations changed"):
-            await restored_room(subject, source_url=pg_url, before_ms=CUT_MS)
+            await restored_room(
+                subject,
+                revocation_authority_url=pg_url,
+                source_url=pg_url,
+                before_ms=CUT_MS,
+            )
 
 
-async def test_index_cache_rechecks_revocation_before_reusing_a_cut(pg_url, pg_template,
-                                                                  monkeypatch):
+async def test_index_cache_rechecks_revocation_before_reusing_a_cut(pg_url, pg_template):
     await _source_message(pg_url)
     name = make_url(pg_url).database
     cache = IndexCache()
     async with AsyncExitStack() as stack:
         cut = await stack.enter_async_context(sandbox_database(
-            pg_url, template=name, name=f"{name}_eval", disconnect_template=False,
+            pg_url, template=name, name=f"{name}_history", disconnect_template=False,
         ))
         target = await stack.enter_async_context(sandbox_database(
             cut, template=make_url(cut).database, disconnect_template=False,
         ))
 
-        async def acquire():
-            return await index_sandbox(target, source_url=cut, model_id=MODEL, cache=cache,
-                                       key="generated-cut", require_vectors=False)
+        async def acquire(authority=pg_url):
+            return await index_sandbox(
+                target, source_url=cut, revocation_authority_url=authority, model_id=MODEL,
+                cache=cache, key="generated-cut", require_vectors=False,
+            )
 
         first = await acquire()
         assert first.coverage.embedded == 1 and not first.reused
@@ -201,18 +209,16 @@ async def test_index_cache_rechecks_revocation_before_reusing_a_cut(pg_url, pg_t
             await acquire()
         assert not cache._entries
         target, _ = await stack.enter_async_context(sandbox_as_of(
-            cut, datetime.fromtimestamp(CUT_MS / 1000, UTC), template=pg_template,
+            cut, datetime.fromtimestamp(CUT_MS / 1000, UTC), revocation_authority_url=pg_url,
+            template=pg_template,
         ))
         after = await acquire()
         assert not after.reused
         assert (after.coverage.embedded, after.coverage.owed, after.coverage.given_up) == (0, 0, 0)
         assert (await acquire()).reused
         unreachable = make_url(pg_url).set(database=f"missing_{uuid4().hex}")
-        monkeypatch.setattr("nora.subject.sandbox_index.authority_url", lambda _: (
-            unreachable.render_as_string(hide_password=False)
-        ))
         with pytest.raises(GraphIndexRefusedError, match="revocation source is unavailable"):
-            await acquire()
+            await acquire(unreachable.render_as_string(hide_password=False))
         assert not cache._entries
 
 
@@ -239,7 +245,9 @@ async def test_restored_visible_message_does_not_expose_its_revoked_edit(pg_url,
             ).values(recorded_at=cut - timedelta(milliseconds=1)))
     finally:
         await engine.dispose()
-    async with sandbox_as_of(pg_url, cut, template=pg_template) as (url, _):
+    async with sandbox_as_of(
+        pg_url, cut, revocation_authority_url=pg_url, template=pg_template
+    ) as (url, _):
         engine = create_sql_engine(url)
         try:
             async with engine.connect() as conn:
@@ -247,7 +255,9 @@ async def test_restored_visible_message_does_not_expose_its_revoked_edit(pg_url,
         finally:
             await engine.dispose()
     await _deferred_forget(pg_url, edit_id)
-    async with sandbox_as_of(pg_url, cut, template=pg_template) as (url, _):
+    async with sandbox_as_of(
+        pg_url, cut, revocation_authority_url=pg_url, template=pg_template
+    ) as (url, _):
         engine = create_sql_engine(url)
         try:
             async with engine.connect() as conn:
@@ -262,7 +272,7 @@ async def test_restored_floor_and_evidence_apply_revocations(pg_url, pg_template
     cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
     scope = RecordQuery((ROOM,), CUT_MS - 2000, CUT_MS + 1, text="copper lens")
     async with AsyncExitStack() as stack:
-        templates = RegisteredTemplates(stack)
+        templates = RegisteredTemplates(stack, revocation_authority_url=pg_url)
         with evidence_run(tmp_path):
             first = await _request_template(templates, pg_url, pg_template)
         before_forget = create_sql_engine(_sibling(pg_url, first))
@@ -328,11 +338,15 @@ async def test_forgotten_outing_before_graph_registration_is_unavailable(pg_url,
             await conn.execute(outing.update().where(outing.c.id == held["id"])
                                .values(valid_to_ms=CUT_MS + 1))
         await engine.dispose()
-        async with sandbox_as_of(pg_url, cut, template=pg_template) as (url, _):
+        async with sandbox_as_of(
+            pg_url, cut, revocation_authority_url=pg_url, template=pg_template
+        ) as (url, _):
             subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=url)
             assert len((await evidence_at(subject, at=cut, outings=(held["id"],))).outings) == 1
         await _deferred_forget(pg_url, graph_id)
-        async with sandbox_as_of(pg_url, cut, template=pg_template) as (url, _):
+        async with sandbox_as_of(
+            pg_url, cut, revocation_authority_url=pg_url, template=pg_template
+        ) as (url, _):
             subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=url)
             with pytest.raises(EvidenceUnavailableError, match="held no rollup_outing row"):
                 await evidence_at(subject, at=cut, outings=(held["id"],))
@@ -401,7 +415,7 @@ async def test_legacy_withdrawal_after_cut_stays_absent(pg_url, pg_template, tmp
             ).values(recorded_at=datetime.fromtimestamp((CUT_MS - 1) / 1000, UTC)))
         await engine.dispose()
         async with AsyncExitStack() as stack:
-            templates = RegisteredTemplates(stack)
+            templates = RegisteredTemplates(stack, revocation_authority_url=pg_url)
             with evidence_run(tmp_path):
                 before = await _request_template(templates, pg_url, pg_template)
                 async with engine.begin() as conn:
@@ -459,7 +473,7 @@ async def test_legacy_withdrawal_after_cut_stays_absent(pg_url, pg_template, tmp
 async def test_zero_legacy_disputes_reuse_an_empty_overlay(pg_url, pg_template, tmp_path):
     await _pre_cutover_source(pg_url)
     async with AsyncExitStack() as stack:
-        templates = RegisteredTemplates(stack)
+        templates = RegisteredTemplates(stack, revocation_authority_url=pg_url)
         with evidence_run(tmp_path) as evidence:
             first = await _request_template(templates, pg_url, pg_template)
             assert await _request_template(templates, pg_url, pg_template) == first
@@ -478,7 +492,7 @@ async def test_zero_legacy_disputes_reuse_an_empty_overlay(pg_url, pg_template, 
 async def test_late_legacy_dispute_refuses_acquisition(pg_url, pg_template, tmp_path):
     await _pre_cutover_source(pg_url)
     async with AsyncExitStack() as stack:
-        templates = RegisteredTemplates(stack)
+        templates = RegisteredTemplates(stack, revocation_authority_url=pg_url)
         with evidence_run(tmp_path) as evidence:
             await _request_template(templates, pg_url, pg_template)
             engine = create_sql_engine(pg_url)
@@ -494,23 +508,6 @@ async def test_late_legacy_dispute_refuses_acquisition(pg_url, pg_template, tmp_
             with pytest.raises(EvidenceError, match="legacy profile dispute mark"):
                 await _request_template(templates, pg_url, pg_template)
         assert [r["kind"] for r in read_events(evidence.path)].count("registration.restored") == 1
-
-
-async def test_unreachable_revocation_source_refuses_cached_cut(
-    pg_url, pg_template, tmp_path, monkeypatch,
-):
-    async with AsyncExitStack() as stack:
-        templates = RegisteredTemplates(stack)
-        with evidence_run(tmp_path):
-            await _request_template(templates, pg_url, pg_template)
-            unreadable = make_url(pg_url).set(database=f"missing_{uuid4().hex}").render_as_string(
-                hide_password=False,
-            )
-            monkeypatch.setattr(
-                "nora.subject.sandbox_registration.authority_url", lambda _: unreadable,
-            )
-            with pytest.raises(EvidenceError, match="current revocation source is unavailable"):
-                await _request_template(templates, pg_url, pg_template)
 
 
 @pytest.fixture(autouse=True)
@@ -638,7 +635,8 @@ async def test_cutover_registration_restores_debrief_transcript_and_reuses_templ
     async with AsyncExitStack() as stack:
         source_cut = await read_source_cut(clean_pg_url)
         templates = RegisteredTemplates(
-            stack, source_cut=source_cut.model_dump_json(), code_sha="a" * 40)
+            stack, source_cut=source_cut.model_dump_json(), code_sha="a" * 40,
+            revocation_authority_url=clean_pg_url)
         run = runner(clean_pg_url, pg_template, model, tmp_path, registered_templates=templates)
         drive = run._drive
 

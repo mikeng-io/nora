@@ -653,7 +653,9 @@ def evidence_exchanges(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return exchanges
 
 
-async def index_replay_sandbox(subject: Any, *, source_url: str) -> SandboxIndex:
+async def index_replay_sandbox(
+    subject: Any, *, source_url: str, revocation_authority_url: str | None = None,
+) -> SandboxIndex:
     """Build the derived substrate a recorded-wake replay needs.
 
     `sandbox_as_of` restores no derived row (`nora.infra.sql.history.NOT_RESTORED`).
@@ -666,7 +668,7 @@ async def index_replay_sandbox(subject: Any, *, source_url: str) -> SandboxIndex
         await check_served_model(index.embedder_url, index.embedder_model)
     return await index_sandbox(
         subject.database_url,
-        source_url=source_url,
+        source_url=source_url, revocation_authority_url=revocation_authority_url,
         model_id=subject.cfg.memory.index.embedder_model,
         require_vectors=index.embed,
     )

@@ -10,6 +10,7 @@ from typing import Any
 
 from evals.measurement import MEASURES
 from evals.rebuilt.grading import DEFAULT_JUDGE_MODEL, DEFAULT_SAMPLES
+from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV
 
 BUDGET_MINUTES = 60
 
@@ -117,6 +118,7 @@ def eval_parser() -> argparse.ArgumentParser:
              "credentials (process env > .env > secret.toml). "
              "A name that is not a clone's is refused.",
     )
+    ap.set_defaults(revocation_authority_url=os.environ.get(REVOCATION_AUTHORITY_ENV))
     ap.add_argument(
         "--deployment-config",
         default=os.environ.get("NORA_CONFIG")

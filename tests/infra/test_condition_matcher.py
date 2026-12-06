@@ -267,7 +267,12 @@ async def test_forgotten_witness_cannot_settle_condition(
     if mode == "live":
         await check(engine)
     else:
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
             held = create_sql_engine(url)
             try:
                 await check(held)

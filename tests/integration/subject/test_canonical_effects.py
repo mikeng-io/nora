@@ -92,7 +92,12 @@ async def test_journey_evidence_omits_forgotten_delivery(
         unit=UNIT, author=PERSON, targets=("forgotten-delivery",), at=AT,
     )
     if mode == "restored":
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
             after = str(await evidence(url))
     else:
         after = str(await evidence(clean_pg_url))
@@ -129,7 +134,12 @@ async def test_journey_startup_does_not_adopt_forgotten_messages(
             assert dict(rows.all()) == {keys[0]: None, keys[1]: person.person_id}
 
     if mode == "restored":
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
             restored = create_sql_engine(url)
             try:
                 await adopt(restored)
