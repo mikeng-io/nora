@@ -140,6 +140,7 @@ class JourneyState:
                 copied=dict(report.copied) if report is not None else {},
                 orphaned=dict(report.orphaned) if report is not None else {},
                 history_rows=report.history_rows if report is not None else 0,
+                replay_readiness=report.replay_readiness if report is not None else None,
                 room_message_ids=sorted(restored))
 
 

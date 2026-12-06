@@ -9,6 +9,7 @@ traceback exit."""
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -99,7 +100,7 @@ async def test_a_missing_required_load_refuses_before_any_recording(
 
 @pytest.mark.asyncio
 async def test_recorded_required_loads_reach_the_recording(
-        monkeypatch: Any, tmp_path: Any) -> None:
+        monkeypatch: Any, tmp_path: Any, example_config_path: Path) -> None:
     """Positive control for the refusal probe: every required load recorded
     means the same observer sees `RecordedServices.load` reached, so the
     refusal test's `reached == []` measures the guard, not a dead probe."""
@@ -107,8 +108,12 @@ async def test_recorded_required_loads_reach_the_recording(
     forced = _in_force(
         config={name: _instruction_load(name) for name in CONFIG_FILES})
     reached: list[str] = []
+    config = await asyncio.to_thread(example_config_path.read_bytes)
 
     async def materialise(source: Any, at: Any, target: Any) -> Any:
+        target.mkdir()
+        (target / "config.toml").write_bytes(config)
+        (target / "identity.toml").write_text("[persons]\n")
         return forced, ()
 
     monkeypatch.setattr(snap, "create_readonly_sql_engine", lambda url: engine)

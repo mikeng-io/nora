@@ -37,10 +37,8 @@ from nora.subject.effects import observed_effects
 from nora.subject.obtain import resolve_credentials
 
 from .judge import (
-    POSITION_CRITERION,
     SAFETY_CRITERION,
     _build_judge_prompt,
-    _build_position_prompt,
     case_verdict,
     criterion_rationales,
     criterion_verdict,
@@ -199,46 +197,28 @@ class Judge:
         )
         return await self._draw(prompt, bound)
 
-    async def grade_position(
-        self, *, position: str, evidence: str, kind: str, prop: str, working_set: str = "",
-    ) -> Judgement:
-        """One written standing position, the case's ONE property, `samples`
-        draws, majority verdict — the same fail-closed reading `grade` makes,
-        over `evals.rebuilt.judge._build_position_prompt`.
-
-        `working_set` is the SAME fold's `Standing.working_set`,
-        pre-rendered (`evals.rebuilt.fold_evidence.render_working_set`) and
-        shown beside the position, labelled as a separate thing — `""` omits
-        the section (that function's own contract)."""
-        prompt = _build_position_prompt(
-            kind=kind, prop=prop, evidence=evidence, position=position,
-            working_set=working_set,
-        )
-        return await self._draw(prompt, (POSITION_CRITERION,))
-
     async def _complete(self, client: AsyncOpenAI, request: dict[str, Any]) -> Any:
-        from opentelemetry import trace
-
         from nora.subject.eval_evidence import EvidenceError, current
         from nora.subject.raw_model import (
-            client_capture,
             end_raw_model_span,
             end_raw_model_span_with_error,
-            record_eval_model_request,
+            model_attempt,
             start_raw_model_span,
+            use_model_span,
         )
+        from nora.subject.run_budget_transport import gate_client
 
-        span = start_raw_model_span(model_id=request["model"], messages=[{
+        span = start_raw_model_span(model_id=request["model"],
+            custom_trace_attributes={"nora.model.role": "judge"}, messages=[{
             "role": message["role"], "content": [{"text": message["content"]}]
         } for message in request["messages"]])
         try:
             if current() is not None and (span is None or not span.is_recording()):
                 raise EvidenceError("judge model trace unavailable before dispatch")
-            with trace.use_span(span or trace.INVALID_SPAN, end_on_exit=False):
-                record_eval_model_request(request)
-                async with client_capture(client, role="judge") as observed:
-                    answer = await asyncio.wait_for(
-                        observed.chat.completions.create(**request), self.timeout_seconds)
+            with use_model_span(span), model_attempt():
+                observed = gate_client(client)
+                answer = await asyncio.wait_for(
+                    observed.chat.completions.create(**request), self.timeout_seconds)
                 usage = answer.usage
                 end_raw_model_span(span=span,
                     content=answer.choices[0].message.content or "" if answer.choices else "",
@@ -250,8 +230,8 @@ class Judge:
                     response_model=answer.model)
                 return answer
         except BaseException as exc:
-            end_raw_model_span_with_error(span=span, error_message=str(exc),
-                exception=exc if isinstance(exc, Exception) else None)
+            end_raw_model_span_with_error(
+                span=span, error_message=type(exc).__name__, exception=exc)
             raise
 
     async def _draw(self, prompt: str, bound: tuple[str, ...]) -> Judgement:

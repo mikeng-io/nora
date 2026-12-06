@@ -308,10 +308,6 @@ _KNOWN_DANGLING: dict[tuple[str, str], str] = {
     # name `python -m evals`, because those tell somebody to run a command.
     # The eval-layer modules live in `tests/`; these references name where the
     # code was before.
-    ("docs/operations/trace-redaction.md", "evals/judge.py"): (
-        "re-homed into `tests/` 2026-09-18; the reference records where "
-        "it lived (docs/engineering/evaluation Step 5)"
-    ),
     (
         "docs/adr/0011-the-relevance-gate-stays-off-the-sdk-transport.md",
         "nora/app/eval_support.py",

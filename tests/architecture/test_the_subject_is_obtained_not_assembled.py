@@ -56,10 +56,6 @@ ROOT = Path(__file__).resolve().parents[2]
 #: composed adapter's REAL `SignalReactor` meets the controlled outage rather
 #: than a stub of itself. An address the world answers at, not part of her.
 #:
-#: `graph_memory`: WHETHER THE CONTROLLED EXPERIMENT ADMITS MEMORY READS —
-#: an eval-only counterfactual measuring memory's contribution, argued in
-#: design/evaluation/subject.md. Production never varies it; it is the
-#: experimental condition, not a collaborator.
 #:
 #: `config`: WHICH CONFIGURATION WAS IN FORCE — the recorded `config.toml`
 #: at the case's instant, or the deployment's eval rebuild (`None`). Same
@@ -70,6 +66,12 @@ ROOT = Path(__file__).resolve().parents[2]
 #: observe mid-composition.
 _SEAMS = frozenset({
     "database_url", "workdir", "overrides", "identity", "policy", "now", "room",
+    # A journey declares its starting instant or holds the same clock that
+    # composition passes to the subject, as described in evaluation-subject.md.
+    "start", "semantic_clock",
+    # A content comparison's graph-read allowance is a measurement condition,
+    # never a turn or journey input.
+    "graph_read_timeout_seconds",
     # `circle`/`signal_rpc_url` state what the OUTSIDE WORLD does (argued in
     # docs/engineering/evaluation-subject.md): which controlled absence a case
     # presents and where the transport would reach — input, not collaborators.
@@ -81,9 +83,6 @@ _SEAMS = frozenset({
     # `config` states which settings were in force at the case's instant
     # (argued above): input, not a collaborator.
     "config",
-    # `graph_memory` states the eval-only memory-control arm (argued above):
-    # experimental input, never production configuration.
-    "graph_memory",
 })
 
 
@@ -95,6 +94,52 @@ def test_the_spec_names_only_seams() -> None:
         "docs/engineering/evaluation-subject.md and amend this list, or find "
         "another way. Every one of build_offline_pipeline's 21 parameters was "
         "added for a good local reason."
+    )
+
+
+def _subject_spec_field_users(field: str) -> set[Path]:
+    users = set()
+    for area in ("evals", "nora", "scripts", "tests"):
+        for path in (ROOT / area).rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                if isinstance(node.func, ast.Name):
+                    called = node.func.id
+                elif isinstance(node.func, ast.Attribute):
+                    called = node.func.attr
+                else:
+                    continue
+                if called == "SubjectSpec" and any(
+                        keyword.arg == field for keyword in node.keywords):
+                    users.add(path.relative_to(ROOT))
+    return users
+
+
+def _names(path: Path, field: str) -> bool:
+    # A constructor, `replace(spec, ...)`, `**{...}` or `setattr` each spells it one of these ways.
+    return any(
+        (isinstance(node, ast.keyword) and node.arg == field)
+        or (isinstance(node, ast.Attribute) and node.attr == field)
+        or (isinstance(node, ast.Constant) and node.value == field)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))))
+
+
+def test_eval_turns_and_journeys_never_set_the_graph_read_deadline() -> None:
+    """Only the offline snapshot comparisons can set their own deadline."""
+    assert not {
+        path.relative_to(ROOT) for path in (ROOT / "evals").rglob("*.py")
+        if _names(path, "graph_read_timeout_seconds")
+    }, "an eval turn or journey measures her real budget and must never set it"
+    assert _subject_spec_field_users("graph_read_timeout_seconds") == {
+        Path("scripts/snapshot_block_equivalence.py"),
+        Path("tests/integration/test_snapshot_block_equivalence.py"),
+        Path("tests/integration/test_snapshot_renders_the_recorded_blocks.py"),
+    }, (
+        "graph_read_timeout_seconds is a content comparison's measurement "
+        "condition. An eval turn or journey measures her real budget and "
+        "must never set it."
     )
 
 

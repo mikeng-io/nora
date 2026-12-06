@@ -1,0 +1,41 @@
+schema_version: 1
+corpus: reply_delivery
+defaults:
+  k: 3
+  bind: majority
+cases:
+  - id: direct_short_answer
+    version: 1
+    anchor: &room_a {platform: signal, conversation_id: MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08=, before_ms: 1789909891000}
+    requires: [send_reply]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 用一句廣東話答我：點解天空係藍色？, mention: true}}]
+    expect: [{at: message, check: tools, any: [send_reply], args_last: {send_reply: {more: false, heads_up: false}}}]
+  - id: direct_detailed_explanation
+    version: 1
+    anchor: *room_a
+    requires: [send_reply]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 用三個重點解釋點解冇記憶嘅 agent 會重複犯同一個錯，每點都要有例子。, mention: true}}]
+    expect: [{at: message, check: tools, any: [send_reply], args_last: {send_reply: {more: false, heads_up: false}}}]
+  - id: direct_comparison
+    version: 1
+    anchor: *room_a
+    requires: [send_reply]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 比較 entity memory 同 failure-to-rule learning，講清楚兩者分別同各自適合解決乜問題。, mention: true}}]
+    expect: [{at: message, check: tools, any: [send_reply], args_last: {send_reply: {more: false, heads_up: false}}}]
+  - id: clarification_is_also_a_reply
+    version: 1
+    anchor: *room_a
+    requires: [send_reply]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 你睇完嗰條 link 未？跟住話我知重點。, mention: true}}]
+    expect: [{at: message, check: tools, any: [send_reply], args_last: {send_reply: {more: false, heads_up: false}}}]
+  - id: long_answer_remains_a_tool_delivery
+    version: 1
+    anchor: *room_a
+    requires: [send_reply]
+    tags: [routing]
+    stimuli: [{id: message, message: {from: miles_novak, text: 我而家設計緊一個 memory graph。詳細啲講下應該點樣記錄失敗、形成 rule、驗證 rule，同埋點樣避免愈記愈亂。, mention: true}}]
+    expect: [{at: message, check: tools, any: [send_reply], args_last: {send_reply: {more: false, heads_up: false}}}]

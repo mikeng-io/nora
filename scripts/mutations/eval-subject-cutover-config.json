@@ -1,0 +1,37 @@
+[
+  {
+    "name": "the retired culture budget is removed even though the schema accepts it",
+    "file": "evals/subject_config.py",
+    "old": "    \"dreamer.budgets.culture\",\n",
+    "new": "",
+    "target": "tests/unit/test_eval_subject_cutover.py::test_cutover_removes_exactly_the_retired_paths"
+  },
+  {
+    "name": "the cutover list cannot discard a surviving model setting",
+    "file": "evals/subject_config.py",
+    "old": "    \"model_routes.context_filter\",\n",
+    "new": "    \"model_routes.context_filter\",\n    \"llm.reasoning_effort\",\n",
+    "target": "tests/unit/test_eval_subject_cutover.py::test_cutover_removes_exactly_the_retired_paths"
+  },
+  {
+    "name": "the deployment schema is checked before telemetry settings are isolated",
+    "file": "evals/subject_config.py",
+    "old": "    validate_config(tree, base=deployment.parent)\n",
+    "new": "",
+    "target": "tests/unit/test_eval_subject_cutover.py::test_cutover_refuses_before_writing[config-obs.tracing.unlisted]"
+  },
+  {
+    "name": "assigning the lock can change the effective route independence verdict",
+    "file": "evals/subject_config.py",
+    "old": "    validate_lesson_judge(cfg, subject_model=subject_model)",
+    "new": "    validate_lesson_judge(cfg, subject_model=None)",
+    "target": "tests/unit/test_eval_subject_cutover.py::test_assigned_lock_subject_can_make_the_lesson_check_collide"
+  },
+  {
+    "name": "historical configs need the same named removals before block comparison",
+    "file": "evals/subject_config.py",
+    "old": "    tree, changed = _cutover_config(config.read_text(encoding=\"utf-8\"))",
+    "new": "    tree, changed = _load_toml(config.read_text(encoding=\"utf-8\"), \"config.toml\"), set()",
+    "target": "tests/integration/test_snapshot_block_equivalence.py::test_the_block_gate_only_drops_named_historical_settings[retired]"
+  }
+]

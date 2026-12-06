@@ -131,6 +131,11 @@ def _configure_generated_deployment(tmp_path, monkeypatch, pg_admin, pg_template
     with psycopg.connect(admin_url, autocommit=True) as conn:
         conn.execute('DROP DATABASE IF EXISTS "generated_eval" WITH (FORCE)')
         conn.execute('CREATE DATABASE "generated_eval"')
+        # The synthetic source of current revocations for the historical clone.
+        conn.execute('DROP DATABASE IF EXISTS "generated" WITH (FORCE)')
+        conn.execute(psycopg.sql.SQL('CREATE DATABASE "generated" TEMPLATE {}').format(
+            psycopg.sql.Identifier(pg_template),
+        ))
     source_url = (f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
                   f"@{pg_admin.host}:{pg_admin.port}/generated_eval")
     run_migrations(source_url)

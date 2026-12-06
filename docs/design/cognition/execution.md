@@ -97,10 +97,14 @@ is no separate self-wake.
 ## Replaying history
 
 A wake pass over history runs in source-time order with the instant of
-its evidence as its clock. It reads only what existed then, proposes
+its evidence as its clock. It reads only what existed then and may still be
+read now ([query engine](query-engine.md#past-time)), proposes
 understanding only, and never creates present-day intentions, lessons or
 sends. A replay that closes records one receipt naming the exact inputs it
-observed; a failed replay records none and never takes a live slot.
+observed; a failed replay records none and never takes a live slot. Replay
+starts a wake only from items that would stimulate a live one
+([observation](observation.md)); source health is read as context, never as a
+replay's reason to wake.
 
 ## Time
 

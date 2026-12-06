@@ -87,6 +87,26 @@ def test_a_detached_span_does_not_take_another_rooms_session(rig):
     assert "session.id" not in _attrs(exporter)["detached"]
 
 
+def test_a_detached_trace_keeps_local_eval_custody():
+    """`attached(None)` starts a new trace but carries the private eval recorder."""
+    from opentelemetry import baggage
+    from opentelemetry import context as otel_context
+
+    from nora.obs.tracing import EVAL_EVIDENCE_KEY, attached
+
+    def evidence():
+        return None
+
+    parent = otel_context.set_value(EVAL_EVIDENCE_KEY, evidence)
+    token = otel_context.attach(parent)
+    try:
+        with attached(None):
+            assert otel_context.get_value(EVAL_EVIDENCE_KEY) is evidence
+            assert baggage.get_baggage("nora.eval.capture") == "true"
+    finally:
+        otel_context.detach(token)
+
+
 def test_a_span_with_no_conversation_gets_no_session(rig):
     tracer, exporter = rig
     with tracer.start_as_current_span("dream:culture"):
@@ -164,14 +184,17 @@ def test_the_provider_that_setup_registers_carries_the_processor(monkeypatch):
     registered: list[TracerProvider] = []
     monkeypatch.setattr(telemetry.trace, "set_tracer_provider", registered.append, raising=True)
     telemetry.setup_agent_tracing(
-        sampler=build_sampler(), service_name="nora", exporter="otlp_http",
-        endpoint="http://127.0.0.1:1/v1/traces", headers_env="",
+        sampler=build_sampler(), service_name="nora", exporter="console",
+        endpoint="", headers_env="",
     )
     exporter = InMemorySpanExporter()
     provider = registered[0]
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
-    with provider.get_tracer("t").start_as_current_span(
-        "engagement", attributes={"nora.conversation_id": "g1/c2"},
-    ):
-        pass
-    assert _attrs(exporter)["engagement"]["session.id"] == "g1/c2"
+    try:
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+        with provider.get_tracer("t").start_as_current_span(
+            "engagement", attributes={"nora.conversation_id": "g1/c2"},
+        ):
+            pass
+        assert _attrs(exporter)["engagement"]["session.id"] == "g1/c2"
+    finally:
+        provider.shutdown()

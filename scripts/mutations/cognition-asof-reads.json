@@ -45,8 +45,8 @@
   {
     "name": "record_query's delete fold is unbounded (a deleted message's words match `text` at T)",
     "file": "nora/infra/sql/record_query.py",
-    "old": "            delete_seen = [MESSAGE_DELETE.c.message_id == MESSAGES.c.id]\n            if as_of_ms is not None:\n                edit_seen.append(MESSAGE_EDIT.c.ts <= as_of_ms)\n                delete_seen.append(MESSAGE_DELETE.c.ts <= as_of_ms)",
-    "new": "            delete_seen = [MESSAGE_DELETE.c.message_id == MESSAGES.c.id]",
+    "old": "            delete_seen = [\n                MESSAGE_DELETE.c.message_id == MESSAGES.c.id,\n                graph_visible(MESSAGE_DELETE, unit=MESSAGES.c.unit),\n            ]\n            if as_of_ms is not None:\n                edit_seen.append(MESSAGE_EDIT.c.ts <= as_of_ms)\n                delete_seen.append(MESSAGE_DELETE.c.ts <= as_of_ms)",
+    "new": "            delete_seen = [\n                MESSAGE_DELETE.c.message_id == MESSAGES.c.id,\n                graph_visible(MESSAGE_DELETE, unit=MESSAGES.c.unit),\n            ]\n            if as_of_ms is not None:\n                edit_seen.append(MESSAGE_EDIT.c.ts <= as_of_ms)",
     "target": "tests/infra/test_record_query.py::test_a_text_match_as_of_an_instant_still_finds_a_message_deleted_after_it"
   },
   {

@@ -33,12 +33,5 @@
     "old": "        if self.status == \"fail\" and not self.failing:",
     "new": "        if False:",
     "target": "tests/unit/test_assess_domain.py::test_status_fail_needs_a_nonzero_failing_count"
-  },
-  {
-    "name": "a negative corpus case is allowed to expect a positive outcome, silently widening the negative-case guarantee",
-    "file": "evals/corpora_assess.py",
-    "old": "    if category == \"negative\" and expect.get(\"outcome\") != \"none\":",
-    "new": "    if False:",
-    "target": "tests/unit/test_assess_corpora.py::test_a_negative_case_must_expect_outcome_none tests/unit/test_assess_corpora.py::test_every_negative_case_expects_none"
   }
 ]

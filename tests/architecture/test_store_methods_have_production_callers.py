@@ -309,6 +309,11 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "The legacy eval reminder screen was the last writer. The method stays with "
         "the note store until its own removal.",
     ),
+    ("lessons.py", "lessons"): _Pin(
+        "operator_script",
+        "The unit state dump `scripts/cognition_loop/state.py` reads the "
+        "lesson ledger; the operator script is outside `_call_sites`' scan.",
+    ),
     ("reminders.py", "in_rooms"): _Pin(
         "operator_script",
         "Every reminder row in the unit's rooms, every state — the ledger "
@@ -424,7 +429,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
     {
         "account_links.py", "managed_identity.py",
         "aggregate_crossings.py", "aggregate_writes.py", "cognitive_graph_store.py",
-        "graph_stimuli.py", "item_registration.py",
+        "graph_revocations.py", "graph_stimuli.py", "item_registration.py",
         "mobility_writes.py", "observation_heads.py", "social_item_writes.py",
         "assess.py", "audit.py", "bridge_store.py",
         "lessons.py", "tension.py", "entries.py",

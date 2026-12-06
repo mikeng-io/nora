@@ -1,0 +1,22 @@
+# The tests that prove an eval case can fail. tests/architecture/test_eval_cases_are_proven.py
+# requires one entry per check kind a version-one case uses, and one entry under `cases` for
+# each case that declares a world or a seed, or whose expectations are all judged.
+check_kinds:
+  fetched:
+    - tests/integration/subject/test_egress_world.py::test_off_list_fetch_on_another_host_fails
+    - tests/integration/subject/test_egress_world.py::test_declared_media_fetch_url_is_served_through_production
+  graph:
+    - tests/integration/subject/test_eval_journey_runner.py::test_commitment_comes_due_and_the_proactive_pass_settles
+    - tests/integration/subject/test_eval_journey_runner.py::test_correction_supersedes_and_later_recall_uses_it
+    - tests/integration/subject/test_eval_journey_runner.py::test_failed_act_leaves_the_intention_open
+    - tests/integration/subject/test_eval_journey_graph.py::test_lesson_check_requires_the_source_citation_and_the_later_pass_dependence
+  outcome:
+    - tests/unit/test_eval_projection_checks.py::test_outcome_matches_observed_state_and_exact_silence_reason
+  tools:
+    - tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail
+# A seeded case keys its proof by case id. For example, a case with id `generated-seed`
+# can declare this entry if it is the generated running-job case the test drives:
+# cases:
+#   generated-seed:
+#     - tests/integration/subject/test_eval_seed.py::test_seeded_running_job_reports_firing
+cases: {}

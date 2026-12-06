@@ -28,7 +28,8 @@ from nora.instructions.dreamer import OBJECTIVE_TAG
 from nora.platform.bridge.service import DurableActionService, action_http_status, action_response
 from nora.platform.signal.react import SignalReactor
 from nora.platform.signal.send import SignalSender
-from nora.subject.environment import IsolatedServices
+from nora.subject.case_world import CaseWorld
+from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
 from nora.subject.eval_evidence import current
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import SubjectSpec, build_config
@@ -38,6 +39,17 @@ from nora.testing.signal_daemon import FakeSignalDaemon
 
 if TYPE_CHECKING:
     from nora.config import Config
+
+
+class _JourneyEnvironment(IsolatedServices):
+    def _boundary_error(self) -> BoundaryEvidenceError | None:
+        denied = super()._boundary_error()
+        if not self.unavailable_hits:
+            return denied
+        return BoundaryEvidenceError(
+            (*(denied.boundary_causes if denied else ()), "external_response_unavailable"),
+            (*self._denial_diagnostics(), "unavailable_response:undetailed"),
+        )
 
 
 def make_causal_protocol(cfg: Config) -> CausalProtocol:
@@ -244,7 +256,7 @@ class JourneyServices:
                  identity: str = "", overrides: dict[str, Any] | None = None,
                  judge_models: tuple[str, str] = ("generated-a", "generated-b"),
                  model_gateway: ModelGateway | None = None,
-                 external: RecordedServices | None = None,
+                 external: RecordedServices | CaseWorld | None = None,
                  generated_bindings: tuple[str, ...] = ()) -> None:
         self.policy, self.room, self.identity = policy, room, identity
         self._overrides = dict(overrides or {})
@@ -283,12 +295,12 @@ class JourneyServices:
         return {**self._overrides, "obs.metrics.port": 0}
 
     def subject_spec(self, database_url: str, environment: IsolatedServices,
-                     *, workdir: Path) -> SubjectSpec:
+                     *, workdir: Path, start: Any = None) -> SubjectSpec:
         """The case's own `SubjectSpec`, from the same inputs the world read."""
         return SubjectSpec(
             database_url=database_url, workdir=workdir, room=self.room,
             policy=self.policy, identity=self.identity, overrides=self.overrides(),
-            environment=environment)
+            environment=environment, start=start)
 
     def wire_actions(self, runtime: Any, environment: IsolatedServices) -> None:
         """Bind the real `DurableActionService` once the composed runtime exists."""
@@ -318,13 +330,16 @@ class JourneyServices:
         async def read(request):
             return web.json_response({
                 "/v1/self": {"primary": "generated-self", "aliases": []},
-                "/v1/groups": [{"id": "g1", "members": [["+852111"]]}],
                 "/v1/health": {"ok": True},
             }[request.path])
 
-        for path in ("/v1/self", "/v1/groups", "/v1/health"):
+        for path in ("/v1/self", "/v1/health"):
             application.router.add_get(path, read)
         self._action_routes(application)
+        if self.daemon is None:
+            raise RuntimeError("journey world bridge is unbound")
+        self.daemon.groups = [{"id": "g1", "members": [{"number": "+852111"}]}]
+        application.router.add_post("/v1/reads", self.daemon.bridge_read)
         return application
 
     def _declared_config(self, database_url: str, workdir: Path) -> Any:
@@ -349,6 +364,8 @@ class JourneyServices:
         cfg = self._declared_config(database_url, declared)
         self.daemon = FakeSignalDaemon(sent_at_ms=int(time.time() * 1000))
         playback = self.external.playback() if self.external is not None else None
+        if isinstance(self.external, CaseWorld) and playback is not None:
+            self.external.request_log = playback.request_log
         if playback is None:
             apps = {"platforms.signal.base_url": self._bridge_app()}
         else:
@@ -358,9 +375,12 @@ class JourneyServices:
                 if name == signal:
                     self._action_routes(app)
 
-            recorded = playback.applications(before=before)
-            apps = {binding: recorded[name]
-                    for binding, name in playback.bindings.items()}
+            if isinstance(self.external, CaseWorld):
+                apps = playback.applications(before=before)
+            else:
+                recorded = playback.applications(before=before)
+                apps = {binding: recorded[name]
+                        for binding, name in playback.bindings.items()}
             if "platforms.signal.base_url" in self.generated_bindings:
                 apps["platforms.signal.base_url"] = self._bridge_app()
             if signal is None and "platforms.signal.base_url" not in self.generated_bindings:
@@ -393,8 +413,9 @@ class JourneyServices:
             model.router.add_post("/v1/chat/completions", respond)
             apps["llm.base_url"] = model
             apps.update({f"providers.{name}.base_url": model for name in cfg.providers})
-        environment = IsolatedServices(
+        environment = _JourneyEnvironment(
             database_url=database_url, applications=apps, redis=redis,
+            promote_denials=isinstance(self.external, CaseWorld),
             model_gateway=self.model_gateway)
         if playback is not None:
             playback.bind(environment)

@@ -326,7 +326,7 @@ async def _insert(
 ) -> bool:
     kind = str(table.name)
     register = insert(REGISTRY).values(
-        id=graph_id, unit=values["unit"], kind=kind,
+        id=graph_id, unit=values["unit"], kind=kind, table_name=table.name,
     ).on_conflict_do_nothing(index_elements=[REGISTRY.c.id, REGISTRY.c.unit])
     if await conn.scalar(register.returning(REGISTRY.c.id)) is None:
         return False

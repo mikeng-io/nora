@@ -90,9 +90,6 @@ class OfflineSubjectServices:
         async def identity(_request: web.Request) -> web.Response:
             return web.json_response({"primary": "generated-self", "aliases": []})
 
-        async def groups(_request: web.Request) -> web.Response:
-            return web.json_response(daemon.groups)
-
         async def health(_request: web.Request) -> web.Response:
             return web.json_response({"ok": True})
 
@@ -122,7 +119,7 @@ class OfflineSubjectServices:
 
         bridge.router.add_post("/api/v1/rpc", signal_rpc)
         bridge.router.add_get("/v1/self", identity)
-        bridge.router.add_get("/v1/groups", groups)
+        bridge.router.add_post("/v1/reads", daemon.bridge_read)
         bridge.router.add_get("/v1/health", health)
         bridge.router.add_post("/v1/actions", action)
         async with IsolatedServices(database_url=database_url, redis=redis, applications={
@@ -186,13 +183,13 @@ def dated(
 async def embed_graph_source(url: str) -> int:
     """Give a generated eval source the graph-search vectors production's
     backfill would hold, through the real projection queue. Returns the
-    number of vectors written; zero means the fixture proved nothing."""
+    number of vectors held; zero means the fixture proved nothing."""
     import sqlalchemy as sa
 
     from nora.config import MemoryIndexConfig
     from nora.infra.embedder import fingerprint
     from nora.infra.sql import create_sql_engine, graph_search_embed
-    from nora.infra.sql.cognitive_graph_schema import REGISTRY
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
     from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
     from nora.memory.wire import rebuild_graph_search
 
@@ -211,9 +208,14 @@ async def embed_graph_source(url: str) -> int:
                 written += int(await graph_search_embed.store(
                     conn, item, vector=vector, now_ms=1, model=model,
                 ))
+        async with engine.connect() as conn:
+            held = await conn.scalar(sa.select(sa.func.count()).select_from(
+                REGISTRY.join(GRAPH_SEARCH, (REGISTRY.c.id == GRAPH_SEARCH.c.graph_id)
+                              & (REGISTRY.c.unit == GRAPH_SEARCH.c.unit))
+            ).where(GRAPH_SEARCH.c.embedding.is_not(None)))
     finally:
         await engine.dispose()
-    return written
+    return int(held or 0)
 
 
 async def seed_source(
@@ -278,6 +280,9 @@ async def seed_source(
                 )
         finally:
             await engine.dispose()
+    embedded = await embed_graph_source(url)
+    if transcript and embedded == 0:
+        raise ValueError("seeded source produced no graph-search vector")
     return Source(
         url=url, room=room, before_ms=before_ms, policy=policy, identity=identity,
         template=template,

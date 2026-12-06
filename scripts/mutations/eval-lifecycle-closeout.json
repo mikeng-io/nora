@@ -1,0 +1,51 @@
+[
+  {
+    "name": "calibration lookup uses the run evidence root",
+    "file": "evals/runner_cli.py",
+    "old": "evidence_root=calibration_evidence_root().expanduser(),",
+    "new": "evidence_root=args.evidence_root,",
+    "target": "tests/unit/test_eval_runner_cli.py::test_cli_lock_preflight_reads_calibration_root_and_requires_approval"
+  },
+  {
+    "name": "receipt content identity is unchecked",
+    "file": "evals/judge_lock.py",
+    "old": "    if receipt.get(\"receipt_id\") != receipt_id or receipt_content_id(receipt) != receipt_id:",
+    "new": "    if False:",
+    "target": "tests/unit/test_judge_lock.py::test_activation_refuses_a_mismatched_calibration_receipt"
+  },
+  {
+    "name": "activation accepts receipts from a different judge contract or set",
+    "file": "evals/judge_lock.py",
+    "old": "    if (receipt.get(\"judge_version\") != version\n            or receipt.get(\"calibration_set_digest\") != set_digest):",
+    "new": "    if False:",
+    "target": "tests/unit/test_judge_lock.py::test_activation_refuses_a_mismatched_calibration_receipt"
+  },
+  {
+    "name": "the judge version reads the legacy rubric instead of the canonical registry",
+    "file": "evals/judge_lock.py",
+    "old": "(EVALS_ROOT / \"rubrics.yaml\").read_bytes()",
+    "new": "(EVALS_ROOT / \"rebuilt\" / \"rubric.py\").read_bytes()",
+    "target": "tests/unit/test_judge_lock.py::test_version_reads_the_canonical_rubric_from_disk"
+  },
+  {
+    "name": "missing or matching subject identity leaves the trial valid",
+    "file": "evals/runner.py",
+    "old": "                if identity_error is not None:\n                    trial = replace(trial, verdict=ERROR, subject_identity_error=identity_error)",
+    "new": "                pass",
+    "target": "tests/unit/test_eval_runner_cli.py::test_smoke_receipt_checks_subject_served_identity"
+  },
+  {
+    "name": "the planning estimate omits advances",
+    "file": "evals/plan.py",
+    "old": "stimulus.message is not None or stimulus.advance is not None",
+    "new": "stimulus.message is not None",
+    "target": "tests/unit/test_eval_runner_cli.py::test_planning_estimate_counts_message_advance_and_judged_row_per_trial"
+  },
+  {
+    "name": "live planning admits the implicit request cap",
+    "file": "evals/plan.py",
+    "old": "        if args.live and args.max_requests is None:",
+    "new": "        if False:",
+    "target": "tests/unit/test_eval_runner_cli.py::test_live_plan_requires_request_cap_before_reading_source_cut"
+  }
+]

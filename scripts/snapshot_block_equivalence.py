@@ -65,11 +65,13 @@ import sqlalchemy as sa
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from evals.backbone import _close, _prefill_capture
+from evals.subject_config import CutoverError, cutover_restored_files
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql import create_readonly_sql_engine
 from nora.infra.sql.snapshot_at import materialise
 from nora.subject import SubjectSpec, obtain, sandbox_as_of
 from nora.subject.as_of import blocks_of, compare_blocks, render_tag_blocks
+from nora.subject.config_schema import ConfigError, PersonsError
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -77,6 +79,10 @@ REPO = Path(__file__).resolve().parents[1]
 #: error: composing `default_policy` or the example identity against a real
 #: room silently measures a subject the deployment never was.
 REQUIRED_LOADS: tuple[str, ...] = ("config.toml", "policy.toml", "identity.toml")
+
+#: The offline comparison's graph-read allowance: content equivalence is the
+#: measurement here, not the turn's latency budget.
+OFFLINE_GRAPH_READ_TIMEOUT_SECONDS = 120.0
 
 
 def _value(text: str) -> object:
@@ -109,6 +115,11 @@ async def _main(args: argparse.Namespace) -> int:
         print("no load recorded by --at for: " + ", ".join(optional_missing)
               + " (composed from the template instead)")
     in_force = workdir / "in_force"
+    try:
+        cutover_restored_files(in_force)
+    except (ConfigError, CutoverError, PersonsError) as exc:
+        print(f"recorded subject refused: {exc}", file=sys.stderr)
+        return 2
     subject_workdir = workdir / "subject"
     overrides: dict[str, object] = {
         # identity/policy CONTENT come from the recorded files via
@@ -128,6 +139,7 @@ async def _main(args: argparse.Namespace) -> int:
     from opentelemetry import trace
 
     from nora.subject.eval_evidence import RunEvidence, fingerprint, revision
+    from nora.subject.obtain import read_eval_credentials
     from nora.subject.recorded_services import RecordedServices
     from nora.subject.sandbox import eval_host_lock
 
@@ -138,7 +150,8 @@ async def _main(args: argparse.Namespace) -> int:
             metadata={"message_id": args.message_id, "at": at.isoformat(),
                       "config_sha256": fingerprint(in_force / "config.toml"),
                       **revision(REPO)},
-            lock_fd=lock_fd)
+            lock_fd=lock_fd,
+            secrets=read_eval_credentials(in_force / "config.toml"))
         _prefill_capture()
         with evidence.capture(trace.get_tracer_provider()):
             async with sandbox_as_of(args.source, at) as (url, report):
@@ -171,6 +184,7 @@ async def _main(args: argparse.Namespace) -> int:
                         identity=(in_force / "identity.toml").read_text(
                             encoding="utf-8"),
                         environment=environment,
+                        graph_read_timeout_seconds=OFFLINE_GRAPH_READ_TIMEOUT_SECONDS,
                     )
                     subject = await obtain(spec)
                     try:

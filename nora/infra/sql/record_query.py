@@ -49,6 +49,7 @@ from nora.infra.sql.audit import (
     transcript_select,
     with_reactions,
 )
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
 
 __all__ = ["WORD_SIMILARITY_MIN", "SqlRecordQuery"]
@@ -139,8 +140,14 @@ class SqlRecordQuery:
             # So the current text is the newest
             # edit's, or the body when there is none, and a deleted message
             # never matches.
-            edit_seen = [MESSAGE_EDIT.c.message_id == MESSAGES.c.id]
-            delete_seen = [MESSAGE_DELETE.c.message_id == MESSAGES.c.id]
+            edit_seen = [
+                MESSAGE_EDIT.c.message_id == MESSAGES.c.id,
+                graph_visible(MESSAGE_EDIT, unit=MESSAGES.c.unit),
+            ]
+            delete_seen = [
+                MESSAGE_DELETE.c.message_id == MESSAGES.c.id,
+                graph_visible(MESSAGE_DELETE, unit=MESSAGES.c.unit),
+            ]
             if as_of_ms is not None:
                 edit_seen.append(MESSAGE_EDIT.c.ts <= as_of_ms)
                 delete_seen.append(MESSAGE_DELETE.c.ts <= as_of_ms)
@@ -245,7 +252,8 @@ class SqlRecordQuery:
                     sa.select(
                         MESSAGE_REACTION.c.id, MESSAGE_REACTION.c.message_id,
                         MESSAGE_REACTION.c.emoji, MESSAGE_REACTION.c.removed,
-                    ).where(MESSAGE_REACTION.c.id.in_(wanted["message_reaction"]))
+                    ).where(MESSAGE_REACTION.c.id.in_(wanted["message_reaction"]),
+                            graph_visible(MESSAGE_REACTION))
                 )).all():
                     emoji[int(r.id)] = (
                         int(r.message_id), str(r.emoji), bool(r.removed)
@@ -254,7 +262,8 @@ class SqlRecordQuery:
             if wanted["message_delete"]:
                 for dr in (await conn.execute(
                     sa.select(MESSAGE_DELETE.c.id, MESSAGE_DELETE.c.message_id)
-                    .where(MESSAGE_DELETE.c.id.in_(wanted["message_delete"]))
+                    .where(MESSAGE_DELETE.c.id.in_(wanted["message_delete"]),
+                           graph_visible(MESSAGE_DELETE))
                 )).all():
                     deleted_of[int(dr.id)] = int(dr.message_id)
             message_ids = (
@@ -356,6 +365,7 @@ class SqlRecordQuery:
             sa.select(MESSAGE_DELETE.c.message_id)
             .where(
                 MESSAGE_DELETE.c.message_id.in_(ids),
+                graph_visible(MESSAGE_DELETE),
                 *([] if before_ms is None else [MESSAGE_DELETE.c.ts <= before_ms]),
             )
             .distinct()

@@ -95,6 +95,11 @@ EXPECTED_DESC_INDEXES = {
 # in `migrations/env.py`, and their definition is asserted from the catalogue
 # instead. Both registrations or neither, as for the DESC indexes above.
 EXPECTED_EXPRESSION_INDEXES = {
+    "idx_q_history_graph_at": (
+        "CREATE INDEX idx_q_history_graph_at ON public.row_history USING btree "
+        "(table_name, ((image ->> 'unit'::text)), "
+        "COALESCE((image ->> 'graph_id'::text), (image ->> 'id'::text)), recorded_at)"
+    ),
     # memory_node vectors: HNSW over the leading 256 of the 2048 dimensions,
     # cosine.
     "idx_memory_node_embedding_256": (

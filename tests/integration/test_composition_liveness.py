@@ -45,6 +45,30 @@ async def test_a_degraded_signal_still_composes_with_another_platform_live(cfg, 
     assert "18247361241432477" in deps.registry.self_aliases()
 
 
+async def test_production_composition_keeps_the_graph_read_at_the_turn_budget(cfg, monkeypatch):
+    """The called pass's graph read enters its deadline at the 12 s turn budget."""
+    import asyncio
+    from datetime import UTC, datetime
+
+    from nora.app import composition
+    from nora.domain.models import TagContext
+    from tests.unit.test_engagement_pipeline import _msg
+
+    entered: list[float] = []
+
+    def recording(seconds):
+        entered.append(seconds)
+        return asyncio.timeout(seconds)
+
+    monkeypatch.setattr(composition, "EngagementGraph",
+                        functools.partial(composition.EngagementGraph, timeout=recording))
+    deps = await build_dependencies(cfg)
+    await deps.engagement.called_pass_prompt(
+        TagContext("tag-1", _msg(), None, (), 0.0),
+        floor=(), display_name="Nora", now=datetime.now(UTC), header="")
+    assert entered == [12]
+
+
 async def _self_counter(aiohttp_server):
     from aiohttp import web
 

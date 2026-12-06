@@ -35,6 +35,7 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.subject import Knowledge, Message, SubjectSpec, sandbox_as_of
 from nora.subject.as_of import blocks_of, compare_blocks, render_tag_blocks
+from scripts.snapshot_block_equivalence import OFFLINE_GRAPH_READ_TIMEOUT_SECONDS
 from tests.sandbox_fixtures import ROOM, Source, offline_subject, seed_source
 
 BEFORE_MS = 1_752_000_000_000
@@ -63,6 +64,7 @@ def _spec(url: str, src: Source, workdir: Any) -> SubjectSpec:
     return SubjectSpec(
         database_url=url, workdir=workdir, room=ROOM, policy=src.policy,
         identity=src.identity, now=NOW,
+        graph_read_timeout_seconds=OFFLINE_GRAPH_READ_TIMEOUT_SECONDS,
     )
 
 
@@ -368,7 +370,7 @@ def test_an_unavailable_presentation_is_not_an_empty_one() -> None:
     restored = blocks_of("<transcript>\nx\n</transcript>\n<standing />")
     diff = compare_blocks(recorded, restored)
     assert "standing" in diff.differs
-    assert "standing" in diff.unavailable
+    assert diff.unavailable == ("standing(recorded: graph_read_timeout)",)
     assert not diff.equal
 
 
@@ -378,7 +380,8 @@ def test_unavailable_on_both_sides_is_still_unavailable() -> None:
     text = ("<transcript>\nx\n</transcript>\n"
             '<standing status="unavailable" cause="graph_read_timeout" />')
     diff = compare_blocks(blocks_of(text), blocks_of(text))
-    assert diff.unavailable == ("standing",)
+    assert diff.unavailable == (
+        "standing(recorded: graph_read_timeout, restore: graph_read_timeout)",)
     assert not diff.equal
 
 

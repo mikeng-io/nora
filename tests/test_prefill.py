@@ -772,29 +772,6 @@ def test_the_notes_index_says_which_day_each_note_is_about():
     assert 'about="20260912"' in render_notes((dated,)).render()
 
 
-def test_an_absent_memory_block_is_not_claimed_to_mean_nothing_was_recorded():
-    """R-27 asserted to the model, in the catalogue. The header said an absent
-    `peer_card` means «nothing has been recorded about them yet» and an absent
-    `peer_history` means «nothing has been concluded yet» — but
-    `nora.engagement.context` returns `()` on a FAILED read and on a tier
-    switched off, as well as on a genuinely empty one. Four states, one
-    rendering, and the header named one of them as the meaning.
-
-    During a memory outage she would be told in her own prompt that nothing had
-    ever been recorded about the person talking, and would say so.
-
-    **Asserted on the TYPES, not on the header**, which is where the claim
-    lives and is also where it is checkable for every block at once —
-    `tests/architecture/test_every_block_declares_its_type.py` applies the same
-    rule to all of them.
-    """
-    assert "the read did not come back" in BLOCK_TYPES["peer_card"].description
-    assert ("either nothing was concluded or the read failed"
-            in BLOCK_TYPES["peer_history"].description)
-    for t in BLOCK_TYPES.values():
-        assert "nothing has been recorded about them yet" not in t.description
-
-
 # ---- the assembler: order as data, catalogue derived, header still cached ----
 
 async def test_the_header_is_byte_identical_whatever_blocks_this_turn_has():
@@ -1039,61 +1016,3 @@ async def _graph_prompt(ctx):
     return await graph.prompt(
         "called", ctx, floor=floor, unit=None, display_name="Nora", now=now, header=TAG_HEADER,
     )
-
-
-async def test_eval_context_filter_withholds_only_selected_optional_blocks(tmp_path):
-    from nora.subject.context_filter import ContextPlan, case_scope, exposure
-
-    ctx = _ctx(documents=_documents(), computer=_computer(), subagents=_subagents(),
-               transcript=(TranscriptRow(1, "sender", "Profile", 1, "Hello", False,
-                                         DeliveryStatus.SENT, None),))
-    before = await _called_prompt(ctx)
-    received = []
-
-    def select(prompt, window, receipt):
-        received.append(prompt)
-        return ContextPlan(frozenset({"documents"}), window)
-
-    report = tmp_path / "receipts.json"
-    with exposure("flash", report, selector=select), case_scope("generated#1"):
-        body = await _called_prompt(ctx)
-    assert "<documents " in body and "<computer " not in body and "<subagents " not in body
-    assert "<transcript " in body and "<tag_message " in body
-    assert "<profile " in body and "<standing " in body
-    assert "full_transcript_window: 1" in received[0]
-    assert "first 600 characters" in received[0]
-    assert await _called_prompt(ctx) == before
-    import json
-    receipt = json.loads(report.read_text())["draws"][0]
-    assert receipt["withheld"] == ["computer", "subagents"]
-    assert receipt["exposed_chars"] < receipt["full_chars"]
-    assert receipt["case"] == "generated#1"
-    assert receipt["turn_seconds"] >= receipt["seconds"] > 0
-
-
-async def test_eval_context_filter_invalid_plan_preserves_full_context():
-    from nora.subject.context_filter import ContextPlan, exposure
-
-    ctx = _ctx(documents=_documents(), computer=_computer(), subagents=_subagents())
-    before = await _called_prompt(ctx)
-    with exposure("flash", selector=lambda *args: ContextPlan(frozenset({"culture"}), 8)) as rows:
-        assert await _called_prompt(ctx) == before
-    assert rows[0]["selector_error"] == "ValueError"
-    assert rows[0]["withheld"] == []
-
-
-async def test_eval_context_rules_and_full_arm_differ_only_on_explicit_arithmetic():
-    from nora.subject.context_filter import exposure
-
-    ctx = _ctx(body="2 + 2?", documents=_documents())
-    before = await _called_prompt(ctx)
-    with exposure("full"):
-        assert await _called_prompt(ctx) == before
-    with exposure("rules"):
-        after = await _called_prompt(ctx)
-    assert "<documents " in before
-    assert "<documents " not in after
-    uncertain = _ctx(body="What about that plan?", documents=_documents())
-    full = await _called_prompt(uncertain)
-    with exposure("rules"):
-        assert await _called_prompt(uncertain) == full

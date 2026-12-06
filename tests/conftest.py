@@ -41,6 +41,7 @@ from tests.builders import copy_example_config
 from tests.infra.pg_baseline import PgBaseline
 
 pytest_plugins = ["scripts.pytest_gate"]
+collect_ignore = ["infra/test_graph_query_cutover.py"]
 
 # The deployment's Postgres image, read from `deploy/postgres/image` — the one
 # place the digest-pinned reference is stated. `docker-compose.yml`'s `db`

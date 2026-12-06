@@ -420,6 +420,21 @@ async def test_a_source_that_is_the_subjects_own_database_is_refused(sandbox) ->
         await sandbox_from_snapshot(sandbox, source_url=sandbox.database_url, before_ms=BEFORE_MS)
 
 
+async def test_renumbered_sandbox_refuses_current_source_revocations(sandbox, source):
+    engine = create_sql_engine(source.url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("""
+                UPDATE messages SET hidden_at = :withdrawn
+                 WHERE id = (SELECT min(id) FROM messages)
+            """), {"withdrawn": BEFORE_MS + 1})
+    finally:
+        await engine.dispose()
+    with pytest.raises(ValueError, match="renumbered snapshot cannot apply current revocations"):
+        await _seed(sandbox, source)
+    assert await _rows(sandbox) == []
+
+
 async def test_a_subject_whose_clock_is_not_the_moment_is_refused(
     source, pg_template, tmp_path,
 ) -> None:
@@ -613,3 +628,56 @@ async def test_an_image_from_before_a_dropped_backfill_restores_the_backfill(
     assert row.task == "a task from before 0094"
     assert row.kind == "legacy"
     assert row.payload == {}
+
+
+# --- a column a later migration made NULLABLE, default kept -----------------
+
+
+async def test_an_image_from_before_a_column_made_nullable_restores_its_default(
+    clean_pg_url: str, pg_template: str, engine: Any,
+) -> None:
+    """`rollup_response.follows` was added NOT NULL with default 0, then made
+    nullable under the tombstone CHECK (a live row must hold it). An image
+    recorded before the column existed has no `follows` key: it restores as
+    the default 0, or the CHECK refuses the table. A NULL an image does
+    record (a tombstoned row's) stays NULL.
+
+    Both rows are written through SQL (their trigger records genuine images);
+    the live row's `follows` key is then stripped from its image.
+    """
+    rows = {7001: "live", 7002: "tombstoned"}
+    async with engine.begin() as conn:
+        for row_id, state in rows.items():
+            await conn.execute(sa.text(
+                "INSERT INTO registry (id, unit, kind) VALUES (:graph_id, 'u', 'aggregate')"
+            ), {"graph_id": f"generated-response-{row_id}"})
+            await conn.execute(sa.text(
+                "INSERT INTO rollup_response (id, graph_id, build_id, unit, build_lineage, "
+                "valid_from_ms, valid_to_ms, as_of_ms, message_id, platform, conversation_id, "
+                "sent_ts, replies, reactions, edits, follows, outcome, state) VALUES (:id, "
+                ":graph_id, 1, 'u', '[[\"presence\", \"a\", null]]'::jsonb, :ms, :ms, :ms, "
+                ":message, 'signal', :cid, :ms, 0, 0, 0, :follows, 'open', :state)"
+            ), {"id": row_id, "graph_id": f"generated-response-{row_id}", "message": row_id,
+                "ms": BEFORE_MS, "cid": ROOM[1], "state": state,
+                "follows": 2 if state == "live" else None})
+        result = await conn.execute(sa.text(
+            "UPDATE row_history SET image = image - 'follows' "
+            "WHERE table_name = 'rollup_response' AND superseded_at IS NULL "
+            "AND (image->>'id')::bigint = 7001 RETURNING image"
+        ))
+        [(image,)] = result.all()
+        assert "follows" not in image, "the fixture must simulate a pre-0099 image"
+
+    at = datetime.now(UTC)
+    async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (sandbox_url, report):
+        assert report.copied.get("rollup_response", 0) >= len(rows)
+        sandbox_engine = create_sql_engine(sandbox_url)
+        try:
+            async with sandbox_engine.connect() as conn:
+                restored = dict((await conn.execute(sa.text(
+                    "SELECT id, follows FROM rollup_response WHERE id IN (7001, 7002)"
+                ))).all())
+        finally:
+            await sandbox_engine.dispose()
+
+    assert restored == {7001: 0, 7002: None}

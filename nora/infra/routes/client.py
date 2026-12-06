@@ -43,7 +43,7 @@ from typing import Any
 
 from .directions import Journey, candidates_note, describe, read_journey
 from .http import post_json
-from .places import Place, PlaceResolution, PlaceResolver
+from .places import PLACES_SEARCH_URL, Place, PlaceResolution, PlaceResolver
 
 log = logging.getLogger("nora.routes")
 
@@ -135,6 +135,7 @@ class RouteClient:
         *,
         api_key: str,
         routes_url: str = ROUTES_URL,
+        places_url: str = PLACES_SEARCH_URL,
         resolver: PlaceResolver | None = None,
         timeout_seconds: float = TIMEOUT_SECONDS,
         region_code: str = "HK",
@@ -146,7 +147,7 @@ class RouteClient:
         self._region_code = region_code
         self._language_code = language_code
         self._resolver = resolver if resolver is not None else PlaceResolver(
-            api_key=api_key, timeout_seconds=timeout_seconds,
+            api_key=api_key, search_url=places_url, timeout_seconds=timeout_seconds,
             region_code=region_code, language_code=language_code,
         )
 

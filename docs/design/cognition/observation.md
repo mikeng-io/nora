@@ -112,3 +112,5 @@ time it becomes eligible. It is not a conclusion and not an instruction.
   made due.
 - An aggregate change rides with a wake started for any reason; it is context
   for judgement, never a rule that forces speech.
+- Source health is an item and never a stimulus: a probe or a transition is
+  context for a wake started for any reason.

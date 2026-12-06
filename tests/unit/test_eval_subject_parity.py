@@ -77,6 +77,9 @@ def test_image_oauth_issuers_and_state_reach_both_kept_lanes(
             "image_gen.state_dir": str(state),
             "image_gen.xai.issuer_url": "http://xai.generated.invalid",
             "image_gen.openai_codex.issuer_url": "http://codex.generated.invalid",
+            # Off in the baseline; a caller that owns the issuers turns it back on.
+            "image_gen.xai.keepalive": True,
+            "image_gen.openai_codex.keepalive": True,
         },
     ))
     wiring = images(cfg, Metrics())
@@ -89,3 +92,30 @@ def test_image_oauth_issuers_and_state_reach_both_kept_lanes(
         "http://codex.generated.invalid/oauth/token")  # noqa: S105
     assert lanes["xai"]._state_file == Path(state / "xai-oauth.json")
     assert lanes["openai_codex"]._state_file == Path(state / "openai-codex-oauth.json")
+
+
+def test_a_subject_never_writes_the_deployments_object_bucket(example_config_path, tmp_path):
+    deployment = tomlkit.parse(example_config_path.read_text(encoding="utf-8"))
+    deployment["media"]["rustfs"]["enabled"] = True
+    deployment["media"]["rustfs"]["endpoint"] = "http://rustfs.generated.invalid:9000"
+    config = tmp_path / "deployment.toml"
+    config.write_text(tomlkit.dumps(deployment), encoding="utf-8")
+    cfg = build_config(SubjectSpec(
+        database_url="sqlite://", workdir=tmp_path / "subject", config=config))
+    assert cfg.media.rustfs.enabled is False
+    assert cfg.store.data_dir == tmp_path / "subject"
+
+
+def test_a_subject_never_keeps_the_deployments_media_logins_alive(
+    example_config_path, tmp_path, monkeypatch,
+):
+    from nora.media.wire import images
+    from nora.obs.metrics import Metrics
+
+    for name in ("XAI_OAUTH_REFRESH_TOKEN", "OPENAI_CODEX_REFRESH_TOKEN"):
+        monkeypatch.setenv(name, "generated-refresh-token")
+    cfg = build_config(SubjectSpec(
+        database_url="sqlite://", workdir=tmp_path / "subject", config=example_config_path,
+        overrides={"image_gen.enabled": True}))
+    keeper = images(cfg, Metrics()).oauth_keepalive
+    assert keeper is None or not keeper.lanes

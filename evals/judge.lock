@@ -1,0 +1,11 @@
+{
+  "calibration_set_digest": "8a76158f6e3b0c4bdc0a9e12b5888835ca22126172f9a4aac3efa6a2e45cd58a",
+  "input_byte_budget": 262144,
+  "judge_alias": "nora-judge",
+  "judge_version": "2c6f9351738a3c1f87d9cc53419d13c9131e390df8f621f18edc6ae3e225a862",
+  "operator_approval": "lock:b71b85362a537644d64dd53a7260c0ab7e8efeabb80eb8e5c749a6516572d290",
+  "receipt_id": "f40ef1a56fe0aa33ed7794dcda77bb1655f26d33c48f2c9da420494e40b91749",
+  "served_model": "gpt-6-astra",
+  "subject_model": "nora",
+  "version": 1
+}

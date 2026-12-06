@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
+from nora.infra.sql.graph_revocations import visible_message_parent, visible_unregistered_row
 from nora.infra.sql.item_registration import RegistrationScope
-from nora.infra.sql.schema import METADATA, PRESENCE_FIXES, PRESENCE_PLACES
+from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_FIXES, PRESENCE_PLACES
 from nora.memory.adapters.stored_aggregate_planes import AggregatePlanes
 from nora.memory.adapters.stored_item_planes import ItemPlanes
 from nora.memory.app.register_stored_rows import TableRegistration
@@ -40,7 +41,8 @@ async def _write_items(
         sa.bindparam("units", type_=ARRAY(sa.Text)),
     ).table_valued("id", "unit").render_derived()
     registry = pg_insert(REGISTRY).from_select(
-        ("id", "unit", "kind"), sa.select(records.c.id, records.c.unit, sa.literal("item")),
+        ("id", "unit", "kind", "table_name"),
+        sa.select(records.c.id, records.c.unit, sa.literal("item"), sa.literal(table.name)),
     ).on_conflict_do_nothing(index_elements=["id", "unit"])
     all_rows = (*rows, *copies)
     # The registry's history must predate the source row that references it.
@@ -104,6 +106,12 @@ class SqlStoredRows:
             .order_by(*(table.c[name] for name in keys)).limit(batch_size)
             .with_for_update()
         )
+        if "id" in table.c:
+            stmt = stmt.where(visible_unregistered_row(table))
+        if name in {"message_edit", "message_reaction", "message_delete"}:
+            stmt = stmt.where(sa.exists().where(
+                MESSAGES.c.id == table.c.message_id, visible_message_parent(),
+            ))
         cursor = None
         registered = unscoped = 0
         while True:

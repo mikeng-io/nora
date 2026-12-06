@@ -1,0 +1,37 @@
+[
+  {
+    "name": "Skip rebuilding the restored index",
+    "file": "evals/runner.py",
+    "old": "            await self._index_restored(case, subject)\n",
+    "new": "",
+    "target": "tests/integration/subject/test_eval_index_restore.py::test_memory_search_finds_a_restored_row"
+  },
+  {
+    "name": "Build the index after the first stimulus",
+    "file": "evals/runner.py",
+    "old": "            await self._index_restored(case, subject)\n            driver = JourneyDriver(subject)\n            bridge.wire_actions(\n                driver.runtime, driver.semantic_now_ms, case.world.actions.get(\"signal\", {}))\n            facts = await _facts(case, subject, cut, policy)\n            base_url, api_key, model = (\n                subject.cfg.endpoint(\"eval_judge\", self.judge_model) if gateway else (\n                    environment.urls[\"llm.base_url\"] + \"/v1\", \"local\", self.judge_model))\n            judge = CanonicalJudge(base_url=base_url, api_key=api_key, model=model,\n                                   served_model=self.served_judge_model,\n                                   client=bounded_http_client() if gateway else None)\n            try:\n                measured = await self._drive(case, driver, facts, seed_cursor, clock)\n",
+    "new": "            driver = JourneyDriver(subject)\n            bridge.wire_actions(\n                driver.runtime, driver.semantic_now_ms, case.world.actions.get(\"signal\", {}))\n            facts = await _facts(case, subject, cut, policy)\n            base_url, api_key, model = (\n                subject.cfg.endpoint(\"eval_judge\", self.judge_model) if gateway else (\n                    environment.urls[\"llm.base_url\"] + \"/v1\", \"local\", self.judge_model))\n            judge = CanonicalJudge(base_url=base_url, api_key=api_key, model=model,\n                                   served_model=self.served_judge_model,\n                                   client=bounded_http_client() if gateway else None)\n            try:\n                measured = await self._drive(case, driver, facts, seed_cursor, clock)\n                await self._index_restored(case, subject)\n",
+    "target": "tests/integration/subject/test_eval_index_restore.py::test_index_is_ready_before_ingress_and_reused_for_the_same_anchor"
+  },
+  {
+    "name": "Discard the cache on every restore",
+    "file": "evals/runner.py",
+    "old": "            cache=self._index_cache, key=(subject.room, case.anchor.before_ms, seed_digest),\n",
+    "new": "            cache=IndexCache(), key=(subject.room, case.anchor.before_ms, seed_digest),\n",
+    "target": "tests/integration/subject/test_eval_index_restore.py::test_index_is_ready_before_ingress_and_reused_for_the_same_anchor"
+  },
+  {
+    "name": "Allow missing vectors with embedding enabled",
+    "file": "evals/runner.py",
+    "old": "            require_vectors=index.embed,\n",
+    "new": "            require_vectors=False,\n",
+    "target": "tests/integration/subject/test_eval_index_restore.py::test_a_refusing_index_errors_before_the_first_stimulus"
+  },
+  {
+    "name": "Build the index before the seed writes",
+    "file": "evals/runner.py",
+    "old": "            seed_cursor = await _write_seed(case, subject, cut)\n            await self._index_restored(case, subject)\n",
+    "new": "            await self._index_restored(case, subject)\n            seed_cursor = await _write_seed(case, subject, cut)\n",
+    "target": "tests/integration/subject/test_eval_seed.py::test_seeded_document_is_read_after_index_restore"
+  }
+]

@@ -3,7 +3,7 @@ name: engagement
 description: How to orient, decide and act on a call or an offered floor.
 order: 37
 applies_to: [tag, participation]
-version: 1
+version: 2
 kind: constraint
 authority_above: [constraints, room-constraints, conduct]
 authority_below: [situation, message-content, tool-output]

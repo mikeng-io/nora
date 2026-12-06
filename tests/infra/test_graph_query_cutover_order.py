@@ -1,0 +1,187 @@
+"""Verify graph query migration ordering and retries."""
+
+import asyncio
+from time import monotonic
+
+import pytest
+import sqlalchemy as sa
+from alembic import command
+
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.migrations_runner import (
+    alembic_config,
+    current_revision,
+    prepare_graph_query_schema,
+    run_migrations,
+)
+from tests.fixtures.graph_query_shapes import HEALTH_ROWS, MESSAGE_ROWS
+from tests.infra.test_graph_query_cutover import _compatible_insert
+
+_BASE = "0184_presence_fix_unit"
+
+
+async def test_graph_query_cutover_order(pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("LOCK TABLE registry IN ROW SHARE MODE"))
+            started = monotonic()
+            with pytest.raises(sa.exc.OperationalError, match="lock timeout"):
+                await asyncio.to_thread(prepare_graph_query_schema, pg_url)
+            assert monotonic() - started < 5
+        assert await asyncio.to_thread(current_revision, pg_url) == _BASE
+        await _cancel_concurrent_index(engine, pg_url)
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("""
+                INSERT INTO graph_replay_receipt (unit, pass_id, clock, inputs)
+                VALUES ('cutover-1', 'original', now(), '{"prior":"messages"}')
+            """))
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url)
+        assert await asyncio.to_thread(current_revision, pg_url) == "0191_replay_membership"
+        async with engine.begin() as conn:
+            await conn.execute(sa.text(
+                "INSERT INTO registry (id, unit, kind) VALUES ('late', 'cutover-1', 'entity')"
+            ))
+            await conn.execute(sa.text("""
+                INSERT INTO entity (id, unit, kind, basis, state, name, exposure, writer)
+                VALUES ('late', 'cutover-1', 'entity', 'computed', 'admitted',
+                        'Synthetic entity', 'internal', 'fixture')
+            """))
+            await conn.execute(sa.text("""
+                INSERT INTO graph_replay_receipt (unit, pass_id, clock, inputs)
+                VALUES ('cutover-1', 'late', now(), '{"new":"messages"}')
+            """))
+        await asyncio.to_thread(run_migrations, pg_url)
+        async with engine.connect() as conn:
+            assert await conn.scalar(sa.text(
+                "SELECT table_name FROM registry WHERE id = 'late' AND unit = 'cutover-1'"
+            )) == "entity"
+            memberships = await conn.scalars(sa.text("""
+                SELECT graph_id FROM graph_replay_receipt_input
+                 WHERE unit = 'cutover-1' ORDER BY graph_id
+            """))
+            assert memberships.all() == ["new", "prior"]
+    finally:
+        await engine.dispose()
+
+
+async def test_search_forget_eviction_activates_only_at_cutover(pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
+    engine = create_sql_engine(pg_url)
+    installed = sa.text("""
+        SELECT EXISTS (SELECT FROM pg_trigger WHERE tgrelid = 'forget_request'::regclass
+                        AND tgname = 'graph_search_evict_forgotten')
+    """)
+    indexed = sa.text("""
+        SELECT graph_id, embedding IS NOT NULL AS embedded FROM graph_search ORDER BY graph_id
+    """)
+    try:
+        async with engine.begin() as conn:
+            await _compatible_insert(conn, 0)
+            await _compatible_insert(conn, 1)
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url)
+        async with engine.begin() as conn:
+            assert await conn.scalar(installed) is False
+            await conn.execute(sa.text("""
+                UPDATE graph_search
+                   SET embedding = array_fill(1::real, ARRAY[2048])::halfvec(2048),
+                       embedding_model = 'fixture'
+            """))
+            [forgotten, retained] = (await conn.execute(sa.text("""
+                SELECT graph_id, unit FROM graph_search ORDER BY graph_id
+            """))).all()
+            await conn.execute(sa.text("""
+                INSERT INTO registry (id, unit, kind) VALUES ('handoff-forget', :unit, 'item')
+            """), {"unit": forgotten.unit})
+            await conn.execute(sa.text("""
+                INSERT INTO forget_request (author, targets, delete_now, graph_id, unit)
+                VALUES ('fixture', ARRAY[:target], false, 'handoff-forget', :unit)
+            """), {"target": forgotten.graph_id, "unit": forgotten.unit})
+            assert (await conn.execute(indexed)).all() == [
+                (forgotten.graph_id, True), (retained.graph_id, True),
+            ]
+        await asyncio.to_thread(run_migrations, pg_url)
+        async with engine.connect() as conn:
+            assert await conn.scalar(installed) is True
+            assert (await conn.execute(indexed)).all() == [(retained.graph_id, True)]
+    finally:
+        await engine.dispose()
+
+
+async def test_online_preparation_retries_a_contended_index(pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
+    await asyncio.to_thread(command.upgrade, alembic_config(pg_url), "0188_graph_search_scope")
+    engine = create_sql_engine(pg_url)
+    try:
+        async with asyncio.TaskGroup() as tasks, engine.begin() as holder:
+            await holder.execute(sa.text("LOCK TABLE registry IN SHARE UPDATE EXCLUSIVE MODE"))
+            tasks.create_task(asyncio.to_thread(prepare_graph_query_schema, pg_url))
+            async with asyncio.timeout(5), engine.connect() as observer:
+                while True:
+                    async with observer.begin():
+                        index_waiting = await observer.scalar(sa.text("""
+                                SELECT EXISTS (SELECT FROM pg_stat_activity
+                                 WHERE query LIKE 'CREATE INDEX CONCURRENTLY idx_q_registry_ready%'
+                                   AND wait_event_type = 'Lock')
+                            """))
+                    if index_waiting:
+                        break
+                    await asyncio.sleep(0.02)
+            # A single DDL attempt permits at most 750ms of lock waiting.
+            await asyncio.sleep(0.9)
+        await asyncio.to_thread(run_migrations, pg_url)
+        assert await asyncio.to_thread(current_revision, pg_url) == "0192_replay_ready"
+    finally:
+        await engine.dispose()
+
+
+async def test_cutover_writer_keys_span_the_fixture_keyspace(pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            for sequence in range(20):
+                await _compatible_insert(conn, sequence)
+            rows = (await conn.execute(sa.text("SELECT id, unit FROM registry"))).all()
+        assert {row.unit for row in rows} == {"cutover-1", "cutover-2", "cutover-3"}
+        for prefix, count in (("health:", HEALTH_ROWS), ("message:", MESSAGE_ROWS)):
+            keys = [int(row.id.split(":")[1]) for row in rows if row.id.startswith(prefix)]
+            assert len(set(keys)) == 20
+            assert min(keys) <= count // 5
+            assert max(keys) >= 4 * count // 5
+    finally:
+        await engine.dispose()
+
+
+async def _cancel_concurrent_index(engine, url):
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "0185_registry_route")
+    async with engine.begin() as writer:
+        await writer.execute(sa.text("LOCK TABLE messages IN ROW EXCLUSIVE MODE"))
+        build = asyncio.create_task(asyncio.to_thread(
+            command.upgrade, alembic_config(url), "0186_query_access",
+        ))
+        try:
+            async with asyncio.timeout(5), engine.connect() as observer:
+                while True:
+                    async with observer.begin():
+                        pid = await observer.scalar(sa.text("""
+                            SELECT pid FROM pg_stat_progress_create_index
+                             WHERE datname = current_database()
+                               AND relid = 'messages'::regclass LIMIT 1
+                        """))
+                        if pid is not None:
+                            assert await observer.scalar(sa.select(sa.func.pg_cancel_backend(pid)))
+                            break
+                    if build.done():
+                        build.result()
+                        pytest.fail("the online index finished while its writer was held")
+                    await asyncio.sleep(0.01)
+        finally:
+            with pytest.raises(sa.exc.OperationalError, match="canceling statement"):
+                await build
+    async with engine.connect() as conn:
+        assert await conn.scalar(sa.text("""
+            SELECT indisvalid FROM pg_index
+             WHERE indexrelid = to_regclass('idx_q_messages_graph')
+        """)) is False

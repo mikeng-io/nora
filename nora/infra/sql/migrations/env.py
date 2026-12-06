@@ -66,6 +66,7 @@ _DESC_EXPRESSION_INDEXES = frozenset({
     # The embedding worker's pick index, `(embed_attempts, id DESC)` (0106),
     # with its row in `EXPECTED_DESC_INDEXES`.
     "idx_memory_node_unembedded",
+    "idx_q_history_graph_at",
 })
 
 

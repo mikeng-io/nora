@@ -1,0 +1,344 @@
+"""Postgres templates containing the cutover graph at each restored cut.
+
+A template is owned by its run unless the run keeps it; kept templates persist
+until `drop_kept` removes them."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import json
+import logging
+import time
+from collections.abc import Awaitable, Callable, Iterable
+from contextlib import AsyncExitStack
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import TypeVar
+from uuid import uuid4
+
+import sqlalchemy as sa
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+
+from nora import memory as memory_area
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_replay_prepare import bootstrap_ready
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationsUnavailableError,
+    authority_url,
+    capture_restore_revocations,
+)
+from nora.infra.sql.schema import MESSAGES
+from nora.persons import Persons, load_persons
+from nora.platform.discord.channels import StaticChannelDirectory
+from nora.policy import Policy
+from nora.subject.bridge_stubs import GuildChannels
+from nora.subject.eval_evidence import EvidenceError, current
+from nora.subject.sandbox import _maintenance, sandbox_as_of
+from nora.subject.sandbox_restore import verify_restored_cut
+
+_LOG = logging.getLogger(__name__)
+T = TypeVar("T")
+_Key = tuple[str, str, datetime, str, str, str, str, str]
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _source_tag(source_url: str) -> str:
+    return _digest(make_url(source_url).database or "")[:12]
+
+
+def _kept_pattern(source_url: str) -> str:
+    return f"^nora_e6_kept_{_source_tag(source_url)}_[0-9a-f]{{24}}$"
+
+
+async def _admin(source_url: str, statements: Callable[[AsyncConnection], Awaitable[T]]) -> T:
+    admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    try:
+        async with admin.connect() as conn:
+            return await statements(conn)
+    finally:
+        await admin.dispose()
+
+
+async def _exists(source_url: str, name: str) -> bool:
+    async def read(conn: AsyncConnection) -> bool:
+        return bool(await conn.scalar(
+            sa.text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name}))
+    return await _admin(source_url, read)
+
+
+async def _rename(source_url: str, name: str, kept: str) -> None:
+    async def rename(conn: AsyncConnection) -> None:
+        quote = conn.dialect.identifier_preparer.quote_identifier
+        await conn.execute(sa.text(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+            "WHERE datname = :t AND pid <> pg_backend_pid()"
+        ), {"t": name})
+        await conn.execute(sa.text(f"ALTER DATABASE {quote(name)} RENAME TO {quote(kept)}"))
+    await _admin(source_url, rename)
+
+
+async def _drop(source_url: str, name: str) -> None:
+    async def drop(conn: AsyncConnection) -> None:
+        quote = conn.dialect.identifier_preparer.quote_identifier
+        await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quote(name)}"))
+    await _admin(source_url, drop)
+
+
+async def kept_templates(source_url: str) -> tuple[str, ...]:
+    """Kept registered templates for this source, by name."""
+    async def read(conn: AsyncConnection) -> tuple[str, ...]:
+        return tuple(await conn.scalars(sa.text(
+            "SELECT datname FROM pg_database WHERE datname ~ :pattern ORDER BY datname"
+        ), {"pattern": _kept_pattern(source_url)}))
+    return await _admin(source_url, read)
+
+
+async def drop_kept(source_url: str) -> tuple[str, ...]:
+    """Drop every kept registered template for this source; a connected one fails loudly."""
+    async def drop(conn: AsyncConnection) -> tuple[str, ...]:
+        quote = conn.dialect.identifier_preparer.quote_identifier
+        names = tuple(await conn.scalars(sa.text(
+            "SELECT datname FROM pg_database WHERE datname ~ :pattern ORDER BY datname"
+        ), {"pattern": _kept_pattern(source_url)}))
+        for name in names:
+            await conn.execute(sa.text(f"DROP DATABASE {quote(name)}"))
+        return names
+    return await _admin(source_url, drop)
+
+
+def require_file_identity(backend: str) -> None:
+    if backend == "managed":
+        raise EvidenceError("cutover registration: identity.backend=managed is unsupported")
+
+
+def _registration_inputs(
+    policy: str, identity: str, channels: GuildChannels | None,
+) -> tuple[Policy, Persons]:
+    try:
+        with TemporaryDirectory(prefix="nora-eval-registration-") as directory:
+            policy_path = Path(directory) / "policy.toml"
+            identity_path = Path(directory) / "identity.toml"
+            policy_path.write_text(policy, encoding="utf-8")
+            identity_path.write_text(identity, encoding="utf-8")
+            loaded = memory_area.wire.load_registration_policy(
+                policy_path, StaticChannelDirectory(channels=channels))
+            return loaded, load_persons(identity_path)
+    except memory_area.wire.MissingRegistrationGuildError:
+        raise EvidenceError(
+            "cutover registration: Discord channel snapshot is missing a guild",
+        ) from None
+    except Exception as exc:  # noqa: BLE001 -- policy and identity details are private
+        raise EvidenceError(f"cutover registration failed ({type(exc).__name__})") from None
+
+
+async def _register(url: str, cut: datetime, policy: Policy, persons: Persons,
+                    *, started: float) -> None:
+    evidence = current()
+    if evidence is None:
+        raise EvidenceError("cutover registration requires a capturing run")
+    engine = create_sql_engine(url)
+    try:
+        counts = await memory_area.wire.register_rows(engine, policy=policy, persons=persons)
+        unavailable = await bootstrap_ready(engine)
+        async with engine.connect() as conn:
+            rows = await conn.execute(sa.select(
+                REGISTRY.c.kind, sa.func.count(),
+            ).where(REGISTRY.c.kind.in_(("item", "aggregate"))).group_by(REGISTRY.c.kind))
+            totals: dict[str, int] = dict(rows.all())
+            messages_with_unit = await conn.scalar(
+                sa.select(sa.func.count()).where(MESSAGES.c.unit.is_not(None)))
+    except Exception as exc:  # noqa: BLE001 -- private SQL parameters and identity stay out of evidence
+        raise EvidenceError(f"cutover registration failed ({type(exc).__name__})") from None
+    finally:
+        await engine.dispose()
+    evidence.record(
+        "registration.restored", cut=cut.isoformat(),
+        registered={family: report.registered for family, report in counts.items()},
+        items=totals.get("item", 0), aggregates=totals.get("aggregate", 0),
+        messages_with_unit=messages_with_unit, seconds=time.monotonic() - started,
+        replay_unavailable=unavailable,
+    )
+
+
+class RegisteredTemplates:
+    """Cache completed templates until the owning run closes its exit stack.
+
+    A keeping run renames each completed template to a name derived from its
+    key, so a later run with the same key reuses it and any changed key builds
+    anew. Kept templates outlive the run until `drop_kept`."""
+
+    def __init__(
+        self, stack: AsyncExitStack, *, source_cut: str = "", code_sha: str = "",
+        keep: bool = False,
+    ) -> None:
+        self._stack = stack
+        self._source_cut = source_cut
+        self._code_sha = code_sha
+        self._keep = keep
+        self._owner = uuid4().hex[:12]
+        self._templates: dict[_Key, tuple[str, AsyncExitStack | None]] = {}
+        self._revocations: dict[str, RestoreRevocations] = {}
+        self._lock = asyncio.Lock()
+
+    def database_name(self, source_url: str, *, registered: bool = False) -> str:
+        kind = "template" if registered else "trial"
+        return f"nora_e6_{kind}_{_source_tag(source_url)}_{self._owner}_{uuid4().hex[:12]}"
+
+    def kept_name(self, source_url: str, key: _Key) -> str:
+        # The address, not the credentials: a rotated password still finds its templates.
+        url = make_url(key[0])
+        digest = _digest(json.dumps((url.host, url.port, url.database, *key[1:]), default=str))
+        return f"nora_e6_kept_{_source_tag(source_url)}_{digest[:24]}"
+
+    async def sweep(self, source_url: str) -> tuple[str, ...]:
+        """Drop disconnected E6 databases for this source under the eval host lock."""
+        source = _source_tag(source_url)
+        pattern = f"^nora_e6_(template|trial)_{source}_[0-9a-f]{{12}}_[0-9a-f]{{12}}$"
+        admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+        dropped = []
+        try:
+            async with admin.connect() as conn:
+                names = await conn.scalars(sa.text(
+                    "SELECT datname FROM pg_database WHERE datname ~ :pattern "
+                    "AND NOT EXISTS (SELECT 1 FROM pg_stat_activity "
+                    "WHERE datname = pg_database.datname) ORDER BY datname"
+                ), {"pattern": pattern})
+                for name in names:
+                    if name.rsplit("_", 2)[1] == self._owner:
+                        continue
+                    try:
+                        # Without FORCE, Postgres also refuses a connection that races the scan.
+                        await conn.execute(sa.text(f'DROP DATABASE "{name}"'))
+                    except DBAPIError as exc:
+                        _LOG.warning("eval orphan drop failed (%s)", type(exc).__name__)
+                    else:
+                        dropped.append(name)
+        finally:
+            await admin.dispose()
+        return tuple(dropped)
+
+    async def get(
+        self, source_url: str, cut: datetime, *, blank: str | None,
+        policy: str, identity: str, channels: GuildChannels | None,
+    ) -> str:
+        async with self._lock:
+            loaded_policy, persons = _registration_inputs(policy, identity, channels)
+            overlay = await self._overlay(source_url)
+            key = self._key(source_url, cut, policy, identity, channels, overlay)
+            if key not in self._templates:
+                await self._build(source_url, key, cut, blank, overlay, loaded_policy, persons)
+            return self._templates[key][0]
+
+    async def prebuild(
+        self, source_url: str, cuts: Iterable[datetime], *, blank: str | None,
+        policy: str, identity: str, channels: GuildChannels | None, parallel: int = 1,
+    ) -> tuple[str, ...]:
+        """Keep a template for each cut, registering up to `parallel` at once.
+
+        Restores still run one at a time: each copies the source database, and
+        Postgres refuses that copy while another restore holds a connection to it."""
+        if not self._keep or parallel < 1:
+            raise ValueError("prebuild keeps its templates and builds at least one at a time")
+        loaded_policy, persons = _registration_inputs(policy, identity, channels)
+        async with self._lock:
+            overlay = await self._overlay(source_url)
+        restore, gate = asyncio.Lock(), asyncio.Semaphore(parallel)
+
+        async def one(cut: datetime) -> str:
+            key = self._key(source_url, cut, policy, identity, channels, overlay)
+            async with gate:
+                await self._build(source_url, key, cut, blank, overlay, loaded_policy, persons,
+                                  restore=restore)
+            return self._templates[key][0]
+
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(one(cut)) for cut in sorted(set(cuts))]
+        return tuple(task.result() for task in tasks)
+
+    def _key(
+        self, source_url: str, cut: datetime, policy: str, identity: str,
+        channels: GuildChannels | None, overlay: RestoreRevocations,
+    ) -> _Key:
+        snapshot = json.dumps(channels, sort_keys=True, separators=(",", ":"))
+        return (source_url, self._source_cut, cut, self._code_sha,
+                _digest(policy), _digest(identity), _digest(snapshot), overlay.digest)
+
+    async def _overlay(self, source_url: str) -> RestoreRevocations:
+        authority = authority_url(source_url)
+        previous = self._revocations.get(authority)
+        try:
+            overlay = await capture_restore_revocations(authority, previous)
+        except RevocationsUnavailableError as exc:
+            await self._evict(source_url, changed=False)
+            raise EvidenceError(str(exc)) from None
+        if previous is not None and overlay != previous:
+            await self._evict(source_url)
+        self._revocations[authority] = overlay
+        if (evidence := current()) is not None:
+            evidence.record("revocation.acquired", acquisition="registered_template",
+                            **overlay.mark.as_revocation_receipt())
+        return overlay
+
+    async def _build(
+        self, source_url: str, key: _Key, cut: datetime, blank: str | None,
+        overlay: RestoreRevocations, policy: Policy, persons: Persons,
+        *, restore: asyncio.Lock | None = None,
+    ) -> None:
+        kept = self.kept_name(source_url, key) if self._keep else None
+        if kept is not None and await _exists(source_url, kept):
+            self._templates[key] = (kept, None)
+            if (evidence := current()) is not None:
+                evidence.record("registration.reused", cut=cut.isoformat(), template=kept)
+            return
+        try:
+            started = time.monotonic()
+            name = self.database_name(source_url, registered=True)
+            async with AsyncExitStack() as pending:
+                async with restore or contextlib.nullcontext():
+                    url, _ = await pending.enter_async_context(
+                        sandbox_as_of(
+                            source_url, cut, template=blank, name=name, revocations=overlay,
+                        ))
+                await _register(url, cut, policy, persons, started=started)
+                if kept is not None:
+                    # The build's own drop then finds nothing; only a complete template is kept.
+                    await _rename(source_url, name, kept)
+                    self._templates[key] = (kept, None)
+                    if (evidence := current()) is not None:
+                        evidence.record("registration.kept", cut=cut.isoformat(), template=kept)
+                    return
+                owner = pending.pop_all()
+                self._stack.push_async_callback(owner.aclose)
+                self._templates[key] = (name, owner)
+        except RevocationsUnavailableError as exc:
+            await self._evict(source_url, changed=False)
+            raise EvidenceError(str(exc)) from None
+
+    async def verify_trial(self, source_url: str, database_url: str) -> None:
+        async with self._lock:
+            try:
+                await verify_restored_cut(source_url, database_url, acquisition="registered_trial",
+                                          previous=self._revocations.get(authority_url(source_url)))
+            except RevocationsUnavailableError as exc:
+                await self._evict(source_url, changed=False)
+                raise EvidenceError(str(exc)) from None
+
+    async def _evict(self, source_url: str, *, changed: bool = True) -> None:
+        # A kept template's key carries its overlay, so only a changed overlay drops it.
+        for key in tuple(self._templates):
+            if key[0] == source_url:
+                name, owner = self._templates.pop(key)
+                if owner is not None:
+                    await owner.aclose()
+                elif changed:
+                    await _drop(source_url, name)

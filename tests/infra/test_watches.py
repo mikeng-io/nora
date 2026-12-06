@@ -355,13 +355,19 @@ async def test_observe_extracts_only_the_admitted_url_via_the_local_provider(wor
         api_key="local-fixture", extract_url=str(server.make_url("/extract"))
     )
     edge = await world.watch()
+    semantic = FakeClock((_AT - timedelta(days=1)).timestamp())
     observe = graph_observe(
-        world.engine, lambda: _AT, Metrics(), provider, room_slots=FakeRoomSlots({}),
+        world.engine, lambda: datetime.fromtimestamp(semantic(), UTC), Metrics(), provider,
+        room_slots=FakeRoomSlots({}), operational_clock=lambda: _AT,
     )
     await observe.tick()
     assert sent == [
         {"urls": [_URL], "extract_depth": "basic", "format": "markdown", "include_images": True}
     ]
+    semantic.advance(WATCH_INTERVAL.total_seconds())
+    await observe.tick()
+    assert len(sent) == 1
     (item,) = await world.rows(WATCH_RESULT)
     assert item["watch_edge"] == edge
+    assert item["occurred_at"] == _AT
     assert item["content_hash"] == sha256(b"current notice").hexdigest()

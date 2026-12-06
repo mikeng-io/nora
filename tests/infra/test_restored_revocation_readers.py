@@ -1,0 +1,128 @@
+"""Direct restored readers obey the installed native-identity overlay."""
+
+from datetime import UTC, datetime
+
+import pytest
+import sqlalchemy as sa
+
+from nora.domain.record_query import RecordQuery
+from nora.infra.sql.audit import SqlRecordStore, reaction_states
+from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, REGISTRY
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.media_objects import SqlMediaObjectStore
+from nora.infra.sql.record_query import SqlRecordQuery
+from nora.infra.sql.schema import METADATA
+from nora.memory.adapters.act_store import SqlActStore
+from nora.subject.sandbox_roster import RecordedRoster
+from tests.infra.test_item_registration import _registration
+from tests.integration.snapshot_rows import APPEND, MS0, ROWS
+
+
+@pytest.fixture
+async def engine(clean_pg_url):
+    db = create_sql_engine(clean_pg_url)
+    db.update_execution_options(item_registration=_registration())
+    try:
+        yield db
+    finally:
+        await db.dispose()
+
+
+async def _insert(conn, name, row):
+    await conn.execute(sa.insert(METADATA.tables[name]).values(row))
+
+
+async def _deny(conn, name, key, unit=""):
+    await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
+        unit=unit, key_kind=name, key_value=str(key),
+    ))
+
+
+async def test_restored_roster_excludes_hidden_and_revoked_speakers(engine):
+    now = datetime.fromtimestamp((MS0 + 1000) / 1000, UTC)
+    roster = RecordedRoster(platform="signal", database_url=engine.url.render_as_string(
+        hide_password=False,
+    ), now=now)
+    async with engine.begin() as conn:
+        for number in range(3):
+            await _insert(conn, "messages", ROWS["messages"](number))
+    assert (await roster.roster(conversation_id="g1")).members == tuple(
+        frozenset({f"s{number}"}) for number in range(3)
+    )
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(METADATA.tables["messages"]).where(
+            METADATA.tables["messages"].c.id == 1000,
+        ).values(hidden_at=MS0 + 300))
+        await _deny(conn, "messages", 1001)
+    assert (await roster.roster(conversation_id="g1")).members == (frozenset({"s2"}),)
+
+
+@pytest.mark.parametrize("lookup", ["get", "lookup", "search", "by_prefix", "lookup_prefix"])
+async def test_restored_media_reads_deny_a_revoked_attachment(engine, lookup):
+    row = ROWS["media_objects"](1)
+    sha = row["sha256"]
+    async with engine.begin() as conn:
+        await _insert(conn, "media_objects", row)
+    store = SqlMediaObjectStore(engine)
+    method = getattr(store, lookup)
+    args = {
+        "get": {"sha256": sha},
+        "lookup": {"sha256s": (sha,)},
+        "search": {"query": row["description"]},
+        "by_prefix": {"handle": sha[:24]},
+        "lookup_prefix": {"handle": sha[:24]},
+    }[lookup]
+    before = await method(**args)
+    assert getattr(before, "objects", before)
+    async with engine.begin() as conn:
+        await _deny(conn, "media_objects", sha)
+    after = await method(**args)
+    assert not getattr(after, "objects", after)
+
+
+async def test_restored_pass_items_deny_revoked_output_act_and_outcome(engine):
+    unit, pass_id = "u", "generated-pass-0"
+    async with engine.begin() as conn:
+        for name in ("nora_act", "nora_act_outcome", "nora_pass_output"):
+            row = APPEND[name](0)
+            if name == "nora_act":
+                row["pass"] = pass_id
+            await conn.execute(sa.insert(REGISTRY).values(
+                unit=unit, id=row["graph_id"], kind="item", table_name=name,
+            ))
+            await _insert(conn, name, row)
+    store = SqlActStore(engine, _registration())
+    assert len(await store.read_pass_items(unit, pass_id)) == 3
+    async with engine.begin() as conn:
+        await _deny(conn, "nora_act_outcome", 0, unit)
+        await _deny(conn, "nora_pass_output", APPEND["nora_pass_output"](0)["id"], unit)
+    assert len(await store.read_pass_items(unit, pass_id)) == 1
+    async with engine.begin() as conn:
+        await _deny(conn, "nora_act", APPEND["nora_act"](0)["id"], unit)
+    assert await store.read_pass_items(unit, pass_id) == ()
+
+
+@pytest.mark.parametrize("table", ["message_reaction", "platform_observation", "message_delete"])
+async def test_restored_record_readers_deny_a_revoked_touch(engine, table):
+    message, touch = ROWS["messages"](0), ROWS[table](0)
+    message_id = message["id"]
+    rooms = (("signal", "g1"),)
+    scope = RecordQuery(rooms, MS0 - 1, MS0 + 1)
+    async with engine.begin() as conn:
+        await _insert(conn, "messages", message)
+        await _insert(conn, table, touch)
+        if table != "message_delete":
+            assert await reaction_states(conn, [message_id])
+    query = SqlRecordQuery(engine)
+    if table != "platform_observation":
+        assert await query.by_refs(rooms=rooms, refs=((table, touch["id"]),))
+    async with engine.begin() as conn:
+        await _deny(conn, table, touch["id"])
+        assert await reaction_states(conn, [message_id]) == {}
+    (found,), _, _ = await query.query(scope)
+    assert found.row.body == message["body"] and not found.deleted
+    if table != "platform_observation":
+        assert not await query.by_refs(rooms=rooms, refs=((table, touch["id"]),))
+    records = SqlRecordStore(engine, registration=_registration())
+    by_id, deletes = await records.by_ids(platform="signal", conversation_id="g1", ids=[message_id])
+    assert list(by_id) == [message_id] and not deletes

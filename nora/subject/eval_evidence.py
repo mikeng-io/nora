@@ -15,7 +15,7 @@ import threading
 import time
 import tomllib
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +24,7 @@ from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, SynchronousMult
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import Status, StatusCode
 
-from nora.obs.logging import SEVERITY_NUMBERS
+from nora.obs.logging import SEVERITY_NUMBERS, CredentialRedactor
 from nora.obs.tracing import EVAL_EVIDENCE_KEY, TraceIdentityProcessor
 
 _CURRENT: contextvars.ContextVar[RunEvidence | None] = contextvars.ContextVar(
@@ -99,8 +99,9 @@ class RunEvidence(SpanProcessor, logging.Handler):
     """
 
     def __init__(self, *, run_id: str, metadata: Mapping[str, Any], lock_fd: int,
-                 private_root: Path | None = None) -> None:
+                 private_root: Path | None = None, secrets: Iterable[str] = ()) -> None:
         logging.Handler.__init__(self)
+        self._redactor = CredentialRedactor(secrets)
         self.metadata = dict(metadata)
         self.metadata.update(lock_inode=os.fstat(lock_fd).st_ino, pid=os.getpid())
         root = private_root or Path(os.environ.get("NORA_EVAL_EXCHANGES") or (
@@ -127,6 +128,24 @@ class RunEvidence(SpanProcessor, logging.Handler):
         if self.failure:
             raise EvidenceError(self.failure)
 
+    def protect_credentials(self, secrets: Iterable[str]) -> None:
+        """Include the composed subject's credential values before it can dispatch."""
+        with self._write_lock:
+            self._redactor.include(secrets)
+
+    def _redacted(self, value: Any) -> Any:
+        if isinstance(value, str):
+            return self._redactor.redact_text(value)
+        if isinstance(value, dict):
+            return {self._redacted(key): self._redacted(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [self._redacted(item) for item in value]
+        if isinstance(value, bytes):
+            return _json_value(self._redactor.redact_bytes(value))
+        if value is None or isinstance(value, (int, float)):
+            return value
+        return self._redacted(_json_value(value))
+
     @property
     def case_id(self) -> str | None:
         return _CASE.get()
@@ -152,7 +171,7 @@ class RunEvidence(SpanProcessor, logging.Handler):
             raise ValueError("evidence artifact requires a filename")
         fd = os.open(self.path / name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "wb") as file:
-            file.write(data)
+            file.write(self._redactor.redact_bytes(data))
             file.flush()
             os.fsync(file.fileno())
 
@@ -168,7 +187,8 @@ class RunEvidence(SpanProcessor, logging.Handler):
             row.setdefault("trace_id", format(span_context.trace_id, "032x"))
             row.setdefault("span_id", format(span_context.span_id, "016x"))
         try:
-            data = (json.dumps(row, ensure_ascii=False, default=_json_value) + "\n").encode()
+            if self._redactor:
+                row = {key: self._redacted(value) for key, value in row.items()}
             with self._write_lock:
                 if not self._open:
                     raise OSError("eval evidence is already closed")

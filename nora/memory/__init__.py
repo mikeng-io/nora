@@ -38,6 +38,7 @@ from nora.memory.domain.admission_proposals import Retire as Retire
 from nora.memory.domain.admission_proposals import Revise as Revise
 from nora.memory.domain.admission_proposals import Scope as Scope
 from nora.memory.domain.authored_output import without_reasoning as without_reasoning
+from nora.memory.domain.debrief import MAX_SLOT_ATTEMPTS as MAX_SLOT_ATTEMPTS
 from nora.memory.domain.debrief import DebriefObligation as DebriefObligation
 from nora.memory.domain.debrief import ProposalId as ProposalId
 from nora.memory.domain.graph import PointerKind as PointerKind
@@ -83,6 +84,7 @@ from nora.memory.domain.presentations import GraphProfileReader as GraphProfileR
 from nora.memory.domain.proactive import RECHECK_UNAVAILABLE as RECHECK_UNAVAILABLE
 from nora.memory.domain.proactive import DueIntention as DueIntention
 from nora.memory.domain.proactive import ProactiveClaim as ProactiveClaim
+from nora.memory.domain.registration import AGGREGATE_FAMILIES as AGGREGATE_FAMILIES
 from nora.memory.domain.registration import ITEM_SOURCES as ITEM_SOURCES
 from nora.memory.domain.registration import (
     PROTECTED_ITEM_SOURCES as PROTECTED_ITEM_SOURCES,
