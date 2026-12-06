@@ -13,6 +13,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import tomllib
 import zipfile
 from collections.abc import Iterator
 from contextlib import closing
@@ -35,11 +36,42 @@ def _minor(version: str) -> str:
     return ".".join(version.split(".")[:2])
 
 
+def scrub_version(name: str, doc: dict) -> str | None:
+    """Replace the project's own version in parsed `uv.lock` or `pyproject.toml`.
+
+    Returns the version it replaced, or None when the file holds no string version.
+    """
+    if name == "pyproject.toml":
+        table = doc.get("project")
+    else:
+        table = next((package for package in doc.get("package", [])
+                      if isinstance(package, dict) and package.get("name") == "nora"), None)
+    if not isinstance(table, dict) or not isinstance(table.get("version"), str):
+        return None
+    version = table["version"]
+    table["version"] = "__release__"
+    return version
+
+
+def _input_digest(repo: Path, name: str) -> bytes:
+    """A key input by its parsed content without the release version, else its bytes."""
+    raw = (repo / name).read_bytes()
+    try:
+        doc = tomllib.loads(raw.decode())
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return hashlib.sha256(b"bytes\0" + raw).digest()
+    scrub_version(name, doc)
+    return hashlib.sha256(b"toml\0" + repr(doc).encode()).digest()
+
+
 def dep_hash(repo: Path) -> str:
-    """Fingerprint of the lock, project and interpreter minor version."""
+    """Fingerprint of the lock, project and interpreter minor version.
+
+    The project's own version is left out, so a release commit keeps the key.
+    """
     digest = hashlib.sha256()
     for name in ("uv.lock", "pyproject.toml"):
-        digest.update(hashlib.sha256((repo / name).read_bytes()).digest())
+        digest.update(_input_digest(repo, name))
     digest.update(_minor(platform.python_version()).encode())
     return digest.hexdigest()[:16]
 

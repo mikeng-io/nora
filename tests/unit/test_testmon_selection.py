@@ -379,9 +379,11 @@ def test_every_collectible_test_dir_is_a_package():
     assert offenders == []
 
 
-def _record_inputs(repo: Path) -> None:
-    (repo / "pyproject.toml").write_text("[project]\nname = 'synthetic'\n")
-    (repo / "uv.lock").write_text("version = 1\n")
+def _record_inputs(repo: Path, version: str = "1.0.0") -> None:
+    (repo / "pyproject.toml").write_text(f'[project]\nname = "synthetic"\nversion = "{version}"\n')
+    (repo / "uv.lock").write_text(
+        f'version = 1\n\n[[package]]\nname = "nora"\nversion = "{version}"\n'
+    )
 
 
 def test_merged_record_selects_a_red_test_for_unrelated_python_changes(tmp_path):
@@ -440,7 +442,7 @@ def test_fetched_record_only_rewrites_the_environment_for_matching_inputs(
         monkeypatch.setattr(testmon_record.platform, "python_version", lambda: different_minor)
     elif changed_input:
         with (recorded / changed_input).open("a") as source:
-            source.write("# changed input\n")
+            source.write("\n[changed]\ninput = 1\n")
     local_hash = testmon_record.dep_hash(recorded)
     assert (local_hash == remote_hash) is (changed_input is None)
     installed = testmon_record._install(recorded, data, local_hash, "0" * 40)
@@ -458,3 +460,38 @@ def test_fetched_record_only_rewrites_the_environment_for_matching_inputs(
         assert selected != ALL
         assert "tests/test_settings.py" in selected
         assert "tests/test_unrelated.py" not in selected
+
+
+def test_a_record_made_before_a_release_commit_still_selects_after_it(recorded):
+    from scripts import ci_plan, testmon_record
+
+    def git(*args: str) -> str:
+        return subprocess.run(  # noqa: S603 - fixed git argv, generated repo
+            ["git", *args], cwd=recorded, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    git("init", "-q")
+    git("add", "pyproject.toml", "uv.lock")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "recorded")
+    recorded_at = git("rev-parse", "HEAD")
+    key = dep_hash(recorded)
+    names = testmon_record.artifact_name(recorded), testmon_record.fixture_artifact_name(recorded)
+    db_path = recorded / testmon_record.DB_NAME
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("INSERT INTO metadata VALUES ('nora:dep_hash', ?)", (key,))
+    data = db_path.read_bytes()
+    db_path.unlink()
+
+    _record_inputs(recorded, "1.0.1")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "release")
+    assert ci_plan._release_diff(recorded, recorded_at, git("rev-parse", "HEAD"))
+    released = dep_hash(recorded)
+    assert (testmon_record.artifact_name(recorded),
+            testmon_record.fixture_artifact_name(recorded)) == names
+    assert testmon_record._install(recorded, data, released, "0" * 40) == db_path
+    assert FixtureUsage.read(recorded / RECORD_NAME, released).tests
+    (recorded / "pkg/settings.py").write_text("LIMIT = 11\n")
+    selected = select(["pkg/settings.py"], recorded)
+    assert selected != ALL
+    assert "tests/test_settings.py" in selected
+    assert "tests/test_unrelated.py" not in selected

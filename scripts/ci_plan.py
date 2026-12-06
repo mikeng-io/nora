@@ -184,41 +184,15 @@ def _init_version_only(old: str, new: str) -> bool:
     return scrub(ot) == 1 and scrub(nt) == 1 and ast.dump(ot) == ast.dump(nt)
 
 
-def _pyproject_version_only(old: str, new: str) -> bool:
-    """Identical TOML except `project.version`, which must differ."""
+def _version_only(path: str, old: str, new: str) -> bool:
+    """Identical TOML except the project's own version, which must differ."""
     try:
         o, n = tomllib.loads(old), tomllib.loads(new)
     except tomllib.TOMLDecodeError:
         return False
-    op, np = o.get("project"), n.get("project")
-    if not isinstance(op, dict) or not isinstance(np, dict):
-        return False
-    ov, nv = op.get("version"), np.get("version")
-    if not isinstance(ov, str) or not isinstance(nv, str) or ov == nv:
-        return False
-    op["version"] = np["version"] = ov
-    return o == n
-
-
-def _uvlock_version_only(old: str, new: str) -> bool:
-    """Identical TOML except the `version` of the `[[package]]` named nora."""
-    try:
-        o, n = tomllib.loads(old), tomllib.loads(new)
-    except tomllib.TOMLDecodeError:
-        return False
-    def nora(doc):
-        for pkg in doc.get("package", []):
-            if isinstance(pkg, dict) and pkg.get("name") == "nora":
-                return pkg
-        return None
-    op, np = nora(o), nora(n)
-    if op is None or np is None:
-        return False
-    ov, nv = op.get("version"), np.get("version")
-    if not isinstance(ov, str) or not isinstance(nv, str) or ov == nv:
-        return False
-    op["version"] = np["version"] = ov
-    return o == n
+    ov = testmon_record.scrub_version(path, o)
+    nv = testmon_record.scrub_version(path, n)
+    return ov is not None and nv is not None and ov != nv and o == n
 
 
 def _manifest_version_only(old: str, new: str) -> bool:
@@ -294,10 +268,8 @@ def _release_semantic(repo: Path, range_: str, path: str, old: str, new: str) ->
         return False
     if path == "nora/__init__.py":
         return _init_version_only(old, new)
-    if path == "pyproject.toml":
-        return _pyproject_version_only(old, new)
-    if path == "uv.lock":
-        return _uvlock_version_only(old, new)
+    if path in ("pyproject.toml", "uv.lock"):
+        return _version_only(path, old, new)
     return _manifest_version_only(old, new)
 
 
