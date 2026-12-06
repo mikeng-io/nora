@@ -35,8 +35,10 @@ design, not a configuration of this bridge.
   carries whichever forms it knows for senders, mentions, quoted participants
   and Nora's own aliases; one is never formatted as the other.
 - A person resolves through [identity](../identity/identity.md). An unresolved raw
-  address matches nobody and fails closed.
-- A group's identity is the native group chat; a direct conversation uses the
+  address matches no identity and fails closed; in a group room it matches only
+  what [access](../identity/access.md) allows *anyone*.
+- A group's identity is the native group chat; a
+  [direct room](../identity/direct-messages.md) uses the
   resolved phone chat when known and the raw LID chat otherwise. Addresses are
   normalised once before policy matching, so two spellings never make two rooms
   or a silent denial.

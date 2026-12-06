@@ -5,7 +5,7 @@ owns:
   - topology
   - resource: "anything Nora can be admitted to or an operator can manage: a workspace, a unit, a space or a room"
   - resource registry: "the one record of every resource's address, kind, parent and settings, the same in both backends"
-  - resource address: "a resource's kind and its stable key: an operator-declared key for a workspace or unit, a platform-scoped key for a space or room"
+  - resource address: "a resource's kind and its stable key: an operator-declared key for a workspace or unit, a platform-scoped key for a space or group room, the identity for a direct room"
   - space: "one platform container of channels placed in one unit, such as a Discord server; a scope for grants, never a read boundary"
   - unit: "the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates"
   - workspace: "a group of units under one operator, an authority scope only and never a read boundary"
@@ -51,9 +51,10 @@ platform adapter   transport for a network: receives, sends, reports health.
 | room | one conversation, of one of two kinds ([rooms](rooms.md)) | a group room: platform and primary conversation id; a direct room: its identity | a group room is declared or discovered in a space; a direct room is held for each identity allowed `direct` |
 
 - **An address is a kind and a stable key**, never a display name: workspaces and
-  units carry the key the operator declared, spaces and rooms their platform's own
-  ids. A room's address is its primary conversation id; its other conversation ids
-  are held with it ([rooms](rooms.md)).
+  units carry the key the operator declared, spaces and group rooms their
+  platform's own ids, a direct room its identity. A group room's address is its
+  primary conversation id; its other conversation ids are held with it
+  ([rooms](rooms.md)).
 - **Every resource below a workspace has exactly one parent**, so the reach of a
   statement is never ambiguous. With no workspace declared, the installation has one
   default workspace holding every unit.
@@ -64,7 +65,7 @@ platform adapter   transport for a network: receives, sends, reports health.
   never two resources.
 - **The primary unit** is a setting of exactly one unit. It holds one sealed
   [direct room](direct-messages.md) per identity allowed `direct`, keyed on that
-  identity; no statement on the tree reaches a direct room.
+  identity; no statement names a direct room and none on the tree reaches one.
 
 ## Declared and discovered
 
@@ -95,19 +96,21 @@ channel.
 
 A resource carries settings that describe it. Settings are not grants: who may
 speak, view, talk privately or manage is always a statement in [access](access.md),
-and no setting changes a verdict.
+and no setting changes that verdict. Tools and location disclosure gate the room
+itself, whoever is in it. Settings are for group rooms and spaces; a direct room
+carries none.
 
 | setting | on | means |
 |---|---|---|
 | label and description | room, space | the room's address within its unit, and what it is for |
-| conversation ids | room | every platform id the room carries, of which one is primary |
-| ambient | room, space | whether an ambient offer may run for unaddressed messages ([loop](../cognition/loop.md)); a space's rooms are mention-only unless the space names them ambient. Every admitted message is recorded either way |
+| conversation ids | group room | every platform id the room carries, of which one is primary |
+| ambient | room, space | whether an ambient offer may run for unaddressed messages ([loop](../cognition/loop.md)); a space's rooms are mention-only unless the space names them ambient. A registered room is recorded either way |
 | relevance gate | room, space | whether the optional relevance gate stands in front of the room's ambient offer ([loop](../cognition/loop.md)); it applies only where the room is ambient |
 | tools | room, space | the tool servers a room may use |
 | location disclosure | room, space | whether the room may hear where its people are |
-| home room, proactive | room | the room she acts from for the unit, and whether her own unprompted rows may fire there |
-| voice | room | this room receives what is spoken in its server's voice channels; at most one per server |
-| music channel | room | the output-only channel its server's music announcements go to; never a room ([music](../voice/music.md)) |
+| home room, proactive | group room | the room she acts from for the unit, and whether her own unprompted rows may fire there |
+| voice | group room | this room receives what is spoken in its server's voice channels; at most one per server |
+| music channel | group room | the output-only channel its server's music announcements go to; never a room ([music](../voice/music.md)) |
 | excluded channels | space | channels never registered |
 | primary | unit | the unit that holds the direct rooms |
 

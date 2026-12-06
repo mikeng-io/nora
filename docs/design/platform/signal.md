@@ -28,9 +28,11 @@ that mode every message is lost.
 
 - A sender arrives as a Signal account identifier and resolves to a person
   through [identity](../identity/identity.md). An unresolved sender
-  matches nobody.
-- Rooms are Signal groups, admitted by policy; a direct conversation is admitted
-  only for an allowed sender. The admission projection carries the enabled
+  matches no identity; in a group room it matches only what
+  [access](../identity/access.md) allows *anyone*.
+- Group rooms are Signal groups, admitted by policy; a
+  [direct room](../identity/direct-messages.md) is admitted only for an allowed
+  identity. The admission projection carries the enabled
   groups, admitted direct senders and Nora's own aliases.
 - Signal addresses a message by its author and its sent time. That pair is
   the identity of a message, a quote target and a reaction target.

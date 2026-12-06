@@ -2,14 +2,14 @@
 class: design
 subject: rooms and conversation ids, and how a room is resolved, addressed and listed
 owns:
-  - room: "one conversation on one platform within a unit, with its own transcript and culture, keyed on platform and primary conversation id"
-  - conversation id: "one platform thread identifier, what arrived, which a platform may change; a room may hold several and a conversation id belongs to at most one room"
+  - room: "one conversation within a unit, with its own transcript and culture: a group room keyed on platform and primary conversation id, or a direct room keyed on its identity"
+  - conversation id: "one platform thread identifier, what arrived, which a platform may change; a group room may hold several and a conversation id belongs to at most one group room"
   - group room: "a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id"
   - room name
   - room resolution and relay
   - room directory
   - home room: "a unit's one designated room, through whose roster a unit-wide room-scoped read resolves"
-  - conversation: "one platform chat admitted as a room, holding one or more conversation ids of which one is the stable primary"
+  - conversation: "one platform chat admitted as a group room, holding one or more conversation ids of which one is the stable primary"
 area: identity
 links:
   - {to: docs/design/identity/resources.md, rel: uses}
@@ -37,9 +37,11 @@ change the id that arrives in a group room (a group upgrade).
 
 - A conversation id belongs to at most one group room. A group room may carry the
   old and new ids of a migrated chat, so the room does not go silent.
+- **Names, addressing, relay and the room directory cover group rooms only.** A
+  direct room has no name and is never listed, read or addressed from another room.
 - **Room names are unique within a unit**, after case and spacing are folded. Every
-  admitted room has a name, and a name never equals a network's name when that
-  would make the network word resolve to one room by name rather than ask.
+  registered group room has a name, and a name never equals a network's name when
+  that would make the network word resolve to one room by name rather than ask.
 - A unit holds as many rooms as its people use, on any platforms, including several
   on one platform. Shared state across its rooms is the unit's own, rendered through
   the guards ([boundaries](../cognition/boundaries.md)); a room's transcript is never
@@ -58,8 +60,8 @@ unit, and nothing infers one.
 
 ## Addressing and relay
 
-Sending to another room names **the room**. The name resolves over this unit's rooms
-only:
+Sending to another room names **the room**. The name resolves over this unit's
+group rooms only:
 
 1. a room whose name matches;
 2. else a network, when exactly one room of this unit is on it;
@@ -87,7 +89,7 @@ only:
 
 ## Room directory
 
-One directory resolves the current room, the unit's other rooms and each
+One directory resolves the current room, the unit's other group rooms and each
 transport's health, and feeds both the situation shown to a pass and the room tools,
 so the prompt and the tools cannot disagree about which rooms exist.
 

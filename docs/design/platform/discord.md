@@ -33,8 +33,9 @@ is present only where policy admits her.
   however much the bot's role can see.
 - A sender is a Discord user id, resolved to a person through
   [identity](../identity/identity.md). A Discord account with no
-  identity binding is not admitted, in a room or at any login that relies on
-  identity.
+  identity binding stays unresolved: in a group room it matches only what
+  [access](../identity/access.md) allows *anyone*, and it is refused a direct room
+  and any login that relies on identity.
 - A direct message happens in the identity's
   [direct room](../identity/direct-messages.md), with the scope rules in
   [boundaries](../cognition/boundaries.md).

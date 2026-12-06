@@ -114,7 +114,9 @@ Leaving a room or unit ends that membership, not the identity. Revoking a bindin
 removes that account's ability to act as the identity. Suspending an identity is a
 separate authorised operation enforced at every entry point, including existing
 web sessions; a login-state change alone is not assumed to stop messages that
-arrive on another platform.
+arrive on another platform. Suspension is held with the identity under either
+backend, stands in front of every [access](access.md#evaluation) check and travels
+with the identity in a handoff.
 
 ## Nora's own accounts
 
