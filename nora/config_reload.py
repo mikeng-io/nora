@@ -147,6 +147,8 @@ class ReloadFiles:
 
         def check_policy(candidate: Policy) -> None:
             validate_pair(candidate, self.persons, ai_peer, default_workspace)
+            if candidate.registry.primary_unit() != boot_policy.registry.primary_unit():
+                raise RestartRequiredError("policy.units primary unit")
             if (candidate.units_declared, candidate._unit_workspace) != (
                 boot_policy.units_declared, boot_policy._unit_workspace,
             ):

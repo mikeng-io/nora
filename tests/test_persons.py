@@ -726,3 +726,39 @@ def test_the_direct_addresses_are_every_account_in_the_file_and_nothing_else(dir
         for person in ("miles", "ada"):
             target = direct.direct_target(platform, person)
             assert target.conversation_id in direct.direct_addresses(platform)
+
+
+def test_suspended_loads_and_reloads(tmp_path):
+    from nora.config_reload import ReloadFiles
+    from nora.obs.metrics import Metrics
+
+    identity = tmp_path / "identity.toml"
+    identity.write_text(TOML)
+    policy = tmp_path / "policy.toml"
+    policy.write_text(
+        '[[conversations]]\nplatform = "signal"\nid = "test-room"\n'
+        'label = "Test room"\npersons = "*"\n'
+    )
+    metrics = Metrics()
+    files = ReloadFiles(
+        policy_path=policy, identity_path=identity, ai_peer="nora",
+        default_workspace="default", metrics=metrics,
+    )
+    assert not files.persons.is_suspended("miles")
+
+    suspended = TOML.replace('[persons.miles]', '[persons.miles]\nsuspended = true')
+    identity.write_text(suspended)
+    assert load_persons(identity).is_suspended("miles")
+    files.poll()
+
+    assert files.persons.is_suspended("miles")
+    assert not files.persons.is_suspended("ada")
+    ref = files.persons.resolve("signal", "+85212345678")
+    assert ref is not None and ref.person_id == "miles"
+    assert metrics.get(
+        "nora_config_reloads_total", file="identity.toml", outcome="applied",
+    ) == 1
+
+    identity.write_text(TOML)
+    files.poll()
+    assert not files.persons.is_suspended("miles")

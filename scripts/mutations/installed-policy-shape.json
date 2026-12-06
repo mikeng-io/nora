@@ -1,9 +1,9 @@
 [
   {
     "name": "the installed room never admits a person outside its listing",
-    "file": "nora/policy.py",
-    "old": "        return person_id in convo.persons",
-    "new": "        return True",
+    "file": "nora/_file_access.py",
+    "old": "    return allowed() if verdict is Verdict.ALLOWED else check_denied()",
+    "new": "    return allowed()",
     "target": "tests/unit/test_installed_policy_shape.py::test_the_installed_policy_shape_keeps_its_access_answers"
   }
 ]
