@@ -26,21 +26,26 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from nora import memory as memory_area
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
-from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.graph_revocations import (
     RestoreRevocations,
     RevocationsUnavailableError,
     capture_restore_revocations,
 )
+from nora.infra.sql.migrations_runner import head_revision
 from nora.infra.sql.schema import MESSAGES
 from nora.persons import Persons, load_persons
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Policy
 from nora.subject.bridge_stubs import GuildChannels
 from nora.subject.eval_evidence import EvidenceError, current
-from nora.subject.sandbox import _maintenance, sandbox_as_of
-from nora.subject.sandbox_restore import require_revocation_authority, verify_restored_cut
+from nora.subject.sandbox import _maintenance, _sibling, sandbox_as_of
+from nora.subject.sandbox_restore import (
+    _same_schema_copy,
+    harness_engine,
+    require_revocation_authority,
+    verify_restored_cut,
+)
 
 _LOG = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -56,7 +61,7 @@ def _source_tag(source_url: str) -> str:
 
 
 def _kept_pattern(source_url: str) -> str:
-    return f"^nora_e6_kept_{_source_tag(source_url)}_[0-9a-f]{{24}}$"
+    return f"^nora_e6_(kept|head)_{_source_tag(source_url)}_[0-9a-f]{{24}}$"
 
 
 async def _admin(source_url: str, statements: Callable[[AsyncConnection], Awaitable[T]]) -> T:
@@ -145,7 +150,7 @@ async def _register(url: str, cut: datetime, policy: Policy, persons: Persons,
     evidence = current()
     if evidence is None:
         raise EvidenceError("cutover registration requires a capturing run")
-    engine = create_sql_engine(url)
+    engine = harness_engine(url)
     try:
         counts = await memory_area.wire.register_rows(engine, policy=policy, persons=persons)
         unavailable = await bootstrap_ready(engine)
@@ -187,11 +192,16 @@ class RegisteredTemplates:
         self._revocation_authority_url = revocation_authority_url
         self._owner = uuid4().hex[:12]
         self._templates: dict[_Key, tuple[str, AsyncExitStack | None]] = {}
+        self._sources: dict[str, str] = {}
+        self._published: set[str] = set()
         self._revocations: dict[str, RestoreRevocations] = {}
         self._lock = asyncio.Lock()
 
     def database_name(self, source_url: str, *, registered: bool = False) -> str:
         kind = "template" if registered else "trial"
+        return self._pending_name(source_url, kind)
+
+    def _pending_name(self, source_url: str, kind: str) -> str:
         return f"nora_e6_{kind}_{_source_tag(source_url)}_{self._owner}_{uuid4().hex[:12]}"
 
     def kept_name(self, source_url: str, key: _Key) -> str:
@@ -200,10 +210,10 @@ class RegisteredTemplates:
         digest = _digest(json.dumps((url.host, url.port, url.database, *key[1:]), default=str))
         return f"nora_e6_kept_{_source_tag(source_url)}_{digest[:24]}"
 
-    async def sweep(self, source_url: str) -> tuple[str, ...]:
+    async def sweep(self, source_url: str, *, include_owner: bool = False) -> tuple[str, ...]:
         """Drop disconnected E6 databases for this source under the eval host lock."""
         source = _source_tag(source_url)
-        pattern = f"^nora_e6_(template|trial)_{source}_[0-9a-f]{{12}}_[0-9a-f]{{12}}$"
+        pattern = f"^nora_e6_(template|trial|head)_{source}_[0-9a-f]{{12}}_[0-9a-f]{{12}}$"
         admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
         quote = admin.dialect.identifier_preparer.quote_identifier
         dropped = []
@@ -215,7 +225,7 @@ class RegisteredTemplates:
                     "WHERE datname = pg_database.datname) ORDER BY datname"
                 ), {"pattern": pattern})
                 for name in names:
-                    if name.rsplit("_", 2)[1] == self._owner:
+                    if not include_owner and name.rsplit("_", 2)[1] == self._owner:
                         continue
                     try:
                         # Without FORCE, Postgres also refuses a connection that races the scan.
@@ -227,6 +237,51 @@ class RegisteredTemplates:
         finally:
             await admin.dispose()
         return tuple(dropped)
+
+    async def discard_published(self, source_url: str) -> None:
+        """Roll back kept names this build published before the watchdog stopped it."""
+        for name in sorted(self._published):
+            try:
+                await _drop(source_url, name)
+            except DBAPIError as exc:
+                _LOG.warning("eval stopped build drop failed (%s)", type(exc).__name__)
+
+    async def _publish(self, source_url: str, name: str, kept: str) -> None:
+        # Track the name before the DDL: cancellation can race a committed rename.
+        self._published.add(kept)
+        await _rename(source_url, name, kept)
+
+    async def _source_for(self, source_url: str) -> str:
+        head = head_revision()
+        url = make_url(source_url)
+        key = (url.host, url.port or 5432, url.database, self._source_cut, self._code_sha, head)
+        kept = f"nora_e6_head_{_source_tag(source_url)}_{_digest(json.dumps(key))[:24]}"
+        if kept in self._sources:
+            return _sibling(source_url, self._sources[kept])
+        evidence = current()
+        if self._keep and await _exists(source_url, kept):
+            source_name = kept
+            if evidence is not None:
+                evidence.record("source_copy.reused", database=kept)
+        else:
+            name = self._pending_name(source_url, "head")
+            async with AsyncExitStack() as pending:
+                source = await pending.enter_async_context(
+                    _same_schema_copy(source_url, name=name, migration_head=head))
+                if source == source_url:
+                    if url.database is not None:
+                        self._sources[kept] = url.database
+                    return source_url
+                if self._keep:
+                    await self._publish(source_url, name, kept)
+                    source_name = kept
+                else:
+                    self._stack.push_async_callback(pending.pop_all().aclose)
+                    source_name = name
+            if evidence is not None:
+                evidence.record("source_copy.built", database=source_name)
+        self._sources[kept] = source_name
+        return _sibling(source_url, source_name)
 
     async def get(
         self, source_url: str, cut: datetime, *, blank: str | None,
@@ -243,23 +298,23 @@ class RegisteredTemplates:
     async def prebuild(
         self, source_url: str, cuts: Iterable[datetime], *, blank: str | None,
         policy: str, identity: str, channels: GuildChannels | None, parallel: int = 1,
+        before_build: Callable[[], Awaitable[None]] | None = None,
     ) -> tuple[str, ...]:
         """Keep a template for each cut, registering up to `parallel` at once.
 
-        Restores still run one at a time: each copies the source database, and
-        Postgres refuses that copy while another restore holds a connection to it."""
+        Restores run one at a time and share a migrated source copy."""
         if not self._keep or parallel < 1:
             raise ValueError("prebuild keeps its templates and builds at least one at a time")
         loaded_policy, persons = _registration_inputs(policy, identity, channels)
         async with self._lock:
             overlay = await self._overlay(source_url)
-        restore, gate = asyncio.Lock(), asyncio.Semaphore(parallel)
+        gate = asyncio.Semaphore(parallel)
 
         async def one(cut: datetime) -> str:
             key = self._key(source_url, cut, policy, identity, channels, overlay)
             async with gate:
                 await self._build(source_url, key, cut, blank, overlay, loaded_policy, persons,
-                                  restore=restore)
+                                  restore=self._lock, before_build=before_build)
             return self._templates[key][0]
 
         async with asyncio.TaskGroup() as group:
@@ -294,6 +349,7 @@ class RegisteredTemplates:
         self, source_url: str, key: _Key, cut: datetime, blank: str | None,
         overlay: RestoreRevocations, policy: Policy, persons: Persons,
         *, restore: asyncio.Lock | None = None,
+        before_build: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         kept = self.kept_name(source_url, key) if self._keep else None
         if kept is not None and await _exists(source_url, kept):
@@ -306,15 +362,19 @@ class RegisteredTemplates:
             name = self.database_name(source_url, registered=True)
             async with AsyncExitStack() as pending:
                 async with restore or contextlib.nullcontext():
+                    if before_build is not None:
+                        await before_build()
+                    source = await self._source_for(source_url)
                     url, _ = await pending.enter_async_context(
                         sandbox_as_of(
                             source_url, cut, template=blank, name=name, revocations=overlay,
                             revocation_authority_url=self._revocation_authority_url,
+                            migrated_source=source,
                         ))
                 await _register(url, cut, policy, persons, started=started)
                 if kept is not None:
                     # The build's own drop then finds nothing; only a complete template is kept.
-                    await _rename(source_url, name, kept)
+                    await self._publish(source_url, name, kept)
                     self._templates[key] = (kept, None)
                     if (evidence := current()) is not None:
                         evidence.record("registration.kept", cut=cut.isoformat(), template=kept)

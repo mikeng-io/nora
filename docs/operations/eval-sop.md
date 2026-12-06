@@ -45,6 +45,22 @@ selected cases can establish.
 - Check host load, the eval lock and the availability of the clone and
   dependencies before reserving the run window.
 
+An older source gets one migrated copy per source host, port and database,
+source-cut JSON with its watermark, code SHA and migration head. A retained
+copy is named `nora_e6_head_<src12>_<digest24>`. `templates list` includes it
+and `templates drop` removes it with kept templates. Runs that do not keep
+templates drop their copy on exit. Harness preparation, migration, seeding
+and registration sessions use `max_parallel_maintenance_workers=0`,
+`maintenance_work_mem=256MB` and `synchronous_commit=off`.
+
+`templates build` requires the production Docker log stream by default.
+It stops on a wake error or a bridge-queue transient failure and records only
+the trigger and its observation time. IO wait above 30% over a 60-second
+sample delays the next cut. Builds default to one registration at a time and
+600 seconds between new cuts. Use `--pause-seconds` to set the interval or
+`--production-container` if the container is named something other than
+`nora`. Use `--no-production-watch` on a host without production monitoring.
+
 Only the operator runs `approve`. The approval records an action by the host
 account. Agents sharing that account must leave approval to the operator.
 

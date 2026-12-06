@@ -98,13 +98,14 @@ per-case, name, and it guards it:
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import fcntl
 import logging
 import os
 import re
 import uuid
-from collections.abc import AsyncGenerator, Iterator, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -216,17 +217,12 @@ def _sibling(url: str, name: str) -> str:
 #: `close_private_blank_templates`. `_migrated` gates re-entry into
 #: `_blank_template` for a given URL; this is what that re-entry returns.
 #:
-#: `dict()`, not a `{}` literal, to match `_migrated` above: both are the
-#: same shape (a process-lifetime cache, constructed once, mutated by
-#: `.add`/subscript as the process runs), and
-#: `tests/architecture/test_no_module_level_mutable_singletons.py` reads a
-#: literal `{}`/`[]`/`{...}` that is mutated as a singleton — the DEC-13
-#: shape it exists to catch — but not a call to a builtin constructor,
-#: exactly as it already reads `_migrated`'s `set()` call.
 _private_blanks: dict[str, str] = dict()  # noqa: C408
 
 
-async def _blank_template(source_url: str) -> str:
+async def _blank_template(
+    source_url: str, *, migrate_blank: Callable[[str], Awaitable[None]] | None = None,
+) -> str:
     """A migrated database beside the source, made once and reused — OR, if
     this process's migration head differs from what the shared template
     already holds, a PRIVATE copy this run alone uses and drops when it ends.
@@ -270,13 +266,12 @@ async def _blank_template(source_url: str) -> str:
     if not exists:
         # First-ever establishment. Nothing else depends on this database
         # yet, so migrating it in place is the baseline, not a divergence.
-        run_migrations(url)
+        await _migrate_new_blank(url, migrate_blank)
         _migrated.add(url)
         return name
 
-    # Sync Alembic on the event loop's thread, exactly as the established
-    # path below does — a plain read, no lock, no upgrade attempt.
-    current = current_revision(url)
+    current = (current_revision(url) if migrate_blank is None
+               else await asyncio.to_thread(current_revision, url))
     local_head = head_revision()
     if current == local_head:
         _migrated.add(url)
@@ -306,10 +301,29 @@ async def _blank_template(source_url: str) -> str:
             ))
     finally:
         await admin.dispose()
-    run_migrations(private_url)
+    await _migrate_new_blank(private_url, migrate_blank)
     _migrated.add(url)
     _private_blanks[source_url] = private_name
     return private_name
+
+
+async def _migrate_new_blank(
+    url: str, migrate_blank: Callable[[str], Awaitable[None]] | None,
+) -> None:
+    if migrate_blank is None:
+        run_migrations(url)
+        return
+    try:
+        await migrate_blank(url)
+    except (Exception, asyncio.CancelledError):
+        admin = create_async_engine(_maintenance(url), isolation_level="AUTOCOMMIT")
+        name = admin.dialect.identifier_preparer.quote_identifier(make_url(url).database or "")
+        try:
+            async with admin.connect() as conn:
+                await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+        finally:
+            await admin.dispose()
+        raise
 
 
 async def close_private_blank_templates() -> None:
@@ -582,10 +596,11 @@ def refuse_if_source_diverges_from_head(source_url: str) -> None:
 async def sandbox_database(
     source_url: str, *, template: str | None = None, name: str | None = None,
     disconnect_template: bool = True,
+    migrate_blank: Callable[[str], Awaitable[None]] | None = None,
 ) -> AsyncGenerator[str]:
     """Clone a migrated template beside the source and attempt a drop on exit."""
     if template is None:
-        template = await _blank_template(source_url)
+        template = await _blank_template(source_url, migrate_blank=migrate_blank)
     name = name or f"{make_url(source_url).database}_sb_{uuid.uuid4().hex[:12]}"
     admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
     quote = admin.dialect.identifier_preparer.quote_identifier
