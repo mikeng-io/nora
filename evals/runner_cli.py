@@ -194,7 +194,8 @@ class OfflineRun:
         directory = ReceiptDirectory(args.evidence_root)
         stack = AsyncExitStack()
         templates = RegisteredTemplates(
-            stack, source_cut=plan.source_cut.model_dump_json(), code_sha=plan.subject_sha)
+            stack, source_cut=plan.source_cut.model_dump_json(), code_sha=plan.subject_sha,
+            keep=getattr(args, "keep_templates", False))
         # The restore diagnostic takes its own eval host lock in a subprocess.
         with eval_host_lock():
             directory.record_sweep(await templates.sweep(args.source_url))
@@ -289,6 +290,9 @@ def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals run")
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--computer-scope", help="the ready scope returned by computer-scope up")
+    parser.add_argument("--keep-templates", action="store_true",
+                        help="keep registered templates for a later run; "
+                             "`python -m evals templates drop` removes them")
     source_option(parser)
     config_option(parser)
     parser.add_argument("--identity", type=Path, default=Path("identity.toml"))
