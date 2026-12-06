@@ -833,6 +833,30 @@ line it names and watch it go red — per CLAUSE, not per change. One author
 truthfully reported falsifying three properties of one feature, and the fourth
 clause was the one that shipped the defect.
 
+## A brief's write set covers every check its work must pass
+
+A builder told "a file outside this list is a stop condition" cannot pass a
+gate whose file is missing from the list. Three first rounds of brief review
+on separate days returned blockers of that kind.
+
+- **The test standard's first wave (NOR-128, NOR-129, NOR-130, NOR-99,
+  NOR-131).** Nineteen pre-flight blockers, including links to a rule book a
+  later unit lands, a schema test no automatic job ran, and an unbounded
+  "their production files" write set.
+- **The access-contract build (NOR-151).** One unit left out the seam that
+  wires its new store; two units both added a migration side by side; and
+  a "no host change" claim did not hold for the installed policy file.
+- **Its resource-registry child (NOR-162).** The new module was placed
+  where the import contract forbids its caller to reach it; the write set
+  named two files already at their size ceiling; and three new test files
+  had no mutation rows, which job `contracts` refuses.
+
+The check is a read of the repository's gates before the brief is sent:
+`tests/architecture/code_size_baseline.json` for files at their ceiling,
+`scripts/mutations/` for each new test file, `nora/infra/sql/history.py`
+and the schema baseline for a new table, `pyproject.toml` for the import
+contracts, and a read-only look at the host for any claim about it.
+
 ## A brief names checks that exist and jobs that run them
 
 A brief review confirms a brief; it does not discover what the brief should
