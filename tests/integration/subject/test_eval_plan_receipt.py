@@ -512,6 +512,7 @@ async def test_signed_source_cut_uses_the_latest_visible_message(inputs_for, cle
     )
     args = Namespace(
         plan=inputs.plan, config=inputs.config, source_url=clean_pg_url,
+        revocation_authority_url=clean_pg_url,
         identity=inputs.identity, policy=inputs.policy, evidence_root=inputs.evidence,
     )
     engine = create_sql_engine(clean_pg_url)
