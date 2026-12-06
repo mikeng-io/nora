@@ -1,0 +1,16 @@
+[
+  {
+    "name": "startup restores persisted channel observations",
+    "file": "nora/infra/sql/resource_registry.py",
+    "old": "        self._discovery.restore(ChannelObservation(**row) for row in rows)",
+    "new": "        return",
+    "target": "tests/contract/test_resource_registry_store.py::test_discovered_rooms_survive_a_restart"
+  },
+  {
+    "name": "shutdown saves observations after the most recent periodic write",
+    "file": "nora/app/composition_runtime.py",
+    "old": "    finally:\n        await store.flush()",
+    "new": "    finally:\n        pass",
+    "target": "tests/contract/test_resource_registry_store.py::test_shutdown_saves_discovery_since_the_last_periodic_write"
+  }
+]

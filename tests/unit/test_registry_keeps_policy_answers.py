@@ -174,3 +174,15 @@ async def test_registry_keeps_the_installed_policy_shape_answers(tmp_path):
     policy = load_policy(path, channels=StaticChannelDirectory(live_channels(), threads={}))
 
     await assert_policy_answers(policy)
+
+
+async def test_a_registered_channel_stays_available_when_the_directory_cannot_look(tmp_path):
+    path = tmp_path / "policy.toml"
+    write_policy_shape(path)
+    channels = live_channels()
+    policy = load_policy(path, channels=StaticChannelDirectory(channels, threads={}))
+    await assert_policy_answers(policy)
+
+    channels.clear()
+
+    await assert_policy_answers(policy)

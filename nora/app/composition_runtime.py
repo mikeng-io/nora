@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 
 from nora.app.composition_helpers import _note_unit_of
 from nora.app.runtime import BackgroundTasks
+from nora.config_reload import POLL_SECONDS
 from nora.engagement.slots import ConversationSlots
+from nora.infra.sql.resource_registry import SqlResourceRegistryStore
 from nora.infra.sql.stimuli import SqlStimulusStore
 from nora.infra.sql.tag_debounce import SqlTagDebounceStore
 from nora.ingest.stages import stimulus as stimulus_stage
 from nora.obs.health import LLMState
 from nora.platform.discord.bridge_control import BridgeChannelDirectory
+from nora.policy import Policy
 from nora.tag import Debounce
 
 """Runtime-support wiring steps: tasks, slots, stimulus."""
@@ -35,6 +39,10 @@ async def tasks(
         # Owned before the first spawn — a failing `hydrate` below must
         # still cancel what is already running.
         owner.own_background(background)
+    if reload_files.discovered_rooms is not None:
+        store = SqlResourceRegistryStore(engine, reload_files.discovered_rooms)
+        await store.hydrate()
+        background.spawn(_persist_discovered_rooms(reload_files.policy, store))
     background.spawn(reload_files.run())
     if isinstance(channel_directory, BridgeChannelDirectory):
         # The bridge-mode directory's TTL snapshot only stays live while
@@ -53,6 +61,18 @@ async def tasks(
     # is what bounds the table without a sweep loop of its own.
     await debounce.hydrate()
     return TasksWiring(background=background, debounce=debounce, llm_state=llm_state)
+
+
+async def _persist_discovered_rooms(
+    policy: Policy, store: SqlResourceRegistryStore,
+) -> None:
+    try:
+        while True:
+            policy.registry.refresh()
+            await store.flush()
+            await asyncio.sleep(POLL_SECONDS)
+    finally:
+        await store.flush()
 
 
 @dataclass(frozen=True)
