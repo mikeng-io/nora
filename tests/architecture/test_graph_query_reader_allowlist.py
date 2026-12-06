@@ -186,6 +186,13 @@ def _resolve_commit(ref: str) -> str:
     ).stdout.strip()
 
 
+def _is_ancestor(ancestor: str, revision: str) -> bool:
+    command = ["git", "merge-base", "--is-ancestor", ancestor, revision]
+    result = subprocess.run(command, cwd=_ROOT, capture_output=True, timeout=10)  # noqa: S603
+    assert result.returncode in {0, 1}, result.stderr
+    return result.returncode == 0
+
+
 @cache
 def _base_pins(ref: str, path: Path = _PINS) -> str:
     revision = _resolve_commit(ref)
@@ -199,7 +206,7 @@ def _base_pins(ref: str, path: Path = _PINS) -> str:
     )
     if output.returncode == 0:
         return output.stdout
-    if revision == _BOOTSTRAP:
+    if _is_ancestor(_BOOTSTRAP, revision):  # a base moved on without the pins file
         baseline = _bootstrap_pins()
         return baseline if path == _PINS else json.dumps(_open_entries(baseline))
     raise AssertionError(f"{ref} has no approved graph query reader baseline")
@@ -327,14 +334,8 @@ def _scanner_discoveries(current: str, prior: str, ref: str) -> Counter[Site]:
     if not discovered:
         return Counter()
     revision = _resolve_commit(ref)
-    if revision != _METADATA_REVIEW:
-        result = subprocess.run(  # noqa: S603 — _base_pins verified the ref.
-            ["git", "merge-base", "--is-ancestor", _METADATA_REVIEW, revision],
-            cwd=_ROOT, capture_output=True, timeout=10,
-        )
-        assert result.returncode in {0, 1}, result.stderr
-        if result.returncode == 0:
-            return Counter()
+    if revision != _METADATA_REVIEW and _is_ancestor(_METADATA_REVIEW, revision):
+        return Counter()
     reviewed = _scan_revision(_METADATA_REVIEW)
     assert all(count <= reviewed[site] for site, count in discovered.items()), discovered
     return Counter(discovered)
