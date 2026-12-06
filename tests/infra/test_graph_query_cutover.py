@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import platform
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from statistics import median
@@ -17,6 +18,7 @@ from sqlalchemy.engine import make_url
 
 from nora.app.composition import build_dependencies
 from nora.app.lifecycle import close_dependencies
+from nora.infra.sql import migrations_runner
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import (
     alembic_config,
@@ -175,6 +177,7 @@ class Cutover:
     preparation_history_delta: dict[str, int]
     worst_writer: dict[str, object]
     vector_seed: dict[str, object]
+    online_ddl_retries: dict[str, int]
 
 
 @dataclass
@@ -324,9 +327,10 @@ async def _prepared_vector_plan(engine):
             "approximate": approximate}
 
 
-async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
+async def _run_cutover(url, cfg, monkeypatch, history_before, caplog, *, loaded):
     stop, first = asyncio.Event(), asyncio.Event()
     stats = WriterStats()
+    first_log = len(caplog.records)
     async with asyncio.TaskGroup() as group:
         if loaded:
             group.create_task(_writer(url, stop, first, stats))
@@ -369,7 +373,10 @@ async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
                    {name: count for name, count in preparation_delta.items() if count}, {
                        "source": stats.worst.source, "steps": stats.worst.steps,
                        "waits": sorted(stats.worst.waits), "indexes": sorted(stats.worst.indexes),
-                   }, vector_seed)
+                   }, vector_seed, dict(Counter(
+                       step for record in caplog.records[first_log:]
+                       if (step := getattr(record, "online_ddl_step", None)) is not None
+                   )))
 
 
 async def _seed_cutover_template(url):
@@ -382,7 +389,7 @@ async def _seed_cutover_template(url):
         await engine.dispose()
 
 
-async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypatch):
+async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypatch, caplog):
     cached = None
     if persistent_fixture_url() is not None:
         cached = await retained_template("cutover-0184") or await populated_template(
@@ -421,7 +428,11 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
         name = f"cutover_{uuid4().hex}"
         async with sandbox_database(template_url, template=template, name=name,
                                     disconnect_template=False) as url:
-            runs.append(await _run_cutover(url, cfg, monkeypatch, history_before, loaded=loaded))
+            run = await _run_cutover(
+                url, cfg, monkeypatch, history_before, caplog, loaded=loaded,
+            )
+        record_property(f"graph_query_cutover_run_{len(runs)}", json.dumps(asdict(run)))
+        runs.append(run)
     _, *loaded_runs = runs
     phases = (
         "expansion", "backfill", "indexes", "analyze", "post_prepare_ready", "from_0184_to_ready",
@@ -464,6 +475,94 @@ async def _write_claim_while_preparing(conn, sequence, timings):
                 'low', 'fact', 'internal', '{"text":"generated cutover writer"}')
     """), {"id": graph_id})
     timings["claim"] = monotonic() - started
+
+
+async def _waiting_claim_trigger(engine, holder_pid):
+    async with engine.connect() as conn, asyncio.timeout(5):
+        while True:
+            async with conn.begin():
+                blocked = (await conn.execute(sa.text("""
+                    SELECT a.pid, l.mode, pg_blocking_pids(a.pid) AS blockers
+                    FROM pg_stat_activity a JOIN pg_locks l USING (pid)
+                    WHERE a.datname = current_database() AND a.pid <> pg_backend_pid()
+                      AND a.query LIKE '%CREATE TRIGGER graph_claim_revocation_inherit%'
+                      AND l.relation = 'claim'::regclass AND NOT l.granted
+                """))).mappings().first()
+            if blocked and holder_pid in blocked["blockers"]:
+                return dict(blocked)
+            await asyncio.sleep(0.01)
+
+
+async def _claim_write_seconds(engine, sequence):
+    async with engine.connect() as conn:
+        started = monotonic()
+        async with conn.begin():
+            await _write_claim_while_preparing(conn, sequence, {})
+        return monotonic() - started
+
+
+async def test_online_preparation_retries_claim_trigger_after_write_lock(
+    pg_url, caplog, record_property,
+):
+    await _revision(pg_url, "0192_replay_ready")
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as holder:
+            pid = await holder.scalar(sa.text("SELECT pg_backend_pid()"))
+            await _write_claim_while_preparing(holder, 1, {})
+            acquired = monotonic()
+            prepared = asyncio.create_task(asyncio.to_thread(
+                prepare_graph_query_schema, pg_url, reader_indexes=True,
+            ))
+            blocked = await _waiting_claim_trigger(engine, pid)
+            assert blocked["mode"] == "ShareRowExclusiveLock"
+            writer = asyncio.create_task(_claim_write_seconds(engine, 2))
+            await asyncio.sleep(max(0, 2 - (monotonic() - acquired)))
+        held_seconds = monotonic() - acquired
+        writer_seconds = await writer
+        record_property("claim_ddl_lock", json.dumps({
+            "holder_pid": pid, "held_seconds": held_seconds,
+            "blocked": blocked, "concurrent_writer_seconds": writer_seconds,
+        }))
+        await prepared
+        assert writer_seconds < 1, writer_seconds
+        retries = [r.message for r in caplog.records
+                   if getattr(r, "online_ddl_step", None) == "upgrade to 0193_claim_revocations"]
+        assert retries and "attempt 1/" in retries[0], retries
+        record_property("claim_ddl_retries", json.dumps(retries))
+        await asyncio.to_thread(migrations_runner.run_migrations, pg_url)
+        assert await asyncio.to_thread(migrations_runner.current_revision, pg_url) == (
+            migrations_runner.head_revision()
+        )
+    finally:
+        await engine.dispose()
+
+
+async def test_online_preparation_lock_retry_exhaustion_is_resumable(pg_url, caplog, monkeypatch):
+    await _revision(pg_url, "0192_replay_ready")
+    monkeypatch.setattr(migrations_runner, "_ONLINE_DDL_ATTEMPTS", 2, raising=False)
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as holder:
+            await _write_claim_while_preparing(holder, 1, {})
+            with pytest.raises(RuntimeError, match=r"0193_claim_revocations.*2 attempts"):
+                await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
+            assert await asyncio.to_thread(migrations_runner.current_revision, pg_url) == (
+                "0192_replay_ready"
+            )
+            assert await holder.scalar(sa.text(
+                "SELECT to_regclass('graph_claim_revocation') IS NULL"
+            ))
+        retries = [r for r in caplog.records
+                   if getattr(r, "online_ddl_step", None) == "upgrade to 0193_claim_revocations"]
+        assert len(retries) == 1 and "attempt 1/2" in retries[0].message
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
+        await asyncio.to_thread(migrations_runner.run_migrations, pg_url)
+        assert await asyncio.to_thread(migrations_runner.current_revision, pg_url) == (
+            migrations_runner.head_revision()
+        )
+    finally:
+        await engine.dispose()
 
 
 async def _measure_revocation_cutover(url, cfg, monkeypatch):

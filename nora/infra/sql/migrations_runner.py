@@ -49,7 +49,7 @@ from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import DBAPIError, OperationalError
+from sqlalchemy.exc import DBAPIError
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -59,7 +59,9 @@ _Repair = TypeVar("_Repair")
 log = logging.getLogger("nora.infra.sql.migrations_runner")
 
 _MIGRATIONS = Path(__file__).resolve().parent / "migrations"
-_ONLINE_INDEX_RETRY_SECONDS = 120.0
+_ONLINE_DDL_RETRY_SECONDS = 120.0
+_ONLINE_DDL_ATTEMPTS = 120
+_ONLINE_DDL_PAUSE_SECONDS = 0.25
 
 #: Session-level advisory lock key serializing `run_migrations`/`stamp_head`
 #: across concurrent processes racing Alembic against the same database (see
@@ -270,6 +272,47 @@ def run_migrations(url: str) -> None:
         command.upgrade(alembic_config(url), "head")
 
 
+def _online_lock_failure(exc: DBAPIError, step: str, attempt: int, deadline: float) -> None:
+    if getattr(exc.orig, "sqlstate", None) != "55P03":
+        raise exc
+    if attempt == _ONLINE_DDL_ATTEMPTS or time.monotonic() >= deadline:
+        raise RuntimeError(
+            f"Online graph preparation stopped at {step}: lock timeout after {attempt} attempts. "
+            "Run preparation again after the conflicting transaction finishes."
+        ) from exc
+    log.warning(
+        "Online graph preparation: %s lock timeout on attempt %d/%d; retrying",
+        step, attempt, _ONLINE_DDL_ATTEMPTS, extra={"online_ddl_step": step},
+    )
+
+
+def _retry_online_ddl(step: str, action: Callable[[], None]) -> None:
+    deadline = time.monotonic() + _ONLINE_DDL_RETRY_SECONDS
+    for attempt in range(1, _ONLINE_DDL_ATTEMPTS + 1):
+        try:
+            action()
+            return
+        except DBAPIError as exc:
+            _online_lock_failure(exc, step, attempt, deadline)
+            time.sleep(_ONLINE_DDL_PAUSE_SECONDS)
+
+
+def _advance_online(url: str, config: Config, target: str) -> None:
+    history = [r.revision for r in ScriptDirectory.from_config(config).iterate_revisions(
+        "heads", "base",
+    )]
+
+    def advance() -> None:
+        # Alembic rolls back transactional DDL on failure. Start the next
+        # attempt from the last committed revision, after releasing the lock.
+        with _migration_lock(url):
+            current = current_revision(url)
+            if current is None or history.index(current) > history.index(target):
+                command.upgrade(config, target)
+
+    _retry_online_ddl(f"upgrade to {target}", advance)
+
+
 def prepare_graph_query_schema(
     url: str, *, reader_indexes: bool = False,
 ) -> tuple[float, float, float, float, int]:
@@ -291,28 +334,7 @@ def prepare_graph_query_schema(
             await engine.dispose()
 
     def advance(target: str) -> None:
-        with _migration_lock(url):
-            history = [r.revision for r in directory.iterate_revisions("heads", "base")]
-            current = current_revision(url)
-            if current is None or history.index(current) > history.index(target):
-                command.upgrade(config, target)
-
-    def retry_online(action: Callable[[], None]) -> None:
-        deadline = time.monotonic() + _ONLINE_INDEX_RETRY_SECONDS
-        while True:
-            try:
-                action()
-                return
-            except OperationalError as exc:
-                # Concurrent index DDL can wait behind autovacuum. Retry the
-                # same revision after releasing the migration lock. Each DDL
-                # attempt keeps its own short lock timeout.
-                if getattr(exc.orig, "sqlstate", None) != "55P03" or time.monotonic() >= deadline:
-                    raise
-                time.sleep(0.25)
-
-    def build_online_indexes(target: str) -> None:
-        retry_online(lambda: advance(target))
+        _advance_online(url, config, target)
 
     async def check_room_fill(engine: AsyncEngine) -> None:
         async with engine.connect() as conn:
@@ -326,12 +348,12 @@ def prepare_graph_query_schema(
     config.attributes["prepare_search_room_key"] = from_before_search_planes
     advance("0185_registry_route")
     expanded = time.monotonic()
-    build_online_indexes("0186_query_access")
+    advance("0186_query_access")
     advance("0187_query_validate")
     access_indexed = time.monotonic()
     changed = asyncio.run(repair(backfill_routes))
     backfilled = time.monotonic()
-    build_online_indexes("0189_search_scope_index")
+    advance("0189_search_scope_index")
     scope_indexed = time.monotonic()
     asyncio.run(repair(backfill_search_planes))
     if from_before_search_planes:
@@ -348,21 +370,21 @@ def prepare_graph_query_schema(
         prepare_claim_revocations(url)
         started_indexes = time.monotonic()
         revocation_seconds = started_indexes - replay_ready
-        build_online_indexes("0195_due_guess_window")
+        advance("0195_due_guess_window")
         reader_seconds = time.monotonic() - started_indexes
         aggregate_start = time.monotonic()
-        build_online_indexes("0197_aggregate_revocations")
+        advance("0197_aggregate_revocations")
         asyncio.run(repair(backfill_aggregate_revocations))
         revocation_seconds += time.monotonic() - aggregate_start
         lineage_start = time.monotonic()
-        build_online_indexes("0199_search_lineage_room")
+        advance("0199_search_lineage_room")
         reader_seconds += time.monotonic() - lineage_start
         short_vector_start = time.monotonic()
-        build_online_indexes("0201_search_short_vector")
+        advance("0201_search_short_vector")
         asyncio.run(repair(backfill_search_short_vector))
         revocation_seconds += time.monotonic() - short_vector_start
         lexical_start = time.monotonic()
-        build_online_indexes("0203_search_lexical_room")
+        advance("0203_search_lexical_room")
         reader_seconds += time.monotonic() - lexical_start
         room_started = time.monotonic()
         advance("0205_search_room_key")
@@ -370,14 +392,14 @@ def prepare_graph_query_schema(
             asyncio.run(repair(backfill_room_key))
         revocation_seconds += time.monotonic() - room_started
         room_indexes_started = time.monotonic()
-        retry_online(lambda: _replace_search_room_indexes(url))
+        _retry_online_ddl("replace search room indexes", lambda: _replace_search_room_indexes(url))
         reader_seconds += time.monotonic() - room_indexes_started
     analyze_started = time.monotonic()
     asyncio.run(repair(lambda engine: _analyze_graph_query_tables(
         engine, reader_indexes, analyze_search=not reader_indexes,
     )))
     if reader_indexes:
-        retry_online(lambda: _vacuum_search_room_key(url))
+        _retry_online_ddl("vacuum graph_search", lambda: _vacuum_search_room_key(url))
     analyze_seconds = time.monotonic() - analyze_started
     return (
         expanded - started + replay_expanded - search_backfilled,
@@ -434,20 +456,18 @@ async def _analyze_graph_query_tables(
     if analyze_search:
         tables += ("graph_search",)
     quote = engine.dialect.identifier_preparer.quote
-    deadline = time.monotonic() + _ONLINE_INDEX_RETRY_SECONDS
+    deadline = time.monotonic() + _ONLINE_DDL_RETRY_SECONDS
     async with engine.connect() as conn:
         for table in tables:
-            while True:
+            for attempt in range(1, _ONLINE_DDL_ATTEMPTS + 1):
                 try:
                     async with conn.begin():
                         await conn.exec_driver_sql("SET LOCAL lock_timeout = '750ms'")
                         await conn.exec_driver_sql(f"ANALYZE {quote(table)}")
                     break
                 except DBAPIError as exc:
-                    locked = getattr(exc.orig, "sqlstate", None) == "55P03"
-                    if not locked or time.monotonic() >= deadline:
-                        raise
-                    await asyncio.sleep(0.25)
+                    _online_lock_failure(exc, f"analyze {table}", attempt, deadline)
+                    await asyncio.sleep(_ONLINE_DDL_PAUSE_SECONDS)
 
 
 def prepare_claim_revocations(url: str) -> None:
@@ -458,13 +478,7 @@ def prepare_claim_revocations(url: str) -> None:
     from nora.infra.sql.engine import create_sql_engine
 
     config = alembic_config(url, serial_index_maintenance=True)
-    directory = ScriptDirectory.from_config(config)
-    history = [r.revision for r in directory.iterate_revisions("heads", "base")]
-    target = "0193_claim_revocations"
-    with _migration_lock(url):
-        current = current_revision(url)
-        if current is None or history.index(current) > history.index(target):
-            command.upgrade(config, target)
+    _advance_online(url, config, "0193_claim_revocations")
 
     async def repair() -> None:
         engine = create_sql_engine(url)
