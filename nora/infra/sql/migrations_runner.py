@@ -439,7 +439,8 @@ def prepare_graph_query_schema(
     config = alembic_config(url, serial_index_maintenance=True)
     directory = ScriptDirectory.from_config(config)
     started = time.monotonic()
-    from_before_search_planes = reader_indexes and _before_search_planes(url, directory)
+    # Either phase that fills the search planes projects their room key in the same fill.
+    from_before_search_planes = _before_search_planes(url, directory)
     config.attributes["prepare_search_room_key"] = from_before_search_planes
     advance("0185_registry_route")
     expanded = time.monotonic()
