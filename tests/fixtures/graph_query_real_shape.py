@@ -7,7 +7,7 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.infra.sql.migrations_runner import _vacuum_search_room_key
+from nora.infra.sql.migrations_runner import prepare_graph_query_schema
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.pass_declarations import declaration
@@ -24,7 +24,7 @@ from tests.fixtures.graph_query_vector_probe import (
 )
 from tests.infra.test_retrieval_scope import READ, UNIT
 
-_MODEL = "fixture-called-model"
+_MODEL = "fixture-model"
 _VECTOR = [1.0] + [0.0] * 2047
 _QUERY = "An addressing message"
 
@@ -67,7 +67,8 @@ async def _normalize(db, embedded):
                    count(embedding) FILTER (WHERE table_name = 'messages')
               FROM graph_search WHERE unit = :unit
         """), {"unit": UNIT})).one()
-    await to_thread(_vacuum_search_room_key, db.url.render_as_string(hide_password=False))
+    await to_thread(prepare_graph_query_schema, db.url.render_as_string(hide_password=False),
+                    reader_indexes=True)
     assert tuple(count[:3]) == (embedded, embedded, 1), count
     return count[3]
 
@@ -105,12 +106,16 @@ async def measure_real_shape(scenario, template, embedded, record_property):
         for name, metrics in full.items():
             plans = metrics["plans"]
             vector_calls = sum("vector_scope_count" in plan["statement"] for plan in plans)
-            ann = any("idx_graph_search_embedding_256" in plan["index_descents"] for plan in plans)
+            graph_scans = [(kind, index) for plan in plans
+                           for relation, kind, index in plan["executed_access"]
+                           if relation == "graph_search"]
+            ann = any(index == "idx_graph_search_embedding_256" for _, index in graph_scans)
             receipt[name] = {
                 "p95_ms": p95[name], "ceiling_ms": ceilings[name],
                 "statements": metrics["statements"], "rows": metrics["rows"],
                 "buffers": metrics["buffers"], "vector_seeds": vector_calls,
                 "path": "approximate" if ann else "exact" if vector_calls else "queryless",
+                "graph_search_access": graph_scans,
                 "temp_blocks": sum(plan["temp_read"] + plan["temp_written"] for plan in plans),
             }
         record_property("real_shape_paths", json.dumps({

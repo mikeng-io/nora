@@ -51,20 +51,22 @@ from tests.infra.test_retrieval_scope import (
 _FOREGROUND_RECIPE = Path(__file__).read_text() + Path(called_path.__file__).read_text()
 
 
-async def request_cases(scenario, called, *, vector_seeded=False, cut=None):
+async def request_cases(scenario, called, *, vector_seeded=False, cut=None, real_unit_growth=False):
     seed = cut is None
-    cases = await _timed_consumers(scenario, called, seed=seed)
-    cases.update(await _timed_keyed_reads(scenario, cut=cut))
+    cases = await _timed_consumers(
+        scenario, called, seed=seed, real_unit_growth=real_unit_growth,
+    )
+    cases.update(await _timed_keyed_reads(scenario, cut=cut, real_unit_growth=real_unit_growth))
     cases.update(await _timed_background_passes(scenario, seed=seed))
     cases.update(await _timed_adversarial_searches(
-        scenario, vector_seeded=vector_seeded, seed=seed,
+        scenario, vector_seeded=vector_seeded, seed=seed, real_unit_growth=real_unit_growth,
     ))
     return cases
 
 
-async def request_foreground_templates(scenario, size):
+async def request_foreground_templates(scenario, size, *, real_unit_growth=False):
     """Copy the base fixture, then add history after the fixed requests exist."""
-    templates = await request_templates(size, multipliers=(1,))
+    templates = await request_templates(size, multipliers=(1,), real_unit_growth=real_unit_growth)
     if not templates:
         return {}
     base = templates[1]
@@ -75,9 +77,10 @@ async def request_foreground_templates(scenario, size):
         try:
             world = replace(scenario, engine=db)
             setup = await called_path.build_called_context(world, clock=NOW)
-            await request_cases(world, setup, vector_seeded=True)
+            await request_cases(world, setup, vector_seeded=True, real_unit_growth=real_unit_growth)
             await _analyze_graph_query_tables(db, reader_indexes=True)
-            return {"called_row": setup[2], "cut": (await world.now()).isoformat()}
+            return {"called_row": setup[2], "cut": (await world.now()).isoformat(),
+                    "real_unit_growth": int(real_unit_growth)}
         finally:
             await db.dispose()
 
@@ -85,18 +88,22 @@ async def request_foreground_templates(scenario, size):
         db = create_sql_engine(url)
         try:
             definition = await _remove_vector_index(db)
-            await seed_request_history(db, UNIT, size, after=1, multiplier=10, vectors=True)
+            await seed_request_history(
+                db, UNIT, size, after=1, multiplier=10, vectors=True,
+                real_unit_growth=real_unit_growth,
+            )
             async with db.begin() as conn:
                 await fixture_vector_index_ddl(conn, definition)
             await _analyze_graph_query_tables(db, reader_indexes=True)
         finally:
             await db.dispose()
 
+    layout = "request-fixed-real-unit" if real_unit_growth else "request-fixed"
     one = await populated_template(
-        f"request-fixed-{size}-1", head_revision(), foreground, base=base, recipe=recipe,
+        f"{layout}-{size}-1", head_revision(), foreground, base=base, recipe=recipe,
     )
     ten = await populated_template(
-        f"request-fixed-{size}-10", head_revision(), unrelated, base=one, recipe=one.digest,
+        f"{layout}-{size}-10", head_revision(), unrelated, base=one, recipe=one.digest,
     )
     return {1: one, 10: ten}
 
@@ -107,16 +114,20 @@ async def request_cases_from_template(scenario, foreground):
     )
     cases = await request_cases(
         scenario, setup, vector_seeded=True, cut=datetime.fromisoformat(foreground["cut"]),
+        real_unit_growth=bool(foreground.get("real_unit_growth")),
     )
     return setup, cases
 
 
-async def _timed_consumers(scenario, called, *, seed):
+async def _timed_consumers(scenario, called, *, seed, real_unit_growth=False):
     access, context, native, now = called
     anchor = reader(scenario)
     graph = EngagementGraph(
         access, called_path.message_graph_ids(scenario, access),
-        await called_graph_assembler(scenario, access, seed=seed),
+        await called_graph_assembler(
+            scenario, access, seed=seed,
+            model="fixture-model" if real_unit_growth else "fixture-called-model",
+        ),
     )
     debrief, acts = debrief_path.wiring(scenario, clock=lambda: now + timedelta(hours=1))
     if seed:
@@ -150,9 +161,8 @@ async def _timed_consumers(scenario, called, *, seed):
     return {"anchors": anchors, "called": reply, "debrief": floor}
 
 
-async def called_graph_assembler(scenario, access, *, seed=True):
+async def called_graph_assembler(scenario, access, *, seed=True, model="fixture-called-model"):
     vector = [1.0, *([0.0] * 2047)]
-    model = "fixture-called-model"
     if seed:
         async with scenario.engine.begin() as conn:
             await conn.execute(sa.update(GRAPH_SEARCH).where(
@@ -163,7 +173,7 @@ async def called_graph_assembler(scenario, access, *, seed=True):
     return wire.pass_assembler(scenario.engine, access, lineage, embedder, model)
 
 
-async def _timed_keyed_reads(scenario, *, cut):
+async def _timed_keyed_reads(scenario, *, cut, real_unit_growth=False):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     engine = graph_query_engine(scenario.engine, access, lineage)
@@ -179,7 +189,7 @@ async def _timed_keyed_reads(scenario, *, cut):
         await write_edge(scenario, "measure-evidence", "measure-evidence-subject", "about")
         await write_edge(scenario, "measure-head", "measure-evidence", "cites")
         cut = await scenario.now()
-    service = scenario.service()
+    service = scenario.service(model="fixture-model" if real_unit_growth else None)
     time = GraphReadTime(NOW)
     history = GraphReadTime(cut, system_at=cut)
     budget = GraphReadBudget(20, 40, 4, 20, 20, 10)
@@ -193,6 +203,8 @@ async def _timed_keyed_reads(scenario, *, cut):
         async with adapter.open_retrieval(READ, frozenset(), None, BOUNDS, NOW) as part:
             result = await part.lexical(term)
         assert "measure-lexical" in result.ids, result
+        if real_unit_growth:
+            assert result.cause == "lexical_breadth", result
 
     async def walk():
         async with adapter.open_retrieval(READ, frozenset(), None, BOUNDS, NOW) as part:
@@ -216,7 +228,9 @@ async def _timed_keyed_reads(scenario, *, cut):
 
     async def retrieve():
         result = await service.retrieve(
-            READ, RetrievalAnchors(graph_ids=("measure-prior",)), BOUNDS, now=NOW,
+            READ, RetrievalAnchors(graph_ids=("measure-prior",),
+                                   query=term if real_unit_growth else ""),
+            BOUNDS, now=NOW,
         )
         assert result.status in ("ok", "partial")
         assert {"measure-head", "measure-evidence"} <= {row.graph_id for row in result.rows}
@@ -266,7 +280,7 @@ async def _timed_background_passes(scenario, *, seed):
     return {"wake": wake_pass, "review": review_pass}
 
 
-async def _timed_adversarial_searches(scenario, *, vector_seeded, seed):
+async def _timed_adversarial_searches(scenario, *, vector_seeded, seed, real_unit_growth=False):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     engine = graph_query_engine(scenario.engine, access, lineage)
@@ -288,11 +302,17 @@ async def _timed_adversarial_searches(scenario, *, vector_seeded, seed):
     async def sparse():
         async with engine.open_audience(READ, frozenset(), time, budget) as read:
             result = await read.vector(query, "fixture-model")
-        assert result.status == "ok" and result.values[0].graph_id == "fixture-guess:1"
+        if real_unit_growth:
+            assert result.status == "partial" or (
+                result.status == "ok" and len(result.values) == budget.rows
+            ), result
+        else:
+            assert result.status == "ok" and result.values[0].graph_id == "fixture-guess:1"
 
     async def common():
         async with engine.open_audience(READ, frozenset(), time, budget) as read:
             result = await read.lexical(COMMON_REVIEW_TERM)
-        assert result.status == "partial" and result.values, result
+        expected_status = "partial" if real_unit_growth else "ok"
+        assert result.status == expected_status and result.values, result
 
     return {"sparse_visibility": sparse, "common_term": common}

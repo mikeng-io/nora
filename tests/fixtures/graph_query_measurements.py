@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from tests.fixtures.graph_query_legacy import WALL_STABILITY_SAMPLES
 
 _request = ContextVar[object | None]("graph_cost_request", default=None)
-_Run = Callable[[], Awaitable[None]]
+_Run = Callable[[], Awaitable[object]]
 _WARMUPS = 5
 _SAMPLES = 30
 
@@ -145,6 +145,11 @@ def _plan_receipt(plan, *, compare_counter=False):
         "rows": rows,
         "buffers": buffers,
         "access": access,
+        "executed_access": [
+            (node.get("Relation Name"), node["Node Type"], node.get("Index Name"))
+            for node in _nodes(plan)
+            if node["Actual Loops"] and (node.get("Relation Name") or node.get("Index Name"))
+        ],
         "index_descents": dict(descents),
         "relation_scans": [(node['Relation Name'], node['Node Type'], _visit(node))
                            for node in _nodes(plan) if node.get('Relation Name')],
@@ -159,6 +164,28 @@ def _plan_receipt(plan, *, compare_counter=False):
         "temp_read": plan.get("Temp Read Blocks", 0),
         "temp_written": plan.get("Temp Written Blocks", 0),
     }
+    for node in _nodes(plan):
+        phase = node.get("Subplan Name")
+        if phase == "CTE lexical_scope_count":
+            streams = [scan for scan in _nodes(node) if scan.get("Relation Name") == "graph_search"]
+            receipt["lexical_streams"] = len(streams)
+            receipt["lexical_key_visits"] = sum(map(_visit, streams))
+            receipt["lexical_keys"] = next(
+                _visit(part) for part in _nodes(node) if part["Node Type"] == "Limit"
+            )
+        elif phase == "CTE vector_scope_count":
+            count_rows, count_buffers, _ = _plan_work(node)
+            receipt["vector_scope_count"] = {
+                "rows": count_rows, "buffers": count_buffers,
+                "scans": [{"type": scan["Node Type"], "index": scan.get("Index Name"),
+                           "loops": scan["Actual Loops"], "rows": _visit(scan),
+                           "heap_fetches": scan.get("Heap Fetches", 0)}
+                          for scan in _nodes(node) if scan.get("Relation Name") == "graph_search"],
+            }
+        elif phase == "CTE ann_vector_candidates":
+            ann_rows, ann_buffers, _ = _plan_work(node)
+            receipt["ann_shortlist"] = {"rows": ann_rows, "buffers": ann_buffers}
+            receipt["ann_rerank"] = {"rows": rows - ann_rows, "buffers": buffers - ann_buffers}
     if compare_counter:
         receipt["old_rows"] = sum(_visit(node) for node in _nodes(plan) if not node.get("Plans"))
         if receipt["old_rows"] != rows:
@@ -173,18 +200,29 @@ def _plan_receipt(plan, *, compare_counter=False):
     return receipt
 
 
+def _lexical_read_parts(plan):
+    keys = [(kind, rows) for kind, idx, rows in plan["access"]
+            if idx == "idx_graph_search_lexical_room_time" and rows]
+    scored = sum(rows for _, idx, rows in plan["access"] if idx == "pk_graph_search")
+    examined = sum(rows for name, _, rows in plan["relation_scans"] if name == "graph_search")
+    assert keys and all(kind == "Index Only Scan" for kind, _ in keys), plan
+    counted = sum(rows for _, rows in keys)
+    assert counted + scored == examined, plan
+    return counted, scored
+
+
 async def _request_work(engine, cases, *, heap_receipt=False, compare_counter=False):
     captured = {}
     for name, request in cases.items():
         with _statement_count(engine) as statements:
-            await request()
-        captured[name] = statements
+            answer = await request()
+        captured[name] = statements, answer
     if heap_receipt:
         # Flush pending setup and request statistics before sampling heap I/O.
         await engine.dispose()
     measurements = {}
     async with engine.connect() as conn:
-        for name, statements in captured.items():
+        for name, (statements, answer) in captured.items():
             async with conn.begin():
                 await conn.exec_driver_sql("SET TRANSACTION READ ONLY")
                 before = await _heap_visits(conn) if heap_receipt else 0
@@ -204,6 +242,8 @@ async def _request_work(engine, cases, *, heap_receipt=False, compare_counter=Fa
                 "buffers": sum(plan["buffers"] for plan in plans),
                 "plans": plans,
             }
+            if isinstance(answer, dict):
+                measurements[name]["answer"] = answer
             if heap_receipt:
                 async with conn.begin():
                     delta = await _heap_visits(conn) - before
@@ -279,6 +319,24 @@ def _assert_request_work_growth(growth):
     for name, reading in growth.items():
         assert reading["rows_margin"] >= 0, (name, "rows", reading)
         assert reading["buffers_margin"] >= 0, (name, "buffers", reading)
+
+
+def _portable_page_comparison(first, grown):
+    """Compare pages only between executed plans with the same kind of access."""
+    def families(reading):
+        return {(relation, "index" if index or kind == "Bitmap Heap Scan" else kind)
+                for relation, kind, index in reading["executed_access"] if relation}
+
+    before, after = families(first), families(grown)
+    if any(kind == "Seq Scan" for _, kind in before):
+        return "1x table scan"
+    return "same family" if before == after else "different plan families"
+
+
+def _assert_portable_plan(plan):
+    assert not any(relation == "graph_search" and kind == "Seq Scan"
+                   for relation, kind, _ in plan["executed_access"]), plan
+    assert plan["temp_read"] == plan["temp_written"] == 0, plan
 
 
 async def _executed_plan(conn, sql, args):

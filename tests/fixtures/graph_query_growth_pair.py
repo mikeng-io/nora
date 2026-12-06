@@ -9,8 +9,17 @@ import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import _vacuum_search_room_key, head_revision
+from nora.infra.sql.migrations_runner import (
+    _analyze_graph_query_tables,
+    _vacuum_search_room_key,
+    head_revision,
+)
 from tests.fixtures.graph_query_cases import request_foreground_templates
+from tests.fixtures.graph_query_shapes import (
+    REQUEST_SHAPES,
+    _seed_request_daybooks,
+    _seed_request_health,
+)
 from tests.fixtures.graph_query_templates import persistent_fixture_url, populated_template
 from tests.infra.test_retrieval_scope import UNIT
 
@@ -100,11 +109,14 @@ async def _database_proofs(url):
         await db.dispose()
 
 
-async def request_growth_templates(scenario, size):
+async def request_growth_templates(scenario, size, *, real_unit_growth=False):
     """Reuse one pair with identical foreground keys and physical placement."""
     if persistent_fixture_url() is None:
         return {}
-    old = await request_foreground_templates(scenario, size)
+    if size == "large" and real_unit_growth:
+        small = await request_growth_templates(scenario, "small", real_unit_growth=True)
+        return await _large_templates(small)
+    old = await request_foreground_templates(scenario, size, real_unit_growth=real_unit_growth)
     one = old[1]
     source = make_url(one.cache_url).set(database=one.name).render_as_string(hide_password=False)
     fixed = {}
@@ -121,8 +133,9 @@ async def request_growth_templates(scenario, size):
             assert proof["bad_room_keys"] == 0, proof
             assert proof["heap_pages"] == proof["all_visible_heap_pages"], proof
             return old[scale].foreground | {"layout_proof": json.dumps(proof)}
+        layout = "request-growth-real-unit" if real_unit_growth else "request-growth"
         fixed[scale] = await populated_template(
-            f"request-growth-{size}-{scale}", head_revision(), rebuild, base=old[scale],
+            f"{layout}-{size}-{scale}", head_revision(), rebuild, base=old[scale],
             recipe=getsource(_reset_heap) + getsource(_database_proofs)
                 + one.digest + old[scale].digest,
         )
@@ -131,3 +144,44 @@ async def request_growth_templates(scenario, size):
                  "foreground_rows", "foreground_pages", "foreground_placement"):
         assert a[name] == b[name], (name, a, b)
     return fixed
+
+
+async def _extend_large_history(url, scale):
+    _, health, daybooks = REQUEST_SHAPES["large"]
+    db = create_sql_engine(url)
+    try:
+        for first in range(1, health * scale + 1, 20_000):
+            async with db.begin() as conn:
+                await _seed_request_health(conn, UNIT, first, min(first + 19_999, health * scale))
+        for first in range(0, daybooks * scale, 500):
+            async with db.begin() as conn:
+                await _seed_request_daybooks(conn, UNIT, first, min(first + 500, daybooks * scale))
+        await _analyze_graph_query_tables(db, reader_indexes=True)
+        await asyncio.to_thread(_vacuum_search_room_key, url)
+    finally:
+        await db.dispose()
+
+
+async def _large_templates(small):
+    """Add the large cohort's health and daybook history to the verified pair."""
+    large = {}
+    for scale, base in small.items():
+        async def append(url, scale=scale, base=base):
+            before = json.loads(base.foreground["layout_proof"])
+            started = perf_counter()
+            await _extend_large_history(url, scale)
+            after = await _database_proofs(url)
+            for key in ("foreground_rows", "foreground_pages", "foreground_placement",
+                        "search_rows", "heap_pages", "all_visible_heap_pages", "bad_room_keys"):
+                assert after[key] == before[key], (key, before, after)
+            return base.foreground | {
+                "layout_proof": json.dumps(before | after),
+                "history_append_ms": round(1000 * (perf_counter() - started)),
+                "search_template": base.name,
+            }
+
+        large[scale] = await populated_template(
+            f"request-growth-real-unit-large-{scale}", head_revision(), append, base=base,
+            recipe=getsource(_extend_large_history) + getsource(_large_templates) + base.digest,
+        )
+    return large

@@ -203,19 +203,22 @@ async def seed_ann_probe(
 
 
 REQUEST_SHAPES = {"small": (3_398, 0, 0), "large": (8_400, 1_200_000, 20_562)}
+REAL_UNIT_MESSAGES = 14_000
 
 
 async def seed_request_history(
     engine: AsyncEngine, unit: str, size: str, *, multiplier: int = 1, after: int = 0,
-    vectors: bool = False,
+    vectors: bool = False, real_unit_growth: bool = False,
 ) -> None:
     messages, health, daybooks = REQUEST_SHAPES[size]
+    if real_unit_growth:
+        messages = REAL_UNIT_MESSAGES
     last_message = messages * multiplier
     # Let the message triggers release the per-item locks between batches.
     for first in range(1 + messages * after, last_message + 1, 1_000):
         query = {"unit": unit, "first": first, "last": min(last_message, first + 999)}
         async with engine.begin() as conn:
-            await _seed_request_messages(conn, query, room_lineage=True)
+            await _seed_request_messages(conn, query, room_lineage=not real_unit_growth)
             if vectors:
                 await _embed_unrelated_messages(conn, query, clustered=True)
     last_health = health * multiplier
@@ -228,7 +231,10 @@ async def seed_request_history(
     last_graph = messages // 16 * multiplier
     for first in range(messages // 16 * after, last_graph, 500):
         async with engine.begin() as conn:
-            await _seed_unrelated_graph(conn, unit, first, min(last_graph, first + 500))
+            await _seed_unrelated_graph(
+                conn, unit, first, min(last_graph, first + 500),
+                room_lineage=not real_unit_growth,
+            )
     if not vectors:
         async with engine.begin() as conn:
             for table in ("registry", "messages", "graph_search"):
@@ -366,10 +372,12 @@ async def grow_distinguishable_recall_scope(conn, unit, total, *, after=3000):
     """), {"unit": unit, "first": first, "last": last, "model": RECALL_MODEL})
 
 
-async def _seed_unrelated_graph(conn: AsyncConnection, unit: str, start: int, end: int) -> None:
+async def _seed_unrelated_graph(
+    conn: AsyncConnection, unit: str, start: int, end: int, *, room_lineage: bool = True,
+) -> None:
     registry = METADATA.tables["registry"]
     for batch in batched(range(start, end), 500):
-        planes = {n: _unrelated_room_planes(unit, n) for n in batch}
+        planes = {n: _unrelated_room_planes(unit, n, room_lineage) for n in batch}
         entity = [{**ROWS["entity"](n), **planes[n], "id": f"unrelated-entity:{n}"} for n in batch]
         prior = [{**ROWS["claim"](n), **planes[n], "id": f"unrelated-prior:{n}"} for n in batch]
         claims = [{**ROWS["claim"](n), **planes[n], "id": f"unrelated-claim:{n}",
@@ -393,10 +401,10 @@ async def _seed_unrelated_graph(conn: AsyncConnection, unit: str, start: int, en
                            claim.c.id.in_([row["id"] for row in prior])).values(state="superseded"))
 
 
-def _unrelated_room_planes(unit: str, n: int) -> dict:
+def _unrelated_room_planes(unit: str, n: int, room_lineage: bool) -> dict:
     room = f"signal:unrelated-room-{n % 40}"
     return {"unit": unit, "origin_room": room,
-            "lineage": Lineage.of({ROW: (message(room),)}).to_json()}
+            "lineage": Lineage.of({ROW: (message(room),)}).to_json() if room_lineage else {}}
 
 
 async def _seed_request_health(conn: AsyncConnection, unit: str, start: int, end: int) -> None:

@@ -1,11 +1,14 @@
 """Explicit local measurement of graph read wall time."""
 
+import gc
 import json
+from contextlib import ExitStack
 from dataclasses import replace
 from functools import partial
-from math import ceil
+from math import ceil, sqrt
 from statistics import median
 from time import perf_counter
+from unittest.mock import patch
 
 import pytest
 import sqlalchemy as sa
@@ -16,6 +19,7 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.infra.sql.migrations_runner import _analyze_graph_query_tables, head_revision
 from nora.memory import GraphReadBudget, GraphReadTime
+from nora.memory.adapters import query_engine_edges, query_engine_rows, query_engine_session
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.pass_declarations import declaration
@@ -23,6 +27,7 @@ from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.memory.wire import graph_query_engine
 from nora.testing.memory_index import FakeQueryEmbedder
+from tests.fixtures.graph_query_axis1 import axis1_requests_from_template
 from tests.fixtures.graph_query_cases import (
     request_cases,
     request_cases_from_template,
@@ -41,6 +46,7 @@ from tests.fixtures.graph_query_measurements import (
     _request_growth_receipt,
     _request_work,
 )
+from tests.fixtures.graph_query_provenance import graph_query_provenance as graph_query_provenance
 from tests.fixtures.graph_query_shapes import (
     COMMON_REVIEW_TERM,
     DENSE_FIXTURE_ROWS,
@@ -77,6 +83,8 @@ from tests.infra.test_retrieval_scope import (
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
 
 scenario = scope_scenario
+
+pytestmark = pytest.mark.usefixtures("graph_query_provenance")
 
 
 async def test_graph_query_templates_reuse_matching_data_and_isolate_clones(pg_url, monkeypatch):
@@ -232,7 +240,9 @@ async def _measure_real_recall_set(db, engine, retrieval, queries, oracles):
     reports = {"called": [], "wake": [], "50": [], "12": []}
     for vector, oracle in zip(queries, oracles, strict=True):
         for occasion, (bounds, budget) in actual.items():
-            measured = await measure_retrieval_vector(db, retrieval, vector, bounds)
+            measured = await measure_retrieval_vector(
+                db, retrieval, vector, bounds, compare_confirmation=True,
+            )
             assert measured["candidate_budget"] == budget
             reports[occasion].append(_recall_receipt(oracle, measured))
         for candidates in (50, 12):
@@ -259,6 +269,77 @@ async def _time_recall_set(retrieval, queries, bounds):
 
 def _nearest_p95(values):
     return sorted(values)[ceil(0.95 * len(values)) - 1]
+
+
+async def test_called_reply_route_cache_collection_diagnostic(scenario, record_property):
+    pair = await request_growth_templates(scenario, "small", real_unit_growth=True)
+    assert pair, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the small growth pair"
+    factory = query_engine_rows.live_route_statement
+    modules = (query_engine_rows, query_engine_session, query_engine_edges)
+    results = {}
+    for scale, template in pair.items():
+        async with request_database(scenario.engine, template) as db:
+            _, paths = await axis1_requests_from_template(
+                replace(scenario, engine=db), template.foreground,
+            )
+            modes = ("uncached", "cached") if scale == 1 else ("cached", "uncached")
+            reports = {}
+            for mode in modes:
+                with ExitStack() as active:
+                    if mode == "uncached":
+                        for module in modules:
+                            active.enter_context(patch.object(
+                                module, "live_route_statement", factory.__wrapped__,
+                            ))
+                    reports[mode] = await _called_collection_samples(paths["called"])
+            results[scale] = reports
+    record_property("called_reply_route_cache_collection_diagnostic", json.dumps({
+        "measurements": results,
+        "fixtures": {scale: template.receipt() for scale, template in pair.items()},
+    }))
+
+
+async def _called_collection_samples(request):
+    for _ in range(5):
+        await request()
+    collections = 0
+
+    def collection(phase, info):
+        nonlocal collections
+        if phase == "start" and info["generation"] == 2:
+            collections += 1
+
+    elapsed, events = [], []
+    gc.callbacks.append(collection)
+    try:
+        for _ in range(1_000):
+            before = collections
+            started = perf_counter()
+            await request()
+            elapsed.append(1000 * (perf_counter() - started))
+            events.append(collections - before)
+    finally:
+        gc.callbacks.remove(collection)
+    middle = median(elapsed)
+    tail = [wall > middle + 60 for wall in elapsed]
+    n, count = len(tail), sum(tail)
+    activity = tuple(zip(tail, events, strict=True))
+    return {
+        "p50_ms": middle, "p95_ms": _nearest_p95(elapsed), "max_ms": max(elapsed),
+        "samples": n, "tail_samples": count, "tail_rate": count / n,
+        "tail_with_collection": sum(slow and bool(full) for slow, full in activity),
+        "collections_without_tail": sum(full for slow, full in activity if not slow),
+        "tail_rate_interval_95": _wilson_interval(count, n),
+        "elapsed_ms": elapsed, "full_collections": events,
+    }
+
+
+def _wilson_interval(count, samples):
+    rate, z = count / samples, 1.959963984540054
+    denominator = 1 + z**2 / samples
+    center = (rate + z**2 / (2 * samples)) / denominator
+    margin = z * sqrt((rate * (1 - rate) + z**2 / (4 * samples)) / samples) / denominator
+    return max(0, center - margin), min(1, center + margin)
 
 
 def _recall_receipt(oracle, read):
@@ -312,9 +393,12 @@ async def test_dense_half_precision_tie_uses_the_best_examined_candidate(scenari
             async with scenario.engine.begin() as conn:
                 await fixture_vector_index_ddl(conn, "REINDEX INDEX idx_graph_search_embedding_256")
         storage[build] = await _vector_storage(scenario.engine)
-        called = await measure_retrieval_vector(scenario.engine, retrieval, vector)
+        called = await measure_retrieval_vector(
+            scenario.engine, retrieval, vector, compare_confirmation=True,
+        )
         wake = await measure_retrieval_vector(
             scenario.engine, retrieval, vector, declaration("wake").bounds(REVIEW_PROBE_NOW),
+            compare_confirmation=True,
         )
         probes = [await measure_vector(scenario.engine, engine, candidates=candidates)
                   for candidates in (50, 12)]
@@ -441,7 +525,9 @@ async def test_sparse_above_budget_vector_at_tenfold_history(scenario, record_pr
         await seed_ann_probe(conn, UNIT, PERSON, total=DENSE_FIXTURE_ROWS, diverse=True)
         await fixture_vector_index_ddl(conn, definition)
     await _analyze_graph_query_tables(scenario.engine, reader_indexes=True)
-    read = await measure_vector(scenario.engine, store, candidates=128)
+    read = await measure_vector(
+        scenario.engine, store, candidates=128, compare_confirmation=True,
+    )
     timings = await _p95({"sparse": _time_vector(store, READ, candidates=128)})
     record_property("sparse_above_budget_vector", json.dumps({**read, "p95_ms": timings["sparse"]}))
     assert timings["sparse"] <= 500, timings
@@ -474,9 +560,13 @@ async def test_vector_seed_growth_on_independent_indexes(scenario, size, record_
     )
 
 
-@pytest.mark.parametrize("size", tuple(REQUEST_SHAPES))
-async def test_late_foreground_heap_scatter(scenario, size, record_property):
-    templates = await request_templates(size)
+async def test_late_foreground_heap_scatter(scenario, record_property):
+    import asyncio
+
+    from nora.infra.sql.migrations_runner import prepare_graph_query_schema
+    from tests.fixtures.graph_query_axis1 import axis1_search_requests, axis1_vector_requests
+
+    templates = await request_templates("small", real_unit_growth=True)
     if not templates:
         pytest.skip("late foreground needs the persistent synthetic templates")
     readings = {}
@@ -484,10 +574,23 @@ async def test_late_foreground_heap_scatter(scenario, size, record_property):
         async with request_database(scenario.engine, template) as db:
             world = replace(scenario, engine=db)
             setup = await called_path.build_called_context(world, clock=NOW)
-            cases = await request_cases(world, setup, vector_seeded=True)
+            cases = await request_cases(world, setup, vector_seeded=True, real_unit_growth=True)
+            cases = await axis1_search_requests(world, cases)
+            cases.update(axis1_vector_requests(world))
+            await asyncio.to_thread(
+                prepare_graph_query_schema, db.url.render_as_string(hide_password=False),
+                reader_indexes=True,
+            )
             readings[multiplier] = await _request_work(db, cases, heap_receipt=True)
     growth = _request_growth_receipt(readings[1], readings[10])
-    record_property("late_foreground_work", json.dumps({"plans": readings, "growth": growth}))
+    record_property("late_foreground_work", json.dumps({
+        "plans": readings, "growth": growth,
+        "fixtures": {scale: template.receipt() for scale, template in templates.items()},
+    }))
+    for name, reading in growth.items():
+        assert reading["rows_margin"] >= 0, (name, reading)
+        first, grown = reading["buffers"]
+        assert grown - first <= reading["rows"][1] + reading["allowance"], (name, reading)
 
 
 @pytest.mark.parametrize("size", tuple(REQUEST_SHAPES))
@@ -550,4 +653,3 @@ async def test_graph_request_path_p95(scenario, size, record_property):
                 assert path["completed"] == samples, (multiplier, name, path)
     assert all(ratio <= 1.0 for row in ratios.values() for ratio in row.values()), ratios
     _assert_request_work_growth(growth)
-

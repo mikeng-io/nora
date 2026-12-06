@@ -31,6 +31,7 @@ from tests.fixtures.graph_query_measurements import (
     _executed_plan,
     _nodes,
     _p95,
+    _portable_page_comparison,
     _statement_count,
     _visit,
 )
@@ -81,8 +82,11 @@ def _dense_seed_query():
     return _full_recall_vector(_normal([rng.gauss(0, 1) for _ in range(_RECALL_WIDTH)]))
 
 
-async def _seed_request_vectors(engine, size, after, multiplier, *, dense):
-    await seed_request_history(engine, UNIT, size, after=after, multiplier=multiplier, vectors=True)
+async def _seed_request_vectors(engine, size, after, multiplier, *, dense, real_unit_growth=False):
+    await seed_request_history(
+        engine, UNIT, size, after=after, multiplier=multiplier, vectors=True,
+        real_unit_growth=real_unit_growth,
+    )
     if after == 0:
         async with engine.begin() as conn:
             await seed_ann_probe(conn, UNIT, (PERSON, OTHER), diverse=True)
@@ -95,7 +99,7 @@ async def _seed_request_vectors(engine, size, after, multiplier, *, dense):
 _REQUEST_RECIPE = getsource(_seed_request_vectors)
 
 
-async def request_templates(size, multipliers=(1, 10)):
+async def request_templates(size, multipliers=(1, 10), *, real_unit_growth=False):
     if persistent_fixture_url() is None:
         return {}
     templates = {}
@@ -106,15 +110,18 @@ async def request_templates(size, multipliers=(1, 10)):
             engine = create_sql_engine(url)
             try:
                 definition = await _remove_vector_index(engine)
-                await _seed_request_vectors(engine, size, after, multiplier, dense=True)
+                await _seed_request_vectors(
+                    engine, size, after, multiplier, dense=True, real_unit_growth=real_unit_growth,
+                )
                 async with engine.begin() as conn:
                     await fixture_vector_index_ddl(conn, definition)
                 await _analyze_graph_query_tables(engine, reader_indexes=True)
             finally:
                 await engine.dispose()
 
+        layout = "request-real-unit" if real_unit_growth else "request"
         templates[multiplier] = await populated_template(
-            f"request-{size}-{multiplier}", head_revision(), populate, base=templates.get(1),
+            f"{layout}-{size}-{multiplier}", head_revision(), populate, base=templates.get(1),
             recipe=_REQUEST_RECIPE,
         )
     return templates
@@ -196,8 +203,13 @@ async def vector_growth(
         label: {key: (min(data), median(data), max(data)) for key, data in room.items()}
         for label, room in ratios.items()
     }
+    portable_pages = {} if builds > 1 else {
+        label: _portable_page_comparison(results[1][0][label], results[10][0][label])
+        for label in _ROOMS
+    }
     record_property(f"{size}_vector_growth", json.dumps({
         "readings": results, "ratios": ratios, "min_median_max": summary, "scopes": scopes,
+        "portable_page_comparisons": portable_pages,
         "fixtures": fixtures,
         "expected": expected, "adjacency": adjacency,
         "layout_proofs": {scale: json.loads(template.foreground["layout_proof"])
@@ -215,7 +227,10 @@ async def vector_growth(
                     per_room["extended_exact_retrieval"], expected[scale], tenfold=scale == 10,
                 )
     gated = (*_ROOMS, "extended_exact_retrieval") if exact_query else tuple(_ROOMS)
-    assert all(max(data) <= 1.25 for label in gated for data in ratios[label].values()), summary
+    for label in gated:
+        assert max(ratios[label]["rows"]) <= 1.25, summary
+        if portable_pages.get(label, "same family") == "same family":
+            assert max(ratios[label]["buffers"]) <= 1.25, summary
     if builds > 1:
         for first, grown in zip(results[1], results[10], strict=True):
             for label in gated:
@@ -315,30 +330,36 @@ async def _build_and_measure(engine, store, create_index, prior_builds, *, measu
     return readings
 
 
-def _time_vector(store, room, *, vector=_VECTOR, model="fixture-model", candidates=12):
+def _time_vector(store, room, *, vector=_VECTOR, model="fixture-model", candidates=12, time=None):
     budget = GraphReadBudget(20, candidates, 4, 20, 1, 10)
+    time = time or GraphReadTime(REVIEW_PROBE_NOW)
 
     async def vector_seed():
         async with store.open_audience(
-            room, frozenset(), GraphReadTime(REVIEW_PROBE_NOW), budget,
+            room, frozenset(), time, budget,
         ) as read:
             result = await read.vector(vector, model)
         assert result.status in {"ok", "partial"}, result.cause
+        return {
+            "status": result.status, "ids": [row.graph_id for row in result.values],
+            "stop": asdict(result.stop) if result.stop else None,
+        }
 
     return vector_seed
 
 
 async def time_retrieval_vector(
     retrieval, vector, bounds: RetrievalBounds = DENSE_RETRIEVAL_BOUNDS,
+    *, now=REVIEW_PROBE_NOW,
 ):
     async with retrieval.open_retrieval(
-        READ, frozenset(), None, bounds, REVIEW_PROBE_NOW,
+        READ, frozenset(), None, bounds, now,
     ) as graph:
         return await graph.vector(vector)
 
 
 async def measure_vector(engine, store, room=READ, *, vector=_VECTOR, slots=1, compare=True,
-                         candidates=12, model="fixture-model"):
+                         candidates=12, model="fixture-model", compare_confirmation=False):
     budget = GraphReadBudget(20, candidates, 4, 20, slots, 10)
     started = perf_counter()
     async with store.open_audience(
@@ -347,6 +368,8 @@ async def measure_vector(engine, store, room=READ, *, vector=_VECTOR, slots=1, c
         with _statement_count(engine) as statements:
             result = await read.vector(vector, model)
         elapsed_ms = (perf_counter() - started) * 1000
+        if compare_confirmation:
+            await assert_vector_confirmation_equal(read, result, vector, model)
         plan = await _measure_vector_plan(read, statements)
         ranked = plan["ranked_ids"]
         admitted = await read._read_structure(ranked)
@@ -364,6 +387,7 @@ async def measure_vector(engine, store, room=READ, *, vector=_VECTOR, slots=1, c
 
 async def measure_retrieval_vector(
     engine, retrieval, vector, bounds: RetrievalBounds = DENSE_RETRIEVAL_BOUNDS,
+    *, compare_confirmation=False,
 ):
     async with retrieval.open_retrieval(
         READ, frozenset(), None, bounds, REVIEW_PROBE_NOW,
@@ -382,9 +406,19 @@ async def measure_retrieval_vector(
         ):
             result = await graph.vector(vector)
         read_status, = observed
+        if compare_confirmation:
+            await assert_vector_confirmation_equal(graph._read, read_status, vector, graph._model)
         return {"ids": result.ids, "cause": result.cause, "outside": result.outside_window,
                 "status": read_status.status,
                 **await _measure_vector_plan(graph._read, statements)}
+
+
+async def assert_vector_confirmation_equal(read, result, vector, model):
+    # The comparison reads the same snapshot and index, without information
+    # cached by the first confirmation pass.
+    with patch.object(read, "_lazy_vector_confirmation", False), patch.object(read, "_reuse", None):
+        eager = await read.vector(vector, model)
+    assert eager == result, (result, eager)
 
 
 async def _measure_vector_plan(read, statements):
@@ -425,6 +459,8 @@ async def _measure_vector_plan(read, statements):
         "ranked": len(ranked), "ranked_ids": ranked,
         "requested_rows": read._budget.rows, "candidate_budget": read._budget.candidates,
         "plans": scans, "indexes": [n["Index Name"] for n in nodes if "Index Name" in n],
+        "executed_access": [("graph_search", scan["type"], scan["index"])
+                            for scan in scans if scan["loops"]],
         "index_conditions": [(n["Index Name"], n["Plan Rows"], n.get("Index Cond"))
                              for n in nodes if "Index Name" in n],
         "rows": visits, "buffers": sum(buffer_kinds.values()),

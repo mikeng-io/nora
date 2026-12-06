@@ -164,11 +164,13 @@ def test_graph_query_wall_time_collects_only_with_an_explicit_selector():
     selectors = {
         "tests/infra/test_graph_query_wall_time.py": (
             "test_common_term_search_p95",
+            "test_called_reply_route_cache_collection_diagnostic",
             "test_vector_seed_growth_on_independent_indexes[small]",
         ),
         "tests/infra/test_graph_query_acceptance.py": (
             "test_graph_current_request_path_p95[small]",
             "test_graph_real_shape_ceilings[7655]",
+            "test_graph_legacy_request_p95[small-10]",
             "test_graph_legacy_vector_p95[small-10]",
         ),
     }

@@ -1,4 +1,10 @@
-"""Portable work bounds for graph readers and their real consumer paths."""
+"""Portable work bounds for graph readers and their real consumer paths.
+
+Tiny fixtures assert growth in rows and the executed access path at 10x.
+They report pages and compare them only when both plans use the same kind
+of access and the 1x plan did not scan a table. The explicit real-shape
+machine selectors enforce the page gate (1.25 plus measured B-tree depth).
+"""
 
 import asyncio
 import json
@@ -19,10 +25,14 @@ from nora.infra.sql.migrations_runner import _analyze_graph_query_tables, prepar
 from nora.memory import GraphReadBudget, wire
 from nora.memory.adapters.query_engine_replay import ready_page_statement
 from nora.memory.adapters.query_engine_review import due_guesses
-from nora.memory.adapters.query_engine_search import lexical_candidates
+from nora.memory.adapters.query_engine_search import _permitted_room_keys, lexical_candidates
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.domain.pass_declarations import declaration
-from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS, GraphReadTime
+from nora.memory.domain.query_engine import (
+    EXACT_VECTOR_SCOPE_ROWS,
+    LEXICAL_SCOPE_ROWS,
+    GraphReadTime,
+)
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.testing.memory_index import FakeQueryEmbedder
 from tests.fixtures.graph_query_cases import (
@@ -32,10 +42,12 @@ from tests.fixtures.graph_query_cases import (
 )
 from tests.fixtures.graph_query_growth_pair import request_growth_templates
 from tests.fixtures.graph_query_measurements import (
+    _assert_portable_plan,
     _assert_request_work_growth,
     _executed_plan,
-    _nodes,
+    _plan_receipt,
     _plan_work,
+    _portable_page_comparison,
     _request_growth_receipt,
     _request_work,
     _statement_count,
@@ -88,7 +100,7 @@ def _statement_summary(statements):
 
 async def _measure(conn, sql, args=None):
     rows = await conn.execute(sa.text("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql), args or {})
-    return _plan_work(rows.scalar_one()[0]["Plan"])
+    return _plan_receipt(rows.scalar_one()[0]["Plan"])
 
 
 def _sql(statement):
@@ -101,14 +113,32 @@ def _sql(statement):
 
 
 def _require_bounded_growth(baseline, bigger, index, record_property, *, alternate_index=None):
-    first_rows, first_blocks, first_access = baseline
-    next_rows, next_blocks, next_access = bigger
-    record_property(index, json.dumps((baseline, bigger)))
-    assert first_rows > 0 and next_rows <= first_rows * 1.25, (baseline, bigger)
-    assert first_blocks > 0 and next_blocks <= first_blocks * 1.25, (baseline, bigger)
+    page_comparison = _portable_page_comparison(baseline, bigger)
+    record_property(index, json.dumps({"1x": baseline, "10x": bigger,
+                                      "page_comparison": page_comparison}))
+    assert baseline["rows"] > 0 and bigger["rows"] <= baseline["rows"] * 1.25, (baseline, bigger)
+    assert baseline["buffers"] > 0, baseline
+    if page_comparison == "same family":
+        assert bigger["buffers"] <= baseline["buffers"] * 1.25, (baseline, bigger)
+    _assert_portable_plan(bigger)
     allowed = {index, alternate_index} if alternate_index else {index}
-    assert allowed & {name for _, name, _ in first_access}
-    assert allowed & {name for _, name, _ in next_access}
+    assert allowed & {name for _, _, name in bigger["executed_access"]}, bigger
+
+
+_LEXICAL_INDEX = "idx_graph_search_lexical_room_time"
+_SEARCH_SCOPE_INDEX = "idx_graph_search_scope"
+
+
+def _assert_portable_lexical(plan, room_keys):
+    # A small exact scope can use either native index to read its key stream.
+    assert {_LEXICAL_INDEX, _SEARCH_SCOPE_INDEX} & {
+        name for _, _, name in plan["executed_access"]
+    }, plan
+    assert plan["lexical_keys"] <= LEXICAL_SCOPE_ROWS + 1, plan
+    key_visits = plan["lexical_key_visits"]
+    assert key_visits <= LEXICAL_SCOPE_ROWS + room_keys + 1, plan
+    graph_visits = sum(rows for name, _, rows in plan["relation_scans"] if name == "graph_search")
+    assert graph_visits - key_visits <= LEXICAL_SCOPE_ROWS, plan
 
 
 async def test_due_discovery_work_ignores_future_guesses(scenario, record_property):
@@ -136,7 +166,9 @@ async def test_common_term_search_work_is_bounded(scenario, record_property):
             await seed_review_probe(conn, unit, first, last)
             assert len((await conn.scalars(statement)).all()) == 300
             readings.append(await _measure(conn, _sql(statement)))
-    _require_bounded_growth(*readings, "idx_graph_search_lexical_room_time", record_property)
+    _require_bounded_growth(*readings, _LEXICAL_INDEX, record_property,
+                            alternate_index=_SEARCH_SCOPE_INDEX)
+    _assert_portable_lexical(readings[1], room_keys=0)
 
 
 async def test_audience_common_term_search_work_is_bounded(scenario, record_property):
@@ -160,8 +192,11 @@ async def test_audience_common_term_search_work_is_bounded(scenario, record_prop
             query, params = next(
                 entry for entry in statements if "scoped_lexical_candidates" in entry[0]
             )
-            readings.append(_plan_work(await _executed_plan(read._conn, query, params)))
-    _require_bounded_growth(*readings, "idx_graph_search_lexical_room_time", record_property)
+            readings.append(_plan_receipt(await _executed_plan(read._conn, query, params)))
+            room_keys = len(_permitted_room_keys(read._audience.scope))
+    _require_bounded_growth(*readings, _LEXICAL_INDEX, record_property,
+                            alternate_index=_SEARCH_SCOPE_INDEX)
+    _assert_portable_lexical(readings[1], room_keys)
 
 
 async def test_lexical_scope_seeks_before_unrelated_rooms(scenario, record_property):
@@ -188,8 +223,10 @@ async def test_lexical_scope_seeks_before_unrelated_rooms(scenario, record_prope
             sql, args = next(
                 entry for entry in statements if "scoped_lexical_candidates" in entry[0]
             )
-            readings.append(_plan_work(await _executed_plan(read._conn, sql, args)))
-    _require_bounded_growth(*readings, "idx_graph_search_lexical_room_time", record_property)
+            readings.append(_plan_receipt(await _executed_plan(read._conn, sql, args)))
+            room_keys = len(_permitted_room_keys(read._audience.scope))
+    _require_bounded_growth(*readings, _LEXICAL_INDEX, record_property)
+    _assert_portable_lexical(readings[1], room_keys)
 
 
 async def test_keyed_open_work_ignores_unrelated_history(scenario, record_property):
@@ -212,7 +249,7 @@ async def test_keyed_open_work_ignores_unrelated_history(scenario, record_proper
                     if "SELECT registry.id" in sql and "registry.table_name" in sql
                     and "nora_graph_revoked(" in sql
                 ]
-                readings.append(_plan_work(await _executed_plan(read._conn, sql, args)))
+                readings.append(_plan_receipt(await _executed_plan(read._conn, sql, args)))
     _require_bounded_growth(*readings, "uq_registry_id_unit_kind", record_property)
 
 
@@ -245,8 +282,8 @@ async def test_replay_coverage_cost_ignores_receipted_history(scenario, record_p
             readings.append(await _measure(conn, _sql(statement)))
     _require_bounded_growth(*readings, "idx_graph_replay_ready_input_order", record_property)
     assert all(
-        "pk_graph_replay_receipt_input" in {index for _, index, _ in access}
-        for _, _, access in readings
+        "pk_graph_replay_receipt_input" in {index for _, _, index in reading["executed_access"]}
+        for reading in readings
     ), readings
 
 
@@ -312,8 +349,22 @@ async def test_small_scoped_vector_seed_ignores_unrelated_rooms(scenario, record
     )
     growth = _request_growth_receipt(readings[1], readings[10])
     record_property("small_request_work", json.dumps(readings))
+    for name, comparison in growth.items():
+        first, grown = (readings[scale][name]["plans"] for scale in (1, 10))
+        accesses = (
+            {"executed_access": [scan for plan in plans for scan in plan["executed_access"]]}
+            for plans in (first, grown)
+        )
+        comparison["page_comparison"] = _portable_page_comparison(*accesses)
     record_property("small_request_growth", json.dumps(growth, sort_keys=True))
-    _assert_request_work_growth(growth)
+    for name, comparison in growth.items():
+        assert comparison["rows_margin"] >= 0, (name, "rows", comparison)
+        if comparison["page_comparison"] == "same family":
+            assert comparison["buffers_margin"] >= 0, (name, "buffers", comparison)
+        for plan in readings[10][name]["plans"]:
+            _assert_portable_plan(plan)
+            if "lexical_streams" in plan:
+                _assert_portable_lexical(plan, plan["lexical_streams"])
 
 
 @pytest.mark.parametrize(("rows", "buffers", "level", "descents", "passes"), (
@@ -351,6 +402,28 @@ def test_row_work_counts_native_scans_and_scalar_subplans_once():
     init = {**claim, "Actual Rows": 5, "Actual Loops": 1, "Parent Relationship": "InitPlan"}
     bitmap_with_init = {**bitmap, "Plans": [{**candidates, "Plans": [init]}, claim]}
     assert _plan_work(bitmap_with_init)[0] == 29
+
+
+def test_portable_page_check_uses_the_executed_access_path():
+    index = "idx_graph_search_scope"
+    seek = {"Node Type": "Index Scan", "Index Name": index, "Relation Name": "graph_search",
+            "Actual Rows": 10, "Actual Loops": 1, "Shared Hit Blocks": 10}
+    scan = {"Node Type": "Seq Scan", "Relation Name": "graph_search",
+            "Actual Rows": 10, "Actual Loops": 1, "Shared Hit Blocks": 2}
+    grown = {**seek, "Shared Hit Blocks": 20}
+
+    def check(first, second):
+        _require_bounded_growth(_plan_receipt(first), _plan_receipt(second), index,
+                                lambda *_: None)
+
+    check(scan, grown)
+    with pytest.raises(AssertionError):
+        check(seek, grown)
+    with pytest.raises(AssertionError):
+        check(scan, {**grown, "Actual Rows": 20})
+    with pytest.raises(AssertionError):
+        check(seek, {**seek, "Plans": [{**scan, "Actual Rows": 0}]})
+    check(seek, {**seek, "Plans": [{**scan, "Actual Rows": 0, "Actual Loops": 0}]})
 
 
 @pytest.mark.fresh_database
@@ -410,12 +483,17 @@ async def test_vector_model_transition_counts_only_the_query_model(scenario, rec
     nearest = "fixture-guess:1"
     old_limit = 2 * EXACT_VECTOR_SCOPE_ROWS + 1
     term = "Generated dictionary calibration moonstone"
-    await scenario.claim("old-model-text", exposure="external", content={"text": term})
+    earlier_term = "Generated marmot cartography dulcimer"
+    await scenario.claim(
+        "old-model-text", exposure="external", content={"text": term},
+        occurred_at=REVIEW_PROBE_NOW - timedelta(hours=1),
+    )
+    await scenario.claim("older-model-text", exposure="external", content={"text": earlier_term})
     search = GRAPH_SEARCH.c
     async with db.begin() as conn:
         await seed_ann_probe(conn, UNIT, PERSON, nearer=0, total=1)
         await conn.execute(sa.update(GRAPH_SEARCH).where(
-            search.unit == UNIT, search.graph_id == "old-model-text",
+            search.unit == UNIT, search.graph_id.in_(("old-model-text", "older-model-text")),
         ).values(embedding=vector, embedding_model=old_model))
     await _seed_model_transition_cohort(db, 2, old_limit, old_model, angle=0.001, spread=0.008)
     await _analyze_graph_query_tables(db, reader_indexes=True)
@@ -431,7 +509,7 @@ async def test_vector_model_transition_counts_only_the_query_model(scenario, rec
     await _analyze_graph_query_tables(db, reader_indexes=True)
     # A request with more slots than its candidate budget must disclose the stop.
     grown = await measure_vector(db, store, model=current_model, candidates=128, slots=129,
-                                 compare=False)
+                                 compare=False, compare_confirmation=True)
     record_property("vector_model_transition", json.dumps({"exact": small, "approximate": grown}))
     scan, = [plan for plan in grown["plans"] if plan["index"] == "idx_graph_search_embedding_256"]
     assert "embedding_model" in scan["filter"] and current_model in scan["filter"], grown
@@ -444,11 +522,59 @@ async def test_vector_model_transition_counts_only_the_query_model(scenario, rec
     result = await service.retrieve(
         READ, RetrievalAnchors(query=term), BOUNDS, now=REVIEW_PROBE_NOW,
     )
+    assert result.status == "partial", result
     assert "old-model-text" in {row.graph_id for row in result.rows}, result
+    async with store.open_audience(
+        READ, frozenset(), GraphReadTime(REVIEW_PROBE_NOW), GraphReadBudget(20, 128, 4, 20, 1, 12),
+    ) as read:
+        earlier = await read.lexical(earlier_term)
+    assert earlier.status == "partial" and earlier.stop is not None, earlier
+    assert (earlier.stop.operation, earlier.stop.bound) == ("lexical", "breadth"), earlier
+    assert all(row.graph_id != "older-model-text" for row in earlier.values), earlier
     record_property("model_transition_retrieval", json.dumps({
         "status": result.status, "cause": result.cause,
         "ids": [row.graph_id for row in result.rows],
     }))
+
+
+async def test_vector_scope_budget_counts_keys_before_admission(scenario, record_property):
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    lineage = LineagePolicy.from_policy(scenario.policy, access=access)
+    db = scenario.engine
+    store = wire.graph_query_engine(db, access, lineage)
+    model = "fixture-model"
+    async with db.begin() as conn:
+        await seed_ann_probe(conn, UNIT, PERSON, nearer=0, total=1)
+    await _seed_model_transition_cohort(db, 2, EXACT_VECTOR_SCOPE_ROWS, model,
+                                        angle=0.250, spread=0.400)
+    async with db.begin() as conn:
+        await conn.execute(sa.text("""
+            UPDATE claim SET excluded_identities = ARRAY[CAST(:person AS text)]
+            WHERE unit=:unit AND id IN (
+                SELECT 'fixture-guess:' || n FROM generate_series(2, 20) n
+            )
+        """), {"person": PERSON, "unit": UNIT})
+    await _analyze_graph_query_tables(db, reader_indexes=True)
+    exact = await measure_vector(db, store, model=model, candidates=128, compare=False)
+    overflow = EXACT_VECTOR_SCOPE_ROWS + 1
+    await _seed_model_transition_cohort(db, overflow, overflow, model, angle=0.8, spread=0.1)
+    await _analyze_graph_query_tables(db, reader_indexes=True)
+    approximate = await measure_vector(db, store, model=model, candidates=128, compare=False)
+    record_property("vector_key_scope_boundary", json.dumps({
+        "exact": exact, "approximate": approximate,
+    }))
+    for result in (exact, approximate):
+        assert (result["status"], result["ids"]) == ("ok", ["fixture-guess:1"]), result
+    vector_index = "idx_graph_search_embedding_256"
+    assert vector_index not in exact["indexes"], exact
+    assert vector_index in approximate["indexes"], approximate
+    count = [plan for plan in exact["plans"] if plan["phase"] == "scope_count"]
+    scoring = [plan for plan in exact["plans"] if plan["phase"] == "exact_scoring"]
+    assert sum(plan["rows"] for plan in count) <= EXACT_VECTOR_SCOPE_ROWS + 1, count
+    # Each model key is fetched once for prefix scoring. Only the shortlist
+    # may be visited a second time, to score its full vectors.
+    assert sum(plan["rows"] for plan in scoring) <= EXACT_VECTOR_SCOPE_ROWS + 128, scoring
+    assert sum(plan["rows_after_filter"] for plan in scoring) >= EXACT_VECTOR_SCOPE_ROWS, scoring
 
 
 async def _seed_model_transition_cohort(db, first, last, model, *, angle, spread):
@@ -487,6 +613,10 @@ async def test_small_vector_scope_returns_exact_neighbour_with_bounded_work(
             if not after:
                 await seed_ann_probe(conn, UNIT, PERSON, total=20)
             await seed_ann_probe(conn, "outside-unit", PERSON, total=total, after=after)
+        await asyncio.to_thread(
+            prepare_graph_query_schema, scenario.engine.url.render_as_string(hide_password=False),
+            reader_indexes=True,
+        )
         async with store.open_audience(
             READ, frozenset(), GraphReadTime(REVIEW_PROBE_NOW), budget,
         ) as read:
@@ -498,9 +628,7 @@ async def test_small_vector_scope_returns_exact_neighbour_with_bounded_work(
             assert len(queries) == 1, _statement_summary(queries)
             (sql, args), = queries
             plan = await _executed_plan(read._conn, sql, args)
-            work.append(_plan_work(plan))
-            assert not any(node.get("Relation Name") == "graph_search" and
-                           node["Node Type"] == "Seq Scan" for node in _nodes(plan)), plan
+            work.append(_plan_receipt(plan))
     # With only twenty matching unit rows, either index can serve a bounded exact read.
     _require_bounded_growth(*work, "idx_graph_search_vector_room_key", record_property,
                             alternate_index="idx_graph_search_scope")

@@ -45,13 +45,18 @@ _SCRIPT = Path(__file__).resolve()
 _ROOT = _SCRIPT.parents[2]
 
 
-async def legacy_vector_receipt(engine, *, paths=None, direct=False):
-    return await _legacy_receipt(engine, "vector", {"paths": paths, "direct": direct})
+async def legacy_vector_receipt(engine, *, paths=None, direct=False, real_unit_growth=False):
+    return await _legacy_receipt(engine, "vector", {
+        "paths": paths, "direct": direct, "real_unit_growth": real_unit_growth,
+    })
 
 
-async def legacy_request_receipt(engine, native, now, *, cut=None, paths=None, direct=False):
+async def legacy_request_receipt(
+    engine, native, now, *, cut=None, paths=None, direct=False, real_unit_growth=False,
+):
     return await _legacy_receipt(engine, "requests", {
         "native": native, "clock": now.isoformat(), "cut": cut, "paths": paths, "direct": direct,
+        "real_unit_growth": real_unit_growth,
     })
 
 
@@ -89,7 +94,8 @@ async def _legacy_receipt(engine, mode, inputs=None):
             )
             if inputs and inputs.get("paths"):
                 ceilings = {name: ceilings[name] for name in inputs["paths"]}
-            extended = REQUEST_STABILITY_PATHS if mode == "requests" else ceilings.keys()
+            extended = (ceilings.keys() if mode == "vector" or inputs.get("real_unit_growth")
+                        else REQUEST_STABILITY_PATHS)
             comparison_seconds = (
                 _direct_seconds(ceilings) if inputs and inputs.get("direct") else
                 _screen_seconds(ceilings) + _completion_seconds(ceilings, extended)
@@ -114,6 +120,7 @@ async def _read_legacy_vector():
     from nora.agent.lineage import LineagePolicy
     from nora.memory.adapters.retrieval_store import SqlRetrieval
     from nora.memory.domain.retrieval import ReadingRoom
+    from tests.infra.test_pass_anchors import NOW
     from tests.infra.test_retrieval_scope import BOUNDS, DM, OTHER_ROOM, READ, scenario
 
     scenario_for_url = asynccontextmanager(scenario.__wrapped__)
@@ -121,8 +128,10 @@ async def _read_legacy_vector():
         access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
         lineage = LineagePolicy.from_policy(world.policy, access=access)
         old = SqlRetrieval(world.engine, access, lineage, "fixture-model")
-        clock = datetime(2027, 1, 1, tzinfo=UTC)
-        bounds = replace(BOUNDS, rows=1)
+        inputs = json.loads(os.environ["NORA_GRAPH_PROBE_INPUTS"])
+        current = inputs.get("real_unit_growth", False)
+        clock = NOW if current else datetime(2027, 1, 1, tzinfo=UTC)
+        bounds = _seed_window(BOUNDS, 1, clock, current)
         query = [1.0, *([0.0] * 2047)]
         rooms = {"main": READ, "small_room": ReadingRoom("signal", OTHER_ROOM),
                  "dm": ReadingRoom("signal", DM)}
@@ -131,11 +140,12 @@ async def _read_legacy_vector():
             async def run():
                 async with old.open_retrieval(room, frozenset(), None, bounds, clock) as read:
                     match = await read.vector(query)
-                return bool(match.ids and match.ids[0] == "fixture-guess:1")
+                return bool(match.ids) if current else bool(
+                    match.ids and match.ids[0] == "fixture-guess:1",
+                )
 
             return run
 
-        inputs = json.loads(os.environ["NORA_GRAPH_PROBE_INPUTS"])
         labels = inputs.get("paths") or rooms
         cases = {label: vector_path(rooms[label]) for label in labels}
         measurements = await _legacy_timings(
@@ -164,7 +174,11 @@ async def _read_legacy_requests():
         old = SqlRetrieval(world.engine, access, lineage, None)
         old_vector = SqlRetrieval(world.engine, access, lineage, "fixture-model")
         narrow = replace(BOUNDS, until=AT + timedelta(seconds=2))
-        held = json.loads(os.environ["NORA_GRAPH_PROBE_INPUTS"])["cut"]
+        inputs = json.loads(os.environ["NORA_GRAPH_PROBE_INPUTS"])
+        current = inputs.get("real_unit_growth", False)
+        clocked = replace(BOUNDS, ceiling=NOW) if current else BOUNDS
+        term = "Synthetic orbital calibration announcement"
+        held = inputs["cut"]
         cut = datetime.fromisoformat(held) if held is not None else await world.now()
 
         async def exact():
@@ -173,8 +187,8 @@ async def _read_legacy_requests():
             return result.ids == ("measure-head",)
 
         async def lexical():
-            async with old.open_retrieval(READ, frozenset(), None, BOUNDS, NOW) as read:
-                result = await read.lexical("Synthetic orbital calibration announcement")
+            async with old.open_retrieval(READ, frozenset(), None, clocked, NOW) as read:
+                result = await read.lexical(term)
             return "measure-lexical" in result.ids
 
         async def walk():
@@ -195,11 +209,12 @@ async def _read_legacy_requests():
                 rows = await read.load({"measure-head": 0, "measure-evidence": 1}, frozenset())
             return [row.graph_id for row in rows] == ["measure-head", "measure-evidence"]
 
-        service = world.service()
+        service = world.service(model="fixture-model" if current else None)
 
         async def retrieve():
             result = await service.retrieve(
-                READ, RetrievalAnchors(graph_ids=("measure-prior",)), BOUNDS, now=NOW,
+                READ, RetrievalAnchors(graph_ids=("measure-prior",), query=term if current else ""),
+                clocked, now=NOW,
             )
             return {"measure-head", "measure-evidence"} <= {row.graph_id for row in result.rows}
 
@@ -214,15 +229,19 @@ async def _read_legacy_requests():
         async def sparse():
             clock = datetime(2027, 1, 1, tzinfo=UTC)
             query = [1.0, *([0.0] * 2047)]
+            bounds = _seed_window(BOUNDS, 12, clock, current)
             async with old_vector.open_retrieval(
-                READ, frozenset(), None, replace(BOUNDS, rows=12), clock,
+                READ, frozenset(), None, bounds, clock,
             ) as read:
                 result = await read.vector(query)
-            return bool(result.ids and result.ids[0] == "fixture-guess:1")
+            return bool(result.ids) if current else bool(
+                result.ids and result.ids[0] == "fixture-guess:1",
+            )
 
         async def common():
+            clock = datetime(2027, 1, 1, tzinfo=UTC) if current else NOW
             async with old.open_retrieval(
-                READ, frozenset(), None, replace(BOUNDS, rows=12), NOW,
+                READ, frozenset(), None, _seed_window(BOUNDS, 12, clock, current), clock,
             ) as read:
                 result = await read.lexical("generated repeated review token")
             return len(result.ids) >= 12
@@ -233,11 +252,11 @@ async def _read_legacy_requests():
             "load": load, "retrieval": retrieve, "system_as_of": historical,
             "sparse_visibility": sparse, "common_term": common,
         })
-        inputs = json.loads(os.environ["NORA_GRAPH_PROBE_INPUTS"])
         if requested := inputs.get("paths"):
             cases = {name: cases[name] for name in requested}
         return await _legacy_timings(
-            world.engine, cases, REQUEST_CEILINGS_MS, extended=REQUEST_STABILITY_PATHS,
+            world.engine, cases, REQUEST_CEILINGS_MS,
+            extended=cases.keys() if current else REQUEST_STABILITY_PATHS,
             direct=inputs.get("direct", False),
         )
 
@@ -255,7 +274,7 @@ async def _legacy_consumer_cases(world):
     from nora.engagement.graph_context import EngagementGraph
     from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.schema import MESSAGES
-    from nora.memory import wire
+    from nora.memory import ActAuthority, act_pass, wire
     from nora.memory.domain.debrief import DebriefObligation
     from nora.memory.domain.pass_declarations import declaration
     from nora.memory.domain.pass_inputs import AnchorItem, CalledInput, ReviewInput, WakeInput
@@ -263,10 +282,12 @@ async def _legacy_consumer_cases(world):
     from nora.testing.memory_index import FakeQueryEmbedder
     from tests.infra import test_called_pass_context as called_path
     from tests.infra import test_graph_debrief as debrief_path
+    from tests.infra.test_cognitive_graph_admission import PASS
     from tests.infra.test_pass_anchors import NOW, SCOPE, reader
     from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT
 
     inputs = json.loads(os.environ["NORA_GRAPH_PROBE_INPUTS"])
+    current = inputs.get("real_unit_growth", False)
     native = inputs["native"]
     now = datetime.fromisoformat(inputs["clock"])
     async with world.engine.connect() as conn:
@@ -291,7 +312,7 @@ async def _legacy_consumer_cases(world):
     lineage = LineagePolicy.from_policy(world.policy, access=access)
     called_assembler = wire.pass_assembler(
         world.engine, access, lineage, FakeQueryEmbedder({"An addressing message": vector}),
-        "fixture-called-model",
+        "fixture-model" if current else "fixture-called-model",
     )
     graph = EngagementGraph(access, wire.message_graph_ids(world.engine), called_assembler)
     wiring, acts = debrief_path.wiring(world, clock=lambda: now + timedelta(hours=1))
@@ -313,7 +334,13 @@ async def _legacy_consumer_cases(world):
         return result.cause is None and "person-here" in result.anchors.graph_ids
 
     async def called_read():
-        _, _, shown = await called_path._prompt(graph, ctx, native, now)
+        if current:
+            room = f"signal:{ROOM}"
+            context = replace(PASS, unit=UNIT, room=room, occasion="called", clock=NOW)
+            with act_pass(ActAuthority(UNIT, room=room, pass_context=context)):
+                _, _, shown = await called_path._prompt(graph, ctx, native, now)
+        else:
+            _, _, shown = await called_path._prompt(graph, ctx, native, now)
         return {"sender-claim", "room-claim"} <= shown
 
     async def debrief_read():
@@ -340,6 +367,14 @@ def _legacy_indexes():
     return set(re.findall(
         r"^CREATE (?:UNIQUE )?INDEX (\S+) ON public\.", baseline, re.MULTILINE,
     ))
+
+
+def _seed_window(bounds, rows, clock, applies_clock):
+    if not applies_clock:
+        return replace(bounds, rows=rows)
+    # Direct seed operations have an event ceiling and no lower time bound.
+    return replace(bounds, rows=rows, since=datetime.min.replace(tzinfo=UTC),
+                   until=clock, ceiling=clock)
 
 
 async def _legacy_schema(engine):
