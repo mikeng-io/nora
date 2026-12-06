@@ -136,3 +136,5 @@ def _hkgov_area(payload: dict[str, Any]) -> tuple[str | None, str | None]:
 
     district, city = first("Neighborhood", "District"), first("City", "Region")
     return (None if district == city else district), city
+
+# Affected-level evidence: a comment-only edit to one module (NOR-155).
