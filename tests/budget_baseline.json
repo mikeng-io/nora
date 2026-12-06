@@ -720,6 +720,9 @@
     "tests/integration/test_the_rebuilt_suite_runs.py::test_a_run_with_no_model_reports_error_not_a_verdict": {
       "reason": "at or above half its budget on master run 47681056402, before the budget applied"
     },
+    "tests/integration/test_the_rebuilt_suite_runs.py::test_route_traces_stay_out_of_the_next_subject": {
+      "reason": "Replays real OTLP setup, managed-route span production, and the no-model subject in one fresh pytest process to exercise the process-global provider leak. The cheaper graph and proactive cases missed the isolation error with cleanup reverted. The retained no-model case varied by 2.2 seconds across hosted runs, more than the measured headroom below the 10-second budget."
+    },
     "tests/integration/test_web_browse_journey.py::test_registered_web_browse_journey": {
       "reason": "at or above half its budget on master run 47681056402, before the budget applied"
     },

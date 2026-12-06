@@ -799,8 +799,14 @@ class TestBootstrap:
     def _run(self, code: str, *args: str,
              env_over: dict[str, str] | None = None):
         import subprocess
-        env = dict(os.environ)
-        env.update(env_over or {})
+        env = {**os.environ, **(env_over or {})}
+        code += textwrap.dedent("""
+            from opentelemetry import trace
+            provider = trace.get_tracer_provider()
+            print("PROVIDER:" + type(provider).__name__)
+            if hasattr(provider, "shutdown"):
+                provider.shutdown()
+        """)
         return subprocess.run(  # noqa: S603 — fixed argv, test-local
             [sys.executable, "-c", code, *args],
             capture_output=True, text=True, cwd=str(ROOT), env=env)
@@ -817,11 +823,6 @@ class TestBootstrap:
             sys.modules["wrapper"] = mod
             spec.loader.exec_module(mod)
             mod._setup_tracing()
-            from opentelemetry import trace
-            provider = trace.get_tracer_provider()
-            print("PROVIDER:" + type(provider).__name__)
-            if hasattr(provider, "shutdown"):
-                provider.shutdown()
         """)
         proc = self._run(
             code, str(ROOT / "deploy/signal-bridge/wrapper.py"),
@@ -842,8 +843,6 @@ class TestBootstrap:
             sys.modules["wrapper"] = mod
             spec.loader.exec_module(mod)
             mod._setup_tracing()
-            from opentelemetry import trace
-            print("PROVIDER:" + type(trace.get_tracer_provider()).__name__)
         """)
         proc = self._run(code, str(ROOT / "deploy/signal-bridge/wrapper.py"))
         assert proc.returncode == 0, proc.stderr
@@ -867,11 +866,6 @@ class TestBootstrap:
             sys.modules["entry"] = mod
             spec.loader.exec_module(mod)
             mod._bootstrap_obs(sys.argv[2])
-            from opentelemetry import trace
-            provider = trace.get_tracer_provider()
-            print("PROVIDER:" + type(provider).__name__)
-            if hasattr(provider, "shutdown"):
-                provider.shutdown()
             fmt = logging.getLogger().handlers[0].formatter
             print("FORMATTER:" + type(fmt).__name__)
         """)

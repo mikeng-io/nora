@@ -775,7 +775,6 @@ async def test_circle_gif_absence_reaches_existing_registry_boundary():
     assert (await tools['send_gif'].call(candidate_id='invented'))['status'] == 'unavailable'
 
 
-
 def test_circle_public_capture_requires_actual_public_chat_input(request):
     import json
 
