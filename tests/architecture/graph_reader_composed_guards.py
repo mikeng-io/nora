@@ -37,6 +37,8 @@ _DEBRIEF = "nora.memory.adapters.debrief_store"
 _WAKE = "nora.subject.wake_census"
 _AUDIT = "nora.infra.sql.audit"
 _PARTICIPATION = "nora.infra.sql.participation_state"
+_SOURCE_CUT = "nora.subject.source_cut"
+SOURCE_WATERMARK = Site(_SOURCE_CUT, "source_snapshot", "7b37c2a1b745035135a9")
 WAKE_CENSUS = Site(_WAKE, "wake_census_read", "14e3124c0d575b4ee154")
 _JOURNEY = "evals.journey_graph"
 JOURNEY_ROWS = Site(_JOURNEY, "_rows", "dd02a770d20add729831")
@@ -45,6 +47,12 @@ _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
 # Each section pins the projection, its shared guard and the intervening
 # routing. A SQL guard on one branch cannot establish the rest of a union.
 _COMPOSITIONS = (
+    (
+        {SOURCE_WATERMARK},
+        _nodes(_SOURCE_CUT, source_snapshot="57a223e80fcdb5e7db04",
+               _VISIBLE="d3e9c00acef47f2c5c61", _BEFORE_OVERLAY="c8b3a4e001d3add9a199",
+               _BEFORE_GRAPH_FORGET="423466ec52c3cff351b8"),
+    ),
     (
         _sites(_REPLAY, ("_quote_author", "ba677422012adbc6e84f"),
                ("read_replay", "a21126f2876137e2297d")),
@@ -233,6 +241,8 @@ def apply_composed_guards(
 ) -> None:
     # Merely projecting a visibility bit does not prove the wake serializer uses it.
     guarded.pop(WAKE_CENSUS, None)
+    # The shared function in the current clause cannot certify the older clauses.
+    guarded.pop(SOURCE_WATERMARK, None)
     for site in composed_guard_sites(load):
         assert direct[site] == 1, site
         guarded[site] = 1

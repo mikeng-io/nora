@@ -139,6 +139,10 @@ _UNJOINED_BY_OWN_SQL = {
 #: reader added later and never listed here passes both gates silently — the
 #: exact failure this file exists to catch, one AST shape further down.
 _NOT_A_RAW_READER = {
+    "nora/memory/adapters/condition_matcher.py": (
+        "matches a visible message against an exact condition and passes its witness to the "
+        "intention lifecycle; renders no transcript"
+    ),
     "nora/memory/adapters/subject_claims.py": (
         "the subject portal reads individually authorized citations for a browser display"
     ),

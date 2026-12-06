@@ -350,14 +350,15 @@ async def _where_been__been_through(c):
                 if subject_id in seen_subjects:
                     continue
                 seen_subjects.add(subject_id)
-                if (held_windows is not None and start is not None and start < window_end_ms
+                payload = await c._been_read(subject_id, ref.name)
+                if (not payload and held_windows is not None
+                        and start is not None and start < window_end_ms
                         and await held_windows(subject_id, c.what, start, window_end_ms)):
                     unavailable.append({
                         "person": ref.name, "from": c._been_iso(start),
                         "to": c._been_iso(window_end_ms),
                     })
                     continue
-                payload = await c._been_read(subject_id, ref.name)
                 last_ms = await c._been_last_recorded(circle, ref)
                 edge: dict = {}
                 if last_ms is not None:

@@ -17,7 +17,7 @@ from sqlalchemy.engine import URL, Engine, make_url
 
 from evals import template_watchdog, templates_cli
 from evals.plan import SUBJECT_PINS, Plan, RevocationAuthority, read_source_cut
-from nora.infra.sql import snapshot_at
+from nora.infra.sql import create_sql_engine, snapshot_at
 from nora.infra.sql.migrations_runner import alembic_config, current_revision
 from nora.subject import sandbox_registration
 from nora.subject.eval_evidence import EvidenceError, read_events
@@ -38,6 +38,36 @@ BEHIND = "0184_presence_fix_unit"
 async def behind_source(clean_pg_url):
     await asyncio.to_thread(command.downgrade, alembic_config(clean_pg_url), BEHIND)
     return clean_pg_url
+
+
+async def test_source_cut_checks_forgets_before_the_overlay_migration(behind_source):
+    engine = create_sql_engine(behind_source)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                INSERT INTO registry (id, unit, kind)
+                VALUES ('visible-id', 'unit-a', 'item'), ('forgotten-id', 'unit-a', 'item'),
+                       ('hidden-id', 'unit-a', 'item'), ('forget-id', 'unit-a', 'item')
+            """))
+            await conn.execute(text("""
+                INSERT INTO messages (platform, conversation_id, conversation_type, sender_id,
+                                      sender_name, ts, body, unit, graph_id, hidden_at)
+                VALUES ('signal', 'generated-room', 'group', 'actor', 'Generated',
+                        11, 'visible', 'unit-a', 'visible-id', NULL),
+                       ('signal', 'generated-room', 'group', 'actor', 'Generated',
+                        22, 'forgotten', 'unit-a', 'forgotten-id', NULL),
+                       ('signal', 'generated-room', 'group', 'actor', 'Generated',
+                        33, 'hidden', 'unit-a', 'hidden-id', 99)
+            """))
+        assert (await read_source_cut(behind_source)).watermark_ms == 22
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                INSERT INTO forget_request (author, targets, delete_now, graph_id, unit)
+                VALUES ('actor', ARRAY['forgotten-id'], false, 'forget-id', 'unit-a')
+            """))
+        assert (await read_source_cut(behind_source)).watermark_ms == 11
+    finally:
+        await engine.dispose()
 
 
 def _userinfo(url: str) -> str:

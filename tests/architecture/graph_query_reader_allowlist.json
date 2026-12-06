@@ -6836,12 +6836,12 @@
   {
     "module": "nora.subject.source_cut",
     "symbol": "source_snapshot",
-    "fingerprint": "6fcf95ecbfce6e0efecf",
+    "fingerprint": "7b37c2a1b745035135a9",
     "count": 1,
-    "tables": "messages (raw SQL)",
+    "tables": "messages; forget_request for pre-overlay graph sources",
     "purpose": "Max message watermark across source cut for provenance",
     "guard": "guarded",
-    "proof": "The signed plan and freshness check use the latest currently visible message time.",
+    "proof": "The snapshot chooses the visibility predicate for the source schema and emits only the latest visible message time.",
     "replaces": "327a1ad76fc415856661"
   },
   {

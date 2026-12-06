@@ -282,8 +282,8 @@
   {
     "name": "source cut loses the newest message time",
     "file": "nora/subject/source_cut.py",
-    "old": "(SELECT coalesce(max(ts), 0) FROM messages) AS watermark_ms",
-    "new": "0 AS watermark_ms",
+    "old": "coalesce(max(m.ts), 0)",
+    "new": "coalesce(max(m.ts), 0) * 0",
     "target": "tests/integration/subject/test_eval_plan_receipt.py::test_source_cut_reads_database_name_revision_and_watermark"
   },
   {
