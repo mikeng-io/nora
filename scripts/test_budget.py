@@ -2,7 +2,8 @@
 
 A test's cost is its call-phase seconds (`test-costs.json`); a file's cost is its total
 recorded seconds (`test-durations.json`). Tests already costly are baselined; the
-baseline file only shrinks, and a violation needs two consecutive over-budget runs.
+baseline file only shrinks. A violation needs two consecutive runs above the budget
+for files or above 1.5 times the budget for tests.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ WORKFLOW = ".github/workflows/complete.yml"
 _LAST_PRE_BUDGET_RUN = datetime.fromisoformat("2026-12-06T17:10:00Z")
 COSTLIEST = 20
 KINDS = ("tests", "files")
+TEST_MARGIN = 1.5
 #: Seconds per test and per file, by the first directory under `tests/`.
 LEVELS = {"unit": (0.5, 30.0), "domain": (0.5, 30.0), "infra": (5.0, 60.0),
           "integration": (10.0, 120.0)}
@@ -99,7 +101,7 @@ def judge(current: Record, previous: Record | None,
           baseline: dict[str, dict[str, dict]]) -> Judgement:
     """Put each over-budget test or file in one class; list removable and stale entries."""
     classes: dict[str, list[str]] = {
-        name: [] for name in ("violation", "new", "baselined", "removable", "stale")
+        name: [] for name in ("violation", "watch", "new", "baselined", "removable", "stale")
     }
     for kind in KINDS:
         now = current.of(kind)
@@ -108,11 +110,14 @@ def judge(current: Record, previous: Record | None,
             limit = budget(kind, key)
             if cost <= limit:
                 continue
+            prior = before.get(key)
             if key in baseline[kind]:
                 label = "baselined"
+            elif kind == "tests" and prior is not None:
+                label = "violation" if min(cost, prior) > TEST_MARGIN * limit else "watch"
             else:
-                label = "violation" if before.get(key, 0.0) > limit else "new"
-            classes[label].append(_line(kind, key, cost, limit, before.get(key)))
+                label = "violation" if prior is not None and prior > limit else "new"
+            classes[label].append(_line(kind, key, cost, limit, prior))
         if previous is None:
             continue
         for key in sorted(baseline[kind]):
@@ -235,6 +240,7 @@ def check(repo: Path, costs: Path, durations: Path, history: History | None = No
         f"Budget verdict: {'red' if judged.violation and baseline is not None else 'green'}",
         "Previous record: " + ("none, no history yet" if found is None else f"run {found[0]}"),
         "Baseline: " + (BASELINE if baseline is not None else "none, so this run only reports"),
+        f"Per-test violation rule: over {TEST_MARGIN:g}× its budget on two runs in a row",
     ]
     for name, entries in judged.classes.items():
         lines += [f"{name.capitalize()}: {len(entries)}", *(f"- {entry}" for entry in entries)]

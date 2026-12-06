@@ -345,6 +345,9 @@
     "tests/contract/test_openai_codex_image_generator.py::test_a_cancelled_caller_does_not_lose_a_rotation": {
       "reason": "at or above half its budget on master run 47681056402, before the budget applied"
     },
+    "tests/contract/test_resource_registry_store.py::test_the_writer_flushes_again_after_an_unexpected_failure": {
+      "reason": "added by #1145 at about 3 s of call time against a 2 s budget; the access lane owns making the writer retry test cheaper"
+    },
     "tests/contract/test_stimulus_store_contract.py::test_a_random_run_of_wakes_claims_every_stimulus_exactly_once[sql-0]": {
       "reason": "at or above half its budget on master run 47681056402, before the budget applied"
     },

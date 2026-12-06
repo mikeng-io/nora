@@ -18,7 +18,7 @@ REPO = "example/nora"
 TEST = "tests/unit/test_widget.py::test_widget"
 FILE = "tests/unit/test_widget.py"
 #: Over budget, under half and between, for a unit test and a unit file.
-COSTS = {"tests": (0.75, 0.1, 0.4), "files": (45.0, 5.0, 20.0)}
+COSTS = {"tests": (0.9, 0.1, 0.4), "files": (45.0, 5.0, 20.0)}
 KEYS = {"tests": TEST, "files": FILE}
 SHA = "a" * 40
 
@@ -48,7 +48,7 @@ def test_each_directory_has_its_level_budget(path, test, file):
 @pytest.mark.parametrize("kind", ["tests", "files"])
 @pytest.mark.parametrize(("label", "now", "before", "baselined"), [
     ("violation", "over", "over", False),
-    ("new", "over", "between", False),
+    ("watch", "over", "between", False),
     ("new", "over", None, False),  # a renamed test: absent before
     ("baselined", "over", "over", True),
     ("removable", "under", "under", True),
@@ -61,10 +61,32 @@ def test_each_over_budget_entry_and_baseline_entry_takes_one_class(
     cost = {"over": over, "under": under, "between": between, None: None}
     baseline = _baseline(**{kind: {KEYS[kind]: {"reason": "costly"}}} if baselined else {})
     judged = test_budget.judge(_record(kind, cost[now]), _record(kind, cost[before]), baseline)
+    if kind == "files" and label == "watch":
+        label = "new"
     assert {name: len(entries) for name, entries in judged.classes.items() if entries} == {
         label: 1,
     }
     assert repr(KEYS[kind]) in judged.classes[label][0]
+    assert judged.violation is (label == "violation")
+
+
+@pytest.mark.parametrize(("level", "current", "previous", "label"), [
+    pytest.param("unit", 0.80, 0.80, "violation", id="both-over-margin"),
+    pytest.param("unit", 0.68, 0.91, "watch", id="current-below-margin"),
+    pytest.param("unit", 0.91, 0.68, "watch", id="previous-below-margin"),
+    pytest.param("unit", 0.5018, 0.5006, "watch", id="both-round-to-budget"),
+    pytest.param("unit", 0.75, 0.80, "watch", id="current-at-margin"),
+    pytest.param("unit", 0.80, 0.75, "watch", id="previous-at-margin"),
+    pytest.param("unit", 0.50, 0.80, None, id="current-at-budget"),
+    pytest.param("contract", 3.08, 3.04, "violation", id="slow-contract-test"),
+])
+def test_unbaselined_test_costs_require_a_margin_on_both_runs(level, current, previous, label):
+    node = f"tests/{level}/test_widget.py::test_widget"
+    judged = test_budget.judge(
+        Record({node: current}, {}), Record({node: previous}, {}), _baseline(),
+    )
+    populated = {name: len(entries) for name, entries in judged.classes.items() if entries}
+    assert populated == ({label: 1} if label is not None else {})
     assert judged.violation is (label == "violation")
 
 
@@ -202,6 +224,18 @@ def _check(tmp_path, github: GitHub, current: dict, *, baseline: dict | None):
     costs.write_text(json.dumps(current))
     durations.write_text(json.dumps({FILE: 1.0}))
     return test_budget.check(tmp_path, costs, durations, _history(github), 60)
+
+
+def test_budget_report_states_the_margin_and_both_watch_costs(tmp_path):
+    current = _run(60, "10:00")
+    github = GitHub(current, [current, _run(59, "09:00")], {59: _published({TEST: 0.68})})
+
+    lines, ok = _check(tmp_path, github, {TEST: 0.91}, baseline=_baseline())
+
+    assert ok and "Budget verdict: green" in lines
+    assert "Per-test violation rule: over 1.5× its budget on two runs in a row" in lines
+    watch = lines.index("Watch: 1")
+    assert lines[watch + 1] == f"- test {TEST!r}: 0.91 s, budget 0.5 s, previous 0.68 s"
 
 
 def test_no_qualifying_previous_run_reports_no_history_and_stays_green(tmp_path):

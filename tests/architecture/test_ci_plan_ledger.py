@@ -767,7 +767,7 @@ LISTED = {"tests": {BUDGETED: {"reason": "costly"}}, "files": {}}
 @pytest.mark.parametrize(("baseline", "current", "previous", "verdict", "line"), [
     (EMPTY, 0.9, 0.9, 1, "Violation: 1"),
     (LISTED, 0.9, 0.9, 0, "Baselined: 1"),
-    (EMPTY, 0.9, 0.1, 0, "New: 1"),
+    (EMPTY, 0.9, 0.1, 0, "Watch: 1"),
     (LISTED, 0.1, 0.1, 0, "Removable: 1"),
     (None, 0.9, 0.9, 0, "Violation: 1"),
     (EMPTY, None, 0.9, 1, "Unavailable: this run's cost record"),
