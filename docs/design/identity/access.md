@@ -1,49 +1,102 @@
 ---
 class: design
-subject: admission, scoped grants and the one management boundary that changes them
-owns: [admission, scoped authority, management operation, operation outcomes, roster synchronisation, live policy change]
-area: people
+subject: the access model, its two stores, and the one management boundary that changes it
+owns:
+  - admission
+  - access model: "one set of statements, each allowing or denying a subject an action on a resource, evaluated the same way in both backends"
+  - access statement: "a subject, an action, a resource and an effect, allow or deny"
+  - action
+  - scoped authority
+  - management operation
+  - operation outcomes
+  - roster synchronisation
+  - live policy change
+area: identity
 links:
-  - {to: docs/design/people/identity.md, rel: uses}
+  - {to: docs/design/identity/identity.md, rel: uses}
+  - {to: docs/design/identity/resources.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
 ---
 
-# Authority and admission
+# Access
 
-## Who may talk to her, and where
+## The access model
 
-Policy is **deny by default**: Nora refuses to start if it admits nothing. It has
-two independent grants, because a direct conversation has no room to list:
+Access is one model in both backends: a set of **statements**, each allowing or
+denying a subject an action on a [resource](resources.md).
 
-- **principals**, the identities that may talk to her directly;
-- **conversations**, the rooms she takes part in, and for each, which identities
-  may speak or that any sender may.
+| part | is |
+|---|---|
+| **subject** | an identity, or *anyone*: every sender, resolved or not |
+| **action** | one of the closed set below |
+| **resource** | a registered workspace, unit, space or room |
+| **effect** | allow or deny |
 
-Both room admission and the sender's permission must hold. A room that admits any
-sender admits unresolved ones too, which widens neither its read nor its
-disclosure scope. Grants name identities, never raw platform ids, so adding an
-account to an identity grants it everywhere the identity is already allowed.
+| action | allows the subject to |
+|---|---|
+| **speak** | be answered by Nora there |
+| **view** | see the resource and what is shared in it, and count among its audience |
+| **direct** | talk with Nora privately; granted on the primary unit ([direct messages](direct-messages.md)) |
+| **manage members** | add and remove members |
+| **manage grants** | allow and deny access actions to others |
+| **delegate** | give management actions to others |
 
-A platform's own roles and rosters are observations. Nora grants nothing from
-being a guild owner or platform administrator; an installation may delegate
-bounded authority to a role explicitly, and removing the role removes what it
-carried. Tool use, delivery, background work and web reads check current
-authority, not only the inbound gate.
+- **Deny by default.** Nothing is allowed until a statement allows it, and Nora
+  refuses to start if the model allows nothing.
+- **Statements reach down the tree.** A statement on a workspace, unit or space
+  covers every resource beneath it; a whole Discord server is one statement on its
+  space.
+- **Deny always wins**, at its resource and below, over any allow from any level.
+  A restriction denies every action at its resource and below.
+- **Membership is not a statement.** A member of a room may speak and view in that
+  room only. Membership of a unit or workspace confers nothing, and membership never
+  carries a management action.
+- **An administrator is statements, not a role store.** Administering a scope is
+  being allowed the three management actions on it.
+- **Subjects are identities, never platform ids**, so adding an account to an
+  identity covers it everywhere the identity is already allowed. *Anyone* admits
+  unresolved senders too, which widens neither what the room reads nor what it
+  discloses.
+- **A platform's roles and rosters are observations.** Nora allows nothing for being
+  a server owner or platform administrator; an installation may delegate bounded
+  authority to a role explicitly, and removing the role removes what it carried.
+- **The model is closed.** A new action, subject or resource kind is a change to the
+  model in both stores at once, never a rule only one of them knows.
+
+Speaking in a room needs the room to be registered and the sender to be allowed
+**speak** there. Tool use, delivery, background work and web reads check current
+access, not only the inbound gate.
+
+## One model, two stores
+
+| | file backend | managed backend |
+|---|---|---|
+| statements | the policy file, read into statements at load | the scoped grant store, written through the management boundary |
+| evaluated by | Nora's evaluator over the loaded statements | the store's declared permission model |
+| resources | the [resource registry](resources.md) | the same registry, its containment published to the store |
+
+- **The policy file is a way of writing statements, not a second model.** Each of
+  its shorthands, such as a whole-server entry, a list of identities allowed direct
+  messages or a room open to anyone, reads into ordinary statements. A shorthand
+  that reads into nothing the model holds is a load error.
+- **Both evaluators answer alike.** One conformance set of statements and expected
+  verdicts runs against both, so a store that answers differently fails the build.
+- **Every consumer asks the selected backend**: admission, tools, delivery, the web
+  app, presence and the bridges' projections. Nothing reads grants from the policy
+  file beside it.
+- **A handoff moves one statement set.** Moving between backends exports the
+  statements, imports them and asks both evaluators the same questions before the
+  switch. A statement the target cannot hold refuses the handoff before anything
+  changes.
 
 ## Scoped authority
 
-Authority is scoped by containment: **workspace** (a group of units under one
-operator), **unit**, **room**. Containment is verified from Nora's own
-configuration, never from a caller-supplied name. The reading boundary stays the
-unit ([boundaries](../cognition/boundaries.md)).
+Authority is scoped by the resource tree; the reading boundary stays the unit
+([boundaries](../cognition/boundaries.md)).
 
-- **Membership and management are different.** Room membership grants speaking and
-  viewing in that room only; membership never carries an operator power.
-- Grants and restrictions inherit downward. **Deny always wins**, and a
-  restriction applies at its scope and below.
 - Registering, granting access and delegating power are separate operations.
-  Adding a member does not permit appointing an operator or editing the
-  operator's own authority.
+  Adding a member does not permit appointing an operator or editing the operator's
+  own authority.
 - Holders approve their own links and ownership changes
   ([linking](linking.md)); room and unit administration cannot.
 - Installation authority sets the backend, the first management authority and the

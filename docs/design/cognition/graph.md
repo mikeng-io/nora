@@ -133,7 +133,7 @@ row inspectable.
 | **claim** | inferred | a belief about an entity or a relation | revised, retired, or ended by its valid-to time |
 | **intention** | committed | what Nora has committed to | open, then closed by an outcome or dropped |
 
-Registered [identities](../people/README.md),
+Registered [identities](../identity/README.md),
 rooms, units and Nora have code-resolved pointers to authored identity and policy;
 no model proposes, merges or retires those canonical records. Each unit has its
 own graph pointer to a canonical identity, preserving that unit's disclosure

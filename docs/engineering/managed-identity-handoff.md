@@ -7,7 +7,7 @@ owns: []
 # Managed identity handoff — admitting `identity.toml`/`policy.toml`
 
 `scripts/managed_identity_handoff.py` is the installation-only initial
-import described by `docs/design/people/README.md` «Backend
+import described by `docs/design/identity/README.md` «Backend
 selection and lifecycle»: when the managed backend is *selected*, the
 operator admits one validated mapping of the existing people and grants.
 This command performs that admission into an **empty managed target**. It

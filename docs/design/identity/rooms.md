@@ -1,43 +1,29 @@
 ---
 class: design
-subject: the topology of unit, room and conversation, and how a room is resolved, addressed and listed
+subject: rooms and conversation ids, and how a room is resolved, addressed and listed
 owns:
-  - topology
   - room: "one conversation on one platform within a unit, with its own transcript and culture, keyed on platform and primary conversation id"
   - conversation id: "one platform thread identifier, what arrived, which a platform may change; a room may hold several and a conversation id belongs to at most one room"
   - room name
   - room resolution and relay
   - room directory
-  - unit: "the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates"
-  - workspace: "a group of units under one operator, an authority scope only and never a read boundary"
   - home room: "a unit's one designated room, through whose roster a unit-wide room-scoped read resolves"
   - conversation: "one platform chat admitted as a room, holding one or more conversation ids of which one is the stable primary"
-area: people
+area: identity
 links:
-  - {to: docs/design/people/authority.md, rel: uses}
+  - {to: docs/design/identity/resources.md, rel: uses}
+  - {to: docs/design/identity/access.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/cognition/graph.md, rel: uses}
 ---
 
 # Rooms
 
-## Topology
+## Rooms and conversation ids
 
-```
-workspace        a group of units under one operator: an authority scope only
-└─ unit          a group of people: the read boundary
-   └─ room       one conversation those people use: its transcript, its culture
-      └─ conversation id   one platform thread id; a room may hold several
-
-platform adapter   transport for a network: receives, sends, reports health.
-                   It owns nothing about people and is never an address.
-```
-
-| level | is | keyed on |
-|---|---|---|
-| unit | the boundary of what is read and shared; one is primary, the rest are affiliates ([graph](../cognition/graph.md)) | its name |
-| room | one conversation, on one platform | platform and primary conversation id |
-| conversation id | what arrived; a platform may change it (a group upgrade) | platform and id |
+A room is one [resource](resources.md) kind: one conversation on one platform,
+keyed on its platform and primary conversation id. A platform may change the id
+that arrives (a group upgrade).
 
 - A conversation id belongs to at most one room. A room may carry the old and new
   ids of a migrated chat, so the room does not go silent.
@@ -52,13 +38,6 @@ platform adapter   transport for a network: receives, sends, reports health.
 - **A direct message is a room** whose audience is one person
   ([direct messages](direct-messages.md)). A **voice channel is a surface of a
   room**, not a room ([voice](../voice/README.md)).
-- **A Discord server entry** stands for every text, announcement and forum channel of
-  that server, each an ordinary room of the entry's unit, named by its channel.
-  Ignored channels are never admitted; the rest are mention-only unless named
-  ambient, an operator opt-in like any room's. A collision of channel names fails
-  closed for that channel. A thread, including a forum post, is never a room: its
-  messages belong to the parent channel's room and carry the thread's id, so a reply
-  goes back into it.
 
 ## Room resolution
 

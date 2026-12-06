@@ -2,9 +2,10 @@
 class: design
 subject: a person's private conversation with Nora across their linked accounts
 owns: [direct message scope, DM admission]
-area: people
+area: identity
 links:
-  - {to: docs/design/people/rooms.md, rel: uses}
+  - {to: docs/design/identity/rooms.md, rel: uses}
+  - {to: docs/design/identity/access.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
 ---
 
@@ -17,12 +18,12 @@ admitted and kept continuous across a person's accounts.
 
 ## Admission
 
-A DM needs an eligible identity, a supported platform, and the identity listed in
-the primary unit.
+A DM needs an eligible identity, a supported platform, and the identity allowed
+the **direct** action on the primary unit ([access](access.md)).
 
 - The sender and the direct peer each resolve to the same identity
-  ([identity](identity.md)). An unknown peer, or an identity the primary unit does
-  not list, is refused before anything is recorded or run.
+  ([identity](identity.md)). An unknown peer, or an identity not allowed **direct**,
+  is refused before anything is recorded or run.
 - A platform is admitted by being supported for DMs, not by having a parser or a
   send route. Unsupported media is refused before custody.
 - A platform can be opted out per identity, which applies to inbound work and to
