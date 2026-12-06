@@ -205,13 +205,13 @@ async def test_media_activation_requires_the_old_hide_to_be_prepared(empty_pg_ur
         audit = SqlRecordStore(engine, registration=_registration(persons))
         source = await _append(audit, 0, "Original", (_REVOKED,), room="source-room")
         assert await audit.hide_message(message_id=source, now_ms=transcript._at(24, 18, 5))
-        command.upgrade(alembic_config(empty_pg_url), "0207_media_revocation_keys")
+        command.upgrade(alembic_config(empty_pg_url), "0209_media_revocation_keys")
         with pytest.raises(RuntimeError, match="media revocation preparation is incomplete"):
             run_migrations(empty_pg_url)
         await asyncio.to_thread(prepare_graph_query_schema, empty_pg_url, reader_indexes=True)
-        assert current_revision(empty_pg_url) == "0207_media_revocation_keys"
+        assert current_revision(empty_pg_url) == "0209_media_revocation_keys"
         run_migrations(empty_pg_url)
-        assert current_revision(empty_pg_url) == "0208_media_revocation_ready"
+        assert current_revision(empty_pg_url) == "0210_media_revocation_ready"
         scoped = SqlMediaObjectStore(engine).for_audience
         assert (await scoped("friends").lookup(sha256s=(_REVOKED.sha256,))).revoked == {
             _REVOKED.sha256,

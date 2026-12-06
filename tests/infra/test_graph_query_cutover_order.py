@@ -298,7 +298,7 @@ async def test_lexical_room_activation_requires_the_prepared_index(pg_url):
             command.downgrade, alembic_config(pg_url), "0202_search_short_vector_ready",
         )
         await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
-        assert await asyncio.to_thread(current_revision, pg_url) == "0207_media_revocation_keys"
+        assert await asyncio.to_thread(current_revision, pg_url) == "0209_media_revocation_keys"
         await asyncio.to_thread(run_migrations, pg_url)
         assert await asyncio.to_thread(current_revision, pg_url) == head_revision()
     finally:
@@ -517,7 +517,7 @@ async def test_online_preparation_analyzes_graph_reads_before_activation(pg_url)
         async with engine.begin() as conn:
             await _compatible_insert(conn, 1)
         await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
-        assert await asyncio.to_thread(current_revision, pg_url) == "0207_media_revocation_keys"
+        assert await asyncio.to_thread(current_revision, pg_url) == "0209_media_revocation_keys"
         tables = {"claim", "graph_search", "registry", "row_history", "source_health",
                   "graph_claim_revocation", "graph_aggregate_revocation",
                   "graph_replay_ready_input", "graph_replay_receipt_input"}

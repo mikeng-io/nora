@@ -499,7 +499,7 @@ def prepare_graph_query_schema(
     analyze_seconds = time.monotonic() - analyze_started
     if reader_indexes:
         media_start = time.monotonic()
-        advance("0207_media_revocation_keys")
+        advance("0209_media_revocation_keys")
         asyncio.run(repair(backfill_media_revocations))
         revocation_seconds += time.monotonic() - media_start
     return (
