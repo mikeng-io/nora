@@ -72,8 +72,9 @@ def test_otel_span_processor_is_none_without_an_active_client():
     assert otel_span_processor() is None
 
 
-def test_error_event_carries_the_live_spans_ids(sentry_capture):
+def test_error_event_carries_the_live_spans_ids(sentry_capture, request):
     provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
     exporter = InMemorySpanExporter()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     bridge = otel_span_processor()

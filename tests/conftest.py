@@ -14,6 +14,7 @@ majority of the suite (which uses `FakeRecordStore`) pays nothing for it.
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -43,6 +44,31 @@ from tests.isolation_hooks import (
 )
 
 pytest_plugins = ["scripts.pytest_gate"]
+
+_SPAN_EXPORT_THREADS = pytest.StashKey[set[threading.Thread]]()
+
+
+def _span_export_threads() -> set[threading.Thread]:
+    return {thread for thread in threading.enumerate()
+            if thread.name == "OtelBatchSpanRecordProcessor"}
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    item.stash[_SPAN_EXPORT_THREADS] = _span_export_threads()
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
+    try:
+        yield
+    finally:
+        before = item.stash[_SPAN_EXPORT_THREADS]
+        del item.stash[_SPAN_EXPORT_THREADS]
+        leaked = _span_export_threads() - before
+        if leaked:
+            threads = ", ".join(sorted(thread.name for thread in leaked))
+            pytest.fail(f"OpenTelemetry span export thread still alive after teardown: {threads}")
 
 # The deployment's Postgres image, read from `deploy/postgres/image` — the one
 # place the digest-pinned reference is stated. `docker-compose.yml`'s `db`
@@ -105,6 +131,48 @@ def example_config(example_config_path: Path, monkeypatch):
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+@pytest.fixture
+def registered_trace_providers(monkeypatch, request):
+    """Capture providers at registration and shut them down even on assertion failure."""
+    from opentelemetry import trace
+
+    providers = []
+
+    def register(provider):
+        request.addfinalizer(provider.shutdown)
+        providers.append(provider)
+
+    monkeypatch.setattr(trace, "set_tracer_provider", register)
+    return providers
+
+
+@pytest.fixture
+def local_tracer(request):
+    from opentelemetry.sdk.trace import TracerProvider
+
+    provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
+    return provider.get_tracer("test")
+
+
+@pytest.fixture
+def local_eval_tracer_provider(monkeypatch, request):
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from strands.telemetry import tracer
+
+    from evals import backbone
+
+    provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
+    monkeypatch.setattr(trace, "get_tracer_provider", lambda: provider)
+    monkeypatch.setattr(trace, "set_tracer_provider",
+                        lambda candidate: request.addfinalizer(candidate.shutdown))
+    monkeypatch.setattr(tracer, "_tracer_instance", None)
+    monkeypatch.setattr(backbone, "_prefill_exporter", None)
+    return provider
 
 
 @pytest.fixture
