@@ -122,7 +122,12 @@ async def test_journey_capture_never_records_a_forgotten_graph_id(
             await graph.record("after", Cause(passes=("affected-pass",)), {"after": kind}, 0.2)
 
     if mode == "restored":
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
             graph.engine = create_sql_engine(url)
             try:
                 await check()
@@ -153,7 +158,12 @@ async def test_journey_due_time_is_unavailable_after_forget(
             await graph.due_of("affected")
 
     if mode == "restored":
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
             graph.engine = create_sql_engine(url)
             try:
                 await check()
@@ -235,7 +245,12 @@ async def test_journey_lesson_does_not_score_revoked_evidence(
         assert await graph.matches("lesson", specs["control"])
 
     if mode == "restored":
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
             graph.engine = create_sql_engine(url)
             try:
                 await check()
@@ -280,7 +295,12 @@ async def test_journey_claim_does_not_score_revoked_evidence(
         assert not await graph.matches("claim", specs["affected"])
 
     if mode == "restored":
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
             graph.engine = create_sql_engine(url)
             try:
                 await check()

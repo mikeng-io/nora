@@ -289,7 +289,7 @@ async def _draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=
     args = _bind_cli_selection(tmp_path, upstream, label, budget_text)
     only = frozenset({CASE})
     experiment, task = experiment_for(
-        "tool_selection", source_url=clean_pg_url, only=only,
+        "tool_selection", source_url=clean_pg_url, revocation_authority_url=clean_pg_url, only=only,
         services=args.service_inputs.corpora["tool_selection"],
         overrides=_overrides(upstream, search=search), measurement=BEHAVIORAL)
     backbone._prefill_capture()
@@ -386,6 +386,7 @@ async def _run_cli_draw(tmp_path, clean_pg_url, upstream, label, *, budget_text,
                     with contextlib.redirect_stdout(output):
                         await asyncio.to_thread(
                             _run_one, "tool_selection", source_url=clean_pg_url,
+                            revocation_authority_url=clean_pg_url,
                             judge=None, sample=1, only=frozenset({CASE}),
                             subject_overrides=_overrides(upstream, search=search),
                             services=args.service_inputs.corpora["tool_selection"],

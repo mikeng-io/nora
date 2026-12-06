@@ -91,9 +91,11 @@ async def _stored_message(
     )
 
 
-async def read_replay(source_url: str, anchor: Anchor, replay: Replay) -> RecordedInput:
+async def read_replay(
+    source_url: str, anchor: Anchor, replay: Replay, *, revocation_authority_url: str | None = None,
+) -> RecordedInput:
     """Read one visible post-cut inbound message, keeping source content private."""
-    overlay = await acquire_replay_revocations(source_url)
+    overlay = await acquire_replay_revocations(revocation_authority_url)
     engine = create_async_engine(source_url)
     try:
         async with engine.connect() as conn:

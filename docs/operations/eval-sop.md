@@ -125,7 +125,9 @@ account. Agents sharing that account must leave approval to the operator.
      --prefill "$PRIVATE_PREFILL" --services "$PRIVATE_SERVICES"
    ```
 
-   Set `NORA_EVAL_SOURCE_URL` privately for both plan and run.
+   Set `NORA_EVAL_SOURCE_URL` and the required `NORA_EVAL_REVOCATION_AUTHORITY_URL`
+   privately for plan, template builds, and run. The plan records the authority's
+   driver, host, port, and database. Keep that identity consistent for build and run.
    `--restore-check` consumes the remaining arguments. Give it last. The
    diagnostic needs the private restore time and source message ID, the
    captured prefill file, and the service recordings JSON. The plan hashes the

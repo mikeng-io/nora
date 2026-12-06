@@ -9,7 +9,7 @@
  {
   "name": "the declared instant restores once, never a blank fallback",
   "file": "nora/subject/journey_state.py",
-  "old": "    async with sandbox_as_of(\n        source_url, anchor.at, template=template,\n    ) as (url, report):\n        yield JourneyState(url, anchor, report, source_url, live_ms)",
+  "old": "    async with sandbox_as_of(\n        source_url, anchor.at, template=template,\n        revocation_authority_url=revocation_authority_url,\n    ) as (url, report):\n        yield JourneyState(url, anchor, report, source_url, live_ms)",
   "new": "    async with sandbox_database(source_url, template=template) as url:\n        yield JourneyState(url, anchor, None, source_url, live_ms)",
   "target": "tests/integration/subject/test_journey_initial_state.py::test_the_declared_instant_is_restored_once_and_the_candidate_moves_on"
  },

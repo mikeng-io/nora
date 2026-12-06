@@ -91,8 +91,8 @@ def seams(monkeypatch: Any, unit_dispatch_capture) -> dict[str, list[Any]]:
         yield f"{source_url}_sb"
 
     @contextlib.asynccontextmanager
-    async def sandbox_as_of(source_url: str, at: datetime, *, template: str | None = None):
-        calls["sandbox_as_of"].append((source_url, at, template))
+    async def sandbox_as_of(source_url: str, at: datetime, **kwargs: Any):
+        calls["sandbox_as_of"].append((source_url, at, kwargs.get("template")))
         yield f"{source_url}_asof", SimpleNamespace(copied={})
 
     async def sandbox_from_snapshot(_subject: object, **kwargs: Any) -> Sandboxed:
@@ -142,17 +142,15 @@ def _case(name: str) -> Case:
     return Case(name=name, input="x", metadata={"snapshot": dict(_SHOT)})
 
 async def test_every_other_corpus_keeps_the_snapshot_path_unchanged(seams) -> None:
-    """`full_restore` defaults off, and off is the snapshot path: the empty sandbox,
-    the four-tier snapshot seeding with the entry point's window rule, and the
-    subject's overrides exactly the port's, the spec's and the draw's
-    workspace, in that order, with nothing of the restore's among them."""
+    """The snapshot path seeds four tiers into a blank sandbox with the entry window rule."""
     await backbone._drive(_case("snapshot"), _spec(overrides={"spec.key": 2}))
 
     assert seams["sandbox_database"] == [(_SOURCE, "the_blank")]
     assert seams["sandbox_as_of"] == [] and seams["restored_room"] == []
     [seeded] = seams["sandbox_from_snapshot"]
     assert seeded == {
-        "source_url": _SOURCE, "before_ms": _SHOT["before_ms"], "leave_room_for_arrival": True,
+        "source_url": _SOURCE, "revocation_authority_url": None,
+        "before_ms": _SHOT["before_ms"], "leave_room_for_arrival": True,
     }
     [spec] = seams["obtain"]
     assert spec.database_url == f"{_SOURCE}_sb"
@@ -160,14 +158,14 @@ async def test_every_other_corpus_keeps_the_snapshot_path_unchanged(seams) -> No
     assert not set(spec.overrides) & set(FULL_RESTORE_OVERRIDES)
 
 async def test_a_full_restore_corpus_seeds_every_store_as_of_the_instant(seams) -> None:
-    """`full_restore` restores AT the case's own instant, composes the subject
-    against that database with the presence reader on, and reads the room back
-    through `restored_room` instead of seeding it."""
+    """A full restore composes against the case cut and reads the restored room back."""
     await backbone._drive(_case("restore"), _spec(full_restore=True))
 
     assert seams["sandbox_as_of"] == [(_SOURCE, _NOW, "the_blank")]
     assert seams["sandbox_database"] == [] and seams["sandbox_from_snapshot"] == []
-    assert seams["restored_room"] == [{"source_url": _SOURCE, "before_ms": _SHOT["before_ms"]}]
+    assert seams["restored_room"] == [{
+        "source_url": _SOURCE, "revocation_authority_url": None, "before_ms": _SHOT["before_ms"],
+    }]
     [spec] = seams["obtain"]
     assert spec.database_url == f"{_SOURCE}_asof"
     assert spec.now == _NOW
@@ -588,7 +586,9 @@ async def test_tool_routing_uses_the_full_record_restore(corpus, seams, monkeypa
     await backbone._drive(_case("tool-record"), _spec(full_restore=selected.full_restore))
     assert seams["sandbox_as_of"] == [(_SOURCE, _NOW, "the_blank")]
     assert seams["sandbox_from_snapshot"] == []
-    assert seams["restored_room"] == [{"source_url":_SOURCE,"before_ms":_SHOT["before_ms"]}]
+    assert seams["restored_room"] == [{
+        "source_url": _SOURCE, "revocation_authority_url": None, "before_ms": _SHOT["before_ms"],
+    }]
 
 @pytest.mark.parametrize("latest", [False, True])
 @pytest.mark.parametrize("status", ["ok", "held_for_review", "unavailable", "malformed"])

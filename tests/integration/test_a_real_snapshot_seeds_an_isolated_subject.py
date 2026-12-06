@@ -206,7 +206,12 @@ async def sandbox(source: Source, pg_template: str, tmp_path: Any) -> AsyncItera
 
 
 async def _seed(subject: Subject, source: Source) -> Any:
-    return await sandbox_from_snapshot(subject, source_url=source.url, before_ms=BEFORE_MS)
+    return await sandbox_from_snapshot(
+        subject,
+        revocation_authority_url=source.url,
+        source_url=source.url,
+        before_ms=BEFORE_MS,
+    )
 
 
 async def _rows(subject: Subject) -> list[Any]:
@@ -417,7 +422,12 @@ async def test_a_source_that_is_the_subjects_own_database_is_refused(sandbox) ->
     """Reading the room out of the store it is about to be written into would
     seed the copy on top of itself."""
     with pytest.raises(ValueError, match="names the subject's own database"):
-        await sandbox_from_snapshot(sandbox, source_url=sandbox.database_url, before_ms=BEFORE_MS)
+        await sandbox_from_snapshot(
+            sandbox,
+            revocation_authority_url=sandbox.database_url,
+            source_url=sandbox.database_url,
+            before_ms=BEFORE_MS,
+        )
 
 
 async def test_renumbered_sandbox_refuses_current_source_revocations(sandbox, source):
@@ -448,7 +458,12 @@ async def test_a_subject_whose_clock_is_not_the_moment_is_refused(
         )) as subject,
     ):
         with pytest.raises(ValueError, match="the subject's clock reads"):
-            await sandbox_from_snapshot(subject, source_url=source.url, before_ms=BEFORE_MS)
+            await sandbox_from_snapshot(
+                subject,
+                revocation_authority_url=source.url,
+                source_url=source.url,
+                before_ms=BEFORE_MS,
+            )
 
 
 async def test_a_moment_before_the_first_row_is_refused(source, pg_template, tmp_path) -> None:
@@ -463,7 +478,12 @@ async def test_a_moment_before_the_first_row_is_refused(source, pg_template, tmp
         )) as subject,
     ):
         with pytest.raises(ValueError, match="holds no row"):
-            await sandbox_from_snapshot(subject, source_url=source.url, before_ms=early)
+            await sandbox_from_snapshot(
+                subject,
+                revocation_authority_url=source.url,
+                source_url=source.url,
+                before_ms=early,
+            )
 
 
 # --- the sandbox database itself ---------------------------------------------
@@ -564,7 +584,12 @@ async def test_a_row_history_image_missing_the_new_hidden_at_key_restores_as_nul
         assert "hidden_at" not in image, "the fixture must simulate a pre-0075 image"
 
     at = datetime.now(UTC)
-    async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (sandbox_url, report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        at,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (sandbox_url, report):
         assert report.copied.get("messages", 0) >= 1
         sandbox_engine = create_sql_engine(sandbox_url)
         try:
@@ -614,7 +639,12 @@ async def test_an_image_from_before_a_dropped_backfill_restores_the_backfill(
         )
 
     at = datetime.now(UTC)
-    async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (sandbox_url, report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        at,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (sandbox_url, report):
         assert report.copied.get("compute_jobs", 0) >= 1
         sandbox_engine = create_sql_engine(sandbox_url)
         try:
@@ -669,7 +699,12 @@ async def test_an_image_from_before_a_column_made_nullable_restores_its_default(
         assert "follows" not in image, "the fixture must simulate a pre-0099 image"
 
     at = datetime.now(UTC)
-    async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (sandbox_url, report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        at,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (sandbox_url, report):
         assert report.copied.get("rollup_response", 0) >= len(rows)
         sandbox_engine = create_sql_engine(sandbox_url)
         try:

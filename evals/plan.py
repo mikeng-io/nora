@@ -15,14 +15,17 @@ from typing import Annotated, Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from sqlalchemy.engine import make_url
 
 from evals.case import Anchor, Bind, Case, Corpus, load_corpus, load_suites, select_cases
 from evals.judge_lock import JudgeLock, LockError, file_digest, load_lock, lock_hash
 from nora.app.composition_media import _describe_models
 from nora.domain.models import PersonRef
 from nora.subject.embedder_dependency import EmbedderDependency
+from nora.subject.eval_evidence import EvidenceError
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import read_eval_model_config
+from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV, require_revocation_authority
 from nora.subject.source_cut import source_snapshot
 
 CORPORA = Path(__file__).with_name("corpora")
@@ -43,6 +46,20 @@ class SourceCut(_PlanRecord):
     source: Annotated[str, Field(pattern=r"^[\w.-]+$")]
     alembic_head: Annotated[str, Field(min_length=1)]
     watermark_ms: Nonnegative
+
+
+class RevocationAuthority(_PlanRecord):
+    driver: str
+    host: str
+    port: int
+    database: str
+
+    @classmethod
+    def from_url(cls, url: str) -> RevocationAuthority:
+        address = make_url(url)
+        assert address.host and address.port is not None and address.database
+        return cls(driver=address.drivername, host=address.host,
+                   port=address.port, database=address.database)
 
 
 class Budget(_PlanRecord):
@@ -113,10 +130,20 @@ class Plan(_PlanRecord):
     corpora: Annotated[list[PlannedCorpus], Field(min_length=1)]
     restore_check: RestoreCheck | None
     embedder: EmbedderDependency | None = None
+    revocation_authority: RevocationAuthority | None = None
 
     def canonical(self) -> bytes:
-        omitted = {"embedder"} if self.embedder is None else None
+        omitted = {name for name in ("embedder", "revocation_authority")
+                   if getattr(self, name) is None}
         return canonical_bytes(self.model_dump(exclude=omitted))
+
+    def verify_revocation_authority(self, url: str | None) -> str:
+        authority = require_revocation_authority(url)
+        if self.revocation_authority is None:
+            raise EvidenceError("plan has no revocation authority; create a new plan")
+        if RevocationAuthority.from_url(authority) != self.revocation_authority:
+            raise EvidenceError("revocation authority changed")
+        return authority
 
     @classmethod
     def read(cls, data: bytes) -> Plan:
@@ -272,6 +299,7 @@ def _selection(
 def source_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--source-url", default=os.environ.get("NORA_EVAL_SOURCE_URL"),
                         help="source database URL (or NORA_EVAL_SOURCE_URL)")
+    parser.set_defaults(revocation_authority_url=os.environ.get(REVOCATION_AUTHORITY_ENV))
 
 
 def config_option(parser: argparse.ArgumentParser) -> None:
@@ -315,12 +343,14 @@ def plan_main(
                     "subject config with --embedder-url") from None
         if not args.source_url:
             raise ValueError("a source URL is required")
+        authority = require_revocation_authority(args.revocation_authority_url)
         cut = asyncio.run(read_cut(args.source_url))
         restore = (RestoreCheck(argv=args.restore_check, inputs=restore_inputs(args.restore_check))
                    if args.restore_check is not None else None)
         plan = Plan(
             schema_version=2, subject_sha=sha, subject_pins=SUBJECT_PINS,
             lock_hash=lock_hash(lock), source_cut=cut,
+            revocation_authority=RevocationAuthority.from_url(authority),
             budget=Budget(estimated_requests=estimate,
                           max_requests=max(1, estimate) if args.max_requests is None
                           else args.max_requests, max_output_tokens=args.max_output_tokens),
@@ -330,7 +360,7 @@ def plan_main(
     except (OSError, ValidationError, yaml.YAMLError):
         print("refusing to plan: invalid plan input or unavailable file", file=sys.stderr)
         return 2
-    except (ValueError, LockError) as exc:
+    except (ValueError, LockError, EvidenceError) as exc:
         print(f"refusing to plan: {exc}", file=sys.stderr)
         return 2
     print(data.decode(), end="")

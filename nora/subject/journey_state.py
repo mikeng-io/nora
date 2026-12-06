@@ -198,6 +198,7 @@ def _anchor(snapshot: Any, case_name: str, *, live_ms: int) -> Anchor | None:
 async def journey_initial_state(
     snapshot: Any, *, case_name: str, source_url: str,
     template: str | None, full_restore: bool, now: datetime,
+    revocation_authority_url: str | None = None,
 ) -> AsyncGenerator[JourneyState]:
     """Open the case's store for a live-clock journey.
 
@@ -223,5 +224,6 @@ async def journey_initial_state(
         return
     async with sandbox_as_of(
         source_url, anchor.at, template=template,
+        revocation_authority_url=revocation_authority_url,
     ) as (url, report):
         yield JourneyState(url, anchor, report, source_url, live_ms)

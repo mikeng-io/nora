@@ -52,7 +52,8 @@ async def _driven(entry: str, clean_pg_url: str, pg_template: str, tmp_path) -> 
         },
     )
     spec = Spec(
-        source_url=source.url, entry=entry, overrides=_NO_PROVIDER,
+        source_url=source.url, revocation_authority_url=source.url,
+        entry=entry, overrides=_NO_PROVIDER,
         policy=source.policy, identity=source.identity, template=source.template,
     )
     return await offline_drive(case, spec)

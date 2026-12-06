@@ -151,7 +151,7 @@ async def test_native_sdk_report_and_error_result_retain_lifecycle_custody(
     monkeypatch.setitem(ENTRY_POINTS, "tag", EntryPoint(drive=port.drive))
     case = _lifecycle_case("generated-lifecycle-error" if broken else "generated-lifecycle")
     spec = Spec(
-        source_url=source.url,
+        revocation_authority_url=source.url, source_url=source.url,
         entry="tag",
         identity=source.identity,
         policy=default_policy(source.room),

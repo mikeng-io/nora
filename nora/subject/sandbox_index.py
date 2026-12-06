@@ -50,7 +50,6 @@ from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.graph_revocations import (
     RestoreRevocations,
     RevocationsUnavailableError,
-    authority_url,
     capture_restore_revocations,
     install_revocations_in,
     restore_mark_in,
@@ -58,6 +57,7 @@ from nora.infra.sql.graph_revocations import (
 from nora.infra.sql.graph_search_embed import not_revoked
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
 from nora.subject.eval_evidence import current
+from nora.subject.sandbox_restore import require_revocation_authority
 
 __all__ = [
     "COVERAGE_FLOOR",
@@ -402,12 +402,13 @@ async def _rebuild(conn: AsyncConnection) -> None:
 
 async def index_sandbox(
     database_url: str, *, source_url: str, model_id: str,
+    revocation_authority_url: str | None = None,
     cache: IndexCache | None = None, key: Hashable = (), require_vectors: bool = True,
 ) -> SandboxIndex:
     """Build or reuse the sandbox's Cognitive Graph search index."""
     started = time.monotonic()
+    authority = require_revocation_authority(revocation_authority_url)
     model = fingerprint(model_id)
-    authority = authority_url(source_url)
     try:
         overlay = (await cache.acquire_revocations(authority) if cache is not None
                    else await capture_restore_revocations(authority))

@@ -349,7 +349,12 @@ async def test_a_restored_sandbox_reads_never(clean_pg_url, pg_template):
     finally:
         await engine.dispose()
 
-    async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (url, report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        at,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (url, report):
         assert report.copied["messages"] == 1  # positive control: it restored
         restored = create_sql_engine(url)
         try:

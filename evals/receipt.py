@@ -217,6 +217,8 @@ class ReceiptDirectory:
             "usage": {key: _sum(row["usage"][key] for row in trials) if trials else None
                       for key in USAGE},
         }
+        if plan.revocation_authority is not None:
+            receipt["revocation_authority"] = plan.revocation_authority.model_dump()
         receipt["receipt_id"] = receipt_content_id(receipt)
         for name, data in (("plan.json", plan_data), ("receipt.json", canonical_bytes(receipt))):
             self._write(name, data)

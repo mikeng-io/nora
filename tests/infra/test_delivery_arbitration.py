@@ -201,7 +201,12 @@ async def test_intend_commit_applies_current_forget_to_matching_deliveries(
         assert await queued.claim(old_due, due_at) is None
 
     if mode == "restored":
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
             restored = create_sql_engine(url)
             try:
                 await check(restored)

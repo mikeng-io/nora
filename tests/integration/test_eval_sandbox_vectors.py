@@ -140,7 +140,11 @@ async def sandbox(source, pg_template):
 
 async def test_an_identical_text_adopts_its_vector_and_a_changed_one_does_not(source, sandbox):
     built = await index_sandbox(
-        sandbox[0], source_url=source[0], model_id=MODEL_ID, require_vectors=False,
+        sandbox[0],
+        revocation_authority_url=source[0],
+        source_url=source[0],
+        model_id=MODEL_ID,
+        require_vectors=False,
     )
     states = await _states(sandbox[1])
     assert states["dinner on friday at the noodle place"][:2] == (1, MODEL)
@@ -158,8 +162,13 @@ async def test_another_models_vector_is_never_adopted(source, sandbox):
         await conn.execute(sa.update(GRAPH_SEARCH).where(
             GRAPH_SEARCH.c.text == "bring the board game",
         ).values(embedding_model=OTHER))
-    await index_sandbox(sandbox[0], source_url=source[0], model_id=MODEL_ID,
-                        require_vectors=False)
+    await index_sandbox(
+        sandbox[0],
+        revocation_authority_url=source[0],
+        source_url=source[0],
+        model_id=MODEL_ID,
+        require_vectors=False,
+    )
     assert (await _states(sandbox[1]))["bring the board game"][:2] == (None, None)
     assert (await _states(sandbox[1]))["dinner on friday at the noodle place"][:2] == (1, MODEL)
 
@@ -175,8 +184,13 @@ async def test_a_pending_inputs_backoff_is_adopted_for_the_same_text(source, san
         await conn.execute(sa.update(CLAIM).where(CLAIM.c.id == "t-time").values(
             content={"text": "see you at eight"},
         ))
-    await index_sandbox(sandbox[0], source_url=source[0], model_id=MODEL_ID,
-                        require_vectors=False)
+    await index_sandbox(
+        sandbox[0],
+        revocation_authority_url=source[0],
+        source_url=source[0],
+        model_id=MODEL_ID,
+        require_vectors=False,
+    )
     assert (await _states(sandbox[1]))["see you at eight"][2:] == (
         123, 3, "unavailable:generated", "text",
     )
@@ -191,7 +205,12 @@ async def test_a_sandbox_is_indexed_and_read_back(source, pg_template):
                 "x-time": "see you at eight",
                 "x-game": "bring the board game",
             })
-            built = await index_sandbox(url, source_url=source[0], model_id=MODEL_ID)
+            built = await index_sandbox(
+                url,
+                revocation_authority_url=source[0],
+                source_url=source[0],
+                model_id=MODEL_ID,
+            )
         finally:
             await engine.dispose()
     assert built.coverage == Coverage(embedded=3, owed=0, given_up=0)

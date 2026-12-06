@@ -324,7 +324,12 @@ async def test_a_restore_renders_the_blocks_the_turn_was_handed(
     assert set(control.differs) >= MUST_COMPARE, control
 
     async with (
-        sandbox_as_of(clean_pg_url, at, template=pg_template) as (url, _report),
+        sandbox_as_of(
+            clean_pg_url,
+            at,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report),
         offline_subject(_spec(url, src, tmp_path / "restored")) as restored_subject,
     ):
         restored = await render_tag_blocks(

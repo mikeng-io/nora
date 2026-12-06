@@ -8,7 +8,6 @@ from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.selectable import NamedFromClause
@@ -86,28 +85,16 @@ class RestoreRevocations:
         )
 
 
-# Shares the historical-cut source's server and credentials. Production
-# sources use the *_eval convention enforced by the eval CLI.
-def authority_url(source_url: str) -> str:
-    parsed = make_url(source_url)
-    name = parsed.database or ""
-    if name.endswith("_eval"):
-        return parsed.set(database=name.removesuffix("_eval")).render_as_string(
-            hide_password=False,
-        )
-    return source_url
-
-
 async def capture_restore_revocations(
-    source_url: str, previous: RestoreRevocations | None = None,
+    authority: str, previous: RestoreRevocations | None = None,
 ) -> RestoreRevocations:
-    engine = create_readonly_sql_engine(source_url)
+    engine = create_readonly_sql_engine(authority)
     try:
         async with asyncio.timeout(15), engine.begin() as conn:
             await conn.execute(sa.text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
             return await read_revocations_in(conn, previous)
-    except (SQLAlchemyError, OSError, TimeoutError) as exc:
-        raise RevocationsUnavailableError("the current revocation source is unavailable") from exc
+    except (SQLAlchemyError, OSError, TimeoutError):
+        raise RevocationsUnavailableError("the current revocation source is unavailable") from None
     finally:
         await engine.dispose()
 

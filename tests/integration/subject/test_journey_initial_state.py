@@ -153,7 +153,7 @@ async def test_the_declared_instant_is_restored_once_and_the_candidate_moves_on(
             "anchored-journey", input="x",
             metadata={"snapshot": _snapshot(seed)}):
         async with journey_initial_state(
-            _snapshot(seed), case_name="anchored-journey",
+            _snapshot(seed), revocation_authority_url=clean_pg_url, case_name="anchored-journey",
             source_url=clean_pg_url, template=pg_template,
             full_restore=False, now=now,
         ) as state:
@@ -212,7 +212,7 @@ async def test_verify_refuses_a_world_disagreeing_with_the_anchor(
     seed = await _seed(clean_pg_url)
     now = datetime.now(tz=UTC)
     async with journey_initial_state(
-        _snapshot(seed), case_name="anchored-journey",
+        _snapshot(seed), revocation_authority_url=clean_pg_url, case_name="anchored-journey",
         source_url=clean_pg_url, template=pg_template,
         full_restore=True, now=now,
     ) as state:
@@ -238,7 +238,7 @@ async def test_verify_refuses_a_world_disagreeing_with_the_anchor(
 
     async with journey_initial_state(
         _snapshot(seed, room=("signal", "g-never")),
-        case_name="anchored-journey",
+        revocation_authority_url=clean_pg_url, case_name="anchored-journey",
         source_url=clean_pg_url, template=pg_template,
         full_restore=False, now=now,
     ) as empty:
@@ -262,9 +262,13 @@ async def test_malformed_declarations_refuse_before_any_store_opens(
 ) -> None:
     with pytest.raises(ValueError, match=match):
         async with journey_initial_state(
-            snapshot, case_name="bad-anchor",
-            source_url="postgresql://u:p@h/unreached", template=None,
-            full_restore=False, now=datetime.now(tz=UTC),
+            snapshot,
+            revocation_authority_url="postgresql://u:p@h/unreached",
+            case_name="bad-anchor",
+            source_url="postgresql://u:p@h/unreached",
+            template=None,
+            full_restore=False,
+            now=datetime.now(tz=UTC),
         ):
             raise AssertionError("a refused declaration never opens a store")
 
@@ -275,16 +279,20 @@ async def test_a_future_cut_and_an_anchorless_restore_both_refuse() -> None:
               "before_ms": int(now.timestamp() * 1000) + 3_600_000}
     with pytest.raises(ValueError, match="future"):
         async with journey_initial_state(
-            future, case_name="bad-anchor",
+            future, revocation_authority_url="postgresql://u:p@h/unreached", case_name="bad-anchor",
             source_url="postgresql://u:p@h/unreached", template=None,
             full_restore=True, now=now,
         ):
             raise AssertionError("a refused declaration never opens a store")
     with pytest.raises(ValueError, match="no `snapshot:`"):
         async with journey_initial_state(
-            None, case_name="anchorless-restore",
-            source_url="postgresql://u:p@h/unreached", template=None,
-            full_restore=True, now=now,
+            None,
+            revocation_authority_url="postgresql://u:p@h/unreached",
+            case_name="anchorless-restore",
+            source_url="postgresql://u:p@h/unreached",
+            template=None,
+            full_restore=True,
+            now=now,
         ):
             raise AssertionError("a refused declaration never opens a store")
 
@@ -293,8 +301,13 @@ async def test_the_generated_blank_world_stays_the_unanchored_path(
     clean_pg_url: str, pg_template: str,
 ) -> None:
     async with journey_initial_state(
-        None, case_name="blank-journey", source_url=clean_pg_url,
-        template=pg_template, full_restore=False, now=datetime.now(tz=UTC),
+        None,
+        revocation_authority_url=clean_pg_url,
+        case_name="blank-journey",
+        source_url=clean_pg_url,
+        template=pg_template,
+        full_restore=False,
+        now=datetime.now(tz=UTC),
     ) as state:
         assert isinstance(state, JourneyState)
         assert state.anchor is None and state.report is None
@@ -322,7 +335,7 @@ async def _world(room: tuple[str, str]):
 def _spec(clean_pg_url: str, pg_template: str, name: str, plan: Any,
           **kwargs: Any) -> Spec:
     return Spec(
-        source_url=clean_pg_url, entry="autonomous_journey",
+        source_url=clean_pg_url, revocation_authority_url=clean_pg_url, entry="autonomous_journey",
         services={name: plan}, template=pg_template, **kwargs)
 
 
