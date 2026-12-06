@@ -1274,7 +1274,7 @@ missing or allow-nothing policy edits keep the last good version and log WARNING
 last applied content. Changes to policy unit/workspace declarations or identity
 Honcho workspace bindings refuse the whole reload and require recreation.
 Always validate a candidate copy, then copy it in place to preserve the mounted
-inode. See [the publication contract and restart-only boundary](../design/people/README.md).
+inode. See [the publication contract and restart-only boundary](../design/identity/README.md).
 
 **Storage and credentials.** Compose mounts `./data` at `/app/data` and the
 whole `./state` directory at `/app/state` in Nora. Signal session material is
@@ -1345,7 +1345,7 @@ acceptance are approved. A merged image or passing health check alone does not
 switch authority or prove identity mapping. The
 [configuration contract](configuration.md#managed-identity-and-access) owns the
 backend and credential references; the
-[managed design](../design/people/README.md) owns identity,
+[managed design](../design/identity/README.md) owns identity,
 consent and scope semantics.
 
 First enable `[identity.managed] deploy_ory` while the backend is still file

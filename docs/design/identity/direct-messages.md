@@ -1,28 +1,50 @@
 ---
 class: design
 subject: a person's private conversation with Nora across their linked accounts
-owns: [direct message scope, DM admission]
-area: people
+owns:
+  - direct message scope
+  - DM admission
+  - direct room: "the sealed room of the primary unit for one identity's private conversation with Nora, owned by that identity and reached by no statement on the tree"
+area: identity
 links:
-  - {to: docs/design/people/rooms.md, rel: uses}
+  - {to: docs/design/identity/rooms.md, rel: uses}
+  - {to: docs/design/identity/access.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
 ---
 
 # Direct messages
 
-A direct message is a conversation between Nora and one person. It is a **room of
-the primary unit**, and what it reads, what it keeps and what may leave it are the
-rules in [boundaries](../cognition/boundaries.md). This file owns only how a DM is
+A direct message is a conversation between Nora and one identity. It happens in
+that identity's **direct room**: a registered [room](rooms.md) of the primary unit,
+keyed on the identity rather than a platform chat, so it spans every account the
+identity holds. What it reads, what it keeps and what may leave it are the rules in
+[boundaries](../cognition/boundaries.md). This file owns how a direct room is owned,
 admitted and kept continuous across a person's accounts.
+
+## Ownership
+
+**A direct room is owned by its identity.** Nora is the other party, never a
+subject.
+
+- Only its identity talks with Nora there, and only while allowed `direct`;
+  nobody else holds any action on it.
+- It is **sealed**: no statement names it, none on the primary unit, its workspace
+  or anywhere else in the tree reaches it, and nobody manages it.
+- Whoever may [manage grants](access.md) on the primary unit decides only whether
+  it may exist, by allowing or denying `direct` there. A deny of `direct` on the
+  workspace counts in that same verdict on the primary unit; it never reaches the
+  room. Nobody but its identity decides what is said in it.
+- What the holder controls stays the holder's: opting a platform out, and asking
+  Nora to forget or dispute something.
 
 ## Admission
 
-A DM needs an eligible identity, a supported platform, and the identity listed in
-the primary unit.
+A DM needs an eligible identity, a supported platform, and the identity allowed
+the **direct** action on the primary unit ([access](access.md)).
 
 - The sender and the direct peer each resolve to the same identity
-  ([identity](identity.md)). An unknown peer, or an identity the primary unit does
-  not list, is refused before anything is recorded or run.
+  ([identity](identity.md)). An unknown peer, or an identity not allowed **direct**,
+  is refused before anything is recorded or run.
 - A platform is admitted by being supported for DMs, not by having a parser or a
   send route. Unsupported media is refused before custody.
 - A platform can be opted out per identity, which applies to inbound work and to

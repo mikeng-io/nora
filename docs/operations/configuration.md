@@ -59,7 +59,7 @@ lock after backup and validation. Empty assignments remain overrides.
 managed services rather than file authority. Room destinations and topology
 retain their declared configuration. Backend selection is a restart boundary,
 not an identity-file hot reload. See the
-[identity contract](../design/people/README.md).
+[identity contract](../design/identity/README.md).
 
 Set `[identity.managed] deploy_ory = true` to enable the installed Ory services.
 It defaults to false and can be enabled while the backend is still `file`.

@@ -40,6 +40,13 @@
 | design | [design/documents/README.md](design/documents/README.md) | a document is a closed JSON specification Nora writes for a reader and a fixed portal renders |
 | design | [design/documents/catalog.md](design/documents/catalog.md) | the document catalog, its closed vocabulary and the checking every document passes |
 | design | [design/documents/lifecycle.md](design/documents/lifecycle.md) | document publication, room scope, revisions and lifecycle |
+| design | [design/identity/README.md](design/identity/README.md) | identity and access, who Nora recognises, what they may do, and where she speaks with them |
+| design | [design/identity/access.md](design/identity/access.md) | the access contract, simple access control in the file and fine-grained in the managed store, and the one management boundary that changes it |
+| design | [design/identity/direct-messages.md](design/identity/direct-messages.md) | a person's private conversation with Nora across their linked accounts |
+| design | [design/identity/identity.md](design/identity/identity.md) | identity, platform accounts and identifiers, and the two backends that hold them |
+| design | [design/identity/linking.md](design/identity/linking.md) | how two platform accounts become one identity, by both holders' consent |
+| design | [design/identity/resources.md](design/identity/resources.md) | the resource registry, the topology of workspace, unit, space and room that access is granted on |
+| design | [design/identity/rooms.md](design/identity/rooms.md) | rooms and conversation ids, and how a room is resolved, addressed and listed |
 | design | [design/location/README.md](design/location/README.md) | location, reading where people have been and grounding journeys, places and live conditions |
 | design | [design/media/README.md](design/media/README.md) | media, the images, audio and video Nora holds, reads and makes |
 | design | [design/media/comprehension.md](design/media/comprehension.md) | media reading, one model pass per item, rendered by one join |
@@ -48,12 +55,6 @@
 | design | [design/media/presentation.md](design/media/presentation.md) | how media and its readings are put to the model and to people |
 | design | [design/media/reading.md](design/media/reading.md) | the media read lane, windows, coverage, timeouts and cancellation |
 | design | [design/obs/README.md](design/obs/README.md) | observability, the evidence a claim about a turn is re-derived from |
-| design | [design/people/README.md](design/people/README.md) | people, units and rooms, who Nora recognises and where she speaks with them |
-| design | [design/people/authority.md](design/people/authority.md) | admission, scoped grants and the one management boundary that changes them |
-| design | [design/people/direct-messages.md](design/people/direct-messages.md) | a person's private conversation with Nora across their linked accounts |
-| design | [design/people/identity.md](design/people/identity.md) | identity, platform accounts and identifiers, and the two backends that hold them |
-| design | [design/people/linking.md](design/people/linking.md) | how two platform accounts become one identity, by both holders' consent |
-| design | [design/people/rooms.md](design/people/rooms.md) | the topology of unit, room and conversation, and how a room is resolved, addressed and listed |
 | design | [design/platform/README.md](design/platform/README.md) | the platform layer: bridges, the queue between them and Nora, admission, durable capture and one outbound contract |
 | design | [design/platform/discord.md](design/platform/discord.md) | how Discord joins Nora through a gateway bot owned by the discord bridge |
 | design | [design/platform/instagram.md](design/platform/instagram.md) | how Instagram group messaging joins Nora through the instagram bridge |
