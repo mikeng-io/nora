@@ -1,6 +1,6 @@
 [
   {
-    "name": "a target's -k expression names no file",
+    "name": "an option's value names no file",
     "file": "scripts/mutation_row_baseline.py",
     "old": "            next(words, None)\n",
     "new": "            pass\n",
@@ -18,6 +18,34 @@
     "file": "scripts/mutation_row_baseline.py",
     "old": "    if target.startswith(\"go:\"):\n        return set()\n",
     "new": "",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_a_row_names_the_positional_files_of_its_target"
+  },
+  {
+    "name": "an unknown or valued option takes the next word as its value",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "    return not set(option[1:]) <= _SHORT_FLAGS\n",
+    "new": "    return False\n",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_a_row_names_the_positional_files_of_its_target"
+  },
+  {
+    "name": "a no-value short flag, alone or combined, takes no value",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "    return not set(option[1:]) <= _SHORT_FLAGS\n",
+    "new": "    return True\n",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_a_row_names_the_positional_files_of_its_target"
+  },
+  {
+    "name": "an option written with = carries its own value",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "    if \"=\" in option or option in _FLAGS:\n",
+    "new": "    if option in _FLAGS:\n",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_a_row_names_the_positional_files_of_its_target"
+  },
+  {
+    "name": "a listed long flag takes no value",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "    if \"=\" in option or option in _FLAGS:\n",
+    "new": "    if \"=\" in option:\n",
     "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_a_row_names_the_positional_files_of_its_target"
   },
   {

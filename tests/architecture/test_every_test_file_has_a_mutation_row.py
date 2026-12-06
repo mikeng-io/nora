@@ -45,6 +45,14 @@ def test_every_test_file_is_named_by_a_mutation_row_or_listed_in_the_baseline() 
     ("-m tests/unit/test_b.py tests/unit/test_a.py", {"tests/unit/test_a.py"}),
     ("tests/unit/test_a.py::t tests/test_b.py", {"tests/unit/test_a.py", "tests/test_b.py"}),
     ("tests/unit -q", {"tests/unit"}),
+    ("tests/unit/test_a.py --deselect tests/unit/test_b.py::t", {"tests/unit/test_a.py"}),
+    ("--ignore tests/unit/test_b.py tests/unit/test_a.py", {"tests/unit/test_a.py"}),
+    ("--ignore=tests/unit/test_b.py tests/unit/test_a.py", {"tests/unit/test_a.py"}),
+    ("--unknown tests/unit/test_b.py tests/unit/test_a.py", {"tests/unit/test_a.py"}),
+    ("-p tests/unit/test_b.py tests/unit/test_a.py", {"tests/unit/test_a.py"}),
+    ("-x tests/unit/test_a.py", {"tests/unit/test_a.py"}),
+    ("-xq tests/unit/test_a.py", {"tests/unit/test_a.py"}),
+    ("--lf tests/unit/test_a.py", {"tests/unit/test_a.py"}),
     ("go:deploy/bridge ./cmd/bridge -run TestX", set()),
 ])
 def test_a_row_names_the_positional_files_of_its_target(target: str, named: set[str]) -> None:

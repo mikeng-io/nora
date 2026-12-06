@@ -16,7 +16,11 @@ from pathlib import Path
 
 BASELINE = "tests/mutation_row_baseline.txt"
 TABLES = "scripts/mutations"
-_VALUED_OPTIONS = frozenset({"-k", "-m"})
+_FLAGS = frozenset({
+    "--lf", "--ff", "--last-failed", "--failed-first", "--exitfirst", "--quiet",
+    "--verbose", "--showlocals",
+})
+_SHORT_FLAGS = frozenset("xqvsl")
 
 
 def find_test_files(root: Path) -> set[str]:
@@ -28,6 +32,13 @@ def find_test_files(root: Path) -> set[str]:
     }
 
 
+def _takes_value(option: str) -> bool:
+    """Whether the next word is this option's value; an unknown option takes one."""
+    if "=" in option or option in _FLAGS:
+        return False
+    return not set(option[1:]) <= _SHORT_FLAGS
+
+
 def named_files(target: str) -> set[str]:
     """The files a row's `target` passes to pytest; a `go:` target names none."""
     if target.startswith("go:"):
@@ -35,10 +46,10 @@ def named_files(target: str) -> set[str]:
     words = iter(target.split())
     named: set[str] = set()
     for word in words:
-        if word in _VALUED_OPTIONS:
-            next(words, None)
-        elif not word.startswith("-"):
+        if not word.startswith("-"):
             named.add(word.split("::")[0])
+        elif _takes_value(word):
+            next(words, None)
     return named
 
 
