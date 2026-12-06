@@ -69,3 +69,20 @@ def test_report_refuses_a_fixture_record_with_unpinned_bytes(tmp_path, capsys, m
         ])
     assert exc.value.code == 2
     assert "fixture-usage.json SHA-256 mismatch" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("target", ["tests/test_first.py", "tests"], ids=["file", "directory"])
+def test_selected_collectible_files_require_a_duration(tmp_path, monkeypatch, target):
+    files = {
+        "nora/source.py": "",
+        "tests/test_first.py": "",
+        "tests/test_other.py": "",
+    }
+    _write_tree(tmp_path, files)
+    usage = FixtureUsage()
+    usage.tests = {
+        path: (file_hash(tmp_path / path), set()) for path in files if path.startswith("tests/")
+    }
+    monkeypatch.setattr(selection_report.selector, "select", lambda *_: [target])
+    with pytest.raises(ValueError, match=r"tests/test_first\.py"):
+        selection_report.measure(tmp_path, {"tests/test_other.py": 1}, usage)
