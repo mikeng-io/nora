@@ -680,12 +680,9 @@ def _guild_destinations(
             )
         voice_by_guild[key] = convo
 
-    # ONE music room per guild. Mirrors the voice block above, and for the same structural reason
-    # rather than by imitation: Discord allows ONE voice connection per guild, so
-    # `MusicPlayerManager` holds one player and one notify target per guild.
-    # Two rooms claiming it is the operator having written two answers to
-    # "where do the announcements go", and picking one would put them in a
-    # room nobody chose.
+    # Discord allows one voice connection per guild, so MusicPlayerManager has
+    # one player and one notify target there. Refuse two announcement rooms
+    # because there is no operator-selected destination between them.
     music_by_guild: dict[tuple[str, str], Conversation] = {}
     for convo in conversations:
         if convo.music_channel is None:
@@ -716,15 +713,9 @@ def _guild_destinations(
                 "`music_notify` checks the channel's actual guild at send time, "
                 "which is the first moment that is knowable.)"
             )
-        # The destination must NOT be a listed room. The whole reason this is a
-        # field rather than a `voice = true`-shaped flag is that an
-        # announcement channel is an OUTBOUND target and not a conversation —
-        # `[[conversations]]` carries `persons`, `unit`, `location`,
-        # `proactive`, `relevance_gate`, `home_room`, and every one of them is
-        # an answer about people that a write-only channel has no business
-        # having. Pointing `music_channel` at a listed room puts the
-        # announcements back inside ingest and makes that argument false, so it
-        # is refused rather than merely discouraged.
+        # A listed room enters ingest, which would let Nora read the outbound
+        # announcement channel. Keep the announcement destination outside the
+        # room list so it carries no settings about people or what Nora reads.
         destination = (convo.platform, f"{guild_id}/{convo.music_channel}")
         listed = by_id.get(destination)
         if listed is not None:
@@ -758,14 +749,21 @@ def _check_space_units(
     conversations: list[Conversation], spaces: Mapping[tuple[str, str], Conversation],
 ) -> None:
     for room in conversations:
-        space = spaces.get((room.platform, room.primary_id.partition("/")[0]))
-        if room.platform != "discord" or space is None or "/" not in room.primary_id:
+        if room.platform != "discord":
             continue
-        if room.unit != space.unit:
+        guild_ids = {cid.split("/", 1)[0] for cid in room.ids if "/" in cid}
+        if len(guild_ids) > 1:
             raise PolicyError(
-                f"channel {room.primary_id!r} ({room.label}) names unit {room.unit!r}, "
-                f"but its server names {space.unit!r}"
+                f"channel {room.primary_id!r} ({room.label}) names multiple servers: "
+                f"{', '.join(sorted(guild_ids))}"
             )
+        for guild_id in guild_ids:
+            space = spaces.get((room.platform, guild_id))
+            if space is not None and room.unit != space.unit:
+                raise PolicyError(
+                    f"channel {room.primary_id!r} ({room.label}) names unit {room.unit!r}, "
+                    f"but its server names {space.unit!r}"
+                )
 
 
 def _refuse_ambiguous_room_names(conversations: list[Conversation]) -> None:

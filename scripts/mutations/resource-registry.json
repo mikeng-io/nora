@@ -12,5 +12,26 @@
     "old": "        if name in {fold_room_name(excluded) for excluded in entry.ignore}:\n            return False",
     "new": "",
     "target": "tests/unit/test_resource_registry.py::test_the_current_file_filters_registered_rooms_during_an_outage"
+  },
+  {
+    "name": "all server-qualified room ids agree on space and unit",
+    "file": "nora/policy.py",
+    "old": "def _check_space_units(\n    conversations: list[Conversation], spaces: Mapping[tuple[str, str], Conversation],\n) -> None:\n    for room in conversations:\n        if room.platform != \"discord\":\n            continue\n        guild_ids = {cid.split(\"/\", 1)[0] for cid in room.ids if \"/\" in cid}\n        if len(guild_ids) > 1:\n            raise PolicyError(\n                f\"channel {room.primary_id!r} ({room.label}) names multiple servers: \"\n                f\"{', '.join(sorted(guild_ids))}\"\n            )\n        for guild_id in guild_ids:\n            space = spaces.get((room.platform, guild_id))\n            if space is not None and room.unit != space.unit:\n                raise PolicyError(\n                    f\"channel {room.primary_id!r} ({room.label}) names unit {room.unit!r}, \"\n                    f\"but its server names {space.unit!r}\"\n                )",
+    "new": "def _check_space_units(\n    conversations: list[Conversation], spaces: Mapping[tuple[str, str], Conversation],\n) -> None:\n    for room in conversations:\n        space = spaces.get((room.platform, room.primary_id.partition(\"/\")[0]))\n        if room.platform != \"discord\" or space is None or \"/\" not in room.primary_id:\n            continue\n        if room.unit != space.unit:\n            raise PolicyError(\n                f\"channel {room.primary_id!r} ({room.label}) names unit {room.unit!r}, \"\n                f\"but its server names {space.unit!r}\"\n            )",
+    "target": "tests/unit/test_resource_registry.py::test_a_declared_room_other_ids_stay_in_one_space_and_unit"
+  },
+  {
+    "name": "a directory exception does not erase that server's listing",
+    "file": "nora/domain/resource_registry.py",
+    "old": "                listing = None\n            self._discovery.apply_listing",
+    "new": "                listing = {}\n            self._discovery.apply_listing",
+    "target": "tests/unit/test_resource_registry.py::test_a_directory_exception_keeps_known_rooms_and_other_servers_refresh"
+  },
+  {
+    "name": "empty channel ids and blank names are rejected",
+    "file": "nora/domain/resource_registry.py",
+    "old": "        if not row.channel_id or not name:\n            return False\n",
+    "new": "",
+    "target": "tests/unit/test_resource_registry.py::test_discovery_never_registers_an_empty_id_or_blank_name"
   }
 ]

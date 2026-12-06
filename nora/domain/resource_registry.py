@@ -64,6 +64,8 @@ class DiscoveredRooms:
     def __init__(self) -> None:
         self._guilds: dict[str, dict[str, ChannelObservation]] = {}
         self._pending: dict[tuple[str, str], ChannelObservation] = {}
+        self._listings: dict[str, frozenset[str]] = {}
+        self._pending_listings: dict[str, frozenset[str]] = {}
 
     def restore(self, rows: Iterable[ChannelObservation]) -> None:
         for row in rows:
@@ -73,16 +75,20 @@ class DiscoveredRooms:
         rows = self._guilds.get(guild_id, {})
         return tuple(rows[channel_id] for channel_id in sorted(rows))
 
-    def observe(self, guild_id: str, listing: Mapping[str, str] | None) -> None:
+    def apply_listing(self, guild_id: str, listing: Mapping[str, str] | None) -> None:
         if listing is None:
             return
+        channel_ids = frozenset(listing)
+        if self._listings.get(guild_id) != channel_ids:
+            self._listings[guild_id] = channel_ids
+            self._pending_listings[guild_id] = channel_ids
         known = self._guilds.setdefault(guild_id, {})
         for channel_id, name in listing.items():
             old = known.get(channel_id)
             self._put(ChannelObservation(
                 guild_id, channel_id, name, registered=old is not None and old.registered,
             ))
-        for channel_id in known.keys() - listing.keys():
+        for channel_id in known.keys() - channel_ids:
             old = known[channel_id]
             self._put(ChannelObservation(
                 guild_id, channel_id, old.name, retired=True, registered=old.registered,
@@ -98,14 +104,19 @@ class DiscoveredRooms:
             known[row.channel_id] = row
             self._pending[row.guild_id, row.channel_id] = row
 
-    def pending(self) -> tuple[ChannelObservation, ...]:
-        return tuple(self._pending.values())
+    def pending(self) -> tuple[tuple[ChannelObservation, ...], dict[str, frozenset[str]]]:
+        return tuple(self._pending.values()), self._pending_listings.copy()
 
-    def saved(self, rows: Iterable[ChannelObservation]) -> None:
+    def saved(
+        self, rows: Iterable[ChannelObservation], listings: Mapping[str, frozenset[str]],
+    ) -> None:
         for row in rows:
             key = row.guild_id, row.channel_id
             if self._pending.get(key) == row:
                 del self._pending[key]
+        for guild_id, channel_ids in listings.items():
+            if self._pending_listings.get(guild_id) == channel_ids:
+                del self._pending_listings[guild_id]
 
 
 def _unit_address(unit: str) -> ResourceAddress:
@@ -235,7 +246,13 @@ class PolicyRegistry:
             return []
         observations: list[tuple[Conversation, ChannelObservation]] = []
         for (_, guild_id), entry in self._spaces.items():
-            self._discovery.observe(guild_id, self._channels.guild_channels(guild_id=guild_id))
+            try:
+                listing = self._channels.guild_channels(guild_id=guild_id)
+            except Exception as exc:  # noqa: BLE001 - an adapter failure is an unavailable read.
+                log.warning("channel directory read unavailable for server %s (%s)",
+                            guild_id, type(exc).__name__)
+                listing = None
+            self._discovery.apply_listing(guild_id, listing)
             observations.extend((entry, row) for row in self._discovery.observed(guild_id))
         counts = Counter(
             (entry.unit, fold_room_name(row.name))
@@ -264,6 +281,8 @@ class PolicyRegistry:
         self, entry: Conversation, row: ChannelObservation, counts: Counter[tuple[str, str]],
     ) -> bool:
         name = fold_room_name(row.name)
+        if not row.channel_id or not name:
+            return False
         if name in {fold_room_name(excluded) for excluded in entry.ignore}:
             return False
         music = self._music.get((entry.platform, entry.guild))

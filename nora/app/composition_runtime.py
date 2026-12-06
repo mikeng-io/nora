@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,6 +19,8 @@ from nora.policy import Policy
 from nora.tag import Debounce
 
 """Runtime-support wiring steps: tasks, slots, stimulus."""
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -68,11 +71,17 @@ async def _persist_discovered_rooms(
 ) -> None:
     try:
         while True:
-            policy.registry.refresh()
-            await store.flush()
+            try:
+                policy.registry.refresh()
+                await store.flush()
+            except Exception as exc:  # noqa: BLE001 - keep retrying unexpected write failures.
+                log.warning("resource registry background write failed (%s)", type(exc).__name__)
             await asyncio.sleep(POLL_SECONDS)
     finally:
-        await store.flush()
+        try:
+            policy.registry.refresh()
+        finally:
+            await store.flush()
 
 
 @dataclass(frozen=True)

@@ -97,6 +97,24 @@ def test_a_declared_channel_in_another_unit_fails_to_load(shape):
         load_policy(path, channels=directory)
 
 
+@pytest.mark.parametrize(("primary", "alternate", "unit", "reason"), [
+    ("unqualified", f"{SECOND_GUILD}/{DECLARED}", "second", "names unit 'second'"),
+    (f"{SECOND_GUILD}/{DECLARED}", f"{FIRST_GUILD}/alternate", "third", "multiple servers"),
+    (f"{SECOND_GUILD}/{DECLARED}", "undeclared/alternate", "third", "multiple servers"),
+])
+def test_a_declared_room_other_ids_stay_in_one_space_and_unit(
+    shape, primary, alternate, unit, reason,
+):
+    path, _, directory = shape
+    original = f'id = "{SECOND_GUILD}/{DECLARED}"\nlabel = "Help desk"\nunit = "third"'
+    prefix, room = path.read_text().split(original, 1)
+    settings, suffix = room.split("also_ids = []", 1)
+    entry = f'id = "{primary}"\nlabel = "Help desk"\nunit = "{unit}"'
+    path.write_text(f'{prefix}{entry}{settings}also_ids = ["{alternate}"]{suffix}')
+    with pytest.raises(PolicyError, match=f"Help desk.*{reason}"):
+        load_policy(path, channels=directory)
+
+
 def test_discovery_changes_only_on_a_complete_read(shape):
     path, channels, directory = shape
     policy = load_policy(path, channels=directory)
@@ -107,6 +125,45 @@ def test_discovery_changes_only_on_a_complete_read(shape):
 
     assert policy.registry.lookup(CHANNEL) == live
     assert policy.is_allowed(platform="discord", conversation_id=CID, person_id=PEOPLE[0])
+
+
+@pytest.mark.parametrize("unavailable", [FIRST_GUILD, SECOND_GUILD])
+def test_a_directory_exception_keeps_known_rooms_and_other_servers_refresh(
+    shape, unavailable, caplog,
+):
+    path, channels, _ = shape
+    failing = set()
+
+    class FaultyDirectory(StaticChannelDirectory):
+        def guild_channels(self, *, guild_id):
+            if guild_id in failing:
+                raise OSError("directory unavailable")
+            return super().guild_channels(guild_id=guild_id)
+
+    policy = load_policy(path, channels=FaultyDirectory(channels))
+    healthy = SECOND_GUILD if unavailable == FIRST_GUILD else FIRST_GUILD
+    registered = policy.conversation("discord", f"{unavailable}/{DISCOVERED}")
+    assert registered is not None
+
+    failing.add(unavailable)
+    channels[unavailable].clear()
+    channels[healthy][DISCOVERED] = "Renamed"
+
+    rooms = {room.primary_id: room for room in policy.rooms()}
+    assert rooms.get(f"{unavailable}/{DISCOVERED}") == registered
+    assert rooms[f"{healthy}/{DISCOVERED}"].label == "Renamed"
+    assert f"channel directory read unavailable for server {unavailable} (OSError)" in caplog.text
+
+
+def test_discovery_never_registers_an_empty_id_or_blank_name(shape):
+    path, channels, directory = shape
+    channels[FIRST_GUILD].update({"": "Missing id", "blank": " \t "})
+    policy = load_policy(path, channels=directory)
+
+    assert {room.primary_id for room in policy.rooms() if room.discovered} == {
+        CID, f"{SECOND_GUILD}/{DISCOVERED}",
+    }
+    assert policy.registry.lookup(room_address("discord", f"{FIRST_GUILD}/blank")) is None
 
 
 def test_a_complete_read_retires_and_revives(shape):
