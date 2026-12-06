@@ -7,6 +7,7 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
+from nora.infra.sql import migrations_runner
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
@@ -80,15 +81,17 @@ async def test_claim_revocation_cutover_fills_the_index_without_rewriting_histor
         await engine.dispose()
 
 
-async def test_graph_query_cutover_order(pg_url):
+async def test_graph_query_cutover_order(pg_url, monkeypatch):
     await asyncio.to_thread(command.downgrade, alembic_config(pg_url), _BASE)
     engine = create_sql_engine(pg_url)
     try:
         async with engine.begin() as conn:
             await conn.execute(sa.text("LOCK TABLE registry IN ROW SHARE MODE"))
             started = monotonic()
-            with pytest.raises(sa.exc.OperationalError, match="lock timeout"):
-                await asyncio.to_thread(prepare_graph_query_schema, pg_url)
+            with monkeypatch.context() as retry_budget:
+                retry_budget.setattr(migrations_runner, "_ONLINE_DDL_ATTEMPTS", 2)
+                with pytest.raises(RuntimeError, match=r"0185_registry_route.*2 attempts"):
+                    await asyncio.to_thread(prepare_graph_query_schema, pg_url)
             assert monotonic() - started < 5
         assert await asyncio.to_thread(current_revision, pg_url) == _BASE
         await _cancel_concurrent_index(engine, pg_url)
