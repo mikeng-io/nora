@@ -37,9 +37,10 @@ def _explicit_event_environment(monkeypatch):
             {"python", "portal", "codeql-javascript"},
             {"go"},
         ),
-        ([".github/codeql/config.yml"], set(ci_plan.JOBS), set()),
-        ([".github/workflows/ci.yml"], set(ci_plan.JOBS), set()),
-        (["unknown.xyz"], set(ci_plan.JOBS), set()),
+        *[
+            ([path], set(ci_plan.JOBS) - {"graph-reader-pins"}, {"graph-reader-pins"})
+            for path in (".github/codeql/config.yml", ".github/workflows/ci.yml", "unknown.xyz")
+        ],
     ],
 )
 def test_components(paths, selected, absent):
@@ -51,6 +52,7 @@ def test_components(paths, selected, absent):
 @pytest.mark.parametrize(("path", "job"), [
     ("app/src/page.tsx", "portal"),
     ("deploy/whatsapp-bridge/bridge.test.mjs", "whatsapp-bridge"),
+    ("docs/operations/runbook.md", "graph-reader-pins"),
 ])
 @pytest.mark.parametrize(
     "damage", ["failure", "cancelled", "skipped", "missing", "selection-error"]
@@ -191,11 +193,11 @@ def test_document_readers_come_from_the_existing_selector(tmp_path, monkeypatch,
         assert json.loads(values["readers"]) == ["tests/test_docs.py"]
         assert not json.loads(values["plan"])["python"]
     else:
-        # Baseline classification stays broad except the manual-only Python scan.
+        # Pushes do not compare against a PR base or run the manual-only scan.
         assert calls == []
         assert json.loads(values["readers"]) == "ALL"
         assert {job for job, enabled in json.loads(values["plan"]).items() if enabled} == (
-            set(ci_plan.JOBS) - {"codeql-python"}
+            set(ci_plan.JOBS) - {"codeql-python", "graph-reader-pins"}
         )
     assert values["docs_only"] == "true"
     assert values["testmon"] == "false"
@@ -227,7 +229,7 @@ def test_agent_skill_link_ci_uses_the_same_document_classification(
     assert values["docs_only"] == str(canonical).lower()
     selected = {job for job, chosen in json.loads(values["plan"]).items() if chosen}
     assert selected == (
-        {"contracts", "ory", "ory-journey", "portal-browser"}
+        {"contracts", "graph-reader-pins", "ory", "ory-journey", "portal-browser"}
         if canonical else set(ci_plan.JOBS) - {"codeql-python"})
     if canonical:
         assert "tests/architecture/test_agent_skills.py" in json.loads(values["readers"])
@@ -401,7 +403,7 @@ def test_baseline_events_select_the_full_backend(tmp_path, monkeypatch, event_da
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
     assert json.loads(values["readers"]) == "ALL"
     assert {job for job, enabled in json.loads(values["plan"]).items() if enabled} == (
-        set(ci_plan.JOBS) - {"codeql-python"}
+        set(ci_plan.JOBS) - {"codeql-python", "graph-reader-pins"}
     )
 
 
