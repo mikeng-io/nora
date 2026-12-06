@@ -1,5 +1,17 @@
 # Changelog
 
+## [7.21.30](https://github.com/mikeng-io/nora/compare/v7.21.29...v7.21.30) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** carry recorded owners into test threads and submissions ([ae2f04d](https://github.com/mikeng-io/nora/commit/ae2f04d307e62c3c8c5cdb525b1069a42db493ae))
+* **ci:** charge listings for changed directory entries ([bc85e58](https://github.com/mikeng-io/nora/commit/bc85e5861bb1d8574273a28a83134bb9769f444f))
+* **ci:** count fully deselected files as zero in reports ([9938b90](https://github.com/mikeng-io/nora/commit/9938b903f280067601539255975f807b29cb3634))
+* **ci:** record repository reads during pytest execution ([e0a68b1](https://github.com/mikeng-io/nora/commit/e0a68b108a90b5262a8a613650f7c4b976ec3dbb))
+* **ci:** reject selection reports with missing test durations ([486cfeb](https://github.com/mikeng-io/nora/commit/486cfeb26749fb4adcf8246a200d5de0797bfbb8))
+* **ci:** select tests from recorded repository reads ([bf5e300](https://github.com/mikeng-io/nora/commit/bf5e300daacb97cf774f6ecdbe8cfb4cf8c4b5b8))
+
 ## [7.21.29](https://github.com/mikeng-io/nora/compare/v7.21.28...v7.21.29) (2026-12-05)
 
 
