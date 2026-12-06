@@ -65,6 +65,8 @@ def _read_durations(path: Path, expected_sha256: str) -> dict[str, float]:
 def measure(
     repo: Path, durations: dict[str, float], fixture_usage: FixtureUsage,
 ) -> dict[str, int | float]:
+    durations = {path: cost for path, cost in durations.items()
+                 if path not in fixture_usage.deselected}
     total = math.fsum(durations.values())
     if total <= 0:
         raise ValueError("duration record has no positive suite cost")
@@ -89,7 +91,7 @@ def measure(
                                     if path in selected or path.startswith(directories))
             else:
                 raise ValueError(f"unexpected selection for {module}: {targets!r}")
-            missing = (selected & collectible) - durations.keys()
+            missing = (selected & collectible) - durations.keys() - fixture_usage.deselected
             if missing:
                 raise ValueError(f"Missing duration for {module.relative_to(repo)} targets: "
                                  + ", ".join(sorted(missing)))

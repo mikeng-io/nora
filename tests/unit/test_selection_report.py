@@ -86,3 +86,22 @@ def test_selected_collectible_files_require_a_duration(tmp_path, monkeypatch, ta
     monkeypatch.setattr(selection_report.selector, "select", lambda *_: [target])
     with pytest.raises(ValueError, match=r"tests/test_first\.py"):
         selection_report.measure(tmp_path, {"tests/test_other.py": 1}, usage)
+
+
+def test_report_counts_a_recorded_deselected_file_as_zero(tmp_path, monkeypatch):
+    from scripts.testmon_record import dep_hash
+    from tests.unit.test_fixture_record import run_mini_record
+
+    _write_tree(tmp_path, {
+        "pyproject.toml": '[tool.pytest.ini_options]\naddopts = "-k kept"\n',
+        "uv.lock": "",
+        "nora/source.py": "",
+        "tests/test_omitted.py": "def test_omitted(): pass",
+        "tests/test_kept.py": "def test_kept(): pass",
+    })
+    record = run_mini_record(tmp_path)
+    usage = FixtureUsage.decode(record, dep_hash(tmp_path))
+    monkeypatch.setattr(selection_report.selector, "select", lambda *_: ["tests/test_omitted.py"])
+    assert selection_report.measure(tmp_path, {"tests/test_kept.py": 1.0}, usage) == {
+        "modules": 1, "median_pct": 0.0, "p75_pct": 0.0, "all": 0,
+    }
