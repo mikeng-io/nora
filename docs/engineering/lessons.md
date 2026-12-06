@@ -53,7 +53,15 @@ blockers, including:
 
 The repaired briefs in Linear project "Test standard" fixed them.
 
-**Seen:** 2026-12-05.
+The first brief review of the access-contract build (NOR-151) found the
+same: one unit's write set left out the composition seam that wires its new
+store, and a plan ran two units side by side that both add a migration. It
+also claimed "no host change" for a rule the installed policy file cannot
+satisfy yet, so a brief's claim about the running host is checked against
+what the host holds. The rewritten brief sequenced the units and gated the
+host edit.
+
+**Seen:** 2026-12-05, 2026-12-06.
 
 ### Search every lane before filing or building
 
@@ -81,23 +89,6 @@ no command, `gh stack` was not installed, and the plan's `base` field read as
 a branch chain. PR #827 added the `gh api` commands and the stack field.
 
 **Seen:** 2026-11-19.
-
-### A brief's pre-flight names tests by full id and finds its write set by search
-
-Confirm every existing test a Done-when item names with an exact `def <name>(`
-search, never a prefix, and build a unit's write set from `git grep` for the
-names it removes or renames, run against the unit's own list. For each hosted
-acceptance test, check that the named workflow job exists and runs that test.
-The reviewer repeats the pre-flight; a gap there is the author's miss.
-
-**Evidence:** the first brief review of the browser replacement (NOR-21,
-PR #806) returned three blockers that the author's own searches would have
-caught: two revocation tests named by prefix did not exist, ten files naming the
-removed tool sat outside every unit's write set, and one clause of an item had no
-check. The first WhatsApp reconnect brief (NOR-117) named three Node tests
-without checking that hosted CI had a job that ran them.
-
-**Seen:** 2026-11-19, 2026-12-02.
 
 ### A design names a tool-result status only after reading its declaration
 
