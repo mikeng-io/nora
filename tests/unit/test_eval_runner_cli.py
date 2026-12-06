@@ -334,6 +334,17 @@ async def test_production_watch_refuses_missing_docker_before_build(monkeypatch,
         await template_watchdog.watch_build("nora", evidence, build)
 
 
+@pytest.mark.parametrize(("logger", "level", "trigger"), [
+    ("nora.app.wake", "ERROR", "wake_error"),
+    ("nora.app.wake_poller", "ERROR", "wake_error"),
+    ("nora.app.wake_pass", "WARNING", None),
+    ("nora.app.wakeful", "ERROR", None),
+])
+def test_wake_errors_stop_builds_under_either_logger_shape(logger, level, trigger):
+    line = json.dumps({"logger": logger, "level": level, "message": "generated"}).encode()
+    assert template_watchdog._trigger(line) == trigger
+
+
 async def test_high_io_wait_delays_next_cut(monkeypatch, tmp_path):
     samples = iter(((0, 0), (100, 10), (200, 20), (300, 61), (400, 71)))
     reads = []

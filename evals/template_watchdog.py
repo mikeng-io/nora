@@ -100,7 +100,11 @@ def _trigger(line: bytes) -> str | None:
         return None
     if not isinstance(row, dict):
         return None
-    if row.get("logger") == "nora.app.wake" and row.get("level") == "ERROR":
+    logger = row.get("logger")
+    # Today's production logs as `nora.app.wake`; the graph's wake modules as `nora.app.wake_*`.
+    wake = isinstance(logger, str) and (
+        logger == "nora.app.wake" or logger.startswith("nora.app.wake_"))
+    if wake and row.get("level") == "ERROR":
         return "wake_error"
     message = row.get("message")
     if (row.get("logger") == "nora.app.bridge_queue"
