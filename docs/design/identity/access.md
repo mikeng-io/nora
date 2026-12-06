@@ -6,7 +6,7 @@ owns:
   - access model: "the one contract of both backends: the resource registry and a set of statements, each allowing or denying a subject an action on a resource"
   - access statement: "a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance"
   - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants and delegate"
-  - simple access control: "the file backend's whole access model: two roles, user and admin, each a fixed set of statements"
+  - simple access control: "the file backend's whole access model: two roles, user and admin, whose listings are fixed sets of statements"
   - statement source: "how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict"
   - scoped authority
   - management operation
@@ -130,15 +130,18 @@ contract.
 | written by | the operator, editing the file | the management boundary |
 | evaluated by | Nora's evaluator | the grant store's declared permission model, to which Nora publishes the statements in force |
 
-| role | is | as statements |
+| role | listed | as statements |
 |---|---|---|
-| **user** | may talk with Nora where listed: a group room, a whole space, or privately | allow speak and view on that room or space; allow `direct` on the primary unit |
-| **admin** | the installation's own people | allow speak, view and the three management actions on the workspace; allow `direct` on the primary unit |
+| **user** | on a group room or a whole space, as named identities or *anyone* | allow speak and view there |
+| **user** | for private conversation, as named identities only | allow `direct` on the primary unit |
+| **admin** | once, for the installation, as named identities | allow speak, view and the three management actions on every workspace; allow `direct` on the primary unit |
 
-- **A role is a fixed set of statements**, so the file backend is the contract, only
-  smaller. A room or space may also be open to *anyone* as user.
-- **The file expresses nothing else**: no deny, no single action, no grant on a unit,
-  no source but authored. Whoever needs those selects the managed backend.
+- **A role listing is a fixed set of statements**, so the file backend is the
+  contract, only smaller. Being a user of a room gives no private conversation, and
+  the reverse; *anyone* is only ever a user of a room or space.
+- **The file expresses nothing else**: no deny, no single action, no other grant on a
+  workspace or unit, no source but authored. Whoever needs those selects the managed
+  backend.
 - **In file mode the operator is the only writer.** No in-room or web operation edits
   the file, and no roster adds to it.
 - **The grant store holds no provenance.** Nora keeps which sources hold each
@@ -151,11 +154,12 @@ contract.
 - **Every consumer asks the selected backend**: admission, tools, delivery, the web
   app, presence and the bridges' admission projection. Nothing reads grants from the
   policy file beside it.
-- **A handoff to managed always fits**: the roles become their statements, and both
-  evaluators are asked the same questions before the switch. **A handoff back to the
-  file** is allowed only when every statement in force is one a role expresses;
-  otherwise it refuses and names what does not fit. A disagreement or a refusal
-  changes nothing.
+- **A handoff to managed always fits**: each role listing becomes its statements.
+- **A handoff back to the file needs an exact fit**: the statements in force must be
+  exactly the statements of some set of role listings, all authored. A deny, a
+  partial role, an extra statement or a derived statement refuses it and is named.
+- **Either handoff asks both evaluators the same questions before the switch**; a
+  disagreement or a refusal changes nothing.
 - An installation's earlier policy file is converted once into the roles; there is
   no compatibility layer.
 
