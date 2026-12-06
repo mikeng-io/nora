@@ -33,36 +33,6 @@ it, one per separate day.
 
 ## Open lessons
 
-### A brief names only what exists at its base and its write set covers every check
-
-Each brief is checked against its base revision before review:
-- every path and link it cites exists at that revision;
-- every test it names is inside its write set, or already exists;
-- every mechanism it relies on exists in the code at that revision.
-
-A link to a document a later unit creates fails the link check. A check
-outside the write set cannot be built.
-
-**Evidence:** the first brief review of the test standard's first wave
-(NOR-128, NOR-129, NOR-130, NOR-99, NOR-131) returned 19 pre-flight
-blockers, including:
-- links to a rule book that a later unit lands;
-- a schema test that no automatic job ran;
-- a worker-order rerun with no worker ids in the test report;
-- an unbounded "their production files" write set.
-
-The repaired briefs in Linear project "Test standard" fixed them.
-
-The first brief review of the access-contract build (NOR-151) found the
-same: one unit's write set left out the composition seam that wires its new
-store, and a plan ran two units side by side that both add a migration. It
-also claimed "no host change" for a rule the installed policy file cannot
-satisfy yet, so a brief's claim about the running host is checked against
-what the host holds. The rewritten brief sequenced the units and gated the
-host edit.
-
-**Seen:** 2026-12-05, 2026-12-06.
-
 ### Search every lane before filing or building
 
 Before opening an issue, a brief or a PR, search the open PRs, every Linear
