@@ -125,6 +125,9 @@ step 1 and nothing else?
 - For new behaviour, break the behaviour once by hand — delete the branch,
   invert the condition — and watch the test fail.
 - A test that stays green under that change is decorative: fix it, or delete it.
+- A new test file comes with a mutation row in `scripts/mutations/` that names
+  it and turns it red (`nora-prove-fix` step 7); the automatic level fails a
+  test file no row names.
 
 Check: you saw it red for the right reason, in its own assertion, not a setup
 error.
