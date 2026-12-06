@@ -187,7 +187,8 @@ async def test_newest_lexical_sample_merges_room_keys_with_bounded_lookahead(sce
             ORDER BY coalesce(occurred_at, asserted_at) DESC, graph_id LIMIT :budget
         """), {"unit": UNIT, "budget": LEXICAL_SCOPE_ROWS})).all()
         assert observed == expected
-        visits, buffers, accesses = await _measure(conn, _sql(statement))
+        plan = await _measure(conn, _sql(statement))
+        visits, buffers, accesses = plan["rows"], plan["buffers"], plan["access"]
     # The extra key is the empty lineage bucket permitted by every audience.
     assert visits <= LEXICAL_SCOPE_ROWS + len(rooms) + 2, (visits, accesses)
     assert {index for _, index, loops in accesses if loops} == {
