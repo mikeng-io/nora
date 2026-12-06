@@ -139,6 +139,11 @@ def _configure_generated_deployment(tmp_path, monkeypatch, pg_admin, pg_template
     source_url = (f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
                   f"@{pg_admin.host}:{pg_admin.port}/generated_eval")
     run_migrations(source_url)
+    monkeypatch.setenv(
+        "NORA_EVAL_REVOCATION_AUTHORITY_URL",
+        f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
+        f"@{pg_admin.host}:{pg_admin.port}/generated",
+    )
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-key")
     asyncio.run(seed_source(
         source_url, tmp_path / "seed",
