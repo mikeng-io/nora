@@ -279,7 +279,7 @@ class RegisteredTemplates:
         try:
             overlay = await capture_restore_revocations(authority, previous)
         except RevocationsUnavailableError as exc:
-            await self._evict(source_url)
+            await self._evict(source_url, changed=False)
             raise EvidenceError(str(exc)) from None
         if previous is not None and overlay != previous:
             await self._evict(source_url)
@@ -321,7 +321,7 @@ class RegisteredTemplates:
                 self._stack.push_async_callback(owner.aclose)
                 self._templates[key] = (name, owner)
         except RevocationsUnavailableError as exc:
-            await self._evict(source_url)
+            await self._evict(source_url, changed=False)
             raise EvidenceError(str(exc)) from None
 
     async def verify_trial(self, source_url: str, database_url: str) -> None:
@@ -330,14 +330,15 @@ class RegisteredTemplates:
                 await verify_restored_cut(source_url, database_url, acquisition="registered_trial",
                                           previous=self._revocations.get(authority_url(source_url)))
             except RevocationsUnavailableError as exc:
-                await self._evict(source_url)
+                await self._evict(source_url, changed=False)
                 raise EvidenceError(str(exc)) from None
 
-    async def _evict(self, source_url: str) -> None:
+    async def _evict(self, source_url: str, *, changed: bool = True) -> None:
+        # A kept template's key carries its overlay, so only a changed overlay drops it.
         for key in tuple(self._templates):
             if key[0] == source_url:
                 name, owner = self._templates.pop(key)
                 if owner is not None:
                     await owner.aclose()
-                else:
+                elif changed:
                     await _drop(source_url, name)
