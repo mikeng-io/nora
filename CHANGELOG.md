@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.38](https://github.com/mikeng-io/nora/compare/v7.21.37...v7.21.38) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** keep the complete test cost verdict accurate ([f563369](https://github.com/mikeng-io/nora/commit/f563369b9c189d99a2be457a0cb98a6416502f24))
+
 ## [7.21.37](https://github.com/mikeng-io/nora/compare/v7.21.36...v7.21.37) (2026-12-06)
 
 
