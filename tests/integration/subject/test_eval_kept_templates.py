@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime, timedelta
 
@@ -18,6 +19,13 @@ from tests.integration.subject.test_eval_index_restore import _cut_before_regist
 
 pytestmark = pytest.mark.fresh_database
 CUT = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+KEPT_NAME = re.compile(r"nora_e6_kept_[0-9a-f]{12}_[0-9a-f]{24}")
+
+
+def _userinfo(url: str) -> str:
+    """The `user:password@` part every rendered authority URL would carry."""
+    address = make_url(url)
+    return f"{address.username}:{address.password}@"
 
 
 def _registration_kinds(events):
@@ -48,6 +56,11 @@ async def test_a_kept_template_outlives_its_run_and_only_its_key_reuses_it(
 
     assert first == second != changed
     assert await kept_templates(clean_pg_url) == tuple(sorted((first, changed)))
+    # The authority's credentials reach neither the kept names nor the retained evidence.
+    assert all(KEPT_NAME.fullmatch(name) for name in (first, changed))
+    retained = "".join(f.read_text(encoding="utf-8", errors="replace")
+                       for f in evidence.path.rglob("*") if f.is_file())
+    assert retained and _userinfo(clean_pg_url) not in retained
     assert _registration_kinds(events) == [
         "registration.restored", "registration.kept", "registration.reused",
         "registration.restored", "registration.kept",
@@ -97,9 +110,12 @@ async def test_an_unavailable_revocation_source_keeps_the_kept_template(
                     revocation_authority_url=authority)
                 kept = await templates.get(clean_pg_url, CUT, blank=pg_template, policy=POLICY,
                                            identity=IDENTITY, channels=None)
-            with pytest.raises(EvidenceError, match="revocation source is unavailable"):
+            with pytest.raises(EvidenceError, match="revocation source is unavailable") as failed:
                 await templates.get(clean_pg_url, CUT, blank=pg_template, policy=POLICY,
                                     identity=IDENTITY, channels=None)
+    # The failure names the source, never its address or credentials, and chains no cause.
+    assert _userinfo(authority) not in str(failed.value)
+    assert failed.value.__cause__ is None
 
     # Unavailable is not a changed overlay: the kept template survives for its key.
     assert await kept_templates(clean_pg_url) == (kept,)

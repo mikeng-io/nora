@@ -58,9 +58,10 @@ async def build(
     secrets = read_eval_credentials(args.config) if args.config else ()
     with eval_host_lock() as lock_fd:
         _prefill_capture()
+        metadata = plan.model_dump(include={"subject_sha", "revocation_authority"})
         evidence = RunEvidence(run_id="templates", lock_fd=lock_fd,
-                               private_root=args.evidence_root,
-                               metadata={"subject_sha": plan.subject_sha}, secrets=secrets)
+                               private_root=args.evidence_root, metadata=metadata,
+                               secrets=secrets)
         with evidence.capture(trace.get_tracer_provider()):
             async with AsyncExitStack() as stack:
                 stack.push_async_callback(close_private_blank_templates)
