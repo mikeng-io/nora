@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a room admits only the people it lists",
+    "file": "nora/policy.py",
+    "old": "        return person_id in convo.persons",
+    "new": "        return True",
+    "target": "tests/unit/test_registry_keeps_policy_answers.py::test_registry_keeps_the_installed_policy_shape_answers"
+  }
+]
