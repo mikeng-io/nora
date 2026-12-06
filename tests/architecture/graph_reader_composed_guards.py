@@ -1,9 +1,12 @@
 """Exact shared-guard compositions outside the single-statement SQL scan."""
 
 import ast
+import json
 from collections import Counter
 from collections.abc import Callable
 from functools import cache
+from importlib.util import resolve_name
+from pathlib import Path
 
 from tests.architecture.graph_reader_scan import (
     Site,
@@ -13,6 +16,7 @@ from tests.architecture.graph_reader_scan import (
     _summaries,
     _symbols,
 )
+from tests.architecture.test_graph_restore_copy_boundary import production_modules
 
 
 def _sites(module: str, *pins: tuple[str, str]) -> set[Site]:
@@ -34,6 +38,9 @@ _WAKE = "nora.subject.wake_census"
 _AUDIT = "nora.infra.sql.audit"
 _PARTICIPATION = "nora.infra.sql.participation_state"
 WAKE_CENSUS = Site(_WAKE, "wake_census_read", "14e3124c0d575b4ee154")
+_JOURNEY = "evals.journey_graph"
+JOURNEY_ROWS = Site(_JOURNEY, "_rows", "dd02a770d20add729831")
+_PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
 
 # Each section pins the projection, its shared guard and the intervening
 # routing. A SQL guard on one branch cannot establish the rest of a union.
@@ -55,7 +62,8 @@ _COMPOSITIONS = (
                  visible_message_parent="86853a31fc059ed9c5d1"),
     ),
     (
-        _sites(_SEARCH, ("projected_graph_search_rows", "12759efaa3653604d486")),
+        _sites(_SEARCH, ("projected_graph_search_rows", "12759efaa3653604d486"),
+               ("projected_graph_search_rows", "f4268ff104f0cdc71c65")),
         _nodes(_SEARCH, _projection="da700170263e1413bb95", _projection_sql="2e4ac2629f643170d1e9",
                projected_graph_search_rows="1f56612bcdd1bee14b17")
         | _nodes("nora.infra.sql.migrations.versions.0188_graph_search_scope",
@@ -161,6 +169,65 @@ def composed_guard_sites(load: Callable[[str], str | None]) -> set[Site]:
     return proven
 
 
+def _structural_pins() -> set[Site]:
+    return {Site(row["module"], row["symbol"], row["fingerprint"])
+            for row in json.loads(_PINS.read_text())
+            if row["guard"] == "excused" and row.get("excuse") == "operational-metadata"
+            and (row.get("reclassification") or {}).get("proof_kind") == "structural-statement"}
+
+
+def _binds_journey_module(package: str, tree: ast.Module) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(
+            alias.name == _JOURNEY for alias in node.names
+        ):
+            return True
+        if isinstance(node, ast.ImportFrom) and "journey_graph" in {
+            alias.name for alias in node.names
+        } and resolve_name("." * node.level + (node.module or ""), package) == "evals":
+            return True
+    return False
+
+
+def _escapes_module(modules: list[tuple[str, str, ast.Module]]) -> bool:
+    for module, package, tree in modules:
+        bound = module != _JOURNEY and _binds_journey_module(package, tree)
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                    and node.func.id == "getattr" and len(node.args) > 1
+                    and isinstance(node.args[1], ast.Constant) and node.args[1].value == "_rows"):
+                return True
+            if bound and isinstance(node, ast.Attribute) and node.attr == "_rows":
+                return True
+            if (module != _JOURNEY and isinstance(node, ast.ImportFrom)
+                    and resolve_name("." * node.level + (node.module or ""), package) == _JOURNEY
+                    and {alias.name for alias in node.names} & {"_rows", "*"}):
+                return True
+    return False
+
+
+def pass_through_is_closed(
+    direct: Counter[Site], guarded: Counter[Site], load: Callable[[str], str | None],
+    modules: list[tuple[str, str, ast.Module]], structural: set[Site],
+) -> bool:
+    """True when the helper runs only caller SQL and every call is a closed pinned site."""
+    if node_fingerprint(_JOURNEY, "_rows", load) != "141eb0c0ee083248900a":
+        return False
+    if direct[JOURNEY_ROWS] != 1 or _escapes_module(modules):
+        return False
+    tree = ast.parse(load(_JOURNEY) or "")
+    calls = {node.func for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    names = [node for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id == "_rows"]
+    if not names or any(name not in calls for name in names):
+        return False
+    sites = [Site(_JOURNEY, symbol, _fingerprint(node)) for owner, symbol in _symbols(tree)
+             for node in _scoped_nodes(owner) if isinstance(node, ast.Call)
+             and isinstance(node.func, ast.Name) and node.func.id == "_rows"]
+    return len(sites) == len(names) and all(
+        direct[site] == 1 and (guarded[site] == 1 or site in structural) for site in sites
+    )
+
+
 def apply_composed_guards(
     direct: Counter[Site], guarded: Counter[Site], load: Callable[[str], str | None],
 ) -> None:
@@ -173,3 +240,6 @@ def apply_composed_guards(
         for site in _sites(_DEBRIEF, ("SqlDebriefStore.room_messages", "8db0df5405291a54d4e1"),
                            ("_room_transcript", "184e4f82d27a4555e4d5")):
             guarded[site] = direct[site]
+    if pass_through_is_closed(direct, guarded, load, production_modules(("_rows",)),
+                              _structural_pins()):
+        guarded[JOURNEY_ROWS] = 1

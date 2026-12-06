@@ -1,12 +1,33 @@
 """Check the graph reader scan against synthetic SQL boundaries."""
 
 import ast
+import json
 from collections import Counter
+from pathlib import Path
 
 import pytest
 
-from tests.architecture.graph_reader_scan import Site, _guarded_builders, _scan, _summaries
-from tests.architecture.test_graph_query_reader_allowlist import _require_equal, _require_shrink
+from tests.architecture.graph_reader_composed_guards import (
+    JOURNEY_ROWS,
+    pass_through_is_closed,
+    production_modules,
+)
+from tests.architecture.graph_reader_scan import (
+    Site,
+    _guarded_builders,
+    _scan,
+    _statement_dependencies,
+    _summaries,
+)
+from tests.architecture.graph_revocation_capture import prove_revocation_capture
+from tests.architecture.test_graph_query_reader_allowlist import (
+    _current_module,
+    _metadata_structural,
+    _require_equal,
+    _require_shrink,
+)
+
+_ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_graph_reader_controls():
@@ -143,3 +164,67 @@ def mixed():
     assert {site.symbol for site in guarded} == {
         "bound", "derived", "routed", "unpacked", "wrapped",
     }
+
+
+def test_pass_through_reader_closes_only_with_every_call_closed():
+    def load(name: str) -> str:
+        return (_ROOT / (name.replace(".", "/") + ".py")).read_text()
+
+    pins = {Site(row["module"], row["symbol"], row["fingerprint"]): row for row in json.loads(
+        (_ROOT / "tests/architecture/graph_query_reader_allowlist.json").read_text())}
+    callers = {site for site in pins if site.module == JOURNEY_ROWS.module
+               and site.symbol != JOURNEY_ROWS.symbol}
+    direct = Counter(dict.fromkeys(callers | {JOURNEY_ROWS}, 1))
+    guarded = Counter({site: 1 for site in callers if pins[site]["guard"] == "guarded"})
+    structural = {site for site in callers if pins[site].get("excuse") == "operational-metadata"}
+    modules = production_modules(("_rows",))
+    assert len(callers) == 15 and len(structural) == 9
+    assert pass_through_is_closed(direct, guarded, load, modules, structural)
+    unproved = structural - {min(structural)}
+    assert not pass_through_is_closed(direct, guarded, load, modules, unproved)
+    leak = ("evals.leak", "evals", ast.parse("from evals.journey_graph import _rows"))
+    assert not pass_through_is_closed(direct, guarded, load, [*modules, leak], structural)
+    for before, after in (
+        ("\nclass JourneyGraph:", "\nREADER = _rows\n\n\nclass JourneyGraph:"),
+        ("text(query), params", "text('SELECT body FROM messages'), params"),
+    ):
+        source = load(JOURNEY_ROWS.module)
+        assert before in source
+
+        def changed(name: str, before=before, after=after) -> str:
+            text = load(name)
+            return text.replace(before, after) if name == JOURNEY_ROWS.module else text
+
+        assert not pass_through_is_closed(direct, guarded, changed, modules, structural)
+
+
+@pytest.mark.parametrize(("query", "expected"), [
+    ("sa.select(CLAIM.c.id).where(CLAIM.c.unit == 'u')", True),
+    ("sa.select(CLAIM.c.content).where(CLAIM.c.unit == 'u')", False),
+    ("sa.select(CLAIM.c.id).where(CLAIM.c.content.is_not(None))", False),
+])
+def test_graph_operational_metadata_excuses_require_structural_sql(query, expected):
+    module = "nora.metadata_control"
+    source = (
+        "import sqlalchemy as sa\n"
+        "from nora.infra.sql.cognitive_graph_schema import CLAIM\n"
+        f"def read(): return {query}\n"
+    )
+    site, = _scan(module, ast.parse(source), set())
+    _, columns = _statement_dependencies(site, lambda name: source if name == module else None)
+    assert _metadata_structural(columns) is expected
+
+
+def test_revocation_capture_rejects_payload_and_audience_callers():
+    source = _current_module("nora.infra.sql.graph_revocations")
+    assert source is not None
+    payload = source.replace("id AS key_value FROM revoked", "id AS key_value, body FROM revoked")
+    assert payload != source
+    with pytest.raises(AssertionError):
+        prove_revocation_capture(_ROOT, {"nora.infra.sql.graph_revocations": payload})
+    with pytest.raises(AssertionError):
+        prove_revocation_capture(_ROOT, {"nora.memory.adapters.leak": """
+from nora.infra.sql.graph_revocations import _graph_keys as inspect
+async def audience(conn):
+    return await inspect(conn, indexed=True)
+"""})

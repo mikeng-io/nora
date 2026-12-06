@@ -14,11 +14,13 @@ _LEGACY_IMPLEMENTATIONS = {
     "nora.infra.sql.entries": "SqlEntryStore",
     "nora.infra.sql.notes": "SqlNoteStore",
     "nora.infra.sql.standing_ledger": "SqlStandingLedger",
+    "nora.infra.sql.memory_graph": "SqlMemoryGraph",
 }
 _LEGACY_HELPERS = {
     "nora.infra.sql.entries": ("_citation_lineages",),
     "nora.infra.sql.notes": ("_revision_lineage", "_room_key_of"),
     "nora.infra.sql.standing_ledger": ("_evidence",),
+    "nora.infra.sql.memory_graph": (),
 }
 _STANDING_LEDGER_PINS = {"5dabc217e93af14cfdd3", "982dedfa44a4f0160c3b", "eaff938e5d3c04b33b06"}
 _ASSESS_CLI = {
@@ -47,6 +49,10 @@ F2_CLI_SITES = frozenset(
     | {_SNAPSHOT_PLAN}
 )
 F2_CLI_TRACE = "F2 real-entry cross-check, 19 passed, zero site hits"
+LEGACY_WALK_TRACE = "C real-entry cross-check, 114 passed, zero site hits"
+LEGACY_WALK_SITES = frozenset({
+    Site("nora.infra.sql.memory_graph", "SqlMemoryGraph.walk", "1513a403e1d2bd6e4d34"),
+})
 
 
 @cache
@@ -177,6 +183,7 @@ def is_uncomposed_legacy_reader(site: Site) -> bool:
         Site("nora.infra.sql.notes", "_revision_lineage", "0302c76480f2b0f1ff4c"),
         Site("nora.infra.sql.notes", "_room_key_of", "4aed377bf2331c282e33"),
         *(Site("nora.infra.sql.standing_ledger", "_evidence", fp) for fp in _STANDING_LEDGER_PINS),
+        *LEGACY_WALK_SITES,
     }
     return site in candidates and _has_no_bound_reader(site.module)
 

@@ -49,6 +49,28 @@ PORTAL_DELETE_SITES = frozenset({
 MOBILITY_COVERAGE = Site(
     "nora.infra.sql.mobility", "SqlMobilityStore.unavailable_windows", "c7644bff89cec323ef07",
 )
+_SEARCH = "nora.memory.adapters.graph_search"
+_SNAPSHOT = "nora.infra.sql.snapshot_at"
+_SEARCH_REFRESH = frozenset({
+    Site(_SEARCH, "rebuild_graph_search", "203ae58c8435af79c735"),
+    Site(_SEARCH, "rebuild_graph_search", "9d6b8095e2307e3346a3"),
+})
+_RESTORE_INSERT = frozenset({
+    Site(_SNAPSHOT, "seed", "db89bb79a4db1da9f0bc"),
+    Site(_SNAPSHOT, "seed", "df74ea054ba4b3ebdd16"),
+})
+_REFRESH_SQL = [
+    "SELECT nora_graph_search_refresh(:unit, graph_id, table_name) FROM ({}) keys "
+    "WHERE graph_id IS NOT NULL ORDER BY graph_id, table_name",
+    "SELECT s.graph_id, coalesce(s.table_name, r.table_name) FROM graph_search s "
+    "JOIN registry r ON (s.graph_id, s.unit) = (r.id, r.unit) WHERE s.unit = :unit",
+    "SELECT {} AS graph_id, '{}' AS table_name FROM {} WHERE unit = :unit",
+]
+_RESTORE_SQL = (
+    'INSERT INTO "{}" ({}) SELECT {} FROM jsonb_array_elements(CAST(:rows AS jsonb)) AS j(image), '
+    'jsonb_populate_record(NULL::"{}", j.image) AS r{}'
+)
+_PARENT_EXISTS = '(({}) OR EXISTS (SELECT 1 FROM "{}" p WHERE {}))'
 
 _SCOPED_COLUMNS = {
     ("nora.infra.sql.audit", "SqlRecordStore.append_edit"): {"sender_id"},
@@ -138,6 +160,67 @@ def test_structural_dependencies_follow_unpacked_column_aliases():
     assert columns(source) == {"id", "verdict", "act_id"}
     widened = source.replace("outcome.verdict", "outcome.result")
     assert columns(widened) == {"id", "result", "act_id"}
+
+
+def _literal(node: ast.AST) -> str:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(str(part.value) if isinstance(part, ast.Constant) else "{}"
+                       for part in node.values)
+    return ""
+
+
+def _owned(module: str, symbol: str, load: Callable[[str], str | None]):
+    tree = ast.parse(load(module) or "")
+    owner, = (node for node, name in _symbols(tree) if name == symbol)
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    texts = [_literal(node) for node in _scoped_nodes(owner)
+             if isinstance(node, (ast.Constant, ast.JoinedStr))
+             and not isinstance(parents.get(node), (ast.JoinedStr, ast.Expr))]
+    return tree, owner, parents, [text for text in texts if "SELECT" in text]
+
+
+def _search_refresh_returns_nothing(load: Callable[[str], str | None]) -> None:
+    # Key-only paths feed the refresh, which deletes a revoked row's search text.
+    _, owner, parents, statements = _owned(_SEARCH, "rebuild_graph_search", load)
+    assert sorted(statements) == _REFRESH_SQL, statements
+    executions = [node for node in _scoped_nodes(owner) if isinstance(node, ast.Call)
+                  and isinstance(node.func, ast.Attribute) and node.func.attr == "execute"]
+    assert len(executions) == 1, executions
+    awaited = parents[executions[0]]
+    assert isinstance(awaited, ast.Await) and isinstance(parents[awaited], ast.Expr)
+
+
+def _restore_insert_returns_a_count(load: Callable[[str], str | None]) -> None:
+    # Rows come from trusted-copy images; graph tables are probed only for a parent.
+    tree, seed, parents, _ = _owned(_SNAPSHOT, "seed", load)
+    built, = (node for node in _scoped_nodes(seed) if isinstance(node, ast.Assign)
+              and ast.unparse(node.value) == "sa.text(_insert_sql(table, columns))")
+    assert [ast.unparse(target) for target in built.targets] == ["sql"]
+    used, = (node for node in _scoped_nodes(seed) if isinstance(node, ast.Name)
+             and node.id == "sql" and isinstance(node.ctx, ast.Load))
+    execute, awaited = parents[used], parents[parents[used]]
+    assert isinstance(execute, ast.Call) and execute.args[0] is used
+    assignment = parents[awaited]
+    assert isinstance(awaited, ast.Await) and isinstance(assignment, ast.Assign)
+    assert [ast.unparse(target) for target in assignment.targets] == ["result"]
+    counted = [parents[node] for node in _scoped_nodes(seed) if isinstance(node, ast.Name)
+               and node.id == "result" and isinstance(node.ctx, ast.Load)]
+    assert counted and all(isinstance(read, ast.Attribute) and read.attr == "rowcount"
+                           for read in counted)
+    _, _, _, statements = _owned(_SNAPSHOT, "_insert_sql", load)
+    assert sorted(statements) == sorted([_RESTORE_SQL, _PARENT_EXISTS]), statements
+    defaults = [node.value for node in tree.body if isinstance(node, ast.AnnAssign)
+                and node.value is not None and ast.unparse(node.target) == "BACKFILLED"]
+    assert len(defaults) == 1 and "SELECT" not in ast.unparse(defaults[0]).upper()
+
+
+def require_write_base_statement(site: Site, load: Callable[[str], str | None]) -> None:
+    if site in _SEARCH_REFRESH:
+        _search_refresh_returns_nothing(load)
+    elif site in _RESTORE_INSERT:
+        _restore_insert_returns_a_count(load)
 
 
 def require_bound_structural_statement(site: Site, load: Callable[[str], str | None]) -> None:
@@ -328,3 +411,27 @@ def test_typed_health_transition_declines_raw_detail():
     assert raw != source
     with pytest.raises(AssertionError):
         require_typed_health_projection(site, lambda _: raw)
+
+
+@pytest.mark.parametrize(("module", "before", "after"), [
+    (_SEARCH, 'await conn.execute(statement, {"unit": unit})',
+     'return await conn.execute(statement, {"unit": unit})'),
+    (_SEARCH, '"SELECT s.graph_id, coalesce', '"SELECT s.text, coalesce'),
+    (_SNAPSHOT, "int(result.rowcount or 0)", "len(result.all())"),
+    (_SNAPSHOT, "AS r{where}'", "AS r{where} RETURNING *'"),
+])
+def test_write_base_proofs_refuse_a_returned_read(module, before, after):
+    root = Path(__file__).resolve().parents[2]
+
+    def load(name: str) -> str:
+        source = (root / (name.replace(".", "/") + ".py")).read_text()
+        return source.replace(before, after) if name == module else source
+
+    original = (root / (module.replace(".", "/") + ".py")).read_text()
+    assert load(module) != original
+    for site in _SEARCH_REFRESH | _RESTORE_INSERT:
+        require_write_base_statement(site, lambda name: (root / (
+            name.replace(".", "/") + ".py")).read_text())
+        if site.module == module:
+            with pytest.raises(AssertionError):
+                require_write_base_statement(site, load)

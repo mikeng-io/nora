@@ -17,9 +17,15 @@ import pytest
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.surface import ToolScope
 from nora.memory.adapters.tools.wake import WAKE_HISTORY_TOOLS, WAKE_TOOLS
-from tests.architecture.graph_reader_composed_guards import apply_composed_guards, node_fingerprint
 from tests.architecture.graph_preparation_reads import PREPARATION_SITES, prove_preparation_columns
-from tests.architecture.graph_reader_off_e6 import F2_CLI_SITES, F2_CLI_TRACE, is_off_e6
+from tests.architecture.graph_reader_composed_guards import apply_composed_guards, node_fingerprint
+from tests.architecture.graph_reader_off_e6 import (
+    F2_CLI_SITES,
+    F2_CLI_TRACE,
+    LEGACY_WALK_SITES,
+    LEGACY_WALK_TRACE,
+    is_off_e6,
+)
 from tests.architecture.graph_reader_scan import (
     Site,
     _fingerprint,
@@ -47,6 +53,7 @@ from tests.architecture.test_graph_reader_structural_proofs import (
     require_bound_structural_statement,
     require_held_build_key,
     require_typed_health_projection,
+    require_write_base_statement,
     structural_columns_for,
     structural_dependencies,
 )
@@ -649,6 +656,8 @@ def _require_reclassification(
         assert node_fingerprint(site.module, site.symbol, _current_module) == proof["owner"], site
         if kind == "structural-statement":
             require_bound_structural_statement(site, _current_module)
+        if kind == "write-base":
+            require_write_base_statement(site, _current_module)
         if kind == "structural-columns":
             _, columns = structural_dependencies(site, _current_module)
             allowed = structural_columns_for(site, _STRUCTURAL_READ_COLUMNS)
@@ -670,7 +679,8 @@ def _require_reclassification(
         assert proof["to"] == "off-e6" and not guarded[site] and entry["reachable_from"] == [], site
         assert is_off_e6(site, _current_module), site
         expected = F2_CLI_TRACE if site in F2_CLI_SITES else (
-            "B4 real-entry cross-check, 113 passed, zero site hits"
+            LEGACY_WALK_TRACE if site in LEGACY_WALK_SITES
+            else "B4 real-entry cross-check, 113 passed, zero site hits"
         )
         assert proof["trace"] == expected, site
         return
@@ -683,38 +693,6 @@ def test_graph_reader_controls_refuse_a_visibility_excuse_rewrite():
     changed = json.dumps([{**keyed, "guard": "excused", "excuse": "operational-metadata"}])
     with pytest.raises(AssertionError):
         _require_same_classifications(changed, base)
-
-
-@pytest.mark.parametrize(("query", "expected"), [
-    ("sa.select(CLAIM.c.id).where(CLAIM.c.unit == 'u')", True),
-    ("sa.select(CLAIM.c.content).where(CLAIM.c.unit == 'u')", False),
-    ("sa.select(CLAIM.c.id).where(CLAIM.c.content.is_not(None))", False),
-])
-def test_graph_operational_metadata_excuses_require_structural_sql(query, expected):
-    module = "nora.metadata_control"
-    source = (
-        "import sqlalchemy as sa\n"
-        "from nora.infra.sql.cognitive_graph_schema import CLAIM\n"
-        f"def read(): return {query}\n"
-    )
-    site, = _scan(module, ast.parse(source), set())
-    _, columns = _statement_dependencies(site, lambda name: source if name == module else None)
-    assert _metadata_structural(columns) is expected
-
-
-def test_revocation_capture_rejects_payload_and_audience_callers():
-    source = _current_module("nora.infra.sql.graph_revocations")
-    assert source is not None
-    payload = source.replace("id AS key_value FROM revoked", "id AS key_value, body FROM revoked")
-    assert payload != source
-    with pytest.raises(AssertionError):
-        prove_revocation_capture(_ROOT, {"nora.infra.sql.graph_revocations": payload})
-    with pytest.raises(AssertionError):
-        prove_revocation_capture(_ROOT, {"nora.memory.adapters.leak": """
-from nora.infra.sql.graph_revocations import _graph_keys as inspect
-async def audience(conn):
-    return await inspect(conn, indexed=True)
-"""})
 
 
 @pytest.mark.parametrize(("change", "allowed"), [
