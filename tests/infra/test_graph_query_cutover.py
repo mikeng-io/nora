@@ -40,7 +40,11 @@ from tests.fixtures.graph_query_shapes import (
     REGISTRY_ROWS,
     populate_cutover_fixture,
 )
-from tests.fixtures.graph_query_templates import persistent_fixture_url, populated_template
+from tests.fixtures.graph_query_templates import (
+    persistent_fixture_url,
+    populated_template,
+    retained_template,
+)
 from tests.test_composition import cfg as cfg
 from tests.test_composition import owned_dependencies as owned_dependencies
 
@@ -297,10 +301,11 @@ async def _prepared_vector_plan(engine):
     vector = [1.0, *([0.0] * 2047)]
     async with engine.begin() as conn:
         with _statement_count(engine) as statements:
-            ids, approximate, _ = await vector_ids(
+            candidates = await vector_ids(
                 conn, unit, time, scope, "generated", vector, 12,
             )
-        assert ids
+        assert candidates.ids
+        approximate = candidates.exceeded
         plans = [await _executed_plan(conn, sql, args) for sql, args in statements
                  if "FROM graph_search" in sql]
         assert plans
@@ -315,7 +320,7 @@ async def _prepared_vector_plan(engine):
              if node.get("Relation Name") == "graph_search"]
     assert all(scan["kind"] != "Seq Scan" for scan in scans), scans
     return {"rows": sum(work[0] for work in plans_work), "scans": scans,
-            "buffers": sum(work[1] for work in plans_work), "returned": len(ids),
+            "buffers": sum(work[1] for work in plans_work), "returned": len(candidates.ids),
             "approximate": approximate}
 
 
@@ -380,7 +385,9 @@ async def _seed_cutover_template(url):
 async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypatch):
     cached = None
     if persistent_fixture_url() is not None:
-        cached = await populated_template("cutover-0184", _BASE, _seed_cutover_template)
+        cached = await retained_template("cutover-0184") or await populated_template(
+            "cutover-0184", _BASE, _seed_cutover_template,
+        )
         source = make_url(cached.cache_url).set(database=cached.name)
         template_url = source.render_as_string(hide_password=False)
         load_seconds = cached.load_seconds

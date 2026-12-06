@@ -401,8 +401,11 @@ GRAPH_SEARCH = sa.Table(
 sa.Index("idx_graph_search_scope", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.exposure,
          GRAPH_SEARCH.c.origin_room, GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.graph_id)
 sa.Index(
-    "idx_graph_search_vector_room_key", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.embedding_model,
-    GRAPH_SEARCH.c.lineage_room, GRAPH_SEARCH.c.graph_id,
+    "idx_graph_search_vector_room_time", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.embedding_model,
+    GRAPH_SEARCH.c.lineage_room,
+    sa.func.coalesce(GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.asserted_at).desc(),
+    GRAPH_SEARCH.c.graph_id,
+    postgresql_include=["occurred_at", "asserted_at"],
     postgresql_where=GRAPH_SEARCH.c.embedding.is_not(None),
 )
 sa.Index(

@@ -186,6 +186,12 @@ def _plan_receipt(plan, *, compare_counter=False):
             ann_rows, ann_buffers, _ = _plan_work(node)
             receipt["ann_shortlist"] = {"rows": ann_rows, "buffers": ann_buffers}
             receipt["ann_rerank"] = {"rows": rows - ann_rows, "buffers": buffers - ann_buffers}
+        elif phase in ("CTE outside_window_keys", "CTE outside_window_witnesses"):
+            scans = [scan for scan in _nodes(node) if scan.get("Relation Name") == "graph_search"]
+            name = phase.removeprefix("CTE ")
+            receipt[name] = {"visits": sum(map(_visit, scans)), "scans": len(scans),
+                             "buffers": node.get("Shared Hit Blocks", 0)
+                             + node.get("Shared Read Blocks", 0)}
     if compare_counter:
         receipt["old_rows"] = sum(_visit(node) for node in _nodes(plan) if not node.get("Plans"))
         if receipt["old_rows"] != rows:
@@ -208,7 +214,8 @@ def _lexical_read_parts(plan):
     assert keys and all(kind == "Index Only Scan" for kind, _ in keys), plan
     counted = sum(rows for _, rows in keys)
     assert counted + scored == examined, plan
-    return counted, scored
+    return (counted - plan.get("outside_window_keys", {}).get("visits", 0),
+            scored - plan.get("outside_window_witnesses", {}).get("visits", 0))
 
 
 async def _request_work(engine, cases, *, heap_receipt=False, compare_counter=False):

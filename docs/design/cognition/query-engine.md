@@ -73,6 +73,11 @@ revisions or sources unrelated to the request.
   request. Rows are read under one read's snapshot and are never carried
   into another read.
 
+  A seed's event window narrows the scope before lexical or vector ranking.
+  Search reports the time-window limit if a bounded probe finds an admitted
+  match outside that window or cannot finish checking for one. The replay
+  ceiling also bounds that probe.
+
   Lexical search ranks a scope exactly when it can examine the scope within
   the read's budget. Otherwise it ranks the newest part of the scope it can
   examine and answers partial.

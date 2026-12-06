@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -17,6 +18,7 @@ from nora.memory.domain.query_engine import (
     GraphReadResult,
     GraphReadTime,
     GraphRow,
+    SeedWindow,
 )
 from nora.memory.domain.retrieval import (
     Candidates,
@@ -52,7 +54,8 @@ class SqlRetrieval:
         now: datetime,
     ) -> AsyncIterator[ScopedGraph]:
         time = GraphReadTime(
-            bounds.ceiling or now, bounds.ceiling, as_of if bounds.ceiling is None else None
+            bounds.ceiling or now, bounds.ceiling, as_of if bounds.ceiling is None else None,
+            SeedWindow(bounds.since, bounds.until),
         )
         frontier = max(2 * bounds.rows, 32)
         budget = GraphReadBudget(
@@ -103,7 +106,8 @@ class _EngineRetrieval:
         return self._ranked(await self._read.vector(vector, self._model))
 
     def _ranked(self, result: GraphReadResult[GraphRow]) -> Candidates:
-        return self._candidates(result.values, self._bounds.rows + 1, _cause(result))
+        candidates = self._candidates(result.values, self._bounds.rows + 1, _cause(result))
+        return replace(candidates, outside_window=result.outside_seed_window != "none")
 
     async def walk_frontier(
         self,

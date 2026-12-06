@@ -1,6 +1,7 @@
 """Run the vector seed against independently built indexes for each fixture."""
 
 import json
+from asyncio import to_thread
 from collections import Counter
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -19,7 +20,13 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import _analyze_graph_query_tables, head_revision
+from nora.infra.sql.migrations_runner import (
+    _analyze_graph_query_tables,
+    _vacuum_search_room_key,
+    current_revision,
+    head_revision,
+    run_migrations,
+)
 from nora.memory import GraphReadBudget, GraphReadTime, wire
 from nora.memory.adapters.query_engine_search import _search_scope
 from nora.memory.adapters.query_engine_session import _INACTIVE
@@ -53,7 +60,7 @@ from tests.fixtures.graph_query_templates import (
 from tests.infra.test_retrieval_scope import DM, OTHER, OTHER_ROOM, PERSON, READ, UNIT
 
 _VECTOR_INDEX = "idx_graph_search_embedding_256"
-_SCOPE_INDEX = "idx_graph_search_vector_room_key"
+_SCOPE_INDEX = "idx_graph_search_vector_room_time"
 _VECTOR = [1.0, *([0.0] * 2047)]
 _LEGACY_RE_RANK_CANDIDATES = 50
 DENSE_RETRIEVAL_BOUNDS = declaration("called").bounds(REVIEW_PROBE_NOW)
@@ -133,6 +140,9 @@ async def request_database(engine, template):
         yield engine
         return
     async with template.clone() as url:
+        if template.retained and await to_thread(current_revision, url) != head_revision():
+            await to_thread(run_migrations, url)
+            await to_thread(_vacuum_search_room_key, url)
         cloned = create_sql_engine(url)
         try:
             yield cloned

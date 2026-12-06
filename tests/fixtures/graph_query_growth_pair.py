@@ -1,6 +1,7 @@
 """Derive matched search heaps from the preserved synthetic acceptance databases."""
 import asyncio
 import json
+from datetime import timedelta
 from inspect import getsource
 from time import perf_counter
 
@@ -16,11 +17,17 @@ from nora.infra.sql.migrations_runner import (
 )
 from tests.fixtures.graph_query_cases import request_foreground_templates
 from tests.fixtures.graph_query_shapes import (
+    REAL_UNIT_MESSAGES,
     REQUEST_SHAPES,
     _seed_request_daybooks,
     _seed_request_health,
 )
-from tests.fixtures.graph_query_templates import persistent_fixture_url, populated_template
+from tests.fixtures.graph_query_templates import (
+    persistent_fixture_url,
+    populated_template,
+    retained_template,
+)
+from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import UNIT
 
 _VECTOR = "idx_graph_search_embedding_256"
@@ -109,10 +116,65 @@ async def _database_proofs(url):
         await db.dispose()
 
 
+async def populate_in_window_search_cohort(db, scale):
+    """Move only synthetic same-unit filler into the called search window on a clone."""
+    from tests.fixtures.graph_query_vector_probe import (
+        _remove_vector_index,
+        fixture_vector_index_ddl,
+    )
+
+    url = db.url.render_as_string(hide_password=False)
+    before = await _database_proofs(url)
+    definition = await _remove_vector_index(db)
+    at = NOW - timedelta(days=30)
+    for first in range(1, REAL_UNIT_MESSAGES * scale + 1, 2_000):
+        async with db.begin() as conn:
+            await conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
+            last = min(first + 1_999, REAL_UNIT_MESSAGES * scale)
+            await conn.execute(sa.text("""
+                WITH keys AS MATERIALIZED (
+                    SELECT 'unrelated-message:' || n AS id, n
+                    FROM generate_series(CAST(:first AS int), CAST(:last AS int)) n
+                ), changed AS (
+                    UPDATE messages m SET occurred_at = :at,
+                        ts = CAST(extract(epoch FROM CAST(:at AS timestamptz)) * 1000 AS bigint) + n
+                    FROM keys WHERE m.unit = :unit AND m.graph_id = keys.id
+                    RETURNING m.graph_id, m.unit, m.occurred_at
+                )
+                UPDATE graph_search s SET occurred_at = changed.occurred_at
+                FROM changed WHERE (s.unit, s.graph_id) = (changed.unit, changed.graph_id)
+            """), {"unit": UNIT, "first": first, "last": last, "at": at})
+    async with db.begin() as conn:
+        await fixture_vector_index_ddl(conn, definition)
+        keys = (await conn.execute(sa.text("""
+            SELECT count(*), count(s.embedding), count(DISTINCT s.lineage_room)
+            FROM graph_search s JOIN messages m USING (unit, graph_id)
+            WHERE s.unit = :unit AND s.graph_id LIKE 'unrelated-message:%'
+              AND coalesce(s.occurred_at, s.asserted_at) = :at AND m.occurred_at = :at
+        """), {"unit": UNIT, "at": at})).one()
+    expected = REAL_UNIT_MESSAGES * scale
+    assert tuple(keys) == (expected, expected, 1), keys
+    await asyncio.to_thread(_vacuum_search_room_key, url)
+    after = await _database_proofs(url)
+    for key in ("foreground_rows", "foreground_pages", "foreground_placement", "search_rows"):
+        assert before[key] == after[key], (key, before, after)
+    assert not after["bad_room_keys"]
+    assert after["heap_pages"] == after["all_visible_heap_pages"]
+    return after | {"shifted_messages": expected, "shifted_at": at.isoformat()}
+
+
 async def request_growth_templates(scenario, size, *, real_unit_growth=False):
     """Reuse one pair with identical foreground keys and physical placement."""
     if persistent_fixture_url() is None:
         return {}
+    if real_unit_growth:
+        retained = {
+            scale: await retained_template(f"request-growth-real-unit-{size}-{scale}")
+            for scale in (1, 10)
+        }
+        if any(retained.values()):
+            assert all(retained.values()), "retain both scales of the same fixture pair"
+            return retained
     if size == "large" and real_unit_growth:
         small = await request_growth_templates(scenario, "small", real_unit_growth=True)
         return await _large_templates(small)

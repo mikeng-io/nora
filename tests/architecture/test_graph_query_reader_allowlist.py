@@ -133,6 +133,8 @@ _ENGINE_SQL_OWNERS = (
             "_lexical_key_count",
             "_lexical_range",
             "_newest_lexical_scope",
+            "_merge_room_keys",
+            "_window_candidates",
             "vector_ids",
             "_exact_vector_scope",
             "_ordered_vector_keys",

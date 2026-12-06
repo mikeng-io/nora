@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 from dataclasses import replace
+from datetime import timedelta
 from functools import partial
 
 import pytest
@@ -13,8 +14,8 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.infra.sql.migrations_runner import prepare_graph_query_schema
 from nora.memory import GraphReadBudget, GraphReadTime, wire
-from nora.memory.adapters.query_engine_search import _permitted_room_keys
-from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS, LEXICAL_SCOPE_ROWS
+from nora.memory.adapters.query_engine_search import OUTSIDE_SEED_KEYS, _permitted_room_keys
+from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS, LEXICAL_SCOPE_ROWS, SeedWindow
 from tests.fixtures.graph_query_axis1 import (
     axis1_lexical_case,
     axis1_requests_from_template,
@@ -22,7 +23,10 @@ from tests.fixtures.graph_query_axis1 import (
 )
 from tests.fixtures.graph_query_cases import request_cases_from_template
 from tests.fixtures.graph_query_exact_scope import exact_scope_requests, exact_scope_templates
-from tests.fixtures.graph_query_growth_pair import request_growth_templates
+from tests.fixtures.graph_query_growth_pair import (
+    populate_in_window_search_cohort,
+    request_growth_templates,
+)
 from tests.fixtures.graph_query_legacy import (
     REQUEST_CEILINGS_MS,
     WALL_STABILITY_SAMPLES,
@@ -91,9 +95,10 @@ async def test_graph_real_lexical_scope_budget_p95(scenario, searchable, record_
                 "with several paragraphs about astronomical calibration and instruments",
     }
     expected = "ok" if searchable <= LEXICAL_SCOPE_ROWS else "partial"
+    time = GraphReadTime(AT, event_ceiling=AT, seed_window=SeedWindow(AT - timedelta(days=180), AT))
 
     async def lexical(term, ids):
-        async with graph.open_audience(READ, frozenset(), GraphReadTime(AT), budget) as read:
+        async with graph.open_audience(READ, frozenset(), time, budget) as read:
             result = await read.lexical(term)
         assert result.status == expected
         assert tuple(row.graph_id for row in result.values) == ids
@@ -137,13 +142,14 @@ async def test_axis1_lexical_ceiling_bounds_newest_sample_before_budget(scenario
     pair = await request_growth_templates(scenario, "small", real_unit_growth=True)
     async with request_database(scenario.engine, pair[10]) as db:
         world = replace(scenario, engine=db)
+        await populate_in_window_search_cohort(db, 10)
         async with db.connect() as conn:
             later = await conn.scalar(sa.text("""
                 SELECT count(*) FROM graph_search
                 WHERE unit = :unit AND coalesce(occurred_at, asserted_at) > :clock
             """), {"unit": UNIT, "clock": NOW})
         assert later > LEXICAL_SCOPE_ROWS
-        read, expected = await axis1_lexical_case(world)
+        read, expected = await axis1_lexical_case(world, above_budget=True)
         assert expected, "the older, eligible window contains a matching row"
         with _statement_count(db) as statements:
             await read()
@@ -169,7 +175,8 @@ async def test_axis1_lexical_ceiling_bounds_newest_sample_before_budget(scenario
 async def test_axis1_unceiled_lexical_uses_newest_sample(scenario, record_property):
     pair = await request_growth_templates(scenario, "small", real_unit_growth=True)
     async with request_database(scenario.engine, pair[10]) as db:
-        read, expected = await axis1_lexical_case(replace(scenario, engine=db), None)
+        read, expected = await axis1_lexical_case(replace(scenario, engine=db), None,
+                                                above_budget=True)
         assert "measure-lexical" not in expected
         await read()
     record_property("unceiled_newest_sample", json.dumps({
@@ -180,69 +187,92 @@ async def test_axis1_unceiled_lexical_uses_newest_sample(scenario, record_proper
 pytestmark = pytest.mark.usefixtures("graph_query_provenance")
 
 
+@pytest.mark.parametrize("cohort", ("ordinary", "above_budget"))
 @pytest.mark.parametrize(
     ("size", "samples"),
     [(size, WALL_STABILITY_SAMPLES) for size in REQUEST_SHAPES],
     ids=tuple(REQUEST_SHAPES),
 )
-async def test_graph_current_request_path_p95(scenario, size, samples, record_property):
+async def test_graph_current_request_path_p95(scenario, size, samples, cohort, record_property):
     pair = await request_growth_templates(scenario, size, real_unit_growth=True)
     assert pair, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the growth pair"
-    timing, work = {}, {}
+    timing, work, derived = {}, {}, {}
+    search = {"lexical", "common_term", "called", "retrieval", "sparse_visibility"}
+    above_budget = cohort == "above_budget"
     for scale, template in pair.items():
         foreground = template.foreground
         assert foreground is not None
         async with request_database(scenario.engine, template) as db:
             world = replace(scenario, engine=db)
-            _, cases = await axis1_requests_from_template(world, foreground)
+            if above_budget:
+                derived[scale] = await populate_in_window_search_cohort(db, scale)
+            _, cases = await axis1_requests_from_template(
+                world, foreground, above_budget=above_budget,
+            )
             vectors = axis1_vector_requests(world)
             cases.update(vectors)
+            if above_budget:
+                seeded = search | vectors.keys()
+                cases = {name: case for name, case in cases.items() if name in seeded}
             timing[scale] = await _request_timing_receipt(cases, samples)
             work[scale] = await _request_work(db, cases, compare_counter=True)
     growth = _request_growth_receipt(work[1], work[10])
     p95 = {scale: {path: info["p95_ms"] for path, info in records.items()}
            for scale, records in timing.items()}
-    record_property(f"{size}_final_head_graph_paths", json.dumps({
+    record_property(f"{size}_{cohort}_graph_paths", json.dumps({
         "p95_ms": p95, "timing": timing, "work": work, "growth": growth,
         "fixtures": {scale: template.receipt() for scale, template in pair.items()},
         "layout_proofs": {scale: json.loads(template.foreground["layout_proof"])
                           for scale, template in pair.items()},
+        "derived_in_window": derived,
     }))
     ceilings = REQUEST_CEILINGS_MS | dict.fromkeys(vectors, 200)
-    assert set(ceilings) == set(growth)
-    for name, ceiling in ceilings.items():
+    for name in growth:
+        ceiling = ceilings[name]
         first, grown = p95[1][name], p95[10][name]
         assert max(first, grown) <= ceiling, (name, first, grown, ceiling)
-        assert grown <= max(1.25 * first, first + 10), (name, first, grown)
+        if above_budget or name not in search | vectors.keys():
+            assert grown <= max(1.25 * first, first + 10), (name, first, grown)
     for name in vectors:
         first, grown = growth[name]["buffers"]
-        assert grown <= 1.25 * first, (name, first, grown)
+        if above_budget:
+            assert grown <= 1.25 * first, (name, first, grown)
     for metrics in work.values():
         for name, limit in _STATEMENT_CEILINGS.items():
-            assert metrics[name]["statements"] <= limit, (name, metrics[name])
+            if name in metrics:
+                assert metrics[name]["statements"] <= limit, (name, metrics[name])
         for read in metrics.values():
             assert all(p["temp_read"] == p["temp_written"] == 0 for p in read["plans"])
             for plan in read["plans"]:
                 _assert_lexical_work(plan)
-        for path in vectors:
+        for path in vectors if above_budget else ():
             assert any(index == _VECTOR_INDEX for plan in metrics[path]["plans"]
                        for _, _, index in plan["executed_access"]), (path, metrics[path])
             count, = [p for p in metrics[path]["plans"] if "vector_scope_count" in p]
             _assert_index_only_vector_count(count, EXACT_VECTOR_SCOPE_ROWS + 1)
             assert sum(rows for relation, _, rows in count["relation_scans"]
-                       if relation == "graph_search") == EXACT_VECTOR_SCOPE_ROWS + 1, count
-    _assert_request_work_growth(growth)
+                       if relation == "graph_search") <= (
+                           EXACT_VECTOR_SCOPE_ROWS + len(count["vector_scope_count"]["scans"])
+                           + count.get("outside_window_keys", {}).get("visits", 0)
+                           + count.get("outside_window_witnesses", {}).get("visits", 0)
+                       ), count
+    _assert_request_work_growth({name: row for name, row in growth.items()
+                                 if above_budget or name not in search | vectors.keys()})
 
 
 def _assert_index_only_vector_count(plan, expected_keys):
     scan, = plan["vector_scope_count"]["scans"]
     assert scan == {
-        "type": "Index Only Scan", "index": "idx_graph_search_vector_room_key",
+        "type": "Index Only Scan", "index": "idx_graph_search_vector_room_time",
         "loops": 1, "rows": expected_keys, "heap_fetches": 0,
     }, plan
 
 
 def _assert_lexical_work(plan):
+    if keys := plan.get("outside_window_keys"):
+        assert keys["visits"] <= OUTSIDE_SEED_KEYS + keys["scans"] + 1, plan
+    if checked := plan.get("outside_window_witnesses"):
+        assert checked["visits"] <= OUTSIDE_SEED_KEYS, plan
     if "lexical_streams" not in plan:
         return
     count, score = _lexical_read_parts(plan)

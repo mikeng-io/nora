@@ -499,7 +499,7 @@ async def test_approximate_vector_cost_does_not_follow_scope_size(scenario, reco
                            if scan["phase"] == "exact_scoring"), read
                 assert read["temp_read"] == read["temp_written"] == 0, read
                 [probe] = [scan for scan in read["plans"]
-                           if scan["index"] == "idx_graph_search_vector_room_key"
+                           if scan["index"] == "idx_graph_search_vector_room_time"
                            and scan["rows_after_filter"]]
                 assert probe["type"] == "Index Only Scan" and probe["heap_fetches"] == 0, probe
                 assert probe["rows"] == EXACT_VECTOR_SCOPE_ROWS + 1, probe

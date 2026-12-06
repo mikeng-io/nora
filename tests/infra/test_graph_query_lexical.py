@@ -10,11 +10,23 @@ from nora.agent.lineage import LineagePolicy
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.infra.sql.migrations_runner import prepare_graph_query_schema
 from nora.memory import GraphReadBudget, GraphReadTime
-from nora.memory.adapters.query_engine_search import _newest_lexical_scope
-from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS
+from nora.memory.adapters.query_engine_search import (
+    OUTSIDE_SEED_KEYS,
+    _lexical_key_count,
+    _newest_lexical_scope,
+    _window_candidates,
+)
+from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, SeedWindow
 from nora.memory.domain.retrieval import RetrievalScope
 from nora.memory.wire import graph_query_engine
-from tests.fixtures.graph_query_measurements import _lexical_read_parts, _request_work
+from tests.fixtures.graph_query_measurements import (
+    _executed_plan,
+    _lexical_read_parts,
+    _nodes,
+    _plan_work,
+    _request_work,
+    _statement_count,
+)
 from tests.infra.test_graph_query_cost import _measure, _sql
 from tests.infra.test_retrieval_scope import AT, READ, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -171,8 +183,10 @@ async def test_newest_lexical_sample_merges_room_keys_with_bounded_lookahead(sce
         """), args)
         await conn.execute(sa.text("""
             INSERT INTO graph_search
-                (graph_id, unit, text, table_name, lineage, occurred_at, asserted_at)
-            SELECT 'merge-case:' || n, :unit, 'common lexical text', 'messages',
+                (graph_id, unit, text, table_name, exposure, excluded_identities,
+                 lineage, occurred_at, asserted_at)
+            SELECT 'merge-case:' || n, :unit, 'common lexical text', 'messages', 'internal',
+                   ARRAY[]::text[],
                    jsonb_build_array(jsonb_build_array('message', null, 'room:' || n%32)),
                    to_timestamp(1700000000 + n/5),
                    to_timestamp(1700000000 + n/5)
@@ -189,6 +203,22 @@ async def test_newest_lexical_sample_merges_room_keys_with_bounded_lookahead(sce
         assert observed == expected
         plan = await _measure(conn, _sql(statement))
         visits, buffers, accesses = plan["rows"], plan["buffers"], plan["access"]
+        time = GraphReadTime(AT, event_ceiling=AT,
+                             seed_window=SeedWindow(AT - timedelta(days=7), AT))
+        witness = _window_candidates(UNIT, time, scope, (), "common lexical text",
+                                     _lexical_key_count(UNIT, time, scope))
+        assert witness is not None
+        statement = sa.select(witness)
+        with _statement_count(scenario.engine) as statements:
+            result = (await conn.execute(statement)).one()
+        assert result.overflow and len(result.ids) == OUTSIDE_SEED_KEYS
+        (sql, params), = statements
+        explain = await _executed_plan(conn, sql, params)
+        branch, = (node for node in _nodes(explain)
+                   if node.get("Subplan Name") == "CTE outside_window_keys")
+        outside_visits, outside_buffers, outside_scans = _plan_work(branch)
+        assert outside_visits <= OUTSIDE_SEED_KEYS + len(rooms) + 2, branch
+        assert branch["Actual Rows"] == OUTSIDE_SEED_KEYS + 1, branch
     # The extra key is the empty lineage bucket permitted by every audience.
     assert visits <= LEXICAL_SCOPE_ROWS + len(rooms) + 2, (visits, accesses)
     assert {index for _, index, loops in accesses if loops} == {
@@ -196,3 +226,5 @@ async def test_newest_lexical_sample_merges_room_keys_with_bounded_lookahead(sce
     }
     record_property("lexical_many_room_work", {"rows": visits, "buffers": buffers,
                                                "accesses": accesses})
+    record_property("outside_window_many_room_work", {"rows": outside_visits,
+                    "buffers": outside_buffers, "accesses": outside_scans})

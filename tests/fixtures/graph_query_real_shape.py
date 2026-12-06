@@ -126,6 +126,8 @@ async def measure_real_shape(scenario, template, embedded, record_property):
         print(json.dumps(receipt), flush=True)
         assert all(row["temp_blocks"] == 0 and row["p95_ms"] <= row["ceiling_ms"]
                    for row in receipt.values()), receipt
-        assert receipt["vector_seed"]["path"] == ("exact" if embedded == 7655 else "approximate")
+        # The original 9,612-row diagnostic has only one embedding in the
+        # requested window. The clock can now keep that read on the exact path.
+        assert receipt["vector_seed"]["path"] == "exact"
         assert receipt["called"]["statements"] <= 20
         assert receipt["debrief"]["statements"] <= 10

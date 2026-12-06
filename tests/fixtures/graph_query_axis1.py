@@ -10,7 +10,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.memory import ActAuthority, GraphReadBudget, GraphReadTime, act_pass, wire
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.domain.pass_declarations import declaration
-from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphStop
+from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphStop, SeedWindow
 from nora.memory.domain.retrieval import RetrievalAnchors
 from tests.fixtures.graph_query_cases import request_cases_from_template
 from tests.fixtures.graph_query_shapes import COMMON_REVIEW_TERM, REVIEW_PROBE_NOW
@@ -33,13 +33,13 @@ async def newest_lexical_oracle(engine, query, ceiling, slots, *, since=None):
                   FROM graph_search
                  WHERE unit = :unit AND lineage_room = '' AND table_name IS NOT NULL
                    AND (:ceiling IS NULL OR coalesce(occurred_at, asserted_at) <= :ceiling)
+                   AND (:since IS NULL OR coalesce(occurred_at, asserted_at) >= :since)
                  ORDER BY event_time DESC, graph_id
                  LIMIT :budget
             )
             SELECT graph_id FROM newest
             WHERE text % :query AND exposure <> 'operator'
               AND NOT excluded_identities && :audience
-              AND (:since IS NULL OR event_time >= :since)
             ORDER BY similarity(text, :query) DESC, graph_id LIMIT :slots
         """).bindparams(
             sa.bindparam("ceiling", type_=sa.DateTime(timezone=True)),
@@ -83,14 +83,16 @@ def axis1_consumer_vector_requests(world):
 
 def axis1_vector_requests(world):
     _, graph = _readers(world)
-    time = GraphReadTime(NOW, event_ceiling=NOW)
+    bounds = declaration("called").bounds(NOW, clock=NOW)
+    time = GraphReadTime(NOW, event_ceiling=NOW,
+                         seed_window=SeedWindow(bounds.since, bounds.until))
     return {
         f"vector_{label}": _time_vector(graph, room, candidates=128, time=time)
         for label, room in _ROOMS.items()
     } | axis1_consumer_vector_requests(world)
 
 
-async def axis1_lexical_case(world, ceiling=NOW):
+async def axis1_lexical_case(world, ceiling=NOW, *, above_budget=False):
     adapter, _ = _readers(world)
     bounds = replace(BOUNDS, ceiling=ceiling)
     expected = await newest_lexical_oracle(
@@ -100,19 +102,25 @@ async def axis1_lexical_case(world, ceiling=NOW):
     async def lexical():
         async with adapter.open_retrieval(READ, frozenset(), None, bounds, NOW) as read:
             result = await read.lexical(LEXICAL_QUERY)
-        assert (result.cause, result.ids) == ("lexical_breadth", expected), result
+        assert result.ids == expected, result
+        assert result.cause in (None, "lexical_breadth"), result
+        if above_budget:
+            assert result.cause == "lexical_breadth", result
         return asdict(result)
 
     return lexical, expected
 
 
-async def axis1_search_requests(world, cases):
+async def axis1_search_requests(world, cases, *, above_budget=False):
     _, engine = _readers(world)
-    lexical, _ = await axis1_lexical_case(world)
+    lexical, _ = await axis1_lexical_case(world, above_budget=above_budget)
     service = world.service(model="fixture-model")
-    time = GraphReadTime(REVIEW_PROBE_NOW, event_ceiling=REVIEW_PROBE_NOW)
+    bounds = declaration("called").bounds(REVIEW_PROBE_NOW, clock=REVIEW_PROBE_NOW)
+    time = GraphReadTime(REVIEW_PROBE_NOW, event_ceiling=REVIEW_PROBE_NOW,
+                         seed_window=SeedWindow(bounds.since, bounds.until))
     repeated = await newest_lexical_oracle(
         world.engine, COMMON_REVIEW_TERM, time.event_ceiling, _SEARCH_BUDGET.rows,
+        since=bounds.since,
     )
     called_room = f"signal:{ROOM}"
     called_pass = replace(PASS, unit=UNIT, room=called_room, occasion="called", clock=NOW)
@@ -141,7 +149,9 @@ async def axis1_search_requests(world, cases):
     async def common():
         async with engine.open_audience(READ, frozenset(), time, _SEARCH_BUDGET) as read:
             result = await read.lexical(COMMON_REVIEW_TERM)
-        assert result.status == "partial" and result.stop == GraphStop("lexical", "breadth")
+        assert result.status in ("ok", "partial")
+        if above_budget:
+            assert result.status == "partial" and result.stop == GraphStop("lexical", "breadth")
         assert tuple(row.graph_id for row in result.values) == repeated
         return {"status": result.status, "stop": asdict(result.stop)}
 
@@ -154,6 +164,6 @@ async def axis1_search_requests(world, cases):
     }
 
 
-async def axis1_requests_from_template(world, foreground):
+async def axis1_requests_from_template(world, foreground, *, above_budget=False):
     setup, cases = await request_cases_from_template(world, foreground)
-    return setup, await axis1_search_requests(world, cases)
+    return setup, await axis1_search_requests(world, cases, above_budget=above_budget)

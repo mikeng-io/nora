@@ -82,14 +82,22 @@ pytestmark = pytest.mark.usefixtures("graph_query_provenance")
 
 async def test_called_graph_assembly_statement_budget(scenario, called, record_property):
     access, ctx, row, now = called
+    older = "called-old-window-witness"
+    await scenario.item(older, "An addressing message", at=now - timedelta(days=181))
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.graph_id == older,
+        ).values(embedding=[1.0] + [0.0] * 2047, embedding_model="fixture-called-model"))
     graph = EngagementGraph(
         access, called_path.message_graph_ids(scenario, access),
         await called_graph_assembler(scenario, access),
     )
     with _statement_count(scenario.engine) as statements:
-        _, _, shown = await called_path._prompt(graph, ctx, row, now)
+        _, rendered, shown = await called_path._prompt(graph, ctx, row, now)
     assert {"sender-claim", "room-claim"} <= shown
     assert any("embedding_prefix" in sql and "graph_search" in sql for sql, _ in statements)
+    assert any("outside_window_witnesses" in sql for sql, _ in statements)
+    assert older not in shown and older not in rendered
     record_property("called_statements", len(statements))
     assert len(statements) <= 20, _statement_summary(statements)
 
@@ -317,7 +325,7 @@ async def test_live_vector_search_uses_ann_index(scenario, record_property):
                   if scan["phase"] == "scope_count" and scan["loops"]]
         assert len(probes) == 1, read
         [probe] = probes
-        assert probe["index"] == "idx_graph_search_vector_room_key", probe
+        assert probe["index"] == "idx_graph_search_vector_room_time", probe
         assert probe["type"] == "Index Only Scan" and probe["heap_fetches"] == 0, probe
         assert 0 < probe["rows"] <= EXACT_VECTOR_SCOPE_ROWS + 1, probe
         scoring = [scan for scan in read["plans"] if scan["phase"] == "exact_scoring"]
@@ -499,7 +507,7 @@ async def test_vector_model_transition_counts_only_the_query_model(scenario, rec
     await _analyze_graph_query_tables(db, reader_indexes=True)
     small = await measure_vector(db, store, model=current_model, compare=False)
     assert (small["status"], small["ids"]) == ("ok", [nearest]), small
-    assert "idx_graph_search_vector_room_key" in small["indexes"], small
+    assert "idx_graph_search_vector_room_time" in small["indexes"], small
     assert "idx_graph_search_embedding_256" not in small["indexes"], small
 
     await _seed_model_transition_cohort(
@@ -630,7 +638,7 @@ async def test_small_vector_scope_returns_exact_neighbour_with_bounded_work(
             plan = await _executed_plan(read._conn, sql, args)
             work.append(_plan_receipt(plan))
     # With only twenty matching unit rows, either index can serve a bounded exact read.
-    _require_bounded_growth(*work, "idx_graph_search_vector_room_key", record_property,
+    _require_bounded_growth(*work, "idx_graph_search_vector_room_time", record_property,
                             alternate_index="idx_graph_search_scope")
 
 

@@ -34,8 +34,14 @@ LINEAGE_ROOM_FUNCTION = """
 """
 
 VECTOR_ROOM_INDEX = "idx_graph_search_vector_room_key"
+VECTOR_TIME_INDEX = "idx_graph_search_vector_room_time"
 LEXICAL_ROOM_INDEX = "idx_graph_search_lexical_room_key"
 LEXICAL_TIME_INDEX = "idx_graph_search_lexical_room_time"
+_VECTOR_TIME_DDL = """
+    CREATE INDEX CONCURRENTLY idx_graph_search_vector_room_time ON graph_search
+        (unit, embedding_model, lineage_room, (coalesce(occurred_at, asserted_at)) DESC, graph_id)
+        INCLUDE (occurred_at, asserted_at) WHERE embedding IS NOT NULL
+"""
 _LEXICAL_TIME_DDL = """
     CREATE INDEX CONCURRENTLY idx_graph_search_lexical_room_time ON graph_search
         (unit, lineage_room, (coalesce(occurred_at, asserted_at)) DESC, graph_id)
@@ -153,9 +159,16 @@ def lexical_time_index_ready(conn: sa.Connection) -> bool:
     )
 
 
+def vector_time_index_ready(conn: sa.Connection) -> bool:
+    return (
+        _index_ready(conn, VECTOR_TIME_INDEX) is True
+        and _index_ready(conn, VECTOR_ROOM_INDEX) is None
+    )
+
+
 def room_indexes_ready(conn: sa.Connection) -> bool:
     return (
-        _index_ready(conn, VECTOR_ROOM_INDEX) is True
+        (_index_ready(conn, VECTOR_ROOM_INDEX) is True or vector_time_index_ready(conn))
         and (_index_ready(conn, LEXICAL_ROOM_INDEX) is True or lexical_time_index_ready(conn))
         and all(_index_ready(conn, name) is None for name in _OLD_INDEXES)
     )
@@ -163,11 +176,15 @@ def room_indexes_ready(conn: sa.Connection) -> bool:
 
 def replace_room_indexes(
     conn: sa.Connection, *, restore_old: bool = False, lexical_time: bool = False,
+    vector_time: bool = False,
 ) -> None:
     """Build and validate replacements on an autocommit migration connection."""
-    stored_indexes = _REPLACEMENT_INDEXES | {LEXICAL_TIME_INDEX: _LEXICAL_TIME_DDL}
-    selected = LEXICAL_TIME_INDEX if lexical_time else LEXICAL_ROOM_INDEX
-    room_indexes = {key: stored_indexes[key] for key in (VECTOR_ROOM_INDEX, selected)}
+    stored_indexes = _REPLACEMENT_INDEXES | {
+        LEXICAL_TIME_INDEX: _LEXICAL_TIME_DDL, VECTOR_TIME_INDEX: _VECTOR_TIME_DDL,
+    }
+    lexical = LEXICAL_TIME_INDEX if lexical_time else LEXICAL_ROOM_INDEX
+    vector = VECTOR_TIME_INDEX if vector_time else VECTOR_ROOM_INDEX
+    room_indexes = {key: stored_indexes[key] for key in (vector, lexical)}
     create = _OLD_INDEXES if restore_old else room_indexes
     known = _OLD_INDEXES.keys() | stored_indexes.keys()
     saved_worker_count = conn.scalar(sa.text("SHOW max_parallel_maintenance_workers"))

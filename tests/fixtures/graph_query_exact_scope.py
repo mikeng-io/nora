@@ -15,9 +15,9 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import _analyze_graph_query_tables, head_revision
 from nora.memory import GraphReadBudget, GraphReadTime, wire
-from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS
+from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, SeedWindow
 from tests.fixtures.graph_query_shapes import _seed_request_messages, seed_review_probe
-from tests.fixtures.graph_query_templates import populated_template
+from tests.fixtures.graph_query_templates import populated_template, retained_template
 from tests.infra import test_graph_query_lexical as lexical_fixture
 from tests.infra.test_retrieval_scope import AT, READ, ROOM, UNIT
 
@@ -74,6 +74,11 @@ async def _grow_background(engine, low, high):
 
 
 async def exact_scope_templates(scenario):
+    retained = {scale: await retained_template(f"exact-scope-{scale}") for scale in (1, 10)}
+    if any(retained.values()):
+        assert all(retained.values()), "retain both scales of the fixed-scope pair"
+        return retained
+
     async def populate(url, scale):
         engine = create_sql_engine(url)
         try:
@@ -111,16 +116,18 @@ async def exact_scope_requests(world):
     lineage = LineagePolicy.from_policy(world.policy, access=access)
     graph = wire.graph_query_engine(world.engine, access, lineage)
     cases, oracle = {}, {}
+    since = AT - timedelta(days=180)
+    vector_time = GraphReadTime(AT, event_ceiling=AT, seed_window=SeedWindow(since, AT))
 
     async def vector(model, expected):
-        async with graph.open_audience(READ, frozenset(), GraphReadTime(AT), _BUDGET) as read:
+        async with graph.open_audience(READ, frozenset(), vector_time, _BUDGET) as read:
             answer = await read.vector(_VECTOR, model)
         assert answer.status == "ok"
         assert tuple(row.graph_id for row in answer.values) == expected
 
     async def lexical(at, expected, *, audience):
-        opened = (graph.open_audience(READ, frozenset(), GraphReadTime(AT, event_ceiling=at),
-                                     _BUDGET) if audience else
+        time = GraphReadTime(AT, event_ceiling=at, seed_window=SeedWindow(since, at))
+        opened = (graph.open_audience(READ, frozenset(), time, _BUDGET) if audience else
                   graph.open_mechanical(UNIT, GraphReadTime(AT, event_ceiling=at), _BUDGET))
         async with opened as read:
             answer = await read.lexical(_COMMON_TERM)

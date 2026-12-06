@@ -39,6 +39,7 @@ class GraphQueryTemplate:
     load_seconds: float
     database_bytes: int
     foreground: _Foreground | None = None
+    retained: bool = False
 
     def clone(self):
         used_graph_template(self.name, self.digest)
@@ -68,6 +69,33 @@ def persistent_fixture_url() -> str | None:
     if url.host not in {"localhost", "127.0.0.1", "::1"} or url.database != _CACHE_DATABASE:
         raise ValueError(f"{_CACHE_URL} must name the dedicated local {_CACHE_DATABASE} database")
     return raw
+
+
+async def retained_template(shape: str) -> GraphQueryTemplate | None:
+    """Reuse a named earlier measurement input, verified against its database receipt."""
+    manifest = os.environ.get("NORA_GRAPH_QUERY_RETAINED_TEMPLATES")
+    if not manifest:
+        return None
+    entry = json.loads(await asyncio.to_thread(Path(manifest).read_text)).get(shape)
+    if entry is None:
+        return None
+    source = persistent_fixture_url()
+    assert source is not None
+    name, digest = entry["template"], entry["digest"]
+    assert name == f"gq_{shape.replace('-', '_')}_{digest[:20]}"
+    admin = create_async_engine(source)
+    try:
+        async with admin.connect() as conn:
+            info = json.loads(await conn.scalar(sa.text("""
+                SELECT shobj_description(oid, 'pg_database')
+                FROM pg_database WHERE datname = :name
+            """), {"name": name}) or "{}")
+        assert info.get("owner") == _MARKER and info.get("digest") == digest, shape
+        used_graph_template(name, digest)
+        return GraphQueryTemplate(name, digest, source, info["load_seconds"],
+                                  info["database_bytes"], info.get("foreground"), retained=True)
+    finally:
+        await admin.dispose()
 
 
 async def _retire_superseded(conn, prefix: str, name: str) -> None:
