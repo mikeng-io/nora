@@ -11,6 +11,7 @@ from nora.domain.lineage import split_room
 from nora.infra.sql.audit import transcript_select
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.memory.adapters.graph_row_render import render_graph_content
 
@@ -73,7 +74,7 @@ def _content_text(value: object) -> str:
 def _is_dm_origin() -> sa.ColumnElement[bool]:
     msg = MESSAGES.c
     return sa.exists(sa.select(msg.graph_id).where(
-        msg.unit == CLAIM.c.unit, msg.conversation_type == "dm",
+        msg.unit == CLAIM.c.unit, msg.conversation_type == "dm", visible_message_parent(),
         (msg.platform + ":" + msg.conversation_id) == CLAIM.c.origin_room,
     ))
 
@@ -113,7 +114,7 @@ def _citations(
         edge.src_id.label("claim"), edge.dst_id.label("target"),
     ).where(
         edge.unit == unit, edge.src_id.in_(ids), edge.type == "cites", edge.state == "live",
-        visible_to_reads(EDGE),
+        visible_to_reads(EDGE), ~sa.func.nora_graph_revoked(edge.unit, edge.dst_id),
     ).cte("claim_citations")
     messages = transcript_select().add_columns(msg.graph_id).where(
         msg.unit == unit, msg.graph_id.in_(sa.select(cites.c.target)),

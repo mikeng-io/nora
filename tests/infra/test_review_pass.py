@@ -32,7 +32,7 @@ from tests.infra.test_intention_verdict import _tick, _verdicts
 from tests.infra.test_lesson_tally import ended, resting, tally_rows
 from tests.infra.test_pass_anchors import NOW, SCOPE, reader
 from tests.infra.test_pass_assembly import _assembler
-from tests.infra.test_retrieval_scope import AT, OTHER, OTHER_ROOM, ROOM, UNIT, write_edge
+from tests.infra.test_retrieval_scope import AT, OTHER, OTHER_ROOM, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_review_admission import changed_tally, grade_rows, guess, lesson
 from tests.infra.test_room_busy import service, slots
@@ -103,8 +103,16 @@ def _model(target, outcome, citation, *, model=WakeModel):
     return model([ScriptedTurn(tool_calls=[("graph_propose", {"operations": [operation]})])])
 
 
+async def _bind_review_subject(scenario, *guesses: str) -> None:
+    key = "review-evidence-subject"
+    await scenario.entity(key, pointer_kind="identity", pointer_ref=PERSON)
+    for guess_id in guesses:
+        await write_edge(scenario, guess_id, key, "about")
+
+
 async def test_review_grades_due_guess_once_and_removes_it_from_anchors(scenario):
     await guess(scenario)
+    await _bind_review_subject(scenario, "guess")
     await scenario.item("later")
     model = _model("guess", "refuted", "later")
     review = _review(scenario, model)
@@ -122,6 +130,7 @@ async def test_review_grades_due_guess_once_and_removes_it_from_anchors(scenario
 
 async def test_incomplete_judge_writes_nothing_and_retries_on_its_bound(scenario):
     await guess(scenario)
+    await _bind_review_subject(scenario, "guess")
     await scenario.item("later")
     model = _model("guess", "refuted", "later", model=_TruncatedReview)
     review = _review(scenario, model)
@@ -140,6 +149,7 @@ async def test_two_review_ticks_page_guesses_and_show_the_lesson_with_its_tally(
     end = AT + timedelta(seconds=2)
     for i in range(60):
         await scenario.claim(f"guess-{i:02}", part="guess", prediction="Generated", window_end=end)
+    await _bind_review_subject(scenario, *(f"guess-{i:02}" for i in range(60)))
     await scenario.item("in-window", at=AT + timedelta(seconds=1))
     now = await scenario.now()
     model = WakeModel([])
@@ -169,6 +179,7 @@ async def test_review_grades_a_guess_and_evidence_older_than_its_default_window(
     await scenario.claim("old-guess", part="guess", prediction="Generated old prediction",
                          asserted_at=start, occurred_at=start + timedelta(hours=1),
                          window_end=now - timedelta(seconds=1))
+    await _bind_review_subject(scenario, "old-guess")
     await scenario.item("old-evidence", at=start + timedelta(minutes=1))
     model = _model("old-guess", "refuted", "old-evidence")
     review = _review(scenario, model)
@@ -184,6 +195,7 @@ async def test_scheduled_review_uses_claim_room_in_unit_without_home(scenario):
     await guess(scenario)
     await scenario.claim("roomless-guess", part="guess", prediction="Roomless prediction",
                          window_end=AT, origin_room=None)
+    await _bind_review_subject(scenario, "guess")
     await scenario.item("later")
     model = _model("guess", "refuted", "later")
     review = _review(scenario, model)
@@ -309,6 +321,7 @@ async def test_guess_profile_renders_its_refuted_grade(scenario):
     await guess(scenario)
     await scenario.entity("nora-profile", pointer_kind="nora", pointer_ref="nora")
     await write_edge(scenario, "guess", "nora-profile", "about")
+    await _bind_review_subject(scenario, "guess")
     await scenario.item("later")
     review = _review(scenario, _model("guess", "refuted", "later"))
     await review()

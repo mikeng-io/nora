@@ -130,6 +130,7 @@ def _snap_stay_points(fixes: list[PresenceFix]) -> list[dict[str, Any]]:
 
 async def build_presence_places_payload(
     *, presence: PresenceReader | None, circles: tuple[Circle, ...],
+    units: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
     """Every circle's saved places (Life360's named landmarks — "Home",
     etc.), deduped by name: a person in more than one circle can otherwise surface the same
@@ -143,11 +144,12 @@ async def build_presence_places_payload(
     seen: set[str] = set()
     out: list[dict[str, Any]] = []
     for circle in circles:
-        for place in await presence.places_for(circle_id=circle.circle_id):
-            if place.name in seen:
-                continue
-            seen.add(place.name)
-            out.append({"name": place.name, "lat": place.lat, "lng": place.lng})
+        for unit in units:
+            for place in await presence.places_for(circle_id=circle.circle_id, unit=unit):
+                if place.name in seen:
+                    continue
+                seen.add(place.name)
+                out.append({"name": place.name, "lat": place.lat, "lng": place.lng})
     return out
 
 

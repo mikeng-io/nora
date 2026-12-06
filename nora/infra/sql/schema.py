@@ -4772,14 +4772,15 @@ IDX_MEMORY_NODE_EMBEDDING_256 = sa.Index(
     postgresql_ops={"embedding_256": "halfvec_cosine_ops"},
 )
 #: The embedding worker's pick (`nora.infra.sql.memory_index.embed_pick`): the
-#: live, embeddable nodes with no vector, fewest failures and newest first,
-#: in the pick's own order (`id DESC`, so alembic-check-blind like the other
-#: DESC indexes: `migrations/env.py`, `EXPECTED_DESC_INDEXES`).
+#: Live, unembedded nodes in pick order. Keep the same literals in generic plans
+#: and in the index (whose DESC order is checked by `EXPECTED_DESC_INDEXES`).
+MEMORY_NODE_EMBEDDABLE = sa.and_(
+    MEMORY_NODE.c.state == sa.literal("live", literal_execute=True),
+    MEMORY_NODE.c.kind.in_([sa.literal(k, literal_execute=True) for k in MEMORY_EMBEDDED_KINDS]),
+)
 IDX_MEMORY_NODE_UNEMBEDDED = sa.Index(
     "idx_memory_node_unembedded", MEMORY_NODE.c.embed_attempts, sa.text("id DESC"),
-    postgresql_where=sa.text(
-        f"embedding IS NULL AND state = 'live' AND kind IN ({_in_list(MEMORY_EMBEDDED_KINDS)})"
-    ),
+    postgresql_where=sa.and_(MEMORY_NODE.c.embedding.is_(None), MEMORY_NODE_EMBEDDABLE),
 )
 
 #: Ends named by `(kind, source_id)`, so an edge outlives a rebuild that

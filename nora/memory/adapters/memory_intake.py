@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, FORGET_REQUEST, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, content_digest, dependent_claims
+from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.item_retention import tombstone_items
@@ -61,6 +62,7 @@ class SqlMemoryIntake:
         tombstoned: list[str] = []
         blocked: list[BlockedTarget] = []
         async with self._engine.begin() as conn:
+            await lock_claim_unit(conn, unit)
             planes = await self._registration.planes(
                 conn, FORGET_REQUEST, unit=unit, occurred_at=at, identities=(author,),
             )
@@ -68,7 +70,7 @@ class SqlMemoryIntake:
             await conn.execute(sa.update(CLAIM).where(
                 CLAIM.c.unit == unit, CLAIM.c.id.in_(targets),
                 sa.any_(CLAIM.c.identities) == author,
-                CLAIM.c.state != "tombstoned",
+                CLAIM.c.state.not_in(("superseded", "tombstoned")),
             ).values(state="hidden"))
             if delete_now:
                 # ponytail: a blocked target waits for its blocker to go.
@@ -91,6 +93,7 @@ class SqlMemoryIntake:
         self, *, unit: str, author: str, claim_id: str, at: datetime,
     ) -> str:
         async with self._engine.begin() as conn:
+            await lock_claim_unit(conn, unit)
             claim = (await conn.execute(sa.select(
                 CLAIM.c.identities, CLAIM.c.state, CLAIM.c.origin_room,
             ).where(CLAIM.c.unit == unit, CLAIM.c.id == claim_id).with_for_update()

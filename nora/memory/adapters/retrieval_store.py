@@ -1,241 +1,195 @@
-"""Bounded SQL seeds and walks over one scoped snapshot."""
+"""Audience retrieval operations composed on one graph-engine snapshot."""
 
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
-from typing import Any
 
-import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import array
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
-from sqlalchemy.sql import FromClause
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
-from nora.memory.adapters.retrieval_load import load_rows
-from nora.memory.adapters.retrieval_scope import RetrievalAccess, scoped_rows
-from nora.memory.domain.registration import SEARCHABLE_SOURCES
+from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_evidence import later_evidence
+from nora.memory.adapters.query_engine_load import load_selected
+from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.domain.query_engine import (
+    GraphReadBudget,
+    GraphReadResult,
+    GraphReadTime,
+    GraphRow,
+    SeedWindow,
+)
 from nora.memory.domain.retrieval import (
     Candidates,
     FreshCandidates,
     ReadingRoom,
     RetrievalBounds,
-    RetrievalScope,
     RetrievalUnavailableError,
     RetrievedRow,
     ScopedGraph,
 )
 
-_INACTIVE = ("retired", "ended", "superseded", "merged", "tombstoned")
+_INACTIVE = frozenset({"retired", "ended", "superseded", "merged", "tombstoned"})
 
 
 class SqlRetrieval:
     def __init__(
-        self, engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+        self,
+        engine: AsyncEngine,
+        access: IdentityAccess,
+        lineage: LineagePolicy,
         embedding_model: str | None,
     ) -> None:
-        self._engine = engine
-        self._authority = RetrievalAccess(access, lineage)
+        self._engine = SqlGraphQueryEngine(engine, access, lineage)
         self._model = embedding_model
 
     @asynccontextmanager
     async def open_retrieval(
-        self, room: ReadingRoom, concerns: frozenset[str], as_of: datetime | None,
-        bounds: RetrievalBounds, now: datetime,
+        self,
+        room: ReadingRoom,
+        concerns: frozenset[str],
+        as_of: datetime | None,
+        bounds: RetrievalBounds,
+        now: datetime,
     ) -> AsyncIterator[ScopedGraph]:
-        if bounds.ceiling is not None:
-            as_of, now = None, bounds.ceiling
-        target, scope, dm_rooms = await self._authority.authority(room, concerns, as_of)
-        try:
-            async with self._engine.connect() as raw:
-                conn = await raw.execution_options(isolation_level="REPEATABLE READ")
-                opted_out = await self._authority.social_opt_outs(conn, scope)
-                scope = replace(scope, social_off=opted_out)
-                rows = await scoped_rows(
-                    conn, scope, target, dm_rooms, ceiling=bounds.ceiling, now=now,
-                )
-                yield _ScopedQueries(
-                    conn, rows, scope, bounds, self._model, self._authority.access, now, dm_rooms,
-                )
-        except sa.exc.SQLAlchemyError as exc:
-            raise RetrievalUnavailableError("statement_failed") from exc
+        time = GraphReadTime(
+            bounds.ceiling or now, bounds.ceiling, as_of if bounds.ceiling is None else None,
+            SeedWindow(bounds.since, bounds.until),
+        )
+        frontier = max(2 * bounds.rows, 32)
+        budget = GraphReadBudget(
+            anchors=frontier,
+            candidates=max(128, frontier),
+            revision_hops=8,
+            edges=2 * frontier * (bounds.fan_out + 1),
+            rows=frontier,
+            seconds=12,
+        )
+        async with self._engine.open_audience(
+            room, concerns, time, budget, consume_request_snapshot=True,
+        ) as read:
+            yield _EngineRetrieval(read, bounds, self._model)
 
 
-class _ScopedQueries:
-    def __init__(
-        self, conn: AsyncConnection, rows: FromClause, scope: RetrievalScope,
-        bounds: RetrievalBounds, model: str | None, access: IdentityAccess,
-        now: datetime, dm_rooms: frozenset[str],
-    ) -> None:
-        self.conn = conn
-        self.rows = rows
-        self.scope = scope
-        self.bounds = bounds
-        self.model = model
-        self.access = access
-        self.now = now
-        self.dm_rooms = dm_rooms
+class _EngineRetrieval:
+    def __init__(self, read: SqlGraphRead, bounds: RetrievalBounds, model: str | None) -> None:
+        self._read = read
+        read.reuse_retrieval_work()
+        self._bounds = bounds
+        self._model = model
+        self._claim_keys: set[str] = set()
 
-    def _window(self, at: Any) -> sa.ColumnElement[bool]:
-        end = self.bounds.until
-        if self.bounds.ceiling is not None:
-            end = min(end, self.bounds.ceiling)
-        return at.between(self.bounds.since, end)
+    def _inside(self, at: datetime | None) -> bool:
+        return at is not None and self._bounds.since <= at <= self._bounds.until
+
+    def _candidates(
+        self,
+        rows: tuple[GraphRow, ...],
+        limit: int,
+        cause: str | None = None,
+    ) -> Candidates:
+        ids = tuple(row.graph_id for row in rows if self._inside(row.event_time))
+        self._claim_keys.update(row.graph_id for row in rows if row.kind == "claim")
+        return Candidates(ids[:limit], any(not self._inside(row.event_time) for row in rows), cause)
 
     async def resolve_exact_seeds(self, graph_ids: tuple[str, ...]) -> Candidates:
-        row = self.rows.c
-        priority = -sa.func.array_position(array(graph_ids), row.graph_id)
-        matched = sa.select(
-            row.graph_id.label("root"), row.graph_id, priority.label("score"),
-        ).where(row.graph_id.in_(graph_ids))
-        return await self._resolved(matched, exact=True)
-
-    def _history_text(self) -> Any:
-        row = self.rows.c
-        return sa.case(*(
-            (row.source == table, sa.func.nora_graph_search_text(row.image, array(fields)))
-            for table, fields in SEARCHABLE_SOURCES.items()
-        ))
+        result = await self._read.resolve_rows(graph_ids)
+        return self._candidates(result.values, self._bounds.rows + 1, _cause(result))
 
     async def lexical(self, query: str) -> Candidates:
-        row = self.rows.c
-        source: FromClause
-        if self.scope.as_of is None:
-            indexed = GRAPH_SEARCH.c
-            source = self.rows.join(GRAPH_SEARCH, (
-                (indexed.graph_id == row.graph_id) & (indexed.unit == row.unit)
-            ))
-            text = indexed.text
-        else:
-            source = self.rows
-            text = self._history_text()
-        score = sa.func.similarity(text, query)
-        matches = sa.select(
-            row.graph_id.label("root"), row.graph_id, score.label("score"),
-        ).select_from(source).where(text.op("%")(query))
-        return await self._resolved(matches, exact=False)
+        return self._ranked(await self._read.lexical(query))
 
     async def vector(self, vector: list[float]) -> Candidates:
-        row = self.rows.c
-        indexed = GRAPH_SEARCH.c
-        if self.model is None:
+        if self._model is None:
             return Candidates()
-        distance = indexed.embedding.cosine_distance(vector)
-        matches = sa.select(
-            row.graph_id.label("root"), row.graph_id, (-distance).label("score"),
-        ).select_from(self.rows.join(GRAPH_SEARCH, (
-            (indexed.graph_id == row.graph_id) & (indexed.unit == row.unit)
-        ))).where(
-            indexed.embedding.is_not(None), indexed.embedding_model == self.model,
-            sa.true() if self.scope.as_of is None else indexed.text == self._history_text(),
-        )
-        return await self._resolved(matches, exact=False)
+        return self._ranked(await self._read.vector(vector, self._model))
 
-    async def _resolved(self, matches: sa.Select[Any], *, exact: bool) -> Candidates:
-        row = self.rows.c
-        chain = matches.cte("revisions", recursive=True)
-        chain = chain.union(sa.select(
-            chain.c.root, row.graph_id, chain.c.score,
-        ).where(row.replaces == chain.c.graph_id, row.graph_id != chain.c.graph_id))
-        child = self.rows.alias("successor").c
-        terminal = sa.select(
-            row.graph_id, row.event_time, sa.func.max(chain.c.score).label("score"),
-        ).select_from(self.rows.join(chain, row.graph_id == chain.c.graph_id)).where(
-            ~sa.exists(sa.select(1).where(child.replaces == row.graph_id)),
-            row.state.not_in(_INACTIVE) | (
-                (chain.c.root == row.graph_id) & row.state.in_(("ended", "retired"))
-                if exact else sa.false()
-            ),
-        ).group_by(row.graph_id, row.event_time).cte("resolved")
-        return await self._candidates(terminal, self.bounds.rows + 1, terminal.c.score.desc())
+    def _ranked(self, result: GraphReadResult[GraphRow]) -> Candidates:
+        candidates = self._candidates(result.values, self._bounds.rows + 1, _cause(result))
+        return replace(candidates, outside_window=result.outside_seed_window != "none")
 
-    async def _candidates(self, found: FromClause, limit: int, *order: Any) -> Candidates:
-        row = found.c
-        inside = self._window(row.event_time)
-        matches = tuple(await self.conn.scalars(sa.select(row.graph_id).where(inside)
-                                               .order_by(*order, row.graph_id).limit(limit)))
-        outside = await self.conn.scalar(sa.select(
-            sa.exists(sa.select(1).select_from(found).where(~inside)),
-        ))
-        return Candidates(matches, bool(outside))
-
-    async def walk_neighbours(self, graph_id: str, seen: frozenset[str]) -> Candidates:
-        current_row = self.rows.alias("current_row")
-        neighbour = self.rows.alias("neighbour")
-        connects = self.rows.alias("connects")
-        current, other, edge = current_row.c, neighbour.c, connects.c
-        src, dst, typ = _endpoints(edge)
-        links = sa.or_(
-            (src == current.graph_id) & (dst == other.graph_id),
-            (dst == current.graph_id) & (src == other.graph_id),
-        )
-        pointer = current.image["pointer_kind"].astext.is_not(None)
-        found = sa.select(other.graph_id, other.event_time).select_from(
-            current_row.join(connects, (src == current.graph_id) | (dst == current.graph_id))
-            .join(neighbour, links),
-        ).where(
-            current.graph_id == graph_id, edge.source == "edge", edge.state == "live",
-            other.state.not_in(_INACTIVE), other.graph_id.not_in(seen),
-            ~pointer | ((dst == graph_id) & (typ == "about")
-                        & other.kind.in_(("claim", "intention"))),
-        ).distinct().cte("neighbours")
-        return await self._candidates(found, self.bounds.fan_out + 1, found.c.event_time.desc())
+    async def walk_frontier(
+        self,
+        frontier: tuple[str, ...],
+        seen: frozenset[str],
+    ) -> Mapping[str, Candidates]:
+        if not frontier:
+            return {}
+        links, rows = await self._read.edge_batch(frontier)
+        cause = _cause(links)
+        if not links.values:
+            return {anchor: Candidates(cause=cause) for anchor in frontier}
+        by_anchor: dict[str, set[str]] = {anchor: set() for anchor in frontier}
+        for candidate in links.values:
+            edge = candidate.edge
+            if edge is None:
+                continue
+            for start, other in ((edge.source, edge.target), (edge.target, edge.source)):
+                if (
+                    start not in by_anchor
+                    or start not in rows
+                    or other in seen
+                    or other not in rows
+                    or rows[other].state in _INACTIVE
+                ):
+                    continue
+                pointer = rows[start].pointer
+                if pointer is None or (
+                    edge.target == start
+                    and edge.type == "about"
+                    and rows[other].kind in ("claim", "intention")
+                ):
+                    by_anchor[start].add(other)
+        return {
+            anchor: self._candidates(
+                tuple(
+                    sorted(
+                        (rows[key] for key in neighbours),
+                        key=lambda row: (
+                            -row.event_time.timestamp() if row.event_time else 0,
+                            row.graph_id,
+                        ),
+                    )
+                ),
+                self._bounds.fan_out + 1,
+                cause,
+            )
+            for anchor, neighbours in by_anchor.items()
+        }
 
     async def fresh_items(self, distances: Mapping[str, int]) -> FreshCandidates:
-        sources = _fresh_links(self.rows, distances)
-        inside = self._window(sources.c.event_time)
-        priority = sa.case(dict(distances), value=sources.c.claim_id, else_=self.bounds.depth + 1)
-        nearest = sa.select(
-            sources.c.graph_id, sources.c.claim_id, sources.c.asserted_at,
-            sa.func.row_number().over(
-                partition_by=sources.c.graph_id, order_by=(priority, sources.c.claim_id),
-            ).label("rank"),
-        ).where(inside).subquery()
-        result = await self.conn.execute(sa.select(nearest.c.graph_id, nearest.c.claim_id).where(
-            nearest.c.rank == 1,
-        ).order_by(nearest.c.asserted_at.desc(), nearest.c.graph_id).limit(self.bounds.rows + 1))
-        outside = await self.conn.scalar(sa.select(sa.exists(
-            sa.select(1).select_from(sources).where(~inside),
-        )))
-        return FreshCandidates(tuple((r.graph_id, r.claim_id) for r in result), bool(outside))
+        reached = tuple(key for key in distances if key in self._claim_keys)
+        if not reached:
+            return FreshCandidates()
+        links: dict[str, tuple[str, datetime]] = {}
+        outside = False
+        until = self._read._time.event_ceiling or self._read._time.clock
+        later = await later_evidence(self._read, reached, until)
+        cause = _cause(later)
+        for root, item in later.values:
+            if item.graph_id in distances:
+                continue
+            if not self._inside(item.event_time):
+                outside = True
+                continue
+            old = links.get(item.graph_id)
+            if old is None or (distances[root], root) < (distances[old[0]], old[0]):
+                links[item.graph_id] = root, item.asserted_at or until
+        ordered = sorted(links, key=lambda key: (-links[key][1].timestamp(), key))
+        return FreshCandidates(tuple((key, links[key][0]) for key in ordered), outside, cause)
 
     async def load(
-        self, distances: Mapping[str, int], already_shown: frozenset[str],
+        self,
+        distances: Mapping[str, int],
+        already_shown: frozenset[str],
     ) -> tuple[RetrievedRow, ...]:
-        return await load_rows(
-            self.conn, self.rows, distances, already_shown, self.scope, self.access,
-            self.now, self.dm_rooms, ceiling=self.bounds.ceiling,
-        )
+        return await load_selected(self._read, distances, already_shown)
 
 
-def _endpoints(edge: Any) -> tuple[Any, Any, Any]:
-    image = edge.image
-    return image["src_id"].astext, image["dst_id"].astext, image["type"].astext
-
-
-def _fresh_links(rows: FromClause, distances: Mapping[str, int]) -> FromClause:
-    item = rows.alias("fresh_item").c
-    claim = rows.alias("seed_claim").c
-    about = rows.alias("claim_about").c
-    anchor = rows.alias("shared_subject").c
-    tagged = rows.alias("item_about").c
-    claim_src, claim_dst, claim_type = _endpoints(about)
-    item_src, item_dst, item_type = _endpoints(tagged)
-    identity = anchor.image["pointer_ref"].astext
-    matches_tag = sa.exists(sa.select(1).where(
-        tagged.source == "edge", tagged.state == "live", item_type == "about",
-        item_src == item.graph_id, item_dst == anchor.graph_id,
-    ))
-    return sa.select(
-        item.graph_id, claim.graph_id.label("claim_id"), item.event_time, item.asserted_at,
-    ).where(
-        item.kind == "item", item.graph_id.not_in(distances),
-        claim.source == "claim", claim.graph_id.in_(distances),
-        item.asserted_at > claim.asserted_at,
-        about.source == "edge", about.state == "live", claim_type == "about",
-        claim_src == claim.graph_id, claim_dst == anchor.graph_id, anchor.source == "entity",
-        matches_tag | ((anchor.image["pointer_kind"].astext == "identity")
-                       & item.image["identities"].op("?")(identity)),
-    ).distinct().cte("fresh")
+def _cause(result: GraphReadResult) -> str | None:
+    if result.status == "unavailable":
+        raise RetrievalUnavailableError(result.cause or "graph_read_unavailable")
+    if result.stop is not None:
+        return f"{result.stop.operation}_{result.stop.bound}"
+    return None

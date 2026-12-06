@@ -205,6 +205,7 @@ class RegisteredTemplates:
         source = _source_tag(source_url)
         pattern = f"^nora_e6_(template|trial)_{source}_[0-9a-f]{{12}}_[0-9a-f]{{12}}$"
         admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+        quote = admin.dialect.identifier_preparer.quote_identifier
         dropped = []
         try:
             async with admin.connect() as conn:
@@ -218,7 +219,7 @@ class RegisteredTemplates:
                         continue
                     try:
                         # Without FORCE, Postgres also refuses a connection that races the scan.
-                        await conn.execute(sa.text(f'DROP DATABASE "{name}"'))
+                        await conn.execute(sa.text(f"DROP DATABASE {quote(name)}"))
                     except DBAPIError as exc:
                         _LOG.warning("eval orphan drop failed (%s)", type(exc).__name__)
                     else:

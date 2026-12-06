@@ -53,6 +53,7 @@ from nora.domain.observations import (
 
 from .audit import REACTION_STATES_MAX
 from .cognitive_graph_store import SqlCognitiveGraph
+from .graph_revocations import graph_visible, visible_message_parent
 from .item_registration import SqlItemRegistration, epoch_ms
 from .observation_heads import (
     SqlObservationHeadWriter,
@@ -148,7 +149,10 @@ def _rx_union_stmt(
     observed_scope = sa.and_(_scope_where(scope), OBS.c.unit.is_not_distinct_from(unit))
     obs_where = sa.and_(
         observed_scope, OBS.c.source_kind == "reaction",
-        OBS.c.object_ref.in_(tuple(refs)))
+        OBS.c.object_ref.in_(tuple(refs)), graph_visible(OBS),
+        sa.or_(OBS.c.target_message_id.is_(None), sa.exists().where(
+            MESSAGES.c.id == OBS.c.target_message_id, visible_message_parent(),
+        )))
     if through_id is not None:
         obs_where = sa.and_(obs_where, OBS.c.id <= through_id)
     t_ranked = sa.select(
@@ -175,6 +179,7 @@ def _rx_union_stmt(
     mr_where = sa.and_(
         MESSAGE_REACTION.c.message_id.in_(sa.select(mids.c.target_message_id)),
         MESSAGE_REACTION.c.unit.is_not_distinct_from(unit),
+        graph_visible(MESSAGE_REACTION),
     )
     bound = None
     if through_id is not None:
@@ -290,7 +295,7 @@ def _rx_fold(
     legacy: dict[int, list[ReactionRow]],
     lmeta: dict[int, tuple[int, int, int]],
     *, gap: bool = False, partial: bool = False,
-) -> ObservationHead:
+) -> ObservationHead | None:
     """`head` re-folded across BOTH stores — the ST row's existence plus
     the union fold's state, so `current`/`heads`/`head_for_handle`/`as_of`
     for `kind="reaction"` read the same answer the target annotation
@@ -311,7 +316,7 @@ def _rx_fold(
         l_rows, rows, recorded=recorded,
         observed_at=observed or None, partial=partial, gap=gap)
     if tr is None:
-        return head
+        return None
     return union_head(tr, object_ref=head.object_ref,
                       account_key=head.account_key, thread=head.thread)
 
@@ -447,10 +452,11 @@ class SqlObservationStore:
             rows = (await conn.execute(
                 _rx_union_stmt(scope, frozenset(refs), unit=self._room_unit(scope)))).all()
         typed, tmeta, legacy, lmeta, _ = _split_rx_rows(rows)
-        return [
+        folded = (
             _rx_fold(h, typed, tmeta, legacy, lmeta)
             if h.kind == "reaction" else h for h in heads
-        ]
+        )
+        return [head for head in folded if head is not None]
 
     async def current(
         self, *, scope: SourceScope, kind: str, object_ref: str,
@@ -460,11 +466,12 @@ class SqlObservationStore:
                 sa.select(ST).where(
                     ST.c.state == "live", self._head_scope(scope),
                     ST.c.source_kind == kind, ST.c.object_ref == object_ref,
+                    graph_visible(ST),
                 )
             )).mappings().one_or_none()
         head = None if row is None else row_to_head(row)
         if head is not None and kind == "reaction":
-            head = (await self._union_reactions(scope, [head]))[0]
+            head = next(iter(await self._union_reactions(scope, [head])), None)
         return head
 
     async def heads(
@@ -480,7 +487,7 @@ class SqlObservationStore:
             # objects — relevance is recency, and a `limit + 1` caller can
             # honestly say how many older heads it did not read.
             rows = (await conn.execute(
-                sa.select(ST).where(ST.c.state == 'live', where)
+                sa.select(ST).where(ST.c.state == 'live', where, graph_visible(ST))
                 .order_by(ST.c.updated_at.desc(), ST.c.id)
                 .limit(max(limit, 0)))).mappings().all()
         return await self._union_reactions(
@@ -496,17 +503,17 @@ class SqlObservationStore:
             row = (await conn.execute(
                 sa.select(ST).where(
                     ST.c.state == 'live', self._head_scope(scope), ST.c.source_kind == kind,
-                    sa.literal(digest) == _HANDLE_DIGEST))
+                    sa.literal(digest) == _HANDLE_DIGEST, graph_visible(ST)))
             ).mappings().one_or_none()
         head = None if row is None else row_to_head(row)
         if head is not None and kind == "reaction":
-            head = (await self._union_reactions(scope, [head]))[0]
+            head = next(iter(await self._union_reactions(scope, [head])), None)
         return head
 
     def _observation_scope(self, scope: SourceScope) -> Any:
         return sa.and_(
             _scope_where(scope), OBS.c.unit.is_not_distinct_from(self._room_unit(scope)),
-            OBS.c.state == "live",
+            OBS.c.state == "live", graph_visible(OBS),
         )
 
     async def history(

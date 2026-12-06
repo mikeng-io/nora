@@ -43,7 +43,7 @@ def _make_where_been(deps):
         week they usually stop somewhere) or `routes` (repeated trips and their
         corridors). Went to work today? Read `day` with `places`.
 
-        Returns `status`: ok, nothing_found, unavailable, refused, not_found or
+        Returns `status`: ok, partial, nothing_found, unavailable, refused, not_found or
         ambiguous, with a `note` on how to report it.
 
         Args:
@@ -339,12 +339,24 @@ async def _where_been__been_through(c):
         try:
             people: list[dict] = []
             stopped: list[dict] = []
+            unavailable: list[dict] = []
+            held_windows = getattr(c.mobility, "unavailable_windows", None)
+            start = c.day_start_ms if c.what == "day" else c.now_ms - c.window_ms
+            if c.what == "places":
+                start = 0
             seen_subjects: set[str] = set()
             for ref in refs:
                 subject_id = c.persons.subject_id_for(ref.person_id)
                 if subject_id in seen_subjects:
                     continue
                 seen_subjects.add(subject_id)
+                if (held_windows is not None and start is not None and start < window_end_ms
+                        and await held_windows(subject_id, c.what, start, window_end_ms)):
+                    unavailable.append({
+                        "person": ref.name, "from": c._been_iso(start),
+                        "to": c._been_iso(window_end_ms),
+                    })
+                    continue
                 payload = await c._been_read(subject_id, ref.name)
                 last_ms = await c._been_last_recorded(circle, ref)
                 edge: dict = {}
@@ -375,6 +387,10 @@ async def _where_been__been_through(c):
                     "record stops; do not fill it in."
                 ),
             }
+        if unavailable:
+            coverage["unavailable_windows"] = unavailable
+            if not people:
+                return {"status": "unavailable", **coverage}
         if not people:
             target = asked if asked else "anyone here"
             if c.what == "day":
@@ -389,7 +405,7 @@ async def _where_been__been_through(c):
                 **coverage,
             }
         return {
-            "status": "ok",
+            "status": "partial" if unavailable else "ok",
             "what": c.what,
             "window": {"date": c.day_iso} if c.what == "day" else {("days"): c.window_days},
             "people": people,
@@ -402,8 +418,9 @@ async def _where_been__been_through(c):
     for _w1 in c.presence_circles:
         c.circle = _w1
         c.out = await c._been_through(c.circle)
-        if str(c.out.get("status", "")) == "ok":
-            _record(c.metrics, "where_been", "ok", what=c.what, people=len(c.out["people"]))
+        if c.out.get("status") in {"ok", "partial"}:
+            _record(c.metrics, "where_been", c.out["status"], what=c.what,
+                    people=len(c.out["people"]))
             return (True, None, c.out)
         c.results.append(c.out)
     c.answer = next((r for r in c.results if r.get("status") != "refused"), c.results[0])

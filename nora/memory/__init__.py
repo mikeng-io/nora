@@ -41,6 +41,7 @@ from nora.memory.domain.authored_output import without_reasoning as without_reas
 from nora.memory.domain.debrief import MAX_SLOT_ATTEMPTS as MAX_SLOT_ATTEMPTS
 from nora.memory.domain.debrief import DebriefObligation as DebriefObligation
 from nora.memory.domain.debrief import ProposalId as ProposalId
+from nora.memory.domain.graph import EdgeType as EdgeType
 from nora.memory.domain.graph import PointerKind as PointerKind
 from nora.memory.domain.intention_operations import IntentionProposal as IntentionProposal
 from nora.memory.domain.intention_operations import limit_to_delivery as limit_to_delivery
@@ -84,6 +85,37 @@ from nora.memory.domain.presentations import GraphProfileReader as GraphProfileR
 from nora.memory.domain.proactive import RECHECK_UNAVAILABLE as RECHECK_UNAVAILABLE
 from nora.memory.domain.proactive import DueIntention as DueIntention
 from nora.memory.domain.proactive import ProactiveClaim as ProactiveClaim
+from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS as EXACT_VECTOR_SCOPE_ROWS
+from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS as LEXICAL_SCOPE_ROWS
+from nora.memory.domain.query_engine import (
+    EntityGraphKey as EntityGraphKey,
+)
+from nora.memory.domain.query_engine import (
+    GraphReadBudget as GraphReadBudget,
+)
+from nora.memory.domain.query_engine import (
+    GraphReadResult as GraphReadResult,
+)
+from nora.memory.domain.query_engine import (
+    GraphReadTime as GraphReadTime,
+)
+from nora.memory.domain.query_engine import (
+    GraphRow as GraphRow,
+)
+from nora.memory.domain.query_engine import (
+    GraphStop as GraphStop,
+)
+from nora.memory.domain.query_engine import (
+    MessageGraphKey as MessageGraphKey,
+)
+from nora.memory.domain.query_engine import ReadAuthority as ReadAuthority
+from nora.memory.domain.query_engine import ReadBound as ReadBound
+from nora.memory.domain.query_engine import (
+    ReadOperation as ReadOperation,
+)
+from nora.memory.domain.query_engine import (
+    ReadProjection as ReadProjection,
+)
 from nora.memory.domain.registration import AGGREGATE_FAMILIES as AGGREGATE_FAMILIES
 from nora.memory.domain.registration import ITEM_SOURCES as ITEM_SOURCES
 from nora.memory.domain.registration import (

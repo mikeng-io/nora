@@ -370,22 +370,29 @@ async def location(case):
     from nora.domain.managed import ManagedMembership, MembershipState
     from nora.domain.management import Scope, ScopeKind
     from nora.infra.presence_circles import HttpCircleObservations
+    from nora.infra.sql.item_registration import (
+        RegistrationScope,
+        RuntimeRevisions,
+        SqlItemRegistration,
+    )
     from nora.location.adapters.selected_presence import SelectedPresenceStore
     from nora.location.adapters.tools import build
     from nora.obs.metrics import Metrics
     from nora.people.app.managed import ManagedServices
+    from nora.policy import Policy
     from nora.presence.__main__ import _metrics_app
     from nora.testing import FakeRosterSource
     from nora.testing.managed import FakeAuthorityBackend, FakeLinkRequests, FakeTopologySource
 
     room_scope = Scope(ScopeKind.ROOM, "signal/generated-location-room")
+    unit = "generated-location-unit"
     phone = "+85290000140"
     await case.bindings.register(person=ManagedPerson(PERSON, PersonLifecycle.ACTIVE,
         display_name="Generated Global Presence"), account=ManagedAccount(str(uuid4()),
         PERSON, "signal", frozenset({Identifier("signal", "phone", phone)}), AccountState.BOUND),
         membership=ManagedMembership(PERSON, room_scope, MembershipState.MEMBER, "generated-test"))
-    topology = FakeTopologySource(rooms={room_scope.id: ("generated-location-unit", False)},
-        units={"generated-location-unit": "generated-workspace"},
+    topology = FakeTopologySource(rooms={room_scope.id: (unit, False)},
+        units={unit: "generated-workspace"},
         workspaces={"generated-workspace"})
     now = int(time.time() * 1000)
     case.body = {"members": [_row(ts=now)]}
@@ -400,11 +407,16 @@ async def location(case):
         room = Room(platform="signal", conversation_id="generated-location-room", access=access,
             roster_source=FakeRosterSource(
                 groups={"generated-location-room": (frozenset({phone}),)}))
-        store = SelectedPresenceStore(case.engine, access=access)
+        policy = Policy(())
+        registration = SqlItemRegistration(
+            RegistrationScope(policy, None, access=access), RuntimeRevisions({}, policy, None),
+        )
+        store = SelectedPresenceStore(case.engine, access=access, registration=registration)
         deps = ToolDeps(store=None, conversation_id="generated-location-room",
             conversation_type="group",
             persons=access.persons_view(), deliverer=None, metrics=Metrics(),
-            room=room, transit_source=None, presence_source=store, presence_circles=(),
+            room=room, supplied_unit=unit, transit_source=None, presence_source=store,
+            presence_circles=(),
             content_checks=True, location_trusted=True)
         yield SimpleNamespace(access=access, deps=deps, room=room, server=server,
             tools={tool.name: tool.call for tool in build(deps)},

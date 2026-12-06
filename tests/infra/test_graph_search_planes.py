@@ -1,6 +1,8 @@
 """Search projection and downstream text custody for live graph writes."""
 
+import json
 from datetime import UTC, datetime
+from hashlib import sha256
 from types import SimpleNamespace
 
 import sqlalchemy as sa
@@ -8,7 +10,9 @@ import sqlalchemy as sa
 from nora.infra.sql import graph_search_embed
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, GRAPH_SEARCH_PLANES
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
-from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.graph_revocations import install_revocations_in, read_revocations_in
+from nora.infra.sql.media_objects import SqlMediaObjectStore
+from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES
 from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.subject.sandbox_index import _adoptable_state, _apply_index_image, index_image
@@ -37,6 +41,34 @@ async def _with_worker_state(engine):
 
 def _worker_state(row):
     return tuple(str(row[field]) for field in _WORKER_STATE)
+
+
+async def test_graph_search_short_vector_tracks_worker_and_projection(engine, llama):
+    _, url = llama
+    gid = await _message(engine)
+    assert await worker(engine, url).run_once() == 1
+    match = sa.text("""
+        SELECT embedding_prefix = subvector(embedding, 1, 256)::halfvec(256)
+          FROM graph_search WHERE unit = :unit AND graph_id = :id
+    """)
+    async with engine.begin() as conn:
+        params = {"unit": _UNIT, "id": gid}
+        assert await conn.scalar(match, params) is True
+        image = await index_image(conn)
+        await conn.execute(sa.update(MESSAGES).where(
+            MESSAGES.c.graph_id == gid, MESSAGES.c.unit == _UNIT,
+        ).values(origin_room="new-room"))
+        assert await conn.scalar(match, params) is True
+        await conn.execute(sa.update(MESSAGES).where(
+            MESSAGES.c.graph_id == gid, MESSAGES.c.unit == _UNIT,
+        ).values(body="A synthetic change to the indexed text"))
+        unembedded = sa.text("""
+            SELECT embedding IS NULL AND embedding_prefix IS NULL
+              FROM graph_search WHERE unit = :unit AND graph_id = :id
+        """)
+        assert await conn.scalar(unembedded, params) is True
+        await _apply_index_image(conn, image)
+        assert await conn.scalar(match, params) is True
 
 
 async def test_graph_search_plane_only_change_preserves_worker_state(engine):
@@ -107,6 +139,39 @@ async def test_deferred_forget_evicts_search_and_blocks_worker_inputs(engine, ll
     good = await _message(engine, "synthetic permitted control")
     assert await worker(engine, url).run_once() == 1
     assert (await _graph_row(engine, good))["embedding"] is not None
+
+
+async def test_restore_capture_emits_media_denial_keys_without_payload(engine):
+    sentinel = "Synthetic private attachment description"
+    digest = sha256(b"synthetic private attachment bytes").hexdigest()
+    control = sha256(b"synthetic permitted attachment bytes").hexdigest()
+    gid = await _message(engine, "Synthetic forgotten transcript")
+    async with engine.begin() as conn:
+        native = (await conn.execute(sa.update(MESSAGES).where(
+            MESSAGES.c.unit == _UNIT, MESSAGES.c.graph_id == gid,
+        ).values(media_json=json.dumps([{"sha256": digest, "name": sentinel}])).returning(
+            MESSAGES.c.id,
+        ))).scalar_one()
+        await conn.execute(sa.insert(MEDIA_OBJECTS), [
+            {"sha256": key, "source": "fixture", "content": content, "created_at_ms": 1}
+            for key, content in ((digest, sentinel), (control, "Synthetic visible reading"))
+        ])
+    media = SqlMediaObjectStore(engine)
+    before = await media.get(sha256=digest)
+    assert before is not None and before.content == sentinel
+
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    await intake.forget(unit=_UNIT, author=_PERSON, targets=(gid,), at=datetime.now(UTC))
+    async with engine.begin() as conn:
+        overlay = await read_revocations_in(conn)
+        assert set(overlay.keys) == {
+            (_UNIT, "graph", gid), (_UNIT, "messages", str(native)),
+            (_UNIT, "media_objects", digest),
+        }
+        await install_revocations_in(conn, overlay)
+    assert await media.get(sha256=digest) is None
+    visible = await media.get(sha256=control)
+    assert visible is not None and visible.content == "Synthetic visible reading"
 
 
 async def test_forget_can_commit_while_embedder_is_running(engine, llama):

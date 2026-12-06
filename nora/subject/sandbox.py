@@ -251,13 +251,14 @@ async def _blank_template(source_url: str) -> str:
         return _private_blanks.get(source_url, name)
 
     admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    quote = admin.dialect.identifier_preparer.quote_identifier
     try:
         async with admin.connect() as conn:
             exists = (await conn.execute(
                 sa.text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name},
             )).scalar()
             if not exists:
-                await conn.execute(sa.text(f'CREATE DATABASE "{name}"'))
+                await conn.execute(sa.text(f"CREATE DATABASE {quote(name)}"))
     finally:
         await admin.dispose()
 
@@ -295,7 +296,9 @@ async def _blank_template(source_url: str) -> str:
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                 "WHERE datname = :t AND pid <> pg_backend_pid()"
             ), {"t": name})
-            await conn.execute(sa.text(f'CREATE DATABASE "{private_name}" TEMPLATE "{name}"'))
+            await conn.execute(sa.text(
+                f"CREATE DATABASE {quote(private_name)} TEMPLATE {quote(name)}"
+            ))
     finally:
         await admin.dispose()
     run_migrations(private_url)
@@ -319,6 +322,7 @@ async def close_private_blank_templates() -> None:
     """
     for source_url, private_name in list(_private_blanks.items()):
         admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+        quote = admin.dialect.identifier_preparer.quote_identifier
         try:
             async with admin.connect() as conn:
                 with contextlib.suppress(Exception):
@@ -326,7 +330,7 @@ async def close_private_blank_templates() -> None:
                         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                         "WHERE datname = :t AND pid <> pg_backend_pid()"
                     ), {"t": private_name})
-                    await conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{private_name}"'))
+                    await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quote(private_name)}"))
         finally:
             await admin.dispose()
         del _private_blanks[source_url]
@@ -406,6 +410,7 @@ async def sweep_stale_private_blank_templates(
     blank = f"{make_url(source_url).database}_blank"
     pattern = f"{blank}_run_%"
     admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    quote = admin.dialect.identifier_preparer.quote_identifier
     swept: list[str] = []
     try:
         async with admin.connect() as conn:
@@ -424,7 +429,7 @@ async def sweep_stale_private_blank_templates(
                 if active:
                     continue
                 with contextlib.suppress(Exception):
-                    await conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}"'))
+                    await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quote(name)}"))
                     swept.append(name)
     finally:
         await admin.dispose()
@@ -969,7 +974,7 @@ async def restored_room(
     the subject was composed. So the row map is the identity, and that is
     VERIFIED here rather than assumed: the room's message ids in the sandbox
     must be exactly the ids the source's own as-of read
-    (`nora.infra.sql.history.as_of`) holds for that room at the instant. A
+    (`nora.infra.sql.history.message_ids_as_of`) holds for that room at the instant. A
     restore that renumbered, dropped or added a row refuses the case.
 
     Refusals, each an ERROR rather than an empty room, the same three
@@ -1000,18 +1005,10 @@ async def restored_room(
     platform, conversation_id = subject.room
     at = datetime.fromtimestamp(before_ms / 1000, tz=UTC)
 
-    def in_room(image: dict[str, Any]) -> bool:
-        return (
-            image.get("platform") == platform
-            and image.get("conversation_id") == conversation_id
-        )
-
     source = create_readonly_sql_engine(source_url)
     try:
-        held: set[int] = set()
         async with source.connect() as conn:
-            async for batch in history.as_of(conn, "messages", at):
-                held |= {int(image["id"]) for image in batch if in_room(image)}
+            held = await history.message_ids_as_of(conn, platform, conversation_id, at)
     finally:
         await source.dispose()
     target = create_async_engine(subject.database_url)

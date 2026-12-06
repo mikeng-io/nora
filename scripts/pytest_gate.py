@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import json
 import os
 import signal
 import subprocess
@@ -205,7 +206,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     generation = os.environ.pop(_GENERATION_ENV, None)
     try:
         with host_lease(LOCK_PATH, generation) as token:
-            env = {**os.environ, _GENERATION_ENV: token}
+            original = sys.orig_argv if argv is None else [sys.executable, "-m",
+                                                           "scripts.pytest_gate", *argv]
+            env = {**os.environ, _GENERATION_ENV: token,
+                   "NORA_PYTEST_GATE_ARGV": json.dumps(original)}
             commands = phases(args.targets, args.workers)
             if args.testmon:
                 commands = [[*command, "--testmon"] for command in commands]

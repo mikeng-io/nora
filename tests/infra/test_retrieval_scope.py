@@ -306,7 +306,10 @@ async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonme
     assert (line["id"], line["text"], line["origin"]) == (
         "own-derived-claim", "own-derived-claim", "direct message",
     )
-    bare = {ref: {"ref": ref, "kind": "unknown"} for ref in (private, *restricted)}
+    bare = {
+        ref: {"ref": ref, "kind": "unknown"}
+        for ref in (private, *restricted) if ref != forgotten
+    }
     assert {entry["ref"]: entry for entry in line["evidence"]} == bare
     [same_room] = await build_memory_payload(
         **common, rooms_of=lambda _: frozenset({("signal", DM)}),
@@ -318,6 +321,101 @@ async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonme
     assert by_ref == bare
     assert evidence["text"] == "generated private DM body"
     assert evidence["by"] == scenario.persons.by_person[OTHER].name
+
+
+@pytest.mark.parametrize(("viewer_in_origin", "visible_dm", "after_origin"), [
+    (False, False, "private room"),
+    (False, True, "direct message"),
+    (True, False, f"signal:{DM}"),
+])
+async def test_portal_memory_omits_revoked_citations_and_uses_visible_origin(
+    scenario, aiohttp_client, tmp_path, viewer_in_origin, visible_dm, after_origin,
+):
+    from aiohttp import web
+
+    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.item_registration import (
+        RegistrationScope,
+        RuntimeRevisions,
+        SqlItemRegistration,
+    )
+    from nora.memory import wire
+    from nora.web.api import register_web_routes
+    from tests.conftest import build_test_doctrine_store
+
+    forgotten = "portal-forgotten-dm"
+    inaccessible = "portal-inaccessible-message"
+    deleted = "portal-deleted-message"
+    expired = "portal-expired-source"
+    claim = "portal-visible-claim"
+    await scenario.item(forgotten, "Generated DM to forget", room=DM, dm=True, person=OTHER,
+                        exposure="external")
+    if visible_dm:
+        await scenario.item("portal-other-visible-dm", room=DM, dm=True)
+    await scenario.item(inaccessible, room=OTHER_ROOM, exposure="external")
+    viewer_room = DM if viewer_in_origin else ROOM
+    await scenario.item(deleted, "Generated removed body", room=viewer_room, exposure="external")
+    registration = SqlItemRegistration(
+        RegistrationScope(scenario.policy, scenario.persons),
+        RuntimeRevisions({}, scenario.policy, scenario.persons),
+    )
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(id=expired, unit=UNIT, kind="item"))
+        parent_id = await conn.scalar(sa.select(MESSAGES.c.id).where(
+            MESSAGES.c.unit == UNIT, MESSAGES.c.graph_id == deleted,
+        ))
+        marker = await registration.planes(
+            conn, MESSAGE_DELETE, unit=UNIT, occurred_at=AT, identities=(OTHER,),
+            room=f"signal:{viewer_room}",
+        )
+        await conn.execute(sa.insert(MESSAGE_DELETE).values(
+            message_id=parent_id, sender_id="generated-sender", ts=int(AT.timestamp() * 1000),
+            **marker,
+        ))
+    await scenario.claim(
+        claim, identities=[PERSON], origin_room=f"signal:{DM}", exposure="external",
+    )
+    for cited in (forgotten, inaccessible, deleted, expired):
+        await write_edge(scenario, claim, cited, "cites")
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(REGISTRY).where(
+            REGISTRY.c.id == expired, REGISTRY.c.unit == UNIT,
+        ).values(state="tombstoned", tombstoned_at=AT, content_hash="generated-retained-hash"))
+
+    app = web.Application()
+    register_web_routes(
+        app, store=SqlRecordStore(scenario.engine), persons=scenario.persons, started_at=0.0,
+        presence=None, presence_circles=(), skills_dir=tmp_path,
+        doctrine_store=build_test_doctrine_store(),
+        profile=wire.subject_claims(scenario.engine).read,
+        profile_scopes_of=lambda _: ((UNIT, "generated-workspace"),),
+        rooms_of=lambda _: frozenset({("signal", viewer_room)}),
+    )
+    client = await aiohttp_client(app)
+
+    async def visible_line():
+        response = await client.get("/app/v1/memory", params={"personId": PERSON})
+        assert response.status == 200
+        [account] = await response.json()
+        [line] = account["lines"]
+        assert line["id"] == claim
+        return line
+
+    before = await visible_line()
+    assert before["origin"] == (f"signal:{DM}" if viewer_in_origin else "direct message")
+    before_refs = {entry["ref"]: entry for entry in before["evidence"]}
+    assert set(before_refs) == {forgotten, inaccessible, deleted, expired}
+    for ref in (inaccessible, deleted, expired):
+        assert before_refs[ref] == {"ref": ref, "kind": "unknown"}
+    await wire.memory_intake(scenario.engine, registration).forget(
+        unit=UNIT, author=OTHER, targets=(forgotten, marker["graph_id"]), at=AT,
+    )
+
+    after = await visible_line()
+    retained = [entry for entry in before["evidence"] if entry["ref"] != forgotten]
+    assert (after["origin"], after["evidence"]) == (after_origin, retained)
+    assert forgotten not in str(after) and "Generated DM to forget" not in str(after)
+    assert marker["graph_id"] not in str(after) and "Generated removed body" not in str(after)
 
 
 async def test_portal_subject_page_withholds_internal_and_operator_claims(scenario):

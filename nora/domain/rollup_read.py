@@ -73,6 +73,7 @@ class RollupReadRow:
     valid_to_ms: int
     lineage: Lineage = field(default=Lineage(), compare=False)
     fields: Mapping[str, Any] = field(default_factory=dict, compare=False)
+    unavailable: bool = False
 
 
 @dataclass(frozen=True, slots=True)

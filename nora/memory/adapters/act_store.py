@@ -48,9 +48,13 @@ class SqlActStore:
         return await self._find(executor, ACT.c.destination == destination)
 
     async def _find(self, executor: str, predicate: sa.ColumnElement[bool]) -> Act | None:
+        act = ACT.c
         async with self._engine.connect() as conn:
-            row = (await conn.execute(
-                sa.select(ACT).where(ACT.c.executor == executor, predicate),
+            row = (await conn.execute(sa.select(
+                act.executor, act.trigger_id, act.ordinal, act.act_kind, act.destination,
+                act.unit, act.authority_identity, act.authority_intention, act.origin_room,
+                act.guarantee, act.idempotency_key,
+            ).where(act.executor == executor, predicate),
             )).mappings().one_or_none()
         if row is None:
             return None

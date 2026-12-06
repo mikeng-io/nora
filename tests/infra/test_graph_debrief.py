@@ -12,24 +12,30 @@ from nora.agent.guards import ToolCallLog
 from nora.doctrine.loader import Doctrine
 from nora.engagement.stages import graph_debrief
 from nora.engagement.stages.debrief import Completion
+from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
     SqlItemRegistration,
+    item_graph_id,
 )
 from nora.memory import ActAuthority, ActEnvelope, Outcome, act_pass
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.debrief_store import SqlDebriefStore
 from nora.memory.adapters.tools.intentions import _make_intention_commit
 from nora.memory.domain.acts import Act, ActIdentity
+from nora.memory.domain.debrief import DebriefObligation
 from nora.memory.wire import admission
 from nora.obs.metrics import Metrics
 from nora.testing.room_slots import FakeRoomSlots
+from tests.fixtures.graph_query_measurements import _statement_count
+from tests.infra.test_called_pass_context import build_called_context
 from tests.infra.test_cognitive_graph_admission import PASS, _rows
 from tests.infra.test_condition_matcher import _health
+from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_pass_assembly import _assembler
-from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT
+from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import intention
 from tests.unit.test_engagement_pipeline import _msg
@@ -108,6 +114,71 @@ async def send(acts, authority=AUTHORITY):
     await acts.observe(act, Outcome("done", {"text": "Saved send"}))
     return next(item.id for item in await acts.read_pass_items(UNIT, CONTEXT.pass_id)
                 if item.kind == "send_outcome")
+
+
+async def test_debrief_full_store_statement_budget(scenario, record_property):
+    _, _, message_id, now = await build_called_context(scenario, clock=NOW)
+    dependencies, acts = wiring(scenario, clock=lambda: now + timedelta(hours=1))
+    item_id = await send(acts)
+    row = DebriefObligation(
+        UNIT, f"signal:{ROOM}", CONTEXT.pass_id, "called", None, now, message_id, message_id,
+    )
+    with _statement_count(scenario.engine) as statements:
+        data, assembled = await graph_debrief._input(dependencies, row, dependencies.clock())
+    assert item_id in data.items and assembled.status != "unavailable"
+    floor = next(block for block in assembled.blocks if block.name == "debrief_messages")
+    assert "An addressing message" in str(floor.body)
+    assert any("adjacent_graph_edges" in sql for sql, _ in statements)
+    record_property("debrief_statements", len(statements))
+    record_property("debrief_statements_by_shape", [
+        " ".join(sql.split())[:175] for sql, _ in statements
+    ])
+    assert len(statements) <= 10, [" ".join(sql.split())[:175] for sql, _ in statements]
+
+
+async def test_debrief_revoked_endpoints_keep_the_original_visible_range(scenario):
+    now = NOW + timedelta(seconds=10)
+    dependencies, acts = wiring(scenario, clock=lambda: now)
+    await send(acts)
+    registration = SqlItemRegistration(
+        RegistrationScope(scenario.policy, scenario.persons),
+        RuntimeRevisions({}, scenario.policy, scenario.persons),
+        clock=lambda: NOW,
+    )
+    records = SqlRecordStore(scenario.engine, registration=registration)
+    labels = (
+        "Outside before", "First endpoint", "Visible sibling", "Last endpoint", "Outside after",
+    )
+    times = [NOW - timedelta(seconds=5 - index) for index in range(len(labels))]
+    ids = [
+        await records.append(
+            message=replace(MESSAGE, timestamp=int(at.timestamp() * 1000), body=label, quote=None),
+            person_id=PERSON,
+        )
+        for label, at in zip(labels, times, strict=True)
+    ]
+    obligation = DebriefObligation(
+        UNIT, f"signal:{ROOM}", CONTEXT.pass_id, "called", None, now, ids[1], ids[3],
+    )
+
+    async def floor():
+        _, assembled = await graph_debrief._input(dependencies, obligation, now)
+        assert assembled.status != "unavailable"
+        block = next(block for block in assembled.blocks if block.name == "debrief_messages")
+        return str(block.body)
+
+    visible = await floor()
+    assert all(labels[index] in visible for index in (1, 2, 3))
+    for index, denied in ((1, (1,)), (3, (1, 3)), (2, (1, 2, 3))):
+        assert await records.hide_message(message_id=ids[index], now_ms=int(now.timestamp() * 1000))
+        visible = await floor()
+        for offset in denied:
+            assert labels[offset] not in visible
+            assert times[offset].isoformat() not in visible
+            assert item_graph_id("messages", (ids[offset],), UNIT) not in visible
+        assert "Outside before" not in visible and "Outside after" not in visible
+        assert ("Visible sibling" in visible) == (index != 2)
+    assert not visible
 
 
 async def run(w, authority=AUTHORITY):

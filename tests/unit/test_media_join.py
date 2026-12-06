@@ -166,9 +166,8 @@ async def test_an_identifier_in_a_comprehension_costs_the_detail_not_the_row():
     assert metrics.get("nora_egress_blocks_total", kind="phone") == 1
 
 
-async def test_a_store_outage_leaves_the_rows_exactly_as_stored():
-    """Fail-soft: a thinner prompt beats no reply. The handles are what the row
-    actually says, so degrading to them claims nothing untrue.
+async def test_a_store_outage_keeps_text_and_withholds_unproved_handles():
+    """Fail closed on custody while keeping the original message text.
 
     It is a DISTINCT branch from an uncomprehended row: `lookup`'s availability
     axis separates an unreachable index from an ordinary miss (`get` answers
@@ -181,7 +180,7 @@ async def test_a_store_outage_leaves_the_rows_exactly_as_stored():
 
     got = await join.enrich([_row("睇下 [image a3f2c1]")], path="tag")
 
-    assert got[0].body == "睇下 [image a3f2c1]"
+    assert got[0].body == "睇下"
     assert metrics.get(
         "nora_media_join_total", path="tag", status="unavailable",
         reason="store") == 1
@@ -349,7 +348,7 @@ async def test_an_unreadable_index_is_unavailable_and_never_nothing_found():
 
     got = await join.enrich([_row("睇下 [image a3f2c1]")], path="tag")
 
-    assert got[0].body == "睇下 [image a3f2c1]"
+    assert got[0].body == "睇下"
     assert metrics.get(
         "nora_media_join_total", path="tag", status="unavailable",
         reason="store") == 1
@@ -479,7 +478,7 @@ async def test_the_blob_count_is_the_true_count():
 async def test_a_batch_that_cannot_be_read_refuses_the_whole_window():
     """A partial answer to «what does this window hold» is one a caller renders
     as complete. If any batch comes back unavailable the join degrades whole,
-    to the bare handles the rows already carry."""
+    to the message text."""
     metrics = Metrics()
 
     class _FailsSecond(FakeMediaObjectStore):
@@ -514,8 +513,7 @@ async def test_a_hanging_store_costs_the_join_and_not_the_turn():
     """`enrich` catches exceptions; it cannot catch a HANG.
     `nora/infra/sql/engine.py` sets no `command_timeout`, so a Postgres that is
     slow but alive would hold every tag reply until the agent loop's own budget
-    killed the whole turn as `invocation_timeout`, where it should degrade to
-    bare handles in milliseconds."""
+    killed the whole turn as `invocation_timeout`, where it should keep only the text."""
     import asyncio
 
     class _Hangs(FakeMediaObjectStore):
@@ -530,7 +528,7 @@ async def test_a_hanging_store_costs_the_join_and_not_the_turn():
     got = await asyncio.wait_for(
         join.enrich([_row("睇下 [image a3f2c1]")], path="tag"), timeout=5)
 
-    assert got[0].body == "睇下 [image a3f2c1]"
+    assert got[0].body == "睇下"
     assert metrics.get(
         "nora_media_join_total", path="tag", status="unavailable",
         reason="error") == 1
@@ -551,7 +549,7 @@ async def test_a_store_that_raises_is_counted_not_only_logged():
 
     got = await join.enrich([_row("[image a3f2c1]")], path="tag")
 
-    assert got[0].body == "[image a3f2c1]"
+    assert got[0].body == ""
     assert metrics.get(
         "nora_media_join_total", path="tag", status="unavailable",
         reason="error") == 1

@@ -255,6 +255,9 @@ class ToolDeps:
             self.link_carry.claim_documents(getattr(self.documents, "link_base", ""))
         bound_conversation_id = self.conversation_id
         object.__setattr__(self, "bound_conversation_id", bound_conversation_id)
+        scope_media = getattr(self.media_store, "for_audience", None)
+        if scope_media is not None and (unit := self._unit()) is not None:
+            object.__setattr__(self, "media_store", scope_media(unit))
         bound_window: tuple[TranscriptRow, ...] = tuple(self.transcript or ())
         object.__setattr__(self, "bound_window", bound_window)
         lookup_rows: tuple[TranscriptRow, ...] = tuple(self.lookup_window or self.bound_window)

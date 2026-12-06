@@ -38,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.participation import ParticipationCursor
 
+from .graph_revocations import graph_visible
 from .schema import MESSAGES, PARTICIPATION_WINDOW_STATE
 
 
@@ -70,6 +71,7 @@ class SqlParticipationStateStore:
                 # Her own replies are not candidates — see the module docstring.
                 MESSAGES.c.is_nora == 0,
                 MESSAGES.c.hidden_at.is_(None),
+                graph_visible(MESSAGES),
             )
             .order_by(MESSAGES.c.ts.desc(), MESSAGES.c.id.desc())
             .limit(1)

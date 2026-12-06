@@ -9,6 +9,8 @@ import json
 import signal
 import sys
 import tomllib
+from argparse import Namespace
+from dataclasses import replace
 from uuid import UUID
 
 import pytest
@@ -25,10 +27,15 @@ from evals.runner import Runner
 from evals.runner_cli import OfflineRun, run_main
 from nora.app import composition_stores
 from nora.domain.run_budget import RunBudget
-from nora.infra.sql.engine import create_readonly_sql_engine
+from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
+from nora.infra.sql.item_registration import item_graph_id
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import SubjectSpec
+from tests.infra.test_item_registration import _AT, _PERSON, _UNIT, _registration, _Writer
 from tests.integration.subject.eval_runner_support import (
     IDENTITY,
     POLICY,
@@ -471,8 +478,6 @@ async def test_a_failed_case_has_one_trial_even_with_budget_left(
 async def test_source_cut_reads_database_name_revision_and_watermark(clean_pg_url):
     from sqlalchemy import text
 
-    from nora.infra.sql import create_sql_engine
-
     before = await read_source_cut(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     try:
@@ -490,3 +495,48 @@ async def test_source_cut_reads_database_name_revision_and_watermark(clean_pg_ur
     assert before.source == after.source == clean_pg_url.rsplit("/", 1)[1]
     assert before.alembic_head != after.alembic_head == "generated"
     assert before.watermark_ms == 0 and after.watermark_ms == 42
+
+
+async def test_signed_source_cut_uses_the_latest_visible_message(inputs_for, clean_pg_url):
+    inputs = inputs_for(declared_case("visible-source-cut"))
+    model = GeneratedModel()
+    run = OfflineRun(
+        model=model, root=inputs.root, corpora=inputs.corpora, rubrics=inputs.rubrics,
+        lock_path=inputs.lock_path, calibration_path=inputs.calibration,
+        approvals_path=inputs.approvals,
+    )
+    args = Namespace(
+        plan=inputs.plan, config=inputs.config, source_url=clean_pg_url,
+        identity=inputs.identity, policy=inputs.policy, evidence_root=inputs.evidence,
+    )
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        registration = _registration()
+        records = SqlRecordStore(engine, registration=registration)
+        message = _Writer(engine, registration)._message()
+        earlier, forgotten, new_visible = (message.timestamp + offset for offset in (1, 9, 4))
+        await records.append(message=replace(message, timestamp=earlier), person_id=_PERSON)
+        gone = await records.append(
+            message=replace(message, timestamp=forgotten), person_id=_PERSON,
+        )
+        await _approve_plan(inputs, clean_pg_url)
+        assert (await run.preflight(args)).plan.source_cut.watermark_ms == forgotten
+
+        revoked = item_graph_id("messages", (gone,), _UNIT)
+        await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+            unit=_UNIT, author=_PERSON, targets=(revoked,), at=_AT,
+        )
+        assert (await read_source_cut(clean_pg_url)).watermark_ms == earlier
+        with pytest.raises(ValueError, match="source cut changed"):
+            await run.preflight(args)
+
+        await _approve_plan(inputs, clean_pg_url)
+        assert (await run.preflight(args)).plan.source_cut.watermark_ms == earlier
+        assert str(forgotten) not in inputs.plan.read_text()
+        await records.append(message=replace(message, timestamp=new_visible), person_id=_PERSON)
+        with pytest.raises(ValueError, match="source cut changed"):
+            await run.preflight(args)
+        assert (await read_source_cut(clean_pg_url)).watermark_ms == new_visible
+        assert not model.requests
+    finally:
+        await engine.dispose()

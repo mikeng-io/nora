@@ -387,6 +387,7 @@ async def _routine_read__gather(c):
         return (False, "continue", None)
     try:
         c.people: list[dict] = []
+        c.unavailable_windows = []
         c.no_place = 0
         c.seen_subjects: set[str] = set()
         for _w1 in c.refs:
@@ -395,6 +396,8 @@ async def _routine_read__gather(c):
             if c.subject_id in c.seen_subjects:
                 continue
             c.seen_subjects.add(c.subject_id)
+            if await _routine_read__withhold_unavailable(c):
+                continue
             c.stays = await c.mobility.stays_for_subject(subject_id=c.subject_id)
             c.places = {
                 p.id: p for p in await c.mobility.places_for_subject(subject_id=c.subject_id)
@@ -462,6 +465,12 @@ async def _routine_read__gather(c):
             }
         )
         return (False, "continue", None)
+    if not c.people and c.unavailable_windows:
+        c.results.append({
+            "status": "unavailable", "note": "Part of the routine's source history is unavailable.",
+            "unavailable_windows": c.unavailable_windows,
+        })
+        return (False, "continue", None)
     if not c.people and c.no_place and (c.no_place == len(c.seen_subjects)):
         c.results.append(
             {
@@ -486,6 +495,18 @@ async def _routine_read__gather(c):
     return (False, None, None)
 
 
+async def _routine_read__withhold_unavailable(c):
+    held_windows = getattr(c.mobility, "unavailable_windows", None)
+    if held_windows is None:
+        return False
+    if not await held_windows(c.subject_id, "rhythm", 0, c.now_ms):
+        return False
+    c.unavailable_windows.append({
+        "person": c.ref.name, "from": c.window["from_iso"], "to": c.window["to_iso"],
+    })
+    return True
+
+
 async def _routine_read__ok_note(c):
     c.ok_note = (
         "Each routine is how this person usually is at these hours, worked out from their own "
@@ -498,8 +519,12 @@ async def _routine_read__ok_note(c):
             else ""
         )
     )
-    _record(c.metrics, "routine_read", "ok", people=len(c.people))
-    return (True, None, {"status": "ok", "window": c.window, "people": c.people, "note": c.ok_note})
+    status = "partial" if c.unavailable_windows else "ok"
+    _record(c.metrics, "routine_read", status, people=len(c.people))
+    result = {"status": status, "window": c.window, "people": c.people, "note": c.ok_note}
+    if c.unavailable_windows:
+        result["unavailable_windows"] = c.unavailable_windows
+    return (True, None, result)
     return (False, None, None)
 
 
@@ -538,5 +563,8 @@ async def _routine_read__answer(c):
                 "window": c.answer["window"],
             },
         )
-    return (True, None, {"status": c.answer["status"], "note": c.answer["note"]})
+    result = {"status": c.answer["status"], "note": c.answer["note"]}
+    if "unavailable_windows" in c.answer:
+        result["unavailable_windows"] = c.answer["unavailable_windows"]
+    return (True, None, result)
     return (False, None, None)

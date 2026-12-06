@@ -34,6 +34,8 @@ class RetrievalScope:
     as_of: datetime | None
     room_keys: Mapping[str, str]
     audience_complete: bool = True
+    search_rooms: frozenset[str] | None = None
+    search_dm_rooms: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,12 +146,14 @@ class RetrievalResult:
 class Candidates:
     ids: tuple[str, ...] = ()
     outside_window: bool = False
+    cause: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class FreshCandidates:
     links: tuple[tuple[str, str], ...] = ()
     outside_window: bool = False
+    cause: str | None = None
 
 
 class RetrievalUnavailableError(Exception):
@@ -163,7 +167,9 @@ class ScopedGraph(Protocol):
 
     async def vector(self, vector: list[float]) -> Candidates: ...
 
-    async def walk_neighbours(self, graph_id: str, seen: frozenset[str]) -> Candidates: ...
+    async def walk_frontier(
+        self, frontier: tuple[str, ...], seen: frozenset[str],
+    ) -> Mapping[str, Candidates]: ...
 
     async def fresh_items(self, distances: Mapping[str, int]) -> FreshCandidates: ...
 

@@ -12,13 +12,24 @@ import sqlalchemy as sa
 from nora.domain.lineage import ROW, Lineage, LineageEntry
 from nora.domain.observations import Observation, Operation, PollPayload, SourceScope
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, NORA_ACT_OUTCOME
+from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
+    ENTITY,
+    INTENTION,
+    NORA_ACT,
+    NORA_ACT_OUTCOME,
+    REGISTRY,
+)
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.schema import (
     MESSAGES,
     PLATFORM_OBJECT_STATE,
+    PRESENCE_DERIVED_PLACES,
+    PRESENCE_OCCUPANCY,
+    ROLLUP_BUILD,
     ROLLUP_OUTING,
     ROW_HISTORY,
     SOCIAL_ITEM,
@@ -26,8 +37,11 @@ from nora.infra.sql.schema import (
 )
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.condition_sources import ConditionSources
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.acts import Outcome, Verdict
+from nora.memory.domain.conditions import Predicate
 from nora.memory.wire import condition_matcher
+from nora.subject import sandbox_as_of
 from tests.infra.test_act_envelope import _act
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_item_registration import (
@@ -208,6 +222,64 @@ async def _head(engine, operation: Operation, state: str):
     return head
 
 
+@pytest.mark.parametrize("mode", ["live", "restored"])
+@pytest.mark.parametrize("witness", ["message", "aggregate", "act", "act-outcome", "health"])
+async def test_forgotten_witness_cannot_settle_condition(
+    engine, clean_pg_url, pg_template, mode, witness,
+):
+    await _health(engine, "signal", "up")
+    if witness in {"message", "health"}:
+        text = "Generated acceptance to forget."
+        await _intention(engine, "waiting", "identity_event", {
+            "identity_id": _PERSON, "platform": "signal", "room": _ROOM, "text": text,
+        })
+        registration = _registration()
+        store = SqlRecordStore(engine, registration=registration)
+        message = replace(_Writer(engine, registration)._message(), body=text)
+        native = await store.append(message=message, person_id=_PERSON)
+        if witness == "message":
+            graph_id = (await _rows(engine, MESSAGES))[native]["graph_id"]
+        else:
+            (health,) = (await _rows(engine, SOURCE_HEALTH)).values()
+            graph_id = health["graph_id"]
+    elif witness == "aggregate":
+        head = await _head(engine, "create", "closed")
+        graph_id = head["graph_id"]
+        await _intention(engine, "waiting", "predicate", {
+            "graph_id": graph_id, "path": ["source_state", "state"], "equals": "closed",
+        })
+    else:
+        act = _platform_act()
+        act = replace(act, authority=replace(act.authority, unit=_UNIT, intention="waiting"))
+        store = SqlActStore(engine, _registration())
+        await _intention(engine, "waiting", "act_event", {"act_id": act.identity.id})
+        assert await store.reserve(act)
+        await store.observe(act, Outcome("done"))
+        table = NORA_ACT if witness == "act" else NORA_ACT_OUTCOME
+        (event,) = (await _rows(engine, table)).values()
+        graph_id = event["graph_id"]
+
+    async with engine.connect() as conn:
+        cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    await intake.forget(unit=_UNIT, author=_PERSON, targets=(graph_id,), at=_AT)
+
+    async def check(read_engine):
+        await condition_matcher(read_engine).run_once()
+        assert await _endings(read_engine) == {"waiting": None}
+        assert await _edges(read_engine) == {}
+
+    if mode == "live":
+        await check(engine)
+    else:
+        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+            held = create_sql_engine(url)
+            try:
+                await check(held)
+            finally:
+                await held.dispose()
+
+
 @pytest.mark.parametrize(
     ("role", "ending"), [("done", "achieved"), ("drop", "dropped"), ("holds", "ceased")],
 )
@@ -291,21 +363,64 @@ async def test_done_wins_and_unhealthy_or_absent_health_is_unknown(engine):
     assert await _endings(engine) == {"waiting": "achieved"}
 
 
-async def test_social_aggregate_resolves_the_lineage_subjects_live_network(engine):
-    lineage = Lineage.of({ROW: [LineageEntry(kind="social", subject=_PERSON)]})
+@pytest.mark.parametrize("kind", ["presence", "social"])
+async def test_aggregate_condition_sources_do_not_use_forgotten_inputs(engine, kind):
+    lineage = Lineage.of({ROW: [LineageEntry(kind=kind, subject=_PERSON)]}).to_json()
+    registration = _registration()
     async with engine.begin() as conn:
-        registration = _registration()
-        for network, subject in (("instagram", _PERSON), ("threads", "generated-other-person")):
-            planes = await registration.planes(conn, SOCIAL_ITEM, unit=_UNIT, occurred_at=_AT)
+        build = await conn.scalar(ROLLUP_BUILD.insert().values(
+            code_version="generated", params_sha256="", status="current",
+        ).returning(ROLLUP_BUILD.c.id))
+        if kind == "social":
+            source = await registration.planes(conn, SOCIAL_ITEM, unit=_UNIT, occurred_at=_AT)
             await conn.execute(sa.insert(SOCIAL_ITEM).values(
-                network=network, item_id=f"generated-{network}", person=subject,
-                account=f"generated-{network}-account", source_kind="post", taken_at=_AT,
-                seen_at=_AT, origin="poll", **planes,
+                network="instagram", item_id="generated-instagram", person=_PERSON,
+                account="generated-account", source_kind="post", taken_at=_AT,
+                seen_at=_AT, origin="poll", **source,
             ))
-        sources = await ConditionSources(conn).aggregate_sources(
-            ROLLUP_OUTING, {"unit": _UNIT, "build_lineage": lineage.to_json()},
-        )
-    assert sources == {("social.instagram", "")}
+            table = ROLLUP_OUTING
+            values: dict[str, object] = {
+                "persons": [_PERSON], "lat": 1.0, "lng": 1.0, "valid_from_ms": _MS - 1,
+                "valid_to_ms": _MS - 1, "as_of_ms": _MS,
+            }
+            expected = {("social.instagram", "")}
+        else:
+            source = {"graph_id": "generated-condition-place", "unit": _UNIT}
+            await conn.execute(REGISTRY.insert().values(
+                id=source["graph_id"], unit=_UNIT, kind="aggregate",
+                table_name=PRESENCE_DERIVED_PLACES.name,
+            ))
+            place_id = await conn.scalar(PRESENCE_DERIVED_PLACES.insert().values(
+                subject_id=_PERSON, circle_id="generated-circle", lat=1.0, lng=1.0,
+                radius_m=20.0, source_kind="home", place_confidence=1.0,
+                first_seen_ts=_MS, last_seen_ts=_MS, build_id=build, build_lineage=lineage,
+                **source,
+            ).returning(PRESENCE_DERIVED_PLACES.c.id))
+            table = PRESENCE_OCCUPANCY
+            values = {"subject_id": _PERSON, "place_id": place_id, "hour_of_week": 0,
+                      "updated_ts": _MS}
+            expected = {("presence", "generated-circle")}
+        graph_id = "generated-condition-aggregate"
+        await conn.execute(REGISTRY.insert().values(
+            id=graph_id, unit=_UNIT, kind="aggregate", table_name=table.name,
+        ))
+        await conn.execute(table.insert().values(build_id=build, build_lineage=lineage,
+                                                 unit=_UNIT, graph_id=graph_id, **values))
+        condition = Predicate(graph_id, ("id",), 1)
+        intention = {"unit": _UNIT}
+        resolver = ConditionSources(conn)
+        assert await resolver.resolve(intention, condition) == expected
+        acquired = await resolver.aggregate(_UNIT, graph_id)
+        assert acquired is not None
+
+    await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+        unit=_UNIT, author=_PERSON, targets=(source["graph_id"],), at=_AT,
+    )
+    async with engine.connect() as conn:
+        resolver = ConditionSources(conn)
+        # Source resolution must recheck availability even after the aggregate was acquired.
+        assert await resolver.aggregate_sources(*acquired) == set()
+        assert await resolver.resolve(intention, condition) == set()
 
 
 async def test_deadline_and_untyped_intentions_are_left_for_verify(engine):

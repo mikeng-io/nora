@@ -36,8 +36,11 @@ def _available(now: datetime | None, *where: sa.ColumnElement[bool]) -> sa.Selec
     available = (sa.select(*S, C.attempts)
             .select_from(GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH))
             .where(S.kind != "intention_due",
+                   ~sa.func.nora_graph_revoked(S.unit, S.graph_id),
                    sa.or_(C.state.is_(None), C.state == "released"), *where))
-    return available if now is None else available.where(S.eligible_at <= now)
+    if now is None:
+        return available
+    return available.where(S.eligible_at <= now)
 
 
 def _stimulus(row: Any) -> GraphStimulus:

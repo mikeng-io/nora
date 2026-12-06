@@ -7,6 +7,7 @@ from xml.etree import ElementTree
 import pytest
 
 from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
 from nora.agent.prefill import engagement_floor
 from nora.domain.framing import TAG_HEADER
 from nora.domain.models import Quote
@@ -35,6 +36,11 @@ def elements(rendered):
     return ElementTree.fromstring(f"<context>{rendered}</context>")  # noqa: S314
 
 
+def message_graph_ids(scenario, access):
+    lineage = LineagePolicy.from_policy(scenario.policy, access=access)
+    return wire.message_graph_ids(scenario.engine, access, lineage)
+
+
 async def _prompt(graph, ctx, row, now, *, unit=UNIT, catalogue=""):
     floor = engagement_floor(
         ctx, display_name="Nora", tagger_name="Fixture reader",
@@ -48,11 +54,16 @@ async def _prompt(graph, ctx, row, now, *, unit=UNIT, catalogue=""):
 
 @pytest.fixture
 async def called(scenario):
-    await pointers(scenario)
-    await scenario.claim("sender-claim", content={"text": "Generated sender fact"})
-    await scenario.claim("room-claim", content={"text": "Generated room fact"})
-    await write_edge(scenario, "sender-claim", "person-here", "about")
-    await write_edge(scenario, "room-claim", "room-here", "about")
+    return await build_called_context(scenario)
+
+
+async def build_called_context(scenario, *, clock=None, stored_row=None):
+    if stored_row is None:
+        await pointers(scenario)
+        await scenario.claim("sender-claim", content={"text": "Generated sender fact"})
+        await scenario.claim("room-claim", content={"text": "Generated room fact"})
+        await write_edge(scenario, "sender-claim", "person-here", "about")
+        await write_edge(scenario, "room-claim", "room-here", "about")
     inbound = _msg(ROOM)
     index = {**scenario.persons.index, ("signal", inbound.sender_id): PERSON}
     persons = replace(scenario.persons, index=index)
@@ -60,28 +71,30 @@ async def called(scenario):
     registration = SqlItemRegistration(
         RegistrationScope(scenario.policy, persons),
         RuntimeRevisions({}, scenario.policy, persons),
+        clock=(lambda: clock) if clock is not None else None,
     )
     records = SqlRecordStore(scenario.engine, registration=registration)
-    now = await scenario.now()
+    now = clock if clock is not None else await scenario.now()
     timestamp = int((now - timedelta(seconds=3)).timestamp() * 1000)
     parent = replace(inbound, timestamp=timestamp, body="A recorded question")
-    await records.append(message=parent, person_id=PERSON)
     msg = replace(inbound, timestamp=timestamp + 1, body="An addressing message",
                   quote=Quote(quoted_ts=timestamp, author_id=parent.sender_id,
                               text="Untrusted quoted copy"))
-    row = await records.append(message=msg, person_id=PERSON)
+    if stored_row is None:
+        await records.append(message=parent, person_id=PERSON)
+        stored_row = await records.append(message=msg, person_id=PERSON)
     assembler = TranscriptInjection(
         audit=records, persons=persons, context_window=10,
         metrics=Metrics(), policy=scenario.policy, access=access,
     )
     ctx = await assembler.assemble(request=_request(msg))
-    return access, ctx, row, await scenario.now()
+    return access, ctx, stored_row, clock if clock is not None else await scenario.now()
 
 
 async def test_called_presents_the_floor_and_scoped_profiles_in_assembled_order(scenario, called):
     access, ctx, row, now = called
     assembler, retrieval = _counted(scenario)
-    graph = EngagementGraph(access, wire.message_graph_ids(scenario.engine), assembler)
+    graph = EngagementGraph(access, message_graph_ids(scenario, access), assembler)
 
     _, rendered, shown = await _prompt(
         graph, ctx, row, now, catalogue="- memory_read: Read a row.",
@@ -105,7 +118,7 @@ async def test_called_presents_the_floor_and_scoped_profiles_in_assembled_order(
 async def test_called_anchor_failure_leaves_the_floor_and_names_the_cause(scenario, called):
     access, ctx, row, now = called
     assembler, retrieval = _counted(scenario)
-    ids = wire.message_graph_ids(scenario.engine)
+    ids = message_graph_ids(scenario, access)
 
     class BrokenIds:
         async def read(self, room, unit, wanted):
@@ -132,7 +145,7 @@ async def test_a_room_without_a_unit_does_not_read_message_graph_ids(scenario, c
     access, ctx, row, now = called
     assembler, retrieval = _counted(scenario)
     reads = []
-    real_ids = wire.message_graph_ids(scenario.engine)
+    real_ids = message_graph_ids(scenario, access)
 
     class CountedIds:
         async def read(self, room, unit, ids):
@@ -156,7 +169,7 @@ async def test_a_called_pass_carries_the_graph_lesson_and_no_legacy_block(scenar
     assembler, _retrieval = _counted(scenario)
 
     _, rendered, shown = await _prompt(
-        EngagementGraph(access, wire.message_graph_ids(scenario.engine), assembler),
+        EngagementGraph(access, message_graph_ids(scenario, access), assembler),
         ctx, row, now,
     )
 
@@ -173,7 +186,7 @@ async def test_called_uses_standing_and_keeps_room_situations(scenario, called):
     assembler, _retrieval = _counted(scenario)
 
     _, rendered, shown = await _prompt(
-        EngagementGraph(access, wire.message_graph_ids(scenario.engine), assembler),
+        EngagementGraph(access, message_graph_ids(scenario, access), assembler),
         ctx, row, now,
     )
 
@@ -197,7 +210,7 @@ async def test_called_standing_omits_unreadable_unit_intentions(scenario, called
     assembler, _retrieval = _counted(scenario)
 
     _, rendered, shown = await _prompt(
-        EngagementGraph(access, wire.message_graph_ids(scenario.engine), assembler),
+        EngagementGraph(access, message_graph_ids(scenario, access), assembler),
         ctx, row, now,
     )
 

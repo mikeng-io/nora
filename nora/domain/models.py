@@ -284,9 +284,7 @@ class TranscriptRow:
     quoted_ts: int | None = None
     # The raw `messages.media_json` text — a JSON array of the `MediaBlob`s
     # Nora holds for this row, or None when she holds none. Returned as stored,
-    # not as objects: nothing renders it today, and a decoded shape nobody
-    # consumes would be an invented contract. `nora.domain.media` is what a
-    # retrieval tool would decode it through when one exists.
+    # not as objects. Media readers decode it through `nora.domain.media`.
     media_json: str | None = None
     # The raw `messages.external_files_json` text: the file links recognised
     # in this row at ingest, or None. Decoded only by
@@ -325,6 +323,7 @@ class TranscriptRow:
     reactions: RowReactions | None = None
     turn_id: int | None = None
     mention_persons: tuple[str, ...] = ()
+    unit: str | None = None
 
     @property
     def turn_handle(self) -> str | None:
@@ -697,6 +696,7 @@ class UnattributedRow:
     # what a photo showed lives behind a join keyed on this column, not in
     # `body`. Defaulted, so every existing construction stays valid.
     media_json: str | None = None
+    unit: str | None = None
 
 
 @dataclass(frozen=True)
