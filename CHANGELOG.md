@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.40](https://github.com/mikeng-io/nora/compare/v7.21.39...v7.21.40) (2026-12-06)
+
+
+### Maintenance
+
+* **tracing:** shut down exporters before the next test ([4c185af](https://github.com/mikeng-io/nora/commit/4c185af26cea05d9810afd715d7c4ee6acc9bafc))
+
 ## [7.21.39](https://github.com/mikeng-io/nora/compare/v7.21.38...v7.21.39) (2026-12-06)
 
 
