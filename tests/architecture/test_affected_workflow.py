@@ -85,6 +85,11 @@ def test_python_jobs_set_up_through_the_shared_action():
     for name in ("affected-plan", "affected-shard"):
         steps = JOBS[name]["steps"]
         assert {"uses": "./.github/actions/setup-python-env"} in steps, name
+    judge = JOBS["acceptance"]["steps"]
+    setup = {"uses": "./.github/actions/setup-python-env", "with": {"venv-on-path": "true"}}
+    assert judge.index(setup) < next(
+        index for index, step in enumerate(judge) if "run" in step
+    ), "the verdict runs in the pinned environment"
     assert "astral-sh/setup-uv" not in SOURCE and "uv sync" not in SOURCE
     runs = [step["run"] for step in JOBS["acceptance"]["steps"] if "run" in step]
     assert runs == ["python3 -m scripts.ci_plan verify affected"]
