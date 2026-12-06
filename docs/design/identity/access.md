@@ -30,7 +30,7 @@ same registry give the same answer in either store.
 
 | part | is |
 |---|---|
-| **subject** | an identity; *anyone*, every sender resolved or not; or a platform role, whoever its roster currently reports holding it |
+| **subject** | an identity, or *anyone*: every sender, resolved or not |
 | **action** | one of the closed set below |
 | **resource** | a registered workspace, unit, space or room |
 | **effect** | allow or deny |
@@ -56,18 +56,18 @@ removes and travels with the statement in a handoff, and it never changes a verd
   space covers every resource beneath it; a whole Discord server is one statement
   on its space.
 - **Deny always wins**, at its resource and below, over any allow from any level.
-- **A closed room takes speak and view only from itself.** A room the registry
-  marks closed ([resources](resources.md#settings)) ignores speak and view allows
-  from above; management allows and every deny still reach it. This is how one
-  channel of an open server is narrowed to its own list.
+- **A closed room ignores its space's speak and view.** A channel of a space that
+  the operator also declares with its own list is marked closed
+  ([resources](resources.md#settings)): speak and view allows on the space stop at
+  it, while allows from its unit and workspace, management allows and every deny
+  still reach it. This is how one channel of an open server is narrowed to its own
+  list.
+- **A direct room is sealed.** No statement on the tree reaches it; its identity
+  is its only member ([direct messages](direct-messages.md#ownership)).
 - ***Anyone* is bounded.** It may only be allowed speak or view, never denied, and
   never given `direct` or a management action. An identity's own deny, restriction
   or suspension overrides an *anyone* allow; an unresolved sender matches *anyone*
   statements and nothing else.
-- **A role is evaluated, not copied.** A statement for a platform role applies to
-  whoever the role's roster holds at the time of the check; an incomplete or stale
-  roster is unavailable, never empty.
-
 ### Shorthands
 
 The policy file and the management operations also write shorthands. Each is a
@@ -79,7 +79,7 @@ feeds a verdict.
 | **member** of a room | allow speak and view on that room; a member of a unit, space or workspace gains nothing |
 | **restricted** on a resource | deny every action that resource can carry |
 | **administrator** of a resource | allow the three management actions there, and speak and view when the resource is a room |
-| a room's or space's list of identities | allow speak and view on it to each; a declared room with its own list is also marked closed |
+| a room's or space's list of identities | allow speak and view on it to each; a declared channel of a space with its own list is also marked closed |
 | a room or space open to any sender | allow speak and view on it to *anyone* |
 | the list of identities allowed private conversation | allow `direct` on the primary unit to each |
 
@@ -88,13 +88,13 @@ feeds a verdict.
   unresolved senders too, which widens neither what the room reads nor what it
   discloses.
 - **A platform's roles and rosters are observations.** Nora allows nothing for being
-  a server owner or platform administrator; a role carries only the statements
-  written for it, and removing the role from a person removes them.
+  a server owner, a platform administrator or the holder of a platform role, and no
+  statement names a role.
 - **The model is closed.** A new action, subject, resource kind or shorthand is a
   change to the model in both stores at once, never a rule only one of them knows.
 
 A registered room needs **speak** for Nora to answer a sender there; a
-[direct conversation](direct-messages.md) needs **direct**. Tool use, delivery,
+[direct room](direct-messages.md) needs its identity to be allowed **direct**. Tool use, delivery,
 background work and web reads check current access, not only the inbound gate.
 
 ## One model, two stores

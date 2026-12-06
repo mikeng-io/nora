@@ -66,8 +66,8 @@
 | delivery kind |  |  | [design/agenda/README.md](design/agenda/README.md) |
 | derived document |  |  | [engineering/documents.md](engineering/documents.md) |
 | digital activity |  |  | [design/presence/README.md](design/presence/README.md) |
-| direct conversation | a conversation between Nora and one identity, kept by the primary unit and admitted by the direct action; not a room and not a resource |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | direct message scope |  |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
+| direct room | the sealed room of the primary unit for one identity's private conversation with Nora, owned by that identity and reached by no statement on the tree |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | discord bridge | the process that holds the Discord bot session, its command tree and its member, channel and presence reads |  | [design/platform/discord.md](design/platform/discord.md) |
 | display name | what an account's holder set on their own profile: descriptive and untrusted, shown but never matched, indexed or taken as proof of ownership |  | [design/identity/identity.md](design/identity/identity.md) |
 | DM admission |  |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |

@@ -35,8 +35,9 @@ is present only where policy admits her.
   [identity](../identity/identity.md). A Discord account with no
   identity binding is not admitted, in a room or at any login that relies on
   identity.
-- A direct message is a [direct conversation](../identity/direct-messages.md),
-  with the scope rules in [boundaries](../cognition/boundaries.md).
+- A direct message happens in the identity's
+  [direct room](../identity/direct-messages.md), with the scope rules in
+  [boundaries](../cognition/boundaries.md).
 - Inside an admitted channel Nora behaves as on every platform: everything is
   recorded, she replies when addressed, and the same disclosure and egress
   rules apply.

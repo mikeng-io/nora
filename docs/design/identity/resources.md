@@ -48,7 +48,7 @@ platform adapter   transport for a network: receives, sends, reports health.
 | workspace | an authority scope, never a read boundary | its declared key | declared |
 | unit | the read boundary; one is primary, the rest are affiliates ([graph](../cognition/graph.md)) | its declared key | declared |
 | space | a platform's container of channels; a grant scope, never a read boundary | platform and container id | declared |
-| room | one conversation on one platform ([rooms](rooms.md)) | platform and primary conversation id | declared, or discovered in a space |
+| room | one conversation ([rooms](rooms.md)) | platform and primary conversation id; a direct room, its identity | declared, discovered in a space, or held for an identity allowed `direct` |
 
 - **An address is a kind and a stable key**, never a display name: workspaces and
   units carry the key the operator declared, spaces and rooms their platform's own
@@ -62,10 +62,9 @@ platform adapter   transport for a network: receives, sends, reports health.
   never from a name a caller or a model passes. A channel of a declared space is a
   room of that space even when the operator also declares it, so one channel is
   never two resources.
-- **The primary unit** is a setting of exactly one unit. Its
-  [direct conversations](direct-messages.md) are not resources: each is keyed by its
-  identity and admitted by `direct` alone, and no speak, view or management
-  statement on the tree reaches one.
+- **The primary unit** is a setting of exactly one unit. It holds one sealed
+  [direct room](direct-messages.md) per identity allowed `direct`, keyed on that
+  identity; no statement on the tree reaches a direct room.
 
 ## Declared and discovered
 
@@ -102,7 +101,7 @@ The one setting a verdict reads is a room's **closed** mark.
 |---|---|---|
 | label and description | room, space | the room's address within its unit, and what it is for |
 | conversation ids | room | every platform id the room carries, of which one is primary |
-| closed | room | the room takes speak and view only from its own statements ([access](access.md#evaluation)); set when a declared room carries its own list |
+| closed | room of a space | the room ignores speak and view allows from its space ([access](access.md#evaluation)); set when a channel of a space is also declared with its own list |
 | ambient | room, space | whether an ambient offer may run for unaddressed messages ([loop](../cognition/loop.md)); a space's rooms are mention-only unless the space names them ambient. Every admitted message is recorded either way |
 | relevance gate | room, space | whether the optional relevance gate stands in front of the room's ambient offer ([loop](../cognition/loop.md)); it applies only where the room is ambient |
 | tools | room, space | the tool servers a room may use |
@@ -111,7 +110,7 @@ The one setting a verdict reads is a room's **closed** mark.
 | voice | room | this room receives what is spoken in its server's voice channels; at most one per server |
 | music channel | room | the output-only channel its server's music announcements go to; never a room ([music](../voice/music.md)) |
 | excluded channels | space | channels never registered |
-| primary | unit | the unit that holds direct conversations |
+| primary | unit | the unit that holds the direct rooms |
 
 A space's settings are the defaults of its discovered rooms; a declared room's
 settings are its own.
@@ -119,15 +118,15 @@ settings are its own.
 ## One registry in both backends
 
 The registry is Nora's, and the operator's configuration declares it under either
-backend. The managed backend receives the registry's containment, so its
-inheritance follows the same tree; a grant store never creates a resource or a
-parent of its own.
+backend. The managed backend receives the registry's containment and closed marks,
+so its inheritance follows the same tree; a grant store never creates a resource or
+a parent of its own.
 
 - A statement naming an address the registry has never held is refused, not stored.
 - A parent changes only in the registry: an operator edit for a declared resource,
   the platform's report for a discovered one. Until the managed store reads back
-  the new containment, the resource is unavailable, never denied and never answered
-  from the old parent.
+  the new containment or closed mark, the resource is unavailable, never denied and
+  never answered from the old state.
 
 Workspace structure, a unit's workspace and the primary unit change only at a
 restart ([access](access.md#live-policy-change)).

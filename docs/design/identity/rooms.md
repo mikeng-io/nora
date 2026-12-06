@@ -23,7 +23,8 @@ links:
 
 A room is one [resource](resources.md) kind: one conversation on one platform,
 keyed on its platform and primary conversation id. A platform may change the id
-that arrives (a group upgrade).
+that arrives (a group upgrade). A direct room is the exception: it is keyed on its
+identity and spans that identity's accounts ([direct messages](direct-messages.md)).
 
 - A conversation id belongs to at most one room. A room may carry the old and new
   ids of a migrated chat, so the room does not go silent.
@@ -35,16 +36,16 @@ that arrives (a group upgrade).
   the guards ([boundaries](../cognition/boundaries.md)); a room's transcript is never
   fed into another room.
 - A unit has at most one home room.
-- **A direct message is not a room.** It is a
-  [direct conversation](direct-messages.md) of the primary unit with one identity,
-  read under that unit's rules but never a resource. A **voice channel is a surface of a
-  room**, not a room ([voice](../voice/README.md)).
+- **A direct message happens in a direct room**: a sealed room of the primary unit
+  keyed on one identity ([direct messages](direct-messages.md)). A **voice channel is
+  a surface of a room**, not a room ([voice](../voice/README.md)).
 
 ## Room resolution
 
 A message resolves once, at arrival: its platform and conversation id name its
-room, and the room names its unit. An id no room carries is not a room of any unit,
-and nothing infers one.
+room, and the room names its unit. A direct message resolves through its sender's
+identity to that identity's direct room. An id no room carries is not a room of any
+unit, and nothing infers one.
 
 ## Addressing and relay
 

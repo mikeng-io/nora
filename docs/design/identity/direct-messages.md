@@ -4,7 +4,7 @@ subject: a person's private conversation with Nora across their linked accounts
 owns:
   - direct message scope
   - DM admission
-  - direct conversation: "a conversation between Nora and one identity, kept by the primary unit and admitted by the direct action; not a room and not a resource"
+  - direct room: "the sealed room of the primary unit for one identity's private conversation with Nora, owned by that identity and reached by no statement on the tree"
 area: identity
 links:
   - {to: docs/design/identity/rooms.md, rel: uses}
@@ -14,12 +14,26 @@ links:
 
 # Direct messages
 
-A **direct conversation** is one between Nora and one identity. It belongs to the
-primary unit and reads under that unit's rules, but it is not a room and not a
-[resource](resources.md): it is admitted by `direct` alone, and no speak, view or
-management statement on the tree reaches it. What it reads, what it keeps and what
-may leave it are the rules in [boundaries](../cognition/boundaries.md). This file owns only how a DM is admitted
-and kept continuous across a person's accounts.
+A direct message is a conversation between Nora and one identity. It happens in
+that identity's **direct room**: a registered [room](rooms.md) of the primary unit,
+keyed on the identity rather than a platform chat, so it spans every account the
+identity holds. What it reads, what it keeps and what may leave it are the rules in
+[boundaries](../cognition/boundaries.md). This file owns how a direct room is owned,
+admitted and kept continuous across a person's accounts.
+
+## Ownership
+
+**A direct room is owned by its identity.** Nora is the other party, never a
+subject.
+
+- The identity is its only member: it may speak and view there, and nobody else
+  holds any action on it.
+- It is **sealed**: no statement on the primary unit, its workspace or anywhere
+  else in the tree reaches it, and no unit or workspace administrator manages it.
+- The installation decides only whether it may exist, by allowing or denying
+  [`direct`](access.md) on the primary unit; it never decides what is said in it.
+- What the holder controls stays the holder's: opting a platform out, and asking
+  Nora to forget or dispute something.
 
 ## Admission
 
