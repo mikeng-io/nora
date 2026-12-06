@@ -229,3 +229,5 @@ eval-adversarial-corpora:
 
 eval-gate:
 	uv run python -m evals relevance_gate $(EVAL_GRADING)
+
+# Affected-level evidence: a comment-only Makefile change (NOR-155).
