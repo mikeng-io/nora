@@ -58,8 +58,8 @@ class Identity:
     id: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.id, str) or not self.id.strip():
-            raise ValueError("an identity is named by a non-blank id")
+        if not isinstance(self.id, str) or not self.id.strip() or self.id != self.id.strip():
+            raise ValueError("an identity is named by a non-blank, trimmed id")
 
 
 class Anyone(Enum):
@@ -80,8 +80,8 @@ class ResourceAddress:
     key: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.key, str) or not self.key.strip():
-            raise ValueError("a resource address carries a non-blank key")
+        if not isinstance(self.key, str) or not self.key.strip() or self.key != self.key.strip():
+            raise ValueError("a resource address carries a non-blank, trimmed key")
 
 
 class SourceKind(Enum):
@@ -221,7 +221,7 @@ def evaluate(
         return Verdict.DENIED
     statements = tuple(statements)
     if held.address.kind is ResourceKind.DIRECT_ROOM:
-        return _direct_room_verdict(question, statements, registry)
+        return _direct_room_verdict(question, held, statements, registry)
     if question.action is Action.DIRECT:
         if held.address != registry.primary_unit():
             return Verdict.DENIED
@@ -230,10 +230,16 @@ def evaluate(
 
 
 def _direct_room_verdict(
-    question: Question, statements: tuple[Statement, ...], registry: ResourceRegistry
+    question: Question,
+    held: RegisteredResource,
+    statements: tuple[Statement, ...],
+    registry: ResourceRegistry,
 ) -> Verdict:
+    """Only a direct room registered under the primary unit can admit its identity."""
     owner = registry.direct_room_identity(question.resource)
     if owner is None or question.sender != owner:
+        return Verdict.DENIED
+    if held.parent is None or held.parent != registry.primary_unit():
         return Verdict.DENIED
     if question.action not in ANYONE_ACTIONS:
         return Verdict.DENIED
@@ -249,6 +255,8 @@ def _direct_verdict(
     if sender is None or primary is None or held is None:
         return Verdict.DENIED
     live = _live_lineage(held, registry)
+    if live is None:
+        return Verdict.DENIED
     deny_places = _direct_deny_places(registry) & live
     allowed = False
     for statement in statements:
@@ -269,6 +277,8 @@ def _tree_verdict(
     registry: ResourceRegistry,
 ) -> Verdict:
     reach = _live_lineage(held, registry)
+    if reach is None:
+        return Verdict.DENIED
     allowed = False
     for statement in statements:
         if statement.action is not action or statement.resource not in reach:
@@ -283,17 +293,25 @@ def _tree_verdict(
 
 def _live_lineage(
     held: RegisteredResource, registry: ResourceRegistry
-) -> frozenset[ResourceAddress]:
-    """The resource and its ancestors whose statements apply; a retired ancestor's are inert."""
+) -> frozenset[ResourceAddress] | None:
+    """Its live ancestors, or `None` for a missing parent, a cycle or no parentless workspace."""
     reach: set[ResourceAddress] = set()
     seen: set[ResourceAddress] = set()
-    current: RegisteredResource | None = held
-    while current is not None and current.address not in seen:
+    current = held
+    while True:
+        if current.address in seen:
+            return None
         seen.add(current.address)
         if not current.retired:
             reach.add(current.address)
-        current = registry.lookup(current.parent) if current.parent is not None else None
-    return frozenset(reach)
+        if current.address.kind is ResourceKind.WORKSPACE:
+            return frozenset(reach) if current.parent is None else None
+        if current.parent is None:
+            return None
+        parent = registry.lookup(current.parent)
+        if parent is None:
+            return None
+        current = parent
 
 
 def _covers(statement: Statement, sender: Identity | None) -> bool:
@@ -412,10 +430,12 @@ class Misfit:
 @dataclass(frozen=True)
 class ExactFit:
     """Role listings whose statements are exactly the set, or every misfit when none are.
-    `listings` is empty whenever `misfits` is not."""
+    `listings` is empty whenever `misfits` is not. As in `Expansion`, a listing in
+    `without_private_conversation` gives no `direct` because no unit is primary."""
 
     listings: frozenset[RoleListing]
     misfits: tuple[Misfit, ...]
+    without_private_conversation: frozenset[RoleListing] = frozenset()
 
 
 def fit_role_listings(statements: Iterable[Statement], registry: ResourceRegistry) -> ExactFit:
@@ -448,7 +468,8 @@ def fit_role_listings(statements: Iterable[Statement], registry: ResourceRegistr
         misfits.append(Misfit(MisfitKind.EXTRA_STATEMENT, frozenset({statement})))
     if misfits:
         return ExactFit(frozenset(), tuple(misfits))
-    return ExactFit(frozenset(listings), ())
+    fitted = frozenset(listings)
+    return ExactFit(fitted, (), expand(fitted, registry).without_private_conversation)
 
 
 def _admin_workspace_part(wanted: frozenset[Statement]) -> frozenset[Statement]:
@@ -472,7 +493,7 @@ def _candidate_listings(
         elif isinstance(subject, Identity) and action is Action.DIRECT and resource == primary:
             others.append(PrivateConversationUser(subject))
         elif resource.kind in (ResourceKind.GROUP_ROOM, ResourceKind.SPACE) and (
-            action in ANYONE_ACTIONS
+            action in ANYONE_ACTIONS and registry.lookup(resource) is not None
         ):
             others.append(RoomUser(subject, resource))
     return list(dict.fromkeys(admins + others))

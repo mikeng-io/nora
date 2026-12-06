@@ -69,6 +69,7 @@ from nora.testing.access_conformance import (
 YES, NO = Verdict.ALLOWED, Verdict.DENIED
 LEVELS = (W, U, S, R)
 NO_PRIMARY = tree(primary=None)
+W2 = ResourceAddress(ResourceKind.WORKSPACE, "w2")
 
 
 def _retiring(registry: RegistryDescription, *retired: ResourceAddress) -> RegistryDescription:
@@ -208,6 +209,51 @@ def test_statements_reach_down_and_never_sideways(
     assert evaluate(question, statements, registry) is expected
 
 
+S1 = ResourceAddress(ResourceKind.SPACE, "s1")
+
+
+def _with(*resources: RegisteredResource, primary: ResourceAddress | None = U
+          ) -> RegistryDescription:
+    return RegistryDescription(resources, primary)
+
+
+BROKEN = [
+    ("a room under a missing space, with a workspace deny",
+     (allow(ID_A, Action.SPEAK, R), deny(ID_A, Action.SPEAK, W)), ask(ID_A, Action.SPEAK, R),
+     _with(RegisteredResource(W, None), RegisteredResource(R, S))),
+    ("a room under a missing space, with no deny", (allow(ID_A, Action.SPEAK, R),),
+     ask(ID_A, Action.SPEAK, R), _with(RegisteredResource(W, None), RegisteredResource(R, S))),
+    ("a parent cycle between two spaces", (allow(ID_A, Action.SPEAK, S2),),
+     ask(ID_A, Action.SPEAK, S1),
+     _with(RegisteredResource(W, None), RegisteredResource(S1, S2), RegisteredResource(S2, S1))),
+    ("a primary unit that is its own parent", (allow(ID_A, Action.DIRECT, U),),
+     ask(ID_A, Action.DIRECT, U), _with(RegisteredResource(W, None), RegisteredResource(U, U))),
+    ("an orphan room", (allow(ID_A, Action.SPEAK, R),), ask(ID_A, Action.SPEAK, R),
+     _with(RegisteredResource(W, None), RegisteredResource(R, None))),
+    ("a workspace that has a parent", (allow(ID_A, Action.SPEAK, W),),
+     ask(ID_A, Action.SPEAK, R),
+     _with(*(r for r in TREE.resources if r.address != W), RegisteredResource(W, W2),
+           RegisteredResource(W2, None))),
+    ("direct on a primary unit whose workspace is missing",
+     (allow(ID_A, Action.DIRECT, U), deny(ID_A, Action.DIRECT, W)), ask(ID_A, Action.DIRECT, U),
+     _with(RegisteredResource(U, W))),
+    ("a direct room under a primary unit whose workspace is missing",
+     (allow(ID_A, Action.DIRECT, U), deny(ID_A, Action.DIRECT, W)),
+     ask(ID_A, Action.SPEAK, direct_room(ID_A)),
+     _with(RegisteredResource(U, W), RegisteredResource(direct_room(ID_A), U))),
+]
+
+
+@pytest.mark.parametrize(
+    ("statements", "question", "registry"),
+    [case[1:] for case in BROKEN], ids=[case[0] for case in BROKEN],
+)
+def test_a_broken_lineage_fails_closed(
+    statements: tuple[Statement, ...], question: Question, registry: RegistryDescription
+) -> None:
+    assert evaluate(question, statements, registry) is NO
+
+
 @pytest.mark.parametrize(
     ("action", "allow_at", "deny_at"),
     [(a, x, y) for a in (Action.SPEAK, Action.MANAGE_GRANTS)
@@ -275,6 +321,10 @@ def test_a_direct_room_is_sealed() -> None:
                     (*direct, deny(ID_A, Action.SPEAK, W)), TREE) is YES
     assert evaluate(ask(ID_A, Action.SPEAK, RU), direct, TREE) is NO
     assert evaluate(ask(ID_A, Action.DIRECT, U), (allow(ID_A, Action.SPEAK, U),), TREE) is NO
+    under_affiliate = RegistryDescription(
+        (*tree().resources, RegisteredResource(own, U2)), U)
+    for action in (Action.SPEAK, Action.VIEW):
+        assert evaluate(ask(ID_A, action, own), direct, under_affiliate) is NO
 
 
 def _allows(
@@ -285,7 +335,6 @@ def _allows(
 
 ADMIN_WORKSPACE = (Action.SPEAK, Action.VIEW, Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS,
                    Action.DELEGATE)
-W2 = ResourceAddress(ResourceKind.WORKSPACE, "w2")
 TWO_WORKSPACES = RegistryDescription((*TREE.resources, RegisteredResource(W2, None)), TREE.primary)
 
 
@@ -346,6 +395,31 @@ def test_exact_fit_round_trips_and_names_misfits() -> None:
     assert fit_role_listings(admin_without_direct, TREE).misfits == (
         Misfit(MisfitKind.PARTIAL_LISTING, frozenset(admin_without_direct)),)
 
+    nowhere_space = ResourceAddress(ResourceKind.SPACE, "never-registered")
+    for subject, resource in itertools.product((ID_A, ANYONE), (NOWHERE, nowhere_space)):
+        unregistered = _allows(subject, resource, Action.SPEAK, Action.VIEW)
+        fit = fit_role_listings(unregistered, TREE)
+        assert fit.listings == frozenset(), (subject, resource)
+        assert set(fit.misfits) == {
+            Misfit(MisfitKind.EXTRA_STATEMENT, frozenset({s})) for s in unregistered}
+
+
+def test_exact_fit_names_an_admin_without_private_conversation() -> None:
+    workspace_only = _allows(ID_A, W, *ADMIN_WORKSPACE)
+    fit = fit_role_listings(workspace_only, NO_PRIMARY)
+    assert fit.misfits == ()
+    assert fit.listings == {Admin(ID_A)}
+    assert fit.without_private_conversation == {Admin(ID_A)}
+    assert fit_role_listings(expand([Admin(ID_A)], TREE).statements, TREE
+                             ).without_private_conversation == frozenset()
+
+
+def test_identifiers_are_trimmed() -> None:
+    with pytest.raises(ValueError, match="trimmed id"):
+        Identity(" id-a ")
+    with pytest.raises(ValueError, match="trimmed key"):
+        ResourceAddress(ResourceKind.GROUP_ROOM, " id-a ")
+
 
 def _case_id(case: VerdictCase | RefusalCase) -> str:
     return f"{case.group.name}:{case.name}"
@@ -364,7 +438,8 @@ def test_the_conformance_cases_pass_on_the_domain_evaluator(
 
 
 def test_the_conformance_set_covers_the_design_and_the_proof() -> None:
-    proof = Counter(c.group for c in VERDICT_CASES if c.group not in DESIGN_GROUPS)
+    proof = Counter(c.group for c in VERDICT_CASES
+                    if c.group not in DESIGN_GROUPS | {CaseGroup.BROKEN_LINEAGE})
     assert proof[CaseGroup.PROOF_P1] >= 12
     assert proof[CaseGroup.PROOF_P2] >= 32
     assert proof[CaseGroup.PROOF_P3] >= 7
@@ -386,6 +461,8 @@ def test_the_conformance_set_covers_the_design_and_the_proof() -> None:
     assert verdicts(CaseGroup.UNRESOLVED_SENDER) == {YES, NO}
     assert verdicts(CaseGroup.DIRECT_ROOM) == {YES, NO}
     assert verdicts(CaseGroup.UNREGISTERED_ADDRESS) == {NO}
+    assert verdicts(CaseGroup.BROKEN_LINEAGE) == {NO}
+    assert len([c for c in VERDICT_CASES if c.group is CaseGroup.BROKEN_LINEAGE]) >= 5
     assert any(r.group is CaseGroup.UNREGISTERED_ADDRESS
                and r.expected is StatementRefusal.UNREGISTERED_RESOURCE for r in REFUSAL_CASES)
     for group in DESIGN_GROUPS:

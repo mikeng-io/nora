@@ -66,6 +66,7 @@ class CaseGroup(Enum):
     UNRESOLVED_SENDER = "unresolved sender"
     DIRECT_ROOM = "direct room"
     UNREGISTERED_ADDRESS = "unregistered address"
+    BROKEN_LINEAGE = "broken lineage"
     PROOF_P1 = "P1 allow reaches down, not sideways"
     PROOF_P2 = "P2 deny wins at any level"
     PROOF_P3 = "P3 deny is scoped"
@@ -339,9 +340,36 @@ def _unregistered() -> list[VerdictCase]:
     ]
 
 
+def _broken_lineage() -> list[VerdictCase]:
+    g, held = CaseGroup.BROKEN_LINEAGE, RegisteredResource
+    s1 = ResourceAddress(ResourceKind.SPACE, "s1")
+    w2 = ResourceAddress(ResourceKind.WORKSPACE, "w2")
+    missing_space = RegistryDescription((held(W, None), held(R, S)), U)
+    return [
+        VerdictCase("a room under a missing space is denied despite its allow", g, missing_space,
+                    ask(ID_A, Action.SPEAK, R), _NO,
+                    (allow(ID_A, Action.SPEAK, R), deny(ID_A, Action.SPEAK, W))),
+        VerdictCase("a parent cycle is denied", g,
+                    RegistryDescription((held(W, None), held(s1, S2), held(S2, s1)), U),
+                    ask(ID_A, Action.SPEAK, s1), _NO, (allow(ID_A, Action.SPEAK, S2),)),
+        VerdictCase("a primary unit that is its own parent gives no direct", g,
+                    RegistryDescription((held(W, None), held(U, U)), U),
+                    ask(ID_A, Action.DIRECT, U), _NO, (allow(ID_A, Action.DIRECT, U),)),
+        VerdictCase("an orphan room is denied despite its allow", g,
+                    RegistryDescription((held(W, None), held(R, None)), U),
+                    ask(ID_A, Action.SPEAK, R), _NO, (allow(ID_A, Action.SPEAK, R),)),
+        VerdictCase("a workspace with a parent reaches nothing", g,
+                    RegistryDescription((
+                        *(r for r in TREE.resources if r.address != W),
+                        held(W, w2), held(w2, None)), U),
+                    ask(ID_A, Action.SPEAK, R), _NO, (allow(ID_A, Action.SPEAK, W),)),
+    ]
+
+
 VERDICT_CASES: tuple[VerdictCase, ...] = tuple(
     _p1() + _p2() + _p3() + _p5() + _p6()
     + _role_listings() + _unresolved() + _direct_rooms() + _unregistered()
+    + _broken_lineage()
 )
 
 REFUSAL_CASES: tuple[RefusalCase, ...] = (
