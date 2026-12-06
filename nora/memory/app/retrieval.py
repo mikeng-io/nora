@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -76,6 +77,7 @@ class RetrievalService:
         self, room: ReadingRoom, anchors: RetrievalAnchors, bounds: RetrievalBounds,
         *, concerns: frozenset[str] = frozenset(), as_of: datetime | None = None,
         already_shown: frozenset[str] = frozenset(), now: datetime | None = None,
+        embedding_deadline: float | None = None,
     ) -> RetrievalResult:
         """Return the bounded subgraph that the reading room may see."""
         walk = _Walk(bounds)
@@ -83,7 +85,7 @@ class RetrievalService:
             async with self._reader.open_retrieval(
                 room, concerns, as_of, bounds, now if now is not None else datetime.now(UTC),
             ) as graph:
-                degraded = await self._seed(graph, anchors, walk)
+                degraded = await self._seed(graph, anchors, walk, embedding_deadline)
                 if not walk.distances:
                     return RetrievalResult(
                         "partial" if walk.limits or walk.cause else "nothing_found", bounds,
@@ -123,6 +125,7 @@ class RetrievalService:
 
     async def _seed(
         self, graph: ScopedGraph, anchors: RetrievalAnchors, walk: _Walk,
+        embedding_deadline: float | None,
     ) -> str | None:
         ids = (*anchors.graph_ids, *(h.removeprefix("graph:") for h in anchors.handles
                                      if h.startswith("graph:")))
@@ -141,7 +144,11 @@ class RetrievalService:
         try:
             if self._embedder is None:
                 raise RetrievalUnavailableError("query_embedder_unavailable")
-            vector = await self._embedder.embed_query(query)
+            if (embedding_deadline is not None
+                    and asyncio.get_running_loop().time() >= embedding_deadline):
+                raise TimeoutError
+            async with asyncio.timeout_at(embedding_deadline):
+                vector = await self._embedder.embed_query(query)
         except Exception as exc:
             if not walk.distances:
                 raise RetrievalUnavailableError("query_embedding_failed") from exc
