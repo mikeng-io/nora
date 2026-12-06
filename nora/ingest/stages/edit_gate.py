@@ -24,9 +24,6 @@ has no recorded mentions, and the second call cannot be made honestly. R-5:
 silence beats a wrong answer, and a second reply to a question already
 answered is the wrong answer this rule exists to prevent.
 
-**Never a Relevance Gate candidate.** A non-engaging edit is not new room
-activity, so `relevance_gate` is cleared whatever the policy said — the
-quiescence trigger counts messages, and an edit is not one.
 """
 
 from __future__ import annotations
@@ -46,7 +43,7 @@ async def run(
 ) -> EngageDecision:
     now = await gate_stage.run(message=message, policy=policy, metrics=metrics)
     if not now.engage:
-        return dataclasses.replace(now, relevance_gate=False)
+        return now
     if previous.replies_to_nora:
         return EngageDecision(engage=False, reason="edit_already_addressed")
     if previous.mentions is None:

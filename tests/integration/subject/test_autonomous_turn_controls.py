@@ -93,7 +93,7 @@ def _work(turn: dict[str, Any] | None = None) -> list[dict[str, Any]]:
 def _event(engage: Any = True) -> dict[str, Any]:
     return {"id": "generated-journey-2", "state": "done",
             "admission": {"engage": engage, "reason": "generated",
-                          "relevance_gate": "pass"}}
+                          "ambient": "pass"}}
 
 
 def _ctx(**overrides: Any) -> dict[str, Any]:

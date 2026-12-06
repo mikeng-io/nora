@@ -358,14 +358,6 @@ class CausalProtocol:
                 and "<law_rules " in user
             ):
                 return "doctrine_check", completion(model, '{"verdict":"consistent"}')["response"]
-            if (
-                model == endpoint("relevance_gate", self.cfg.relevance_gate.model)[2]
-                and "<transcript " in user
-                and '"relevance_score":' in user
-            ):
-                return "relevance_gate", completion(
-                    model, '{"verdict":"no_go","relevance_score":0}'
-                )["response"]
         return None
 
     def answer(self, body):
@@ -403,8 +395,6 @@ class CausalProtocol:
                 raise UnmatchedError("mismatched_shape", f"{model} request is not streamed")
             occasion, response = self.result(body)
             return True, occasion, response
-        if model == self.cfg.relevance_gate.model:
-            raise UnmatchedError("unsupported_occasion", "relevance_gate")
         raise UnmatchedError("unknown_model", repr(model))
 
     def dispatch(self, body: dict) -> tuple[int, dict]:

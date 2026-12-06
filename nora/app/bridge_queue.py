@@ -39,6 +39,7 @@ from nora.access import IdentityAccess
 from nora.app.bridge_obligations import enqueue_downstream
 from nora.app.bridge_payloads import (
     _decision_dict,
+    _decision_from_dict,
     _link,
     _now_ms,
     _payload_trace,
@@ -48,7 +49,7 @@ from nora.app.bridge_payloads import (
 )
 from nora.domain.actions import ActionOwner
 from nora.domain.observations import SourceScope
-from nora.domain.ports import EngageDecision, EngagementRequest
+from nora.domain.ports import EngagementRequest
 from nora.infra.sql.bridge_store import (
     WORK_TERMINAL,
     BridgeWork,
@@ -397,14 +398,13 @@ class WorkRunner:
     def __init__(self, *, store: SqlBridgeStore, redis: aioredis.Redis,
                  ingest: Any, engagement: Any, slots: Any,
                  db_locks: DbSpeakingLocks,
-                 adapters: dict[str, Any], gate: Any = None, metrics: Any = None,
-                 participation: Any = None, debrief: Any = None,
+                 adapters: dict[str, Any], metrics: Any = None,
+                 debrief: Any = None,
                  instance: str | None = None, lease_seconds: int = 300,
                  allowlist: Any = None, persons: Any = None,
-                 fire_speak: Any = None, participation_state: Any = None, observations: Any = None,
+                 observations: Any = None,
                  onboarding: Any = None, access: Any = None, room_command: Any = None,
-                 live_platforms: Callable[[], frozenset[str]] | None = None,
-                 domain_now_ms: Callable[[], int] | None = None) -> None:
+                 live_platforms: Callable[[], frozenset[str]] | None = None) -> None:
         self._store = store
         self._live_platforms = live_platforms  # claim only live platforms' rows
         self._redis = redis
@@ -414,9 +414,7 @@ class WorkRunner:
         self._slots = slots            # the SHARED in-memory ConversationSlots
         self._db_locks = db_locks      # the cross-process speaking half
         self._adapters = adapters
-        self._gate = gate            # RelevanceGate | None (participation eval)
         self._metrics = metrics
-        self._participation = participation  # ParticipationTrigger | None
         self._debrief = debrief              # Callable(trace_payload) | None
         # The CURRENT policy + identity truth, consulted by deferred effects:
         # an obligation enqueued under a policy that has since moved must fail
@@ -425,14 +423,11 @@ class WorkRunner:
         self._access = access or (         # IdentityAccess: managed live, file facade
             IdentityAccess.for_files(persons, allowlist)
             if persons is not None else None)
-        self._fire_speak = fire_speak      # FirePath.speak bound method | None
-        self._participation_state = participation_state  # cursor store | None
         # The typed platform-observation Record (`ObservationStore`): where
         # v2 envelope sidecars and observation-only events persist. `None`
         # retains an observation as a failure, never drops it silently.
         self._observations = observations
         self._onboarding = onboarding
-        self._domain_now_ms = domain_now_ms or _now_ms
         self._owner = instance or f"nora-{uuid.uuid4().hex[:8]}"
         self._lease = lease_seconds
         self._stop = asyncio.Event()
@@ -522,7 +517,7 @@ class WorkRunner:
 
     async def _execute(self, work: Any) -> None:
         key = (work.platform, work.conversation_id)
-        if work.kind in ("turn", "participation_fire"):
+        if work.kind == "turn":
             key = self._slots.key(key)
         attempt_id = bt.attempt_identity(work.id, work.generation)
         carrier = _payload_trace(work.payload)
@@ -629,10 +624,6 @@ class WorkRunner:
             finally:
                 await self._db_locks.release(key)
                 self._slots.release_and_dispatch(key)
-        elif work.kind == "participation":
-            await self._run_participation(work)
-        elif work.kind == "participation_fire":
-            await self._run_participation_fire(work, key)
         elif work.kind == "stimulus":
             await self._run_stimulus(work)
         elif work.kind == "receipt":
@@ -661,7 +652,7 @@ class WorkRunner:
             await asyncio.sleep(interval)
             if not await self._renew_lease(work):
                 raise _LeaseLostError(work.id)
-            if (work.kind in ("turn", "participation_fire")
+            if (work.kind == "turn"
                     and not await self._db_locks.lock_alive(key)):
                 raise _LeaseLostError(work.id)
 
@@ -814,7 +805,7 @@ class WorkRunner:
                             {"reason": "committed row predates handoff snapshot"}):
                         await self._ack(work)
                     return
-                decision = EngageDecision(**handoff["decision"])
+                decision = _decision_from_dict(handoff["decision"])
                 result_message = message_from_dict(handoff["message"])
                 person = (_person_from_dict(handoff["person"])
                           if handoff.get("person") else None)
@@ -947,7 +938,7 @@ class WorkRunner:
                     conn, envelope.event_id, "done",
                     admission={"engage": decision.engage,
                                "reason": decision.reason,
-                               "relevance_gate": decision.relevance_gate,
+                               "ambient": decision.ambient,
                                # The sidecar's own fate, durable on the
                                # event: a refused/unsupported observation
                                # is a RETAINED failure marker, never a
@@ -969,11 +960,8 @@ class WorkRunner:
                         result={"reason": observation_status})
                 command = await enqueue_downstream(
                     conn, store=self._store, work=work, envelope=envelope,
-                    message=result_message, decision=decision, person=person,
-                    row_id=row_id, absorbed=absorbed, unit=unit,
-                    observation_status=observation_status,
+                    message=result_message, decision=decision, row_id=row_id,
                     room_command=self._room_command,
-                    participation=self._participation,
                     downstream=downstream)
                 # The queued receipt is BRIDGE-owned: the producer emits it
                 # once per canonical event at enqueue, so the app never
@@ -1270,7 +1258,7 @@ class WorkRunner:
         persisted = (work.result or {}).get("admission")
         request = EngagementRequest(
             message=message_from_dict(payload["message"]),
-            decision=EngageDecision(**payload["decision"]),
+            decision=_decision_from_dict(payload["decision"]),
             tag_id=payload["tag_id"],
             # Older work rows default to an ordinary tag.
             occasion=payload.get("occasion", "tag"),
@@ -1325,25 +1313,6 @@ class WorkRunner:
 
     # ---- deferred kinds -----------------------------------------------------
 
-    async def _run_participation(self, work: Any) -> None:
-        """A persisted participation candidate: the durable mark first, then
-        the in-memory note, so a kill between them replays as already-counted
-        rather than as a phantom second member."""
-        if self._participation is None:
-            await self._finish(work, "intentional_skip",
-                               {"reason": "participation off"})
-            return
-        mark = await self._store.mark_candidate(work.id, noted_ms=self._domain_now_ms())
-        if mark != "folded":
-            # A candidate a window already folded must not count again —
-            # membership in two windows is the double-turn the mark guards.
-            # ponytail: a close committing between this read and the count
-            # can still race one in; only during app-replacement overlap, and
-            # the harm is one extra gate evaluation, never a lost candidate.
-            self._participation.note_candidate(
-                work.id, message_from_dict(work.payload["note_message"]))
-        await self._finish(work, "done", {"noted": True, "mark": mark})
-
     def _current_room(self, work: Any, absorbed: bool) -> tuple[Any, str | None]:
         """The deferred-effect permission recheck: `(room, None)` when the
         effect may still run, else `(None, reason)`. The message must have
@@ -1366,121 +1335,6 @@ class WorkRunner:
 
     async def _run_stimulus(self, work: Any) -> None:
         await self._finish(work, "intentional_skip", {"reason": "stimulus off"})
-
-    async def _run_participation_fire(self, work: Any, key: tuple[str, str]) -> None:
-        """The claimed window turn: persisted admission first, then the same
-        slot/lock/cooldown/speak sequence the live trigger runs — owned by the
-        work's generation so a kill can never orphan it."""
-        from nora.app.fire import SENT, SILENT, participation_occasion
-
-        if self._participation is None or self._fire_speak is None:
-            await self._finish(work, "failed_retained",
-                               {"reason": "fire collaborator missing"})
-            return
-        owner = ActionOwner(kind="work", id=f"w-{work.id}",
-                            generation=work.generation)
-        prior = await self._store.owner_actions("work", f"w-{work.id}")
-        if any(a["state"] in ("started", "confirmed", "uncertain")
-               for a in prior):
-            if await self._finish(
-                    work, "uncertain",
-                    {"reason": "prior attempt started an action"}):
-                await self._ack(work)
-            return
-        persisted = (work.result or {}).get("admission")
-        if persisted is None:
-            # The gate runs ONCE and its verdict is committed before any
-            # effect: a kill between admission and speak resumes with the
-            # same answer, never a second model call.
-            admitted, score, verdict = await self._participation.admitted(
-                work.platform, work.conversation_id)
-            async with self._store._engine.begin() as conn:
-                await self._store.record_admission(
-                    conn, work.id, generation=work.generation,
-                    admission={"admitted": admitted, "score": score,
-                               "verdict": verdict})
-            persisted = {"admitted": admitted, "score": score,
-                         "verdict": verdict}
-        admitted = bool(persisted.get("admitted"))
-        score = persisted.get("score")
-        verdict = persisted.get("verdict")
-        if not admitted:
-            # NO-GO or the gate's fail-closed answer: the window was judged,
-            # the turn is legitimately not owed.
-            if await self._finish(work, "intentional_skip",
-                                  {"admission": "no_go"}):
-                await self._ack(work)
-            return
-        if await self._participation.shadow_verdict(
-                platform=work.platform, conversation_id=work.conversation_id,
-                score=score):
-            if await self._finish(work, "done", {"outcome": "shadowed"}):
-                await self._ack(work)
-            return
-        # A tag never waits: busy is an intentional skip (the window is
-        # spent), exactly the live trigger's semantics — not a repark.
-        if not self._slots.try_acquire(key):
-            await self._finish(work, "intentional_skip",
-                               {"reason": "speaking_slot_busy"})
-            return
-        if not await self._db_locks.try_acquire(key):
-            self._slots.release_and_dispatch(key)
-            await self._finish(work, "intentional_skip",
-                               {"reason": "speaking_lock_busy"})
-            return
-        try:
-            if not await self._db_locks.lock_alive(key):
-                raise RuntimeError("speaking lock lost before fire")
-            last_send = (
-                await self._participation_state.last_send_at(
-                    platform=work.platform, conversation_id=work.conversation_id)
-                if self._participation_state is not None else None)
-            now_s = self._domain_now_ms() / 1000.0
-            send_permitted = (
-                last_send is None
-                or now_s - last_send / 1000.0
-                >= self._participation.cooldown_seconds)
-            adapter = self._adapters.get(work.platform)
-            bound = (adapter.bind_owner(owner)
-                     if adapter is not None and hasattr(adapter, "bind_owner")
-                     else adapter)
-            outcome = await self._fire_speak(
-                participation_occasion(
-                    platform=work.platform, conversation_id=work.conversation_id,
-                    conversation_type=work.payload.get("conversation_type",
-                                                       "group"),
-                    relevance_score=score),
-                send_permitted=send_permitted,
-                gate_verdict=verdict, gate_score=score,
-                adapter=bound)
-            if outcome == SENT:
-                # The send and the cooldown cursor retire together; the in-
-                # memory mirror follows the committed write.
-                async with self._store._engine.begin() as conn:
-                    await self._store.send_cursor_upsert(
-                        conn, platform=work.platform,
-                        conversation_id=work.conversation_id,
-                        at_ms=self._domain_now_ms())
-                    ok = await self._store.finish_work(
-                        conn, work.id, generation=work.generation,
-                        state="done", result=self._attempt_patch(
-                            work, "done", {"outcome": "sent"}))
-                if ok:
-                    self._participation.mark_sent((work.platform, work.conversation_id))
-                    self._emit_terminal(work, "done")
-                    await self._ack(work)
-            else:
-                # Healthy silence completes; a failed turn stays retained
-                # without blindly repeating model work or spending cooldown.
-                state = "done" if outcome == SILENT else "failed_retained"
-                result = {"outcome": outcome}
-                if state == "failed_retained":
-                    result["reason"] = outcome
-                if await self._finish(work, state, result):
-                    await self._ack(work)
-        finally:
-            await self._db_locks.release(key)
-            self._slots.release_and_dispatch(key)
 
     async def _run_receipt(self, work: Any) -> None:
         """Legacy obligation rows only — the queued receipt is BRIDGE-owned

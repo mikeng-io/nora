@@ -546,7 +546,7 @@ async def test_span_parity(case, evidence_root):
 
 @pytest.mark.asyncio
 async def test_wire_custody_records_final_body_and_each_physical_attempt(evidence_root):
-    from nora.app.raw_clients import _RelevanceGateModelClient
+    from nora.app.raw_clients import _StructuredCompletionClient
 
     wire_bodies = []
 
@@ -565,7 +565,7 @@ async def test_wire_custody_records_final_body_and_each_physical_attempt(evidenc
                 base_url="https://generated.invalid/v1", api_key="generated",
                 http_client=transport)
             client.max_retries = 1
-            raw = _RelevanceGateModelClient(
+            raw = _StructuredCompletionClient(
                 client=client, model="generated-model", max_tokens=100, temperature=0,
                 timeout_seconds=5, reasoning_effort="none")
             try:
@@ -775,8 +775,8 @@ async def test_failed_http_attempt_keeps_status_type_and_body(evidence_root):
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
             client = factory.create_client(base_url="https://generated.invalid/v1",
                                            api_key="generated", http_client=transport)
-            from nora.app.raw_clients import _RelevanceGateModelClient
-            raw = _RelevanceGateModelClient(client=client, model="generated-model",
+            from nora.app.raw_clients import _StructuredCompletionClient
+            raw = _StructuredCompletionClient(client=client, model="generated-model",
                                            max_tokens=10, temperature=0, timeout_seconds=5,
                                            reasoning_effort="none")
             with pytest.raises(BadRequestError, match="generated bad request"):

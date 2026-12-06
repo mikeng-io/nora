@@ -60,7 +60,7 @@ def arm(tmp_path):
             del by_corpus["beta"]
         plan = Plan(
             schema_version=2, subject_sha=sha,
-            subject_pins=SubjectPins(relevance_gate=False, participation=fault == "pins"),
+            subject_pins=SubjectPins(participation=fault == "pins"),
             lock_hash="4" * 64 if fault == "lock" else LOCK,
             source_cut=CUT.model_copy(update={"watermark_ms": 43}) if fault == "source" else CUT,
             budget=Budget(estimated_requests=6, max_requests=8, max_output_tokens=100),

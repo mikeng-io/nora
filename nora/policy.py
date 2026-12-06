@@ -27,7 +27,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from nora.domain.ports import ChannelDirectory
 from nora.domain.self_presence import PLATFORM_NAMES
@@ -124,13 +132,8 @@ class Conversation:
     # in the destination independently: the unit bounds WHICH rooms may
     # ever be paired, and the persons list still decides who may use the pair.
     unit: str = "nora"
-    # UNPROMPTED-SPEECH TRUST.
-    # Default False: being allowed to ANSWER this room when tagged has never
-    # implied being allowed to speak in it uncalled. `relevance_gate = true` is
-    # the operator saying "the Relevance Gate may consider THIS room's untagged
-    # traffic" — and it still does nothing while `[relevance_gate] enabled =
-    # false` in config.toml (the shipped default).
-    relevance_gate: bool = False
+    # Ambient grant for a room or for every admitted channel of a guild.
+    ambient: bool = False
     # Room-scoped reads use one room's roster and location policy. The home
     # room binds unit-scoped Cognition work to a room. Each unit may name
     # at most one home room.
@@ -189,7 +192,7 @@ class Conversation:
     #
     # An announcement destination is an OUTBOUND target, not a conversation.
     # A `[[conversations]]` entry is a bundle of answers ABOUT PEOPLE —
-    # `persons`, `unit`, `location`, `relevance_gate`, `proactive`,
+    # `persons`, `unit`, `location`, `ambient`, `proactive`,
     # `home_room` — and every one of them is meaningless for a channel that is
     # written to and never read. Listing one means inventing trust answers
     # about a non-conversation and makes Nora RECORD whatever else is said
@@ -214,8 +217,8 @@ class Conversation:
     # `[[conversations]]` entry names the GUILD, and every room-channel the
     # platform knows becomes a room of the entry's `unit`, discovered at
     # runtime through `Policy._channels` — never written into the file.
-    # `persons`/`tools`/`location`/`unit`/`relevance_gate`/`description`
-    # apply to every channel it expands into; `ignore`/`ambient` name
+    # `persons`/`tools`/`location`/`unit`/`description`
+    # apply to every channel it expands into; `ignore`/`ambient_channels` name
     # channels by NAME. The entry itself is never a room (`ids` and
     # `primary_id` stay empty); the synthesized rooms carry `discovered`.
     guild: str = ""
@@ -223,12 +226,10 @@ class Conversation:
     # server entry never admits — Discord's own names, so the operator never
     # copies a channel id into policy.toml. Only meaningful on a guild entry.
     ignore: frozenset[str] = frozenset()
-    # Channel NAMES admitted AMBIENT: `relevance_gate` is set on their
-    # synthesized rooms exactly as a static room's `relevance_gate = true`
-    # opted it in. Every other channel of the entry is MENTION-ONLY.
-    ambient: frozenset[str] = frozenset()
+    # Channel names that get the ambient grant on a guild entry.
+    ambient_channels: frozenset[str] = frozenset()
     # This room was EXPANDED from a server entry at runtime rather than
-    # listed in the file. Paired with `relevance_gate` it decides `absorbed`
+    # listed in the file. Paired with `ambient` it decides `absorbed`
     # — a static room is always absorbed; a discovered one only when it is
     # ambient.
     discovered: bool = False
@@ -239,10 +240,10 @@ class Conversation:
 
         A listed room is always absorbed (stimulated, folded):
         listing it was the opt-in. A discovered channel is absorbed only when
-        the entry's `ambient` names it — mention-only is the server-entry
+        it has the ambient grant. Mention-only is the server-entry
         default, so an undiscovered-by-name channel records and answers tags
         but is never absorbed into memory or background passes."""
-        return not (self.discovered and not self.relevance_gate)
+        return not self.discovered or self.ambient
 
 
 class _NoChannels:
@@ -373,13 +374,13 @@ class Policy:
         if self._collides(entry, channel_id, name, channels):
             self._log_once(entry, channel_id, "label-collision")
             return None
-        ambient = entry.relevance_gate or _fold(name) in {_fold(n) for n in entry.ambient}
+        ambient = entry.ambient or _fold(name) in {_fold(n) for n in entry.ambient_channels}
         cid = f"{entry.guild}/{channel_id}"
         return Conversation(
             platform=entry.platform, ids=frozenset({cid}),
             persons=entry.persons, label=name, tools=entry.tools,
             location=entry.location, primary_id=cid, unit=entry.unit,
-            relevance_gate=ambient, description=entry.description,
+            ambient=ambient, description=entry.description,
             discovered=True,
         )
 
@@ -583,15 +584,7 @@ class _PermissivePolicy(Policy):
         convo = Conversation(
             platform=platform, ids=frozenset({conversation_id}), persons=None,
             primary_id=conversation_id,
-            # Opted IN to the Relevance Gate:
-            # the offline/eval harnesses this policy exists for must be able to
-            # drive the gate — an untagged message reaching
-            # `RelevanceGatePolicy` here marks `EngageDecision.relevance_gate`
-            # exactly as an opted-in production room's would. Inert everywhere
-            # else: the verdict only matters when a harness has ALSO wired a
-            # `RelevanceGatePolicy` into its engage chain, which nothing does
-            # by default.
-            relevance_gate=True,
+            ambient=True,
         )
         self._seen[key] = convo
         return convo
@@ -636,11 +629,11 @@ class _ConversationEntry(BaseModel):
     # A WHOLE DISCORD SERVER, by its one guild id. Every room-channel of the
     # guild becomes a room of this entry's `unit` at runtime — the file never
     # names a channel id. `ignore`/`ambient` then name channels by NAME:
-    # ignored channels are never admitted; ambient ones get the entry's own
-    # `relevance_gate` opt-in regardless of it. Discord only; a snowflake.
+    # ignored channels are never admitted. Discord only; a snowflake.
     guild: str | None = None
     ignore: list[str] = Field(default_factory=list)
-    ambient: list[str] = Field(default_factory=list)
+    # On a guild, true grants every admitted channel; a list grants named channels.
+    ambient: StrictBool | list[str] = False
     # Telegram CHANGES chat.id when a group is upgraded to a supergroup,
     # reporting the old id once via migrate_to_chat_id. Without this the
     # allowlist silently stops matching and Nora goes quiet — invisible under
@@ -655,11 +648,6 @@ class _ConversationEntry(BaseModel):
     # See `Conversation.unit` (DEC-105): the social unit this room belongs
     # to. `send_to` may only relay BETWEEN rooms that share it.
     unit: str = "nora"
-    # See `Conversation.relevance_gate`: opts
-    # THIS room into the Relevance Gate's consideration of its untagged
-    # traffic. Default False — the right to speak uncalled is granted per
-    # room, never inherited from being answerable.
-    relevance_gate: bool = False
     # See `Conversation.home_room`: the ONE
     # room of this unit the proactive adaptor stands in. Default False.
     home_room: bool = False
@@ -677,6 +665,13 @@ class _ConversationEntry(BaseModel):
     # operator's own words. Absent is the default — `extra = "forbid"` is in
     # force here, so this entry is what makes the key legal at all.
     description: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _require_ambient_key(cls, data: object) -> object:
+        if isinstance(data, dict) and "relevance_gate" in data:
+            raise ValueError("relevance_gate has been removed; use ambient")
+        return data
 
     @field_validator("music_channel")
     @classmethod
@@ -777,11 +772,7 @@ def load_policy(path: Path, *, channels: ChannelDirectory | None = None) -> Poli
     for entry in parsed.conversations:
         persons = None if entry.persons == EVERYONE else frozenset(entry.persons)
         if entry.guild is not None:
-            # A server entry expands at RUNTIME, so it cannot carry any key
-            # that answers per-room: an `id`/`also_ids` is a room's, `voice`/
-            # `music_channel`/`home_room`/`proactive` each name ONE room's
-            # job a whole server cannot take. Refused, never silently
-            # half-applied — the operator adds a per-channel entry for those.
+            # A server expands at runtime. Single-room jobs require an explicit room.
             if entry.id is not None or entry.also_ids:
                 raise PolicyError(
                     f"{entry.label or entry.guild!r} sets both guild and "
@@ -813,9 +804,11 @@ def load_policy(path: Path, *, channels: ChannelDirectory | None = None) -> Poli
                 platform=entry.platform, ids=frozenset(), persons=persons,
                 label=entry.label, tools=frozenset(entry.tools),
                 location=entry.location, primary_id="", unit=entry.unit,
-                relevance_gate=entry.relevance_gate,
+                ambient=entry.ambient is True,
                 description=entry.description, guild=entry.guild,
-                ignore=frozenset(entry.ignore), ambient=frozenset(entry.ambient),
+                ignore=frozenset(entry.ignore),
+                ambient_channels=frozenset(entry.ambient if isinstance(entry.ambient, list)
+                                           else ()),
             )
             key = (entry.platform, entry.guild)
             if key in by_guild:
@@ -827,7 +820,7 @@ def load_policy(path: Path, *, channels: ChannelDirectory | None = None) -> Poli
             by_guild[key] = convo
             conversations.append(convo)
             continue
-        if entry.ignore or entry.ambient:
+        if entry.ignore or isinstance(entry.ambient, list):
             raise PolicyError(
                 f"{entry.label or entry.id!r} sets ignore/ambient on a "
                 "per-channel entry — those name channels of a server entry. "
@@ -844,7 +837,7 @@ def load_policy(path: Path, *, channels: ChannelDirectory | None = None) -> Poli
             platform=entry.platform, ids=ids, persons=persons, label=entry.label,
             tools=frozenset(entry.tools), location=entry.location,
             primary_id=entry.id, unit=entry.unit,
-            relevance_gate=entry.relevance_gate,
+            ambient=entry.ambient,
             home_room=entry.home_room, proactive=entry.proactive,
             description=entry.description, voice=entry.voice,
             music_channel=entry.music_channel,
@@ -975,7 +968,7 @@ def load_policy(path: Path, *, channels: ChannelDirectory | None = None) -> Poli
         # field rather than a `voice = true`-shaped flag is that an
         # announcement channel is an OUTBOUND target and not a conversation —
         # `[[conversations]]` carries `persons`, `unit`, `location`,
-        # `proactive`, `relevance_gate`, `home_room`, and every one of them is
+        # `proactive`, `ambient`, `home_room`, and every one of them is
         # an answer about people that a write-only channel has no business
         # having. Pointing `music_channel` at a listed room puts the
         # announcements back inside ingest and makes that argument false, so it

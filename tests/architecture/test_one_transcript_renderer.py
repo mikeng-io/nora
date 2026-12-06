@@ -2,7 +2,7 @@
 
 `render_messages` puts each message in its own element, with the handle, the age and the
 speaker as ATTRIBUTES, because the separator has to be something a row's content cannot
-contain — `relevance_gate`'s own rule, which `render_rows` satisfies only by collapsing
+contain — `render_rows` satisfies this only by collapsing
 every body to one line first. A builder still on `render_rows` flattens a member's
 paragraph, list or pasted block into a single line before a model reads it.
 
@@ -49,7 +49,6 @@ _ELEMENT_RENDERERS = ("render_messages", "render_elements", "render_row_window")
 #: **The converted builders.** Module -> what it renders.
 CONVERTED = {
     "nora/agent/prefill.py": "the tag turn's group transcript",
-    "nora/ingest/relevance_gate.py": "the window the gate decides on",
     "nora/engagement/debrief_render.py":
         "the window the fold and the grounding verdict read",
     "nora/language/context_render.py": "shared chronological transcript via render_messages",
@@ -215,7 +214,7 @@ def test_a_transcript_builder_on_render_rows_is_caught():
     offender = ast.parse("def build(rows):\n    return render_rows(rows)\n")
     assert _row_renderers_called(offender) == {"render_rows": 1}
     assert _unclassified({"nora/scratch.py"}) == {"nora/scratch.py"}
-    assert _unclassified({"nora/ingest/relevance_gate.py"}) == set()
+    assert _unclassified({next(iter(CONVERTED))}) == set()
 
 
 @pytest.mark.parametrize("rel", sorted(_OPERATOR_SURFACE))

@@ -9,7 +9,6 @@ CALLS = {"endpoint", "route_model", "model_endpoint"}
 CENSUS = {
     "app/composition_agent.py": {"backend": 1},
     "app/composition_dreamer.py": {"_dreamer_runtime": 1},
-    "app/composition_fire.py": {"build_gate": 1},
     "app/composition_lesson_check.py": {"independent_judge_model": 2},
     "app/composition_media.py": {"_describe_models": 1},
     "app/composition_models.py": {
@@ -26,7 +25,7 @@ CENSUS = {
     "subject/obtain.py": {"model_endpoint": 1},
     "subject/public_summons.py": {"turn": 2},
     "testing/causal_protocol.py": {
-        "CausalProtocol.__init__": 5, "CausalProtocol._other_occasion": 6,
+        "CausalProtocol.__init__": 5, "CausalProtocol._other_occasion": 5,
     },
     "voice/wire.py": {"_speech_formatter": 3},
 }

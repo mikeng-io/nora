@@ -17,7 +17,7 @@ from strands.telemetry import tracer as sdk_telemetry
 from strands.types.exceptions import ContextWindowOverflowException, EventLoopException
 
 from nora.agent import factory
-from nora.app.raw_clients import _RelevanceGateModelClient
+from nora.app.raw_clients import _StructuredCompletionClient
 from nora.subject.sandbox import eval_host_lock
 from tests.integration import eval_observability_env as env
 from tests.integration.eval_observability_env import evidence_root as evidence_root
@@ -137,7 +137,7 @@ async def test_uncaptured_transport_adds_no_text_and_provider_errors_are_safe(ex
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
         client = _client(transport)
         if path.startswith("raw-"):
-            raw = _RelevanceGateModelClient(
+            raw = _StructuredCompletionClient(
                 client=client, model=_MODEL, max_tokens=100, temperature=0,
                 timeout_seconds=5, reasoning_effort="none")
             if path == "raw-success":
@@ -247,7 +247,7 @@ async def test_context_overflow_preserves_caller_and_safe_spans(exporter):
 async def test_raw_failure_retains_the_sdk_end_timestamp(exporter):
     response = httpx.Response(400, json={"error": {"message": _ERROR}})
     async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response)) as transport:
-        raw = _RelevanceGateModelClient(
+        raw = _StructuredCompletionClient(
             client=_client(transport), model=_MODEL, max_tokens=100, temperature=0,
             timeout_seconds=5, reasoning_effort="none")
         with pytest.raises(BadRequestError, match=_ERROR):

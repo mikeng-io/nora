@@ -50,12 +50,13 @@ from nora.platform.bridge.rehydrate import (
     observation_from_dict,
     observation_to_dict,
 )
+from nora.platform.discord.channels import StaticChannelDirectory
 from nora.platform.discord.parser import (
     parse_discord_thread_create,
     parse_discord_thread_delete,
     parse_discord_thread_update,
 )
-from nora.policy import Policy, permissive_policy
+from nora.policy import Policy, load_policy, permissive_policy
 from tests.integration.test_bridge_queue import (
     ACCOUNT,
     CONV,
@@ -466,6 +467,40 @@ async def test_discord_thread_observation_in_an_unadmitted_room_is_refused(
     assert event["state"] == "intentional_skip"
     assert event["outcome_reason"] == "scope_refused"
     assert await _obs_rows(store) == []
+    assert await _pending(redis_client, stream) == 0
+
+
+@pytest.mark.parametrize(("ambient", "state"), [(True, "done"), (False, "intentional_skip")])
+async def test_discord_observation_ingest_respects_guild_ambient(
+        bridge, redis_client, harness, tmp_path, ambient, state):
+    store, _, stream = bridge
+    obs = _thread_obs("thread_create.json")
+    env = _emit_projected(obs, "generated-observation")
+    guild, channel = env.conversation_id.split("/")
+    policy_path = tmp_path / "policy.toml"
+    policy_path.write_text(
+        'default = "deny"\n[[conversations]]\nplatform = "discord"\n'
+        f'guild = "{guild}"\nlabel = "Generated"\npersons = "*"\n'
+        f'ambient = {json.dumps(ambient)}\n'
+    )
+    policy = load_policy(policy_path, channels=StaticChannelDirectory(
+        {guild: {channel: "generated-room"}}, threads={},
+    ))
+    assert policy.conversation("discord", env.conversation_id) is not None
+    runner = _runner(store, redis_client, harness, allowlist=policy,
+                     observations=SqlObservationStore(store._engine))
+    sid = await _produce(redis_client, stream, env)
+    await _register(_reader(redis_client, store, stream), env, sid)
+    await _claim_run(store, runner)
+
+    event = await store.event(env.event_id)
+    assert event["state"] == state
+    if ambient:
+        [row] = await _obs_rows(store)
+        assert row["conversation_id"] == env.conversation_id
+    else:
+        assert event["outcome_reason"] == "scope_refused"
+        assert await _obs_rows(store) == []
     assert await _pending(redis_client, stream) == 0
 
 

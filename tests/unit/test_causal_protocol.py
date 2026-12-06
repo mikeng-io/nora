@@ -262,13 +262,12 @@ def test_wrong_schema_unknown_and_exhausted_requests_are_named_errors(protocol):
         ),
         "unsupported_objective",
     )
-    refused(_body(protocol.cfg.relevance_gate.model, "x", stream=False), "unsupported_occasion")
-    assert len(protocol.requests) == 5  # every refused request stayed captured
+    assert len(protocol.requests) == 4  # every refused request stayed captured
     # Positive control: the plan itself still drives.
     _drive(protocol)
     # Exhausted: the plan is spent; an extra call names its phase.
     refused(_body(protocol.cfg.dreamer.model, "x"), "exhausted")
-    assert len(protocol.requests) == 16
+    assert len(protocol.requests) == 15
 
 
 def _judge_body(payload, model="generated-a"):
@@ -348,7 +347,7 @@ def test_the_judge_is_reached_by_declared_model_never_by_stream_flag(tmp_path, c
     plan.protocol, plan.judge = make_causal_protocol(cfg), GeneratedJudge()
     assert plan._destination({"model": "generated-a"}) == plan.judge.respond
     assert plan._destination({"model": "generated-b"}) == plan.judge.respond
-    for model in (cfg.llm.model, cfg.dreamer.model, cfg.relevance_gate.model, "generated-unknown"):
+    for model in (cfg.llm.model, cfg.dreamer.model, "generated-unknown"):
         for stream in (True, False):
             assert plan._destination({"model": model, "stream": stream}) == plan.protocol.respond
 
@@ -362,7 +361,6 @@ def test_the_declared_world_keeps_production_cadence_and_lanes(tmp_path):
     assert cfg.obs.metrics.port == 0
     assert cfg.heartbeat.enabled
     assert cfg.llm.model == "nora" and cfg.dreamer.model == "nora-dreamer"
-    assert cfg.relevance_gate.model == "nora-gate"
     assert cfg.heartbeat.tick_seconds == 60
     assert cfg.cognition.tick_seconds == 30
     assert cfg.cognition.cue_quiet_seconds == 120

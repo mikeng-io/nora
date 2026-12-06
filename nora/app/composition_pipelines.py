@@ -228,7 +228,7 @@ class DispatcherWiring:
 
 
 def build_dispatcher(
-    background: Any, engagement: Any, ingest: Any, participation_trigger: Any,
+    background: Any, engagement: Any, ingest: Any,
     room_command: Any = None,
 ) -> DispatcherWiring:
 
@@ -236,7 +236,6 @@ def build_dispatcher(
         ingest=ingest,
         engagement=engagement,
         background=background,
-        participation=participation_trigger,
         room_command=room_command,
     )
     return DispatcherWiring(dispatcher=dispatcher)

@@ -301,7 +301,7 @@ _DOCTRINE_SCOPE_FOLDER = {
     "identity": "core", "constraints": "core",
     "voice": "rooms", "conduct": "rooms",
     "participation-conduct": "rooms",
-    "participation": "instruments", "reaction": "instruments",
+    "reaction": "instruments",
 }
 
 

@@ -2,7 +2,7 @@
 instrument (ADR 0013).
 
 `__init__(self, engine: AsyncEngine)` and nothing else, matching
-`SqlToolCallLogStore`/`SqlParticipationStateStore`: no config, clock or
+`SqlToolCallLogStore`: no config, clock or
 metrics, so a fixture can build it from a bare `AsyncEngine`. `created_at`
 arrives on the observation.
 

@@ -2,8 +2,7 @@
 
 **Why this file exists.** `render_rows` is built for the prompt and escapes
 every accessor's output, because a line it renders goes inside an XML block and
-`&`, `<`, `>` would break it (R-13/R-13b). Two callers are not building a
-prompt: `nora.app.fire` posts the shadow mirror and the relevance-gate verdict
+`&`, `<`, `>` would break it (R-13/R-13b). One caller posts the shadow mirror
 to an operator's Discord review channel. Escaping there is not a safety
 property, it is damage — it writes `&amp;` in front of a person and turns every
 URL on the line into a dead one. Fixtures with no `&`, `<` or `>` would not
@@ -44,11 +43,7 @@ _NOT_A_PROMPT = {
         "channel, showing the window Nora read before declining the floor. A "
         "reviewer reads it as text, and the bodies in it routinely carry links."
     ),
-    ("nora/app/fire.py", "_gate_verdict_text"): (
-        "The relevance gate's review column, `{room} — {last} — go — {score}`, "
-        "also a Discord message to the operator. Same surface, same reason, a "
-        "separate entry because it is a separate decision."
-    ),
+
 }
 
 

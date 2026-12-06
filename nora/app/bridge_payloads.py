@@ -23,6 +23,7 @@ from typing import Any
 from opentelemetry.trace import Link
 
 from nora.domain.models import PersonRef
+from nora.domain.ports import EngageDecision
 
 
 def _now_ms() -> int:
@@ -56,7 +57,15 @@ def _decision_dict(decision: Any) -> dict[str, Any] | None:
             "confidence": decision.confidence,
             "threshold": decision.threshold,
             "allow_episode": decision.allow_episode,
-            "relevance_gate": decision.relevance_gate}
+            "ambient": decision.ambient}
+
+
+def _decision_from_dict(data: dict[str, Any]) -> EngageDecision:
+    """Restore a queued decision written before or after the ambient rename."""
+    current = dict(data)
+    if (legacy := current.pop("relevance_gate", None)) is not None:
+        current.setdefault("ambient", legacy)
+    return EngageDecision(**current)
 
 
 def _payload_trace(payload: dict[str, Any]) -> dict[str, Any]:

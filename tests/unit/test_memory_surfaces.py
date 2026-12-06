@@ -123,18 +123,3 @@ def test_the_retired_write_is_absent_from_general_specs(persons: Any, graph: boo
     names = {spec.name for spec in specs}
     assert "now" in names
     assert "remember" not in names
-
-
-
-
-@pytest.mark.parametrize("graph", [False, True])
-def test_the_digest_lists_the_wired_memory_reads(graph: bool) -> None:
-    """The capability digest (the relevance gate's view of what she can
-    answer) names `who_said` either way, plus the graph reads only when wired."""
-    digest = _registry(graph).capability_digest()
-    named = {line.split(" — ")[0][2:] for line in digest.splitlines()}
-    assert "who_said" in named
-    if graph:
-        assert "memory_search" in named
-    else:
-        assert "memory_search" not in named
