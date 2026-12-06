@@ -75,8 +75,8 @@ channels the container holds, and each becomes a room of the space, named by its
 channel.
 
 - **Discovery registers; it never grants.** A discovered room is reachable only
-  through what [access](access.md) allows on it or on an ancestor, and it is not
-  recorded until a speak allow reaches it.
+  through what [access](access.md) allows on it or on an ancestor. It is recorded
+  like any registered room ([access](access.md#what-a-statement-gates)).
 - **A declared channel shadows discovery.** When the operator also declares a
   channel of a space, the declaration supplies its settings; it stays a room of the
   space, and its access is statements like any room's.
@@ -99,13 +99,13 @@ A resource carries settings that describe it. Settings are not grants: who may
 speak, view, talk privately or manage is always a statement in [access](access.md),
 and no setting changes that verdict. Tools and location disclosure gate the room
 itself, whoever is in it. Room settings are for group rooms and spaces; a direct
-room carries none.
+room carries none of its own and takes its tools from the primary unit.
 
 | setting | on | means |
 |---|---|---|
 | label and description | group room, space | the room's address within its unit, and what it is for |
 | conversation ids | group room | every platform id the room carries, of which one is primary |
-| ambient | group room, space | whether an ambient offer may run for unaddressed messages ([loop](../cognition/loop.md)); a space's rooms are mention-only unless the space names them ambient. An admitted room is recorded either way |
+| ambient | group room, space | whether an ambient offer may run for unaddressed messages ([loop](../cognition/loop.md)); a space's rooms are mention-only unless the space names them ambient. A registered room is recorded either way |
 | relevance gate | group room, space | whether the optional relevance gate stands in front of the room's ambient offer ([loop](../cognition/loop.md)); it applies only where the room is ambient |
 | tools | group room, space | the tool servers a room may use |
 | location disclosure | group room, space | whether the room may hear where its people are |
@@ -114,6 +114,7 @@ room carries none.
 | music channel | group room | the output-only channel its server's music announcements go to; never a room ([music](../voice/music.md)) |
 | excluded channels | space | channels never registered |
 | primary | unit | the unit that holds the direct rooms |
+| direct-room tools | primary unit | the tool servers its direct rooms may use |
 
 A space's settings are the defaults of its discovered rooms; a declared room's
 settings are its own.

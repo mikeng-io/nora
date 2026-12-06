@@ -145,7 +145,7 @@
 | Ory pinned surface |  |  | [operations/ory.md](operations/ory.md) |
 | paper and thread | the visual system's North Star: ivory paper, indigo ink and a copper thread running through both, the colours of her clothes |  | [design/appearance/README.md](design/appearance/README.md) |
 | pass | one run of a loop's stages, started by one trigger that supplies its input |  | [design/cognition/loop.md](design/cognition/loop.md) |
-| permit | an occasion's admission of one tool, by platform, occasion, grant and executor |  | [design/agent/tools.md](design/agent/tools.md) |
+| permit | an occasion's admission of one tool, by platform, occasion, grant and executor, and for a tool-server tool by the room's tool setting |  | [design/agent/tools.md](design/agent/tools.md) |
 | Person-Hue Rule | each person in the portal keeps one stable hue, apart from copper, petal and the state colours |  | [design/appearance/colour.md](design/appearance/colour.md) |
 | PersonRef | the typed reference to a resolved identity that code passes instead of a raw platform id |  | [engineering/code-standards.md](engineering/code-standards.md) |
 | Petal Rule | petal means Nora and nothing else |  | [design/appearance/colour.md](design/appearance/colour.md) |

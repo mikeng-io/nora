@@ -104,11 +104,11 @@ handoff, and it never changes a verdict.
 
 ### What a statement gates
 
-- **A room is admitted by a speak allow; speak admits answering.** A registered
-  group room is captured and recorded only while at least one **speak** allow
-  reaches it, so a discovered channel nobody was granted is never recorded. Once
-  admitted, it is recorded whoever writes in it, so recording is wider than
-  answering. Nora answers a sender there only when **speak** reaches them.
+- **Nora records wherever she is registered; speak admits answering.** Registering
+  a room, or a server whose channels are discovered, is what gives Nora access to
+  it, and she captures and records every registered group room, whoever writes
+  there. Recording is wider than answering: she answers a sender only when
+  **speak** reaches them. A channel she must not record is excluded from its space.
 - **A direct room** is captured, recorded and answered only for its identity, and
   only while that identity is allowed **direct**.
 - Tool use, delivery, background work and web reads check current access, not only
@@ -129,10 +129,9 @@ handoff, and it never changes a verdict.
   own. Whatever the managed store can hold, the file can write, and the reverse; a
   statement with no source written is authored. An installation's earlier policy
   file is converted once into the contract; there is no compatibility layer.
-- **In file mode the operator is the only writer.** Management statements are held
-  and checked; no in-room or web operation edits the file, and no roster derives a
-  statement, so a derived statement a handoff brings to the file is kept as
-  authored.
+- **In file mode the operator is the only writer**, and may remove any statement.
+  Management statements are held and checked; no in-room or web operation edits
+  the file, and no roster adds to it.
 - **The grant store holds no provenance.** Nora keeps which sources hold each
   statement and publishes one grant per statement in force; a grant is withdrawn
   only when its last source lets go.
