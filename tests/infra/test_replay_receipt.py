@@ -39,9 +39,11 @@ from nora.infra.sql.schema import (
     SOURCE_HEALTH,
 )
 from nora.memory import wire
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.testing.scripted_agent import ScriptedTurn
-from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT, write_edge
+from tests.infra.test_item_registration import _registration
+from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_runner import WakeModel, runner
 
@@ -146,6 +148,25 @@ async def test_replay_ready_index_bootstrap(scenario):
         result = await conn.scalars(sa.select(ready.c.graph_id).where(ready.c.unit == UNIT)
                                     .order_by(ready.c.event_time, ready.c.graph_id))
         assert result.all() == list(later)
+
+
+async def test_replay_ready_bootstrap_never_readmits_a_forgotten_item(scenario):
+    visible, denied = "ready-visible-control", "ready-forgotten"
+    for graph_id in (visible, denied):
+        await scenario.item(graph_id, at=AT)
+    graph, engine = scenario.graph, scenario.engine
+    ready = GRAPH_REPLAY_READY_INPUT.c
+    selected = sa.select(ready.graph_id).where(
+        ready.unit == UNIT, ready.graph_id.in_((visible, denied)),
+    )
+    await bootstrap_ready(engine)
+    async with engine.connect() as conn:
+        assert set(await conn.scalars(selected)) == {visible, denied}
+    intake = SqlMemoryIntake(engine, _registration(), graph)
+    await intake.forget(unit=UNIT, author=PERSON, targets=(denied,), at=AT)
+    await bootstrap_ready(engine)
+    async with engine.connect() as conn:
+        assert set(await conn.scalars(selected)) == {visible}
 
 
 async def test_replay_ready_scan_releases_writer_lock(scenario, monkeypatch):

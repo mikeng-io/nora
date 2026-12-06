@@ -10,12 +10,39 @@ import subprocess
 import tarfile
 from collections import Counter
 from collections.abc import Callable
-from functools import cache
+from functools import cache, cached_property
 from pathlib import Path
 from typing import NamedTuple
 
 from nora.infra.sql import cognitive_graph_schema, schema
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
+from tests.architecture.graph_sql_catalogs import _Catalog, catalog_parameters, imported_catalogs
+from tests.architecture.graph_sql_literal_bindings import (
+    SQL_EXECUTES,
+    SQL_TARGET,
+    _owner,
+    _scoped_nodes,
+    _symbols,
+    closed_statement_iterators,
+    dotted_name,
+    finite_sql_text,
+    function_import_references,
+    function_sql_imports,
+    guarded_sql_parameters,
+    imported_sql_bindings,
+    is_column_collection,
+    is_text_call,
+    local_literal_parameters,
+    local_typed_parameters,
+    raw_sql_boundary,
+    reads_graph_sql,
+    resolve_literal_use,
+    sql_argument,
+    sql_object_builders,
+    sqlalchemy_constructors,
+    tuple_bindings,
+    wrapped_graph_sql,
+)
 from tests.architecture.test_graph_reads_apply_visibility import (
     SHARED_VISIBILITY_CALLS,
     applies_visibility,
@@ -58,14 +85,8 @@ _SQL_TABLE_NAMES = {
     for key, value in vars(module).items()
     if isinstance(value, schema.sa.Table)
 }
-_SQL_READ = re.compile(r"\b(?:select|copy|merge)\b", re.I)
-_SQL_TARGET = re.compile(
-    r"\b(?:from|join|using|copy)\s+(?:ONLY\s+)?(?:[\w]+\.)?[\"']?\s*(\w+)",
-    re.I,
-)
 _SQL_REVOCATION = re.compile(r"\bNOT\s+(?:public\.)?nora_graph_revoked\s*\(", re.I)
 _GRAPH_SELECT = {"select", "exists"}
-_EXECUTES = {"execute", "scalar", "scalars", "stream", "stream_scalars", "exec_driver_sql"}
 _MUTATIONS = {"insert", "update", "delete"}
 _CATALOG = {"pg_get_serial_sequence", "nextval", "to_regclass", "to_regtype"}
 
@@ -91,55 +112,59 @@ def _fingerprint(node: ast.AST) -> str:
 def _sql(node: ast.AST, strings: dict[str, str]) -> str:
     if isinstance(node, ast.Constant):
         return node.value if isinstance(node.value, str) else ""
-    if isinstance(node, ast.Name):
-        return strings.get(node.id, "")
+    if isinstance(node, (ast.Name, ast.Attribute)):
+        return strings.get(dotted_name(node), "")
     if isinstance(node, ast.FormattedValue):
         return " __dynamic_graph_table__ "
     if isinstance(node, ast.JoinedStr):
         return "".join(_sql(part, strings) for part in node.values)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        return _sql(node.left, strings) + _sql(node.right, strings)
+        left, right = _sql(node.left, strings), _sql(node.right, strings)
+        return left + right if left and right else ""
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
         return re.sub(r"%[sr]", " __dynamic_graph_table__ ", _sql(node.left, strings))
-    if (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr in ("format", "format_map")
-    ):
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("format", "format_map")):
         return re.sub(r"\{[^}]*\}", " __dynamic_graph_table__ ", _sql(node.func.value, strings))
     return ""
 
 
 def _raw_graph_read(text: str) -> bool:
-    if not _SQL_READ.search(text):
-        return False
-    if re.match(r"\s*copy\b", text, re.I) and not re.search(r"\b(?:select|to)\b", text, re.I):
-        return False
-    targets = {match.group(1).lower() for match in _SQL_TARGET.finditer(text)}
-    return bool(targets & _TABLES or "__dynamic_graph_table__" in targets)
+    return reads_graph_sql(text, _TABLES)
 
 
 class _Bindings:
-    def __init__(self, nodes: list[ast.AST], summaries: set[str]) -> None:
+    def __init__(self, nodes: list[ast.AST], summaries: set[str], *, resolve_aliases: bool) -> None:
         self.tables = set(_NAMES)
         self.builders = set(_GRAPH_SELECT)
+        self.text_builders: set[str] = set()
+        self.sqlalchemy_imports: set[str] = set()
         self.writes = set(_MUTATIONS)
+        self.nodes = nodes
         self.summaries = summaries
         self.table_parameters: set[str] = set()
         self.strings: dict[str, str] = {}
         self.mutations: set[str] = set()
         self.values: dict[str, list[ast.AST]] = {}
+        self.typed_parameters: set[str] = set()
         self.returns = [node.value for node in nodes if isinstance(node, ast.Return)
                         and node.value is not None]
         self.executions = [node for node in nodes if isinstance(node, ast.Call)
-                           and _callee(node.func) in _EXECUTES and node.args]
+                           and _callee(node.func) in SQL_EXECUTES and node.args]
         for node in nodes:
-            if isinstance(node, ast.ImportFrom):
+            if isinstance(node, ast.Import):
+                self.sqlalchemy_imports.update(
+                    alias.asname or alias.name.split(".")[0] for alias in node.names
+                    if alias.name.startswith("sqlalchemy")
+                )
+            elif isinstance(node, ast.ImportFrom):
                 for imported in node.names:
                     if imported.name in self.tables:
                         self.tables.add(imported.asname or imported.name)
                     if node.module == "sqlalchemy" and imported.name in _GRAPH_SELECT:
                         self.builders.add(imported.asname or imported.name)
+                    if (node.module or "").startswith("sqlalchemy") and imported.name == "text":
+                        self.text_builders.add(imported.asname or imported.name)
                     if (
                         (node.module or "").startswith("sqlalchemy")
                         and imported.name in _MUTATIONS
@@ -152,6 +177,10 @@ class _Bindings:
                 for target in node.targets:
                     if isinstance(target, ast.Name):
                         self.values.setdefault(target.id, []).append(node.value)
+                    elif (resolve_aliases and isinstance(target, ast.Tuple)
+                          and isinstance(node.value, (ast.Tuple, ast.IfExp))):
+                        for name, value in tuple_bindings(target, node.value):
+                            self.values.setdefault(name, []).append(value)
                     elif (
                         isinstance(target, (ast.Tuple, ast.List))
                         and isinstance(node.value, ast.Call)
@@ -225,6 +254,18 @@ class _Bindings:
     def write_only(self, node: ast.AST) -> bool:
         return _statement_root(node) in (self.writes | self.mutations)
 
+    @cached_property
+    def constructors(self) -> set[str]:
+        return sqlalchemy_constructors(self.nodes, set(_SQL_TABLE_NAMES))
+
+    @cached_property
+    def finite_parameters(self) -> dict[str, list[ast.AST]]:
+        return guarded_sql_parameters(self.nodes)
+
+    @cached_property
+    def iterated_statements(self) -> dict[str, tuple[ast.AST, ...]]:
+        return closed_statement_iterators(self.nodes, self.values, self.constructors)
+
 
 def _root_call(node: ast.Call, parents: dict[ast.AST, ast.AST]) -> ast.Call:
     call = node
@@ -236,50 +277,20 @@ def _root_call(node: ast.Call, parents: dict[ast.AST, ast.AST]) -> ast.Call:
     return call
 
 
-def _symbols(node: ast.AST, prefix: str = ""):
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            key = f"{prefix}.{child.name}" if prefix else child.name
-            yield child, key
-            yield from _symbols(child, key)
-        else:
-            yield from _symbols(child, prefix)
-
-
-def _owner(node: ast.AST, parents: dict[ast.AST, ast.AST], symbols: dict[ast.AST, str]) -> str:
-    here = node
-    while here in parents:
-        here = parents[here]
-        if here in symbols:
-            return symbols[here]
-    return "<module>"
-
-
-def _scoped_nodes(root: ast.AST) -> list[ast.AST]:
-    nodes = [root]
-    pending = list(ast.iter_child_nodes(root))
-    while pending:
-        child = pending.pop()
-        if isinstance(child, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        nodes.append(child)
-        pending.extend(ast.iter_child_nodes(child))
-    return nodes
-
-
 def _binding_scopes(
     module: str,
     tree: ast.Module,
     summaries: set[str],
+    *, resolve_aliases: bool = True,
 ) -> tuple[list[ast.AST], dict[str, _Bindings]]:
     module_nodes = _scoped_nodes(tree)
     local_helpers = _imported_helpers(module, module_nodes, summaries)
-    bindings = {"<module>": _Bindings(module_nodes, local_helpers)}
+    bindings = {"<module>": _Bindings(module_nodes, local_helpers, resolve_aliases=resolve_aliases)}
     for node, owner in _symbols(tree):
         if not isinstance(node, ast.ClassDef):
             bindings[owner] = _Bindings(
                 [*module_nodes, *_scoped_nodes(node)],
-                local_helpers,
+                local_helpers, resolve_aliases=resolve_aliases,
             )
     return module_nodes, bindings
 
@@ -319,15 +330,36 @@ def _summaries(module: str, tree: ast.Module, known: set[str]) -> set[str]:
 
 def _scan(
     module: str, tree: ast.Module, summaries: set[str], *,
-    guarded: Counter[Site] | None = None,
-    guarded_builders: set[str] | None = None,
+    guarded: Counter[Site] | None = None, guarded_builders: set[str] | None = None,
+    imported_sql: dict[str, dict[str, str]] | None = None,
+    unresolved_sql: Counter[Site] | None = None, external_uses: set[str] | None = None,
+    catalogs: dict[str, _Catalog] | None = None,
 ) -> Counter[Site]:
     nodes = list(ast.walk(tree))
     parents = {child: node for node in nodes for child in ast.iter_child_nodes(node)}
     module_nodes, scopes = _binding_scopes(module, tree, summaries)
     symbols = dict(_symbols(tree))
+    imports = function_sql_imports(module, symbols.items(), imported_sql or {})
+    for binding in scopes.values():
+        binding.finite_parameters |= catalog_parameters(binding.nodes, module_nodes, catalogs)
+    if external_uses is not None:
+        def binding_at(node: ast.AST) -> _Bindings:
+            return scopes.get(symbols.get(node, _owner(node, parents, symbols)),
+                              scopes["<module>"])
+
+        for function, arg, values in local_literal_parameters(
+            tree, binding_at, (imported_sql or {}).get(module, {}), external_uses,
+        ):
+            scopes[function].finite_parameters.setdefault(arg, values)
+        for function, arg in local_typed_parameters(tree, binding_at, external_uses):
+            scopes[function].typed_parameters.add(arg)
     visibility = _visibility_helpers(tree, scopes)
     visible_builders = _imported_helpers(module, module_nodes, guarded_builders or set())
+    structural_builders = sql_object_builders(
+        (owner, scopes[owner].returns[len(scopes["<module>"].returns):], scopes[owner].values,
+         scopes[owner].constructors)
+        for owner in symbols.values() if owner in scopes
+    )
     sites: Counter[Site] = Counter()
     for node in nodes:
         if not isinstance(node, ast.Call):
@@ -335,22 +367,45 @@ def _scan(
         name = _callee(node.func)
         owner = _owner(node, parents, symbols)
         binding = scopes.get(owner, scopes["<module>"])
-        site = node
+        site = _root_call(node, parents) if name in binding.builders else node
+        unresolved = False
+        imported_options: tuple[str, ...] = ()
+        choices = binding.iterated_statements.get(_callee(node.args[0]), ()) if (
+            name in SQL_EXECUTES and node.args
+        ) else ()
         if name in binding.builders:
-            site = _root_call(node, parents)
             reads = binding.graph(site)
-        elif node.args:
-            reads = _wrapped_sql_read(node, binding)
+        elif choices:
+            reads = any(map(binding.graph, choices))
         else:
-            continue
+            reads = bool(node.args) and _wrapped_sql_read(node, binding)
+            if not reads:
+                reads, unresolved, imported_options = raw_sql_boundary(
+                    node, binding, imports.get(owner, (imported_sql or {}).get(module, {})),
+                    structural_builders.get(owner, set()),
+                    _sql, _raw_graph_read,
+                )
         if reads:
-            record = Site(module, owner, _fingerprint(site))
+            imported_text = "\n".join(imported_options)
+            fingerprint = (_fingerprint(ast.Tuple(elts=[site, ast.Constant(imported_text)]))
+                           if imported_text else _fingerprint(site))
+            record = Site(module, owner, fingerprint)
             sites[record] += 1
+            if unresolved and unresolved_sql is not None:
+                unresolved_sql[record] += 1
             if guarded is not None and (
                 _guards_read(site, binding, visibility)
                 or _guards_bound_read(site, binding, visibility)
                 or _guarded_graph_inputs(site, binding, visibility, visible_builders)
                 or _executes_guarded_builder(site, binding, visibility, visible_builders)
+                or (bool(imported_options) and all(
+                    _SQL_REVOCATION.search(option) for option in imported_options
+                    if _raw_graph_read(option)
+                ))
+                or (bool(choices) and all(
+                    _visible_statement(choice, binding, visibility, visible_builders)
+                    for choice in choices if binding.graph(choice)
+                ))
             ):
                 guarded[record] += 1
     return sites
@@ -428,11 +483,10 @@ def _guard_clause(
 
 
 def _wrapped_sql_read(node: ast.Call, binding: _Bindings) -> bool:
-    if any(_raw_graph_read(_sql(arg, binding.strings)) for arg in node.args):
-        return True
-    if _callee(node.func) not in _EXECUTES:
-        return False
-    return _uses_graph_builder(node.args[0], binding)
+    boundary = is_text_call(node, binding) or _callee(node.func) in SQL_EXECUTES
+    return wrapped_graph_sql(node, binding, boundary, _sql, _raw_graph_read) or (
+        _callee(node.func) in SQL_EXECUTES and _uses_graph_builder(node.args[0], binding)
+    )
 
 
 def _uses_graph_builder(value: ast.AST, binding: _Bindings,
@@ -460,7 +514,7 @@ def _executes_guarded_builder(
     site: ast.Call, binding: _Bindings, visibility: frozenset[str],
     guarded_builders: set[str],
 ) -> bool:
-    if _callee(site.func) not in _EXECUTES or not site.args:
+    if _callee(site.func) not in SQL_EXECUTES or not site.args:
         return False
     return _visible_statement(site.args[0], binding, visibility, guarded_builders)
 
@@ -556,7 +610,7 @@ def _statement_root(value: ast.AST) -> str:
 
 
 def _statement_dependencies(
-    site: Site, load: Callable[[str], str | None],
+    site: Site, load: Callable[[str], str | None], *, resolve_aliases: bool = True,
 ) -> tuple[frozenset[str], frozenset[str]]:
     """Resolve table and column dependencies through aliases and query builders."""
     visited: set[tuple[str, str, int]] = set()
@@ -566,7 +620,7 @@ def _statement_dependencies(
     @cache
     def bindings(module: str):
         tree = ast.parse(load(module) or "")
-        nodes, scopes = _binding_scopes(module, tree, set())
+        nodes, scopes = _binding_scopes(module, tree, set(), resolve_aliases=resolve_aliases)
         symbols = {name: node for node, name in _symbols(tree)}
         imports = {alias.asname or alias.name: (node.module, alias.name)
                    for node in nodes if isinstance(node, ast.ImportFrom) and node.module
@@ -579,7 +633,7 @@ def _statement_dependencies(
             return
         visited.add(visit_key)
         sql = _sql(node, binding.strings)
-        sql_tables = {match.group(1).lower() for match in _SQL_TARGET.finditer(sql)}
+        sql_tables = {match.group(1).lower() for match in SQL_TARGET.finditer(sql)}
         if sql_tables:
             tables.update(sql_tables)
             columns.add("<raw SQL>")
@@ -594,11 +648,13 @@ def _statement_dependencies(
                 visit(module, owner, assignment, binding)
         if isinstance(node, ast.Attribute) and node.attr in _SQL_TABLE_NAMES:
             tables.add(_SQL_TABLE_NAMES[node.attr])
-        if isinstance(node, ast.Attribute) and _callee(node.value) in {"c", "columns"}:
-            columns.add(node.attr)
-        if isinstance(node, ast.Subscript) and _callee(node.value) in {"c", "columns"}:
-            columns.add(node.slice.value if isinstance(node.slice, ast.Constant)
-                        and isinstance(node.slice.value, str) else "<dynamic column>")
+        if isinstance(node, (ast.Attribute, ast.Subscript)) and (
+            is_column_collection(node.value, binding.values) if resolve_aliases
+            else _callee(node.value) in {"c", "columns"}
+        ):
+            key = ast.Constant(node.attr) if isinstance(node, ast.Attribute) else node.slice
+            columns.add(key.value if isinstance(key, ast.Constant) and isinstance(key.value, str)
+                        else "<dynamic column>")
         if isinstance(node, ast.Subscript) and _callee(node.value) == "tables":
             if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
                 tables.add(node.slice.value)
@@ -635,23 +691,55 @@ def _statement_dependencies(
     owner = tree if site.symbol == "<module>" else symbols.get(site.symbol)
     assert owner is not None, site
     binding = scopes.get(site.symbol, scopes["<module>"])
+    parents = {child: part for part in ast.walk(tree) for child in ast.iter_child_nodes(part)}
+    local_symbols = {node: name for name, node in symbols.items()}
+    def binding_at(part: ast.AST) -> _Bindings:
+        return scopes.get(local_symbols.get(part, _owner(part, parents, local_symbols)),
+                          scopes["<module>"])
     for node in _scoped_nodes(owner):
-        if isinstance(node, ast.Call) and _fingerprint(node) == site.fingerprint:
+        if not isinstance(node, ast.Call):
+            continue
+        if _fingerprint(node) == site.fingerprint:
             visit(site.module, site.symbol, node, binding)
+            if node.args:
+                for choice in binding.iterated_statements.get(_callee(node.args[0]), ()):
+                    visit(site.module, site.symbol, choice, binding)
+        elif (_callee(node.func) in SQL_EXECUTES or is_text_call(node, binding)) and (
+            argument := sql_argument(node)
+        ) is not None:
+            imports = function_import_references(site.module, _symbols(tree)).get(site.symbol)
+            sql = resolve_literal_use(argument, site.module, load, _literal_statement, imports)
+            text_calls = binding.text_builders | {
+                name + ".text" for name in binding.sqlalchemy_imports
+            }
+            options = finite_sql_text(argument, binding.values | binding.finite_parameters,
+                                      binding.strings, text_calls)
+            if not options and site.symbol in symbols:
+                for name, param, values in local_literal_parameters(
+                    tree, binding_at, {}, set(),
+                ):
+                    if name == site.symbol and param == _callee(argument):
+                        options = frozenset(value.value for value in values)
+            for text in (sql, "\n".join(sorted(options))):
+                folded = _fingerprint(ast.Tuple(elts=[node, ast.Constant(text)]))
+                if text and folded == site.fingerprint:
+                    visit(site.module, site.symbol, ast.Constant(text), binding)
     return frozenset(tables), frozenset(columns)
 
 
-def _scan_tree(root: Path, *, guarded: Counter[Site] | None = None) -> Counter[Site]:
+def _scan_tree(
+    root: Path, *, guarded: Counter[Site] | None = None,
+    unresolved_sql: Counter[Site] | None = None,
+) -> Counter[Site]:
     modules = {}
     for package in ("nora", "evals"):
         for path in sorted((root / package).rglob("*.py")):
-            if "migrations" in path.parts:
-                continue
             module = ".".join(path.relative_to(root).with_suffix("").parts)
             modules[module] = ast.parse(path.read_text(), filename=str(path))
-    return _scan_modules(modules, guarded=guarded)
+    return _scan_modules(modules, guarded=guarded, unresolved_sql=unresolved_sql)
 
 
+@cache
 def _scan_revision(revision: str) -> Counter[Site]:
     archive = subprocess.run(  # noqa: S603 — the revision is a verified Git commit.
         ["git", "archive", revision, "nora", "evals"],
@@ -664,7 +752,7 @@ def _scan_revision(revision: str) -> Counter[Site]:
     with tarfile.open(fileobj=io.BytesIO(archive)) as files:
         for member in files.getmembers():
             path = Path(member.name)
-            if not member.isfile() or path.suffix != ".py" or "migrations" in path.parts:
+            if not member.isfile() or path.suffix != ".py":
                 continue
             stream = files.extractfile(member)
             assert stream is not None
@@ -676,19 +764,35 @@ def _scan_revision(revision: str) -> Counter[Site]:
 
 def _scan_modules(
     modules: dict[str, ast.Module], *, guarded: Counter[Site] | None = None,
+    unresolved_sql: Counter[Site] | None = None,
 ) -> Counter[Site]:
+    selected = {module: tree for module, tree in modules.items()
+                if not module.startswith("nora.infra.sql.migrations.")}
     summaries: set[str] = set()
     for _ in range(4):
         previous = len(summaries)
-        for module, tree in modules.items():
+        for module, tree in selected.items():
             summaries.update(_summaries(module, tree, summaries))
         if len(summaries) == previous:
             break
     sites: Counter[Site] = Counter()
-    builders: set[str] = set()
-    if guarded is not None:
-        for module, tree in modules.items():
-            builders.update(_guarded_builders(module, tree, summaries))
-    for module, tree in modules.items():
-        sites.update(_scan(module, tree, summaries, guarded=guarded, guarded_builders=builders))
+    builders = (set().union(*(_guarded_builders(m, t, summaries) for m, t in selected.items()))
+                if guarded is not None else set())
+    external_uses: dict[str, set[str]] = {}
+    imported_sql = imported_sql_bindings(modules, _literal_statement, external_uses=external_uses)
+    catalogs = imported_catalogs(modules, external_uses)
+    for module, tree in selected.items():
+        sites.update(_scan(
+            module, tree, summaries, guarded=guarded, guarded_builders=builders,
+            imported_sql=imported_sql, unresolved_sql=unresolved_sql,
+            external_uses=external_uses.get(module, set()), catalogs=catalogs[module],
+        ))
     return sites
+
+
+def _literal_statement(node: ast.AST, strings: dict[str, str]) -> str:
+    if isinstance(node, ast.Constant) and type(node.value) in {int, float}:
+        return str(node.value)
+    if isinstance(node, ast.Call) and _callee(node.func) == "text" and node.args:
+        return _sql(node.args[0], strings)
+    return _sql(node, strings)

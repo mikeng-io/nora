@@ -212,11 +212,13 @@ async def prepare_effect_reads(engine: AsyncEngine, environment: IsolatedService
     columns = {(source.table, APPEND_ONLY[source.table]) for source in SOURCES
                if not _numeric(source) and source.table in APPEND_ONLY}
     columns |= {("bridge_action", name) for name in ("created_at", "started_at", "completed_at")}
+    quote = engine.dialect.identifier_preparer.quote_identifier
     async with engine.begin() as conn:
         for table, column in sorted(columns):
+            index = quote(f"eval_effect_{table}_{column}")
             await conn.execute(sa.text(
-                f"CREATE INDEX IF NOT EXISTS eval_effect_{table}_{column} "
-                f"ON {table} ({column})"))
+                f"CREATE INDEX IF NOT EXISTS {index} ON {quote(table)} ({quote(column)})"
+            ))
 
 
 async def effect_boundary(engine: AsyncEngine | FrozenReads) -> EffectBoundary:
