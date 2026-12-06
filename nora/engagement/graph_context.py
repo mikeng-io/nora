@@ -94,6 +94,8 @@ class EngagementGraph:
     ) -> AssembledPass:
         if self._assembler is None:
             return _unavailable(floor, "graph_reader_unavailable")
+        deadline = asyncio.get_running_loop().time() + self._timeout_seconds
+        scope = replace(scope, read_deadline=deadline)
         try:
             async with self._timeout(self._timeout_seconds):
                 try:

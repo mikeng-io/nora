@@ -1,5 +1,7 @@
+import asyncio
 import shutil
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 
 import anyio
@@ -9,14 +11,20 @@ import tomli_w
 from aiohttp import web
 
 from nora.__main__ import StartupError, build_app
+from nora.agent.room import Room
+from nora.domain.models import TagContext
+from nora.engagement.graph_context import EngagementGraph
 from nora.infra.embedder import QUERY_TIMEOUT_SECONDS, fingerprint, model_file
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.memory import AmbientInput, AnchorItem, CalledInput, DebriefInput, ProactiveInput, wire
+from nora.memory.adapters import retrieval_store
+from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.testing.memory_index import FakeQueryEmbedder, bag_of_words
 from tests.infra.test_pass_anchors import NOW, SCOPE
-from tests.infra.test_retrieval_scope import PERSON, ROOM, UNIT
+from tests.infra.test_retrieval_scope import PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import intention
+from tests.unit.test_engagement_pipeline import _msg
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -165,7 +173,7 @@ async def test_called_pass_keeps_its_context_when_query_embedding_fails(
         await app.shutdown()
 
 
-async def test_disabled_pass_embedding_still_completes_lexical_retrieval(
+async def test_disabled_embedding_reports_the_same_partial_read_in_a_pass_and_tool(
     embedder_env, monkeypatch,
 ):
     cfg = tomllib.loads(embedder_env.read_text())
@@ -178,11 +186,76 @@ async def test_disabled_pass_embedding_still_completes_lexical_retrieval(
     monkeypatch.setattr(wire, "LlamaEmbedder", unexpected_client)
     app = await build_app(embedder_env)
     try:
-        assembler = app.deps.engagement._graph._assembler
-        data = CalledInput(AnchorItem(None, "Quasars"))
+        engagement = app.deps.engagement
+        assembler = engagement._graph._assembler
+        query = "Quasars"
+        data = CalledInput(AnchorItem(None, query))
         context = await assembler.assemble("called", data, (), SCOPE, NOW)
-        assert (context.status, context.cause) == ("ok", None)
-        assert "exact-fixture" in context.shown and "vector-fixture" not in context.shown
+        tool = engagement._tool_registry._engagement_graph_retrieval
+        room = Room(platform="signal", conversation_id=ROOM, roster_source=None,
+                    access=app.deps.access)
+        result = await tool.read(room, ROOM, SCOPE, NOW, anchors=RetrievalAnchors(query=query),
+                                 depth=2)
+        assert context.status == result["status"] == "partial"
+        assert context.cause == "query_embedding_failed"
+        assert result["note"] == f"Graph read is partial: {context.cause}."
+        assert context.shown == {"exact-fixture"}
+        assert result["keys"] == [["item", "exact-fixture"]]
+    finally:
+        await app.shutdown()
+
+
+@pytest.mark.parametrize("read_budget", (12.0, 8.0))
+async def test_slow_pass_embedding_leaves_time_to_walk_and_load_other_seeds(
+    embedder_env, scenario, monkeypatch, read_budget,
+):
+    loop = asyncio.get_running_loop()
+    real_time = loop.time
+    elapsed = 0.0
+
+    async def spend(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+        reached = asyncio.Event()
+        loop.call_at(loop.time(), reached.set)
+        await reached.wait()
+
+    class SlowEmbedder(FakeQueryEmbedder):
+        async def embed_query(self, query):
+            self.calls.append(query)
+            first = read_budget / 2 + 0.5
+            await spend(first)
+            await spend(QUERY_TIMEOUT_SECONDS - first)
+            raise TimeoutError
+
+    embedder = SlowEmbedder()
+    original_load = retrieval_store.load_selected
+
+    async def load_after_work(*args, **kwargs):
+        await spend(3.0)
+        return await original_load(*args, **kwargs)
+
+    monkeypatch.setattr(wire, "LlamaEmbedder", lambda *args, **kwargs: embedder)
+    monkeypatch.setattr(retrieval_store, "load_selected", load_after_work)
+    await scenario.item("anchor-fixture", "A separate anchor", id=9001)
+    await scenario.claim("linked-fixture", content={"text": "A separate claim"})
+    await write_edge(scenario, "linked-fixture", "anchor-fixture", "cites")
+
+    app = await build_app(embedder_env)
+    try:
+        live_graph = app.deps.engagement._graph
+        graph = EngagementGraph(app.deps.access, live_graph._ids, live_graph._assembler,
+                                timeout_seconds=read_budget)
+        ctx = TagContext("generated-budget-test", replace(_msg(ROOM), body="Quasars"), None, (), 0)
+        with monkeypatch.context() as clock_patch:
+            clock_patch.setattr(loop, "time", lambda: real_time() + elapsed)
+            result = await graph._assemble("called", ctx, (), SCOPE, NOW, 9001, None)
+
+        assert (result.status, result.cause) == ("partial", "query_embedding_failed")
+        assert {"anchor-fixture", "exact-fixture", "linked-fixture"} <= result.shown
+        assert "vector-fixture" not in result.shown
+        assert embedder.calls == ["Quasars"]
+        assert elapsed == read_budget / 2 + 0.5 + 3.0 < read_budget
     finally:
         await app.shutdown()
 

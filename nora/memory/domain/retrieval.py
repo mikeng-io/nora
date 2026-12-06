@@ -13,6 +13,7 @@ from nora.memory.domain.graph import ClaimPart, Kind, PointerKind
 
 RetrievalStatus = Literal["ok", "partial", "nothing_found", "unavailable"]
 RetrievalLimit = Literal["rows", "depth", "fan_out", "time_window"]
+RETRIEVAL_TIMEOUT_SECONDS = 12.0
 
 
 @dataclass(frozen=True, slots=True)
