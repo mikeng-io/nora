@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path, PurePosixPath
@@ -117,9 +118,44 @@ def _git(repo: Path, *args: str, nul: bool = False) -> list[str]:
     return [part for part in result.stdout.split(sep) if part]
 
 
+class ChangedPaths(list[str]):
+    """Git paths with their entry changes preserved for the recorded selector."""
+
+    def __init__(
+        self, paths: Iterable[str], *, entries: dict[str, set[str]] | None = None,
+        removed: Iterable[str] = (),
+    ) -> None:
+        super().__init__(paths)
+        self.entries: dict[str, set[str]] = entries if entries is not None else {}
+        self.removed: frozenset[str] = frozenset(removed)
+
+
+def _entry_directories(paths: Iterable[str]) -> set[PurePosixPath]:
+    return {PurePosixPath("."), *(p for path in paths for p in PurePosixPath(path).parents)}
+
+
+def _changes(repo: Path, base: str, diff: list[str], added: set[str]) -> ChangedPaths:
+    status = dict(zip(diff[1::2], diff[::2], strict=True))
+    removed = {path for path, kind in status.items() if kind == "D"} - added
+    added.update(path for path, kind in status.items() if kind == "A")
+    paths = sorted(status.keys() | added)
+    if not (added or removed):
+        return ChangedPaths(paths)
+    before = set(_git(repo, "ls-tree", "-r", "-z", "--name-only", base, nul=True))
+    common = _entry_directories(before) & _entry_directories((before - removed) | added)
+    entries: dict[str, set[str]] = {}
+    for path in added | removed:
+        changed = entries[path] = set()
+        for parent in PurePosixPath(path).parents:
+            changed.add(parent.as_posix())
+            if parent in common:
+                break
+    return ChangedPaths(paths, entries=entries, removed=removed)
+
+
 def git_changed_paths(
     repo: Path, base: str, *, include_worktree: bool = False,
-) -> list[str]:
+) -> ChangedPaths:
     """The paths that differ between HEAD and `base`'s merge-base with HEAD.
 
     With `include_worktree=True`, the diff also covers uncommitted edits
@@ -138,15 +174,16 @@ def git_changed_paths(
         # One ref vs none compares that commit to the working tree, which
         # covers the index (staged) and the unstaged edits on top of it, as
         # well as every commit between merge_base and HEAD.
-        tracked = _git(repo, "diff", "-z", "--name-only", "--no-renames",
+        tracked = _git(repo, "diff", "-z", "--name-status", "--no-renames",
                        merge_base, nul=True)
         untracked = _git(repo, "ls-files", "-z", "--others",
                          "--exclude-standard", nul=True)
-        return sorted(set(tracked) | {
+        return _changes(repo, merge_base, tracked, {
             path for path in untracked if not generated_lfs_hook(repo, path)
         })
-    return _git(repo, "diff", "-z", "--name-only", "--no-renames",
-                f"{merge_base}...HEAD", nul=True)
+    diff = _git(repo, "diff", "-z", "--name-status", "--no-renames",
+                merge_base, "HEAD", nul=True)
+    return _changes(repo, merge_base, diff, set())
 
 
 # --- the reader scan --------------------------------------------------------
@@ -464,13 +501,14 @@ def _validated_graph(
 
 def _static_targets(
     repo: Path, paths: list[str], python_paths: list[str], scan: dict[str, _TestFacts],
-    fixture_state: _FixtureState | None,
+    fixture_state: _FixtureState | None, changes: ChangedPaths,
 ) -> set[str]:
     if (python_paths or any(path.endswith(".py") for path in paths)) and any(
         not facts.parsed for facts in scan.values()
     ):
         raise RuntimeError("test imports could not be parsed")
-    graph = _validated_graph(repo, python_paths, scan) if python_paths else None
+    graph_paths = [path for path in python_paths if path not in changes.removed]
+    graph = _validated_graph(repo, graph_paths, scan) if python_paths else None
     dependencies = TestDependencies(
         {path: facts.tree for path, facts in scan.items()},
         {path: facts.imports for path, facts in scan.items()},
@@ -480,7 +518,8 @@ def _static_targets(
     if fixture_state is not None:
         if python_paths:
             targets.update(fixture_state.targets(python_paths, dependencies))
-        targets.update(fixture_state.readers(paths + python_paths) & dependencies.tests)
+        readers = fixture_state.readers(paths + python_paths, changes.entries)
+        targets.update(readers & dependencies.tests)
     for path in paths + python_paths:
         migration = path.startswith(_MIGRATIONS) and path in python_paths
         if path.endswith(".py"):
@@ -553,12 +592,12 @@ class _FixtureState:
                 if digest(file) != expected:
                     self.stale_users.update(consumers)
 
-    def readers(self, changed: list[str]) -> set[str]:
+    def readers(self, changed: list[str], entries: dict[str, set[str]]) -> set[str]:
         targets = set(self.repo_wide_readers)
         for path in changed:
             targets.update(self.open_readers.get(path, ()))
-            for directory in PurePosixPath(path).parents:
-                targets.update(self.list_readers.get(directory.as_posix(), ()))
+            for directory in entries.get(path, {PurePosixPath(path).parent.as_posix()}):
+                targets.update(self.list_readers.get(directory, ()))
         return targets
 
     def targets(self, changed: list[str], dependencies: TestDependencies) -> set[str]:
@@ -593,9 +632,13 @@ def _fixture_state(repo: Path) -> _FixtureState:
 
 
 def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> list[str] | str:
-    """Return pytest targets or ALL. testmon=False defers the production Python class."""
+    """Select git changes or a list of paths modeled as edits.
+
+    testmon=False defers the recorded production Python class.
+    """
     if not changed:
         return []
+    changes = changed if isinstance(changed, ChangedPaths) else ChangedPaths(changed)
     targets: set[str] = set()
     paths: list[str] = []
     python_paths: list[str] = []
@@ -646,7 +689,7 @@ def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> li
                         return ALL
                 if state is not None and state.unattributed:
                     return ALL
-            targets.update(_static_targets(repo, paths, python_paths, scan, state))
+            targets.update(_static_targets(repo, paths, python_paths, scan, state, changes))
         except (OSError, ValueError, SyntaxError, RuntimeError):
             return ALL
     targets.update(recorded)
@@ -673,7 +716,12 @@ def main(argv: list[str] | None = None) -> int:
             changed = git_changed_paths(args.repo, "HEAD", include_worktree=True)
             staged = _git(args.repo, "diff", "--cached", "-z", "--name-only",
                           "--no-renames", "HEAD", nul=True)
-            changed = sorted(set(changed) | set(staged))
+            if staged:
+                if isinstance(changed, ChangedPaths):
+                    changed = ChangedPaths(sorted(set(changed) | set(staged)),
+                                           entries=changed.entries, removed=changed.removed)
+                else:
+                    changed = sorted(set(changed) | set(staged))
             base = "HEAD" if changed else "HEAD~1"
             if not changed:
                 changed = git_changed_paths(args.repo, base, include_worktree=True)
