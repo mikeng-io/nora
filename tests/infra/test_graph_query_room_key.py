@@ -46,9 +46,12 @@ async def test_search_room_key_converges_across_upgrade_paths(pg_url, revision, 
             """)
         before_planes = revision == "0184_presence_fix_unit"
 
+        activated = revision.startswith(("0206", "0207"))
+
         async def check_preparation_is_unvalidated(engine):
+            # The backfill never validates the key; a start past activation stays validated.
             async with engine.connect() as conn:
-                assert not await conn.scalar(ROOM_KEY_READY)
+                assert await conn.scalar(ROOM_KEY_READY) == activated
 
         if before_planes:
             fill = registry_routes.backfill_search_planes
