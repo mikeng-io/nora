@@ -2,12 +2,13 @@
 
 import asyncio
 import contextlib
+import sys
 from collections.abc import AsyncGenerator
 from datetime import datetime
 
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from nora.infra.sql import create_readonly_sql_engine, snapshot_at
 from nora.infra.sql.engine import create_sql_engine
@@ -32,6 +33,44 @@ from nora.infra.sql.snapshot_at import SeedReport
 from nora.subject.eval_evidence import EvidenceError, current
 
 REVOCATION_AUTHORITY_ENV = "NORA_EVAL_REVOCATION_AUTHORITY_URL"
+_HARNESS_SETTINGS = (
+    ("max_parallel_maintenance_workers", "0"),
+    ("maintenance_work_mem", "256MB"),
+    ("synchronous_commit", "off"),
+)
+
+
+def harness_engine(url: str) -> AsyncEngine:
+    return create_sql_engine(url, session_settings=dict(_HARNESS_SETTINGS))
+
+
+def _migrate_harness_database(url: str, *, prepare: bool) -> None:
+    settings = dict(_HARNESS_SETTINGS)
+    if prepare:
+        prepare_graph_query_schema(url, reader_indexes=True, session_settings=settings)
+    run_migrations(url, session_settings=settings)
+
+
+async def _migrate_in_worker(url: str, *, prepare: bool = False) -> None:
+    # Alembic is synchronous. A process can be stopped before the sandbox is dropped.
+    worker = await asyncio.create_subprocess_exec(
+        sys.executable, "-c",
+        "import sys; from nora.subject.sandbox_restore import _migrate_harness_database; "
+        "_migrate_harness_database(sys.stdin.buffer.read().decode(), "
+        "prepare=sys.argv[1] == 'prepare')",
+        "prepare" if prepare else "migrate",
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        await worker.communicate(url.encode())
+    finally:
+        if worker.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                worker.kill()
+            await worker.wait()
+    if worker.returncode != 0:
+        raise EvidenceError(f"harness database migration failed (exit {worker.returncode})")
 
 
 def require_revocation_authority(url: str | None) -> str:
@@ -115,9 +154,11 @@ async def verify_restored_cut(
 
 
 @contextlib.asynccontextmanager
-async def _same_schema_copy(source_url: str) -> AsyncGenerator[str]:
+async def _same_schema_copy(
+    source_url: str, *, name: str | None = None, migration_head: str | None = None,
+) -> AsyncGenerator[str]:
     revision = await asyncio.to_thread(current_revision, source_url)
-    if revision == head_revision():
+    if revision == (migration_head if migration_head is not None else head_revision()):
         yield source_url
         return
     if revision is None or not revision_is_known(revision):
@@ -125,10 +166,13 @@ async def _same_schema_copy(source_url: str) -> AsyncGenerator[str]:
     from nora.subject.sandbox import sandbox_database
 
     async with sandbox_database(
-        source_url, template=make_url(source_url).database, disconnect_template=False,
+        source_url, template=make_url(source_url).database, name=name, disconnect_template=False,
     ) as private:
-        await asyncio.to_thread(prepare_graph_query_schema, private, reader_indexes=True)
-        await asyncio.to_thread(run_migrations, private)
+        if name is None:
+            await asyncio.to_thread(prepare_graph_query_schema, private, reader_indexes=True)
+            await asyncio.to_thread(run_migrations, private)
+        else:
+            await _migrate_in_worker(private, prepare=True)
         yield private
 
 
@@ -136,6 +180,7 @@ async def _same_schema_copy(source_url: str) -> AsyncGenerator[str]:
 async def sandbox_as_of(
     source_url: str, at: datetime, *, template: str | None = None, name: str | None = None,
     revocations: RestoreRevocations | None = None, revocation_authority_url: str | None = None,
+    migrated_source: str | None = None,
 ) -> AsyncGenerator[tuple[str, SeedReport]]:
     """A fresh sandbox (`sandbox_database`) holding EVERY restorable store as
     it stood at `at` in the source — `nora snapshot --at T`'s seeding, into
@@ -158,10 +203,15 @@ async def sandbox_as_of(
     if (evidence := current()) is not None:
         evidence.record("revocation.acquired", acquisition="sandbox_open",
                         **overlay.mark.as_revocation_receipt())
-    async with sandbox_database(source_url, template=template, name=name) as url:
-        async with _same_schema_copy(source_url) as copy:
+    migrate_blank = _migrate_in_worker if migrated_source is not None else None
+    async with sandbox_database(
+        source_url, template=template, name=name, migrate_blank=migrate_blank,
+    ) as url:
+        copy_context = (_same_schema_copy(source_url) if migrated_source is None
+                        else contextlib.nullcontext(migrated_source))
+        async with copy_context as copy:
             source = create_readonly_sql_engine(copy)
-            target = create_async_engine(url)
+            target = create_async_engine(url) if migrated_source is None else harness_engine(url)
             try:
                 report = await snapshot_at.seed(source, target, at, revocations=overlay)
             finally:

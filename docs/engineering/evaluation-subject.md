@@ -85,6 +85,24 @@ earlier runs and records their names in `registration-sweep.json` before the
 restore diagnostic. The sweep leaves kept templates alone. Managed identity returns a named trial error before
 restoration.
 
+When the source is behind the migration head, cuts share one prepared source
+copy keyed by the source host, port and database, the source-cut JSON including
+its watermark, the subject commit and the migration head. A keeping run
+publishes it as `nora_e6_head_<src12>_<digest24>` after preparation and
+migration. It appears in `templates list` and `templates drop` removes it with
+the templates. Other runs drop their copy on exit, and the startup sweep
+removes unfinished copies. Private preparation, migration, seeding and
+registration connections set `max_parallel_maintenance_workers=0`,
+`maintenance_work_mem=256MB` and `synchronous_commit=off` for their sessions.
+
+`templates build` watches the running `nora` container by default and refuses
+to start if Docker or the watch is unavailable. A wake error or a bridge-queue
+transient failure cancels the build and cleans up its newly created databases.
+Before each new cut it waits for a 60-second host IO-wait sample at or below
+30%. The default is one registration at a time with 600 seconds between
+new cuts. `--pause-seconds` changes that interval, `--production-container`
+selects the container, and `--no-production-watch` disables log and IO monitoring.
+
 ## Time
 
 One moving semantic clock starts at the restore cut and progresses with elapsed

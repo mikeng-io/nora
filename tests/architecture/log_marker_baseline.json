@@ -419,7 +419,7 @@
   "nora/subject/evidence.py": 1,
   "nora/subject/knowledge.py": 1,
   "nora/subject/obtain.py": 3,
-  "nora/subject/sandbox.py": 3,
+  "nora/subject/sandbox.py": 2,
   "nora/subject/transport.py": 1,
   "nora/tag.py": 2,
   "nora/testing/eval_backends.py": 1,

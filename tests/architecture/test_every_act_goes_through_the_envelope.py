@@ -428,6 +428,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
      # The middleware hands an admitted request to aiohttp's transport.
      'IsolatedServices._guard_aiohttp.request.route send': 1,
  },
+ # The eval harness runs cancellable migrations on its own temporary databases.
+ 'subject/sandbox_restore.py': {'_migrate_in_worker asyncio.create_subprocess_exec': 1},
  **ORY_OWN_RECORDS,
 }
 
