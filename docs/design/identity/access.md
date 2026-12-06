@@ -89,9 +89,9 @@ meaning: it decides what a retraction removes and it never changes a verdict.
   management actions on it; speaking there is a separate statement.
 - **Restricting is statements.** Shutting an identity out of a resource is a deny of
   each action there.
-- **A role is the only bundle.** The file backend's two roles are fixed sets of
-  statements ([below](#one-contract-two-stores)); the contract has no other
-  shorthand.
+- **A role listing is the only bundle.** Each listing of the file backend's two
+  roles is a fixed set of statements ([below](#one-contract-two-stores)); the
+  contract has no other shorthand.
 - **Subjects are identities, never platform ids**, so adding an account to an
   identity covers it everywhere the identity is already allowed. *Anyone* admits
   unresolved senders too, which widens neither what the room reads nor what it
@@ -125,8 +125,8 @@ contract.
 
 | | file backend: simple access control | managed backend: fine-grained |
 |---|---|---|
-| holds | the policy file: the registry's declarations and who has which role | Nora's record of the statements with their sources, and the registry's containment |
-| can express | the two roles below | any statement of the contract |
+| holds | the policy file: the registry's declarations and the role listings | Nora's record of the statements with their sources, and the registry's containment |
+| can express | the role listings below | any statement of the contract |
 | written by | the operator, editing the file | the management boundary |
 | evaluated by | Nora's evaluator | the grant store's declared permission model, to which Nora publishes the statements in force |
 
@@ -147,21 +147,22 @@ contract.
 - **The grant store holds no provenance.** Nora keeps which sources hold each
   statement and publishes one grant per statement in force; a grant is withdrawn
   only when its last source lets go.
-- **Both evaluators answer alike.** One conformance set of roles, unresolved senders,
-  direct rooms and unregistered addresses, with the expected verdicts, runs against
-  both; the managed evaluator also runs the statements only it can hold. A store
-  that answers differently fails the build.
+- **Both evaluators answer alike.** One conformance set of role listings, unresolved
+  senders, direct rooms and unregistered addresses, with the expected verdicts, runs
+  against both; the managed evaluator also runs the statements only it can hold. A
+  store that answers differently fails the build.
 - **Every consumer asks the selected backend**: admission, tools, delivery, the web
   app, presence and the bridges' admission projection. Nothing reads grants from the
   policy file beside it.
 - **A handoff to managed always fits**: each role listing becomes its statements.
 - **A handoff back to the file needs an exact fit**: the statements in force must be
   exactly the statements of some set of role listings, all authored. A deny, a
-  partial role, an extra statement or a derived statement refuses it and is named.
+  partial role listing, an extra statement or a derived statement refuses it and is
+  named.
 - **Either handoff asks both evaluators the same questions before the switch**; a
   disagreement or a refusal changes nothing.
-- An installation's earlier policy file is converted once into the roles; there is
-  no compatibility layer.
+- An installation's earlier policy file is converted once into role listings; there
+  is no compatibility layer.
 
 ## Scoped authority
 

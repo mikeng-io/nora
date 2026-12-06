@@ -52,9 +52,9 @@ another unit's understanding.
 - **One authoritative writer per fact.** Identity and grants come from one
   selected backend; an unavailable backend is unavailable, never a permissive or
   stale fallback.
-- **One access contract, two sizes.** The policy file holds two roles, the managed
-  grant store any statement; a role is a fixed set of statements, so both answer
-  alike over the same resources.
+- **One access contract, two sizes.** The policy file holds listings of two roles,
+  the managed grant store any statement; a role listing is a fixed set of
+  statements, so both answer alike over the same resources.
 - **Refused and unable-to-check are different answers**, and neither authorises.
 - **The actor comes from the authenticated invocation**, never from a model
   argument or quoted text.
