@@ -1,0 +1,156 @@
+[
+  {
+    "name": "the gate records each test's call-phase seconds",
+    "file": "scripts/pytest_cost.py",
+    "old": "    if report.when == \"call\" and item.config.option.xmlpath:\n",
+    "new": "    if False and report.when == \"call\" and item.config.option.xmlpath:\n",
+    "target": "tests/unit/test_ci_shards.py::test_every_test_with_a_call_report_has_a_cost_and_no_other"
+  },
+  {
+    "name": "a test's cost is its call time, not the JUnit total",
+    "file": "scripts/ci_shards.py",
+    "old": "node, seconds = properties.get(\"nora_node\", \"\"), float(properties[\"nora_call\"])",
+    "new": "node, seconds = properties.get(\"nora_node\", \"\"), float(case.attrib[\"time\"])",
+    "target": "tests/unit/test_ci_shards.py::test_a_slow_fixture_with_a_fast_body_records_the_body_time"
+  },
+  {
+    "name": "the merge rejects a test reported by two shards",
+    "file": "scripts/ci_shards.py",
+    "old": "        if overlap := costs.keys() & shard.keys():\n",
+    "new": "        if overlap := set():\n",
+    "target": "tests/unit/test_ci_shards.py::test_a_test_reported_by_two_shards_is_rejected"
+  },
+  {
+    "name": "a passed test without a cost is rejected",
+    "file": "scripts/ci_shards.py",
+    "old": "if case.find(\"failure\") is not None or all(",
+    "new": "if case.find(\"failure\") is not None and all(",
+    "target": "tests/unit/test_ci_shards.py::test_a_called_test_without_a_cost_is_rejected[passed]"
+  },
+  {
+    "name": "a test skipped before its call phase needs no cost",
+    "file": "scripts/ci_shards.py",
+    "old": "for tag in (\"error\", \"skipped\")",
+    "new": "for tag in (\"error\",)",
+    "target": "tests/unit/test_ci_shards.py::test_a_test_without_a_call_report_is_accepted_without_a_cost[skipped]"
+  },
+  {
+    "name": "infra/ has its own level budget",
+    "file": "scripts/test_budget.py",
+    "old": "\"infra\": (5.0, 60.0)",
+    "new": "\"infra\": (2.0, 60.0)",
+    "target": "tests/unit/test_test_budget.py::test_each_directory_has_its_level_budget"
+  },
+  {
+    "name": "over budget in the previous record too is a violation",
+    "file": "scripts/test_budget.py",
+    "old": "label = \"violation\" if before.get(key, 0.0) > limit else \"new\"",
+    "new": "label = \"new\"",
+    "target": "tests/unit/test_test_budget.py::test_each_over_budget_entry_and_baseline_entry_takes_one_class"
+  },
+  {
+    "name": "absence is not a zero cost",
+    "file": "scripts/test_budget.py",
+    "old": "elif now.get(key, half) < half and before.get(key, half) < half:",
+    "new": "elif now.get(key, 0) < half and before.get(key, 0) < half:",
+    "target": "tests/unit/test_test_budget.py::test_a_baseline_entry_absent_from_only_one_record_is_neither_stale_nor_removable"
+  },
+  {
+    "name": "a manual dispatch is never the previous record",
+    "file": "scripts/test_budget.py",
+    "old": "and run.get(\"event\") in (\"push\", \"schedule\")",
+    "new": "and run.get(\"event\") in (\"push\", \"schedule\", \"workflow_dispatch\")",
+    "target": "tests/unit/test_test_budget.py::test_the_previous_record_is_the_newest_earlier_push_or_schedule_run"
+  },
+  {
+    "name": "runs are ordered by creation, so a re-run keeps its place",
+    "file": "scripts/test_budget.py",
+    "old": "yield from sorted(runs[\"workflow_runs\"], key=_run_order, reverse=True)",
+    "new": "yield from sorted(runs[\"workflow_runs\"], key=lambda run: (run.get(\"updated_at\", run[\"created_at\"]), run[\"id\"]), reverse=True)",
+    "target": "tests/unit/test_test_budget.py::test_the_previous_record_is_the_newest_earlier_push_or_schedule_run"
+  },
+  {
+    "name": "the current run is never its own previous record",
+    "file": "scripts/test_budget.py",
+    "old": "run[\"id\"] != current[\"id\"] and _run_order(run) < _run_order(current)",
+    "new": "True and _run_order(run) <= _run_order(current)",
+    "target": "tests/unit/test_test_budget.py::test_the_previous_record_is_the_newest_earlier_push_or_schedule_run"
+  },
+  {
+    "name": "a run that did not publish both files is skipped",
+    "file": "scripts/test_budget.py",
+    "old": "            if not {COSTS, DURATIONS} <= set(bundle.namelist()):\n                return None\n",
+    "new": "",
+    "target": "tests/unit/test_test_budget.py::test_a_run_that_did_not_publish_both_files_is_skipped"
+  },
+  {
+    "name": "an unreadable previous record is unavailable with a baseline",
+    "file": "scripts/test_budget.py",
+    "old": "        return lines, baseline is None\n",
+    "new": "        return lines, True\n",
+    "target": "tests/unit/test_test_budget.py::test_a_previous_record_that_fails_to_download_is_unavailable"
+  },
+  {
+    "name": "with no history nothing is a violation",
+    "file": "scripts/test_budget.py",
+    "old": "label = \"violation\" if before.get(key, 0.0) > limit else \"new\"",
+    "new": "label = \"violation\" if before.get(key, 1e9) > limit else \"new\"",
+    "target": "tests/unit/test_test_budget.py::test_no_qualifying_previous_run_reports_no_history_and_stays_green"
+  },
+  {
+    "name": "write-baseline keeps entries at exactly half the budget",
+    "file": "scripts/test_budget.py",
+    "old": "if cost >= budget(kind, key) / 2",
+    "new": "if cost > budget(kind, key) / 2",
+    "target": "tests/unit/test_test_budget.py::test_write_baseline_keeps_every_entry_at_or_above_half_its_budget"
+  },
+  {
+    "name": "deleting the baseline fails",
+    "file": "scripts/test_budget.py",
+    "old": "return [] if previous is None else [f\"{BASELINE} was deleted; empty it instead\"]",
+    "new": "return []",
+    "target": "tests/unit/test_test_budget.py::test_the_baseline_only_shrinks_and_every_added_entry_has_a_reason"
+  },
+  {
+    "name": "a blank reason is no reason",
+    "file": "scripts/test_budget.py",
+    "old": "and not entry[\"reason\"].strip()",
+    "new": "and not entry[\"reason\"]",
+    "target": "tests/unit/test_test_budget.py::test_the_baseline_only_shrinks_and_every_added_entry_has_a_reason"
+  },
+  {
+    "name": "the verdict fails on a budget violation",
+    "file": "scripts/ci_plan.py",
+    "old": "    return budget and not verdict.red and verify(plan, needs, jobs)\n",
+    "new": "    return not verdict.red and verify(plan, needs, jobs)\n",
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_complete_verdict_fails_only_on_a_budget_violation_with_a_baseline"
+  },
+  {
+    "name": "with no baseline file the verdict never fails for cost",
+    "file": "scripts/test_budget.py",
+    "old": "    return lines, not (judged.violation and baseline is not None)\n",
+    "new": "    return lines, not judged.violation\n",
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_complete_verdict_fails_only_on_a_budget_violation_with_a_baseline"
+  },
+  {
+    "name": "the report lists the 20 costliest files",
+    "file": "scripts/test_budget.py",
+    "old": "COSTLIEST = 20\n",
+    "new": "COSTLIEST = 25\n",
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_complete_verdict_lists_exactly_the_twenty_costliest_files"
+  },
+  {
+    "name": "the complete run uploads test-costs.json",
+    "file": ".github/workflows/complete.yml",
+    "old": "            test-durations.json\n            test-costs.json\n",
+    "new": "            test-durations.json\n",
+    "target": "tests/architecture/test_ci_backend_acceptance.py::test_complete_publishes_test_costs_and_the_verdict_reads_them"
+  },
+  {
+    "name": "every PR runs the baseline diff",
+    "file": ".github/workflows/ci.yml",
+    "old": "run: python3 -m scripts.test_budget baseline-diff --base \"$BASE_SHA\"",
+    "new": "run: true",
+    "target": "tests/architecture/test_ci_backend_acceptance.py::test_every_pr_checks_that_the_test_cost_baseline_only_shrinks"
+  }
+]

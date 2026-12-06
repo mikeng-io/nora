@@ -89,6 +89,11 @@ def pytest_collection_finish(session: pytest.Session) -> None:
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     report = (yield).get_result()
+    if report.when == "call" and item.config.option.xmlpath:
+        # JUnit writes properties from the later teardown report; its time stays the total.
+        item.user_properties.extend([
+            ("nora_node", report.nodeid), ("nora_call", repr(report.duration)),
+        ])
     if report.when == "call" or report.failed or report.skipped:
         outcomes = cost(item.config)["outcomes"]
         if outcomes.get(report.nodeid) != "failed":

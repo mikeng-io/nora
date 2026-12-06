@@ -71,6 +71,11 @@ has no I/O; `contract/` runs one suite against every implementation of a port;
   about a thousand lines takes no new group of behaviour: start a sibling
   module named for that behaviour.
 - A change that rewrites most of a legacy root file moves it to its directory.
+- A new test owes its level's cost budget, judged on `master`'s complete run:
+  call time per test, total time per file (`unit/` 0.5 s and 30 s, `infra/` 5 s
+  and 60 s, `integration/` 10 s and 120 s, elsewhere 2 s and 60 s). Two runs
+  over in a row fail it; the baseline of costly tests only shrinks
+  (`scripts/test_budget.py`).
 
 Check: the file's directory matches what the test needs to run — a `unit/`
 test that needs Postgres is in the wrong place.

@@ -304,6 +304,36 @@ def test_complete_workflow_triggers_permissions_and_bound():
     )) <= 20
 
 
+def test_complete_publishes_test_costs_and_the_verdict_reads_them():
+    jobs = _workflow_jobs("complete.yml")
+    upload = next(
+        step["with"] for step in jobs["complete-record"]["steps"]
+        if step.get("with", {}).get("name") == "complete-durations"
+    )
+    assert upload["path"].split() == ["test-durations.json", "test-costs.json"]
+    assert upload["if-no-files-found"] == "error"
+    steps = jobs["complete-verdict"]["steps"]
+    download = next(
+        step for step in steps if step.get("with", {}).get("name") == "complete-durations"
+    )
+    assert download["uses"].startswith("actions/download-artifact@")
+    assert download["if"] == "needs.complete-record.result == 'success'"
+    assert download["with"]["path"] == "complete-durations"
+    assert download["continue-on-error"] is True
+    assert steps.index(download) < len(steps) - 1
+    assert steps[-1]["run"] == "python3 -m scripts.ci_plan verify complete"
+
+
+def test_every_pr_checks_that_the_test_cost_baseline_only_shrinks():
+    step = next(
+        step for step in _workflow_jobs()["contracts"]["steps"]
+        if "scripts.test_budget" in step.get("run", "")
+    )
+    assert step["if"] == "github.event_name == 'pull_request'"
+    assert step["env"] == {"BASE_SHA": "${{ github.event.pull_request.base.sha }}"}
+    assert step["run"] == 'python3 -m scripts.test_budget baseline-diff --base "$BASE_SHA"'
+
+
 @pytest.mark.parametrize(("ref", "admitted"), [
     ("refs/heads/master", True),
     ("refs/heads/Master", False),

@@ -17,6 +17,7 @@ from scripts import ci_ledger, testmon_record
 
 SHARDS = 12
 DURATIONS = "test-durations.json"
+COSTS = "test-costs.json"
 
 
 def plan_shards(
@@ -124,6 +125,38 @@ def run_shard(index: int) -> int:
     return 0
 
 
+def call_costs(reports: list[Path]) -> dict[str, float]:
+    """Read each test's call-phase seconds; a passed or call-failed case must have one."""
+    costs: dict[str, float] = {}
+    for report in reports:
+        for case in ET.parse(report).iter("testcase"):  # noqa: S314 -- pytest-owned report
+            properties = {prop.get("name"): prop.get("value", "")
+                          for prop in case.findall("properties/property")}
+            if "nora_call" not in properties:
+                # Only a call report writes <failure> or a bare passed case.
+                if case.find("failure") is not None or all(
+                    case.find(tag) is None for tag in ("error", "skipped")
+                ):
+                    raise ValueError(f"{report.parent.name} has no call cost for "
+                                     f"{case.get('file')}::{case.get('name')}")
+                continue
+            node, seconds = properties.get("nora_node", ""), float(properties["nora_call"])
+            if not node or node in costs or not math.isfinite(seconds) or seconds < 0:
+                raise ValueError(f"{report.parent.name} has an invalid call cost for {node!r}")
+            costs[node] = seconds
+    return costs
+
+
+def merge_costs(bundles: list[Path]) -> dict[str, float]:
+    costs: dict[str, float] = {}
+    for path in bundles:
+        shard = call_costs(sorted(path.glob("phase-*.xml")))
+        if overlap := costs.keys() & shard.keys():
+            raise ValueError(f"Tests reported by two shards: {sorted(overlap)}")
+        costs.update(shard)
+    return costs
+
+
 def merge_shards(directory: Path, repo: Path, count: int = SHARDS) -> None:
     """Merge the newest completed attempt of each shard in this run."""
     from scripts import fixture_record
@@ -149,12 +182,14 @@ def merge_shards(directory: Path, repo: Path, count: int = SHARDS) -> None:
         codes.append(int((path / "pytest-exit").read_text()))
     if any(code not in (0, 1) for code in codes):
         raise ValueError("Complete record requires finished pytest phases")
+    costs = merge_costs(sorted((path for _, path in bundles.values()), key=lambda p: p.name))
     testmon_record.merge(repo, records)
     fixture_record.merge_records(
         (path.with_name(fixture_record.RECORD_NAME) for path in records),
         repo / fixture_record.RECORD_NAME, testmon_record.dep_hash(repo),
     )
     (repo / DURATIONS).write_text(json.dumps(durations, indent=1, sort_keys=True))
+    (repo / COSTS).write_text(json.dumps(costs, indent=1, sort_keys=True))
 
 
 def summarize(started_at: str) -> None:
