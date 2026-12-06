@@ -1,5 +1,18 @@
 # Changelog
 
+## [7.21.39](https://github.com/mikeng-io/nora/compare/v7.21.38...v7.21.39) (2026-12-06)
+
+
+### Features
+
+* **policy:** register resources and retain discovered rooms ([a0d2de3](https://github.com/mikeng-io/nora/commit/a0d2de3fbcac29752207b1b6824f67dc11904fff))
+
+
+### Bug Fixes
+
+* **policy:** reconcile discovery after an unread registry startup ([358134e](https://github.com/mikeng-io/nora/commit/358134ecbccc679a8472c6dbc745a88a3658a66f))
+* **policy:** require a fresh listing before registering a channel ([baa6b27](https://github.com/mikeng-io/nora/commit/baa6b2716c84963900bdd3d8a1b4cac14d3c3524))
+
 ## [7.21.38](https://github.com/mikeng-io/nora/compare/v7.21.37...v7.21.38) (2026-12-06)
 
 
