@@ -30,21 +30,25 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from nora.domain.ports import ChannelDirectory
+from nora.domain.resource_registry import (
+    DEFAULT_WORKSPACE as DEFAULT_WORKSPACE,
+)
+from nora.domain.resource_registry import (
+    Conversation as Conversation,
+)
+from nora.domain.resource_registry import (
+    DiscoveredRooms,
+    PolicyRegistry,
+)
+from nora.domain.resource_registry import (
+    fold_room_name as _fold,
+)
 from nora.domain.self_presence import PLATFORM_NAMES
 
 # Not a person_id: the wildcard admitting anyone in a conversation.
 EVERYONE = "*"
 
 log = logging.getLogger("nora.policy")
-
-#: The Nora WORKSPACE every unit belongs to when `policy.toml` has no `[units]`
-#: table at all (DEC-214). A workspace holds units,
-#: a unit holds rooms; a policy written before the hierarchy existed names no
-#: workspace, so all of its units share this implicit one, and that one is
-#: bound to `config.toml`'s `honcho.workspace_id` rather than to its own name
-#: (`nora.app.memory_routing`). Not a Honcho workspace id: a Nora workspace
-#: and a Honcho workspace are separate names for separate things.
-DEFAULT_WORKSPACE = "default"
 
 #: A Nora workspace name may be used verbatim as a Honcho workspace id (when
 #: `identity.toml` binds it to nothing), and Honcho refuses any resource id
@@ -82,205 +86,6 @@ class PolicyError(Exception):
 
 
 @dataclass(frozen=True)
-class Conversation:
-    platform: str
-    ids: frozenset[str]         # `id` plus `also_ids`, matched identically
-    persons: frozenset[str] | None   # None == EVERYONE
-    label: str = ""             # never matched on
-    # The MCP servers this conversation may use. Empty means none — deny-by-default,
-    # the same posture as the rest of this file (R-5).
-    tools: frozenset[str] = frozenset()
-    # Location opt-in remains independent of `[content_checks]`. The audience
-    # checks below apply only in enabled mode; collection consent is unchanged.
-    # LOCATION-DISCLOSURE TRUST (DEC-74). Default False: `where_is` refuses to
-    # disclose a member's position unless this conversation is a verified SUBSET
-    # of that member's Life360 circle (R-31/DisclosureGuard). Setting `location =
-    # true` is the operator saying "I trust THIS room with my location."
-    #
-    # It is a WHOLE-ROOM switch, not a per-condition one (DEC-79): it relaxes the
-    # SUBSET check AND the unnamed-account refusal, because real rooms hold silent
-    # sealed-sender members with no id to map. It does NOT relax the degraded-view
-    # refusal — a roster Nora could not read is an R-27 `unavailable`, and trust
-    # can overrule what a roster says but not the absence of one.
-    location: bool = False
-    # The `id` the operator actually WROTE, kept alongside `ids` (which folds it
-    # together with `also_ids` because matching must not care which form
-    # arrived). Anything that SPEAKS INTO a conversation rather than matching one
-    # needs this: `also_ids` exists for the id forms a platform hands us over
-    # time — a Telegram supergroup's retired id, a re-encoded Signal group id —
-    # and sending to a retired form fails. `ids` is a set, so "pick one" would be
-    # arbitrary and would differ between runs. First user: the version
-    # announcement (DEC-97), which speaks into every allowed room on the boot
-    # after an upgrade. Defaulted so nothing that constructs a `Conversation`
-    # without one breaks; `load_policy` always sets it.
-    primary_id: str = ""
-    # WHICH SOCIAL UNIT this room belongs to (DEC-105). Rooms sharing a
-    # unit are the same group of people reachable in more than one place —
-    # a friend group with a Signal group AND a Discord channel — and that is
-    # what makes a relay between them something other than a leak: the audience
-    # is already the same audience. Rooms in DIFFERENT units are different
-    # groups and may never be relayed between, however trusted each is on its
-    # own.
-    #
-    # Defaults to `honcho.workspace_id`'s shipped value rather than being
-    # required, so an existing policy.toml keeps working — but the default is
-    # the LOOSE direction, so an operator who runs two real social units must
-    # say so. That is why `send_to` also requires the requester to be allowed
-    # in the destination independently: the unit bounds WHICH rooms may
-    # ever be paired, and the persons list still decides who may use the pair.
-    unit: str = "nora"
-    # UNPROMPTED-SPEECH TRUST.
-    # Default False: being allowed to ANSWER this room when tagged has never
-    # implied being allowed to speak in it uncalled. `relevance_gate = true` is
-    # the operator saying "the Relevance Gate may consider THIS room's untagged
-    # traffic" — and it still does nothing while `[relevance_gate] enabled =
-    # false` in config.toml (the shipped default).
-    relevance_gate: bool = False
-    # THE UNIT'S HOME ROOM (DEC-162).
-    # Default False. A unit has no conversation of its own, and every
-    # room-scoped read — `where_is`, `about`, `ask_memory`, `group_members` —
-    # resolves through ONE room's roster. `home_room = true` is the operator
-    # saying "when Nora acts for this unit with nobody asking, THIS is
-    # the room she stands in": the proactive adaptor's `Room` is built from
-    # it (with this room's `location` flag threaded exactly as on a tag), and
-    # the rows it writes fire into it. That is the R-31 disclosure decision
-    # `UNIT_SAFE_TOOLS` said «nobody has made», made here, per
-    # unit, in the file where room trust already lives. At most one per
-    # unit; a second is a startup error, not a guess.
-    home_room: bool = False
-    # PROACTIVE-SPEECH TRUST. Default False: a `kind="proactive"`
-    # reminder row is owned by Nora's own `ai_peer` id, which is deliberately
-    # not a person in `identity.toml`, so the fire-time `is_allowed` screen
-    # cannot admit it — this flag is what the heartbeat checks instead of
-    # persons membership. A home room without it refuses every proactive row
-    # (`failed_policy`). The screen reads the ROW's room, so a row written
-    # into a room that later stopped being the home room still fires there
-    # while this flag is on — moving a home room means clearing this on the
-    # old one, the same way withdrawing a person from `persons` is.
-    proactive: bool = False
-    # WHAT KIND OF ROOM THIS IS, in the operator's own words.
-    # `None` — not `""` — when the operator wrote nothing, so "absent" and
-    # "present but blank" are one state rather than two.
-    #
-    # `label` says what the room is CALLED; this says what it IS, and only the
-    # operator can state it. A background pass reading a games room's batch
-    # sees 「2200」 and 「today no?」 and has nothing in its prompt that would
-    # tell it 2200 is when people log on rather than an appointment. It is
-    # deliberately POLICY rather than config: it is about a room's people, it
-    # lives beside the room's trust flags, and the deployment's copy of this
-    # file is the only place the truth about a real room is written down.
-    #
-    # It is rendered as DATA the model reads about the batch, never as an
-    # instruction to it (the culture fold's `_room_block`).
-    description: str | None = None
-    # WHERE THIS GUILD'S SPOKEN UTTERANCES LAND. Default False.
-    #
-    # Voice is not a room. It is a SURFACE of a room: `voice = true` on a
-    # guild's text room means "every voice channel in this guild speaks into
-    # HERE". Per-channel allowlisting would be unmaintainable (a server has
-    # many voice channels). One designated text room gives spoken and typed
-    # plans the same notebook, culture and `persons` list —
-    # a plan spoken aloud and the same plan typed land in the same place.
-    # The GUILD is what is checked; the channel is provenance only.
-    #
-    # At most one per guild; a second is a startup error, not a guess — the
-    # same shape as `home_room`.
-    voice: bool = False
-    # WHERE THIS GUILD'S MUSIC ANNOUNCEMENTS LAND — a SIBLING channel id, not
-    # this room's own. `None` (the default) keeps the where-it-started
-    # fallback: the system's own music announcements — `Now playing:` on a
-    # natural track-end, `Autoplaying:`, the next track after a skip, the
-    # connection-lost teardown — go to whichever text channel the session's
-    # FIRST play was invoked from, captured once and never moved. That
-    # channel need not be an allowlisted room: `/music play` is gated by
-    # GUILD, never by room.
-    #
-    # A FIELD ON THIS ROOM, NOT A FLAG CLAIMING IT. A DEDICATED music channel
-    # is by definition NOT the guild's discussion room, so a flag claiming the
-    # declaring room's own channel would force a SECOND `[[conversations]]`
-    # entry per guild.
-    #
-    # An announcement destination is an OUTBOUND target, not a conversation.
-    # A `[[conversations]]` entry is a bundle of answers ABOUT PEOPLE —
-    # `persons`, `unit`, `location`, `relevance_gate`, `proactive`,
-    # `home_room` — and every one of them is meaningless for a channel that is
-    # written to and never read. Listing one means inventing trust answers
-    # about a non-conversation and makes Nora RECORD whatever else is said
-    # there — her OWN posts are dropped
-    # before ingest (`parser.py`), but nobody else's are, and `persons` gates
-    # ANSWERING rather than recording. That is why the loader REFUSES a
-    # `music_channel` that is itself a listed conversation, rather than merely
-    # discouraging it.
-    #
-    # Still resolved by GUILD with exactly one answer, because Discord allows
-    # one voice connection per guild and so `MusicPlayerManager` holds one
-    # player per guild: at most one room per guild may carry this, and a
-    # second is a startup error rather than a guess.
-    #
-    # SYSTEM announcements only. A slash command still replies where it was
-    # invoked (the person who typed it is looking there), and Nora's
-    # conversational reply on the tag path still lands in the room she was
-    # tagged in.
-    music_channel: str | None = None
-    # WHOLE-SERVER ENTRY. Non-empty marks this Conversation as a
-    # `guild = "<id>"` `[[conversations]]` entry rather than a room: the
-    # `[[conversations]]` entry names the GUILD, and every room-channel the
-    # platform knows becomes a room of the entry's `unit`, discovered at
-    # runtime through `Policy._channels` — never written into the file.
-    # `persons`/`tools`/`location`/`unit`/`relevance_gate`/`description`
-    # apply to every channel it expands into; `ignore`/`ambient` name
-    # channels by NAME. The entry itself is never a room (`ids` and
-    # `primary_id` stay empty); the synthesized rooms carry `discovered`.
-    guild: str = ""
-    # Channel NAMES (as the operator wrote them, folded at match) that this
-    # server entry never admits — Discord's own names, so the operator never
-    # copies a channel id into policy.toml. Only meaningful on a guild entry.
-    ignore: frozenset[str] = frozenset()
-    # Channel NAMES admitted AMBIENT: `relevance_gate` is set on their
-    # synthesized rooms exactly as a static room's `relevance_gate = true`
-    # opted it in. Every other channel of the entry is MENTION-ONLY.
-    ambient: frozenset[str] = frozenset()
-    # This room was EXPANDED from a server entry at runtime rather than
-    # listed in the file. Paired with `relevance_gate` it decides `absorbed`
-    # — a static room is always absorbed; a discovered one only when it is
-    # ambient.
-    discovered: bool = False
-
-    @property
-    def absorbed(self) -> bool:
-        """Whether this room's traffic enters memory/ambient processing.
-
-        A listed room is always absorbed (fed to Honcho, stimulated, folded):
-        listing it was the opt-in. A discovered channel is absorbed only when
-        the entry's `ambient` names it — mention-only is the server-entry
-        default, so an undiscovered-by-name channel records and answers tags
-        but is never absorbed into memory or background passes."""
-        return not (self.discovered and not self.relevance_gate)
-
-
-class _NoChannels:
-    """The empty `ChannelDirectory`: every guild unknown, every read `None`.
-
-    The default `Policy._channels` — loaders outside the live composition
-    (the CLI, harnesses, the presence and analytics processes) enumerate no
-    guild, and a guild entry then expands to no rooms rather than guessing.
-    """
-
-    def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
-        return None
-
-    def parent_channel(self, *, channel_id: str) -> str | None:
-        return None
-
-
-def _fold(name: str) -> str:
-    """The case-and-spacing fold `_refuse_ambiguous_room_names` and the room
-    tools' resolver share — a room name and a channel name compare only
-    through it, never byte-for-byte."""
-    return " ".join(name.split()).casefold()
-
-
-@dataclass(frozen=True)
 class Policy:
     """The resolved allowlists. `is_allowed` is the whole public surface."""
 
@@ -304,139 +109,25 @@ class Policy:
     _by_guild: dict[tuple[str, str], Conversation] = field(
         repr=False, compare=False, default_factory=dict,
     )
-    # The live channel directory a server entry expands through — `_NoChannels`
-    # outside the main process, so a guild entry in any other loader expands
-    # to nothing. Not part of the file's truth: `compare=False`, and
-    # `load_policy` re-injects the process's one instance on every reload so a
-    # swap carries the SAME discovery state forward.
-    _channels: ChannelDirectory = field(
-        repr=False, compare=False, default_factory=_NoChannels,
-    )
-    # Channel ids whose refusal class was already logged under THIS snapshot —
-    # `conversation` runs per message, and a denied active channel must not log
-    # per message. A fresh set per loaded policy: a new file may have resolved
-    # the collision, so it is worth one line again.
-    _refusal_log: set[tuple[str, str]] = field(
-        repr=False, compare=False, default_factory=set,
-    )
+    _channels: ChannelDirectory | None = field(repr=False, compare=False, default=None)
+    _discovery: DiscoveredRooms | None = field(repr=False, compare=False, default=None)
+    _primary: str | None = field(repr=False, compare=False, default=None)
+    registry: PolicyRegistry = field(repr=False, compare=False, init=False)
+
+    def __post_init__(self) -> None:
+        registry = PolicyRegistry(
+            self.conversations, units=self._unit_workspace, units_declared=self.units_declared,
+            declared_ids=self._by_id, spaces=self._by_guild,
+            voice_rooms=self._voice_by_guild, music_rooms=self._music_by_guild,
+            channels=self._channels, discovery=self._discovery, primary=self._primary,
+        )
+        object.__setattr__(self, "registry", registry)
 
     def conversation(self, platform: str, conversation_id: str) -> Conversation | None:
-        convo = self._by_id.get((platform, conversation_id))
-        if convo is not None:
-            return convo          # the explicit per-channel entry always wins
-        guild_id, sep, channel_id = conversation_id.partition("/")
-        if not sep or not channel_id:
-            return None
-        entry = self._by_guild.get((platform, guild_id))
-        if entry is None:
-            return None
-        return self._admit_channel(entry, channel_id)
+        return self.registry.conversation(platform, conversation_id)
 
     def rooms(self) -> tuple[Conversation, ...]:
-        """Every room this policy currently admits, static AND discovered.
-
-        `conversations` is the FILE: its `guild` entries name servers, not
-        rooms. `rooms()` adds the channels the directory knows, each as the
-        `Conversation` `conversation()` would synthesize — so a consumer that
-        enumerates rooms (the Honcho router, lineage, the fold scopes) sees
-        the same set the grant predicate admits, and reloads see new entries.
-        """
-        out = [c for c in self.conversations if not c.guild]
-        covered = set(self._by_id)
-        for key, entry in self._by_guild.items():
-            channels = self._channels.guild_channels(guild_id=key[1])
-            if channels is None:
-                continue
-            for channel_id in sorted(channels):
-                if (entry.platform, f"{entry.guild}/{channel_id}") in covered:
-                    continue     # the explicit per-channel entry already owns it
-                convo = self._admit_channel(entry, channel_id, channels=channels)
-                if convo is not None:
-                    out.append(convo)
-        return tuple(out)
-
-    def _admit_channel(
-        self,
-        entry: Conversation,
-        channel_id: str,
-        *,
-        channels: Mapping[str, str] | None = None,
-    ) -> Conversation | None:
-        """The room `channel_id` of `entry`'s guild becomes, or `None`.
-
-        Fail-closed, every branch: the guild cannot be enumerated, the channel
-        is not a room-channel there, its name is in `ignore`, or its name
-        collides inside the unit — each denies, and the denied-counter in the
-        scope stage counts it. Collision and unavailability log once per
-        snapshot, naming the CLASS and never the channel name.
-        """
-        if channels is None:
-            channels = self._channels.guild_channels(guild_id=entry.guild)
-        if channels is None:
-            self._log_once(entry, channel_id, "guild-unavailable")
-            return None
-        name = channels.get(channel_id)
-        if name is None:
-            # Not a room-channel of this guild — a voice channel, a thread id,
-            # or an id the directory does not know. Silent deny: the platform
-            # simply delivered traffic to a non-room id.
-            return None
-        if _fold(name) in {_fold(n) for n in entry.ignore}:
-            return None                     # the operator named it `ignore`
-        if self._collides(entry, channel_id, name, channels):
-            self._log_once(entry, channel_id, "label-collision")
-            return None
-        ambient = entry.relevance_gate or _fold(name) in {_fold(n) for n in entry.ambient}
-        cid = f"{entry.guild}/{channel_id}"
-        return Conversation(
-            platform=entry.platform, ids=frozenset({cid}),
-            persons=entry.persons, label=name, tools=entry.tools,
-            location=entry.location, primary_id=cid, unit=entry.unit,
-            relevance_gate=ambient, description=entry.description,
-            discovered=True,
-        )
-
-    def _collides(
-        self,
-        entry: Conversation,
-        channel_id: str,
-        name: str,
-        channels: Mapping[str, str],
-    ) -> bool:
-        """Whether `name` fails the unit's unique-names rule for this channel.
-
-        Three ways to collide, all fail-closed rather than merged: a second
-        channel of the same guild folding to the same name; a label already
-        taken by another room or server entry of the unit; and a reserved
-        network name (Discord channels CAN be named "discord" — a room so
-        named would be unaddressable by name the moment the unit holds a
-        second Discord room, so it is refused outright here)."""
-        folded = _fold(name)
-        # ponytail: the check covers only ONE server entry — `channels` is this
-        # entry's guild and the label set is the file's — so two server entries
-        # in one unit holding same-named channels are BOTH admitted with an
-        # identical label. The failure mode is safe: room-name resolution
-        # refuses ambiguously rather than guessing (no memory crosses). The
-        # upgrade is `_collides` reading each sibling entry's live
-        # `guild_channels` too.
-        if sum(1 for n in channels.values() if _fold(n) == folded) > 1:
-            return True
-        if folded in {_fold(c.label) for c in self.conversations
-                      if c.unit == entry.unit and c.label}:
-            return True
-        return folded in {n.casefold() for n in PLATFORM_NAMES.values()}
-
-    def _log_once(self, entry: Conversation, channel_id: str, kind: str) -> None:
-        key = (kind, channel_id)
-        if key not in self._refusal_log:
-            self._refusal_log.add(key)
-            log.warning(
-                "discord server-entry admission refused: %s (guild %s, unit %s)",
-                kind, entry.guild, entry.unit,
-            )
-
-    def _location_flags(self, unit: str) -> set[bool]:
-        return {c.location for c in self.conversations if c.unit == unit}
+        return self.registry.rooms()
 
     def shows_self_in(self, platform: str, conversation_id: str) -> bool:
         """Whether her unit-wide account (`<self>`) may render in this room
@@ -450,7 +141,7 @@ class Policy:
         convo = self.conversation(platform, conversation_id)
         if convo is None or not convo.unit:
             return False
-        return convo.location or True not in self._location_flags(convo.unit)
+        return convo.location or True not in self.registry.location_flags(convo.unit)
 
     def shows_self_to_unit(self, unit: str) -> bool:
         """Whether `<self>` may render in a unit-scoped prompt (a Cognition
@@ -458,7 +149,7 @@ class Policy:
         room of the unit): only when every room of the unit agrees on
         `location`, so the account is never shown where a location-off room
         could be the audience."""
-        return len(self._location_flags(unit)) == 1
+        return len(self.registry.location_flags(unit)) == 1
 
     def workspace_of(self, unit: str) -> str | None:
         """The Nora workspace `unit` belongs to, or `None` when the file
@@ -469,18 +160,11 @@ class Policy:
         policy written before workspaces existed, and `load_policy` refuses a
         `[units]` table that leaves any room's unit out, so `None` is only
         ever the answer for a unit no room here has."""
-        if not self.units_declared:
-            return DEFAULT_WORKSPACE
-        return self._unit_workspace.get(unit)
+        return self.registry.workspace_of(unit)
 
     def unit_workspaces(self) -> Mapping[str, str]:
-        """Every unit a room here belongs to -> its Nora workspace. The
-        implicit case maps each of them to `DEFAULT_WORKSPACE`, so a caller
-        never has to know which form the file took."""
-        units = {convo.unit for convo in self.conversations}
-        return {
-            unit: self.workspace_of(unit) or DEFAULT_WORKSPACE for unit in sorted(units)
-        }
+        """The workspace of each unit used by the file's rooms or spaces."""
+        return self.registry.unit_workspaces()
 
     def voice_room(self, platform: str, guild_id: str) -> Conversation | None:
         """The room a spoken utterance from `guild_id` belongs to, or `None`.
@@ -495,7 +179,7 @@ class Policy:
         that guild". Today every guild happens to hold exactly one allowlisted
         room, so inference would work and would keep working right up until it
         silently picked the wrong one."""
-        return self._voice_by_guild.get((platform, guild_id))
+        return self.registry.voice_room(platform, guild_id)
 
     def music_channel_for(self, platform: str, guild_id: str) -> str | None:
         """The CHANNEL id `guild_id`'s music announcements are posted in, or
@@ -517,7 +201,7 @@ class Policy:
         Explicit rather than inferred from "the only room in that guild", for
         `voice_room`'s reason: inference works right up until it silently
         picks the wrong one."""
-        convo = self._music_by_guild.get((platform, guild_id))
+        convo = self.registry.music_room(platform, guild_id)
         return convo.music_channel if convo is not None else None
 
     def home_rooms(self) -> dict[str, Conversation]:
@@ -525,11 +209,7 @@ class Policy:
         one. A unit with none is absent, never guessed: the proactive
         adaptor does not run there, and its tool source builds nothing
         room-scoped for it. `load_policy` has already refused two."""
-        return {
-            convo.unit: convo
-            for convo in self.conversations
-            if convo.home_room
-        }
+        return self.registry.home_rooms()
 
     def proactive_allowed(self, *, platform: str, conversation_id: str) -> bool:
         """The fire-time screen for a `kind="proactive"` row: the ROOM
@@ -735,6 +415,7 @@ class _UnitEntry(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     workspace: str
+    primary: bool = Field(default=False, strict=True)
 
     @field_validator("workspace")
     @classmethod
@@ -771,7 +452,10 @@ class _PolicyFile(BaseModel):
         return value
 
 
-def load_policy(path: Path, *, channels: ChannelDirectory | None = None) -> Policy:
+def load_policy(
+    path: Path, *, channels: ChannelDirectory | None = None,
+    discovery: DiscoveredRooms | None = None,
+) -> Policy:
     path = Path(path).expanduser()
     if not path.exists():
         raise PolicyError(
@@ -789,10 +473,89 @@ def load_policy(path: Path, *, channels: ChannelDirectory | None = None) -> Poli
     except ValidationError as exc:
         raise PolicyError(str(exc)) from exc
 
+    conversations, by_id, by_guild = _conversation_entries(parsed.conversations)
+    _check_space_units(conversations, by_guild)
+
+    # EVERY ALLOWED ROOM CARRIES A LABEL. `UnitRoom.label`
+    # (`nora.app.composition._unit_rooms`) renders `label` or a floor —
+    # `UNNAMED_ROOM`, «a room with no name» — for a room left unlabelled, so a
+    # missing label never puts a raw `primary_id` on the model's wire (R-18).
+    # That floor is the right failure mode for OLD data a render meets after
+    # the fact; it is the wrong one for a room the operator is choosing to ADD
+    # to `policy.toml` — two unlabelled rooms then render identically,
+    # silently, and the
+    # operator who wrote neither label finds out from a confused reply
+    # instead of from this file. Refused here, in `policy.toml`'s own
+    # refuse-to-start shape (R-5), the same way a second home room already
+    # is — never left to the render-time floor to paper over.
+    for convo in conversations:
+        if not convo.label:
+            raise PolicyError(
+                f"{convo.platform}:{convo.primary_id!r} has no label. Every "
+                "allowed room needs one: it is what every model-facing "
+                "render calls the room, and two unlabelled rooms would "
+                "otherwise render as the same room. Add "
+                f'label = "..." to this conversation in {path}.'
+            )
+
+    # ONE home room per unit. Two would make «which room does the
+    # unit-keyed adaptor stand in» a guess, and a guessed room is a
+    # disclosure decision nobody made — the exact thing `home_room` exists to
+    # have the operator make. Refused at startup, in `policy.toml`'s own
+    # refuse-to-start shape (R-5), never resolved by picking the first.
+    homes: dict[str, Conversation] = {}
+    for convo in conversations:
+        if not convo.home_room:
+            continue
+        other = homes.get(convo.unit)
+        if other is not None:
+            raise PolicyError(
+                f"unit {convo.unit!r} names two home rooms "
+                f"({other.label or other.primary_id!r} and "
+                f"{convo.label or convo.primary_id!r}). A unit has exactly "
+                "one room its proactive adaptor stands in; mark one."
+            )
+        homes[convo.unit] = convo
+
+    voice_by_guild, music_by_guild = _guild_destinations(conversations, by_id)
+
+    _refuse_ambiguous_room_names(conversations)
+    unit_workspace = _unit_workspaces(parsed.units, conversations, path)
+    primary = sorted(unit for unit, entry in (parsed.units or {}).items() if entry.primary)
+    if len(primary) > 1:
+        raise PolicyError(f"multiple primary units: {', '.join(primary)}")
+
+    if not conversations:
+        raise PolicyError(
+            f"{path} allows no conversations, so Nora would ingest and answer "
+            "nothing. That is indistinguishable from a working Nora in a quiet "
+            "group (R-5), so it is a startup error rather than a silent mute. "
+            "Run `nora groups` for the ids, or delete the file to see this "
+            "message again."
+        )
+    return Policy(
+        conversations=tuple(conversations),
+        dm_persons=frozenset(parsed.dm.get("persons", [])),
+        _by_id=by_id,
+        _voice_by_guild=voice_by_guild,
+        _music_by_guild=music_by_guild,
+        _unit_workspace=unit_workspace,
+        units_declared=parsed.units is not None,
+        _by_guild=by_guild,
+        _channels=channels,
+        _discovery=discovery,
+        _primary=next(iter(primary), None),
+    )
+
+
+def _conversation_entries(
+    entries: list[_ConversationEntry],
+) -> tuple[list[Conversation], dict[tuple[str, str], Conversation],
+           dict[tuple[str, str], Conversation]]:
     conversations: list[Conversation] = []
     by_id: dict[tuple[str, str], Conversation] = {}
     by_guild: dict[tuple[str, str], Conversation] = {}
-    for entry in parsed.conversations:
+    for entry in entries:
         persons = None if entry.persons == EVERYONE else frozenset(entry.persons)
         if entry.guild is not None:
             # A server entry expands at RUNTIME, so it cannot carry any key
@@ -877,48 +640,12 @@ def load_policy(path: Path, *, channels: ChannelDirectory | None = None) -> Poli
                     "the two allowlists you think you wrote is doing nothing"
                 )
             by_id[key] = convo
+    return conversations, by_id, by_guild
 
-    # EVERY ALLOWED ROOM CARRIES A LABEL. `UnitRoom.label`
-    # (`nora.app.composition._unit_rooms`) renders `label` or a floor —
-    # `UNNAMED_ROOM`, «a room with no name» — for a room left unlabelled, so a
-    # missing label never puts a raw `primary_id` on the model's wire (R-18).
-    # That floor is the right failure mode for OLD data a render meets after
-    # the fact; it is the wrong one for a room the operator is choosing to ADD
-    # to `policy.toml` — two unlabelled rooms then render identically,
-    # silently, and the
-    # operator who wrote neither label finds out from a confused reply
-    # instead of from this file. Refused here, in `policy.toml`'s own
-    # refuse-to-start shape (R-5), the same way a second home room already
-    # is — never left to the render-time floor to paper over.
-    for convo in conversations:
-        if not convo.label:
-            raise PolicyError(
-                f"{convo.platform}:{convo.primary_id!r} has no label. Every "
-                "allowed room needs one: it is what every model-facing "
-                "render calls the room, and two unlabelled rooms would "
-                "otherwise render as the same room. Add "
-                f'label = "..." to this conversation in {path}.'
-            )
 
-    # ONE home room per unit. Two would make «which room does the
-    # unit-keyed adaptor stand in» a guess, and a guessed room is a
-    # disclosure decision nobody made — the exact thing `home_room` exists to
-    # have the operator make. Refused at startup, in `policy.toml`'s own
-    # refuse-to-start shape (R-5), never resolved by picking the first.
-    homes: dict[str, Conversation] = {}
-    for convo in conversations:
-        if not convo.home_room:
-            continue
-        other = homes.get(convo.unit)
-        if other is not None:
-            raise PolicyError(
-                f"unit {convo.unit!r} names two home rooms "
-                f"({other.label or other.primary_id!r} and "
-                f"{convo.label or convo.primary_id!r}). A unit has exactly "
-                "one room its proactive adaptor stands in; mark one."
-            )
-        homes[convo.unit] = convo
-
+def _guild_destinations(
+    conversations: list[Conversation], by_id: Mapping[tuple[str, str], Conversation],
+) -> tuple[dict[tuple[str, str], Conversation], dict[tuple[str, str], Conversation]]:
     # ONE voice room per guild. `voice = true` claims every voice channel in a guild, so two
     # rooms claiming the same guild is not a preference to resolve — it is the
     # operator having written two different answers to "where does speech go",
@@ -953,12 +680,9 @@ def load_policy(path: Path, *, channels: ChannelDirectory | None = None) -> Poli
             )
         voice_by_guild[key] = convo
 
-    # ONE music room per guild. Mirrors the voice block above, and for the same structural reason
-    # rather than by imitation: Discord allows ONE voice connection per guild, so
-    # `MusicPlayerManager` holds one player and one notify target per guild.
-    # Two rooms claiming it is the operator having written two answers to
-    # "where do the announcements go", and picking one would put them in a
-    # room nobody chose.
+    # Discord allows one voice connection per guild, so MusicPlayerManager has
+    # one player and one notify target there. Refuse two announcement rooms
+    # because there is no operator-selected destination between them.
     music_by_guild: dict[tuple[str, str], Conversation] = {}
     for convo in conversations:
         if convo.music_channel is None:
@@ -989,15 +713,9 @@ def load_policy(path: Path, *, channels: ChannelDirectory | None = None) -> Poli
                 "`music_notify` checks the channel's actual guild at send time, "
                 "which is the first moment that is knowable.)"
             )
-        # The destination must NOT be a listed room. The whole reason this is a
-        # field rather than a `voice = true`-shaped flag is that an
-        # announcement channel is an OUTBOUND target and not a conversation —
-        # `[[conversations]]` carries `persons`, `unit`, `location`,
-        # `proactive`, `relevance_gate`, `home_room`, and every one of them is
-        # an answer about people that a write-only channel has no business
-        # having. Pointing `music_channel` at a listed room puts the
-        # announcements back inside ingest and makes that argument false, so it
-        # is refused rather than merely discouraged.
+        # A listed room enters ingest, which would let Nora read the outbound
+        # announcement channel. Keep the announcement destination outside the
+        # room list so it carries no settings about people or what Nora reads.
         destination = (convo.platform, f"{guild_id}/{convo.music_channel}")
         listed = by_id.get(destination)
         if listed is not None:
@@ -1024,29 +742,28 @@ def load_policy(path: Path, *, channels: ChannelDirectory | None = None) -> Poli
                 "one channel; keep one."
             )
         music_by_guild[key] = convo
+    return voice_by_guild, music_by_guild
 
-    _refuse_ambiguous_room_names(conversations)
-    unit_workspace = _unit_workspaces(parsed.units, conversations, path)
 
-    if not conversations:
-        raise PolicyError(
-            f"{path} allows no conversations, so Nora would ingest and answer "
-            "nothing. That is indistinguishable from a working Nora in a quiet "
-            "group (R-5), so it is a startup error rather than a silent mute. "
-            "Run `nora groups` for the ids, or delete the file to see this "
-            "message again."
-        )
-    return Policy(
-        conversations=tuple(conversations),
-        dm_persons=frozenset(parsed.dm.get("persons", [])),
-        _by_id=by_id,
-        _voice_by_guild=voice_by_guild,
-        _music_by_guild=music_by_guild,
-        _unit_workspace=unit_workspace,
-        units_declared=parsed.units is not None,
-        _by_guild=by_guild,
-        _channels=channels if channels is not None else _NoChannels(),
-    )
+def _check_space_units(
+    conversations: list[Conversation], spaces: Mapping[tuple[str, str], Conversation],
+) -> None:
+    for room in conversations:
+        if room.platform != "discord":
+            continue
+        guild_ids = {cid.split("/", 1)[0] for cid in room.ids if "/" in cid}
+        if len(guild_ids) > 1:
+            raise PolicyError(
+                f"channel {room.primary_id!r} ({room.label}) names multiple servers: "
+                f"{', '.join(sorted(guild_ids))}"
+            )
+        for guild_id in guild_ids:
+            space = spaces.get((room.platform, guild_id))
+            if space is not None and room.unit != space.unit:
+                raise PolicyError(
+                    f"channel {room.primary_id!r} ({room.label}) names unit {room.unit!r}, "
+                    f"but its server names {space.unit!r}"
+                )
 
 
 def _refuse_ambiguous_room_names(conversations: list[Conversation]) -> None:
@@ -1056,7 +773,7 @@ def _refuse_ambiguous_room_names(conversations: list[Conversation]) -> None:
     networks.update((c.platform.casefold(), c.platform) for c in conversations)
     for convo in conversations:
         # Same case and spacing fold as the room tools' resolver.
-        name = " ".join(convo.label.split()).casefold()
+        name = _fold(convo.label)
         key = (convo.unit, name)
         other = seen.get(key)
         if other is not None:
@@ -1069,7 +786,7 @@ def _refuse_ambiguous_room_names(conversations: list[Conversation]) -> None:
         seen[key] = convo
 
     for convo in conversations:
-        network = networks.get(" ".join(convo.label.split()).casefold())
+        network = networks.get(_fold(convo.label))
         if network is None:
             continue
         other = next((c for c in conversations if c.unit == convo.unit

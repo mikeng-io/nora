@@ -1,0 +1,188 @@
+"""Characterise the installed policy's shape using synthetic rooms and people."""
+
+from pathlib import Path
+
+from nora.domain.managed import room_scope_id
+from nora.domain.management import Scope, ScopeKind
+from nora.people.adapters.file_backend import FileTopologySource
+from nora.platform.discord.channels import StaticChannelDirectory
+from nora.policy import Conversation, Policy, load_policy
+
+FIRST_GUILD = "100000000000000101"
+SECOND_GUILD = "100000000000000201"
+DECLARED = "100000000000000001"
+DISCOVERED = "100000000000000002"
+MUSIC = "100000000000000003"
+PEOPLE = ("person-a", "person-b", "person-c")
+UNIT_WORKSPACES = {"first": "shared", "second": "shared", "third": "separate"}
+
+
+def _room(platform, room_id, unit, label, *, persons=PEOPLE[:2], also_ids=(), **settings):
+    return Conversation(
+        platform=platform,
+        ids=frozenset((room_id, *also_ids)),
+        persons=frozenset(persons),
+        primary_id=room_id,
+        unit=unit,
+        label=label,
+        **settings,
+    )
+
+
+DECLARED_ROOMS = (
+    _room("signal", "test-signal-a", "first", "Workshop", also_ids=("test-signal-old",),
+          location=True, home_room=True, proactive=True, tools=frozenset({"demo"})),
+    _room("whatsapp", "test-whatsapp-a", "second", "Garden", persons=PEOPLE[1:2]),
+    _room("telegram", "test-telegram-a", "third", "Lab", persons=PEOPLE[2:]),
+    _room("signal", "test-signal-b", "second", "Studio", persons=PEOPLE[:1]),
+    _room("whatsapp", "test-whatsapp-b", "first", "Lounge"),
+    _room("telegram", "test-telegram-b", "third", "Gallery"),
+    _room("signal", "test-signal-c", "second", "Library"),
+    _room("telegram", "test-telegram-c", "third", "Kitchen"),
+    _room("discord", f"{FIRST_GUILD}/{DECLARED}", "first", "Voice desk",
+          voice=True, music_channel=MUSIC),
+    _room("discord", f"{SECOND_GUILD}/{DECLARED}", "third", "Help desk",
+          location=True, description="Where the group asks for help"),
+)
+LIVE_ROOMS = (
+    _room("discord", f"{FIRST_GUILD}/{DISCOVERED}", "first", "Projects",
+          tools=frozenset({"demo"}), location=True, relevance_gate=True, discovered=True),
+    _room("discord", f"{SECOND_GUILD}/{DISCOVERED}", "third", "Sketches", discovered=True),
+)
+
+
+def _declared_entry(room: Conversation) -> str:
+    fields = (
+        f'platform = "{room.platform}"',
+        f'id = "{room.primary_id}"',
+        f'label = "{room.label}"',
+        f'unit = "{room.unit}"',
+        f'persons = {sorted(room.persons or ())!r}',
+        f'also_ids = {sorted(room.ids - {room.primary_id})!r}',
+        f'tools = {sorted(room.tools)!r}',
+        f'location = {str(room.location).lower()}',
+        f'home_room = {str(room.home_room).lower()}',
+        f'proactive = {str(room.proactive).lower()}',
+        f'voice = {str(room.voice).lower()}',
+    )
+    optional = (
+        f'{key} = "{value}"'
+        for key, value in (("description", room.description), ("music_channel", room.music_channel))
+        if value is not None
+    )
+    return "\n".join(("[[conversations]]", *fields, *optional, ""))
+
+
+def write_policy_shape(path: Path, *, primary: tuple[str, ...] = ()) -> None:
+    units = ""
+    for unit, workspace in UNIT_WORKSPACES.items():
+        units += f'[units.{unit}]\nworkspace = "{workspace}"\n'
+        if unit in primary:
+            units += "primary = true\n"
+    path.write_text(
+        '[dm]\npersons = ["person-c"]\n' + units
+        + "".join(_declared_entry(room) for room in DECLARED_ROOMS)
+        + f"""
+[[conversations]]
+platform = "discord"
+guild = "{FIRST_GUILD}"
+label = "First server"
+unit = "first"
+persons = ["person-a", "person-b"]
+tools = ["demo"]
+location = true
+ambient = ["Projects"]
+ignore = ["Now playing"]
+
+[[conversations]]
+platform = "discord"
+guild = "{SECOND_GUILD}"
+label = "Second server"
+unit = "third"
+persons = ["person-a", "person-b"]
+"""
+    )
+
+
+def live_channels() -> dict[str, dict[str, str]]:
+    return {
+        FIRST_GUILD: {DECLARED: "voice", DISCOVERED: "Projects", MUSIC: "Now playing"},
+        SECOND_GUILD: {DECLARED: "help", DISCOVERED: "Sketches"},
+    }
+
+
+async def assert_policy_answers(policy: Policy) -> None:
+    expected_rooms = (*DECLARED_ROOMS, *LIVE_ROOMS)
+    assert policy.rooms() == expected_rooms
+    assert policy.home_rooms() == {"first": DECLARED_ROOMS[0]}
+    assert policy.voice_room("discord", FIRST_GUILD) == DECLARED_ROOMS[8]
+    assert policy.voice_room("discord", SECOND_GUILD) is None
+    assert policy.music_channel_for("discord", FIRST_GUILD) == MUSIC
+    assert policy.music_channel_for("discord", SECOND_GUILD) is None
+    assert policy.unit_workspaces() == UNIT_WORKSPACES
+    assert policy.shows_self_to_unit("first") is False
+    assert policy.shows_self_to_unit("second") is True
+    assert policy.shows_self_to_unit("third") is False
+    assert policy.shows_self_to_unit("missing") is False
+
+    topology = FileTopologySource(policy)
+    expected_topology = {
+        Scope(ScopeKind.WORKSPACE, workspace): None
+        for workspace in ("default", "shared", "separate")
+    }
+    for unit, workspace in UNIT_WORKSPACES.items():
+        assert policy.workspace_of(unit) == workspace
+        expected_topology[Scope(ScopeKind.UNIT, unit)] = Scope(ScopeKind.WORKSPACE, workspace)
+    assert policy.workspace_of("missing") is None
+    assert policy.dm_persons == {"person-c"}
+
+    for room in expected_rooms:
+        for room_id in room.ids:
+            assert policy.conversation(room.platform, room_id) == room
+            assert policy.proactive_allowed(platform=room.platform, conversation_id=room_id) is (
+                room.primary_id == "test-signal-a"
+            )
+            assert policy.shows_self_in(room.platform, room_id) is (
+                room.location or room.unit == "second"
+            )
+            for person in (*PEOPLE, "missing", None):
+                assert policy.is_allowed(
+                    platform=room.platform, conversation_id=room_id, person_id=person,
+                ) is (person in (room.persons or ()))
+            expected_topology[Scope(ScopeKind.ROOM, room_scope_id(room.platform, room_id))] = (
+                Scope(ScopeKind.UNIT, room.unit)
+            )
+
+    assert set(await topology.scopes()) == set(expected_topology)
+    for scope, parent in expected_topology.items():
+        assert await topology.scope_exists(scope)
+        assert await topology.parent_of(scope) == parent
+        assert not await topology.is_open_room(scope)
+    unknown = Scope(ScopeKind.ROOM, room_scope_id("discord", f"{FIRST_GUILD}/{MUSIC}"))
+    assert policy.conversation("discord", f"{FIRST_GUILD}/{MUSIC}") is None
+    assert not policy.is_allowed(
+        platform="discord", conversation_id=f"{FIRST_GUILD}/{MUSIC}", person_id=PEOPLE[0],
+    )
+    assert not await topology.scope_exists(unknown)
+    assert await topology.parent_of(unknown) is None
+
+
+async def test_registry_keeps_the_installed_policy_shape_answers(tmp_path):
+    path = tmp_path / "policy.toml"
+    write_policy_shape(path)
+
+    policy = load_policy(path, channels=StaticChannelDirectory(live_channels(), threads={}))
+
+    await assert_policy_answers(policy)
+
+
+async def test_a_registered_channel_stays_available_when_the_directory_cannot_look(tmp_path):
+    path = tmp_path / "policy.toml"
+    write_policy_shape(path)
+    channels = live_channels()
+    policy = load_policy(path, channels=StaticChannelDirectory(channels, threads={}))
+    await assert_policy_answers(policy)
+
+    channels.clear()
+
+    await assert_policy_answers(policy)
