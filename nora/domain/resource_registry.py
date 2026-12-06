@@ -186,16 +186,17 @@ class PolicyRegistry:
         for room in self._declared:
             primary_id = room.primary_id or min(room.ids, default="")
             address = room_address(room.platform, primary_id)
-            parent = self._room_parent(room, primary_id)
+            parent = self._room_parent(room)
             self._resources[address] = RegisteredResource(address, parent)
         self._names = {(room.unit, fold_room_name(room.label)) for room in conversations}
         self._network_names = {name.casefold() for name in PLATFORM_NAMES.values()}
         self._refused: set[tuple[str, str]] = set()
 
-    def _room_parent(self, room: Conversation, primary_id: str) -> ResourceAddress:
-        guild_id, separator, _ = primary_id.partition("/")
-        if separator and (room.platform, guild_id) in self._spaces:
-            return space_address(room.platform, guild_id)
+    def _room_parent(self, room: Conversation) -> ResourceAddress:
+        for cid in room.ids:
+            guild_id, separator, _ = cid.partition("/")
+            if separator and (room.platform, guild_id) in self._spaces:
+                return space_address(room.platform, guild_id)
         return _unit_address(room.unit)
 
     def primary_unit(self) -> ResourceAddress | None:
@@ -245,6 +246,7 @@ class PolicyRegistry:
         if self._channels is None:
             return []
         observations: list[tuple[Conversation, ChannelObservation]] = []
+        listed_guilds: set[str] = set()
         for (_, guild_id), entry in self._spaces.items():
             try:
                 listing = self._channels.guild_channels(guild_id=guild_id)
@@ -253,6 +255,8 @@ class PolicyRegistry:
                             guild_id, type(exc).__name__)
                 listing = None
             self._discovery.apply_listing(guild_id, listing)
+            if listing is not None:
+                listed_guilds.add(guild_id)
             observations.extend((entry, row) for row in self._discovery.observed(guild_id))
         counts = Counter(
             (entry.unit, fold_room_name(row.name))
@@ -265,9 +269,9 @@ class PolicyRegistry:
                 continue
             if not self._accepts(entry, row, counts):
                 continue
-            if row.retired and not row.registered:
-                continue
-            if not row.retired:
+            if not row.registered:
+                if row.retired or row.guild_id not in listed_guilds:
+                    continue
                 self._discovery.register(row)
             room = self._discovered_room(entry, cid, row.name)
             resource = RegisteredResource(
@@ -281,7 +285,7 @@ class PolicyRegistry:
         self, entry: Conversation, row: ChannelObservation, counts: Counter[tuple[str, str]],
     ) -> bool:
         name = fold_room_name(row.name)
-        if not row.channel_id or not name:
+        if not row.channel_id.strip() or not name:
             return False
         if name in {fold_room_name(excluded) for excluded in entry.ignore}:
             return False

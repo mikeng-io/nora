@@ -88,6 +88,23 @@ def test_a_declared_channel_of_a_space_is_one_resource(shape):
     assert evaluate(question, grants, policy.registry) is Verdict.ALLOWED
 
 
+def test_a_declared_room_uses_its_alternate_ids_space(shape):
+    path, _, directory = shape
+    path.write_text(path.read_text() + f"""
+[[conversations]]
+platform = "discord"
+id = "unqualified"
+also_ids = ["{FIRST_GUILD}/alternate"]
+label = "Alternate channel"
+unit = "first"
+persons = ["person-a"]
+""")
+    policy = load_policy(path, channels=directory)
+
+    address = room_address("discord", "unqualified")
+    assert policy.registry.lookup(address) == RegisteredResource(address, SPACE)
+
+
 def test_a_declared_channel_in_another_unit_fails_to_load(shape):
     path, _, directory = shape
     path.write_text(path.read_text().replace(
@@ -157,13 +174,14 @@ def test_a_directory_exception_keeps_known_rooms_and_other_servers_refresh(
 
 def test_discovery_never_registers_an_empty_id_or_blank_name(shape):
     path, channels, directory = shape
-    channels[FIRST_GUILD].update({"": "Missing id", "blank": " \t "})
+    channels[FIRST_GUILD].update({"": "Missing id", " \t ": "Blank id", "blank": " \t "})
     policy = load_policy(path, channels=directory)
 
     assert {room.primary_id for room in policy.rooms() if room.discovered} == {
         CID, f"{SECOND_GUILD}/{DISCOVERED}",
     }
     assert policy.registry.lookup(room_address("discord", f"{FIRST_GUILD}/blank")) is None
+    assert policy.registry.lookup(room_address("discord", f"{FIRST_GUILD}/ \t ")) is None
 
 
 def test_a_complete_read_retires_and_revives(shape):
@@ -211,6 +229,29 @@ def test_the_current_file_filters_registered_rooms_during_an_outage(shape):
     assert files.policy.registry.lookup(sketch) is None
     assert files.policy.conversation("discord", CID) is None
     assert files.policy.conversation("signal", "test-signal-a") is not None
+
+
+@pytest.mark.parametrize(("original", "excluded"), [
+    pytest.param('ignore = ["Now playing"]', 'ignore = ["Now playing", "Projects"]', id="ignore"),
+    pytest.param('label = "Workshop"', 'label = "Projects"', id="name-collision"),
+])
+def test_removing_an_exclusion_during_an_outage_registers_nothing(shape, original, excluded):
+    path, channels, directory = shape
+    policy_text = path.read_text()
+    path.write_text(policy_text.replace(original, excluded))
+    files = _reload_files(path, directory)
+    assert files.policy.registry.lookup(CHANNEL) is None
+
+    first_listing = channels.pop(FIRST_GUILD)
+    path.write_text(policy_text)
+    files.poll()
+
+    assert files.policy.registry.lookup(CHANNEL) is None
+    assert files.policy.conversation("discord", CID) is None
+    assert files.policy.conversation("discord", f"{SECOND_GUILD}/{DISCOVERED}") is not None
+
+    channels[FIRST_GUILD] = first_listing
+    assert files.policy.registry.lookup(CHANNEL) == RegisteredResource(CHANNEL, SPACE)
 
 
 def test_a_reload_keeps_discovered_rooms(shape):
