@@ -65,10 +65,18 @@ messages with a unit, and elapsed build seconds. The runner checks Discord
 guild coverage before restoring the database. Missing coverage or failed
 registration makes the trial ERROR with a named reason. Each trial clones
 its registered template and prepares its search index using vectors from the
-source. The run drops its templates on exit.
+source. The run drops its templates on exit unless it runs with
+`--keep-templates`. A kept template takes a name derived from its whole cache
+key once registration completes. A later run with the same key reuses it and
+records `registration.reused`; a changed commit, cut, digest or revocation
+overlay builds anew. `python -m evals templates build --plan …` keeps a
+template for every cut in a plan, running up to `--parallel` registrations at
+once while restores stay one at a time. Kept templates hold
+production-derived rows, so `python -m evals templates drop` removes them after
+the last run that needs them. `templates list` reads them back.
 Under the eval host lock, startup removes disconnected E6 databases owned by
 earlier runs and records their names in `registration-sweep.json` before the
-restore diagnostic. Managed identity returns a named trial error before
+restore diagnostic. The sweep leaves kept templates alone. Managed identity returns a named trial error before
 restoration.
 
 ## Time
