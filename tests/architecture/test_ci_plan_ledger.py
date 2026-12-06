@@ -13,6 +13,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from scripts import ci_ledger, ci_plan
+from tests.architecture.test_ci_backend_acceptance import stage_budget_run
 from tests.architecture.test_known_red_entries_are_owned_and_dated import ENTRY, NODE
 
 FILE, _, NAME = NODE.partition("::")
@@ -756,3 +757,44 @@ def test_a_twelve_shard_complete_run_still_reads_every_shard(tmp_path):
     assert len(attempts) == 1 and len(attempts[0].passed) == SHARDS
     with pytest.raises(ValueError, match="missing shard report evidence"):
         ci_ledger.downloaded_attempts(reports, 1, sharded=True, count=SHARDS + 1)
+
+
+BUDGETED = "tests/unit/test_widget.py::test_widget"
+EMPTY = {"tests": {}, "files": {}}
+LISTED = {"tests": {BUDGETED: {"reason": "costly"}}, "files": {}}
+
+
+@pytest.mark.parametrize(("baseline", "current", "previous", "verdict", "line"), [
+    (EMPTY, 0.9, 0.9, 1, "Violation: 1"),
+    (LISTED, 0.9, 0.9, 0, "Baselined: 1"),
+    (EMPTY, 0.9, 0.1, 0, "New: 1"),
+    (LISTED, 0.1, 0.1, 0, "Removable: 1"),
+    (None, 0.9, 0.9, 0, "Violation: 1"),
+    (EMPTY, None, 0.9, 1, "Unavailable: this run's cost record"),
+    (None, 0.9, None, 1, "Budget verdict: unavailable"),
+])
+def test_complete_verdict_gates_violations_and_rejects_unavailable_evidence(
+    tmp_path, monkeypatch, capsys, baseline, current, previous, verdict, line,
+):
+    stage_budget_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}),
+                     baseline=baseline, current=None if current is None else {BUDGETED: current},
+                     previous=None if previous is None else {BUDGETED: previous})
+    assert ci_plan.main() == verdict
+    output = capsys.readouterr().out
+    assert "Verdict: green" in output
+    assert "### Test cost budget" in output
+    assert line in output
+    if current is not None and previous is not None:
+        assert "Previous record: run 59" in output
+        assert f"Budget verdict: {'red' if verdict else 'green'}" in output
+
+
+def test_complete_verdict_lists_exactly_the_twenty_costliest_files(tmp_path, monkeypatch, capsys):
+    durations = {f"tests/architecture/test_{index:02}.py": float(index) for index in range(25)}
+    stage_budget_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}),
+                     baseline=None, current={}, previous={}, durations=durations)
+    assert ci_plan.main() == 0
+    output = capsys.readouterr().out.splitlines()
+    start = output.index("Costliest test files:") + 1
+    assert output[start:] == [f"- tests/architecture/test_{i:02}.py: {i}.00 s"
+                              for i in range(24, 4, -1)]

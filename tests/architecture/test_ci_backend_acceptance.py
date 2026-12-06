@@ -304,6 +304,36 @@ def test_complete_workflow_triggers_permissions_and_bound():
     )) <= 20
 
 
+def test_complete_publishes_test_costs_and_the_verdict_reads_them():
+    jobs = _workflow_jobs("complete.yml")
+    upload = next(
+        step["with"] for step in jobs["complete-record"]["steps"]
+        if step.get("with", {}).get("name") == "complete-durations"
+    )
+    assert upload["path"].split() == ["test-durations.json", "test-costs.json"]
+    assert upload["if-no-files-found"] == "error"
+    steps = jobs["complete-verdict"]["steps"]
+    download = next(
+        step for step in steps if step.get("with", {}).get("name") == "complete-durations"
+    )
+    assert download["uses"].startswith("actions/download-artifact@")
+    assert download["if"] == "needs.complete-record.result == 'success'"
+    assert download["with"]["path"] == "complete-durations"
+    assert download["continue-on-error"] is True
+    assert steps.index(download) < len(steps) - 1
+    assert steps[-1]["run"] == "python3 -m scripts.ci_plan verify complete"
+
+
+def test_every_pr_checks_that_the_test_cost_baseline_only_shrinks():
+    step = next(
+        step for step in _workflow_jobs()["contracts"]["steps"]
+        if "scripts.test_budget" in step.get("run", "")
+    )
+    assert step["if"] == "github.event_name == 'pull_request'"
+    assert step["env"] == {"BASE_SHA": "${{ github.event.pull_request.base.sha }}"}
+    assert step["run"] == 'python3 -m scripts.test_budget baseline-diff --base "$BASE_SHA"'
+
+
 @pytest.mark.parametrize(("ref", "admitted"), [
     ("refs/heads/master", True),
     ("refs/heads/Master", False),
@@ -369,3 +399,43 @@ def test_named_workflow_passes_both_stress_modes_to_validation(stress):
     assert run["run"].endswith(
         "uv run python -m scripts.ci_plan named run named-plan.json named-results\n"
     )
+
+
+def stage_budget_run(tmp_path, monkeypatch, report, *, baseline, current, previous, durations=None):
+    """A green complete master run whose budget report reads the given cost records."""
+    from scripts import ci_ledger, ci_plan, test_budget
+    from scripts.ci_shards import SHARDS
+    from tests.unit.test_test_budget import REPO, GitHub, _published, _run
+
+    for index in range(SHARDS):
+        shard = tmp_path / "backend-reports" / f"backend-acceptance-shard-{index}-1"
+        shard.mkdir(parents=True)
+        (shard / "phase-0.xml").write_bytes(report(index))
+        (shard / "pytest-exit").write_text("0")
+    ledger = tmp_path / ci_ledger.LEDGER
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text("")
+    if baseline is not None:
+        (tmp_path / test_budget.BASELINE).write_text(json.dumps(baseline))
+    record = tmp_path / test_budget.ARTIFACT
+    record.mkdir()
+    if current is not None:
+        (record / test_budget.COSTS).write_text(json.dumps(current))
+    (record / test_budget.DURATIONS).write_text(json.dumps(durations or {}))
+    this = _run(60, "10:00")
+    github = GitHub(this, [this, _run(59, "09:00")], {59: _published(previous)})
+    if previous is None:
+        github.broken.add(59)
+    monkeypatch.setattr(ci_plan.testmon_record, "_gh", github)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/master")
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setenv("GITHUB_RUN_ID", "60")
+    monkeypatch.setenv("COMPLETE_PUSH", "true")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr("sys.argv", ["ci_plan", "verify", "complete"])
+    needs = {job: {"result": "success"}
+             for job in ("classify", "complete-plan", "complete-shard", "complete-record")}
+    needs["complete-record"]["outputs"] = {"attempt": "1"}
+    monkeypatch.setenv("NEEDS", json.dumps(needs))

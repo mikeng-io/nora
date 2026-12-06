@@ -82,6 +82,11 @@ def test_at_least_one_skill_ships() -> None:
     assert _skill_dirs(), f"no skills under {SKILLS}"
 
 
+def test_nora_test_gives_unit_and_domain_the_same_budget() -> None:
+    skill = (SKILLS / "nora-test" / "SKILL.md").read_text(encoding="utf-8")
+    assert "`unit/` and `domain/` 0.5 s and 30 s" in " ".join(skill.split())
+
+
 @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda p: p.name)
 def test_every_skill_is_well_formed(skill_dir: Path) -> None:
     skill_md = skill_dir / "SKILL.md"

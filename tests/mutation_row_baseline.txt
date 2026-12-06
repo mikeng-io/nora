@@ -1,4 +1,3 @@
-tests/architecture/test_agent_skills.py
 tests/architecture/test_alembic_single_head.py
 tests/architecture/test_app_plan_statuses_match_the_domain.py
 tests/architecture/test_archived_probe_writes_private_results.py
@@ -7,7 +6,6 @@ tests/architecture/test_assess_reports_are_operator_only.py
 tests/architecture/test_bounded_reads_are_counted.py
 tests/architecture/test_bridge_healthchecks_do_not_leak_the_token_into_argv.py
 tests/architecture/test_changed_comments_meet_the_standard.py
-tests/architecture/test_ci_backend_acceptance.py
 tests/architecture/test_ci_runs_the_plumbing_guards.py
 tests/architecture/test_ci_shard_plan.py
 tests/architecture/test_code_stays_within_size_limits.py
