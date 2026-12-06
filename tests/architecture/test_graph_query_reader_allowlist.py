@@ -24,13 +24,12 @@ from tests.architecture.graph_reader_scan import (
     _guarded_builders,
     _scan,
     _scan_modules,
-    _scan_revision,
-    _scan_tree,
     _scoped_nodes,
     _statement_dependencies,
     _summaries,
     _symbols,
 )
+from tests.architecture.graph_reader_sources import _scan_revision, _scan_tree
 from tests.architecture.graph_revocation_capture import (
     CAPTURE_SITES,
     prove_revocation_capture,
