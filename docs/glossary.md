@@ -199,6 +199,7 @@
 | sessionless | Nora's continuity lives in persisted records and the graph, not in a retained agent or SDK session; each pass assembles context for a fresh agent, while bounded computer and browser sessions still exist |  | [design/agent/README.md](design/agent/README.md) |
 | signal bridge | the wrapper that supervises the unmodified signal-cli and owns capture, queueing and the platform contract for Signal |  | [design/platform/signal.md](design/platform/signal.md) |
 | silent failure | Nora is silent when a turn fails, so broken looks like quiet; failures are made legible by counters and traces, never by error text to the room |  | [design/obs/README.md](design/obs/README.md) |
+| simple access control | the file backend's whole access model: two roles, user and admin, each a fixed set of statements |  | [design/identity/access.md](design/identity/access.md) |
 | skill | a bundle of instructions for one domain, loaded on need and never from a message |  | [design/agent/doctrine.md](design/agent/doctrine.md) |
 | social agent | Nora as a participant in ongoing relationships and shared situations, with messaging, voice, cognition and her computer as connected parts whose availability is configuration |  | [design/cognition/README.md](design/cognition/README.md) |
 | social router | the single choke point that resolves a named person, handle or link to one network subject before any read |  | [design/social/README.md](design/social/README.md) |

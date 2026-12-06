@@ -23,7 +23,7 @@ is found.
 | **identity** | who a sender is: one identity, many platform accounts | [identity](identity.md) |
 | **linking** | how two accounts become one identity, only by both holders | [linking](linking.md) |
 | **resources** | what access can be granted on: workspace, unit, space and room, in one registry | [resources](resources.md) |
-| **access** | one model of who may do what on which resource, held by either backend | [access](access.md) |
+| **access** | one contract of who may do what on which resource: two roles in the file, fine-grained in the managed store | [access](access.md) |
 | **rooms** | the unit, room and conversation each message belongs to; how a room is addressed and listed | [rooms](rooms.md) |
 | **direct messages** | one person's private conversation across their accounts | [direct messages](direct-messages.md) |
 
@@ -52,8 +52,9 @@ another unit's understanding.
 - **One authoritative writer per fact.** Identity and grants come from one
   selected backend; an unavailable backend is unavailable, never a permissive or
   stale fallback.
-- **One access model, two stores.** The policy file and the managed grant store
-  hold the same statements over the same resources and answer alike.
+- **One access contract, two sizes.** The policy file holds two roles, the managed
+  grant store any statement; a role is a fixed set of statements, so both answer
+  alike over the same resources.
 - **Refused and unable-to-check are different answers**, and neither authorises.
 - **The actor comes from the authenticated invocation**, never from a model
   argument or quoted text.

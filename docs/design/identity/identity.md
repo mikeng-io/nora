@@ -80,7 +80,7 @@ them, while everything downstream trusts the identity completely.
 |---|---|---|
 | identity roster and descriptive profile | the authored identity file | a managed identity record, correlated to the canonical identity |
 | account ownership | the validated identity file | Nora's verified binding store |
-| [access statements](access.md) | read from the authored policy file | a scoped grant store with the same model |
+| [access](access.md) | simple access control: two roles in the authored policy file | fine-grained statements in a scoped grant store |
 | link consent | operator-maintained bindings | Nora's [bilateral link service](linking.md) |
 | [resources](resources.md) and topology | the resource registry, declared in Nora configuration | the same resource registry |
 
@@ -89,8 +89,8 @@ them, while everything downstream trusts the identity completely.
   operator-maintained and edits nothing.
 - A deployment selects one backend at startup. Managed grants are never merged
   with file allowlists, and a failed managed service never falls back to a
-  permissive or stale file. Moving either way is an explicit validated handoff of
-  one statement set ([access](access.md#one-contract-two-stores)).
+  permissive or stale file. Moving either way is an explicit validated handoff
+  ([access](access.md#one-contract-two-stores)).
 - The canonical identity is stable under either backend. The managed record is
   correlated to it, and historical references keep their original identity.
 - Each admitted identity is protected from its first durable publication; it is

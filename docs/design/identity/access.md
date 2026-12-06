@@ -1,11 +1,12 @@
 ---
 class: design
-subject: the access model, its two stores, and the one management boundary that changes it
+subject: the access contract, simple access control in the file and fine-grained in the managed store, and the one management boundary that changes it
 owns:
   - admission
   - access model: "the one contract of both backends: the resource registry and a set of statements, each allowing or denying a subject an action on a resource"
   - access statement: "a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance"
   - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants and delegate"
+  - simple access control: "the file backend's whole access model: two roles, user and admin, each a fixed set of statements"
   - statement source: "how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict"
   - scoped authority
   - management operation
@@ -38,8 +39,7 @@ is a way of holding this contract; neither has a rule of its own.
 
 Each statement also carries its **source**: **authored**, by the operator or a
 management operation, or **derived** from one roster. The source is provenance, not
-meaning: it decides what a retraction removes and travels with the statement in a
-handoff, and it never changes a verdict.
+meaning: it decides what a retraction removes and it never changes a verdict.
 
 | action | allows the subject to | allowed on | denied on |
 |---|---|---|---|
@@ -89,9 +89,9 @@ handoff, and it never changes a verdict.
   management actions on it; speaking there is a separate statement.
 - **Restricting is statements.** Shutting an identity out of a resource is a deny of
   each action there.
-- **A store may write several statements at once** — a list of identities, every
-  action — but what it holds is the statements; the contract has no shorthand of its
-  own.
+- **A role is the only bundle.** The file backend's two roles are fixed sets of
+  statements ([below](#one-contract-two-stores)); the contract has no other
+  shorthand.
 - **Subjects are identities, never platform ids**, so adding an account to an
   identity covers it everywhere the identity is already allowed. *Anyone* admits
   unresolved senders too, which widens neither what the room reads nor what it
@@ -119,31 +119,45 @@ handoff, and it never changes a verdict.
 
 ## One contract, two stores
 
-| | file backend | managed backend |
+The two backends hold the same contract at two sizes. The file backend is **simple
+access control**: two roles and nothing else. The managed backend is the whole
+contract.
+
+| | file backend: simple access control | managed backend: fine-grained |
 |---|---|---|
-| holds | the policy file: the registry's declarations and the statements with their sources | Nora's record of the statements with their sources, and the registry's containment |
+| holds | the policy file: the registry's declarations and who has which role | Nora's record of the statements with their sources, and the registry's containment |
+| can express | the two roles below | any statement of the contract |
 | written by | the operator, editing the file | the management boundary |
 | evaluated by | Nora's evaluator | the grant store's declared permission model, to which Nora publishes the statements in force |
 
-- **The policy file is the contract written down**, not a format with rules of its
-  own. Whatever the managed store can hold, the file can write, and the reverse; a
-  statement with no source written is authored. An installation's earlier policy
-  file is converted once into the contract; there is no compatibility layer.
-- **In file mode the operator is the only writer**, and may remove any statement.
-  Management statements are held and checked; no in-room or web operation edits
+| role | is | as statements |
+|---|---|---|
+| **user** | may talk with Nora where listed: a group room, a whole space, or privately | allow speak and view on that room or space; allow `direct` on the primary unit |
+| **admin** | the installation's own people | allow speak, view and the three management actions on the workspace; allow `direct` on the primary unit |
+
+- **A role is a fixed set of statements**, so the file backend is the contract, only
+  smaller. A room or space may also be open to *anyone* as user.
+- **The file expresses nothing else**: no deny, no single action, no grant on a unit,
+  no source but authored. Whoever needs those selects the managed backend.
+- **In file mode the operator is the only writer.** No in-room or web operation edits
   the file, and no roster adds to it.
 - **The grant store holds no provenance.** Nora keeps which sources hold each
   statement and publishes one grant per statement in force; a grant is withdrawn
   only when its last source lets go.
-- **Both evaluators answer alike.** One conformance set of statements, unresolved
-  senders, direct rooms and unregistered addresses, with the expected verdicts,
-  runs against both, so a store that answers differently fails the build.
+- **Both evaluators answer alike.** One conformance set of roles, unresolved senders,
+  direct rooms and unregistered addresses, with the expected verdicts, runs against
+  both; the managed evaluator also runs the statements only it can hold. A store
+  that answers differently fails the build.
 - **Every consumer asks the selected backend**: admission, tools, delivery, the web
   app, presence and the bridges' admission projection. Nothing reads grants from the
   policy file beside it.
-- **A handoff moves one statement set.** Moving either way exports the statements
-  with their sources, imports them and asks both evaluators the same questions
-  before the switch; a disagreement refuses the switch before anything changes.
+- **A handoff to managed always fits**: the roles become their statements, and both
+  evaluators are asked the same questions before the switch. **A handoff back to the
+  file** is allowed only when every statement in force is one a role expresses;
+  otherwise it refuses and names what does not fit. A disagreement or a refusal
+  changes nothing.
+- An installation's earlier policy file is converted once into the roles; there is
+  no compatibility layer.
 
 ## Scoped authority
 

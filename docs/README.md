@@ -41,7 +41,7 @@
 | design | [design/documents/catalog.md](design/documents/catalog.md) | the document catalog, its closed vocabulary and the checking every document passes |
 | design | [design/documents/lifecycle.md](design/documents/lifecycle.md) | document publication, room scope, revisions and lifecycle |
 | design | [design/identity/README.md](design/identity/README.md) | identity and access, who Nora recognises, what they may do, and where she speaks with them |
-| design | [design/identity/access.md](design/identity/access.md) | the access model, its two stores, and the one management boundary that changes it |
+| design | [design/identity/access.md](design/identity/access.md) | the access contract, simple access control in the file and fine-grained in the managed store, and the one management boundary that changes it |
 | design | [design/identity/direct-messages.md](design/identity/direct-messages.md) | a person's private conversation with Nora across their linked accounts |
 | design | [design/identity/identity.md](design/identity/identity.md) | identity, platform accounts and identifiers, and the two backends that hold them |
 | design | [design/identity/linking.md](design/identity/linking.md) | how two platform accounts become one identity, by both holders' consent |
