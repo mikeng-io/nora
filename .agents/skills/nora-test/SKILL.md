@@ -73,8 +73,11 @@ has no I/O; `contract/` runs one suite against every implementation of a port;
 - A change that rewrites most of a legacy root file moves it to its directory.
 - A new test owes its level's cost budget, judged on `master`'s complete run:
   call time per test, total time per file (`unit/` and `domain/` 0.5 s and 30 s,
-  `infra/` 5 s and 60 s, `integration/` 10 s and 120 s, elsewhere 2 s and 60 s). Two runs
-  over in a row fail it; the baseline of costly tests only shrinks
+  `infra/` 5 s and 60 s, `integration/` 10 s and 120 s, elsewhere 2 s and 60 s).
+  An unbaselined test violates the budget when it is over 1.5× its budget on
+  two runs in a row. Other over-budget tests with both costs recorded go on
+  watch without failing the verdict. A file violates its budget after two
+  runs over budget. The baseline of costly tests only shrinks
   (`scripts/test_budget.py`).
 
 Check: the file's directory matches what the test needs to run — a `unit/`
