@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.21.34](https://github.com/mikeng-io/nora/compare/v7.21.33...v7.21.34) (2026-12-06)
+
+
+### Maintenance
+
+* **design:** close the access model's review gaps ([1cac744](https://github.com/mikeng-io/nora/commit/1cac74466b6b44277640f0612c356cfb4f396fb4))
+* **design:** one access model over a resource registry ([a9fbbdb](https://github.com/mikeng-io/nora/commit/a9fbbdb54944e19516edb78a0fdf750399c68199))
+
 ## [7.21.33](https://github.com/mikeng-io/nora/compare/v7.21.32...v7.21.33) (2026-12-06)
 
 
