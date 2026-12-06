@@ -216,7 +216,10 @@ def call_costs(reports: list[Path]) -> dict[str, float]:
     """Read each test's call-phase seconds; a passed or call-failed case must have one."""
     costs: dict[str, float] = {}
     for report in reports:
+        missing = set()
+        measured = set()
         for case in ET.parse(report).iter("testcase"):  # noqa: S314 -- pytest-owned report
+            key = (case.get("file"), case.get("classname"), case.get("name"), case.get("line"))
             properties = {prop.get("name"): prop.get("value", "")
                           for prop in case.findall("properties/property")}
             if "nora_call" not in properties:
@@ -224,13 +227,17 @@ def call_costs(reports: list[Path]) -> dict[str, float]:
                 if case.find("failure") is not None or all(
                     case.find(tag) is None for tag in ("error", "skipped")
                 ):
-                    raise ValueError(f"{report.parent.name} has no call cost for "
-                                     f"{case.get('file')}::{case.get('name')}")
+                    missing.add(key)
                 continue
             node, seconds = properties.get("nora_node", ""), float(properties["nora_call"])
             if not node or node in costs or not math.isfinite(seconds) or seconds < 0:
                 raise ValueError(f"{report.parent.name} has an invalid call cost for {node!r}")
             costs[node] = seconds
+            measured.add(key)
+        # A failed call and failed teardown get separate elements sharing one cost.
+        if unmeasured := missing - measured:
+            file, _, name, _ = next(iter(unmeasured))
+            raise ValueError(f"{report.parent.name} has no call cost for {file}::{name}")
     return costs
 
 

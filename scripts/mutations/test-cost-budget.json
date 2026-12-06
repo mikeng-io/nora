@@ -14,6 +14,13 @@
     "target": "tests/unit/test_ci_shards.py::test_a_slow_fixture_with_a_fast_body_records_the_body_time"
   },
   {
+    "name": "a call and teardown failure share a cost across their JUnit elements",
+    "file": "scripts/ci_shards.py",
+    "old": "                    missing.add(key)\n",
+    "new": "                    raise ValueError(f\"{report.parent.name} has no call cost for \"\n                                     f\"{case.get('file')}::{case.get('name')}\")\n",
+    "target": "tests/unit/test_ci_shards.py::test_a_call_and_teardown_failure_share_one_cost"
+  },
+  {
     "name": "the merge rejects a test reported by two shards",
     "file": "scripts/ci_shards.py",
     "old": "        if overlap := costs.keys() & shard.keys():\n",
@@ -84,11 +91,25 @@
     "target": "tests/unit/test_test_budget.py::test_a_run_that_did_not_publish_both_files_is_skipped"
   },
   {
-    "name": "an unreadable previous record is unavailable with a baseline",
+    "name": "a wildcard upload qualifies when the archive contains both records",
     "file": "scripts/test_budget.py",
-    "old": "        return lines, baseline is None\n",
-    "new": "        return lines, True\n",
-    "target": "tests/unit/test_test_budget.py::test_a_previous_record_that_fails_to_download_is_unavailable"
+    "old": "            record = self._record(run[\"id\"])\n",
+    "new": "            result = subprocess.run(\n                [\"git\", \"grep\", \"-q\", \"-F\", COSTS, run[\"head_sha\"], \"--\", WORKFLOW],\n                cwd=self.repo, capture_output=True, check=False,\n            )\n            if result.returncode not in (0, 1):\n                raise RuntimeError(f\"cannot read {WORKFLOW}\")\n            if result.returncode == 1:\n                continue\n            record = self._record(run[\"id\"])\n",
+    "target": "tests/unit/test_test_budget.py::test_a_complete_archive_qualifies_with_a_wildcard_upload"
+  },
+  {
+    "name": "history stops at the last pre-budget run",
+    "file": "scripts/test_budget.py",
+    "old": "            if _run_order(run)[0] <= _LAST_PRE_BUDGET_RUN:\n                break\n",
+    "new": "",
+    "target": "tests/unit/test_test_budget.py::test_history_stops_at_the_last_run_before_costs_were_published"
+  },
+  {
+    "name": "an unreadable previous record is unavailable even before the baseline lands",
+    "file": "scripts/test_budget.py",
+    "old": "        return lines, False\n",
+    "new": "        return lines, baseline is None\n",
+    "target": "tests/unit/test_test_budget.py::test_a_previous_record_that_fails_to_download_is_unavailable tests/architecture/test_ci_plan_ledger.py::test_complete_verdict_gates_violations_and_rejects_unavailable_evidence"
   },
   {
     "name": "with no history nothing is a violation",
@@ -123,14 +144,14 @@
     "file": "scripts/ci_plan.py",
     "old": "    return budget and not verdict.red and verify(plan, needs, jobs)\n",
     "new": "    return not verdict.red and verify(plan, needs, jobs)\n",
-    "target": "tests/architecture/test_ci_plan_ledger.py::test_complete_verdict_fails_only_on_a_budget_violation_with_a_baseline"
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_complete_verdict_gates_violations_and_rejects_unavailable_evidence"
   },
   {
     "name": "with no baseline file the verdict never fails for cost",
     "file": "scripts/test_budget.py",
     "old": "    return lines, not (judged.violation and baseline is not None)\n",
     "new": "    return lines, not judged.violation\n",
-    "target": "tests/architecture/test_ci_plan_ledger.py::test_complete_verdict_fails_only_on_a_budget_violation_with_a_baseline"
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_complete_verdict_gates_violations_and_rejects_unavailable_evidence"
   },
   {
     "name": "the report lists the 20 costliest files",
@@ -150,7 +171,14 @@
     "name": "every PR runs the baseline diff",
     "file": ".github/workflows/ci.yml",
     "old": "run: python3 -m scripts.test_budget baseline-diff --base \"$BASE_SHA\"",
-    "new": "run: true",
+    "new": "run: python3 -m scripts.test_budget --help",
     "target": "tests/architecture/test_ci_backend_acceptance.py::test_every_pr_checks_that_the_test_cost_baseline_only_shrinks"
+  },
+  {
+    "name": "the test skill gives domain and unit the same budget",
+    "file": ".agents/skills/nora-test/SKILL.md",
+    "old": "`unit/` and `domain/` 0.5 s and 30 s",
+    "new": "`unit/` 0.5 s and 30 s",
+    "target": "tests/architecture/test_agent_skills.py::test_nora_test_gives_unit_and_domain_the_same_budget"
   }
 ]

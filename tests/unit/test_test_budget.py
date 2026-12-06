@@ -76,7 +76,7 @@ def test_a_baseline_entry_absent_from_only_one_record_is_neither_stale_nor_remov
 
 def _run(run_id: int, created: str, **updates) -> dict:
     return {
-        "id": run_id, "created_at": f"2026-12-01T{created}:00Z", "run_attempt": 1,
+        "id": run_id, "created_at": f"2026-12-07T{created}:00Z", "run_attempt": 1,
         "path": test_budget.WORKFLOW, "event": "push", "head_branch": "master",
         "head_sha": SHA, "status": "completed", "conclusion": "success",
         "head_repository": {"full_name": REPO}, "repository": {"full_name": REPO}, **updates,
@@ -128,8 +128,8 @@ def _published(costs: dict | None = None) -> dict:
     return {test_budget.COSTS: costs or {}, test_budget.DURATIONS: {}}
 
 
-def _history(github: GitHub, published=lambda sha: True) -> test_budget.History:
-    return test_budget.History(Path("."), REPO, github, published)
+def _history(github: GitHub) -> test_budget.History:
+    return test_budget.History(Path("."), REPO, github)
 
 
 @pytest.mark.parametrize(("dropped", "expected"), [
@@ -145,7 +145,7 @@ def test_the_previous_record_is_the_newest_earlier_push_or_schedule_run(dropped,
         _run(59, "09:00", conclusion="cancelled"),
         _run(58, "08:00", event="workflow_dispatch"),
         _run(57, "07:00", event="schedule", conclusion="failure"),
-        _run(50, "06:00", run_attempt=2, updated_at="2026-12-01T12:00:00Z"),
+        _run(50, "06:00", run_attempt=2, updated_at="2026-12-07T12:00:00Z"),
     ]
     runs = [run for run in runs if run["id"] not in dropped]
     github = GitHub(current, runs, {run["id"]: _published() for run in runs})
@@ -154,7 +154,7 @@ def test_the_previous_record_is_the_newest_earlier_push_or_schedule_run(dropped,
     assert github.downloads == ([] if expected is None else [expected])
 
 
-@pytest.mark.parametrize("unpublished", ["expired", "lacks-costs", "workflow"])
+@pytest.mark.parametrize("unpublished", ["expired", "lacks-costs", "lacks-durations"])
 def test_a_run_that_did_not_publish_both_files_is_skipped(unpublished):
     current = _run(60, "10:00")
     runs = [current, _run(59, "09:00", head_sha="b" * 40), _run(58, "08:00")]
@@ -163,9 +163,34 @@ def test_a_run_that_did_not_publish_both_files_is_skipped(unpublished):
         records[59] = "expired"
     if unpublished == "lacks-costs":
         records[59] = {test_budget.DURATIONS: {}}
+    if unpublished == "lacks-durations":
+        records[59] = {test_budget.COSTS: {}}
     github = GitHub(current, runs, records)
-    found = _history(github, lambda sha: unpublished != "workflow" or sha != "b" * 40).previous(60)
+    found = _history(github).previous(60)
     assert found is not None and found[0] == 58
+
+
+def test_a_complete_archive_qualifies_with_a_wildcard_upload(repo):
+    workflow = repo / test_budget.WORKFLOW
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text("path: test-*.json\n")
+    sha = _commit(repo, None)
+    current = _run(60, "10:00")
+    runs = [current, _run(59, "09:00", head_sha=sha)]
+    github = GitHub(current, runs, {59: _published({TEST: 0.9})})
+
+    assert test_budget.History(repo, REPO, github).previous(60) == (59, Record({TEST: 0.9}, {}))
+
+
+def test_history_stops_at_the_last_run_before_costs_were_published():
+    current = _run(60, "10:00")
+    early = _run(59, "09:00", created_at="2026-12-06T17:10:00Z")
+    first = _run(58, "08:00", created_at="2026-12-06T17:10:01Z")
+    github = GitHub(current, [current, early, first], {
+        59: {test_budget.DURATIONS: {}}, 58: {test_budget.DURATIONS: {}},
+    })
+    assert _history(github).previous(60) is None
+    assert github.downloads == [58]
 
 
 def _check(tmp_path, github: GitHub, current: dict, *, baseline: dict | None):
@@ -199,7 +224,7 @@ def test_a_previous_record_that_fails_to_download_is_unavailable(tmp_path, basel
     assert "Budget verdict: unavailable" in lines
     assert any("artifact download refused" in line for line in lines)
     assert github.downloads == [59]
-    assert ok is (baseline is None)
+    assert not ok
 
 
 def test_write_baseline_keeps_every_entry_at_or_above_half_its_budget(tmp_path):

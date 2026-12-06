@@ -27,6 +27,9 @@ COSTS = "test-costs.json"
 DURATIONS = "test-durations.json"
 ARTIFACT = "complete-durations"
 WORKFLOW = ".github/workflows/complete.yml"
+# The last master run before cost publication was introduced. The retained
+# duration archives through this run contain only test-durations.json.
+_LAST_PRE_BUDGET_RUN = datetime.fromisoformat("2026-12-06T17:10:00Z")
 COSTLIEST = 20
 KINDS = ("tests", "files")
 #: Seconds per test and per file, by the first directory under `tests/`.
@@ -35,7 +38,7 @@ LEVELS = {"unit": (0.5, 30.0), "domain": (0.5, 30.0), "infra": (5.0, 60.0),
 OTHER = (2.0, 60.0)
 _REASON = "at or above half its budget on master run {run}, before the budget applied"
 #: Listing, download and parse failures: the previous record is unknown, never empty.
-ERRORS = (KeyError, OSError, RuntimeError, ValueError, zipfile.BadZipFile,
+ERRORS = (KeyError, OSError, RuntimeError, TypeError, ValueError, zipfile.BadZipFile,
           subprocess.SubprocessError)
 
 
@@ -140,29 +143,16 @@ def _run_order(run: dict) -> tuple[datetime, int]:
 class History:
     """Find the previous complete master record through the GitHub API."""
 
-    def __init__(self, repo: Path, name: str, gh: Callable | None = None,
-                 published: Callable[[str], bool] | None = None) -> None:
+    def __init__(self, repo: Path, name: str, gh: Callable | None = None) -> None:
         from scripts import testmon_record
 
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", name):
             raise ValueError("expected a GitHub repository name")
         self.repo, self.name = repo, name
         self.gh = gh if gh is not None else testmon_record._gh
-        self.published = published if published is not None else self._publishes
 
     def _api(self, endpoint: str):
         return json.loads(self.gh(self.repo, "api", f"repos/{self.name}/{endpoint}"))
-
-    def _publishes(self, sha: str) -> bool:
-        # A run whose workflow never uploads the cost file cannot have published it,
-        # so its artifact is skipped without a download.
-        result = subprocess.run(  # noqa: S603 -- fixed git argv; sha is a validated hex id
-            ["git", "grep", "-q", "-F", COSTS, sha, "--", WORKFLOW],  # noqa: S607
-            cwd=self.repo, capture_output=True, check=False,
-        )
-        if result.returncode not in (0, 1):
-            raise RuntimeError(f"cannot read {WORKFLOW} at {sha}")
-        return result.returncode == 0
 
     def _runs(self) -> Iterator[dict]:
         page = 1
@@ -208,7 +198,9 @@ class History:
         """The newest earlier push or schedule run that published both files, or None."""
         current = self._api(f"actions/runs/{current_id}")
         for run in self._runs():
-            if not self._qualifies(run, current) or not self.published(run["head_sha"]):
+            if _run_order(run)[0] <= _LAST_PRE_BUDGET_RUN:
+                break
+            if not self._qualifies(run, current):
                 continue
             record = self._record(run["id"])
             if record is not None:
@@ -236,7 +228,7 @@ def check(repo: Path, costs: Path, durations: Path, history: History | None = No
     except ERRORS as exc:
         lines += ["Budget verdict: unavailable", f"Unavailable: the previous record: {exc}",
                   "Costliest test files:", *costliest(current)]
-        return lines, baseline is None
+        return lines, False
     previous = None if found is None else found[1]
     judged = judge(current, previous, baseline or {kind: {} for kind in KINDS})
     lines += [

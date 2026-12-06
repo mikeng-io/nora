@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import ci_shards
+from scripts import ci_ledger, ci_shards
 
 ROOT = Path(__file__).resolve().parents[2]
 SLOW_FIXTURE_SECONDS = 0.2
@@ -21,6 +21,8 @@ SLOW_FIXTURE_SECONDS = 0.2
 def report(tmp_path_factory) -> Path:
     """One xdist pytest run with the cost plugin over every phase outcome."""
     suite = tmp_path_factory.mktemp("suite")
+    tests = suite / "tests"
+    tests.mkdir()
     (suite / "pytest.ini").write_text("[pytest]\n")
     (suite / "conftest.py").write_text(textwrap.dedent(f"""
         import time
@@ -40,7 +42,7 @@ def report(tmp_path_factory) -> Path:
             yield
             raise RuntimeError("teardown fails")
     """))
-    (suite / "test_cases.py").write_text(textwrap.dedent("""
+    (tests / "test_cases.py").write_text(textwrap.dedent("""
         import pytest
 
         def test_passed():
@@ -70,10 +72,13 @@ def report(tmp_path_factory) -> Path:
         def test_teardown_failed(bad_teardown):
             pass
 
+        def test_call_and_teardown_failed(bad_teardown):
+            assert False
+
         def test_slow_fixture(slow):
             pass
     """))
-    (suite / "test_other.py").write_text("def test_other():\n    pass\n")
+    (tests / "test_other.py").write_text("def test_other():\n    pass\n")
     target = suite / "phase-0.xml"
     result = subprocess.run(  # noqa: S603 — generated suite and this interpreter
         [sys.executable, "-m", "pytest", "-n", "2", "--dist", "loadfile",
@@ -87,18 +92,33 @@ def report(tmp_path_factory) -> Path:
 
 def test_every_test_with_a_call_report_has_a_cost_and_no_other(report):
     assert set(ci_shards.call_costs([report])) == {
-        f"test_cases.py::test_{name}" for name in (
+        f"tests/test_cases.py::test_{name}" for name in (
             "passed", "failed", "skipped_in_body", "xfailed", "xpassed", "teardown_failed",
-            "slow_fixture",
+            "slow_fixture", "call_and_teardown_failed",
         )
-    } | {"test_other.py::test_other"}
+    } | {"tests/test_other.py::test_other"}
 
 
 def test_a_slow_fixture_with_a_fast_body_records_the_body_time(report):
-    cost = ci_shards.call_costs([report])["test_cases.py::test_slow_fixture"]
+    cost = ci_shards.call_costs([report])["tests/test_cases.py::test_slow_fixture"]
     total = next(float(case.attrib["time"]) for case in ET.parse(report).iter("testcase")  # noqa: S314 — generated local report
                  if case.get("name") == "test_slow_fixture")
     assert 0 <= cost < SLOW_FIXTURE_SECONDS <= total
+
+
+def test_a_call_and_teardown_failure_share_one_cost(report):
+    node = "tests/test_cases.py::test_call_and_teardown_failed"
+    files = {
+        report.name: report.read_bytes(),
+        ci_ledger.INVENTORY: (
+            b'{"planned": ["tests/test_cases.py", "tests/test_other.py"], "deselected": []}'
+        ),
+    }
+    cases, _ = ci_ledger.inventoried_cases(files)
+    failures = [case for case in cases if case.node == node]
+    assert [case.outcome for case in failures] == ["failed", "failed"]
+    assert ["nora_call" in case.properties for case in failures] == [False, True]
+    assert ci_shards.call_costs([report])[node] == float(failures[1].properties["nora_call"])
 
 
 def _shard(directory: Path, cases: dict[str, str], *, cost: bool = True) -> Path:

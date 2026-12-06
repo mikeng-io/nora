@@ -13,6 +13,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from scripts import ci_ledger, ci_plan
+from tests.architecture.test_ci_backend_acceptance import stage_budget_run
 from tests.architecture.test_known_red_entries_are_owned_and_dated import ENTRY, NODE
 
 FILE, _, NAME = NODE.partition("::")
@@ -758,56 +759,6 @@ def test_a_twelve_shard_complete_run_still_reads_every_shard(tmp_path):
         ci_ledger.downloaded_attempts(reports, 1, sharded=True, count=SHARDS + 1)
 
 
-def _budget_run(tmp_path, monkeypatch, *, baseline, current, previous, durations=None):
-    """A green complete master run whose budget report reads the given cost records."""
-    from scripts import test_budget
-    from scripts.ci_shards import SHARDS
-    from tests.unit.test_test_budget import GitHub, _published, _run
-
-    def git(*args):
-        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()  # noqa: S603
-
-    workflow = tmp_path / test_budget.WORKFLOW
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text(f"path: {test_budget.COSTS}\n")
-    git("init", "-q")
-    git("add", "-A")
-    git("-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.invalid",
-        "commit", "-qm", "publishes costs")
-    head = git("rev-parse", "HEAD")
-    for index in range(SHARDS):
-        shard = tmp_path / "backend-reports" / f"backend-acceptance-shard-{index}-1"
-        shard.mkdir(parents=True)
-        (shard / "phase-0.xml").write_bytes(_xml({f"{NAME}[{index}]": "passed"}))
-        (shard / "pytest-exit").write_text("0")
-    ledger = tmp_path / ci_ledger.LEDGER
-    ledger.parent.mkdir(parents=True, exist_ok=True)
-    ledger.write_text("")
-    if baseline is not None:
-        (tmp_path / test_budget.BASELINE).write_text(json.dumps(baseline))
-    record = tmp_path / test_budget.ARTIFACT
-    record.mkdir()
-    if current is not None:
-        (record / test_budget.COSTS).write_text(json.dumps(current))
-    (record / test_budget.DURATIONS).write_text(json.dumps(durations or {}))
-    this = _run(60, "10:00", head_sha=head)
-    github = GitHub(this, [this, _run(59, "09:00", head_sha=head)],
-                    {59: _published(previous)})
-    monkeypatch.setattr(ci_plan.testmon_record, "_gh", github)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
-    monkeypatch.setenv("GITHUB_REF", "refs/heads/master")
-    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
-    monkeypatch.setenv("GITHUB_RUN_ID", "60")
-    monkeypatch.setenv("COMPLETE_PUSH", "true")
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
-    monkeypatch.setattr("sys.argv", ["ci_plan", "verify", "complete"])
-    needs = {job: {"result": "success"}
-             for job in ("classify", "complete-plan", "complete-shard", "complete-record")}
-    needs["complete-record"]["outputs"] = {"attempt": "1"}
-    monkeypatch.setenv("NEEDS", json.dumps(needs))
-
-
 BUDGETED = "tests/unit/test_widget.py::test_widget"
 EMPTY = {"tests": {}, "files": {}}
 LISTED = {"tests": {BUDGETED: {"reason": "costly"}}, "files": {}}
@@ -820,30 +771,30 @@ LISTED = {"tests": {BUDGETED: {"reason": "costly"}}, "files": {}}
     (LISTED, 0.1, 0.1, 0, "Removable: 1"),
     (None, 0.9, 0.9, 0, "Violation: 1"),
     (EMPTY, None, 0.9, 1, "Unavailable: this run's cost record"),
+    (None, 0.9, None, 1, "Budget verdict: unavailable"),
 ])
-def test_complete_verdict_fails_only_on_a_budget_violation_with_a_baseline(
+def test_complete_verdict_gates_violations_and_rejects_unavailable_evidence(
     tmp_path, monkeypatch, capsys, baseline, current, previous, verdict, line,
 ):
-    _budget_run(tmp_path, monkeypatch, baseline=baseline,
-                current=None if current is None else {BUDGETED: current},
-                previous={BUDGETED: previous})
+    stage_budget_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}),
+                     baseline=baseline, current=None if current is None else {BUDGETED: current},
+                     previous=None if previous is None else {BUDGETED: previous})
     assert ci_plan.main() == verdict
     output = capsys.readouterr().out
     assert "Verdict: green" in output
     assert "### Test cost budget" in output
     assert line in output
-    if current is not None:
+    if current is not None and previous is not None:
         assert "Previous record: run 59" in output
         assert f"Budget verdict: {'red' if verdict else 'green'}" in output
 
 
 def test_complete_verdict_lists_exactly_the_twenty_costliest_files(tmp_path, monkeypatch, capsys):
     durations = {f"tests/architecture/test_{index:02}.py": float(index) for index in range(25)}
-    _budget_run(tmp_path, monkeypatch, baseline=None, current={}, previous={},
-                durations=durations)
+    stage_budget_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}),
+                     baseline=None, current={}, previous={}, durations=durations)
     assert ci_plan.main() == 0
     output = capsys.readouterr().out.splitlines()
     start = output.index("Costliest test files:") + 1
-    assert output[start:] == [
-        f"- tests/architecture/test_{index:02}.py: {index}.00 s" for index in range(24, 4, -1)
-    ]
+    assert output[start:] == [f"- tests/architecture/test_{i:02}.py: {i}.00 s"
+                              for i in range(24, 4, -1)]

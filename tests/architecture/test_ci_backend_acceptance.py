@@ -399,3 +399,43 @@ def test_named_workflow_passes_both_stress_modes_to_validation(stress):
     assert run["run"].endswith(
         "uv run python -m scripts.ci_plan named run named-plan.json named-results\n"
     )
+
+
+def stage_budget_run(tmp_path, monkeypatch, report, *, baseline, current, previous, durations=None):
+    """A green complete master run whose budget report reads the given cost records."""
+    from scripts import ci_ledger, ci_plan, test_budget
+    from scripts.ci_shards import SHARDS
+    from tests.unit.test_test_budget import REPO, GitHub, _published, _run
+
+    for index in range(SHARDS):
+        shard = tmp_path / "backend-reports" / f"backend-acceptance-shard-{index}-1"
+        shard.mkdir(parents=True)
+        (shard / "phase-0.xml").write_bytes(report(index))
+        (shard / "pytest-exit").write_text("0")
+    ledger = tmp_path / ci_ledger.LEDGER
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text("")
+    if baseline is not None:
+        (tmp_path / test_budget.BASELINE).write_text(json.dumps(baseline))
+    record = tmp_path / test_budget.ARTIFACT
+    record.mkdir()
+    if current is not None:
+        (record / test_budget.COSTS).write_text(json.dumps(current))
+    (record / test_budget.DURATIONS).write_text(json.dumps(durations or {}))
+    this = _run(60, "10:00")
+    github = GitHub(this, [this, _run(59, "09:00")], {59: _published(previous)})
+    if previous is None:
+        github.broken.add(59)
+    monkeypatch.setattr(ci_plan.testmon_record, "_gh", github)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/master")
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setenv("GITHUB_RUN_ID", "60")
+    monkeypatch.setenv("COMPLETE_PUSH", "true")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr("sys.argv", ["ci_plan", "verify", "complete"])
+    needs = {job: {"result": "success"}
+             for job in ("classify", "complete-plan", "complete-shard", "complete-record")}
+    needs["complete-record"]["outputs"] = {"attempt": "1"}
+    monkeypatch.setenv("NEEDS", json.dumps(needs))
