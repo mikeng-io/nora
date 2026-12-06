@@ -32,7 +32,7 @@
     "file": "scripts/ci_plan.py",
     "old": "    if (head.get(\"repo\") or {}).get(\"full_name\") != os.environ.get(\n        \"GITHUB_REPOSITORY\"\n    ):",
     "new": "    if False:",
-    "target": "tests/architecture/test_ci_plan.py::test_a_fork_head_is_not_eligible"
+    "target": "tests/architecture/test_ci_release_eligibility.py::test_a_fork_head_is_not_eligible"
   },
   {
     "name": "the non-PR classifier preserves full-suite targets",
@@ -74,14 +74,14 @@
     "file": "scripts/ci_plan.py",
     "old": "        if not entries or any(\n            status != \"M\" or src_mode != \"100644\" or dst_mode != \"100644\"\n            for _, src_mode, dst_mode, status in entries\n        ):",
     "new": "        if not entries or any(\n            status != \"M\"\n            for _, src_mode, dst_mode, status in entries\n        ):",
-    "target": "tests/architecture/test_ci_plan.py::test_a_symlink_retarget_is_not_a_release_diff"
+    "target": "tests/architecture/test_ci_release_eligibility.py::test_a_symlink_retarget_is_not_a_release_diff"
   },
   {
     "name": "the strict release files are a byte-exact one-line bump",
     "file": "scripts/ci_plan.py",
     "old": "    if not _one_line_bump(repo, range_, path):\n        return False",
     "new": "    if False:\n        return False",
-    "target": "tests/architecture/test_ci_plan.py::test_a_side_effect_version_expression_is_not_eligible"
+    "target": "tests/architecture/test_ci_release_eligibility.py::test_a_side_effect_version_expression_is_not_eligible"
   },
   {
     "name": "a changed module missing from the graph is ALL",
@@ -102,7 +102,7 @@
     "file": "scripts/ci_plan.py",
     "old": "            status != \"M\" or src_mode != \"100644\" or dst_mode != \"100644\"\n",
     "new": "            status != \"M\" or src_mode != dst_mode\n",
-    "target": "tests/architecture/test_ci_plan.py::test_a_symlink_retarget_is_not_a_release_diff"
+    "target": "tests/architecture/test_ci_release_eligibility.py::test_a_symlink_retarget_is_not_a_release_diff"
   },
   {
     "name": "a database migration selects postgres fixture consumers",

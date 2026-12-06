@@ -8,16 +8,24 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from scripts import ci_ledger, testmon_record
+
+if TYPE_CHECKING:
+    import pytest
 
 SHARDS = 12
 DURATIONS = "test-durations.json"
 COSTS = "test-costs.json"
+AFFECTED_RESULT = "affected-result"
+# A pytest process given this directory writes which files it selected and deselected.
+INVENTORY_ENV = "NORA_SHARD_INVENTORY"
 
 
 def plan_shards(
@@ -43,12 +51,16 @@ def plan_shards(
     return shards
 
 
-def publish_plan(repo: Path) -> None:
-    files = sorted({
+def test_files(repo: Path) -> list[str]:
+    return sorted({
         path.relative_to(repo).as_posix()
         for pattern in ("test_*.py", "*_test.py")
         for path in (repo / "tests").rglob(pattern)
     })
+
+
+def publish_plan(repo: Path) -> None:
+    files = test_files(repo)
     durations = json.loads((repo / DURATIONS).read_text()) if (repo / DURATIONS).exists() else {}
     shards = plan_shards(files, SHARDS, durations)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
@@ -122,6 +134,81 @@ def run_shard(index: int) -> int:
     shutil.copyfile(record, bundle / testmon_record.DB_NAME)
     (bundle / DURATIONS).write_text(json.dumps(durations))
     (bundle / "pytest-exit").write_text(str(result.returncode))
+    return 0
+
+
+class _Inventory:
+    """Record the files this pytest process selected and the files it deselected."""
+
+    def __init__(self, root: Path, output: Path) -> None:
+        self.root = root
+        self.output = output
+        self.deselected: set[str] = set()
+
+    def _file(self, item: pytest.Item) -> str:
+        return Path(item.path).relative_to(self.root).as_posix()
+
+    def pytest_deselected(self, items: list[pytest.Item]) -> None:
+        self.deselected.update(map(self._file, items))
+
+    def pytest_collection_finish(self, session: pytest.Session) -> None:
+        with tempfile.NamedTemporaryFile(
+            "w", dir=self.output, suffix=".json", delete=False,
+        ) as record:
+            json.dump({
+                "selected": sorted({self._file(item) for item in session.items}),
+                "deselected": sorted(self.deselected),
+            }, record)
+        # Tests start pytest themselves; those runs must not load or feed this inventory.
+        os.environ.pop(INVENTORY_ENV, None)
+        plugins = [name for name in os.environ.get("PYTEST_PLUGINS", "").split(",")
+                   if name and name != __name__]
+        if plugins:
+            os.environ["PYTEST_PLUGINS"] = ",".join(plugins)
+        else:
+            os.environ.pop("PYTEST_PLUGINS", None)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    if output := os.environ.get(INVENTORY_ENV):
+        config.pluginmanager.register(_Inventory(config.rootpath, Path(output)))
+
+
+def run_affected_shard(index: int, planned: list[str]) -> int:
+    """Run planned files without a record and keep each file's evidence or deselection."""
+    # Keep package paths contiguous so pytest 9.1 reuses conftest fixture collectors.
+    files = sorted(planned)
+    if not files:
+        raise ValueError("Affected shard is empty")
+    bundle = Path(AFFECTED_RESULT)
+    bundle.mkdir()
+    selected: set[str] = set()
+    deselected: set[str] = set()
+    with tempfile.TemporaryDirectory() as seen:
+        plugins = filter(None, (os.environ.get("PYTEST_PLUGINS"), "scripts.ci_shards"))
+        env = {**os.environ, INVENTORY_ENV: seen, "PYTEST_PLUGINS": ",".join(plugins)}
+        code = subprocess.run(  # noqa: S603 -- fixed runner and planned test paths
+            [sys.executable, "-m", "scripts.pytest_gate", "--junit-dir", str(bundle), *files],
+            check=False, env=env,
+        ).returncode
+        if code not in (0, 1, 5):
+            return code if code >= 0 else 128 - code
+        records = [json.loads(path.read_text()) for path in Path(seen).glob("*.json")]
+    if not records:
+        raise ValueError(f"Shard {index} recorded no collection")
+    for record in records:
+        selected.update(record["selected"])
+        deselected.update(record["deselected"])
+    fully = sorted((deselected - selected) & set(files))
+    files_bytes = {path.name: path.read_bytes() for path in bundle.glob("phase-*.xml")}
+    files_bytes[ci_ledger.INVENTORY] = json.dumps({"planned": files, "deselected": fully}).encode()
+    try:
+        # Exit 5 (nothing collected) passes only when every planned file was deselected.
+        ci_ledger.inventoried_cases(files_bytes)
+    except ValueError as exc:
+        raise ValueError(f"Shard {index}: {exc}") from exc
+    (bundle / ci_ledger.INVENTORY).write_bytes(files_bytes[ci_ledger.INVENTORY])
+    (bundle / "pytest-exit").write_text("1" if code == 1 else "0")
     return 0
 
 

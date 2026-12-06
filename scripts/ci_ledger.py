@@ -24,6 +24,8 @@ BACKEND_REPORT = "backend-acceptance"
 CI_WORKFLOW = ".github/workflows/ci.yml"
 COMPLETE_WORKFLOW = ".github/workflows/complete.yml"
 WORKFLOWS = (CI_WORKFLOW, COMPLETE_WORKFLOW)
+AFFECTED_WORKFLOW = ".github/workflows/affected.yml"
+INVENTORY = "inventory.json"
 MASTER_EVENTS = ("push", "schedule", "workflow_dispatch")
 EVIDENCE_ERRORS = (
     KeyError, OSError, RuntimeError, ValueError, ET.ParseError, zipfile.BadZipFile,
@@ -202,27 +204,49 @@ def junit_cases(data: bytes) -> list[JUnitCase]:
     return results
 
 
-def read_junit(reports: Iterable[bytes]) -> Results:
+def _results(cases: Iterable[JUnitCase]) -> Results:
     results = Results()
-    seen = False
-    for data in reports:
-        for case in junit_cases(data):
-            seen = True
-            if case.outcome == "failed":
-                results.failed.setdefault(case.node, set()).update(case.signatures)
-            elif case.outcome == "passed":
-                results.passed.add(case.node)
-    if not seen:
-        raise ValueError("no collected tests in backend reports")
+    for case in cases:
+        if case.outcome == "failed":
+            results.failed.setdefault(case.node, set()).update(case.signatures)
+        elif case.outcome == "passed":
+            results.passed.add(case.node)
     results.passed.difference_update(results.failed)
     return results
+
+
+def read_junit(reports: Iterable[bytes]) -> Results:
+    cases = [case for data in reports for case in junit_cases(data)]
+    if not cases:
+        raise ValueError("no collected tests in backend reports")
+    return _results(cases)
+
+
+def inventoried_cases(files: dict[str, bytes]) -> tuple[list[JUnitCase], list[str]]:
+    """Cases of a shard that lists its planned files, and the fully deselected ones."""
+    inventory = json.loads(files[INVENTORY])
+    planned, deselected = inventory["planned"], inventory["deselected"]
+    if not all(isinstance(value, list) and all(isinstance(item, str) for item in value)
+               for value in (planned, deselected)):
+        raise ValueError("shard inventory must list planned and deselected files")
+    phases = sorted(name for name in files if re.fullmatch(r"phase-[0-9]+\.xml", name))
+    cases = [case for name in phases for case in junit_cases(files[name])]
+    reported = {case.node.partition("::")[0] for case in cases}
+    if not reported | set(deselected) <= set(planned):
+        raise ValueError("shard report lists files outside its plan")
+    if omitted := sorted(set(planned) - reported - set(deselected)):
+        raise ValueError(f"shard report omits planned files: {', '.join(omitted)}")
+    return cases, deselected
 
 
 def _report_bytes(
     files: dict[str, bytes], *, legacy: bool, sharded: bool = False,
 ) -> Results:
     phases = {name for name in files if re.fullmatch(r"phase-[0-9]+\.xml", name)}
-    result = read_junit(files[name] for name in sorted(phases))
+    if INVENTORY in files:
+        result = _results(inventoried_cases(files)[0])
+    else:
+        result = read_junit(files[name] for name in sorted(phases))
     if not legacy:
         code = files.get("pytest-exit", b"").strip()
         if code != (b"1" if result.failed else b"0"):
@@ -253,9 +277,12 @@ def shard_attempt(artifact: str) -> tuple[int, int] | None:
     return (int(index), attempt) if attempt else None
 
 
-def _shard_snapshots(names: Iterable[str], current: int) -> list[dict[int, str]]:
+def _shard_snapshots(
+    names: Iterable[str], current: int, count: int | None = None,
+) -> list[dict[int, str]]:
     from scripts.ci_shards import SHARDS
 
+    expected = set(range(SHARDS if count is None else count))
     by_attempt: dict[int, dict[int, str]] = {}
     for name in names:
         parsed = shard_attempt(name)
@@ -267,19 +294,20 @@ def _shard_snapshots(names: Iterable[str], current: int) -> list[dict[int, str]]
     snapshots = []
     for _, shards in sorted(by_attempt.items()):
         latest.update(shards)
-        if set(latest) == set(range(SHARDS)):
+        if set(latest) == expected:
             snapshots.append(latest.copy())
-    if not snapshots or set(latest) != set(range(SHARDS)):
-        raise ValueError("Complete run is missing shard report evidence")
+    if not snapshots or set(latest) != expected:
+        missing = ", ".join(map(str, sorted(expected - set(latest)))) or "none"
+        raise ValueError(f"Sharded run is missing shard report evidence (shards {missing})")
     return snapshots
 
 
 def _sharded_attempts(
-    names: Iterable[str], current: int, load: Callable[[str], Results],
+    names: Iterable[str], current: int, load: Callable[[str], Results], count: int | None = None,
 ) -> list[Results]:
     results = []
     loaded: dict[str, Results] = {}
-    for snapshot in _shard_snapshots(names, current):
+    for snapshot in _shard_snapshots(names, current, count):
         total = Results()
         for name in snapshot.values():
             if name not in loaded:
@@ -294,18 +322,20 @@ def _sharded_attempts(
 
 def _local_report(path: Path, *, sharded: bool = False) -> Results:
     files = {file.name: file.read_bytes() for file in path.rglob("*") if file.is_file()
-             and (file.suffix == ".xml" or file.name == "pytest-exit")}
+             and (file.suffix == ".xml" or file.name in ("pytest-exit", INVENTORY))}
     return _report_bytes(files, legacy=False, sharded=sharded)
 
 
 def downloaded_attempts(
-    directory: Path, current: int, *, sharded: bool = False,
+    directory: Path, current: int, *, sharded: bool = False, count: int | None = None,
 ) -> list[Results]:
+    """Each attempt's reports; a sharded run needs every one of its `count` shards."""
     if sharded:
         return _sharded_attempts(
             (path.name for path in directory.iterdir() if path.is_dir()),
             current,
             lambda name: _local_report(directory / name, sharded=True),
+            count,
         )
     attempts = {}
     for path in directory.iterdir():
@@ -337,11 +367,26 @@ def compare_attempts(
             elif entry is None or not signatures <= entry.signatures:
                 verdict.red.add(node)
             elif entry.kind == "flaky" and reached(node):
-                if node not in rerun.passed:
+                if node in rerun.passed:
+                    verdict.noise.add(node)
+                else:
                     verdict.red.add(node)
             else:
                 verdict.covered.add(node)
     return verdict
+
+
+def verdict_lines(verdict: Verdict, label: Callable[[str], str] = lambda _: "") -> list[str]:
+    return [
+        "### Backend ledger",
+        f"Verdict: {'red' if verdict.red else 'green'}",
+        f"Uncovered or repeated failures: {len(verdict.red)}",
+        *(f"- red: {node!r}{label(node)}" for node in sorted(verdict.red)),
+        f"Covered failures: {len(verdict.covered)}",
+        *(f"- covered: {node!r}" for node in sorted(verdict.covered)),
+        f"Noise: {len(verdict.noise)}",
+        *(f"- noise: {node!r}" for node in sorted(verdict.noise)),
+    ]
 
 
 @dataclass(frozen=True)

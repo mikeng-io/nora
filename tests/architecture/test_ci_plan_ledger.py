@@ -22,15 +22,15 @@ TODAY = date(2026, 1, 15)
 REPO = "example/nora"
 
 
-def _xml(outcomes: dict[str, str]) -> bytes:
+def _xml(outcomes: dict[str, str], file: str = FILE, line: int = 18) -> bytes:
     suite = ET.Element("testsuite", tests=str(len(outcomes)), errors="0",
                        failures=str(sum(outcome == "failure" for outcome in outcomes.values())))
     for name, outcome in outcomes.items():
         case = ET.SubElement(suite, "testcase", {
-            "name": name, "file": FILE, "classname": "tests.unit.test_widget",
+            "name": name, "file": file, "classname": file.removesuffix(".py").replace("/", "."),
         })
         if outcome == "failure":
-            ET.SubElement(case, outcome).text = f">   assert False\n\n{FILE}:18: AssertionError"
+            ET.SubElement(case, outcome).text = f">   assert False\n\n{file}:{line}: AssertionError"
         elif outcome == "skipped":
             ET.SubElement(case, outcome)
     return ET.tostring(suite)
@@ -146,7 +146,7 @@ def test_ledger_diff_only_exempts_removing_expired_entries(operation, extra_path
     ("red", None, None, False, True, False, False),
     ("flaky", SIGNATURE, None, False, False, False, True),
     ("flaky", SIGNATURE, SIGNATURE, True, True, False, False),
-    ("flaky", SIGNATURE, "passed", True, False, False, False),
+    ("flaky", SIGNATURE, "passed", True, False, True, False),
     ("flaky", SIGNATURE, "skipped", True, True, False, False),
     (None, SIGNATURE, None, False, True, False, False),
     (None, SIGNATURE, "passed", True, False, True, False),
@@ -592,6 +592,170 @@ def test_escape_report_marks_only_failures_the_selection_skipped():
     # positive control: a selected-all run escapes nothing
     all_lines = ci_plan.escape_lines(failed, "ALL")
     assert "escapes (red, not selected): 0" in "\n".join(all_lines)
+
+
+AFFECTED_FILES = (FILE, "tests/unit/test_gadget.py", "tests/unit/test_gizmo.py")
+
+
+def affected_plan(root, files=AFFECTED_FILES, **changes):
+    """Write a plan with one file per shard where `ci_plan verify affected` reads it."""
+    plan = {
+        "base": "a" * 40, "head": "b" * 40, "release": False, "changed": ["nora/widget.py"],
+        "selection": sorted(files), "cause": None, "suite_files": 10,
+        "suite_seconds": 100.0, "selected_seconds": 30.0, "durations": None,
+        "seconds": dict.fromkeys(files, 10.0), "unrecorded": [],
+        "shards": [[file] for file in files], **changes,
+    }
+    (root / "affected-selection").mkdir(exist_ok=True)
+    (root / "affected-selection/plan.json").write_text(json.dumps(plan))
+    return plan
+
+
+def shard_report(root, shard, attempt, outcomes, *, file=None, deselected=(), line=18):
+    """One affected shard's uploaded report: JUnit, inventory and pytest's exit."""
+    file = file or AFFECTED_FILES[shard]
+    directory = root / "backend-reports" / f"backend-acceptance-shard-{shard}-{attempt}"
+    directory.mkdir(parents=True)
+    (directory / "phase-0.xml").write_bytes(_xml(outcomes, file, line))
+    inventory = {"planned": [file, *deselected], "deselected": list(deselected)}
+    (directory / ci_ledger.INVENTORY).write_text(json.dumps(inventory))
+    (directory / "pytest-exit").write_text(str(int("failure" in outcomes.values())))
+    return directory
+
+
+def affected_ledger(root, text=ENTRY):
+    (root / "tests").mkdir(exist_ok=True)
+    (root / ci_ledger.LEDGER).write_text(text)
+
+
+def _green_shards(root, attempt=1, shards=(1, 2)):
+    for shard in shards:
+        shard_report(root, shard, attempt, {"test_ok": "passed"})
+
+
+FLAKY = ENTRY.replace('kind = "red"', 'kind = "flaky"')
+_AFFECTED_CASES = {
+    # name: (ledger, reports as (shard, attempt, outcome of NAME), needs, verdict, line)
+    "covered": (ENTRY, [(0, 1, "failure")], {}, True, f"- covered: {NODE!r}"),
+    "rerun-noise": ("", [(0, 1, "failure"), (0, 2, "passed")], {}, True, f"- noise: {NODE!r}"),
+    "flaky-noise": (FLAKY, [(0, 1, "failure"), (0, 2, "passed")], {}, True, f"- noise: {NODE!r}"),
+    "uncovered": ("", [(0, 1, "failure")], {}, False, f"- red: {NODE!r} (shard 0)"),
+    "flaky-again": (FLAKY, [(0, 1, "failure"), (0, 2, "failure")], {}, False, "Verdict: red"),
+    "missing": (ENTRY, [], {"affected-shard": "success"}, False,
+                "missing shard report evidence (shards 0)"),
+    "cancelled": (ENTRY, [(0, 1, "passed")], {"affected-shard": "cancelled"}, False,
+                  "Cause: the shard job was cancelled"),
+    # A shard job that failed or timed out before its upload left no report.
+    "timed-out": (ENTRY, [], {"affected-shard": "failure"}, False,
+                  "missing shard report evidence (shards 0)"),
+    "failed-plan": (ENTRY, [(0, 1, "passed")], {"affected-plan": "failure"}, False,
+                    "Cause: the plan job did not succeed"),
+}
+
+
+@pytest.mark.parametrize("case", list(_AFFECTED_CASES))
+def test_affected_verdict_reads_the_planned_shards_against_the_ledger(tmp_path, case):
+    from scripts import ci_affected
+
+    ledger, reports, results, green, line = _AFFECTED_CASES[case]
+    affected_plan(tmp_path)
+    affected_ledger(tmp_path, ledger)
+    for shard, attempt, outcome in reports:
+        shard_report(tmp_path, shard, attempt, {NAME: outcome})
+    _green_shards(tmp_path)
+    needs = {"affected-plan": {"result": "success"}, "affected-shard": {"result": "failure"}}
+    for job, result in results.items():
+        needs[job]["result"] = result
+    attempt = max((attempt for _, attempt, _ in reports), default=1)
+    verdict, lines = ci_affected.judge(tmp_path, needs, attempt)
+    assert verdict is green
+    assert line in "\n".join(lines)
+    unavailable = "Verdict: unavailable" in lines
+    assert unavailable is (not green and case not in ("uncovered", "flaky-again")), lines
+
+
+def test_affected_verdict_with_no_planned_shard_is_green_only_when_the_job_skipped(tmp_path):
+    from scripts import ci_affected
+
+    affected_plan(tmp_path, files=())
+    affected_ledger(tmp_path)
+    needs = {"affected-plan": {"result": "success"}, "affected-shard": {"result": "skipped"}}
+    assert ci_affected.judge(tmp_path, needs, 1)[0]
+    needs["affected-shard"]["result"] = "success"
+    green, lines = ci_affected.judge(tmp_path, needs, 1)
+    assert not green and "Verdict: unavailable" in lines
+
+
+def test_affected_verdict_refuses_a_report_that_omits_a_planned_file(tmp_path):
+    from scripts import ci_affected
+
+    affected_plan(tmp_path, files=(FILE, "tests/unit/test_gadget.py"))
+    affected_ledger(tmp_path)
+    shard_report(tmp_path, 0, 1, {NAME: "passed"})
+    gadget = shard_report(tmp_path, 1, 1, {"test_ok": "passed"})
+    inventory = {"planned": ["tests/unit/test_gadget.py"], "deselected": []}
+    (gadget / "phase-0.xml").write_bytes(_xml({"test_ok": "passed"}, "tests/unit/test_gizmo.py"))
+    (gadget / ci_ledger.INVENTORY).write_text(json.dumps(inventory))
+    needs = {"affected-plan": {"result": "success"}, "affected-shard": {"result": "success"}}
+    green, lines = ci_affected.judge(tmp_path, needs, 1)
+    assert not green and "Verdict: unavailable" in lines
+    assert "outside its plan" in lines[-1]
+    (gadget / "phase-0.xml").write_bytes(_xml({}, "tests/unit/test_gadget.py"))
+    green, lines = ci_affected.judge(tmp_path, needs, 1)
+    assert not green and lines[-1] == (
+        "Cause: shard report omits planned files: tests/unit/test_gadget.py")
+    inventory["deselected"] = ["tests/unit/test_gadget.py"]
+    (gadget / ci_ledger.INVENTORY).write_text(json.dumps(inventory))
+    assert ci_affected.judge(tmp_path, needs, 1)[0]
+
+
+def test_affected_verdict_refuses_a_report_for_files_its_shard_was_not_planned(tmp_path):
+    from scripts import ci_affected
+
+    affected_plan(tmp_path)
+    affected_ledger(tmp_path)
+    shard_report(tmp_path, 0, 1, {NAME: "passed"})
+    shard_report(tmp_path, 1, 1, {"test_ok": "passed"}, file=AFFECTED_FILES[2])
+    shard_report(tmp_path, 2, 1, {"test_ok": "passed"})
+    needs = {"affected-plan": {"result": "success"}, "affected-shard": {"result": "success"}}
+    green, lines = ci_affected.judge(tmp_path, needs, 1)
+    assert not green and "Verdict: unavailable" in lines
+    assert lines[-1] == ("Cause: report backend-acceptance-shard-1-1 does not list the files "
+                         "planned for it")
+
+
+def test_verify_affected_writes_its_report_and_fails_the_check(tmp_path, monkeypatch, capsys):
+    affected_plan(tmp_path)
+    affected_ledger(tmp_path, "")
+    shard_report(tmp_path, 0, 1, {NAME: "failure"})
+    _green_shards(tmp_path)
+    needs = {"affected-plan": {"result": "success"}, "affected-shard": {"result": "failure"}}
+    summary = tmp_path / "summary.md"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NEEDS", json.dumps(needs))
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setattr("sys.argv", ["ci_plan", "verify", "affected"])
+    assert ci_plan.main() == 1
+    assert "Verdict: red" in summary.read_text() and "Verdict: red" in capsys.readouterr().out
+    shard_report(tmp_path, 0, 2, {NAME: "passed"})
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    assert ci_plan.main() == 0
+
+
+def test_a_twelve_shard_complete_run_still_reads_every_shard(tmp_path):
+    from scripts.ci_shards import SHARDS
+
+    reports = tmp_path / "backend-reports"
+    for index in range(SHARDS):
+        shard = reports / f"backend-acceptance-shard-{index}-1"
+        shard.mkdir(parents=True)
+        (shard / "phase-0.xml").write_bytes(_xml({f"{NAME}[{index}]": "passed"}))
+        (shard / "pytest-exit").write_text("0")
+    attempts = ci_ledger.downloaded_attempts(reports, 1, sharded=True)
+    assert len(attempts) == 1 and len(attempts[0].passed) == SHARDS
+    with pytest.raises(ValueError, match="missing shard report evidence"):
+        ci_ledger.downloaded_attempts(reports, 1, sharded=True, count=SHARDS + 1)
 
 
 def _budget_run(tmp_path, monkeypatch, *, baseline, current, previous, durations=None):

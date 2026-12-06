@@ -93,6 +93,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           GH_TOKEN: ${{ github.token }}
         run: python3 -m scripts.ci_plan ledger --base "$BASE_SHA"
+      - name: The mutation row baseline only shrinks
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -m scripts.mutation_row_baseline --base "$BASE_SHA"
       - uses: ./.github/actions/setup-python-env
       - name: Changed comments follow docs/engineering/comments.md
         if: github.event_name == 'pull_request'

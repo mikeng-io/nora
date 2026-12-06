@@ -1,5 +1,36 @@
 # Changelog
 
+## [7.21.37](https://github.com/mikeng-io/nora/compare/v7.21.36...v7.21.37) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** count only positional pytest arguments as a row's named files ([61b396b](https://github.com/mikeng-io/nora/commit/61b396b1d8932393a3b61b43a653e74b15f410f7))
+
+## [7.21.36](https://github.com/mikeng-io/nora/compare/v7.21.35...v7.21.36) (2026-12-06)
+
+
+### Features
+
+* **ci:** run the affected tests of a ready pull request as one acceptance check ([c9f0d25](https://github.com/mikeng-io/nora/commit/c9f0d250935cc06e973362023addd1a16bae4cfc))
+
+
+### Bug Fixes
+
+* **ci:** keep the shard inventory plugin out of pytest runs a test starts ([9dad704](https://github.com/mikeng-io/nora/commit/9dad704e16962ab542d4a4b622c7f95f5fc255c6))
+
+## [7.21.35](https://github.com/mikeng-io/nora/compare/v7.21.34...v7.21.35) (2026-12-06)
+
+
+### Features
+
+* **people:** state the access contract once, in the domain ([898974b](https://github.com/mikeng-io/nora/commit/898974badacb47c48bbd565c03f297f3917d6bd1))
+
+
+### Bug Fixes
+
+* **people:** fail closed on a broken access lineage and an unregistered export ([80483e7](https://github.com/mikeng-io/nora/commit/80483e79250b8fbade81673a9d1a67857692ba4e))
+
 ## [7.21.34](https://github.com/mikeng-io/nora/compare/v7.21.33...v7.21.34) (2026-12-06)
 
 

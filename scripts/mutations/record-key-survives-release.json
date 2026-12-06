@@ -53,6 +53,6 @@
     "file": "scripts/testmon_record.py",
     "old": "        table = doc.get(\"project\")",
     "new": "        table = doc.get(\"tool\")",
-    "target": "tests/architecture/test_ci_plan.py::test_a_real_release_diff_is_eligible"
+    "target": "tests/architecture/test_ci_release_eligibility.py::test_a_real_release_diff_is_eligible"
   }
 ]
