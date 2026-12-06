@@ -48,7 +48,7 @@ platform adapter   transport for a network: receives, sends, reports health.
 | workspace | an authority scope, never a read boundary | its declared key | declared |
 | unit | the read boundary; one is primary, the rest are affiliates ([graph](../cognition/graph.md)) | its declared key | declared |
 | space | a platform's container of channels; a grant scope, never a read boundary | platform and container id | declared |
-| room | one conversation ([rooms](rooms.md)) | platform and primary conversation id; a direct room, its identity | declared, discovered in a space, or held for an identity allowed `direct` |
+| room | one conversation, of one of two kinds ([rooms](rooms.md)) | a group room: platform and primary conversation id; a direct room: its identity | a group room is declared or discovered in a space; a direct room is held for each identity allowed `direct` |
 
 - **An address is a kind and a stable key**, never a display name: workspaces and
   units carry the key the operator declared, spaces and rooms their platform's own

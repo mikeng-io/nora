@@ -4,6 +4,7 @@ subject: rooms and conversation ids, and how a room is resolved, addressed and l
 owns:
   - room: "one conversation on one platform within a unit, with its own transcript and culture, keyed on platform and primary conversation id"
   - conversation id: "one platform thread identifier, what arrived, which a platform may change; a room may hold several and a conversation id belongs to at most one room"
+  - group room: "a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id"
   - room name
   - room resolution and relay
   - room directory
@@ -21,13 +22,21 @@ links:
 
 ## Rooms and conversation ids
 
-A room is one [resource](resources.md) kind: one conversation on one platform,
-keyed on its platform and primary conversation id. A platform may change the id
-that arrives (a group upgrade). A direct room is the exception: it is keyed on its
-identity and spans that identity's accounts ([direct messages](direct-messages.md)).
+A room is one [resource](resources.md) kind: one conversation. Every room is one of
+two kinds:
 
-- A conversation id belongs to at most one room. A room may carry the old and new
-  ids of a migrated chat, so the room does not go silent.
+| kind | is | keyed on |
+|---|---|---|
+| **group room** | a platform chat or channel Nora takes part in | its platform and primary conversation id |
+| **direct room** | one identity's private conversation with Nora, on any of its accounts ([direct messages](direct-messages.md)) | that identity |
+
+A direct room is the same room whoever writes first and whichever platform carries
+the message; another identity's direct room is a different room. A conversation
+between two people that does not include Nora is no room of hers. A platform may
+change the id that arrives in a group room (a group upgrade).
+
+- A conversation id belongs to at most one group room. A group room may carry the
+  old and new ids of a migrated chat, so the room does not go silent.
 - **Room names are unique within a unit**, after case and spacing are folded. Every
   admitted room has a name, and a name never equals a network's name when that
   would make the network word resolve to one room by name rather than ask.
