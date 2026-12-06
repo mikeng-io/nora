@@ -26,7 +26,9 @@ file owns the registry the surface is drawn from and the contract of a tool's re
 
 - **The registry** declares every tool with its behaviour. Its descriptions are the source of
   selection text; no catalogue is written beside it.
-- **A permit** admits a tool to an occasion by platform, occasion, delegation grant and executor.
+- **A permit** admits a tool to an occasion by platform, occasion, delegation grant and executor,
+  and by the room's tool setting ([resources](../identity/resources.md#settings)): a gate on the
+  room itself, neither an access statement nor a delegation grant.
   Capabilities reserved for a person's turn, for a worker or for one platform are removed before any
   prompt or loader sees them, so a surface cannot advertise what its permit refuses.
 - **The tool pool** is that admitted set. The **surface** derives the resident tools, any shelf of

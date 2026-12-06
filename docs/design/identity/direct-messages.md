@@ -31,8 +31,9 @@ subject.
 - It is **sealed**: no statement names it, none on the primary unit, its workspace
   or anywhere else in the tree reaches it, and nobody manages it.
 - Whoever may [manage grants](access.md) on the primary unit decides only whether
-  it may exist, by allowing or denying `direct` there; a deny on the workspace
-  reaches it too. Nobody but its identity decides what is said in it.
+  it may exist, by allowing or denying `direct` there. A deny of `direct` on the
+  workspace counts in that same verdict on the primary unit; it never reaches the
+  room. Nobody but its identity decides what is said in it.
 - What the holder controls stays the holder's: opting a platform out, and asking
   Nora to forget or dispute something.
 

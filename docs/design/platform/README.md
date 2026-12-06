@@ -45,8 +45,8 @@ adds a bridge and its fixtures, never another reply workflow.
 1. **Admission before capture.** The bridge reads an admission projection,
    generated from the selected backend's [access](../identity/access.md) and the
    resource registry by the same code the app uses to judge them, and
-   limited to registered group rooms with who may speak in each, the senders
-   allowed a direct room, the account's own aliases and deterministic trigger
+   limited to the group rooms a speak allow reaches with who may speak in each,
+   the senders allowed a direct room, the account's own aliases and deterministic trigger
    facts. A room outside it produces no
    journal entry, no media and no queued work. No credential or full identity
    file is mounted into a bridge. A bridge without a valid projection captures

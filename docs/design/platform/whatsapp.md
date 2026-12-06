@@ -37,11 +37,11 @@ design, not a configuration of this bridge.
 - A person resolves through [identity](../identity/identity.md). An unresolved raw
   address matches no identity and fails closed; in a group room it matches only
   what [access](../identity/access.md) allows *anyone*.
-- A group's identity is the native group chat; a
-  [direct room](../identity/direct-messages.md) uses the
-  resolved phone chat when known and the raw LID chat otherwise. Addresses are
-  normalised once before policy matching, so two spellings never make two rooms
-  or a silent denial.
+- A group room is the native group chat. A direct message travels on the resolved
+  phone chat when known and the raw LID chat otherwise, and resolves through its
+  sender to that identity's [direct room](../identity/direct-messages.md).
+  Addresses are normalised once before policy matching, so two spellings never
+  make two rooms, a missed identity or a silent denial.
 - Rooms are denied by default. Admission does not imply location, tool,
   public or proactive permission. An outbound direct address is limited to
   declared identity accounts, with the narrow exception of a requested one-time

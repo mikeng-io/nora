@@ -40,8 +40,8 @@ is present only where policy admits her.
   [direct room](../identity/direct-messages.md), with the scope rules in
   [boundaries](../cognition/boundaries.md).
 - Inside an admitted channel Nora behaves as on every platform: everything is
-  recorded, she replies when addressed, and the same disclosure and egress
-  rules apply.
+  recorded, she replies when addressed by a sender **speak** reaches, and the same
+  disclosure and egress rules apply.
 
 ## Inbound events and durable capture
 

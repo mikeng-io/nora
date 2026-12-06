@@ -6,7 +6,7 @@ owns:
   - access model: "the one contract of both backends: the resource registry and a set of statements, each allowing or denying a subject an action on a resource"
   - access statement: "a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance"
   - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants and delegate"
-  - statement source: "who wrote a statement, the operator, a management operation or one roster; it decides what a retraction removes and never changes a verdict"
+  - statement source: "how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict"
   - scoped authority
   - management operation
   - operation outcomes
@@ -36,17 +36,18 @@ is a way of holding this contract; neither has a rule of its own.
 | **resource** | a registered workspace, unit, space or group room; never a direct room |
 | **effect** | allow or deny |
 
-Each statement also carries its **source**: the operator, a management operation
-or one roster. The source is provenance, not meaning: it decides what a retraction
-removes and travels with the statement in a handoff, and it never changes a verdict.
+Each statement also carries its **source**: **authored**, by the operator or a
+management operation, or **derived** from one roster. The source is provenance, not
+meaning: it decides what a retraction removes and travels with the statement in a
+handoff, and it never changes a verdict.
 
 | action | allows the subject to | allowed on | denied on |
 |---|---|---|---|
 | **speak** | be answered by Nora there | any resource | any resource |
 | **view** | see the resource and what is shared in it, and count among its audience | any resource | any resource |
 | **direct** | have a [direct room](direct-messages.md) and talk with Nora in it | the primary unit only | the primary unit or its workspace |
-| **manage members** | register accounts to identities and keep the resource's rosters | any resource | any resource |
-| **manage grants** | write and retract statements of speak, view and direct, for an identity or *anyone* | any resource | any resource |
+| **manage members** | register an observed account as a new identity, never onto an existing one ([linking](linking.md)), and keep the resource's rosters | any resource | any resource |
+| **manage grants** | write and retract statements of speak, view and direct for an identity, and allows of speak and view for *anyone* | any resource | any resource |
 | **delegate** | write and retract statements of the three management actions | any resource | any resource |
 
 ### Evaluation
@@ -78,10 +79,12 @@ removes and travels with the statement in a handoff, and it never changes a verd
 
 - **Membership is an observation, not access.** A roster says who is in a room; it
   allows nothing by itself and is held with the account bindings, never in a grant
-  store. Onboarding a collection writes ordinary statements under that roster's
-  source, and leaving it retracts only those.
+  store. Onboarding a collection writes ordinary statements derived from that
+  roster, and leaving it ends only those.
 - **Several sources may hold one statement.** It stays in force while any source
-  holds it, and a retraction removes only the retracting source's hold.
+  holds it. Whoever holds the management action for it, within reach, retracts the
+  authored hold, whoever authored it. A derived hold ends only when its roster no
+  longer reports the identity; until then a deny overrides it.
 - **An administrator is statements.** Administering a resource is being allowed the
   management actions on it; speaking there is a separate statement.
 - **Restricting is statements.** Shutting an identity out of a resource is a deny of
@@ -101,8 +104,10 @@ removes and travels with the statement in a handoff, and it never changes a verd
 
 ### What a statement gates
 
-- **Registration admits recording; speak admits answering.** A registered group
-  room is captured and recorded whoever writes in it, so recording is wider than
+- **A room is admitted by a speak allow; speak admits answering.** A registered
+  group room is captured and recorded only while at least one **speak** allow
+  reaches it, so a discovered channel nobody was granted is never recorded. Once
+  admitted, it is recorded whoever writes in it, so recording is wider than
   answering. Nora answers a sender there only when **speak** reaches them.
 - **A direct room** is captured, recorded and answered only for its identity, and
   only while that identity is allowed **direct**.
@@ -122,10 +127,12 @@ removes and travels with the statement in a handoff, and it never changes a verd
 
 - **The policy file is the contract written down**, not a format with rules of its
   own. Whatever the managed store can hold, the file can write, and the reverse; a
-  statement with no source written is the operator's. An installation's earlier
-  policy file is converted once into the contract; there is no compatibility layer.
+  statement with no source written is authored. An installation's earlier policy
+  file is converted once into the contract; there is no compatibility layer.
 - **In file mode the operator is the only writer.** Management statements are held
-  and checked; no in-room or web operation edits the file.
+  and checked; no in-room or web operation edits the file, and no roster derives a
+  statement, so a derived statement a handoff brings to the file is kept as
+  authored.
 - **The grant store holds no provenance.** Nora keeps which sources hold each
   statement and publishes one grant per statement in force; a grant is withdrawn
   only when its last source lets go.
