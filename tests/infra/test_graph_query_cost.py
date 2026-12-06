@@ -407,7 +407,7 @@ def test_row_work_counts_native_scans_and_scalar_subplans_once():
     assert _plan_work(bitmap_with_init)[0] == 29
 
 
-def test_portable_page_check_uses_the_executed_access_path():
+def test_portable_growth_reports_pages_and_enforces_executed_work():
     index = "idx_graph_search_scope"
     seek = {"Node Type": "Index Scan", "Index Name": index, "Relation Name": "graph_search",
             "Actual Rows": 10, "Actual Loops": 1, "Shared Hit Blocks": 10}
@@ -416,17 +416,25 @@ def test_portable_page_check_uses_the_executed_access_path():
     grown = {**seek, "Shared Hit Blocks": 20}
 
     def check(first, second):
+        receipts = {}
         _require_bounded_growth(_plan_receipt(first), _plan_receipt(second), index,
-                                lambda *_: None)
+                                receipts.__setitem__)
+        return json.loads(receipts[index])
 
-    check(scan, grown)
-    with pytest.raises(AssertionError):
-        check(seek, grown)
+    assert check(scan, grown)["page_comparison"] == "1x table scan"
+    receipt = check(seek, grown)
+    assert receipt["page_comparison"] == "same family"
+    assert receipt["10x"]["buffers"] / receipt["1x"]["buffers"] == 2
     with pytest.raises(AssertionError):
         check(scan, {**grown, "Actual Rows": 20})
     with pytest.raises(AssertionError):
+        check(seek, {**grown, "Index Name": "unrelated_index"})
+    with pytest.raises(AssertionError):
         check(seek, {**seek, "Plans": [{**scan, "Actual Rows": 0}]})
     check(seek, {**seek, "Plans": [{**scan, "Actual Rows": 0, "Actual Loops": 0}]})
+    for temp_io in ("Temp Read Blocks", "Temp Written Blocks"):
+        with pytest.raises(AssertionError):
+            check(seek, {**grown, temp_io: 1})
 
 
 @pytest.mark.fresh_database
