@@ -37,7 +37,9 @@ async def test_restored_poller_keeps_a_forgotten_login_brake(clean_pg_url, pg_te
         await SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine)).forget(
             unit=unit, author="generated", targets=(graph_id,), at=cut,
         )
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _):
+        async with sandbox_as_of(
+            clean_pg_url, cut, template=pg_template, revocation_authority_url=clean_pg_url,
+        ) as (url, _):
             target = create_sql_engine(url)
             try:
                 restored = World(

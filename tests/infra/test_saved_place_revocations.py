@@ -251,7 +251,9 @@ async def test_mobility_tools_do_not_substitute_a_forgotten_unit_copy(
 
         right, right_route = _mobility_tools(persons, registration, mobility, "room-b")
         await _assert_mobility_place(right, right_route, second_name, 3.0)
-        async with sandbox_as_of(clean_pg_url, cut, template=pg_template) as (url, _report):
+        async with sandbox_as_of(
+            clean_pg_url, cut, template=pg_template, revocation_authority_url=clean_pg_url,
+        ) as (url, _report):
             held = SqlMobilityStore(create_sql_engine(url), registration=registration)
             try:
                 left, _ = _mobility_tools(persons, registration, held, "room-a")

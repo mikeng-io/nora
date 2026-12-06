@@ -117,7 +117,9 @@ async def test_transcript_erases_only_revoked_custody_markers(
             )
         if mode == "restored":
             url, _ = await stack.enter_async_context(
-                sandbox_as_of(clean_pg_url, cut, template=pg_template),
+                sandbox_as_of(
+                    clean_pg_url, cut, template=pg_template, revocation_authority_url=clean_pg_url,
+                ),
             )
             target = create_sql_engine(url)
             stack.push_async_callback(target.dispose)

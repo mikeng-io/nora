@@ -50,7 +50,7 @@ _COPY_BODIES = {
     _SEED: "a0b30e8811c60ded6c93",
     f"{_COPY}._refuse_a_target_that_holds_rows": "e8b7e3055090459c9345",
     "nora.app.cli.cmd_snapshot": "0e7343f16006b0027d28",
-    "nora.subject.sandbox_restore.sandbox_as_of": "213e214b3352b0cd0c98",
+    "nora.subject.sandbox_restore.sandbox_as_of": "737acab3e29ec83f0255",
 }
 
 
