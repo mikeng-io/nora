@@ -28,6 +28,7 @@ from nora.memory.domain.presentations import EntityAnchor, lessons, profile, rel
 from nora.memory.domain.retrieval import (
     ReadingRoom,
     RetrievalAnchors,
+    RetrievalBounds,
     RetrievalResult,
     RetrievalUnavailableError,
 )
@@ -56,7 +57,7 @@ class PassAssembler:
         dm_rooms: frozenset[str] = frozenset()
         anchors = {key: EntityAnchor("", key[1]) for key in subjects}
         try:
-            async with asyncio.timeout(timeout_seconds):
+            async with asyncio.timeout(timeout_seconds), self._anchors.request_snapshot():
                 facts, dm_rooms, anchors = await self._anchors.profile_subjects(
                     room, tuple(subjects), concerns=concerns, as_of=as_of, ceiling=clock,
                 )
@@ -115,26 +116,9 @@ class PassAssembler:
             since = min(stimulus.eligible_at for stimulus in data.stimuli)
             bounds = replace(bounds, since=min(bounds.since, since),
                              rows=max(bounds.rows, len(data.stimuli)))
-        seeds = await self._anchors.build(choice, data, scope, now, ceiling=clock)
-        # Pinned intentions and evidence can predate the default window.
-        if seeds.required_since is not None:
-            bounds = replace(bounds, since=min(bounds.since, seeds.required_since))
-        if seeds.cause is not None:
-            result = RetrievalResult("unavailable", bounds, cause=seeds.cause)
-        else:
-            anchors = seeds.anchors
-            if "lessons" in choice.presentations and seeds.collective[0].graph_id:
-                nora = seeds.collective[0].graph_id
-                anchors = replace(anchors, graph_ids=(*anchors.graph_ids, nora))
-            if isinstance(data, ProactiveInput) and data.event is not None:
-                unit = seeds.collective[2].graph_id
-                if unit:
-                    anchors = replace(anchors, graph_ids=(*anchors.graph_ids, unit))
-            result = await self._retrieval.retrieve(
-                scope.room, anchors, bounds,
-                concerns=scope.concerns if clock is not None else seeds.concerns,
-                as_of=scope.as_of, now=now,
-            )
+        seeds, result = await self._read_pass(choice, data, scope, bounds, now, clock)
+        if seeds.partial is not None and result.status != "unavailable":
+            result = replace(result, status="partial", cause=result.cause or seeds.partial)
         builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
         due_ids: frozenset[str] = frozenset()
         agenda_stimuli: tuple[str, ...] = ()
@@ -169,6 +153,45 @@ class PassAssembler:
             or data.intention in due_ids, observed,
             agenda_stimuli, review_due, seeds.review_next,
         )
+
+    async def _read_pass(
+        self, choice: PassDeclaration, data: PassInput, scope: PassScope,
+        bounds: RetrievalBounds, now: datetime, clock: datetime | None,
+    ) -> tuple[AnchorRead, RetrievalResult]:
+        try:
+            if scope.anchor_failure is not None:
+                raise RetrievalUnavailableError(scope.anchor_failure)
+            async with self._anchors.request_snapshot():
+                seeds = await self._anchors.build(choice, data, scope, now, ceiling=clock)
+                if seeds.required_since is not None:
+                    bounds = replace(bounds, since=min(bounds.since, seeds.required_since))
+                if seeds.cause is not None:
+                    return seeds, RetrievalResult("unavailable", bounds, cause=seeds.cause)
+                result = await self._retrieval.retrieve(
+                    scope.room, _render_anchors(choice, data, seeds), bounds,
+                    concerns=scope.concerns if clock is not None else seeds.concerns,
+                    as_of=scope.as_of, now=now,
+                )
+        except RetrievalUnavailableError as exc:
+            failure = replace(scope, anchor_failure=str(exc))
+            seeds = await self._anchors.build(choice, data, failure, now, ceiling=clock)
+            result = RetrievalResult("unavailable", bounds, cause=str(exc))
+        return seeds, result
+
+
+def _render_anchors(
+    choice: PassDeclaration, data: PassInput, seeds: AnchorRead,
+) -> RetrievalAnchors:
+    anchors = seeds.anchors
+    if "lessons" in choice.presentations and (nora := seeds.collective[0].graph_id):
+        anchors = replace(anchors, graph_ids=(*anchors.graph_ids, nora))
+    if (
+        isinstance(data, ProactiveInput)
+        and data.event is not None
+        and (unit := seeds.collective[2].graph_id)
+    ):
+        anchors = replace(anchors, graph_ids=(*anchors.graph_ids, unit))
+    return anchors
 
 
 def _presentation_order(

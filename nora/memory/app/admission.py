@@ -234,7 +234,7 @@ class AdmissionService:
         except StaleBaseError:
             return Refusal("stale_base", "base"), ()
         except DuplicateDeliveryError as exc:
-            return Refusal("duplicate_delivery", exc.intention), ()
+            return Refusal(exc.anonymous_reason or "duplicate_delivery", exc.intention), ()
         except AdmissionUnavailableError as exc:
             return Unavailable(data.id, exc.commit_uncertain), related
         return stored, related

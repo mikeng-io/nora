@@ -47,8 +47,10 @@ from nora.domain.rollup import (
     StoredCorridor,
     stay_from_json,
 )
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable, held_mobility_windows
 from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.mobility_writes import MobilityWrites
 from nora.infra.sql.schema import (
@@ -176,7 +178,7 @@ class SqlMobilityStore(MobilityWrites):
         return self._build_id
 
     @staticmethod
-    def _in_build(build: int, table: sa.Table) -> Any:
+    def _build_scope(build: int, table: sa.Table) -> Any:
         scope = table.alias("scope_copy")
         canonical = (
             sa.select(sa.func.min(scope.c.unit))
@@ -192,7 +194,21 @@ class SqlMobilityStore(MobilityWrites):
             table.c.build_id == build,
             table.c.state == "live",
             table.c.unit.is_not_distinct_from(canonical),
+            graph_visible(table),
         )
+
+    @classmethod
+    def _in_build(cls, build: int, table: sa.Table) -> Any:
+        return sa.and_(cls._build_scope(build, table), ~aggregate_unavailable(table))
+
+    async def unavailable_windows(
+        self, subject: str, arm: str, start: int, end: int,
+    ) -> tuple[tuple[int, int], ...]:
+        build = await self._read_build()
+        query = held_mobility_windows(lambda table: self._build_scope(build, table),
+                                      subject, arm, start, end)
+        async with self._engine.connect() as conn:
+            return tuple((row.lo, row.hi) for row in await conn.execute(query))
 
     async def _read_build(self) -> int:
         """The build a read reads: the bound one, else the current one. With
@@ -358,7 +374,8 @@ class SqlMobilityStore(MobilityWrites):
             .select_from(
                 PRESENCE_STAYS.outerjoin(
                     PRESENCE_DERIVED_PLACES,
-                    PRESENCE_STAYS.c.place_id == PRESENCE_DERIVED_PLACES.c.id,
+                    (PRESENCE_STAYS.c.place_id == PRESENCE_DERIVED_PLACES.c.id)
+                    & graph_visible(PRESENCE_DERIVED_PLACES),
                 )
             )
             .where(
@@ -403,7 +420,7 @@ class SqlMobilityStore(MobilityWrites):
                 PRESENCE_TRIPS.c.distance_m,
                 PRESENCE_TRIPS.c.avg_speed_kmh,
                 PRESENCE_TRIPS.c.fix_count,
-                PRESENCE_TRIPS.c.corridor_id,
+                PRESENCE_CORRIDORS.c.id.label("corridor_id"),
                 PRESENCE_CORRIDORS.c.sequence.label("corridor_sequence"),
                 PRESENCE_CORRIDORS.c.sample_count.label("corridor_sample_count"),
                 PRESENCE_CORRIDORS.c.first_seen_ts.label("corridor_first_seen_ts"),
@@ -412,7 +429,8 @@ class SqlMobilityStore(MobilityWrites):
             .select_from(
                 PRESENCE_TRIPS.outerjoin(
                     PRESENCE_CORRIDORS,
-                    PRESENCE_TRIPS.c.corridor_id == PRESENCE_CORRIDORS.c.id,
+                    (PRESENCE_TRIPS.c.corridor_id == PRESENCE_CORRIDORS.c.id)
+                    & graph_visible(PRESENCE_CORRIDORS),
                 )
             )
             .where(
@@ -517,6 +535,8 @@ class SqlMobilityStore(MobilityWrites):
         just before a switch still resolves to the row it named."""
         stmt = sa.select(PRESENCE_DERIVED_PLACES).where(
             PRESENCE_DERIVED_PLACES.c.id == place_id,
+            graph_visible(PRESENCE_DERIVED_PLACES),
+            ~aggregate_unavailable(PRESENCE_DERIVED_PLACES),
         )
         async with self._engine.connect() as conn:
             r = (await conn.execute(stmt)).first()
@@ -528,7 +548,7 @@ class SqlMobilityStore(MobilityWrites):
         places = PRESENCE_PLACES.c
         stmt = (
             sa.select(PRESENCE_PLACES).ext(distinct_on(places.circle_id, places.place_id))
-            .where(places.state == "live")
+            .where(places.state == "live", graph_visible(PRESENCE_PLACES))
             .order_by(places.circle_id, places.place_id, places.updated_ms.desc())
         )
         async with self._engine.connect() as conn:
@@ -603,6 +623,7 @@ class SqlMobilityStore(MobilityWrites):
                 PRESENCE_FIXES.c.accuracy_m <= 100.0,
                 PRESENCE_FIXES.c.wire_state == "live",
                 fix_recorded <= through_ms, ~copied_fix,
+                graph_visible(PRESENCE_FIXES),
                 _after(fix_recorded, FIX_RANK, PRESENCE_FIXES.c.id, after),
             )
             .order_by(fix_recorded.asc(), PRESENCE_FIXES.c.id.asc())
@@ -629,6 +650,7 @@ class SqlMobilityStore(MobilityWrites):
                 SOURCE_HEALTH.c.scope.in_(list(circle_ids)),
                 SOURCE_HEALTH.c.at_ms >= after.recorded_ms - _POLL_WRITE_LAG_BOUND_MS,
                 poll_recorded <= through_ms, ~copied_poll,
+                graph_visible(SOURCE_HEALTH),
                 _after(poll_recorded, POLL_RANK, SOURCE_HEALTH.c.id, after),
             )
             .order_by(poll_recorded.asc(), SOURCE_HEALTH.c.id.asc())
@@ -665,7 +687,7 @@ class SqlMobilityStore(MobilityWrites):
         stmt = sa.select(
             PRESENCE_FIXES.c.id, PRESENCE_FIXES.c.ts, PRESENCE_FIXES.c.lat,
             PRESENCE_FIXES.c.lng, PRESENCE_FIXES.c.address, PRESENCE_FIXES.c.is_driving,
-        ).where(PRESENCE_FIXES.c.id.in_(list(ids)))
+        ).where(PRESENCE_FIXES.c.id.in_(list(ids)), graph_visible(PRESENCE_FIXES))
         async with self._engine.connect() as conn:
             rows = {r.id: r for r in (await conn.execute(stmt)).all()}
         return [

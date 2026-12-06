@@ -178,7 +178,7 @@ async def test_statement_error_is_unavailable(scenario) -> None:
     assert good.status == "ok"
 
     def refuse_seed(conn, cursor, statement, parameters, context, executemany):
-        if statement.startswith("WITH RECURSIVE"):
+        if statement.startswith("SELECT registry.id, registry.table_name"):
             raise sa.exc.OperationalError(statement, parameters, RuntimeError("fixture statement"))
 
     sa.event.listen(scenario.engine.sync_engine, "before_cursor_execute", refuse_seed)

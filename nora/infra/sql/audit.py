@@ -47,7 +47,7 @@ from nora.domain.observations import (
     to_row_reactions,
 )
 from nora.domain.ports import RoomActivity
-from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.item_registration import (
     SqlItemRegistration,
     epoch_ms,
@@ -725,20 +725,12 @@ class SqlRecordStore:
     async def find_edited(
         self, *, conversation_id: str, target: EditTarget, sender_id: str,
     ) -> EditedMessage | None:
-        """See `nora.domain.ports.RecordStore.find_edited`.
+        """Keep the native identity of a hidden target for deletion and authorship.
 
-        A HIDDEN row is found too, and says so (`EditedMessage.hidden`): a
-        second delete of it is `already_hidden`, not unknown, and an edit of it
-        must be refused rather than orphaned silently. This is the one read of
-        `messages` that is not a transcript read.
-
-        The handle is an index read on `idx_messages_conv_platform_message_id`.
-        Signal's timestamp is matched against the message AND its edits, which
-        is a scan of one conversation — it runs once per Signal edit, never per message. A
-        target naming neither answers None without a query. Should two rows
-        match — a platform re-delivering a message, a duplicated millisecond —
-        the EARLIEST wins, `prefill._by_ts`'s rule:
-        an edit changes something that already existed."""
+        A current revocation withholds its content and marks the target hidden.
+        Signal's timestamp can identify an earlier edit of the same message.
+        When a platform repeats a handle, the earliest matching message wins.
+        """
         prefer: Any = sa.literal(0)
         if target.message_id:
             match = sa.or_(
@@ -767,22 +759,25 @@ class SqlRecordStore:
         else:
             return None
         latest = _latest_edit()
+        visible = (MESSAGES.c.hidden_at.is_(None) & graph_visible(MESSAGES))
         quoted = MESSAGES.alias("quoted")
         replies_to_nora = sa.exists().where(
             quoted.c.conversation_id == MESSAGES.c.conversation_id,
             quoted.c.ts == MESSAGES.c.quoted_ts,
-            quoted.c.is_nora == 1,
+            quoted.c.is_nora == 1, graph_visible(quoted),
         )
         stmt = (
             sa.select(
                 MESSAGES.c.id, MESSAGES.c.ts, MESSAGES.c.sender_id,
-                MESSAGES.c.person_id, MESSAGES.c.is_nora, MESSAGES.c.body,
-                MESSAGES.c.mentions_json, MESSAGES.c.platform_message_id,
-                MESSAGES.c.media_json,
-                MESSAGES.c.hidden_at.is_not(None).label("hidden"),
-                latest.c.ts.label("edit_ts"), latest.c.body.label("edit_body"),
-                latest.c.mentions_json.label("edit_mentions_json"),
-                replies_to_nora.label("replies_to_nora"),
+                MESSAGES.c.person_id, MESSAGES.c.is_nora, MESSAGES.c.platform_message_id,
+                sa.case((visible, MESSAGES.c.body)).label("body"),
+                sa.case((visible, MESSAGES.c.mentions_json)).label("mentions_json"),
+                sa.case((visible, MESSAGES.c.media_json)).label("media_json"),
+                (~visible).label("hidden"),
+                sa.case((visible, latest.c.ts)).label("edit_ts"),
+                sa.case((visible, latest.c.body)).label("edit_body"),
+                sa.case((visible, latest.c.mentions_json)).label("edit_mentions_json"),
+                (visible & replies_to_nora).label("replies_to_nora"),
                 sa.select(sa.func.array_agg(MESSAGE_EDIT.c.ts))
                 .where(MESSAGE_EDIT.c.message_id == MESSAGES.c.id)
                 .scalar_subquery().label("edit_timestamps"),
@@ -1013,9 +1008,8 @@ class SqlRecordStore:
                 MESSAGES.c.media_json,
             )
             .where(MESSAGES.c.person_id.is_(None), MESSAGES.c.is_nora == 0)
-            # A withdrawn message is never attributed: it would otherwise reach
-            # a person's memory the day its sender is first mapped.
-            .where(MESSAGES.c.hidden_at.is_(None))
+            # A withdrawn message stays out when its sender is first mapped.
+            .where(visible_message_parent())
             .order_by(MESSAGES.c.ts.asc(), MESSAGES.c.id.asc())
             .limit(limit)
         )
@@ -1068,6 +1062,7 @@ class SqlRecordStore:
         ).where(
             MESSAGES.c.conversation_id == conversation_id,
             MESSAGES.c.is_nora == 0,
+            visible_message_parent(),
         )
         if platform is not None:
             stmt = stmt.where(MESSAGES.c.platform == platform)

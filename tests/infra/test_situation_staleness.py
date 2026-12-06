@@ -132,7 +132,7 @@ async def test_failed_count_returns_a_partial_row_and_keeps_the_snapshot_usable(
     service = scenario.service()
     anchors = references("situation")
     assert (await service.retrieve(READ, anchors, BOUNDS)).rows[0].items_since == 1
-    with refuse_count(scenario.engine, "items_since_claim"):
+    with refuse_count(scenario.engine, "WITH room_item_candidates AS"):
         result = await service.retrieve(READ, anchors, BOUNDS)
     (row,) = result.rows
     assert (result.status, result.cause, row.items_since) == (

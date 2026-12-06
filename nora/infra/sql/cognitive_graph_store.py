@@ -35,6 +35,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     INTENTION,
     REGISTRY,
 )
+from nora.infra.sql.graph_revocations import lock_claim_unit
 
 RowData = Mapping[str, Any] | sa.RowMapping
 
@@ -53,11 +54,6 @@ GRAPH_READERS = (
     "nora.memory.adapters.lesson_tally",
     "nora.app.lessons_cli",
     "nora.memory.adapters.learning_reads",
-    "nora.memory.adapters.pass_anchors",
-    "nora.memory.adapters.retrieval_load",
-    "nora.memory.adapters.retrieval_rows",
-    "nora.memory.adapters.retrieval_scope",
-    "nora.memory.adapters.retrieval_store",
 )
 
 
@@ -247,6 +243,8 @@ class SqlCognitiveGraph:
     async def create(self, table: sa.Table, row: Mapping[str, Any]) -> None:
         """The registry row and the kind row in one transaction."""
         async with self._engine.begin() as conn:
+            if table is CLAIM:
+                await lock_claim_unit(conn, row["unit"])
             await self._insert(conn, table, row)
 
     @staticmethod
@@ -296,6 +294,8 @@ class SqlCognitiveGraph:
     async def revise(self, table: sa.Table, row: Mapping[str, Any]) -> None:
         """Append a revision and mark the replaced row in one transaction."""
         async with self._engine.begin() as conn:
+            if table is CLAIM:
+                await lock_claim_unit(conn, row["unit"])
             await self._revise(conn, table, row)
 
     async def _revise(
@@ -334,6 +334,8 @@ class SqlCognitiveGraph:
         committing = False
         try:
             async with self._engine.begin() as conn:
+                if table is CLAIM:
+                    await lock_claim_unit(conn, row["unit"])
                 if before_write is not None:
                     await before_write(conn)
                 for topic in topics:
@@ -553,6 +555,8 @@ class SqlCognitiveGraph:
         content_hash: str,
     ) -> None:
         """Tombstone within an existing source transaction."""
+        if table is CLAIM:
+            await lock_claim_unit(conn, unit)
         if table in _CONTENT:
             identity = table.c.id
             clear = dict.fromkeys(_CONTENT[table], sa.null())

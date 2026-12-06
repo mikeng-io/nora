@@ -34,7 +34,7 @@ class FakePresenceReader:
             return self._fixes[(circle_id, person_id)]
         return self._fixes.get(person_id)
 
-    async def places_for(self, *, circle_id: str) -> list[SavedPlace]:
+    async def places_for(self, *, circle_id: str, unit: str | None = None) -> list[SavedPlace]:
         return self._places.get(circle_id, [])
 
     async def window(
@@ -131,7 +131,7 @@ async def test_places_disabled_returns_an_empty_list_not_an_error():
 async def test_places_lists_every_circles_saved_places():
     home = SavedPlace(circle_id="c1", place_id="p1", name="Home", lat=1.0, lng=2.0, updated_ms=0)
     reader = FakePresenceReader(places={"c1": [home]})
-    places = await build_presence_places_payload(presence=reader, circles=(CIRCLE,))
+    places = await build_presence_places_payload(presence=reader, circles=(CIRCLE,), units=("u",))
     assert places == [{"name": "Home", "lat": 1.0, "lng": 2.0}]
 
 
@@ -143,7 +143,9 @@ async def test_places_dedupes_the_same_named_place_across_circles():
     home1 = SavedPlace(circle_id="c1", place_id="p1", name="Home", lat=1.0, lng=2.0, updated_ms=0)
     home2 = SavedPlace(circle_id="c2", place_id="p2", name="Home", lat=1.0, lng=2.0, updated_ms=0)
     reader = FakePresenceReader(places={"c1": [home1], "c2": [home2]})
-    places = await build_presence_places_payload(presence=reader, circles=(CIRCLE, other_circle))
+    places = await build_presence_places_payload(
+        presence=reader, circles=(CIRCLE, other_circle), units=("u",),
+    )
     assert len(places) == 1
 
 

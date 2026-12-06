@@ -614,7 +614,7 @@
   "tests/test_whatsapp_parser.py": 2,
   "tests/test_whatsapp_self_id.py": 1,
   "tests/test_where_been.py": 24,
-  "tests/test_whereis.py": 47,
+  "tests/test_whereis.py": 46,
   "tests/test_who_said.py": 13,
   "tests/unit/test_adapter_health_recorder.py": 1,
   "tests/unit/test_adoption.py": 2,

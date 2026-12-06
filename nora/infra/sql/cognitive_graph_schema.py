@@ -20,6 +20,15 @@ from sqlalchemy.dialects import postgresql as pg
 
 from nora.domain.graph_registration import SourceKind, identities_column
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT as GRAPH_REPLAY_RECEIPT
+from nora.infra.sql.graph_revocation_schema import (
+    GRAPH_AGGREGATE_REVOCATION as GRAPH_AGGREGATE_REVOCATION,
+)
+from nora.infra.sql.graph_revocation_schema import (
+    GRAPH_CLAIM_REVOCATION as GRAPH_CLAIM_REVOCATION,
+)
+from nora.infra.sql.graph_revocation_schema import (
+    GRAPH_RESTORE_REVOCATION as GRAPH_RESTORE_REVOCATION,
+)
 from nora.infra.sql.graph_stimulus_schema import graph_stimulus_claim_table, graph_stimulus_table
 from nora.infra.sql.intention_verdict_schema import (
     attach_verdict_constraints,
@@ -354,7 +363,6 @@ GRAPH_SEARCH_PLANES = (
     "lineage", "occurred_at", "asserted_at", "valid_from", "valid_to",
 )
 
-
 GRAPH_SEARCH = sa.Table(
     "graph_search",
     METADATA,
@@ -378,22 +386,34 @@ GRAPH_SEARCH = sa.Table(
     sa.Column("asserted_at", sa.DateTime(timezone=True)),
     sa.Column("valid_from", sa.DateTime(timezone=True)),
     sa.Column("valid_to", sa.DateTime(timezone=True)),
+    sa.Column("embedding_prefix", HALFVEC(EMBEDDING_INDEXED_DIMENSIONS)),
+    sa.Column("lineage_room", sa.Text),
     sa.PrimaryKeyConstraint("graph_id", "unit", name="pk_graph_search"),
     sa.ForeignKeyConstraint(
         ["graph_id", "unit"], ["registry.id", "registry.unit"], name="fk_graph_search_registry",
+    ),
+    sa.CheckConstraint(
+        "lineage_room IS NOT NULL AND lineage_room = nora_graph_lineage_room(lineage)",
+        name="ck_graph_search_lineage_room",
     ),
     sa.CheckConstraint("embed_input = 'text'", name="ck_graph_search_embed_input"),
 )
 sa.Index("idx_graph_search_scope", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.exposure,
          GRAPH_SEARCH.c.origin_room, GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.graph_id)
-
-
-GRAPH_RESTORE_REVOCATION = sa.Table(
-    "graph_restore_revocation", METADATA,
-    sa.Column("unit", sa.Text, primary_key=True),
-    sa.Column("key_kind", sa.Text, primary_key=True),
-    sa.Column("key_value", sa.Text, primary_key=True),
+sa.Index(
+    "idx_graph_search_vector_room_time", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.embedding_model,
+    GRAPH_SEARCH.c.lineage_room,
+    sa.func.coalesce(GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.asserted_at).desc(),
+    GRAPH_SEARCH.c.graph_id, postgresql_include=["occurred_at", "asserted_at"],
+    postgresql_where=GRAPH_SEARCH.c.embedding.is_not(None),
 )
+sa.Index(
+    "idx_graph_search_lexical_room_time", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.lineage_room,
+    sa.func.coalesce(GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.asserted_at).desc(),
+    GRAPH_SEARCH.c.graph_id, postgresql_include=["occurred_at", "asserted_at"],
+    postgresql_where=GRAPH_SEARCH.c.table_name.is_not(None),
+)
+
 sa.Index(
     "idx_graph_search_text_trgm", GRAPH_SEARCH.c.text,
     postgresql_using="gin", postgresql_ops={"text": "gin_trgm_ops"},
@@ -648,6 +668,10 @@ sa.Index("idx_q_source_health_time", METADATA.tables["source_health"].c.unit,
          METADATA.tables["source_health"].c.source, METADATA.tables["source_health"].c.scope,
          METADATA.tables["source_health"].c.occurred_at)
 sa.Index("idx_q_claim_review", CLAIM.c.unit, CLAIM.c.state, CLAIM.c.valid_to, CLAIM.c.id)
+sa.Index(
+    "idx_q_due_guess_window", CLAIM.c.unit, CLAIM.c.window_end, CLAIM.c.id,
+    postgresql_where=sa.text("part = 'guess' AND state IN ('live', 'awaiting_weighing')"),
+)
 sa.Index("idx_q_intention_review", INTENTION.c.unit, INTENTION.c.state,
          INTENTION.c.review_time, INTENTION.c.id)
 sa.Index("idx_q_entity_pointer", ENTITY.c.unit, ENTITY.c.pointer_kind, ENTITY.c.pointer_ref)

@@ -8,6 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.graph_stimuli import REPLAY_ITEM_STIMULI
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, REGISTRY, REPLAY_REGISTRY_RANGE
 from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_INPUT,
@@ -17,15 +18,20 @@ from nora.infra.sql.graph_replay_schema import (
 )
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.item_registration import stimulates_graph_item
+from nora.infra.sql.migrations_runner import (
+    OnlinePreparationBatch,
+    OnlinePreparationBusyError,
+    online_preparation_attempts,
+)
 from nora.infra.sql.schema import METADATA
 from nora.memory import ITEM_SOURCES
 
 _BATCH = 512
-_STIMULATING = ("new_item", "strong_cue", "failed_act", "watched_source_changed")
 
 
 async def receipt_batch(
-    conn: AsyncConnection, cursor: tuple[str, str] | None, *, unit: str | None = None,
+    conn: AsyncConnection, cursor: tuple[str, str] | None, *,
+    unit: str | None = None, size: int = _BATCH,
 ) -> tuple[str, str] | None:
     receipt = GRAPH_REPLAY_RECEIPT.c
     page = sa.select(receipt.unit, receipt.pass_id, receipt.inputs)
@@ -33,7 +39,7 @@ async def receipt_batch(
         page = page.where(receipt.unit == unit)
     if cursor is not None:
         page = page.where(sa.tuple_(receipt.unit, receipt.pass_id) > cursor)
-    batch = (page.order_by(receipt.unit, receipt.pass_id).limit(_BATCH)
+    batch = (page.order_by(receipt.unit, receipt.pass_id).limit(size)
              .with_for_update(read=True).cte("receipt_page"))
     keys = sa.func.jsonb_object_keys(batch.c.inputs).column_valued(
         "graph_id", joins_implicitly=True,
@@ -56,9 +62,14 @@ async def restore_receipt_inputs(conn: AsyncConnection, *, unit: str | None = No
 async def backfill_receipt_inputs(engine: AsyncEngine) -> int:
     cursor = None
     batches = 0
+    batch = OnlinePreparationBatch("replay receipt membership")
     while True:
-        async with engine.begin() as conn:
-            cursor = await receipt_batch(conn, cursor)
+        async for attempt in online_preparation_attempts(batch):
+            async with attempt, engine.begin() as conn:
+                await conn.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
+                await conn.execute(sa.text("SET LOCAL statement_timeout = '750ms'"))
+                next_cursor = await receipt_batch(conn, cursor, size=batch.size)
+        cursor = next_cursor
         if cursor is None:
             return batches
         batches += 1
@@ -113,7 +124,7 @@ async def _ready_page(
     ids = [gid for group in by_source.values() for gid in group]
     s = GRAPH_STIMULUS.c
     observed = set(await conn.scalars(sa.select(s.graph_id).where(
-        s.unit == unit, s.kind.in_(_STIMULATING), s.graph_id.in_(ids),
+        s.unit == unit, s.kind.in_(REPLAY_ITEM_STIMULI), s.graph_id.in_(ids),
     ))) if ids else set()
     rows = []
     for source, group in by_source.items():
@@ -122,7 +133,7 @@ async def _ready_page(
         if absent:
             unknown[source] += len(absent)
         for row in source_rows:
-            permitted = row["live"] and row["allowed"] and row.get("parent_live", True)
+            permitted = row["live"] and row.get("parent_live", True)
             if not permitted or row["revoked"]:
                 continue
             eligible = True if row["graph_id"] in observed else _recorded_role(source, row)
@@ -181,15 +192,20 @@ async def bootstrap_ready(engine: AsyncEngine) -> dict[str, dict[str, int]]:
         for unit in sorted(units):
             key = sa.func.hashtextextended(f"graph-replay:{unit}", 0)
             rebuild_key = sa.func.hashtextextended(f"graph-ready-bootstrap:{unit}", 0)
-            async with engine.begin() as rebuild:
-                await rebuild.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
-                await rebuild.execute(sa.select(sa.func.pg_advisory_xact_lock(rebuild_key)))
-                async with conn.begin():
-                    await conn.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
-                    async with engine.begin() as admission:
-                        await admission.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
-                        await admission.execute(sa.select(sa.func.pg_advisory_xact_lock(key)))
-                        # Take the stable snapshot before releasing admission.
-                        await conn.execute(sa.select(sa.func.pg_current_snapshot()))
-                    results[unit] = await _ready_unit(conn, unit)
+            async for attempt in online_preparation_attempts(f"replay ready {unit}"):
+                async with attempt, engine.begin() as rebuild:
+                    if not await rebuild.scalar(sa.select(sa.func.pg_try_advisory_xact_lock(
+                        rebuild_key,
+                    ))):
+                        raise OnlinePreparationBusyError
+                    async with conn.begin():
+                        await conn.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
+                        async with engine.begin() as admission:
+                            acquire = sa.select(sa.func.pg_try_advisory_xact_lock(key))
+                            if not await admission.scalar(acquire):
+                                raise OnlinePreparationBusyError
+                            # Take the stable snapshot before releasing admission.
+                            await conn.execute(sa.select(sa.func.pg_current_snapshot()))
+                        result = await _ready_unit(conn, unit)
+            results[unit] = result
         return results

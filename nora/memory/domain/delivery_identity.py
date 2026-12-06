@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from nora.memory.domain.delivery_arbitration import PriorDelivery
+
 
 @dataclass(frozen=True, slots=True)
 class SubjectEdge:
@@ -41,6 +43,7 @@ def resolve_delivery(
 
 
 class DuplicateDeliveryError(Exception):
-    def __init__(self, intention: str) -> None:
+    def __init__(self, intention: str, *, anonymous_reason: PriorDelivery | None = None) -> None:
         self.intention = intention
-        super().__init__(intention)
+        self.anonymous_reason = anonymous_reason
+        super().__init__(anonymous_reason or intention)

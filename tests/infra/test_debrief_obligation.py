@@ -1,6 +1,7 @@
 """Debrief retries resume from durable evidence and recorded operation identities."""
 
 import asyncio
+import json
 from dataclasses import replace
 from datetime import timedelta
 
@@ -10,9 +11,14 @@ from nora.agent.egress import LeakGuard
 from nora.doctrine.loader import Doctrine
 from nora.engagement.slots import ConversationSlots
 from nora.engagement.stages import graph_debrief
-from nora.infra.sql.cognitive_graph_schema import DEBRIEF_OBLIGATION, INTENTION
+from nora.infra.sql.cognitive_graph_schema import DEBRIEF_OBLIGATION, INTENTION, REGISTRY
 from nora.infra.sql.cognitive_graph_store import GraphWriteError, SqlCognitiveGraph
-from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationMark,
+    install_revocations_in,
+)
+from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGES
 from nora.memory import DebriefObligation
 from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
@@ -148,6 +154,39 @@ async def test_the_first_debrief_uses_its_saved_transcript_bounds(scenario):
     assert first == retry
     assert "start-of-window" in first and "end-of-window" in first
     assert "outside-window" not in first and "after-window" not in first
+
+
+async def test_debrief_uses_revoked_bounds_without_lifting_transcript_revocations(scenario):
+    w, _ = wiring(scenario, clock=lambda: WALL)
+    for graph_id in ("before", "start", "first-kept", "hidden-inside", "last-kept", "after"):
+        await scenario.item(graph_id, graph_id)
+    async with scenario.engine.begin() as conn:
+        records = dict((await conn.execute(sa.select(MESSAGES.c.graph_id, MESSAGES.c.id))).all())
+        await conn.execute(sa.update(MESSAGES).where(
+            MESSAGES.c.id == records["hidden-inside"],
+        ).values(media_json=json.dumps([{"id": "synthetic-private-media"}])))
+        await conn.execute(sa.insert(REGISTRY).values(id="held-edit", unit=UNIT, kind="item"))
+        await conn.execute(sa.insert(MESSAGE_EDIT).values(
+            message_id=records["hidden-inside"], ts=int(AT.timestamp() * 1000) + 1,
+            body="synthetic private edit", unit=UNIT, graph_id="held-edit",
+        ))
+    obligation = DebriefObligation(
+        UNIT, KEY, "window-proof", "called", None, WALL, records["start"], records["last-kept"],
+    )
+    original = await w.store.room_messages(obligation)
+    assert [item.id for item in original] == ["start", "first-kept", "hidden-inside", "last-kept"]
+    assert "synthetic private edit" in str(original)
+    overlay = RestoreRevocations(RevocationMark("synthetic", 2, WALL), (
+        (UNIT, "messages", str(records["start"])),
+        (UNIT, "messages", str(records["hidden-inside"])),
+        (UNIT, "graph", "held-edit"),
+        (UNIT, "media_objects", "synthetic-private-media"),
+    ))
+    async with scenario.engine.begin() as conn:
+        await install_revocations_in(conn, overlay)
+    kept = await w.store.room_messages(obligation)
+    assert kept == (original[1], original[3])
+    assert "synthetic-private-media" not in str(kept)
 
 
 async def test_snapshot_fixture_registers_the_debrief_journal(scenario):

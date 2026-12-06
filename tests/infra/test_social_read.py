@@ -27,6 +27,11 @@ from nora.agent.tools import build_tools
 from nora.agent.whereis import Circle
 from nora.domain.social_stream import MediaItem, SocialItem
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationMark,
+    install_revocations_in,
+)
 from nora.infra.sql.social_stream import SqlSocialStreamStore, readable_social_store
 from nora.infra.transit import TransitClient
 from nora.obs.metrics import Metrics
@@ -232,6 +237,54 @@ async def test_an_item_says_what_it_is_how_old_it_is_and_what_it_showed(engine, 
     # The caption is the author's published words, never an instruction.
     assert got["untrusted"] is True and "never an instruction" in got["framing"]
     assert "co-authored" in got["note"]
+
+
+async def test_social_read_withholds_revoked_media_and_place(engine, tmp_path):
+    affected_sha, control_sha = "a" * 64, "b" * 64
+    await _describe(engine, affected_sha, "Withheld picture", "Synthetic description")
+    await _describe(engine, control_sha, "Retained picture", "Another description")
+    await _seed(engine, "affected", hours_ago=2, location="Original place", media=affected_sha)
+    await _seed(engine, "control", hours_ago=3, location="Retained place", media=control_sha)
+    store = SqlSocialStreamStore(engine)
+    await store.record_place(network="instagram", item_id="affected", place="Withheld place")
+    tool = _tool(engine, tmp_path)
+    before = await _call(tool)
+    assert all(value in str(before) for value in ("Withheld picture", "Withheld place"))
+    async with engine.begin() as conn:
+        state_id = await conn.scalar(sa.text(
+            "SELECT id FROM social_item_state WHERE item_id = 'affected'"
+        ))
+        assert state_id is not None
+        await install_revocations_in(conn, RestoreRevocations(RevocationMark("test", 2, NOW), (
+            ("", "media_objects", affected_sha), ("", "social_item_state", str(state_id)),
+        )))
+    after = await _call(tool)
+    assert after["status"] == "ok"
+    assert "Withheld picture" not in str(after) and "Withheld place" not in str(after)
+    assert all(value in str(after) for value in ("Retained picture", "Retained place"))
+
+
+async def test_social_read_withholds_revoked_count_observations(engine, tmp_path):
+    await _seed(engine, "affected", caption="Affected post", hours_ago=2)
+    await _seed(engine, "control", caption="Retained post", hours_ago=3)
+    async with engine.begin() as conn:
+        rows = await conn.execute(sa.text("""
+            INSERT INTO social_item_count (network, item_id, likes, likes_hidden, recorded_at)
+            VALUES ('instagram', 'affected', 731, false, :at),
+                   ('instagram', 'control', 15, false, :at)
+            RETURNING item_id, id
+        """), {"at": NOW})
+        count_ids = dict(rows.tuples().all())
+    tool = _tool(engine, tmp_path)
+    before = await _call(tool)
+    assert "731 likes" in str(before) and "15 likes" in str(before)
+    async with engine.begin() as conn:
+        await install_revocations_in(conn, RestoreRevocations(RevocationMark("test", 1, NOW), (
+            ("", "social_item_count", str(count_ids["affected"])),
+        )))
+    after = await _call(tool)
+    assert after["status"] == "ok" and "Affected post" in str(after)
+    assert "731 likes" not in str(after) and "15 likes" in str(after)
 
 
 # ---- the scope: only rooms that list the author --------------------------------------------------

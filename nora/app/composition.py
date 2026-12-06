@@ -774,7 +774,7 @@ async def _compose_dependencies(
     )
     profile_reader = _memory_wire.pass_assembler(engine, access, lineage, None, None)
     engagement_graph = EngagementGraph(
-        access, _memory_wire.message_graph_ids(engine), profile_reader,
+        access, _memory_wire.message_graph_ids(engine, access, lineage), profile_reader,
         timeout_seconds=12 if graph_read_timeout_seconds is None else graph_read_timeout_seconds,
     )
     graph_reads = _memory_wire.configured_graph_reads(cfg, engine, access, lineage)

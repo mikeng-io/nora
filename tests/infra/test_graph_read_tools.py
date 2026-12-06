@@ -2,6 +2,7 @@
 
 # ruff: noqa: F811 - pytest resolves imported fixtures by name.
 
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
 
@@ -14,11 +15,14 @@ from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs
 from nora.domain.lineage import RoomFacts
 from nora.memory import ActAuthority, wire
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.app.act_scope import act_event, pass_shown
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRosterSource
 from nora.testing.memory_index import FakeQueryEmbedder
 from tests.fakes import SinkSender
+from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import NOW, SCOPE, pointers
 from tests.infra.test_pass_assembly import _assembler, _called, _floor
 from tests.infra.test_retrieval_scope import (
@@ -85,6 +89,32 @@ async def test_search_anchors_the_person_pointer_without_registering_one(scenari
     miss = await search("claim:on-person", person="Unknown generated person")
     assert miss["status"] == "nothing_found"
     assert "No one by that name" in miss["note"]
+
+
+async def test_person_search_holds_the_pointer_and_content_on_one_snapshot(scenario, monkeypatch):
+    await pointers(scenario)
+    await scenario.claim("claim:on-person")
+    await write_edge(scenario, "claim:on-person", "person-here", "about")
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    existing_open = SqlGraphQueryEngine.open_audience
+    committed = False
+
+    @asynccontextmanager
+    async def forget_after_pointer(engine, *args, **kwargs):
+        nonlocal committed
+        async with existing_open(engine, *args, **kwargs) as read:
+            yield read
+        if not committed:
+            await intake.forget(unit=UNIT, author=PERSON, targets=("claim:on-person",), at=NOW)
+            committed = True
+
+    monkeypatch.setattr(SqlGraphQueryEngine, "open_audience", forget_after_pointer)
+    search = specs(scenario)["memory_search"]
+    held = await search("Unmatched phrase", person="Fixture reader")
+    assert committed and ["claim", "claim:on-person"] in held["keys"]
+    current = await search("Unmatched phrase", person="Fixture reader")
+    assert current["status"] == "ok"
+    assert current["keys"] == [["entity", "person-here"]]
 
 
 async def test_resolved_person_without_pointer_searches_the_query_only(scenario):

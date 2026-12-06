@@ -5,12 +5,9 @@ pointer every reader resolves): a superseded build is history for eval, never
 an answer. **It reads and never builds**: nothing here starts, advances or
 switches a build, so a session that reads the Rollup cannot cause one.
 
-**Withdrawal.** A hidden message never contributes to a row: the unit
-rollups' inputs read `messages.hidden_at IS NULL` (`SqlRollupStore.
-message_facts`) and every row is recomputed by the next analytics pass, which
-diffs the row in place. So a message hidden after the last pass still counts
-until the next one; `RollupRead.through_ms` and the tool's build stamp are
-how a reader sees how fresh the rows are.
+**Withdrawal.** The current revocation state removes named rows and marks
+held derivatives unavailable. Readers still receive the interval and its
+lineage so they can distinguish an unavailable window from an empty one.
 
 **Lineage is not applied here.** A row's lineage is returned with it and the
 tool applies `nora.agent.lineage` for the calling room (the store never sees a
@@ -32,6 +29,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.lineage import Lineage
 from nora.domain.rollup_read import RollupRead, RollupReadQuery, RollupReadRow
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import (
     PRESENCE_DERIVED_PLACES,
@@ -57,7 +56,8 @@ class SqlRollupRead:
             # set is empty turns «nobody» into «everybody in the unit». The
             # caller names whom it means; an empty set is a bug there.
             raise ValueError("rollup_read needs at least one subject")
-        async with self._engine.connect() as conn:
+        async with self._engine.connect() as raw:
+            conn = await raw.execution_options(isolation_level="REPEATABLE READ")
             build = (await conn.execute(
                 sa.select(ROLLUP_BUILD.c.id, ROLLUP_BUILD.c.through_ms)
                 .where(ROLLUP_BUILD.c.status == "current")
@@ -82,7 +82,8 @@ class SqlRollupRead:
                 ),
                 join=PRESENCE_STAYS.outerjoin(
                     PRESENCE_DERIVED_PLACES,
-                    PRESENCE_STAYS.c.place_id == PRESENCE_DERIVED_PLACES.c.id,
+                    (PRESENCE_STAYS.c.place_id == PRESENCE_DERIVED_PLACES.c.id)
+                    & graph_visible(PRESENCE_DERIVED_PLACES, unit=q.unit),
                 ),
             )
         if q.kind == "trip":
@@ -99,9 +100,11 @@ class SqlRollupRead:
         where = [
             table.c.state == 'live', table.c.build_id == current_build_id(), table.c.unit == q.unit,
             table.c.valid_from_ms < q.end_ms, table.c.valid_to_ms >= q.start_ms,
+            graph_visible(table),
         ]
         where.append(_involves(q, table))
-        return sa.select(table).where(*where).order_by(table.c.valid_from_ms, table.c.id)
+        withheld = aggregate_unavailable(table).label("unavailable")
+        return sa.select(table, withheld).where(*where).order_by(table.c.valid_from_ms, table.c.id)
 
     @staticmethod
     def _person_select(
@@ -111,6 +114,7 @@ class SqlRollupRead:
         stmt = sa.select(
             table.c.subject_id, start.label("valid_from_ms"), end.label("valid_to_ms"),
             table.c.build_lineage, *extra,
+            aggregate_unavailable(table, unit=q.unit).label("unavailable"),
         )
         if join is not None:
             stmt = stmt.select_from(join)
@@ -118,6 +122,7 @@ class SqlRollupRead:
             table.c.state == 'live', table.c.build_id == current_build_id(),
             table.c.subject_id.in_(q.subjects),
             start < q.end_ms, end >= q.start_ms,
+            graph_visible(table, unit=q.unit),
         ).order_by(start, table.c.id)
 
 
@@ -136,6 +141,13 @@ def _involves(q: RollupReadQuery, table: sa.Table) -> Any:
 
 
 def _row(kind: str, r: Any) -> RollupReadRow:
+    if r.unavailable:
+        return RollupReadRow(
+            kind=kind, subject="", valid_from_ms=int(r.valid_from_ms),
+            valid_to_ms=int(r.valid_to_ms), lineage=Lineage.from_json(r.build_lineage),
+            unavailable=True,
+        )
+
     def make(subject: str, fields: dict[str, Any]) -> RollupReadRow:
         return RollupReadRow(
             kind=kind, subject=subject, valid_from_ms=int(r.valid_from_ms),

@@ -8,6 +8,7 @@ import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, GRAPH_STIMULUS
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.memory import ActRefused, Refusal, WakeClosed, declare_act, parse_intention_operation
 from nora.memory.app.act_scope import active_act_authority
 from nora.memory.domain.admission_ports import Stored
@@ -146,6 +147,7 @@ async def test_replay_runs_in_source_time_and_reads_earlier_understanding_only(s
         ("memory_read", {"id": "future"}),
     ])
     model = ScriptedReplay(scenario, [([proposal], 4), ([check], 5)])
+    await bootstrap_ready(scenario.engine)
     report = await GraphReplay(receipts(scenario), 1).run(UNIT, later, model)
     assert report.closed == 2 and report.failed is None
     assert [batch.claimed for batch in model.calls] == [AT, later]
@@ -174,6 +176,7 @@ async def test_replay_ties_batch_by_id_and_a_complete_rerun_is_empty(scenario):
 
     for id_ in ("c", "a", "b"):
         await scenario.item(f"tied-{id_}")
+    await bootstrap_ready(scenario.engine)
     replay = GraphReplay(receipts(scenario), 2)
     scripted = ScriptedReplay(scenario, [([], 4), ([], 4)])
     report = await replay.run(UNIT, AT, scripted)
@@ -200,6 +203,7 @@ async def test_inspect_lists_batches_without_building_a_model(scenario, monkeypa
     from tests.infra.test_retrieval_scope import AT, UNIT
 
     await scenario.item("queued")
+    await bootstrap_ready(scenario.engine)
 
     @asynccontextmanager
     async def dependencies(cfg, *, inspect):
