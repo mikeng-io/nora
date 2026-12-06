@@ -33,7 +33,7 @@ def _make_where_been(deps):
         date: str | None = None,
     ) -> dict:
         """Where somebody in this conversation HAS BEEN: today, usually, repeatedly.
-        Call this for HISTORY questions about movement patterns.
+        Call this for HISTORY questions about movement.
 
         Never for where someone is RIGHT NOW; that is `where_is`. A personal
         place name resolves through `saved_places`.
@@ -43,8 +43,8 @@ def _make_where_been(deps):
         week they usually stop somewhere) or `routes` (repeated trips and their
         corridors). Went to work today? Read `day` with `places`.
 
-        Returns `status`: ok, partial, nothing_found, unavailable, refused, not_found or
-        ambiguous, with a `note` on how to report it.
+        Returns `status`: ok, partial, nothing_found, unavailable, refused,
+        not_found or ambiguous, with a `note` on how to report it.
 
         Args:
             what: Which arm: "day", "places", "rhythm" or "routes".
