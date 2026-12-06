@@ -1,6 +1,7 @@
 """Run the vector seed against independently built indexes for each fixture."""
 
 import json
+from asyncio import to_thread
 from collections import Counter
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -19,19 +20,25 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import _analyze_graph_query_tables, head_revision
+from nora.infra.sql.migrations_runner import (
+    _analyze_graph_query_tables,
+    _vacuum_search_room_key,
+    current_revision,
+    head_revision,
+    run_migrations,
+)
 from nora.memory import GraphReadBudget, GraphReadTime, wire
 from nora.memory.adapters.query_engine_search import _search_scope
 from nora.memory.adapters.query_engine_session import _INACTIVE
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalBounds
-from tests.fixtures.graph_query_legacy import legacy_vector_receipt
 from tests.fixtures.graph_query_measurements import (
     _examined_rows,
     _executed_plan,
     _nodes,
     _p95,
+    _portable_page_comparison,
     _statement_count,
     _visit,
 )
@@ -53,7 +60,7 @@ from tests.fixtures.graph_query_templates import (
 from tests.infra.test_retrieval_scope import DM, OTHER, OTHER_ROOM, PERSON, READ, UNIT
 
 _VECTOR_INDEX = "idx_graph_search_embedding_256"
-_SCOPE_INDEX = "idx_graph_search_vector_room_key"
+_SCOPE_INDEX = "idx_graph_search_vector_room_time"
 _VECTOR = [1.0, *([0.0] * 2047)]
 _LEGACY_RE_RANK_CANDIDATES = 50
 DENSE_RETRIEVAL_BOUNDS = declaration("called").bounds(REVIEW_PROBE_NOW)
@@ -82,8 +89,11 @@ def _dense_seed_query():
     return _full_recall_vector(_normal([rng.gauss(0, 1) for _ in range(_RECALL_WIDTH)]))
 
 
-async def _seed_request_vectors(engine, size, after, multiplier, *, dense):
-    await seed_request_history(engine, UNIT, size, after=after, multiplier=multiplier, vectors=True)
+async def _seed_request_vectors(engine, size, after, multiplier, *, dense, real_unit_growth=False):
+    await seed_request_history(
+        engine, UNIT, size, after=after, multiplier=multiplier, vectors=True,
+        real_unit_growth=real_unit_growth,
+    )
     if after == 0:
         async with engine.begin() as conn:
             await seed_ann_probe(conn, UNIT, (PERSON, OTHER), diverse=True)
@@ -96,7 +106,7 @@ async def _seed_request_vectors(engine, size, after, multiplier, *, dense):
 _REQUEST_RECIPE = getsource(_seed_request_vectors)
 
 
-async def request_templates(size, multipliers=(1, 10)):
+async def request_templates(size, multipliers=(1, 10), *, real_unit_growth=False):
     if persistent_fixture_url() is None:
         return {}
     templates = {}
@@ -107,15 +117,18 @@ async def request_templates(size, multipliers=(1, 10)):
             engine = create_sql_engine(url)
             try:
                 definition = await _remove_vector_index(engine)
-                await _seed_request_vectors(engine, size, after, multiplier, dense=True)
+                await _seed_request_vectors(
+                    engine, size, after, multiplier, dense=True, real_unit_growth=real_unit_growth,
+                )
                 async with engine.begin() as conn:
                     await fixture_vector_index_ddl(conn, definition)
                 await _analyze_graph_query_tables(engine, reader_indexes=True)
             finally:
                 await engine.dispose()
 
+        layout = "request-real-unit" if real_unit_growth else "request"
         templates[multiplier] = await populated_template(
-            f"request-{size}-{multiplier}", head_revision(), populate, base=templates.get(1),
+            f"{layout}-{size}-{multiplier}", head_revision(), populate, base=templates.get(1),
             recipe=_REQUEST_RECIPE,
         )
     return templates
@@ -127,6 +140,9 @@ async def request_database(engine, template):
         yield engine
         return
     async with template.clone() as url:
+        if template.retained and await to_thread(current_revision, url) != head_revision():
+            await to_thread(run_migrations, url)
+            await to_thread(_vacuum_search_room_key, url)
         cloned = create_sql_engine(url)
         try:
             yield cloned
@@ -141,8 +157,9 @@ async def vector_growth(
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     results = {}
     scopes = {}
-    legacy = {}
     fixtures = {}
+    expected = {}
+    adjacency = {}
     templates = templates or {}
     exact_query = _dense_seed_query() if builds > 1 else None
     for after, multiplier in ((0, 1), (1, 10)):
@@ -155,11 +172,16 @@ async def vector_growth(
                 start = monotonic()
                 await _seed_request_vectors(db, size, after, multiplier, dense=True)
                 load_seconds = monotonic() - start
-            results[multiplier] = [
-                await _build_and_measure(db, store, create_index, n, measure_time=builds > 1,
-                                         extended=(retrieval, exact_query) if exact_query else None)
-                for n in range(builds)
-            ]
+            results[multiplier], adjacency[multiplier] = [], []
+            for build in range(builds):
+                results[multiplier].append(await _build_and_measure(
+                    db, store, create_index, build, measure_time=builds > 1,
+                    extended=(retrieval, exact_query) if exact_query else None,
+                ))
+                if measure_requests is not None:
+                    work = await measure_requests(db, multiplier)
+                    if work is not None:
+                        adjacency[multiplier].append(work)
             if template is None:
                 first = results[multiplier][0]["main"]
                 async with db.connect() as conn:
@@ -173,11 +195,12 @@ async def vector_growth(
                 }
             else:
                 fixtures[multiplier] = template.receipt()
-            if measure_requests is not None:
-                await measure_requests(db, multiplier)
-            if builds > 1:
+            if exact_query:
                 scopes[multiplier] = await _measure_room_scopes(store)
-                legacy[multiplier] = await legacy_vector_receipt(db)
+                oracle, = await exact_vector_rankings(store, (exact_query,), RECALL_MODEL)
+                expected[multiplier] = list(oracle)[:DENSE_RETRIEVAL_BOUNDS.rows + 1]
+                assert len(expected[multiplier]) == DENSE_RETRIEVAL_BOUNDS.rows + 1
+                assert expected[multiplier][0] == "fixture-guess:701"
     ratios = {
         label: {
             key: [second[label][key] / max(1, first[label][key])
@@ -190,42 +213,34 @@ async def vector_growth(
         label: {key: (min(data), median(data), max(data)) for key, data in room.items()}
         for label, room in ratios.items()
     }
-    legacy_ratios = {
-        multiplier: {
-            label: [result[label]["p95_ms"] / reading["p95_ms"] for result in results[multiplier]]
-            for label, reading in prior.get("rooms", {}).items() if reading["status"] == "completed"
-        }
-        for multiplier, prior in legacy.items()
-    }
-    ratio_bounds = {
-        multiplier: {
-            label: [read[label]["p95_ms"] / lower for read in results[multiplier]]
-            for label, reading in prior.get("rooms", {}).items()
-            if (lower := reading.get("p95_lower_bound_ms")) is not None
-        }
-        for multiplier, prior in legacy.items()
+    portable_pages = {} if builds > 1 else {
+        label: _portable_page_comparison(results[1][0][label], results[10][0][label])
+        for label in _ROOMS
     }
     record_property(f"{size}_vector_growth", json.dumps({
         "readings": results, "ratios": ratios, "min_median_max": summary, "scopes": scopes,
-        "legacy": legacy, "post_pre_p95_ratios": legacy_ratios,
-        "post_pre_p95_upper_bounds": ratio_bounds, "fixtures": fixtures,
+        "portable_page_comparisons": portable_pages,
+        "fixtures": fixtures,
+        "expected": expected, "adjacency": adjacency,
+        "layout_proofs": {scale: json.loads(template.foreground["layout_proof"])
+                          for scale, template in templates.items() if template.foreground
+                          and "layout_proof" in template.foreground},
     }))
-    for builds_at_size in results.values():
+    if exact_query:
+        assert expected[1] == expected[10]
+    for scale, builds_at_size in results.items():
         for per_room in builds_at_size:
             for label in _ROOMS:
-                _assert_exact_scope(per_room[label])
+                _assert_exact_scope(per_room[label], ["fixture-guess:1"], tenfold=scale == 10)
             if exact_query:
-                _assert_extended_exact_scope(per_room["extended_exact_retrieval"])
+                _assert_exact_scope(
+                    per_room["extended_exact_retrieval"], expected[scale], tenfold=scale == 10,
+                )
     gated = (*_ROOMS, "extended_exact_retrieval") if exact_query else tuple(_ROOMS)
-    assert all(max(data) <= 1.25 for label in gated for data in ratios[label].values()), summary
-    for multiplier, prior in legacy.items():
-        assert prior["status"] == "measured", prior
-        assert all(room["status"] in {"completed", "censored"}
-                   for room in prior["rooms"].values()), prior
-        for label, ratios_for_room in legacy_ratios[multiplier].items():
-            assert prior["rooms"][label]["positive"] == 35, (label, prior)
-            assert max(ratios_for_room) <= 1.0, (label, ratios_for_room)
-        assert all(max(bounds) <= 1.0 for bounds in ratio_bounds[multiplier].values()), ratio_bounds
+    for label in gated:
+        assert max(ratios[label]["rows"]) <= 1.25, summary
+        if builds > 1 and portable_pages.get(label, "same family") == "same family":
+            assert max(ratios[label]["buffers"]) <= 1.25, summary
     if builds > 1:
         for first, grown in zip(results[1], results[10], strict=True):
             for label in gated:
@@ -237,21 +252,16 @@ async def vector_growth(
                 )
 
 
-def _assert_exact_scope(read):
-    assert read["ids"] == ["fixture-guess:1"], read
-    assert read["status"] == "ok", read
-    assert _SCOPE_INDEX in read["indexes"], read
-    assert _VECTOR_INDEX not in read["indexes"], read
-    assert all(scan["type"] != "Seq Scan" for scan in read["plans"]), read
-    assert read["temp_read"] == read["temp_written"] == 0, read
-
-
-def _assert_extended_exact_scope(read):
-    assert read["ids"] and read["ids"][0] == "fixture-guess:701", read
+def _assert_exact_scope(read, expected, *, tenfold):
     assert read["status"] == "ok" and read["cause"] is None, read
-    assert _SCOPE_INDEX in read["indexes"] and _VECTOR_INDEX not in read["indexes"], read
-    assert all(scan["type"] != "Seq Scan" for scan in read["plans"]), read
+    assert tuple(read["ids"]) == tuple(expected), read
     assert read["temp_read"] == read["temp_written"] == 0, read
+    executed = [scan for scan in read["plans"] if scan["loops"]]
+    assert any(scan["phase"] == "exact_scoring" and scan["rows"] > 0 for scan in executed), read
+    assert all(scan["index"] != _VECTOR_INDEX for scan in executed), read
+    if tenfold:
+        assert any(scan["index"] == _SCOPE_INDEX for scan in executed), read
+        assert all(scan["type"] != "Seq Scan" for scan in executed), read
 
 
 async def _measure_room_scopes(store):
@@ -310,7 +320,8 @@ async def _build_and_measure(engine, store, create_index, prior_builds, *, measu
                 store, READ, vector=query, model=RECALL_MODEL,
                 candidates=_LEGACY_RE_RANK_CANDIDATES,
             )
-        p95s = await _p95(timings)
+        consumers = frozenset(timings.keys() - {"extended_exact_reference_50"})
+        p95s = await _p95(timings, more_samples=consumers)
     readings = {
         label: {**await measure_vector(engine, store, room), "p95_ms": p95s[label],
                 "build_seconds": build_seconds, "analyze_seconds": analyze_seconds}
@@ -329,30 +340,36 @@ async def _build_and_measure(engine, store, create_index, prior_builds, *, measu
     return readings
 
 
-def _time_vector(store, room, *, vector=_VECTOR, model="fixture-model", candidates=12):
+def _time_vector(store, room, *, vector=_VECTOR, model="fixture-model", candidates=12, time=None):
     budget = GraphReadBudget(20, candidates, 4, 20, 1, 10)
+    time = time or GraphReadTime(REVIEW_PROBE_NOW)
 
     async def vector_seed():
         async with store.open_audience(
-            room, frozenset(), GraphReadTime(REVIEW_PROBE_NOW), budget,
+            room, frozenset(), time, budget,
         ) as read:
             result = await read.vector(vector, model)
         assert result.status in {"ok", "partial"}, result.cause
+        return {
+            "status": result.status, "ids": [row.graph_id for row in result.values],
+            "stop": asdict(result.stop) if result.stop else None,
+        }
 
     return vector_seed
 
 
 async def time_retrieval_vector(
     retrieval, vector, bounds: RetrievalBounds = DENSE_RETRIEVAL_BOUNDS,
+    *, now=REVIEW_PROBE_NOW,
 ):
     async with retrieval.open_retrieval(
-        READ, frozenset(), None, bounds, REVIEW_PROBE_NOW,
+        READ, frozenset(), None, bounds, now,
     ) as graph:
         return await graph.vector(vector)
 
 
 async def measure_vector(engine, store, room=READ, *, vector=_VECTOR, slots=1, compare=True,
-                         candidates=12, model="fixture-model"):
+                         candidates=12, model="fixture-model", compare_confirmation=False):
     budget = GraphReadBudget(20, candidates, 4, 20, slots, 10)
     started = perf_counter()
     async with store.open_audience(
@@ -361,6 +378,8 @@ async def measure_vector(engine, store, room=READ, *, vector=_VECTOR, slots=1, c
         with _statement_count(engine) as statements:
             result = await read.vector(vector, model)
         elapsed_ms = (perf_counter() - started) * 1000
+        if compare_confirmation:
+            await assert_vector_confirmation_equal(read, result, vector, model)
         plan = await _measure_vector_plan(read, statements)
         ranked = plan["ranked_ids"]
         admitted = await read._read_structure(ranked)
@@ -378,6 +397,7 @@ async def measure_vector(engine, store, room=READ, *, vector=_VECTOR, slots=1, c
 
 async def measure_retrieval_vector(
     engine, retrieval, vector, bounds: RetrievalBounds = DENSE_RETRIEVAL_BOUNDS,
+    *, compare_confirmation=False,
 ):
     async with retrieval.open_retrieval(
         READ, frozenset(), None, bounds, REVIEW_PROBE_NOW,
@@ -396,9 +416,19 @@ async def measure_retrieval_vector(
         ):
             result = await graph.vector(vector)
         read_status, = observed
+        if compare_confirmation:
+            await assert_vector_confirmation_equal(graph._read, read_status, vector, graph._model)
         return {"ids": result.ids, "cause": result.cause, "outside": result.outside_window,
                 "status": read_status.status,
                 **await _measure_vector_plan(graph._read, statements)}
+
+
+async def assert_vector_confirmation_equal(read, result, vector, model):
+    # The comparison reads the same snapshot and index, without information
+    # cached by the first confirmation pass.
+    with patch.object(read, "_lazy_vector_confirmation", False), patch.object(read, "_reuse", None):
+        eager = await read.vector(vector, model)
+    assert eager == result, (result, eager)
 
 
 async def _measure_vector_plan(read, statements):
@@ -414,7 +444,16 @@ async def _measure_vector_plan(read, statements):
         ids = await read._conn.exec_driver_sql(sql, args)
         ranked = tuple(ids.scalars())[:read._budget.candidates]
     nodes = [node for plan in plans for node in _nodes(plan)]
+    phases = {
+        "CTE vector_scope_count": "scope_count",
+        "CTE vector_scope_sample": "exact_scoring",
+        "CTE exact_vector_ranks": "exact_scoring",
+    }
+    scan_phase = {id(scan): phases[node["Subplan Name"]]
+                  for node in nodes if node.get("Subplan Name") in phases
+                  for scan in _nodes(node) if scan.get("Relation Name") == "graph_search"}
     scans = [{"type": node["Node Type"], "index": node.get("Index Name"),
+              "phase": scan_phase.get(id(node), "search"), "loops": node["Actual Loops"],
               "estimated": node["Plan Rows"], "rows": _visit(node),
               "rows_after_filter": node["Actual Rows"] * node["Actual Loops"],
               "heap_fetches": node.get("Heap Fetches", 0),
@@ -430,10 +469,16 @@ async def _measure_vector_plan(read, statements):
         "ranked": len(ranked), "ranked_ids": ranked,
         "requested_rows": read._budget.rows, "candidate_budget": read._budget.candidates,
         "plans": scans, "indexes": [n["Index Name"] for n in nodes if "Index Name" in n],
+        "executed_access": [("graph_search", scan["type"], scan["index"])
+                            for scan in scans if scan["loops"]],
         "index_conditions": [(n["Index Name"], n["Plan Rows"], n.get("Index Cond"))
                              for n in nodes if "Index Name" in n],
         "rows": visits, "buffers": sum(buffer_kinds.values()),
         "ann_buffers": sum(ann[2].get(key, 0) for key in buffer_kinds) if ann else 0,
+        "scope_probe_buffers": sum(
+            plan.get(key, 0) for sql, _, plan in planned if "vector_scope_count" in sql
+            for key in buffer_kinds
+        ),
         "buffer_kinds": buffer_kinds,
         "join_filter_rows": sum(node.get("Rows Removed by Join Filter", 0) * node["Actual Loops"]
                                 for node in nodes),

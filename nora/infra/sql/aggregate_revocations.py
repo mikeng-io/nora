@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql.selectable import NamedFromClause
 
 from nora.infra.sql.graph_revocations import _hidden_presence_keys, _rollup_inputs
+from nora.infra.sql.migrations_runner import online_preparation_attempts
 from nora.infra.sql.schema import (
     PRESENCE_CORRIDORS,
     PRESENCE_DERIVED_PLACES,
@@ -76,16 +77,21 @@ async def backfill_aggregate_revocations(engine: AsyncEngine) -> None:
         hidden = await _hidden_presence_keys(conn)
         rows += tuple((unit, graph_id, None, at) for unit, graph_id, _, _, at in hidden)
     for unit, graph_id, native, at in rows:
-        async with engine.begin() as conn:
-            await conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
+        async for attempt in online_preparation_attempts("aggregate revocation target"):
+            async with attempt, engine.begin() as conn:
+                await conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
+                await conn.exec_driver_sql("SET LOCAL lock_timeout = '750ms'")
+                await conn.exec_driver_sql("SET LOCAL statement_timeout = '750ms'")
+                await conn.execute(sa.text("""
+                    SELECT nora_mark_aggregate_target(:unit, :graph_id, :native, :at, false)
+                """), {"unit": unit, "graph_id": graph_id, "native": native, "at": at})
+    async for attempt in online_preparation_attempts("aggregate preparation marker"):
+        async with attempt, engine.begin() as conn:
             await conn.exec_driver_sql("SET LOCAL lock_timeout = '750ms'")
-            await conn.execute(sa.text("""
-                SELECT nora_mark_aggregate_target(:unit, :graph_id, :native, :at, false)
-            """), {"unit": unit, "graph_id": graph_id, "native": native, "at": at})
-    async with engine.begin() as conn:
-        await conn.exec_driver_sql("""
-            INSERT INTO graph_aggregate_revocation
-                (unit, family, native_key, build_id, revoked_at, restored)
-            VALUES ('', 'preparation', 'complete', 0, clock_timestamp(), false)
-            ON CONFLICT DO NOTHING
-        """)
+            await conn.exec_driver_sql("SET LOCAL statement_timeout = '750ms'")
+            await conn.exec_driver_sql("""
+                INSERT INTO graph_aggregate_revocation
+                    (unit, family, native_key, build_id, revoked_at, restored)
+                VALUES ('', 'preparation', 'complete', 0, clock_timestamp(), false)
+                ON CONFLICT DO NOTHING
+            """)

@@ -14,12 +14,24 @@ from nora.memory.domain.retrieval import ReadingRoom
 ReadAuthority = Literal["audience", "subject", "mechanical", "operator"]
 ReadStatus = Literal["ok", "partial", "unavailable"]
 ReadOperation = Literal["open", "revisions", "edges", "lexical", "vector", "range", "page"]
-ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time"]
+ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time",
+                    "breadth"]
 ReadProjection = Literal["structure", "content"]
+OutsideSeedWindow = Literal["none", "witness", "unproved"]
 
-# 9,100 scoped keys took 143 ms p95 on the large fixture. Doubling the scope
-# left too little margin against the 200 ms ceiling.
 EXACT_VECTOR_SCOPE_ROWS = 9100
+LEXICAL_SCOPE_ROWS = 13_000
+
+
+@dataclass(frozen=True, slots=True)
+class SeedWindow:
+    since: datetime
+    until: datetime
+
+    def __post_init__(self) -> None:
+        if (self.since.utcoffset() is None or self.until.utcoffset() is None
+                or self.since > self.until):
+            raise ValueError("invalid graph seed window")
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +39,7 @@ class GraphReadTime:
     clock: datetime
     event_ceiling: datetime | None = None
     system_at: datetime | None = None
+    seed_window: SeedWindow | None = None
 
     def __post_init__(self) -> None:
         times = (self.clock, self.event_ceiling, self.system_at)
@@ -34,6 +47,21 @@ class GraphReadTime:
             raise ValueError("graph read time must be timezone-aware")
         if self.event_ceiling is not None and self.system_at is not None:
             raise ValueError("graph read takes one time domain")
+
+    @property
+    def seed_end(self) -> datetime | None:
+        if self.seed_window is None:
+            return self.event_ceiling
+        if self.event_ceiling is None:
+            return self.seed_window.until
+        return min(self.seed_window.until, self.event_ceiling)
+
+    def admits_seed(self, at: datetime | None) -> bool:
+        window = self.seed_window
+        end = self.seed_end
+        return window is None or (
+            at is not None and end is not None and window.since <= at <= end
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +95,7 @@ class GraphReadResult(Generic[_Row]):
     values: tuple[_Row, ...] = ()
     stop: GraphStop | None = None
     cause: str | None = None
+    outside_seed_window: OutsideSeedWindow = "none"
 
     def __post_init__(self) -> None:
         if (self.status == "partial") != (self.stop is not None):
@@ -92,6 +121,7 @@ class GraphRow:
     origin_room: str | None = None
     exposure: str | None = None
     possible_successor: bool | None = None
+    content_hash: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -18,6 +18,7 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.surface import ToolScope
 from nora.memory.adapters.tools.wake import WAKE_HISTORY_TOOLS, WAKE_TOOLS
 from tests.architecture.graph_reader_composed_guards import apply_composed_guards, node_fingerprint
+from tests.architecture.graph_preparation_reads import PREPARATION_SITES, prove_preparation_columns
 from tests.architecture.graph_reader_off_e6 import F2_CLI_SITES, F2_CLI_TRACE, is_off_e6
 from tests.architecture.graph_reader_scan import (
     Site,
@@ -29,6 +30,10 @@ from tests.architecture.graph_reader_scan import (
     _scoped_nodes,
     _statement_dependencies,
     _symbols,
+)
+from tests.architecture.graph_revocation_capture import (
+    CAPTURE_SITES,
+    prove_revocation_capture,
 )
 from tests.architecture.test_graph_blob_custody import (
     BLOB_CUSTODY_SITES,
@@ -58,19 +63,21 @@ _OPEN = _PINS.with_name("graph_query_reader_open.json")
 _BOOTSTRAP = "1c484a3ae2cf3ec4d9fbd6a11a76ca0a3bb49d2c"
 _CENSUS_BASE = "24f5cbd92431af6c5e76fed9c1759df613d70221"
 _CENSUS_MERGE = "483f18ffc2f954240875c0a929290619e90bd394"
+_METADATA_REVIEW = "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84"
 _EXCUSES = {
     "write-lock", "write-base", "unregistered-intake", "operational-metadata",
-    "trusted-restore-copy", "blob-custody",
+    "trusted-restore-copy", "blob-custody", "revocation-capture-keys",
 }
 _REVOCATION_TABLES = {
     "forget_request", "graph_restore_revocation", "graph_claim_revocation",
     "graph_aggregate_revocation",
 }
-_STRUCTURAL_COLUMNS = {
+_REVIEWED_STRUCTURAL_COLUMNS = {
     "id", "graph_id", "unit", "build_id", "subject_id", "place_id", "circle_id", "person_id",
     "owner_id", "platform", "conversation_id", "kind", "state", "table_name", "replaces",
     "src_id", "dst_id", "recorded_at", "asserted_at", "superseded_at", "hidden_at",
 }
+_STRUCTURAL_COLUMNS = _REVIEWED_STRUCTURAL_COLUMNS
 _STRUCTURAL_READ_COLUMNS = _STRUCTURAL_COLUMNS | {
     "account_key", "act_kind", "asserted_at", "claimed", "claimed_at", "claimant",
     "delivery_status", "ended_at", "event", "idempotency_key", "identities", "is_nora",
@@ -140,6 +147,7 @@ _ENGINE_SQL_OWNERS = (
         for name in (
             "_as_of",
             "read_routes",
+            "read_versions",
             "_row_revoked",
             "_live_rows",
             "_entity_has_successor",
@@ -166,9 +174,14 @@ _ENGINE_SQL_OWNERS = (
         for name in (
             "lexical_candidates",
             "lexical_ids",
+            "_lexical_key_count",
+            "_lexical_range",
+            "_newest_lexical_scope",
+            "_merge_room_keys",
+            "_window_candidates",
             "vector_ids",
             "_exact_vector_scope",
-            "_ordered_vector_scope",
+            "_ordered_vector_keys",
             "_approximate_vector_ids",
             "rerank_vector_ids",
         )
@@ -206,8 +219,8 @@ _ENGINE_SQL_OWNERS = (
 
 
 @cache
-def _base_pins(ref: str, path: Path = _PINS) -> str:
-    revision = subprocess.run(  # noqa: S603 — Git receives a ref, not a shell command.
+def _resolve_commit(ref: str) -> str:
+    return subprocess.run(  # noqa: S603 — Git receives a ref, not a shell command.
         ["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
         cwd=_ROOT,
         check=True,
@@ -215,6 +228,11 @@ def _base_pins(ref: str, path: Path = _PINS) -> str:
         text=True,
         timeout=10,
     ).stdout.strip()
+
+
+@cache
+def _base_pins(ref: str, path: Path = _PINS) -> str:
+    revision = _resolve_commit(ref)
     relative = path.relative_to(_ROOT)
     output = subprocess.run(  # noqa: S603 — the ref was resolved above.
         ["git", "show", f"{revision}:{relative}"],
@@ -304,6 +322,77 @@ def _module_at(revision: str, module: str) -> str | None:
     return result.stdout if result.returncode == 0 else None
 
 
+def _metadata_structural(columns: frozenset[str], allowed: set[str] = _STRUCTURAL_COLUMNS) -> bool:
+    return bool(columns) and columns <= allowed
+
+
+def _checked_metadata(site: Site, entry: dict) -> bool:
+    if site == IDENTITY_SITE:
+        require_trusted_restore_copy_boundary()
+        assert entry["split_from"] == HISTORY_SPLIT_SOURCE.fingerprint, site
+        return True
+    if entry.get("replacement_reason"):
+        old = site._replace(fingerprint=entry["replaces"])
+        return _checked_narrowed_projection(old, site, _statement_dependencies(
+            site, _current_module,
+        )[1])
+    if entry.get("scanner_proof") == "preparation-columns":
+        assert site in PREPARATION_SITES, site
+        prove_preparation_columns(site, _current_module)
+        return True
+    tables, columns = _statement_dependencies(site, _current_module)
+    allowed = _STRUCTURAL_COLUMNS.copy()
+    if "forget_request" in tables:
+        allowed.add("targets")
+    if "graph_restore_revocation" in tables:
+        allowed.update(("key_kind", "key_value"))
+    return _metadata_structural(columns, allowed)
+
+
+@cache
+def _reviewed_metadata_corrections() -> Counter[Site]:
+    """Allow the one-time removal of unsupported excuses from the reviewed tree."""
+    raw = subprocess.run(  # noqa: S603 — the revision and path are fixed.
+        ["git", "show", f"{_METADATA_REVIEW}:{_PINS.relative_to(_ROOT)}"],
+        cwd=_ROOT, check=True, capture_output=True, text=True, timeout=10,
+    ).stdout
+    return Counter({
+        site: entry["count"]
+        for site, entry in _by_site(raw).items()
+        if entry.get("excuse") == "operational-metadata"
+        and not _metadata_structural(_statement_dependencies(
+            site, lambda module: _module_at(_METADATA_REVIEW, module), resolve_aliases=False,
+        )[1], _REVIEWED_STRUCTURAL_COLUMNS)
+    })
+
+
+def _metadata_corrections(prior: str) -> Counter[Site]:
+    old_excuses = Counter({site: entry["count"] for site, entry in _by_site(prior).items()
+                           if entry.get("excuse") == "operational-metadata"})
+    return old_excuses & _reviewed_metadata_corrections()
+
+
+def _scanner_discoveries(current: str, prior: str, ref: str) -> Counter[Site]:
+    if any("scanner_discovery" in row for row in _by_site(prior).values()):
+        return Counter()
+    discovered = {site: row["count"] for site, row in _by_site(current).items()
+                  if row.get("scanner_discovery") == _METADATA_REVIEW}
+    if not discovered:
+        return Counter()
+    revision = _resolve_commit(ref)
+    if revision != _METADATA_REVIEW:
+        result = subprocess.run(  # noqa: S603 — _base_pins verified the ref.
+            ["git", "merge-base", "--is-ancestor", _METADATA_REVIEW, revision],
+            cwd=_ROOT, capture_output=True, timeout=10,
+        )
+        assert result.returncode in {0, 1}, result.stderr
+        if result.returncode == 0:
+            return Counter()
+    reviewed = _scan_revision(_METADATA_REVIEW)
+    assert all(count <= reviewed[site] for site, count in discovered.items()), discovered
+    return Counter(discovered)
+
+
 @pytest.fixture(scope="module")
 def reader_sites():
     guarded: Counter[Site] = Counter()
@@ -327,13 +416,15 @@ def test_graph_query_engine_is_only_new_reader(reader_sites):
             ),
         )
         history_split = _history_identity_split(raw, base)
-        _require_shrink(pinned - replacements - history_split, prior)
-        _require_same_classifications(raw, base)
+        _require_shrink(pinned - replacements - history_split,
+                        prior | _scanner_discoveries(raw, base, ref))
+        _require_same_classifications(raw, base, _metadata_corrections(base))
 
 
 def test_e6_direct_readers_apply_current_revocations(reader_sites):
     _, guarded = reader_sites
     raw = _PINS.read_text()
+    capture = set()
     for entry in json.loads(raw):
         site = Site(entry["module"], entry["symbol"], entry["fingerprint"])
         classification = entry["guard"]
@@ -347,12 +438,20 @@ def test_e6_direct_readers_apply_current_revocations(reader_sites):
             if exact := {"trusted-restore-copy": TRUSTED_COPY_SITES,
                          "blob-custody": BLOB_CUSTODY_SITES}.get(entry["excuse"]):
                 assert proof and site in exact, site
+            if entry["excuse"] == "operational-metadata" and not proof:
+                assert _checked_metadata(site, entry), site
+            if entry["excuse"] == "revocation-capture-keys":
+                capture.add(site)
             continue
         assert classification == "unguarded" and not guarded[site], site
+    assert capture == CAPTURE_SITES
+    prove_revocation_capture(_ROOT)
     open_sites = _read_pins(_OPEN.read_text())
     _require_equal(_read_pins(json.dumps(_open_entries(raw))), open_sites)
     if ref := os.environ.get("NORA_GRAPH_QUERY_BASE_REF"):
-        _require_shrink(open_sites, _read_pins(_base_pins(ref, _OPEN)))
+        previous = _read_pins(_base_pins(ref, _OPEN))
+        _require_shrink(open_sites, (previous + _metadata_corrections(_base_pins(ref)))
+                        | _scanner_discoveries(raw, _base_pins(ref), ref))
 
 
 def test_no_e6_reader_is_open():
@@ -411,6 +510,16 @@ def _by_site(raw: str) -> dict[Site, dict]:
     }
 
 
+def _checked_narrowed_projection(old: Site, new: Site, columns: frozenset[str]) -> bool:
+    if old == _HEALTH_TRANSITION:
+        require_typed_health_projection(new, _current_module)
+        return True
+    if old == HELD_BUILD_IMAGE:
+        require_held_build_key(new, _current_module)
+        return True
+    return _metadata_structural(columns, _NARROWED_PROJECTIONS.get(old, _STRUCTURAL_COLUMNS))
+
+
 def _guarded_replacements(
     current: str, prior: str, guarded: Counter[Site],
     sources: Callable[[Site, bool], tuple[frozenset[str], frozenset[str]]],
@@ -434,13 +543,7 @@ def _guarded_replacements(
             assert old_tables == new_tables, (old, new, old_tables, new_tables)
             if new_guard == "excused":
                 assert old_guard in {"unguarded", "excused"} and not guarded[new], (old, new)
-                if old == _HEALTH_TRANSITION:
-                    require_typed_health_projection(new, _current_module)
-                elif old == HELD_BUILD_IMAGE:
-                    require_held_build_key(new, _current_module)
-                else:
-                    allowed = _NARROWED_PROJECTIONS.get(old, _STRUCTURAL_COLUMNS)
-                    assert new_columns and new_columns <= allowed, (new, new_columns)
+                assert _checked_narrowed_projection(old, new, new_columns), (new, new_columns)
             else:
                 assert new_guard == "guarded" and guarded[new] == counts[new], new
         else:
@@ -482,17 +585,34 @@ def _history_identity_split(current: str, prior: str) -> Counter[Site]:
     return Counter({IDENTITY_SITE: 1}) if split not in before else Counter()
 
 
-def _require_same_classifications(current: str, prior: str) -> None:
+def _require_same_classifications(
+    current: str, prior: str, corrections: Counter[Site] | None = None,
+) -> None:
     before = _by_site(prior)
+    removed_excuses = corrections or Counter()
     for site, entry in _by_site(current).items():
         previous = before.get(site)
         if previous is None or _classification(entry) == _classification(previous):
             continue
-        change = entry.get("reclassification")
-        assert change and not previous.get("reclassification"), site
-        origin = "off-e6" if site in PORTAL_DELETE_SITES else "open"
-        assert change["from"] == _disposition(previous) == origin, site
-        assert change["to"] == _disposition(entry) != "open", site
+        if change := entry.get("reclassification"):
+            assert not previous.get("reclassification"), site
+            origin = "off-e6" if site in PORTAL_DELETE_SITES else "open"
+            assert change["from"] == _disposition(previous) == origin, site
+            assert change["to"] == _disposition(entry) != "open", site
+            continue
+        old_guard, new_guard = previous["guard"], entry["guard"]
+        if old_guard == "unguarded" and new_guard == "guarded":
+            continue
+        if (previous.get("excuse") == "operational-metadata" and new_guard == "unguarded"
+                and removed_excuses[site] >= entry["count"]):
+            continue
+        if site in CAPTURE_SITES and entry.get("excuse") == "revocation-capture-keys":
+            continue
+        if (entry.get("scanner_proof") in {"structural-columns", "preparation-columns"}
+                and entry.get("excuse") == "operational-metadata"
+                and _checked_metadata(site, entry)):
+            continue
+        raise AssertionError((site, previous, entry))
 
 
 def _require_reclassification(
@@ -563,6 +683,38 @@ def test_graph_reader_controls_refuse_a_visibility_excuse_rewrite():
     changed = json.dumps([{**keyed, "guard": "excused", "excuse": "operational-metadata"}])
     with pytest.raises(AssertionError):
         _require_same_classifications(changed, base)
+
+
+@pytest.mark.parametrize(("query", "expected"), [
+    ("sa.select(CLAIM.c.id).where(CLAIM.c.unit == 'u')", True),
+    ("sa.select(CLAIM.c.content).where(CLAIM.c.unit == 'u')", False),
+    ("sa.select(CLAIM.c.id).where(CLAIM.c.content.is_not(None))", False),
+])
+def test_graph_operational_metadata_excuses_require_structural_sql(query, expected):
+    module = "nora.metadata_control"
+    source = (
+        "import sqlalchemy as sa\n"
+        "from nora.infra.sql.cognitive_graph_schema import CLAIM\n"
+        f"def read(): return {query}\n"
+    )
+    site, = _scan(module, ast.parse(source), set())
+    _, columns = _statement_dependencies(site, lambda name: source if name == module else None)
+    assert _metadata_structural(columns) is expected
+
+
+def test_revocation_capture_rejects_payload_and_audience_callers():
+    source = _current_module("nora.infra.sql.graph_revocations")
+    assert source is not None
+    payload = source.replace("id AS key_value FROM revoked", "id AS key_value, body FROM revoked")
+    assert payload != source
+    with pytest.raises(AssertionError):
+        prove_revocation_capture(_ROOT, {"nora.infra.sql.graph_revocations": payload})
+    with pytest.raises(AssertionError):
+        prove_revocation_capture(_ROOT, {"nora.memory.adapters.leak": """
+from nora.infra.sql.graph_revocations import _graph_keys as inspect
+async def audience(conn):
+    return await inspect(conn, indexed=True)
+"""})
 
 
 @pytest.mark.parametrize(("change", "allowed"), [

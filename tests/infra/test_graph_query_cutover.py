@@ -2,20 +2,24 @@
 
 import asyncio
 import json
+import logging
 import os
 import platform
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from statistics import median
 from time import monotonic
 from uuid import uuid4
 
+import pytest
 import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.engine import make_url
 
 from nora.app.composition import build_dependencies
 from nora.app.lifecycle import close_dependencies
+from nora.infra.sql import migrations_runner
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import (
     alembic_config,
@@ -32,18 +36,25 @@ from tests.fixtures.graph_query_measurements import (
     _plan_work,
     _statement_count,
 )
+from tests.fixtures.graph_query_provenance import graph_query_provenance as graph_query_provenance
 from tests.fixtures.graph_query_shapes import (
     HEALTH_ROWS,
     MESSAGE_ROWS,
     REGISTRY_ROWS,
     populate_cutover_fixture,
 )
-from tests.fixtures.graph_query_templates import persistent_fixture_url, populated_template
+from tests.fixtures.graph_query_templates import (
+    persistent_fixture_url,
+    populated_template,
+    retained_template,
+)
 from tests.test_composition import cfg as cfg
 from tests.test_composition import owned_dependencies as owned_dependencies
 
 _BASE = "0184_presence_fix_unit"
 _WRITER = "nora-graph-cutover-writer"
+
+pytestmark = pytest.mark.usefixtures("graph_query_provenance")
 
 
 async def _revision(url, revision):
@@ -84,11 +95,58 @@ async def _compatible_insert(conn, sequence, timings=None):
                     jsonb_build_object(CAST(:message AS text), 'messages'))
         """),
     )
+    await _write_steps(conn, key, statements, timings)
+
+
+async def _write_steps(conn, values, statements, timings):
     for step, statement in statements:
         started = monotonic()
-        await conn.execute(sa.text(statement), key)
+        await conn.execute(sa.text(statement), values)
         if timings is not None:
             timings[step] = monotonic() - started
+
+
+async def _loaded_insert(conn, sequence, timings=None):
+    message_slot = 1 + (sequence * 9_973) % MESSAGE_ROWS
+    keys = {
+        "message": f"message:{message_slot}:concurrent:{sequence}",
+        "message_unit": f"cutover-{1 + message_slot % 3}",
+        "claim": f"claim:concurrent:{sequence}",
+        "edge": f"edge:concurrent:{sequence}",
+        "forget": f"forget:concurrent:{sequence}",
+    }
+    await _write_steps(conn, keys, (("claim_unit", """
+        SELECT pg_advisory_xact_lock(hashtextextended(CAST(:message_unit AS text), 190193))
+    """),), timings)
+    await _compatible_insert(conn, sequence, timings)
+    statements = (
+        ("registry_graph", """
+            INSERT INTO registry (id, unit, kind)
+            VALUES (:claim, :message_unit, 'claim'), (:edge, :message_unit, 'edge'),
+                   (:forget, :message_unit, 'item')
+        """),
+        ("claim", """
+            INSERT INTO claim (id, unit, kind, basis, state, writer, reasoning, confidence,
+                               part, exposure, content, identities)
+            VALUES (:claim, :message_unit, 'claim', 'inferred', 'live', 'cutover-writer',
+                    'told', 'low', 'fact', 'internal', '{"text":"concurrent claim"}',
+                    ARRAY['fixture-author'])
+        """),
+        ("edge", """
+            INSERT INTO edge (id, unit, kind, basis, state, writer, exposure, type, src_id, dst_id)
+            VALUES (:edge, :message_unit, 'edge', 'computed', 'live', 'cutover-writer',
+                    'internal', 'cites', :claim, :message)
+        """),
+        ("claim_hide", """
+            UPDATE claim SET state = 'hidden' WHERE id = :claim AND unit = :message_unit
+        """),
+        ("forget_request", """
+            INSERT INTO forget_request (graph_id, unit, author, identities, targets, delete_now)
+            VALUES (:forget, :message_unit, 'fixture-author', ARRAY['fixture-author'],
+                    ARRAY[CAST(:claim AS text)], false)
+        """),
+    )
+    await _write_steps(conn, keys, statements, timings)
 
 
 async def _insert_after_preparation(url):
@@ -97,7 +155,7 @@ async def _insert_after_preparation(url):
         started = monotonic()
         async with engine.begin() as conn:
             await conn.execute(sa.text(f"SET LOCAL application_name = '{_WRITER}'"))
-            await _compatible_insert(conn, 0)
+            await _loaded_insert(conn, 0)
         return monotonic() - started
     finally:
         await engine.dispose()
@@ -120,6 +178,9 @@ class Cutover:
     preparation_history_delta: dict[str, int]
     worst_writer: dict[str, object]
     vector_seed: dict[str, object]
+    online_ddl_retries: dict[str, int]
+    batch_sizes: dict[str, list[int]]
+    batch_halvings: dict[str, int]
 
 
 @dataclass
@@ -144,7 +205,7 @@ class WriterStats:
             self.worst = transaction
 
 
-async def _writer(url, stop, first, stats, *, write=_compatible_insert):
+async def _writer(url, stop, first, stats, *, write=_loaded_insert):
     engine = create_sql_engine(url)
     try:
         async with engine.connect() as conn:
@@ -246,10 +307,11 @@ async def _prepared_vector_plan(engine):
     vector = [1.0, *([0.0] * 2047)]
     async with engine.begin() as conn:
         with _statement_count(engine) as statements:
-            ids, approximate, _ = await vector_ids(
+            candidates = await vector_ids(
                 conn, unit, time, scope, "generated", vector, 12,
             )
-        assert ids
+        assert candidates.ids
+        approximate = candidates.exceeded
         plans = [await _executed_plan(conn, sql, args) for sql, args in statements
                  if "FROM graph_search" in sql]
         assert plans
@@ -264,13 +326,14 @@ async def _prepared_vector_plan(engine):
              if node.get("Relation Name") == "graph_search"]
     assert all(scan["kind"] != "Seq Scan" for scan in scans), scans
     return {"rows": sum(work[0] for work in plans_work), "scans": scans,
-            "buffers": sum(work[1] for work in plans_work), "returned": len(ids),
+            "buffers": sum(work[1] for work in plans_work), "returned": len(candidates.ids),
             "approximate": approximate}
 
 
-async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
+async def _run_cutover(url, cfg, monkeypatch, history_before, caplog, *, loaded):
     stop, first = asyncio.Event(), asyncio.Event()
     stats = WriterStats()
+    first_log = len(caplog.records)
     async with asyncio.TaskGroup() as group:
         if loaded:
             group.create_task(_writer(url, stop, first, stats))
@@ -302,15 +365,25 @@ async def _run_cutover(url, cfg, monkeypatch, history_before, *, loaded):
              for name in history_before.keys() | history_after.keys()}
     delta = {name: count for name, count in delta.items() if count}
     writes = stats.writes
-    overlaps = {"registry": 2 * writes, "messages": writes, "source_health": writes}
+    overlaps = {
+        "registry": 5 * writes, "messages": writes, "source_health": writes,
+        "claim": 2 * writes, "edge": writes, "forget_request": writes,
+    }
     preparation_delta = {name: delta.get(name, 0) - overlaps.get(name, 0)
                          for name in delta.keys() | overlaps.keys()}
+    batches: dict[str, list[int]] = {}
+    for record in caplog.records[first_log:]:
+        if step := getattr(record, "online_batch_step", None):
+            batches.setdefault(step, []).append(record.online_batch_size)
     return Cutover(expand, backfill, indexes, analyze, ready, total, worst,
                    stats.worst.seconds, writes, samples, unknown, delta,
                    {name: count for name, count in preparation_delta.items() if count}, {
                        "source": stats.worst.source, "steps": stats.worst.steps,
                        "waits": sorted(stats.worst.waits), "indexes": sorted(stats.worst.indexes),
-                   }, vector_seed)
+                   }, vector_seed, dict(Counter(
+                       step for record in caplog.records[first_log:]
+                       if (step := getattr(record, "online_ddl_step", None)) is not None
+                   )), batches, {step: len(sizes) - 1 for step, sizes in batches.items()})
 
 
 async def _seed_cutover_template(url):
@@ -323,10 +396,13 @@ async def _seed_cutover_template(url):
         await engine.dispose()
 
 
-async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypatch):
+async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger=migrations_runner.__name__)
     cached = None
     if persistent_fixture_url() is not None:
-        cached = await populated_template("cutover-0184", _BASE, _seed_cutover_template)
+        cached = await retained_template("cutover-0184") or await populated_template(
+            "cutover-0184", _BASE, _seed_cutover_template,
+        )
         source = make_url(cached.cache_url).set(database=cached.name)
         template_url = source.render_as_string(hide_password=False)
         load_seconds = cached.load_seconds
@@ -360,7 +436,11 @@ async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypa
         name = f"cutover_{uuid4().hex}"
         async with sandbox_database(template_url, template=template, name=name,
                                     disconnect_template=False) as url:
-            runs.append(await _run_cutover(url, cfg, monkeypatch, history_before, loaded=loaded))
+            run = await _run_cutover(
+                url, cfg, monkeypatch, history_before, caplog, loaded=loaded,
+            )
+        record_property(f"graph_query_cutover_run_{len(runs)}", json.dumps(asdict(run)))
+        runs.append(run)
     _, *loaded_runs = runs
     phases = (
         "expansion", "backfill", "indexes", "analyze", "post_prepare_ready", "from_0184_to_ready",
@@ -403,6 +483,94 @@ async def _write_claim_while_preparing(conn, sequence, timings):
                 'low', 'fact', 'internal', '{"text":"generated cutover writer"}')
     """), {"id": graph_id})
     timings["claim"] = monotonic() - started
+
+
+async def _waiting_claim_trigger(engine, holder_pid):
+    async with engine.connect() as conn, asyncio.timeout(5):
+        while True:
+            async with conn.begin():
+                blocked = (await conn.execute(sa.text("""
+                    SELECT a.pid, l.mode, pg_blocking_pids(a.pid) AS blockers
+                    FROM pg_stat_activity a JOIN pg_locks l USING (pid)
+                    WHERE a.datname = current_database() AND a.pid <> pg_backend_pid()
+                      AND a.query LIKE '%CREATE TRIGGER graph_claim_revocation_inherit%'
+                      AND l.relation = 'claim'::regclass AND NOT l.granted
+                """))).mappings().first()
+            if blocked and holder_pid in blocked["blockers"]:
+                return dict(blocked)
+            await asyncio.sleep(0.01)
+
+
+async def _claim_write_seconds(engine, sequence):
+    async with engine.connect() as conn:
+        started = monotonic()
+        async with conn.begin():
+            await _write_claim_while_preparing(conn, sequence, {})
+        return monotonic() - started
+
+
+async def test_online_preparation_retries_claim_trigger_after_write_lock(
+    pg_url, caplog, record_property,
+):
+    await _revision(pg_url, "0192_replay_ready")
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as holder:
+            pid = await holder.scalar(sa.text("SELECT pg_backend_pid()"))
+            await _write_claim_while_preparing(holder, 1, {})
+            acquired = monotonic()
+            prepared = asyncio.create_task(asyncio.to_thread(
+                prepare_graph_query_schema, pg_url, reader_indexes=True,
+            ))
+            blocked = await _waiting_claim_trigger(engine, pid)
+            assert blocked["mode"] == "ShareRowExclusiveLock"
+            writer = asyncio.create_task(_claim_write_seconds(engine, 2))
+            await asyncio.sleep(max(0, 2 - (monotonic() - acquired)))
+        held_seconds = monotonic() - acquired
+        writer_seconds = await writer
+        record_property("claim_ddl_lock", json.dumps({
+            "holder_pid": pid, "held_seconds": held_seconds,
+            "blocked": blocked, "concurrent_writer_seconds": writer_seconds,
+        }))
+        await prepared
+        assert writer_seconds < 1, writer_seconds
+        retries = [r.message for r in caplog.records
+                   if getattr(r, "online_ddl_step", None) == "upgrade to 0193_claim_revocations"]
+        assert retries and "attempt 1/" in retries[0], retries
+        record_property("claim_ddl_retries", json.dumps(retries))
+        await asyncio.to_thread(migrations_runner.run_migrations, pg_url)
+        assert await asyncio.to_thread(migrations_runner.current_revision, pg_url) == (
+            migrations_runner.head_revision()
+        )
+    finally:
+        await engine.dispose()
+
+
+async def test_online_preparation_lock_retry_exhaustion_is_resumable(pg_url, caplog, monkeypatch):
+    await _revision(pg_url, "0192_replay_ready")
+    monkeypatch.setattr(migrations_runner, "_ONLINE_DDL_ATTEMPTS", 2, raising=False)
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as holder:
+            await _write_claim_while_preparing(holder, 1, {})
+            with pytest.raises(RuntimeError, match=r"0193_claim_revocations.*2 attempts"):
+                await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
+            assert await asyncio.to_thread(migrations_runner.current_revision, pg_url) == (
+                "0192_replay_ready"
+            )
+            assert await holder.scalar(sa.text(
+                "SELECT to_regclass('graph_claim_revocation') IS NULL"
+            ))
+        retries = [r for r in caplog.records
+                   if getattr(r, "online_ddl_step", None) == "upgrade to 0193_claim_revocations"]
+        assert len(retries) == 1 and "attempt 1/2" in retries[0].message
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
+        await asyncio.to_thread(migrations_runner.run_migrations, pg_url)
+        assert await asyncio.to_thread(migrations_runner.current_revision, pg_url) == (
+            migrations_runner.head_revision()
+        )
+    finally:
+        await engine.dispose()
 
 
 async def _measure_revocation_cutover(url, cfg, monkeypatch):

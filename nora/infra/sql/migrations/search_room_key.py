@@ -1,10 +1,9 @@
 """Maintain and prepare the stored room projection for both search indexes."""
 
-import asyncio
-import time
-
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
+
+from nora.infra.sql.migrations_runner import OnlinePreparationBatch, online_preparation_attempts
 
 ROOM_KEY_GUARD = "ck_graph_search_lineage_room"
 ROOM_KEY_PREDICATE = "lineage_room IS NOT NULL AND lineage_room = nora_graph_lineage_room(lineage)"
@@ -34,7 +33,19 @@ LINEAGE_ROOM_FUNCTION = """
 """
 
 VECTOR_ROOM_INDEX = "idx_graph_search_vector_room_key"
+VECTOR_TIME_INDEX = "idx_graph_search_vector_room_time"
 LEXICAL_ROOM_INDEX = "idx_graph_search_lexical_room_key"
+LEXICAL_TIME_INDEX = "idx_graph_search_lexical_room_time"
+_VECTOR_TIME_DDL = """
+    CREATE INDEX CONCURRENTLY idx_graph_search_vector_room_time ON graph_search
+        (unit, embedding_model, lineage_room, (coalesce(occurred_at, asserted_at)) DESC, graph_id)
+        INCLUDE (occurred_at, asserted_at) WHERE embedding IS NOT NULL
+"""
+_LEXICAL_TIME_DDL = """
+    CREATE INDEX CONCURRENTLY idx_graph_search_lexical_room_time ON graph_search
+        (unit, lineage_room, (coalesce(occurred_at, asserted_at)) DESC, graph_id)
+        INCLUDE (occurred_at, asserted_at) WHERE table_name IS NOT NULL
+"""
 _REPLACEMENT_INDEXES = {
     VECTOR_ROOM_INDEX: """
         CREATE INDEX CONCURRENTLY idx_graph_search_vector_room_key ON graph_search
@@ -58,8 +69,6 @@ _OLD_INDEXES = {
             WHERE table_name IS NOT NULL
     """,
 }
-_PAGE_ROWS = 256
-_RETRY_SECONDS = 120
 
 
 def install_room_key(conn: sa.Connection) -> bool:
@@ -98,12 +107,12 @@ def remove_room_key(conn: sa.Connection) -> None:
 async def backfill_room_key(engine: AsyncEngine) -> None:
     """Fill older prepared databases in bounded, retryable batches."""
     after: tuple[str, str] | None = None
-    deadline = time.monotonic() + _RETRY_SECONDS
+    batch = OnlinePreparationBatch("search room key")
     while True:
         seek = "" if after is None else "AND (graph_id, unit) > (:graph_id, :unit)"
         params = {} if after is None else {"graph_id": after[0], "unit": after[1]}
-        try:
-            async with engine.begin() as conn:
+        async for attempt in online_preparation_attempts(batch):
+            async with attempt, engine.begin() as conn:
                 await conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
                 await conn.exec_driver_sql("SET LOCAL lock_timeout = '750ms'")
                 await conn.exec_driver_sql("SET LOCAL statement_timeout = '750ms'")
@@ -118,18 +127,10 @@ async def backfill_room_key(engine: AsyncEngine) -> None:
                         RETURNING search.graph_id
                     )
                     SELECT graph_id, unit FROM page ORDER BY graph_id DESC, unit DESC LIMIT 1
-                """), {**params, "size": _PAGE_ROWS})).one_or_none()  # noqa: S608 -- fixed keyset
-        except sa.exc.DBAPIError as exc:
-            if getattr(exc.orig, "sqlstate", None) not in {"55P03", "57014"} or (
-                time.monotonic() >= deadline
-            ):
-                raise
-            await asyncio.sleep(0.25)
-            continue
+                """), {**params, "size": batch.size})).one_or_none()  # noqa: S608 -- fixed keyset
         if last is None:
             return
         after = last.graph_id, last.unit
-        deadline = time.monotonic() + _RETRY_SECONDS
 
 
 def _index_ready(conn: sa.Connection, name: str) -> bool | None:
@@ -140,18 +141,41 @@ def _index_ready(conn: sa.Connection, name: str) -> bool | None:
     return None if ready is None else bool(ready)
 
 
+def lexical_time_index_ready(conn: sa.Connection) -> bool:
+    return (
+        _index_ready(conn, LEXICAL_TIME_INDEX) is True
+        and _index_ready(conn, LEXICAL_ROOM_INDEX) is None
+    )
+
+
+def vector_time_index_ready(conn: sa.Connection) -> bool:
+    return (
+        _index_ready(conn, VECTOR_TIME_INDEX) is True
+        and _index_ready(conn, VECTOR_ROOM_INDEX) is None
+    )
+
+
 def room_indexes_ready(conn: sa.Connection) -> bool:
-    return all(_index_ready(conn, name) is True for name in _REPLACEMENT_INDEXES) and all(
-        _index_ready(conn, name) is None for name in _OLD_INDEXES
+    return (
+        (_index_ready(conn, VECTOR_ROOM_INDEX) is True or vector_time_index_ready(conn))
+        and (_index_ready(conn, LEXICAL_ROOM_INDEX) is True or lexical_time_index_ready(conn))
+        and all(_index_ready(conn, name) is None for name in _OLD_INDEXES)
     )
 
 
-def replace_room_indexes(conn: sa.Connection, *, restore_old: bool = False) -> None:
+def replace_room_indexes(
+    conn: sa.Connection, *, restore_old: bool = False, lexical_time: bool = False,
+    vector_time: bool = False,
+) -> None:
     """Build and validate replacements on an autocommit migration connection."""
-    create, retire = (
-        (_OLD_INDEXES, _REPLACEMENT_INDEXES) if restore_old else
-        (_REPLACEMENT_INDEXES, _OLD_INDEXES)
-    )
+    stored_indexes = _REPLACEMENT_INDEXES | {
+        LEXICAL_TIME_INDEX: _LEXICAL_TIME_DDL, VECTOR_TIME_INDEX: _VECTOR_TIME_DDL,
+    }
+    lexical = LEXICAL_TIME_INDEX if lexical_time else LEXICAL_ROOM_INDEX
+    vector = VECTOR_TIME_INDEX if vector_time else VECTOR_ROOM_INDEX
+    room_indexes = {key: stored_indexes[key] for key in (vector, lexical)}
+    create = _OLD_INDEXES if restore_old else room_indexes
+    known = _OLD_INDEXES.keys() | stored_indexes.keys()
     saved_worker_count = conn.scalar(sa.text("SHOW max_parallel_maintenance_workers"))
     saved_timeout = conn.scalar(sa.text("SHOW lock_timeout"))
     conn.exec_driver_sql("SET max_parallel_maintenance_workers = 0")
@@ -165,7 +189,7 @@ def replace_room_indexes(conn: sa.Connection, *, restore_old: bool = False) -> N
                 conn.exec_driver_sql(ddl)
             if _index_ready(conn, name) is not True:
                 raise RuntimeError(f"search room index is invalid: {name}")
-        for name in retire:
+        for name in sorted(known - create.keys()):
             conn.exec_driver_sql(f"DROP INDEX CONCURRENTLY IF EXISTS {quote(name)}")
         if restore_old:
             conn.exec_driver_sql("""

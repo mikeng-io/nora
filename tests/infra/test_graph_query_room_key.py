@@ -24,7 +24,10 @@ from tests.infra.test_retrieval_scope import AT, READ
 from tests.infra.test_retrieval_scope import scenario as scenario
 
 
-@pytest.mark.parametrize("revision", ["0184_presence_fix_unit", "0204_search_lexical_room_ready"])
+@pytest.mark.parametrize("revision", [
+    "0184_presence_fix_unit", "0204_search_lexical_room_ready", "0206_search_room_key_ready",
+    "0207_search_lexical_time",
+])
 async def test_search_room_key_converges_across_upgrade_paths(pg_url, revision, monkeypatch):
     await asyncio.to_thread(command.downgrade, alembic_config(pg_url), revision)
     db = create_sql_engine(pg_url)
@@ -78,7 +81,7 @@ async def test_search_room_key_converges_across_upgrade_paths(pg_url, revision, 
             )
         await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
         async with db.connect() as conn:
-            # Media preparation follows the room-key validation revision.
+            # Media preparation advances through the room-key validation revision.
             assert await conn.scalar(ROOM_KEY_READY)
             expected = [("", False)] * (2 if before_planes else 1) + [("signal:prior", True)]
             assert (await conn.execute(sa.text("""
@@ -94,9 +97,18 @@ async def test_search_room_key_converges_across_upgrade_paths(pg_url, revision, 
                 ORDER BY c.relname
             """))).all()
             assert [row.relname for row in indexes] == [
-                "idx_graph_search_lexical_room_key", "idx_graph_search_vector_room_key",
+                "idx_graph_search_lexical_room_time", "idx_graph_search_vector_room_time",
             ]
             assert all(row.indisvalid and "lineage_room" in row.pg_get_indexdef for row in indexes)
+            lexical, vector = indexes
+            assert "(unit, lineage_room, COALESCE(occurred_at, asserted_at) DESC, graph_id)" in (
+                lexical.pg_get_indexdef
+            )
+            assert "INCLUDE (occurred_at, asserted_at)" in lexical.pg_get_indexdef
+            assert "(unit, embedding_model, lineage_room, " in vector.pg_get_indexdef
+            assert "COALESCE(occurred_at, asserted_at) DESC, graph_id)" in vector.pg_get_indexdef
+            assert "INCLUDE (occurred_at, asserted_at)" in vector.pg_get_indexdef
+            assert "WHERE (embedding IS NOT NULL)" in vector.pg_get_indexdef
             await _compatible_insert(conn, 3)
             assert await conn.scalar(sa.text("""
                 SELECT lineage_room FROM graph_search WHERE graph_id LIKE '%:concurrent:3'

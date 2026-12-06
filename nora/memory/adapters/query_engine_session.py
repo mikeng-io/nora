@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import batched, islice
+from itertools import islice
 from typing import Any, cast
 
 import sqlalchemy as sa
@@ -24,6 +24,7 @@ from nora.memory.adapters.query_engine_reuse import Admitted as _Admitted
 from nora.memory.adapters.query_engine_reuse import RetrievalReadReuse
 from nora.memory.adapters.query_engine_review import review_pages
 from nora.memory.adapters.query_engine_rows import (
+    ROUTE_UNIT,
     GraphReadError,
     RowRoute,
     live_route_statement,
@@ -39,6 +40,7 @@ from nora.memory.adapters.query_engine_search import (
     rerank_vector_ids,
     vector_ids,
 )
+from nora.memory.adapters.query_engine_seeds import confirm_seeds
 from nora.memory.adapters.retrieval_scope import _permits
 from nora.memory.domain.graph import EdgeType, PointerKind
 from nora.memory.domain.pass_inputs import ReviewTarget
@@ -74,6 +76,7 @@ class _Audience:
 
 
 class SqlGraphRead:
+    _lazy_vector_confirmation = True
     def __init__(
         self,
         conn: AsyncConnection,
@@ -346,6 +349,10 @@ class SqlGraphRead:
             return GraphReadResult("unavailable", cause="snapshot_closed")
         if self._time.system_at is not None:
             return GraphReadResult("unavailable", cause="history_search_index_unavailable")
+        window = self._time.seed_window
+        end = self._time.seed_end
+        if window is not None and end is not None and window.since > end:
+            return GraphReadResult("ok")
         scope = self._audience.scope if self._audience is not None else None
         try:
             async with asyncio.timeout_at(self._deadline):
@@ -354,25 +361,32 @@ class SqlGraphRead:
                 if not self._room_key_ready:
                     raise GraphReadError("search_room_key_unavailable")
                 if query is not None:
-                    ids, exhausted = await lexical_ids(
+                    candidates = await lexical_ids(
                         self._conn,
                         self._unit,
                         self._time,
                         scope,
                         query,
-                        self._budget.candidates,
                     )
-                    visible, incomplete = await self._confirm_search(ids)
+                    visible, incomplete, outside = await confirm_seeds(
+                        self, candidates.ids, candidates.outside, limit=self._budget.rows,
+                    )
                 elif embedding is not None and model is not None:
                     cap = self._budget.candidates
-                    ids, exhausted, remaining = await vector_ids(
+                    candidates = await vector_ids(
                         self._conn, self._unit, self._time, scope, model, embedding, cap,
                     )
-                    visible, incomplete = await self._confirm_search(
-                        ids, limit=None if exhausted else cap,
+                    visible, incomplete, outside = await confirm_seeds(
+                        self, candidates.ids, candidates.outside,
+                        limit=None if candidates.exceeded else cap,
+                        stop_at_slots=candidates.exceeded and self._lazy_vector_confirmation,
                     )
-                    if remaining and not incomplete and len(visible) < cap:
-                        later, incomplete = await self._confirm_search(remaining, limit=cap)
+                    if candidates.remaining and not incomplete and len(visible) < cap:
+                        later, incomplete, more_outside = await confirm_seeds(
+                            self, candidates.remaining, limit=cap,
+                        )
+                        if more_outside == "witness":
+                            outside = more_outside
                         by_id = {row.graph_id: row for row in (*visible, *later)}
                         ranked = await rerank_vector_ids(
                             self._conn, self._unit, model, embedding, tuple(by_id)[:cap],
@@ -384,35 +398,24 @@ class SqlGraphRead:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        if incomplete:
-            return GraphReadResult("partial", visible, GraphStop("revisions", "revision_hops"))
-        if operation == "vector" and (not exhausted or len(visible) >= self._budget.rows):
-            return GraphReadResult("ok", visible[: self._budget.rows])
-        if exhausted:
-            return GraphReadResult(
-                "partial",
-                visible[: self._budget.rows],
-                GraphStop(operation, "candidates"),
-            )
-        if len(visible) > self._budget.rows:
-            return GraphReadResult(
-                "partial", visible[: self._budget.rows], GraphStop(operation, "rows")
-            )
-        return GraphReadResult("ok", visible)
-
-    async def _confirm_search(
-        self, ids: tuple[str, ...], *, limit: int | None = None,
-    ) -> tuple[tuple[GraphRow, ...], bool]:
-        target = self._budget.rows if limit is None else limit
-        confirmed: dict[str, GraphRow] = {}
-        for batch in batched(ids, self._budget.candidates):
-            rows = await self._open(batch, "structure")
-            roots = {row.graph_id: row for row, _ in rows if not row.deleted_source}
-            visible, incomplete = await self._resolve_from(roots, False)
-            confirmed.update((row.graph_id, row) for row in visible)
-            if incomplete or len(confirmed) >= target:
-                return tuple(confirmed.values())[:limit], incomplete
-        return tuple(confirmed.values()), False
+        if operation == "lexical" and candidates.exceeded:
+            stop = GraphStop("lexical", "breadth")
+        elif incomplete:
+            stop = GraphStop("revisions", "revision_hops")
+        elif operation == "vector" and (
+            not candidates.exceeded or len(visible) >= self._budget.rows
+        ):
+            stop = None
+        elif candidates.exceeded:
+            stop = GraphStop(operation, "candidates")
+        elif len(visible) > self._budget.rows:
+            stop = GraphStop(operation, "rows")
+        else:
+            stop = None
+        return GraphReadResult(
+            "ok" if stop is None else "partial", visible[:self._budget.rows], stop,
+            outside_seed_window=outside,
+        )
 
     async def message_keys(self, ids: tuple[int, ...]) -> GraphReadResult[MessageGraphKey]:
         if self._closed or self._audience is None:
@@ -521,8 +524,9 @@ class SqlGraphRead:
         standing = standing_candidates(self._unit, rooms, cap + 1) if rooms is not None else None
         if standing is not None and self._time.system_at is None:
             targets = selected.union_all(standing)
-            query = live_route_statement(self._unit).where(REGISTRY.c.id.in_(targets))
-            routes, versions = live_route_values(await self._conn.execute(query))
+            query = live_route_statement().where(REGISTRY.c.id.in_(targets))
+            rows = await self._conn.execute(query, {ROUTE_UNIT.key: self._unit})
+            routes, versions = live_route_values(rows)
             ids = tuple(sorted((key for key, route in routes.items() if route.kind == "entity"),
                                reverse=True))
             opened = tuple(sorted(
@@ -550,6 +554,8 @@ class SqlGraphRead:
         return await self._finish(chosen, admitted, projection)
 
     async def _read_structure(self, ids: tuple[str, ...]) -> _Admitted:
+        if ids and asyncio.get_running_loop().time() >= self._deadline:
+            raise GraphReadError("statement_failed")
         if self._time.system_at is None:
             reuse = self._reuse
             known = {} if reuse is None else reuse.structure
@@ -730,6 +736,11 @@ class SqlGraphRead:
         *,
         removed: bool,
     ) -> GraphRow:
+        if route.tombstoned and not removed:
+            return GraphRow(
+                self._unit, route.graph_id, route.kind, "", "tombstoned", route.occurred_at,
+                deleted_source=True, content_hash=route.content_hash,
+            )
         edge = None
         if route.kind == "edge" and (not removed or image.get("type") in _STRUCTURAL):
             edge = GraphEdge(image["src_id"], image["dst_id"], cast(EdgeType, image["type"]))

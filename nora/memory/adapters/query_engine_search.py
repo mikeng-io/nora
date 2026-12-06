@@ -1,16 +1,23 @@
 """Generate bounded live candidates for the graph engine."""
 
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
 from pgvector.sqlalchemy import HALFVEC
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.infra.sql.schema import EMBEDDING_INDEXED_DIMENSIONS
 from nora.memory.adapters.query_engine_rows import GraphReadError
-from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS, GraphReadTime
+from nora.memory.domain.query_engine import (
+    EXACT_VECTOR_SCOPE_ROWS,
+    LEXICAL_SCOPE_ROWS,
+    GraphReadTime,
+    SeedWindow,
+)
 from nora.memory.domain.retrieval import RetrievalScope
 
 # Keep enough initial breadth for a bounded candidate list even when some rows
@@ -19,6 +26,7 @@ _MIN_HNSW_BREADTH = 64
 _MAX_HNSW_BREADTH = 1000
 # Bound iterative work by the request, independently of unrelated table growth.
 _HNSW_SCAN_LIMIT = 96
+OUTSIDE_SEED_KEYS = 32
 ROOM_KEY_READY = sa.text("""
     SELECT EXISTS (
         SELECT 1 FROM pg_constraint
@@ -26,6 +34,39 @@ ROOM_KEY_READY = sa.text("""
           AND convalidated
     )
 """)
+_VECTOR_ROOM_TIME_READY = sa.text("""
+    EXISTS (SELECT 1 FROM pg_index
+        WHERE indexrelid = to_regclass('idx_graph_search_vector_room_time')
+          AND indrelid = to_regclass('graph_search')
+          AND indisvalid AND indisready AND indislive)
+""")
+
+
+@dataclass(frozen=True, slots=True)
+class WindowCandidates:
+    ids: tuple[str, ...] = ()
+    overflow: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SeedCandidates:
+    ids: tuple[str, ...]
+    exceeded: bool
+    remaining: tuple[str, ...] = ()
+    outside: WindowCandidates = WindowCandidates()
+
+
+def _event_time() -> Any:
+    search = GRAPH_SEARCH.c
+    return sa.func.coalesce(search.occurred_at, search.asserted_at)
+
+
+def _seed_range(time: GraphReadTime) -> tuple[Any, ...]:
+    event = _event_time()
+    end = time.seed_end
+    upper = () if end is None else (event <= end,)
+    window = time.seed_window
+    return upper if window is None else (event >= window.since, *upper)
 
 
 def _ann_settings(candidates: int) -> dict[str, str]:
@@ -41,11 +82,15 @@ def _search_scope(
     unit: str,
     time: GraphReadTime,
     audience: RetrievalScope | None,
+    *, outside: bool = False,
 ) -> tuple[Any, ...]:
     s = GRAPH_SEARCH.c
     filters: list[Any] = [s.unit == unit, s.table_name.is_not(None)]
-    if time.event_ceiling is not None:
-        filters.append(sa.func.coalesce(s.occurred_at, s.asserted_at) <= time.event_ceiling)
+    if outside:
+        if time.event_ceiling is not None:
+            filters.append(_event_time() <= time.event_ceiling)
+    else:
+        filters.extend(_seed_range(time))
     if audience is not None:
         filters.append(s.exposure != "operator")
         if audience.audience_complete:
@@ -81,12 +126,52 @@ async def lexical_ids(
     time: GraphReadTime,
     audience: RetrievalScope | None,
     query: str,
-    candidates: int,
-) -> tuple[tuple[str, ...], bool]:
-    ranked = (await conn.execute(lexical_candidates(unit, time, audience, query, candidates))).all()
-    return tuple(row.graph_id for row in ranked if row.matches)[:candidates], len(
-        ranked
-    ) > candidates
+) -> SeedCandidates:
+    scope = _lexical_key_count(unit, time, audience)
+    ranked = lexical_candidates(unit, time, audience, query, scope=scope).order_by(None)
+    matches = ranked.subquery("scoped_lexical_candidates")
+    ids = sa.select(sa.func.array_agg(aggregate_order_by(
+        matches.c.graph_id, matches.c.similarity.desc(), matches.c.graph_id,
+    ))).scalar_subquery()
+    outside = _window_candidates(unit, time, audience, (), query, scope)
+    columns = () if outside is None else _witness_columns(outside)
+    result = (await conn.execute(sa.select(scope.c.size, ids, *columns).where(sa.text("""
+        EXISTS (SELECT 1 FROM pg_index
+            WHERE indexrelid = to_regclass('idx_graph_search_lexical_room_time')
+              AND indrelid = to_regclass('graph_search')
+              AND indisvalid AND indisready AND indislive)
+    """)))).one_or_none()
+    if result is None:
+        raise GraphReadError("lexical_room_index_unavailable")
+    count, ranked_ids, *witness = result
+    exceeded = count > LEXICAL_SCOPE_ROWS
+    if exceeded and (audience is None or audience.search_rooms is None):
+        raise GraphReadError("lexical_all_rooms_index_unavailable")
+    return SeedCandidates(tuple(ranked_ids or ()), exceeded, outside=_window_result(witness))
+
+
+def _lexical_key_count(
+    unit: str, time: GraphReadTime, audience: RetrievalScope | None,
+) -> sa.CTE:
+    s = GRAPH_SEARCH.c
+    limit = LEXICAL_SCOPE_ROWS + 1
+    if audience is not None and audience.search_rooms is not None:
+        stream = _newest_lexical_scope(unit, time, audience, (s.graph_id,), limit=limit)
+    else:
+        event_time = _event_time().label("event_time")
+        # An all-rooms window has no time-ordered access path. Bound the raw
+        # key stream first, then apply time before scoring a scope that fits.
+        seed_time = time if time.seed_window is None else GraphReadTime(time.clock)
+        stream = _lexical_range(unit, seed_time, (s.graph_id, event_time)).order_by(
+            s.lineage_room, event_time.desc(), s.graph_id,
+        ).limit(limit)
+    keys = stream.subquery("lexical_keys")
+    sample = sa.type_coerce(sa.func.array_agg(aggregate_order_by(
+        keys.c.graph_id, keys.c.event_time.desc(), keys.c.graph_id,
+    )), ARRAY(sa.Text))
+    return sa.select(sa.func.count().label("size"), sample.label("sample_ids")).cte(
+        "lexical_scope_count",
+    ).prefix_with("MATERIALIZED", dialect="postgresql")
 
 
 def lexical_candidates(
@@ -94,40 +179,136 @@ def lexical_candidates(
     time: GraphReadTime,
     audience: RetrievalScope | None,
     query: str,
-    candidates: int,
+    *,
+    scope: sa.CTE | None = None,
 ) -> sa.Select[Any]:
-    """Rank the bounded ranges reached through the reader's scope keys."""
+    """Rank text after fetching only the keys in the scope's newest prefix."""
     s = GRAPH_SEARCH.c
-    eligibility = _search_scope(unit, time, audience)
-    order = (s.exposure, s.origin_room, s.occurred_at, s.graph_id)
+    if scope is None:
+        scope = _lexical_key_count(unit, time, audience)
+    sample = sa.select(scope.c.sample_ids[1:LEXICAL_SCOPE_ROWS])
     if audience is None or audience.search_rooms is None:
-        sample = sa.select(s.graph_id, s.text, sa.true().label("eligible")).where(
-            *eligibility,
-        ).order_by(*order).limit(candidates + 1)
-    else:
-        keys = _lineage_room_keys(audience)
-        room = s.lineage_room
-        part = sa.select(s.text, *order, sa.and_(*eligibility).label("eligible")).where(
-            s.unit == unit, room == keys.c.room, s.table_name.is_not(None),
-        ).order_by(*order).limit(candidates + 1).lateral()
-        sample = sa.select(part.c.graph_id, part.c.text, part.c.eligible).select_from(
-            keys.join(part, sa.true()),
-        ).order_by(part.c.exposure, part.c.origin_room, part.c.occurred_at, part.c.graph_id).limit(
-            candidates + 1,
-        )
-    scoped = sample.cte("scoped_lexical_candidates").prefix_with(
-        "MATERIALIZED", dialect="postgresql",
+        sample = sample.where(scope.c.size <= LEXICAL_SCOPE_ROWS)
+    # A single array seek over these keys avoids scanning the heap and sorting
+    # the whole scope to find its prefix, or descending the primary key per row.
+    ids = sa.cast(sample.scalar_subquery(), ARRAY(sa.Text))
+    similarity = sa.func.similarity(s.text, query).label("similarity")
+    return sa.select(s.graph_id, similarity).where(
+        s.unit == unit, s.graph_id == sa.any_(ids),
+        sa.case((sa.and_(*_search_scope(unit, time, audience)), s.text.bool_op("%")(query)),
+                else_=sa.false()),
+    ).order_by(similarity.desc(), s.graph_id)
+
+
+def _lexical_range(unit: str, time: GraphReadTime, columns: tuple[Any, ...]) -> sa.Select[Any]:
+    s = GRAPH_SEARCH.c
+    return sa.select(*columns).where(s.unit == unit, s.table_name.is_not(None),
+                                     *_seed_range(time))
+
+
+def _newest_lexical_scope(
+    unit: str, time: GraphReadTime, audience: RetrievalScope, columns: tuple[Any, ...], *,
+    limit: int = LEXICAL_SCOPE_ROWS,
+) -> sa.Select[Any]:
+    event_time = _event_time().label("event_time")
+    stream = _lexical_range(unit, time, (*columns, event_time))
+    # Merge the ordered room streams lazily. The prefix costs at most its
+    # budget, one lookahead per requested key, and one witness row.
+    return _merge_room_keys((stream,), _permitted_room_keys(audience), limit,
+                            "lexical_room_streams")
+
+
+def _merge_room_keys(
+    streams: tuple[sa.Select[Any], ...], keys: tuple[str, ...], limit: int, name: str,
+) -> sa.Select[Any]:
+    s = GRAPH_SEARCH.c
+    parts = [
+        stream.where(s.lineage_room == key).order_by(
+            _event_time().desc(), s.graph_id,
+        ).limit(limit)
+        for stream in streams for key in keys
+    ]
+    if len(parts) == 1:
+        return parts[0]
+    merged = sa.union_all(*parts).subquery(name)
+    return sa.select(*merged.c).order_by(
+        merged.c.event_time.desc(), merged.c.graph_id,
+    ).limit(limit)
+
+
+def _permitted_room_keys(audience: RetrievalScope) -> tuple[str, ...]:
+    return tuple(sorted((audience.search_rooms or frozenset()) | audience.search_dm_rooms | {""}))
+
+
+def _has_keys(audience: RetrievalScope | None) -> bool:
+    return audience is not None and audience.search_rooms is not None
+
+
+def _outside_sides(window: SeedWindow, ceiling: datetime | None) -> tuple[Any, ...]:
+    event = _event_time()
+    if ceiling is None:
+        return event < window.since, event > window.until
+    older = sa.and_(event < window.since, event <= ceiling)
+    if ceiling <= window.until:
+        return (older,)
+    return older, sa.and_(event > window.until, event <= ceiling)
+
+
+def _window_candidates(
+    unit: str, time: GraphReadTime, audience: RetrievalScope | None,
+    model_rows: tuple[Any, ...], query: str | None, scope: sa.CTE,
+) -> sa.CTE | None:
+    window = time.seed_window
+    if window is None:
+        return None
+    s = GRAPH_SEARCH.c
+    sides = _outside_sides(window, time.event_ceiling)
+    # Count visits to the raw key stream, including rows later rejected by admission.
+    base_filters = model_rows or (s.table_name.is_not(None),)
+    stream = sa.select(s.graph_id, _event_time().label("event_time")).where(
+        s.unit == unit, *base_filters,
     )
+    if audience is not None and audience.search_rooms is not None:
+        # One overflow key, with at most one more lookahead per side and room.
+        keys = _merge_room_keys(
+            tuple(stream.where(side) for side in sides),
+            _permitted_room_keys(audience), OUTSIDE_SEED_KEYS + 1, "outside_room_streams",
+        )
+    else:
+        cap = EXACT_VECTOR_SCOPE_ROWS if model_rows else LEXICAL_SCOPE_ROWS
+        raw_ids = sa.cast(sa.select(scope.c.sample_ids).scalar_subquery(), ARRAY(sa.Text))
+        keys = stream.where(
+            sa.select(scope.c.size <= cap).scalar_subquery(), s.graph_id == sa.any_(raw_ids),
+            sa.or_(*sides),
+        ).order_by(_event_time().desc(), s.graph_id).limit(OUTSIDE_SEED_KEYS + 1)
+    sampled = keys.cte("outside_window_keys").prefix_with("MATERIALIZED", dialect="postgresql")
+    ordered = sa.select(sampled.c.graph_id).order_by(
+        sampled.c.event_time.desc(), sampled.c.graph_id,
+    ).limit(OUTSIDE_SEED_KEYS)
+    selected = sa.func.array(ordered.scalar_subquery(), type_=ARRAY(sa.Text))
+    checked = sa.select(s.graph_id).where(
+        s.graph_id == sa.any_(selected), *_search_scope(unit, time, audience, outside=True),
+    )
+    if query is not None:
+        checked = checked.where(s.text.bool_op("%")(query))
     return sa.select(
-        scoped.c.graph_id,
-        (scoped.c.eligible & scoped.c.text.bool_op("%")(query)).label("matches"),
-    ).order_by(scoped.c.text.op("<->")(query), scoped.c.graph_id)
+        sa.select(sa.func.array_agg(checked.subquery().c.graph_id)).scalar_subquery().label("ids"),
+        sa.select(sa.func.count() > OUTSIDE_SEED_KEYS).select_from(sampled)
+        .scalar_subquery().label("overflow"),
+    ).cte("outside_window_witnesses")
 
 
-def _lineage_room_keys(audience: RetrievalScope) -> sa.TableValuedAlias:
-    origins = sorted((audience.search_rooms or frozenset()) | audience.search_dm_rooms | {""})
-    keys = sa.bindparam("scope_rooms", origins, type_=ARRAY(sa.Text))
-    return sa.func.unnest(keys).table_valued("room").render_derived(name="scope_rooms")
+def _witness_columns(witness: sa.CTE) -> tuple[sa.ScalarSelect[Any], sa.ScalarSelect[Any]]:
+    ids = sa.select(witness.c.ids).scalar_subquery()
+    overflow = sa.select(witness.c.overflow).scalar_subquery()
+    return ids, overflow
+
+
+def _window_result(row: list[Any] | tuple[Any, ...]) -> WindowCandidates:
+    if not row:
+        return WindowCandidates()
+    ids, overflow = row
+    return WindowCandidates(tuple(ids or ()), overflow)
 
 
 async def vector_ids(
@@ -138,19 +319,21 @@ async def vector_ids(
     model: str,
     vector: list[float],
     candidates: int,
-) -> tuple[tuple[str, ...], bool, tuple[str, ...]]:
+) -> SeedCandidates:
     s = GRAPH_SEARCH.c
     model_rows = (s.embedding_model == model, s.embedding.is_not(None))
     eligibility = _search_scope(unit, time, audience)
     scoped = await _exact_vector_scope(
-        conn, unit, model_rows, eligibility, vector, audience, candidates,
+        conn, unit, time, model_rows, eligibility, vector, audience, candidates,
     )
-    if scoped is not None:
-        return scoped[0], False, scoped[1]
+    if not scoped.exceeded:
+        return scoped
+    if time.seed_window is not None and not _has_keys(audience):
+        raise GraphReadError("vector_all_rooms_window_index_unavailable")
     approximate = await _approximate_vector_ids(
         conn, (*model_rows, *eligibility), vector, candidates,
     )
-    return approximate, True, ()
+    return SeedCandidates(approximate, True, outside=scoped.outside)
 
 
 async def _approximate_vector_ids(
@@ -199,24 +382,28 @@ async def _approximate_vector_ids(
 
 
 async def _exact_vector_scope(
-    conn: AsyncConnection, unit: str, model_rows: tuple[Any, ...], eligibility: tuple[Any, ...],
-    vector: list[float], audience: RetrievalScope | None, candidates: int,
-) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    conn: AsyncConnection, unit: str, time: GraphReadTime, model_rows: tuple[Any, ...],
+    eligibility: tuple[Any, ...], vector: list[float], audience: RetrievalScope | None,
+    candidates: int,
+) -> SeedCandidates:
     s = GRAPH_SEARCH.c
-    # A large scope needs only a bounded answer from the index keys. Skip the
-    # prefix projection and heap scoring entirely when that scope is too large.
-    keys = _ordered_vector_scope(unit, model_rows, audience, (s.graph_id,)).subquery()
-    count = sa.select(sa.func.count().label("size")).select_from(keys).cte(
+    # Count the whole key stream because even ineligible keys cost work.
+    keys = _ordered_vector_keys(unit, time, model_rows, audience).subquery()
+    count = sa.select(
+        sa.func.count().label("size"), sa.func.array_agg(keys.c.graph_id).label("sample_ids"),
+    ).cte(
         "vector_scope_count",
     ).prefix_with("MATERIALIZED", dialect="postgresql")
     fits = sa.select(count.c.size <= EXACT_VECTOR_SCOPE_ROWS).scalar_subquery()
+    ids = sa.cast(sa.select(count.c.sample_ids).scalar_subquery(), ARRAY(sa.Text))
     distance = s.embedding_prefix.cosine_distance(vector[:EMBEDDING_INDEXED_DIMENSIONS])
-    sample = _ordered_vector_scope(unit, model_rows, audience, (
+    # Fetch prefixes through one primary-key array lookup. The room stream is
+    # read only once, and an oversized stream never fetches its prefixes.
+    scope = sa.select(
         s.graph_id, sa.and_(*eligibility).label("eligible"), distance.label("distance"),
-    )).subquery()
-    scope = sa.select(*sample.c).where(fits).cte("vector_scope_sample").prefix_with(
-        "MATERIALIZED", dialect="postgresql",
-    )
+    ).where(fits, s.unit == unit, s.graph_id == sa.any_(ids)).cte(
+        "vector_scope_sample",
+    ).prefix_with("MATERIALIZED", dialect="postgresql")
     first = sa.select(scope.c.graph_id).where(scope.c.eligible).order_by(
         scope.c.distance, scope.c.graph_id,
     ).limit(candidates)
@@ -235,31 +422,58 @@ async def _exact_vector_scope(
         sa.case((~scored, scope.c.distance)).label("prefix_distance"),
     ).select_from(scope.outerjoin(ranked, scope.c.graph_id == ranked.c.graph_id))
     overflow = sa.select(sa.cast(sa.null(), sa.Text), sa.false(), sa.false(), sa.null(), sa.null())
-    result = sa.union_all(matches, overflow.where(~fits)).subquery()
-    statement = sa.select(result.c.graph_id, result.c.eligible, result.c.ranked).order_by(
+    witness = _window_candidates(unit, time, audience, model_rows, None, count)
+    columns: tuple[Any, ...]
+    if witness is None:
+        result = matches.union_all(overflow.where(~fits)).subquery()
+        columns = ()
+    else:
+        columns = (sa.cast(sa.null(), ARRAY(sa.Text)).label("witness_ids"),
+                   sa.cast(sa.null(), sa.Boolean).label("witness_overflow"))
+        # A separate control row carries the witness once, including when no
+        # in-window keys exist or the exact branch exceeds its budget.
+        metadata = sa.select(
+            sa.cast(sa.null(), sa.Text), sa.false(), fits, sa.null(), sa.null(),
+            *_witness_columns(witness),
+        )
+        result = matches.add_columns(*columns).union_all(metadata).subquery()
+        columns = (result.c.witness_ids, result.c.witness_overflow)
+    statement = sa.select(result.c.graph_id, result.c.eligible, result.c.ranked, *columns).order_by(
         result.c.full_distance.nulls_last(), result.c.prefix_distance, result.c.graph_id,
     )
-    rows = (await conn.execute(statement)).all()
-    if rows and rows[0].graph_id is None:
-        return None
-    return (tuple(row.graph_id for row in rows if row.ranked),
-            tuple(row.graph_id for row in rows if row.eligible and not row.ranked))
+    if witness is not None:
+        statement = statement.where(_VECTOR_ROOM_TIME_READY)
+    rows = list((await conn.execute(statement)).all())
+    outside = WindowCandidates()
+    exceeded = False
+    if witness is not None:
+        if not rows:
+            raise GraphReadError("vector_room_time_index_unavailable")
+        metadata_row = rows.pop()
+        outside = _window_result((metadata_row.witness_ids, metadata_row.witness_overflow))
+        exceeded = not metadata_row.ranked
+    elif rows and rows[0].graph_id is None:
+        return SeedCandidates((), True)
+    return SeedCandidates(
+        tuple(row.graph_id for row in rows if row.ranked), exceeded,
+        tuple(row.graph_id for row in rows if row.eligible and not row.ranked), outside,
+    )
 
 
-def _ordered_vector_scope(
-    unit: str, model_rows: tuple[Any, ...], audience: RetrievalScope | None,
-    columns: tuple[Any, ...],
+def _ordered_vector_keys(
+    unit: str, time: GraphReadTime, model_rows: tuple[Any, ...], audience: RetrievalScope | None,
 ) -> sa.Select[Any]:
     s = GRAPH_SEARCH.c
     room = s.lineage_room
-    stream = sa.select(*columns).where(s.unit == unit, *model_rows)
+    newest = _event_time().label("event_time")
+    stream = sa.select(s.graph_id, newest).where(s.unit == unit, *model_rows)
     limit = EXACT_VECTOR_SCOPE_ROWS + 1
-    if audience is None or audience.search_rooms is None:
-        return stream.order_by(room, s.graph_id).limit(limit)
-    keys = _lineage_room_keys(audience)
-    # Seek each allowed room key and guard the total work across rooms.
-    part = stream.where(room == keys.c.room).order_by(s.graph_id).limit(limit).lateral()
-    return sa.select(*part.c).select_from(keys.join(part, sa.true())).limit(limit)
+    if audience is not None and audience.search_rooms is not None:
+        stream = stream.where(room.in_(_permitted_room_keys(audience)))
+    elif time.seed_window is not None:
+        # Unscoped window reads need the raw pre-ceiling keys for their witness.
+        time = GraphReadTime(time.clock, time.event_ceiling)
+    return stream.where(*_seed_range(time)).order_by(room, newest.desc(), s.graph_id).limit(limit)
 
 
 async def rerank_vector_ids(

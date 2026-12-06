@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from typing import Any, cast
 
 import sqlalchemy as sa
@@ -22,6 +23,7 @@ from nora.memory.domain.query_engine import GraphReadTime
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 _KIND_TABLES = ("entity", "claim", "intention", "edge")
+ROUTE_UNIT = sa.bindparam("graph_route_unit", type_=sa.Text())
 _PLANES = (
     "unit",
     "kind",
@@ -56,6 +58,7 @@ class RowRoute:
     tombstoned: bool
     revoked: bool
     occurred_at: datetime | None
+    content_hash: str | None = None
 
 
 def _check_source(source: str | None, kind: str) -> str:
@@ -109,7 +112,9 @@ async def read_routes(
         return {}
     r = REGISTRY.c
     revoked = sa.func.nora_graph_revoked(r.unit, r.id).label("revoked")
-    current = sa.select(r.id, r.table_name, r.kind, r.state, r.occurred_at, revoked).where(
+    current = sa.select(
+        r.id, r.table_name, r.kind, r.state, r.occurred_at, r.content_hash, revoked,
+    ).where(
         r.unit == unit,
         r.id.in_(ids),
     )
@@ -153,11 +158,15 @@ async def read_routes(
             row["state"] == "tombstoned" or (held or {}).get("state") == "tombstoned",
             bool(row["revoked"]),
             row["occurred_at"],
+            row["content_hash"] or (held or {}).get("content_hash"),
         )
     return routes
 
 
-def _row_revoked(unit: str, source: str, key: Any, native: Any, claim: Any, message_id: Any) -> Any:
+def _row_revoked(
+    unit: str | sa.BindParameter[str], source: str, key: Any, native: Any,
+    claim: Any, message_id: Any,
+) -> Any:
     revoked: sa.ColumnElement[bool] = sa.func.nora_graph_revoked(unit, key, source, native)
     if source in {"claim_support", "lesson_tally"}:
         revoked |= sa.func.nora_graph_revoked(unit, claim)
@@ -220,15 +229,15 @@ def _entity_has_successor(table: sa.Table) -> sa.ColumnElement[bool]:
     )
 
 
-def _structure_at_route(source: str, unit: str) -> sa.ScalarSelect[Any]:
+def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
     table = METADATA.tables[source]
     c = table.c
     key = c["graph_id"] if "graph_id" in c else c["id"]
     image = _live_image(source, table, content=False)
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
-    revoked = _row_revoked(unit, source, key, native, c.get("claim_id"), c.get("message_id"))
+    revoked = _row_revoked(ROUTE_UNIT, source, key, native, c.get("claim_id"), c.get("message_id"))
     return sa.select(sa.func.jsonb_build_array(image, revoked, type_=JSONB)).where(
-        c.unit == unit, key == REGISTRY.c.id,
+        c.unit == ROUTE_UNIT, key == REGISTRY.c.id,
     ).correlate(REGISTRY).scalar_subquery()
 
 
@@ -237,13 +246,15 @@ async def read_live_structure(
 ) -> tuple[dict[str, RowRoute], dict[str, tuple[Mapping[str, Any], bool]]]:
     if not ids:
         return {}, {}
-    selected = live_route_statement(unit).where(REGISTRY.c.id.in_(ids))
-    return live_route_values(await conn.execute(selected))
+    selected = live_route_statement().where(REGISTRY.c.id.in_(ids))
+    return live_route_values(await conn.execute(selected, {ROUTE_UNIT.key: unit}))
 
 
-def live_route_statement(unit: str) -> sa.Select[Any]:
+@lru_cache(maxsize=1)
+def live_route_statement() -> sa.Select[Any]:
+    """One immutable SQL template for all live routes, bound on execution."""
     r = REGISTRY.c
-    paths = {source: _structure_at_route(source, unit)
+    paths = {source: _structure_at_route(source)
              for source in (*_KIND_TABLES, *ITEM_SOURCES, *AGGREGATE_FAMILIES)}
     image_at_route = sa.case(paths, value=r.table_name)
     # A native version already checks revocation of both keys. Only a route
@@ -252,9 +263,9 @@ def live_route_statement(unit: str) -> sa.Select[Any]:
         sa.null(), sa.func.nora_graph_revoked(r.unit, r.id), type_=JSONB,
     )
     return sa.select(
-        r.id, r.table_name, r.kind, r.state, r.occurred_at,
+        r.id, r.table_name, r.kind, r.state, r.occurred_at, r.content_hash,
         sa.func.coalesce(sa.case((r.state != "tombstoned", image_at_route)), route_only),
-    ).where(r.unit == unit)
+    ).where(r.unit == ROUTE_UNIT)
 
 
 def live_route_values(rows) -> tuple[
@@ -262,10 +273,12 @@ def live_route_values(rows) -> tuple[
 ]:
     routes = {}
     versions = {}
-    for key, table_name, kind, state, occurred, version, *_ in rows:
+    for key, table_name, kind, state, occurred, digest, version, *_ in rows:
         source = _check_source(table_name, kind)
         image, revoked = version
-        routes[key] = RowRoute(key, source, kind, state == "tombstoned", bool(revoked), occurred)
+        routes[key] = RowRoute(
+            key, source, kind, state == "tombstoned", bool(revoked), occurred, digest,
+        )
         if image is not None:
             versions[key] = (image, bool(revoked))
     return routes, versions
@@ -282,7 +295,7 @@ async def read_known_live_rows(
     rows = _live_rows(source, unit, sa.select(key), content=False).subquery()
     r = REGISTRY.c
     query = sa.select(
-        key, r.table_name, r.kind, r.state, r.occurred_at, rows.c.image,
+        key, r.table_name, r.kind, r.state, r.occurred_at, r.content_hash, rows.c.image,
         sa.func.coalesce(rows.c.revoked, sa.func.nora_graph_revoked(unit, key)).label("revoked"),
     ).select_from(routed).outerjoin(
         REGISTRY, (r.unit == unit) & (r.id == key),
@@ -290,12 +303,14 @@ async def read_known_live_rows(
     ids = []
     routes = {}
     versions = {}
-    for graph_id, table_name, kind, state, occurred_at, image, revoked in await conn.execute(query):
+    for graph_id, table_name, kind, state, occurred_at, digest, image, revoked in (
+        await conn.execute(query)
+    ):
         if _check_source(table_name, kind) != source:
             raise GraphReadError("registry_route_unavailable")
         ids.append(graph_id)
         routes[graph_id] = RowRoute(
-            graph_id, source, kind, state == "tombstoned", bool(revoked), occurred_at,
+            graph_id, source, kind, state == "tombstoned", bool(revoked), occurred_at, digest,
         )
         if image is not None:
             versions[graph_id] = (image, bool(revoked))

@@ -11,6 +11,7 @@ from typing import TypeVar
 
 from nora.memory import (
     EXACT_VECTOR_SCOPE_ROWS,
+    LEXICAL_SCOPE_ROWS,
     EdgeType,
     EntityGraphKey,
     GraphReadBudget,
@@ -344,8 +345,11 @@ class _FakeGraphRead:
         )
         cap = self._budget.candidates
         if operation == "lexical":
-            candidates = sorted((v for v in scoped if v.text), key=_lexical_plane)
-            examined = sorted(candidates[: cap + 1], key=lambda v: (-score(v), v.row.graph_id))
+            cap = LEXICAL_SCOPE_ROWS
+            candidates = sorted((v for v in scoped if v.text), key=_lexical_event_order)
+            if len(candidates) > cap and self._room is None:
+                return GraphReadResult("unavailable", cause="lexical_all_rooms_index_unavailable")
+            examined = sorted(candidates[:cap], key=lambda v: (-score(v), v.row.graph_id))
         else:
             candidates = sorted(
                 (v for v in scoped if matches(v)),
@@ -366,10 +370,10 @@ class _FakeGraphRead:
             if len(candidates) > cap and len(values) < self._budget.rows:
                 return GraphReadResult("partial", values, GraphStop("vector", "candidates"))
             return GraphReadResult("ok", values)
-        result = self._result(rows, operation)
-        if result.status == "ok" and len(candidates) > self._budget.candidates:
-            return GraphReadResult("partial", result.values, GraphStop(operation, "candidates"))
-        return result
+        values = rows[:self._budget.rows]
+        if len(candidates) > cap:
+            return GraphReadResult("partial", values, GraphStop("lexical", "breadth"))
+        return GraphReadResult("ok", values)
 
     async def message_keys(self, ids: tuple[int, ...]) -> GraphReadResult[MessageGraphKey]:
         allowed = set(ids[: self._budget.anchors])
@@ -480,14 +484,12 @@ def _identities(row: GraphRow) -> tuple[str, ...]:
     return tuple(person for person in identities if isinstance(person, str))
 
 
-def _lexical_plane(version: FakeGraphVersion) -> tuple[str, str, bool, float, str]:
+def _lexical_event_order(version: FakeGraphVersion) -> tuple[bool, float, str]:
     row = version.row
-    plane = row.image or {}
+    at = row.event_time or row.asserted_at
     return (
-        str(plane.get("exposure", "internal")),
-        str(plane.get("origin_room") or ""),
-        row.event_time is None,
-        row.event_time.timestamp() if row.event_time is not None else 0,
+        at is not None,
+        -at.timestamp() if at is not None else 0,
         row.graph_id,
     )
 

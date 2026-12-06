@@ -3,6 +3,8 @@
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.infra.sql.migrations_runner import OnlinePreparationBusyError, online_preparation_attempts
+
 _SEED_PAGE = sa.text("""
     SELECT seed.unit, seed.id FROM (
         SELECT unit, id FROM claim WHERE state = 'hidden'
@@ -48,9 +50,15 @@ async def backfill_claim_revocations(engine: AsyncEngine) -> None:
         if not page:
             return
         for unit, id_ in page:
-            async with engine.begin() as conn:
-                await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
-                await conn.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
-                await conn.execute(sa.text("SET LOCAL statement_timeout = '750ms'"))
-                await _refresh(conn, unit, id_)
+            async for attempt in online_preparation_attempts(f"claim revocations unit lock {unit}"):
+                async with attempt, engine.begin() as conn:
+                    locked = await conn.scalar(sa.select(sa.func.pg_try_advisory_xact_lock(
+                        sa.func.hashtextextended(unit, 190193),
+                    )))
+                    if not locked:
+                        raise OnlinePreparationBusyError
+                    await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
+                    await conn.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
+                    await conn.execute(sa.text("SET LOCAL statement_timeout = '750ms'"))
+                    await _refresh(conn, unit, id_)
         cursor = page[-1]
