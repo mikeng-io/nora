@@ -48,3 +48,28 @@ def _scan_revision(revision: str) -> Counter[Site]:
                 module = ".".join(path.with_suffix("").parts)
                 modules[module] = ast.parse(stream.read(), filename=member.name)
     return _scan_modules(modules)
+
+
+def git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 — fixed Git subcommands over resolved commits.
+        ["git", *args], cwd=root, capture_output=True, text=True, timeout=10,
+    )
+
+
+def is_ancestor(ancestor: str, revision: str, root: Path = _ROOT) -> bool:
+    result = git(root, "merge-base", "--is-ancestor", ancestor, revision)
+    assert result.returncode in {0, 1}, result.stderr
+    return result.returncode == 0
+
+
+def bootstrap_fallback(
+    revision: str, pinned: tuple[str, ...], bootstrap: str, root: Path = _ROOT,
+) -> bool:
+    """Whether a base without the pins file takes the bootstrap inventory.
+
+    Only a descendant of the bootstrap commit whose history never held a pinned
+    file qualifies; a base that once carried the pins and lost them has none.
+    """
+    held = git(root, "log", "--full-history", "--format=%H", "-1", revision, "--", *pinned)
+    assert held.returncode == 0, held.stderr
+    return not held.stdout.strip() and is_ancestor(bootstrap, revision, root)

@@ -29,7 +29,12 @@ from tests.architecture.graph_reader_scan import (
     _summaries,
     _symbols,
 )
-from tests.architecture.graph_reader_sources import _scan_revision, _scan_tree
+from tests.architecture.graph_reader_sources import (
+    _scan_revision,
+    _scan_tree,
+    bootstrap_fallback,
+    is_ancestor,
+)
 from tests.architecture.graph_revocation_capture import (
     CAPTURE_SITES,
     prove_revocation_capture,
@@ -38,6 +43,7 @@ from tests.architecture.graph_revocation_capture import (
 _ROOT = Path(__file__).resolve().parents[2]
 _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
 _OPEN = _PINS.with_name("graph_query_reader_open.json")
+_PINNED = tuple(str(path.relative_to(_ROOT)) for path in (_PINS, _OPEN))
 _BOOTSTRAP = "1c484a3ae2cf3ec4d9fbd6a11a76ca0a3bb49d2c"
 _CENSUS_BASE = "24f5cbd92431af6c5e76fed9c1759df613d70221"
 _CENSUS_MERGE = "483f18ffc2f954240875c0a929290619e90bd394"
@@ -185,13 +191,6 @@ def _resolve_commit(ref: str) -> str:
     ).stdout.strip()
 
 
-def _is_ancestor(ancestor: str, revision: str) -> bool:
-    command = ["git", "merge-base", "--is-ancestor", ancestor, revision]
-    result = subprocess.run(command, cwd=_ROOT, capture_output=True, timeout=10)  # noqa: S603
-    assert result.returncode in {0, 1}, result.stderr
-    return result.returncode == 0
-
-
 @cache
 def _base_pins(ref: str, path: Path = _PINS) -> str:
     revision = _resolve_commit(ref)
@@ -205,7 +204,7 @@ def _base_pins(ref: str, path: Path = _PINS) -> str:
     )
     if output.returncode == 0:
         return output.stdout
-    if _is_ancestor(_BOOTSTRAP, revision):  # a base moved on without the pins file
+    if bootstrap_fallback(revision, _PINNED, _BOOTSTRAP, _ROOT):  # moved on, never pinned
         baseline = _bootstrap_pins()
         return baseline if path == _PINS else json.dumps(_open_entries(baseline))
     raise AssertionError(f"{ref} has no approved graph query reader baseline")
@@ -333,7 +332,7 @@ def _scanner_discoveries(current: str, prior: str, ref: str) -> Counter[Site]:
     if not discovered:
         return Counter()
     revision = _resolve_commit(ref)
-    if revision != _METADATA_REVIEW and _is_ancestor(_METADATA_REVIEW, revision):
+    if revision != _METADATA_REVIEW and is_ancestor(_METADATA_REVIEW, revision, _ROOT):
         return Counter()
     reviewed = _scan_revision(_METADATA_REVIEW)
     assert all(count <= reviewed[site] for site, count in discovered.items()), discovered
