@@ -7,6 +7,7 @@ import hashlib
 import inspect
 import os
 import platform
+import re
 import stat
 import subprocess
 import sys
@@ -26,11 +27,11 @@ import pytest
 
 if TYPE_CHECKING or __package__:
     from scripts.testmon_record import RECORD_NAME as RECORD_NAME
-    from scripts.testmon_record import FixtureId, RepoReads
+    from scripts.testmon_record import FixtureId, RepoReads, RepoWideCause
     from scripts.testmon_record import FixtureUsage as FixtureUsage
 else:
     from testmon_record import RECORD_NAME as RECORD_NAME
-    from testmon_record import FixtureId, RepoReads
+    from testmon_record import FixtureId, RepoReads, RepoWideCause
     from testmon_record import FixtureUsage as FixtureUsage
 
 _PROCESS_PREFIXES = ("os.fork", "os.spawn", "os.posix_spawn", "os.exec")
@@ -139,6 +140,10 @@ class AuditReads:
         process: tuple | None = None,
     ) -> None:
         owner = self.owner.get()
+        cause = (
+            self._cause(event, process, sys._getframe(1))
+            if owner is not None and opened is None and listed is None else None
+        )
         with self.lock:
             if not self.enabled:
                 return
@@ -162,8 +167,74 @@ class AuditReads:
                 reads.opened.add(opened)
             elif listed is not None:
                 reads.listed.add(listed)
-            else:
+            elif cause is not None:
                 reads.repo_wide = True
+                reads.causes.add(cause)
+
+    def _cause(self, event: str, process: tuple | None, frame: FrameType | None) -> RepoWideCause:
+        try:
+            program = _program_name(event, process) if process is not None else ""
+        except TypeError:
+            program = ""
+        invocation = ""
+        python = re.fullmatch(r"(?:python|pypy)(?:[0-9]+(?:\.[0-9]+)?)?t?d?", program)
+        if process is not None and python:
+            argv, cwd = _process_invocation(event, process)
+            invocation = self._python_invocation(argv, cwd)
+        if "\\" in program or program in {".", ".."}:
+            program = ""
+        while frame is not None:
+            name = frame.f_code.co_filename
+            relative = self._relative(name)
+            if (name != __file__ and relative is not None and relative in self.files
+                    and "\\" not in relative and "\0" not in relative):
+                return RepoWideCause(event, program, invocation, relative)
+            frame = frame.f_back
+        return RepoWideCause(event, program, invocation)
+
+    def _python_invocation(self, argv: object, cwd: str) -> str:
+        if not isinstance(argv, (list, tuple)):
+            return ""
+        arguments = iter(argv[1:])
+        for raw in arguments:
+            if not isinstance(raw, (str, bytes, os.PathLike)):
+                return ""
+            arg = os.fsdecode(raw)
+            if arg == "--check-hash-based-pycs":
+                next(arguments, None)
+                continue
+            if arg == "--":
+                script = next(arguments, None)
+                return self._script_path(script, cwd)
+            if not arg.startswith("-"):
+                return self._script_path(arg, cwd)
+            if arg == "-" or arg.startswith("--"):
+                return ""
+            # CPython accepts combined short switches before a mode or option value.
+            option = arg[1:].lstrip("bBdEhiIOPqRsSuvx?")
+            if option.startswith("c"):
+                return "-c"
+            if option.startswith("m"):
+                module = option[1:] or next(arguments, "")
+                if isinstance(module, bytes):
+                    module = os.fsdecode(module)
+                if isinstance(module, str) and all(
+                    part.isidentifier() for part in module.split(".")
+                ):
+                    return f"-m {module}"
+                return ""
+            if option in {"W", "X"}:
+                next(arguments, None)
+        return ""
+
+    def _script_path(self, script: object, cwd: str) -> str:
+        if not isinstance(script, (str, bytes, os.PathLike)):
+            return ""
+        name = os.fsdecode(script)
+        if not name or "\0" in name:
+            return ""
+        path = self._relative(os.path.realpath(os.path.join(cwd, name)))
+        return path if path and path != "." and "\\" not in path else ""
 
     def _fd_target(self, fd: int) -> str | None:
         try:
@@ -267,6 +338,16 @@ def _program_name(event: str, args: tuple) -> str:
         return os.path.basename(sys.executable)
     program = args[1] if event == "os.spawn" else args[0]
     return os.path.basename(os.fsdecode(program))
+
+
+def _process_invocation(event: str, args: tuple) -> tuple[object, str]:
+    if event == "subprocess.Popen":
+        return args[1], os.fsdecode(args[2]) if args[2] is not None else "."
+    if event == "os.spawn":
+        return args[2], "."
+    if event in {"os.exec", "os.posix_spawn"}:
+        return args[1], "."
+    return None, "."
 
 
 def _caller_site(frame: FrameType) -> tuple[str, str]:

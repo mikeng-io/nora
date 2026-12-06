@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -171,7 +172,7 @@ def mini_repo(tmp_path):
 
 
 def _attributed(record, test="test_reads.py"):
-    return record.get("reads", {}).get(test, [[], [], False])
+    return record["reads"][test][:3]
 
 
 @pytest.mark.parametrize("scan", _SCAN, ids=["rglob", "path-walk", "os-walk", "listdir", "iglob"])
@@ -319,6 +320,90 @@ def test_owned_processes_and_opaque_listings_cover_the_repo(mini_repo, call):
     assert not record["unattributed"]
 
 
+def test_git_process_cause_names_its_program_and_starter(mini_repo):
+    git = shutil.which("git")
+    assert git is not None
+    _write(mini_repo, "test_reads.py", f"""
+        import subprocess
+
+        def test_git():
+            subprocess.run([{git!r}, "--version"], cwd=".", check=True)
+    """)
+    record = run_mini_record(mini_repo)
+    assert record["reads"]["test_reads.py"][3] == [
+        ["subprocess.Popen", "git", "", "test_reads.py"],
+    ]
+
+
+@pytest.mark.parametrize(("args", "invocation"), [
+    (["-u", "-m", "child"], "-m child"),
+    (["-mchild"], "-m child"),
+    (["-W", "ignore", "child.py"], "data/child.py"),
+    (["-c", "pass"], "-c"),
+    (["../../outside.py"], ""),
+], ids=["module", "attached-module", "script", "command", "outside-script"])
+def test_python_process_cause_records_only_its_invocation_and_starter(
+    mini_repo, args, invocation,
+):
+    _write(mini_repo, "data/child.py", "")
+    if not invocation:
+        _write(mini_repo.parent, "outside.py", "")
+    _write(mini_repo, "work.py", f"""
+        import os
+        import subprocess
+        import sys
+
+        def start():
+            subprocess.run(
+                [sys.executable, *{args!r}, "private-argv-marker"], cwd="data",
+                env={{**os.environ, "PRIVATE_VALUE": "private-env-marker"}}, check=True,
+            )
+    """)
+    _write(mini_repo, "test_reads.py", "from work import start\ndef test_child(): start()")
+    record = run_mini_record(mini_repo)
+    written = (mini_repo / ".fixture-usage.json").read_text()
+    assert "private-argv-marker" not in written
+    assert "private-env-marker" not in written
+    assert str(mini_repo.parent.resolve()) not in written
+    if not invocation:
+        assert "outside.py" not in written
+    assert record["reads"]["test_reads.py"][3] == [
+        ["subprocess.Popen", Path(sys.executable).name, invocation, "work.py"],
+    ]
+
+
+def test_fwalk_cause_names_its_event_and_starter(mini_repo):
+    _write(mini_repo, "test_reads.py", """
+        import os
+
+        def test_walk():
+            assert list(os.fwalk("data"))
+    """)
+    record = run_mini_record(mini_repo)
+    assert ["os.fwalk", "", "", "test_reads.py"] in record["reads"]["test_reads.py"][3]
+
+
+def test_process_outside_repo_leaves_no_repo_wide_mark_or_cause(mini_repo):
+    _write(mini_repo, "test_reads.py", """
+        import subprocess
+
+        def test_inside():
+            subprocess.run(["git", "--version"], cwd=".", check=True)
+
+    """)
+    _write(mini_repo, "test_outside.py", """
+        import subprocess
+
+        def test_outside(tmp_path):
+            subprocess.run(["git", "--version"], cwd=tmp_path, check=True)
+    """)
+    record = run_mini_record(mini_repo)
+    assert record["reads"]["test_reads.py"][2:] == [
+        True, [["subprocess.Popen", "git", "", "test_reads.py"]],
+    ]
+    assert record["reads"]["test_outside.py"][2:] == [False, []]
+
+
 def test_xdist_worker_creation_and_probes_are_runner_io(mini_repo):
     _write(
         mini_repo,
@@ -329,7 +414,15 @@ def test_xdist_worker_creation_and_probes_are_runner_io(mini_repo):
             assert Path("data/target.py").read_text()
     """,
     )
+    _write(mini_repo, "test_other.py", """
+        import os
+
+        def test_walk():
+            assert list(os.fwalk("data"))
+    """)
     record = run_mini_record(mini_repo, workers=2, testmon=True)
+    assert record["reads"]["test_other.py"][2] is True
+    assert ["os.fwalk", "", "", "test_other.py"] in record["reads"]["test_other.py"][3]
     assert _attributed(record) == [[], ["data/target.py"], False]
     assert not record["unattributed"]
 
