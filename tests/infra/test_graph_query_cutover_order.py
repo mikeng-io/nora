@@ -8,10 +8,14 @@ import sqlalchemy as sa
 from alembic import command
 
 from nora.infra.sql import migrations_runner
+from nora.infra.sql.aggregate_revocations import backfill_aggregate_revocations
+from nora.infra.sql.claim_revocation_prepare import backfill_claim_revocations
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_replay_prepare import backfill_receipt_inputs, bootstrap_ready
 from nora.infra.sql.graph_revocations import read_revocations_in
+from nora.infra.sql.migrations.search_room_key import backfill_room_key
 from nora.infra.sql.migrations_runner import (
     alembic_config,
     current_revision,
@@ -20,11 +24,203 @@ from nora.infra.sql.migrations_runner import (
     prepare_graph_query_schema,
     run_migrations,
 )
+from nora.infra.sql.registry_routes import backfill_routes, backfill_search_planes
+from nora.infra.sql.search_short_vector_prepare import backfill_search_short_vector
 from tests.fixtures.graph_query_shapes import HEALTH_ROWS, MESSAGE_ROWS
-from tests.infra.test_graph_query_cutover import _compatible_insert
+from tests.infra.test_graph_query_cutover import _compatible_insert, _write_claim_while_preparing
 from tests.infra.test_retrieval_scope import UNIT, claim_values
 
 _BASE = "0184_presence_fix_unit"
+_PREPARATION_STEPS = {
+    "claim": (
+        backfill_claim_revocations,
+        ("DELETE FROM graph_claim_revocation",),
+        "SELECT pg_advisory_xact_lock(hashtextextended('cutover-1', 190193))",
+        "SELECT unit, graph_id FROM graph_claim_revocation ORDER BY 1, 2",
+    ),
+    "registry": (
+        backfill_routes,
+        ("UPDATE registry SET table_name = NULL WHERE kind = 'item'",),
+        "SELECT id FROM registry WHERE kind = 'item' ORDER BY id LIMIT 1 FOR UPDATE",
+        "SELECT id, table_name FROM registry WHERE kind = 'item' ORDER BY id",
+    ),
+    "search planes": (
+        backfill_search_planes,
+        ("UPDATE graph_search SET table_name = NULL",),
+        "SELECT graph_id FROM graph_search ORDER BY graph_id LIMIT 1 FOR UPDATE",
+        "SELECT graph_id, table_name, lineage_room FROM graph_search ORDER BY graph_id",
+    ),
+    "search visibility": (
+        backfill_search_planes,
+        ("UPDATE graph_search SET table_name = NULL",),
+        "SELECT nora_graph_visibility_lock(unit, graph_id) FROM graph_search "
+        "ORDER BY graph_id LIMIT 1",
+        "SELECT graph_id, table_name, lineage_room FROM graph_search ORDER BY graph_id",
+    ),
+    "receipt": (
+        backfill_receipt_inputs,
+        ("DELETE FROM graph_replay_receipt_input",),
+        "SELECT pass_id FROM graph_replay_receipt ORDER BY pass_id LIMIT 1 FOR UPDATE",
+        "SELECT unit, graph_id, pass_id FROM graph_replay_receipt_input ORDER BY 1, 2, 3",
+    ),
+    "replay ready": (
+        bootstrap_ready,
+        ("DELETE FROM graph_replay_ready_input", "DELETE FROM graph_replay_ready_state"),
+        "SELECT pg_advisory_xact_lock(hashtextextended('graph-replay:cutover-1', 0))",
+        "SELECT unit, unavailable_inputs FROM graph_replay_ready_state ORDER BY unit",
+    ),
+    "aggregate": (
+        backfill_aggregate_revocations,
+        ("UPDATE graph_aggregate_revocation SET revoked_at = '2000-01-01'",),
+        "SELECT native_key FROM graph_aggregate_revocation "
+        "WHERE family = 'rollup_build' FOR UPDATE",
+        "SELECT unit, family, native_key, build_id, revoked_at FROM graph_aggregate_revocation "
+        "WHERE family <> 'preparation' ORDER BY 1, 2, 3",
+    ),
+    "short vector": (
+        backfill_search_short_vector,
+        (
+            "ALTER TABLE graph_search DISABLE TRIGGER graph_search_short_vector",
+            "UPDATE graph_search SET embedding_prefix = NULL",
+            "ALTER TABLE graph_search ENABLE TRIGGER graph_search_short_vector",
+        ),
+        "SELECT graph_id FROM graph_search ORDER BY graph_id LIMIT 1 FOR UPDATE",
+        "SELECT graph_id, embedding_prefix::text FROM graph_search ORDER BY graph_id",
+    ),
+    "room key": (
+        backfill_room_key,
+        (
+            "ALTER TABLE graph_search DISABLE TRIGGER graph_search_room_key",
+            "UPDATE graph_search SET lineage_room = NULL",
+            "ALTER TABLE graph_search ENABLE TRIGGER graph_search_room_key",
+        ),
+        "SELECT graph_id FROM graph_search ORDER BY graph_id LIMIT 1 FOR UPDATE",
+        "SELECT graph_id, lineage_room FROM graph_search ORDER BY graph_id",
+    ),
+}
+
+
+async def _prepare_lock_case(engine, step):
+    async with engine.begin() as conn:
+        await _compatible_insert(conn, 1)
+        await _compatible_insert(conn, 2)
+        if step == "claim":
+            await _write_claim_while_preparing(conn, 1, {})
+            await _write_claim_while_preparing(conn, 2, {})
+        if step == "short vector":
+            await conn.exec_driver_sql("""
+                UPDATE graph_search SET embedding = array_fill(1::real, ARRAY[2048])::halfvec(2048),
+                    embedding_model = 'fixture'
+            """)
+        if step == "room key":
+            await conn.exec_driver_sql(
+                "ALTER TABLE graph_search DROP CONSTRAINT ck_graph_search_lineage_room",
+            )
+        if step == "aggregate":
+            await conn.exec_driver_sql("""
+                INSERT INTO rollup_build (code_version, params_sha256, status)
+                VALUES ('fixture', 'fixture', 'current')
+            """)
+            await conn.exec_driver_sql("""
+                UPDATE messages
+                SET hidden_at = (extract(epoch FROM clock_timestamp()) * 1000)::bigint
+            """)
+
+
+async def _backfill_output(engine, query):
+    async with engine.connect() as conn:
+        return (await conn.exec_driver_sql(query)).all()
+
+
+async def _reset_backfill_case(engine, statements):
+    async with engine.begin() as conn:
+        for statement in statements:
+            await conn.exec_driver_sql(statement)
+
+
+@pytest.mark.parametrize("step", tuple(_PREPARATION_STEPS))
+async def test_online_backfill_retries_same_work(pg_url, caplog, step, record_property):
+    engine = create_sql_engine(pg_url)
+    try:
+        run, reset, lock, result = _PREPARATION_STEPS[step]
+        await _prepare_lock_case(engine, step)
+        await _reset_backfill_case(engine, reset)
+        await run(engine)
+        expected = await _backfill_output(engine, result)
+        assert expected
+        await _reset_backfill_case(engine, reset)
+        assert await _backfill_output(engine, result) != expected
+        async with engine.begin() as holder:
+            await holder.exec_driver_sql(lock)
+            acquired = monotonic()
+            pid = await holder.scalar(sa.text("SELECT pg_backend_pid()"))
+            backfill = asyncio.create_task(run(engine))
+            queued = False
+            async with engine.connect() as observer:
+                while monotonic() - acquired < 2:
+                    async with observer.begin():
+                        queued |= bool(await observer.scalar(sa.text("""
+                            SELECT EXISTS (
+                                SELECT FROM pg_locks l
+                                WHERE l.locktype = 'advisory' AND NOT l.granted
+                                  AND :pid = ANY(pg_blocking_pids(l.pid))
+                            )
+                        """), {"pid": pid}))
+                    await asyncio.sleep(0.025)
+        record_property("backfill_lock_control", {
+            "step": step, "holder": pid, "held_seconds": monotonic() - acquired,
+            "queued_on_advisory": queued,
+        })
+        await backfill
+        if step in {"claim", "replay ready"}:
+            assert not queued, step
+        if step == "search visibility":
+            assert queued
+        retries = [r for r in caplog.records if getattr(r, "online_ddl_step", None)]
+        assert retries
+        record_property("backfill_retry_sqlstates", [r.online_lock_sqlstate for r in retries])
+        assert await _backfill_output(engine, result) == expected
+    finally:
+        await engine.dispose()
+
+
+async def test_claim_backfill_lock_exhaustion_preserves_unready_seed(pg_url, monkeypatch):
+    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), "0193_claim_revocations")
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            await _write_claim_while_preparing(conn, 1, {})
+            await conn.exec_driver_sql("DELETE FROM graph_claim_revocation")
+        monkeypatch.setattr(migrations_runner, "_ONLINE_DDL_ATTEMPTS", 2)
+        async with engine.begin() as holder:
+            await holder.exec_driver_sql(_PREPARATION_STEPS["claim"][2])
+            with pytest.raises(RuntimeError, match=r"unit lock cutover-1.*2 attempts"):
+                await backfill_claim_revocations(engine)
+        assert not await _backfill_output(engine, _PREPARATION_STEPS["claim"][3])
+        with pytest.raises(RuntimeError, match="claim revocation preparation is incomplete"):
+            await asyncio.to_thread(run_migrations, pg_url)
+        assert await asyncio.to_thread(current_revision, pg_url) == "0193_claim_revocations"
+        await backfill_claim_revocations(engine)
+        assert await _backfill_output(engine, _PREPARATION_STEPS["claim"][3]) == [
+            ("cutover-1", "cutover-claim-writer:1"),
+        ]
+    finally:
+        await engine.dispose()
+
+
+async def test_online_preparation_does_not_retry_a_slow_statement(pg_url):
+    engine = create_sql_engine(pg_url)
+    attempts = 0
+    try:
+        with pytest.raises(sa.exc.DBAPIError, match="statement timeout"):
+            async for attempt in migrations_runner.online_preparation_attempts("slow control"):
+                attempts += 1
+                async with attempt, engine.begin() as conn:
+                    await conn.exec_driver_sql("SET LOCAL statement_timeout = '20ms'")
+                    await conn.exec_driver_sql("SELECT pg_sleep(0.1)")
+        assert attempts == 1
+    finally:
+        await engine.dispose()
 
 
 async def test_lexical_room_activation_requires_the_prepared_index(pg_url):

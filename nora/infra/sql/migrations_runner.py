@@ -38,7 +38,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
@@ -272,9 +272,29 @@ def run_migrations(url: str) -> None:
         command.upgrade(alembic_config(url), "head")
 
 
-def _online_lock_failure(exc: DBAPIError, step: str, attempt: int, deadline: float) -> None:
-    if getattr(exc.orig, "sqlstate", None) != "55P03":
-        raise exc
+class OnlinePreparationBusyError(Exception):
+    """An online preparation try-lock found a concurrent writer."""
+
+
+def _online_lock_timeout(exc: DBAPIError) -> bool:
+    sqlstate = getattr(exc.orig, "sqlstate", None)
+    if sqlstate == "55P03":
+        return True
+    if sqlstate != "57014":
+        return False
+    # asyncpg is the cause of SQLAlchemy's adapter error. PostgreSQL adds
+    # tuple context while waiting for a concurrent write to a row or index key.
+    cause = getattr(exc.orig, "__cause__", None)
+    context = getattr(cause, "context", "") or ""
+    return getattr(cause, "message", "") == "canceling statement due to statement timeout" and any(
+        line.startswith(("while locking tuple ", "while updating tuple ", "while deleting tuple ",
+                         "while inserting index tuple ",
+                         'SQL function "nora_graph_visibility_lock" statement 1'))
+        for line in context.splitlines()
+    )
+
+
+def _online_lock_failure(exc: Exception, step: str, attempt: int, deadline: float) -> None:
     if attempt == _ONLINE_DDL_ATTEMPTS or time.monotonic() >= deadline:
         raise RuntimeError(
             f"Online graph preparation stopped at {step}: lock timeout after {attempt} attempts. "
@@ -282,7 +302,10 @@ def _online_lock_failure(exc: DBAPIError, step: str, attempt: int, deadline: flo
         ) from exc
     log.warning(
         "Online graph preparation: %s lock timeout on attempt %d/%d; retrying",
-        step, attempt, _ONLINE_DDL_ATTEMPTS, extra={"online_ddl_step": step},
+        step, attempt, _ONLINE_DDL_ATTEMPTS, extra={
+            "online_ddl_step": step,
+            "online_lock_sqlstate": getattr(getattr(exc, "orig", None), "sqlstate", None),
+        },
     )
 
 
@@ -293,8 +316,37 @@ def _retry_online_ddl(step: str, action: Callable[[], None]) -> None:
             action()
             return
         except DBAPIError as exc:
+            if not _online_lock_timeout(exc):
+                raise
             _online_lock_failure(exc, step, attempt, deadline)
             time.sleep(_ONLINE_DDL_PAUSE_SECONDS)
+
+
+async def online_preparation_attempts(
+    step: str,
+) -> AsyncIterator[contextlib.AbstractAsyncContextManager[None]]:
+    """Retry work after its transaction releases locks and rolls back."""
+    import asyncio
+
+    deadline = time.monotonic() + _ONLINE_DDL_RETRY_SECONDS
+    for attempt in range(1, _ONLINE_DDL_ATTEMPTS + 1):
+        retry = False
+
+        @contextlib.asynccontextmanager
+        async def attempt_scope(number: int) -> AsyncIterator[None]:
+            nonlocal retry
+            try:
+                yield
+            except (OnlinePreparationBusyError, DBAPIError) as exc:
+                if isinstance(exc, DBAPIError) and not _online_lock_timeout(exc):
+                    raise
+                _online_lock_failure(exc, step, number, deadline)
+                retry = True
+
+        yield attempt_scope(attempt)
+        if not retry:
+            return
+        await asyncio.sleep(_ONLINE_DDL_PAUSE_SECONDS)
 
 
 def _advance_online(url: str, config: Config, target: str) -> None:
@@ -441,8 +493,6 @@ def _vacuum_search_room_key(url: str) -> None:
 async def _analyze_graph_query_tables(
     engine: AsyncEngine, reader_indexes: bool, *, analyze_search: bool = True,
 ) -> None:
-    import asyncio
-
     from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
     tables = (
@@ -456,18 +506,12 @@ async def _analyze_graph_query_tables(
     if analyze_search:
         tables += ("graph_search",)
     quote = engine.dialect.identifier_preparer.quote
-    deadline = time.monotonic() + _ONLINE_DDL_RETRY_SECONDS
     async with engine.connect() as conn:
         for table in tables:
-            for attempt in range(1, _ONLINE_DDL_ATTEMPTS + 1):
-                try:
-                    async with conn.begin():
-                        await conn.exec_driver_sql("SET LOCAL lock_timeout = '750ms'")
-                        await conn.exec_driver_sql(f"ANALYZE {quote(table)}")
-                    break
-                except DBAPIError as exc:
-                    _online_lock_failure(exc, f"analyze {table}", attempt, deadline)
-                    await asyncio.sleep(_ONLINE_DDL_PAUSE_SECONDS)
+            async for attempt in online_preparation_attempts(f"analyze {table}"):
+                async with attempt, conn.begin():
+                    await conn.exec_driver_sql("SET LOCAL lock_timeout = '750ms'")
+                    await conn.exec_driver_sql(f"ANALYZE {quote(table)}")
 
 
 def prepare_claim_revocations(url: str) -> None:

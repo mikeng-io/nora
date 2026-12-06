@@ -1,10 +1,9 @@
 """Maintain and prepare the stored room projection for both search indexes."""
 
-import asyncio
-import time
-
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
+
+from nora.infra.sql.migrations_runner import online_preparation_attempts
 
 ROOM_KEY_GUARD = "ck_graph_search_lineage_room"
 ROOM_KEY_PREDICATE = "lineage_room IS NOT NULL AND lineage_room = nora_graph_lineage_room(lineage)"
@@ -71,7 +70,6 @@ _OLD_INDEXES = {
     """,
 }
 _PAGE_ROWS = 256
-_RETRY_SECONDS = 120
 
 
 def install_room_key(conn: sa.Connection) -> bool:
@@ -110,12 +108,11 @@ def remove_room_key(conn: sa.Connection) -> None:
 async def backfill_room_key(engine: AsyncEngine) -> None:
     """Fill older prepared databases in bounded, retryable batches."""
     after: tuple[str, str] | None = None
-    deadline = time.monotonic() + _RETRY_SECONDS
     while True:
         seek = "" if after is None else "AND (graph_id, unit) > (:graph_id, :unit)"
         params = {} if after is None else {"graph_id": after[0], "unit": after[1]}
-        try:
-            async with engine.begin() as conn:
+        async for attempt in online_preparation_attempts("search room key"):
+            async with attempt, engine.begin() as conn:
                 await conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
                 await conn.exec_driver_sql("SET LOCAL lock_timeout = '750ms'")
                 await conn.exec_driver_sql("SET LOCAL statement_timeout = '750ms'")
@@ -131,17 +128,9 @@ async def backfill_room_key(engine: AsyncEngine) -> None:
                     )
                     SELECT graph_id, unit FROM page ORDER BY graph_id DESC, unit DESC LIMIT 1
                 """), {**params, "size": _PAGE_ROWS})).one_or_none()  # noqa: S608 -- fixed keyset
-        except sa.exc.DBAPIError as exc:
-            if getattr(exc.orig, "sqlstate", None) not in {"55P03", "57014"} or (
-                time.monotonic() >= deadline
-            ):
-                raise
-            await asyncio.sleep(0.25)
-            continue
         if last is None:
             return
         after = last.graph_id, last.unit
-        deadline = time.monotonic() + _RETRY_SECONDS
 
 
 def _index_ready(conn: sa.Connection, name: str) -> bool | None:

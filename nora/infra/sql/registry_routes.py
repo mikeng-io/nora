@@ -8,6 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.infra.sql.history import CAPTURE_SETTING
+from nora.infra.sql.migrations_runner import online_preparation_attempts
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 _KINDS = ("claim", "edge", "entity", "intention")
@@ -167,8 +168,11 @@ async def backfill_routes(engine: AsyncEngine) -> int:
                 return changed
             cursor = None
             while True:
-                async with conn.begin():
-                    cursor, count = await _apply_batch(conn, cursor)
+                async for attempt in online_preparation_attempts("registry routes"):
+                    async with attempt, conn.begin():
+                        await conn.execute(sa.text("SET LOCAL statement_timeout = '750ms'"))
+                        next_cursor, count = await _apply_batch(conn, cursor)
+                cursor = next_cursor
                 changed += count
                 if cursor is None:
                     return changed
@@ -184,9 +188,11 @@ async def backfill_search_planes(engine: AsyncEngine) -> int:
     changed = 0
     async with engine.connect() as conn:
         while True:
-            async with conn.begin():
-                await conn.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
-                updated = await conn.scalar(sa.text("""
+            async for attempt in online_preparation_attempts("search planes"):
+                async with attempt, conn.begin():
+                    await conn.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
+                    await conn.execute(sa.text("SET LOCAL statement_timeout = '750ms'"))
+                    updated = await conn.scalar(sa.text("""
                     SELECT count(nora_graph_search_refresh(unit, graph_id, route))
                       FROM (
                           SELECT s.unit, s.graph_id, r.table_name AS route
