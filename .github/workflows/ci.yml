@@ -81,7 +81,7 @@ jobs:
     needs: classify
     if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['contracts']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 25
     permissions:
       contents: read
       actions: read
@@ -135,7 +135,14 @@ jobs:
           tests/unit/test_release_deployment.py tests/unit/test_verify_deploy.py
       - name: Fast backend baseline
         if: github.event_name != 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: uv run python -m scripts.ci_fast_tests
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: fast-class-probe-${{ github.run_attempt }}
+          path: backend-results/
 
 
   portal:

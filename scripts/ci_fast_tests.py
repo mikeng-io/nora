@@ -39,31 +39,45 @@ ON_DEMAND = (
 )
 
 
+_RECORD_RUN = "47614444549"
+
+
 def main() -> int:
-    # Explicit files keep excluded timing modules out of the runner's serial
-    # phase as well as ordinary collection. Directory targets re-add that phase.
-    unit = Path("tests/unit")
-    targets = sorted({
-        str(path) for pattern in ("test_*.py", "*_test.py") for path in unit.rglob(pattern)
-        if path.relative_to(unit).as_posix() not in ON_DEMAND
-    })
-    if not targets:
-        raise RuntimeError("unit test tree unavailable")
+    # Spike: run the recorded fast class (tests under 0.1 s on the master
+    # complete run above) and report its wall time and failures. Never merged.
+    import json
+    import os
+    import tempfile
+    import time
+    import xml.etree.ElementTree as ET
+
+    record = Path(tempfile.mkdtemp())
+    subprocess.run(  # noqa: S603,S607
+        ["gh", "run", "download", _RECORD_RUN, "-p", "backend-acceptance-shard-*",
+         "-D", str(record)],
+        check=True,
+    )
+    slow, fast_files = [], set()
+    for report in sorted(record.glob("*/phase-*.xml")):
+        for case in ET.parse(report).iter("testcase"):  # noqa: S314 -- owned pytest report
+            if float(case.get("time") or 0) >= 0.1:
+                slow.append([case.get("file"), case.get("name")])
+            else:
+                fast_files.add(case.get("file"))
+    slow_path = record / "slow.json"
+    slow_path.write_text(json.dumps(slow))
+    targets = sorted(target for target in fast_files if Path(target).is_file())
+    env = dict(os.environ, PYTEST_ADDOPTS="-p scripts.fast_probe",
+               NORA_FAST_PROBE=str(slow_path))
     command = [
         sys.executable, "-m", "scripts.pytest_gate", "--junit-dir", "backend-results",
-        *targets, "tests/domain",
-        *PLUMBING_GUARDS,
-        "tests/architecture/test_ci_plan.py",
-        "tests/architecture/test_ci_plan_ledger.py",
-        "tests/architecture/test_ci_backend_acceptance.py",
-        "tests/architecture/test_known_red_entries_are_owned_and_dated.py",
-        "tests/architecture/test_ci_runs_the_plumbing_guards.py",
-        "tests/architecture/test_portal_browser_ci.py",
+        *targets,
     ]
-    print("Fast baseline only; full backend acceptance: dispatch CI manually.", flush=True)
-    # The job's timeout-minutes is the bound; an inner wall-clock fired during
-    # healthy teardown (xdist worker shutdown, receipt write) and reported 137.
-    return subprocess.run(command).returncode  # noqa: S603
+    started = time.monotonic()
+    code = subprocess.run(command, env=env).returncode  # noqa: S603
+    print(f"fast-class probe: {len(targets)} files, {len(slow)} slow tests deselected, "
+          f"exit {code}, {time.monotonic() - started:.0f} s wall", flush=True)
+    return code
 
 
 if __name__ == "__main__":
