@@ -1,75 +1,67 @@
 ---
 class: design
-subject: the topology of unit, room and conversation, and how a room is resolved, addressed and listed
+subject: rooms and conversation ids, and how a room is resolved, addressed and listed
 owns:
-  - topology
-  - room: "one conversation on one platform within a unit, with its own transcript and culture, keyed on platform and primary conversation id"
-  - conversation id: "one platform thread identifier, what arrived, which a platform may change; a room may hold several and a conversation id belongs to at most one room"
+  - room: "one conversation within a unit, with its own transcript and culture: a group room keyed on platform and primary conversation id, or a direct room keyed on its identity"
+  - conversation id: "one platform thread identifier, what arrived, which a platform may change; a group room may hold several and a conversation id belongs to at most one group room"
+  - group room: "a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id"
   - room name
   - room resolution and relay
   - room directory
-  - unit: "the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates"
-  - workspace: "a group of units under one operator, an authority scope only and never a read boundary"
   - home room: "a unit's one designated room, through whose roster a unit-wide room-scoped read resolves"
-  - conversation: "one platform chat admitted as a room, holding one or more conversation ids of which one is the stable primary"
-area: people
+  - conversation: "one platform chat admitted as a group room, holding one or more conversation ids of which one is the stable primary"
+area: identity
 links:
-  - {to: docs/design/people/authority.md, rel: uses}
+  - {to: docs/design/identity/resources.md, rel: uses}
+  - {to: docs/design/identity/access.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/cognition/graph.md, rel: uses}
 ---
 
 # Rooms
 
-## Topology
+## Rooms and conversation ids
 
-```
-workspace        a group of units under one operator: an authority scope only
-└─ unit          a group of people: the read boundary
-   └─ room       one conversation those people use: its transcript, its culture
-      └─ conversation id   one platform thread id; a room may hold several
+A room is one [resource](resources.md) kind: one conversation. Every room is one of
+two kinds:
 
-platform adapter   transport for a network: receives, sends, reports health.
-                   It owns nothing about people and is never an address.
-```
-
-| level | is | keyed on |
+| kind | is | keyed on |
 |---|---|---|
-| unit | the boundary of what is read and shared; one is primary, the rest are affiliates ([graph](../cognition/graph.md)) | its name |
-| room | one conversation, on one platform | platform and primary conversation id |
-| conversation id | what arrived; a platform may change it (a group upgrade) | platform and id |
+| **group room** | a platform chat or channel Nora takes part in | its platform and primary conversation id |
+| **direct room** | one identity's private conversation with Nora, on any of its accounts ([direct messages](direct-messages.md)) | that identity |
 
-- A conversation id belongs to at most one room. A room may carry the old and new
-  ids of a migrated chat, so the room does not go silent.
+A direct room is the same room whoever writes first and whichever platform carries
+the message; another identity's direct room is a different room. A conversation
+between two people that does not include Nora is no room of hers. A platform may
+change the id that arrives in a group room (a group upgrade).
+
+- A conversation id belongs to at most one group room. A group room may carry the
+  old and new ids of a migrated chat, so the room does not go silent.
+- **Names, addressing, relay and the room directory cover group rooms only.** A
+  direct room has no name and is never listed, read or addressed from another room.
 - **Room names are unique within a unit**, after case and spacing are folded. Every
-  admitted room has a name, and a name never equals a network's name when that
-  would make the network word resolve to one room by name rather than ask.
+  registered group room has a name, and a name never equals a network's name when
+  that would make the network word resolve to one room by name rather than ask.
 - A unit holds as many rooms as its people use, on any platforms, including several
   on one platform. Shared state across its rooms is the unit's own, rendered through
   the guards ([boundaries](../cognition/boundaries.md)); a room's transcript is never
   fed into another room.
 - A unit has at most one home room.
-- **A direct message is a room** whose audience is one person
-  ([direct messages](direct-messages.md)). A **voice channel is a surface of a
-  room**, not a room ([voice](../voice/README.md)).
-- **A Discord server entry** stands for every text, announcement and forum channel of
-  that server, each an ordinary room of the entry's unit, named by its channel.
-  Ignored channels are never admitted; the rest are mention-only unless named
-  ambient, an operator opt-in like any room's. A collision of channel names fails
-  closed for that channel. A thread, including a forum post, is never a room: its
-  messages belong to the parent channel's room and carry the thread's id, so a reply
-  goes back into it.
+- **A direct message happens in a direct room**: a sealed room of the primary unit
+  keyed on one identity ([direct messages](direct-messages.md)). A **voice channel is
+  a surface of a room**, not a room ([voice](../voice/README.md)).
 
 ## Room resolution
 
 A message resolves once, at arrival: its platform and conversation id name its
-room, and the room names its unit. An id no room carries is not a room of any unit,
-and nothing infers one.
+room, and the room names its unit. A direct message resolves through its sender's
+identity to that identity's direct room. An id no room carries is not a room of any
+unit, and nothing infers one.
 
 ## Addressing and relay
 
-Sending to another room names **the room**. The name resolves over this unit's rooms
-only:
+Sending to another room names **the room**. The name resolves over this unit's
+group rooms only:
 
 1. a room whose name matches;
 2. else a network, when exactly one room of this unit is on it;
@@ -97,7 +89,7 @@ only:
 
 ## Room directory
 
-One directory resolves the current room, the unit's other rooms and each
+One directory resolves the current room, the unit's other group rooms and each
 transport's health, and feeds both the situation shown to a pass and the room tools,
 so the prompt and the tools cannot disagree about which rooms exist.
 

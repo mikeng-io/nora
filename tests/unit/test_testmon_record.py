@@ -15,8 +15,8 @@ from testmon.db import DB
 from testmon.process_code import checksums_to_blob
 
 from scripts import ci_ledger, ci_shards, testmon_record
-from scripts.fixture_record import RECORD_NAME, FixtureUsage
-from scripts.testmon_record import DB_NAME, fetch
+from scripts.fixture_record import RECORD_NAME, FixtureUsage, merge_records
+from scripts.testmon_record import DB_NAME, RepoReads, RepoWideCause, fetch
 
 REPO = "mikeng-io/nora"
 GOOD_SHA = "0" * 40
@@ -269,6 +269,54 @@ def test_escape_selection_uses_the_previous_fixture_record_then_restores_both(
     assert "unavailable" not in "\n".join(lines)
     assert fixtures.read_text() == "current fixtures"
     assert execution.read_text() == "current execution"
+
+
+def test_read_rejects_repo_wide_test_without_a_cause(tmp_path):
+    usage = FixtureUsage()
+    usage.tests["test_reads.py"] = "a" * 64, set()
+    usage.reads["test_reads.py"] = RepoReads(repo_wide=True)
+    record = tmp_path / RECORD_NAME
+    usage.write(record, "key")
+    with pytest.raises(ValueError, match="Repo-wide mark and causes disagree"):
+        FixtureUsage.read(record, "key")
+
+
+def test_read_rejects_cause_without_a_repo_wide_mark(tmp_path):
+    usage = FixtureUsage()
+    usage.tests["test_reads.py"] = "a" * 64, set()
+    usage.reads["test_reads.py"] = RepoReads(causes={RepoWideCause("open", file="test_reads.py")})
+    record = tmp_path / RECORD_NAME
+    usage.write(record, "key")
+    with pytest.raises(ValueError, match="Repo-wide mark and causes disagree"):
+        FixtureUsage.read(record, "key")
+
+
+def test_shard_merge_folds_the_causes_of_shared_fixtures_and_conftests(tmp_path):
+    conftest = "conftest.py"
+    fixture = conftest, "resource", "resource"
+    first, second, target = (tmp_path / name for name in ("first", "second", "merged"))
+    walk = RepoWideCause("os.fwalk", file=conftest)
+    process = RepoWideCause("subprocess.Popen", "git", file=conftest)
+    imported = RepoWideCause("os.listdir", file=conftest)
+    own = RepoWideCause("open", file="test_second.py")
+    for path, name in ((first, "test_first.py"), (second, "test_second.py")):
+        usage = FixtureUsage()
+        usage.conftests[conftest] = "a" * 64
+        usage.fixtures[fixture] = "a" * 64, {}
+        usage.tests[name] = "b" * 64, {fixture}
+        if path == first:
+            usage.fixture_reads[fixture] = RepoReads(repo_wide=True, causes={walk})
+        else:
+            usage.fixture_reads[fixture] = RepoReads(repo_wide=True, causes={process})
+            usage.conftest_reads[conftest] = RepoReads(repo_wide=True, causes={imported})
+            usage.reads[name] = RepoReads(repo_wide=True, causes={own})
+        usage.write(path, "key")
+
+    merge_records((first, second), target, "key")
+    result = FixtureUsage.read(target, "key")
+    assert result.fixture_reads[fixture].causes == {walk, process}
+    assert result.reads["test_first.py"].causes == {walk, process, imported}
+    assert result.reads["test_second.py"].causes == {walk, process, imported, own}
 
 
 _PYPROJECT = (

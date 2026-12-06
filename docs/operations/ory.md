@@ -3,14 +3,14 @@ class: operations
 subject: the pinned Ory Kratos and Keto surfaces the managed identity backend runs against
 owns: [Ory pinned surface]
 links:
-  - {to: docs/design/people/identity.md, rel: uses}
-  - {to: docs/design/people/authority.md, rel: uses}
+  - {to: docs/design/identity/identity.md, rel: uses}
+  - {to: docs/design/identity/access.md, rel: uses}
 ---
 
 # Ory pinned surface
 
 The managed identity backend runs against self-hosted Ory Kratos and Ory Keto. What
-each owns, and why, is in the people design; this file holds the pinned versions and
+each owns, and why, is in the identity design; this file holds the pinned versions and
 the API surface the integration uses.
 
 ## Installed release services

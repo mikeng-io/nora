@@ -790,3 +790,10 @@ def test_recorded_reads_select_only_affected_tests(
     monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set())
     paths = selector.git_changed_paths(repo, "HEAD", include_worktree=True)
     assert selector.select(paths, repo) == [wanted]
+    if reader == "process":
+        # Compare below schema admission, where the selector uses the recorded reads.
+        usage = FixtureUsage.read(repo / RECORD_NAME, dep_hash(repo))
+        usage.reads[wanted].causes.clear()
+        state = selector._FixtureState(repo, usage)
+        monkeypatch.setattr(selector, "_fixture_state", lambda repo: state)
+        assert selector.select(paths, repo) == [wanted]

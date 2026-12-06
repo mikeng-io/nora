@@ -19,14 +19,14 @@ from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import TypeVar
+from typing import NamedTuple, TypeVar
 from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_NAME = ".testmondata"
 RECORD_NAME = ".fixture-usage.json"
 FixtureId = tuple[str, str, str]
-_READ_SCHEMA = 3
+_READ_SCHEMA = 4
 _ARTIFACT_PREFIX = "testmon-data"
 _HASH_KEY = "nora:dep_hash"
 _HEAD_KEY = "nora:head_sha"
@@ -221,12 +221,14 @@ def fetch(repo: Path) -> Path | None:
         return None
 
 
-def _repo_path(value: object, *, root: bool = False) -> str:
+def _repo_path(value: object, *, root: bool = False, runner: bool = False) -> str:
     if root and value == ".":
         return "."
     if not isinstance(value, str) or "\\" in value or "\0" in value:
         raise ValueError("Invalid repository path in fixture record")
-    forbidden = {"", ".", "..", ".git", ".venv", "site-packages"}
+    forbidden = {"", ".", ".."}
+    if not runner:
+        forbidden.update({".git", ".venv", "site-packages"})
     if forbidden.intersection(value.split("/")):
         raise ValueError("Invalid repository path in fixture record")
     return value
@@ -239,30 +241,62 @@ def _path(value: object) -> str:
     return path
 
 
+class RepoWideCause(NamedTuple):
+    event: str
+    program: str = ""
+    invocation: str = ""
+    file: str = ""
+
+    @classmethod
+    def decode(cls, value: object) -> RepoWideCause:
+        if (not isinstance(value, list) or len(value) != 4
+                or not all(isinstance(part, str) for part in value) or not value[0]):
+            raise ValueError("Malformed repo-wide cause")
+        event, program, invocation, file = value
+        if any(char in program for char in "/\\") or program in {".", ".."}:
+            raise ValueError("Invalid program in repo-wide cause")
+        if invocation.startswith("-m "):
+            if not all(part.isidentifier() for part in invocation[3:].split(".")):
+                raise ValueError("Invalid module in repo-wide cause")
+        elif invocation and invocation != "-c":
+            _repo_path(invocation, runner=True)
+        if file:
+            _repo_path(file)
+        return cls(event, program, invocation, file)
+
+
 @dataclass
 class RepoReads:
     listed: set[str] = field(default_factory=set)
     opened: set[str] = field(default_factory=set)
     repo_wide: bool = False
+    causes: set[RepoWideCause] = field(default_factory=set)
 
     def update(self, other: RepoReads) -> None:
         self.listed.update(other.listed)
         self.opened.update(other.opened)
         self.repo_wide |= other.repo_wide
+        self.causes.update(other.causes)
 
     def encode(self) -> list:
-        return [sorted(self.listed), sorted(self.opened), self.repo_wide]
+        return [
+            sorted(self.listed), sorted(self.opened), self.repo_wide,
+            [list(cause) for cause in sorted(self.causes)],
+        ]
 
     @classmethod
     def decode(cls, value: object) -> RepoReads:
-        if not isinstance(value, list) or len(value) != 3:
+        if not isinstance(value, list) or len(value) != 4:
             raise ValueError("Malformed recorded reads")
-        listed, opened, repo_wide = value
+        listed, opened, repo_wide, causes = value
         if not (isinstance(listed, list) and isinstance(opened, list)
-                and type(repo_wide) is bool):
+                and type(repo_wide) is bool and isinstance(causes, list)):
             raise ValueError("Malformed recorded read paths")
+        if repo_wide != bool(causes):
+            raise ValueError("Repo-wide mark and causes disagree")
         return cls({_repo_path(path, root=True) for path in listed},
-                   {_repo_path(path) for path in opened}, repo_wide)
+                   {_repo_path(path) for path in opened}, repo_wide,
+                   set(map(RepoWideCause.decode, causes)))
 
 
 def _hash(value: object) -> str:

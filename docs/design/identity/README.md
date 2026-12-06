@@ -1,19 +1,20 @@
 ---
 class: design
-subject: people, units and rooms, who Nora recognises and where she speaks with them
-owns: [people area, the parts and connections of identity, authority and rooms]
-area: people
+subject: identity and access, who Nora recognises, what they may do, and where she speaks with them
+owns: [identity area, "the parts and connections of identity, resources, access and rooms"]
+area: identity
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
 ---
 
-# People
+# Identity and access
 
-Nora recognises people, and she speaks in rooms. This area answers three
+Nora recognises identities, and she speaks in rooms. This area answers three
 questions before any pass runs: **who is this**, **what may they do here**, and
 **which room is this**. Cognition owns what she knows about them; this area owns
-who they are, where they are admitted and how a room is found.
+who they are, what exists to be admitted to, what they may do there and how a room
+is found.
 
 ## Parts
 
@@ -21,15 +22,16 @@ who they are, where they are admitted and how a room is found.
 |---|---|---|
 | **identity** | who a sender is: one identity, many platform accounts | [identity](identity.md) |
 | **linking** | how two accounts become one identity, only by both holders | [linking](linking.md) |
-| **authority** | who may talk to her, where, and who may change what | [authority](authority.md) |
+| **resources** | what access can be granted on: workspace, unit, space and room, in one registry | [resources](resources.md) |
+| **access** | one contract of who may do what on which resource: two roles in the file, fine-grained in the managed store | [access](access.md) |
 | **rooms** | the unit, room and conversation each message belongs to; how a room is addressed and listed | [rooms](rooms.md) |
 | **direct messages** | one person's private conversation across their accounts | [direct messages](direct-messages.md) |
 
 ## Connections
 
 Platform bridges report authenticated account observations. Identity resolves an
-account to an identity; authority decides what that identity may do in the room's
-scope; rooms place the message in its unit. The graph then holds a unit-scoped
+account to an identity; the resource registry places the room in its unit; access
+decides what that identity may do there. The graph then holds a unit-scoped
 entity for the identity ([graph](../cognition/graph.md)), and the engagement loop
 runs with the resolved sender, room and unit. Nothing downstream resolves a
 sender again from raw text.
@@ -50,6 +52,9 @@ another unit's understanding.
 - **One authoritative writer per fact.** Identity and grants come from one
   selected backend; an unavailable backend is unavailable, never a permissive or
   stale fallback.
+- **One access contract, two sizes.** The policy file holds listings of two roles,
+  the managed grant store any statement; a role listing is a fixed set of
+  statements, so both answer alike over the same resources.
 - **Refused and unable-to-check are different answers**, and neither authorises.
 - **The actor comes from the authenticated invocation**, never from a model
   argument or quoted text.
@@ -62,6 +67,7 @@ another unit's understanding.
 
 | part | owner |
 |---|---|
-| identity, linking, authority, admission | `people/` |
-| the room directory and the live policy it reads | `people/` |
+| identity, linking, access, admission | `people/` |
+| the resource registry, the room directory and the live policy they read | `people/` |
+| the access model's terms | `domain/management.py` |
 | the graph's unit-scoped entities for identities | `memory/` |
