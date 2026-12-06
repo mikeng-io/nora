@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import math
+from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import cache
@@ -15,7 +16,7 @@ from unittest.mock import patch
 
 from scripts import affected_tests as selector
 from scripts.fixture_record import FixtureUsage
-from scripts.testmon_record import dep_hash
+from scripts.testmon_record import RepoWideCause, dep_hash
 
 
 @contextmanager
@@ -104,6 +105,30 @@ def measure(
     }
 
 
+def _cause_rows(durations: dict[str, float], usage: FixtureUsage) -> list[dict]:
+    tests: dict[RepoWideCause, list[str]] = defaultdict(list)
+    for path, reads in usage.reads.items():
+        for cause in reads.causes:
+            tests[cause].append(path)
+    costs = {path: cost for path, cost in durations.items() if path not in usage.deselected}
+    total = math.fsum(costs.values())
+    rows = []
+    for cause, paths in sorted(tests.items()):
+        if missing := set(paths) - costs.keys() - usage.deselected:
+            raise ValueError("Missing duration for repo-wide tests: " + ", ".join(sorted(missing)))
+        seconds = math.fsum(costs.get(path, 0) for path in paths)
+        rows.append({
+            "cause": cause._asdict(),
+            "files": sorted(paths),
+            "seconds": seconds,
+            "suite_pct": 100 * seconds / total,
+            "only_cause_seconds": math.fsum(
+                costs.get(path, 0) for path in paths if usage.reads[path].causes == {cause}
+            ),
+        })
+    return rows
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--durations", type=Path, required=True)
@@ -115,7 +140,10 @@ def main(argv: list[str] | None = None) -> int:
         durations = _read_durations(args.durations, args.sha256)
         data = _pinned_bytes(args.fixture_usage, args.fixture_sha256)
         usage = FixtureUsage.decode(json.loads(data), dep_hash(selector.ROOT))
-        report = measure(selector.ROOT, durations, usage)
+        report = {
+            **measure(selector.ROOT, durations, usage),
+            "repo_wide_causes": _cause_rows(durations, usage),
+        }
     except (AttributeError, KeyError, OSError, TypeError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(report))

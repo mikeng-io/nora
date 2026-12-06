@@ -138,5 +138,159 @@
     "old": "                if state is not None and state.unattributed:\n                    return ALL",
     "new": "                if False:\n                    return ALL",
     "target": "tests/unit/test_affected_selection.py::test_unattributed_repo_read_forces_all"
+  },
+  {
+    "name": "a child process cause records the program basename",
+    "file": "scripts/fixture_record.py",
+    "old": "    return os.path.basename(os.fsdecode(program))",
+    "new": "    return os.fsdecode(program)",
+    "target": "tests/unit/test_fixture_record.py::test_git_process_cause_names_its_program_and_starter"
+  },
+  {
+    "name": "a process cause records its nearest repository caller",
+    "file": "scripts/fixture_record.py",
+    "old": "                return RepoWideCause(event, program, invocation, relative)",
+    "new": "                return RepoWideCause(event, program, invocation)",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[module]"
+  },
+  {
+    "name": "a Python process cause records the module invocation",
+    "file": "scripts/fixture_record.py",
+    "old": "                    return f\"-m {module}\"",
+    "new": "                    return \"\"",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[module]"
+  },
+  {
+    "name": "a Python process cause recognizes an attached module name",
+    "file": "scripts/fixture_record.py",
+    "old": "            if option.startswith(\"m\"):",
+    "new": "            if option == \"m\":",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[attached-module]"
+  },
+  {
+    "name": "a Python process cause records a script relative to the child cwd",
+    "file": "scripts/fixture_record.py",
+    "old": "                return self._script_path(arg, cwd)",
+    "new": "                return \"\"",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[script]"
+  },
+  {
+    "name": "a Python process cause keeps only the command switch",
+    "file": "scripts/fixture_record.py",
+    "old": "                return \"-c\"",
+    "new": "                return \"\"",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[command]"
+  },
+  {
+    "name": "a Python process cause omits a script outside the repository",
+    "file": "scripts/fixture_record.py",
+    "old": "        return path if path and path != \".\" and \"\\\\\" not in path else \"\"",
+    "new": "        return path or name",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[outside-script]"
+  },
+  {
+    "name": "a Python process cause discards extra command arguments",
+    "file": "scripts/fixture_record.py",
+    "old": "                return \"-c\"",
+    "new": "                return os.fsdecode(argv[-1])",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[command]"
+  },
+  {
+    "name": "a process cause discards environment values",
+    "file": "scripts/fixture_record.py",
+    "old": "            invocation = self._python_invocation(argv, cwd)",
+    "new": "            invocation = self._python_invocation(argv, cwd)\n            if event == \"subprocess.Popen\" and process[3]:\n                invocation += process[3].get(\"PRIVATE_VALUE\", \"\")",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[module]"
+  },
+  {
+    "name": "an opaque walk records its audit event",
+    "file": "scripts/fixture_record.py",
+    "old": "        if event == \"os.fwalk\":\n            self._note(event)",
+    "new": "        if event == \"os.fwalk\":\n            self._note(\"os.scandir\")",
+    "target": "tests/unit/test_fixture_record.py::test_fwalk_cause_names_its_event_and_starter"
+  },
+  {
+    "name": "a child started outside the repository adds no mark or cause",
+    "file": "scripts/fixture_record.py",
+    "old": "                if self._relative(cwd if cwd is not None else \".\") is None:",
+    "new": "                if False:",
+    "target": "tests/unit/test_fixture_record.py::test_process_outside_repo_leaves_no_repo_wide_mark_or_cause"
+  },
+  {
+    "name": "worker output carries repo-wide causes to the controller",
+    "file": "scripts/fixture_record.py",
+    "old": "                usage.merge(self.usage, workers=True)",
+    "new": "                self.usage.reads.clear()\n                usage.merge(self.usage, workers=True)",
+    "target": "tests/unit/test_fixture_record.py::test_xdist_worker_creation_and_probes_are_runner_io"
+  },
+  {
+    "name": "the record refuses a repo-wide mark without a cause",
+    "file": "scripts/testmon_record.py",
+    "old": "        if repo_wide != bool(causes):",
+    "new": "        if not repo_wide and causes:",
+    "target": "tests/unit/test_testmon_record.py::test_read_rejects_repo_wide_test_without_a_cause"
+  },
+  {
+    "name": "the record refuses a cause without a repo-wide mark",
+    "file": "scripts/testmon_record.py",
+    "old": "        if repo_wide != bool(causes):",
+    "new": "        if repo_wide and not causes:",
+    "target": "tests/unit/test_testmon_record.py::test_read_rejects_cause_without_a_repo_wide_mark"
+  },
+  {
+    "name": "the shard merge keeps causes from both records for a shared fixture",
+    "file": "scripts/testmon_record.py",
+    "old": "        ours.setdefault(owner, RepoReads()).update(reads)",
+    "new": "        ours.setdefault(owner, reads)",
+    "target": "tests/unit/test_testmon_record.py::test_shard_merge_folds_the_causes_of_shared_fixtures_and_conftests"
+  },
+  {
+    "name": "a test inherits the repo-wide cause of a fixture from another shard",
+    "file": "scripts/testmon_record.py",
+    "old": "            reads.update(self.fixture_reads[fixture])",
+    "new": "            pass",
+    "target": "tests/unit/test_testmon_record.py::test_shard_merge_folds_the_causes_of_shared_fixtures_and_conftests"
+  },
+  {
+    "name": "a test inherits the repo-wide cause of a conftest from another shard",
+    "file": "scripts/testmon_record.py",
+    "old": "                reads.update(self.conftest_reads[conftest])",
+    "new": "                pass",
+    "target": "tests/unit/test_testmon_record.py::test_shard_merge_folds_the_causes_of_shared_fixtures_and_conftests"
+  },
+  {
+    "name": "selection uses the repo-wide mark independently of its diagnostic causes",
+    "file": "scripts/affected_tests.py",
+    "old": "            if reads.repo_wide:",
+    "new": "            if reads.repo_wide and reads.causes:",
+    "target": "tests/unit/test_affected_selection.py::test_recorded_reads_select_only_affected_tests[repo-wide]"
+  },
+  {
+    "name": "the report lists every test file for each cause",
+    "file": "scripts/selection_report.py",
+    "old": "            \"files\": sorted(paths),",
+    "new": "            \"files\": sorted(paths)[:1],",
+    "target": "tests/unit/test_selection_report.py::test_report_sums_shared_and_exclusive_costs_for_each_repo_wide_cause"
+  },
+  {
+    "name": "the report sums each cause including files shared with other causes",
+    "file": "scripts/selection_report.py",
+    "old": "        seconds = math.fsum(costs.get(path, 0) for path in paths)",
+    "new": "        seconds = math.fsum(costs.get(path, 0) for path in paths if len(usage.reads[path].causes) == 1)",
+    "target": "tests/unit/test_selection_report.py::test_report_sums_shared_and_exclusive_costs_for_each_repo_wide_cause"
+  },
+  {
+    "name": "the report uses the whole suite as the denominator of each cause",
+    "file": "scripts/selection_report.py",
+    "old": "            \"suite_pct\": 100 * seconds / total,",
+    "new": "            \"suite_pct\": 100.0,",
+    "target": "tests/unit/test_selection_report.py::test_report_sums_shared_and_exclusive_costs_for_each_repo_wide_cause"
+  },
+  {
+    "name": "the report charges exclusive seconds only to files with one cause",
+    "file": "scripts/selection_report.py",
+    "old": "                costs.get(path, 0) for path in paths if usage.reads[path].causes == {cause}",
+    "new": "                costs.get(path, 0) for path in paths",
+    "target": "tests/unit/test_selection_report.py::test_report_sums_shared_and_exclusive_costs_for_each_repo_wide_cause"
   }
 ]
