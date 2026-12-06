@@ -24,6 +24,7 @@ from nora.memory.adapters.tools.shared import (
     _ROLLUP_NONE,
     _ROLLUP_OFF,
     _ROLLUP_SUBJECT,
+    _ROLLUP_UNAVAILABLE,
     _ROLLUP_UNLABELLED,
     _ROLLUP_WITHHELD,
 )
@@ -212,7 +213,7 @@ def _separate_unavailable_windows(c):
         _record(c.metrics, "rollup_read", "unavailable", kind=c.kind, reason="revoked_input")
         return {
             "status": "unavailable", "through": c.through,
-            "unavailable_windows": c.unavailable,
+            "unavailable_windows": c.unavailable, "note": _ROLLUP_UNAVAILABLE,
         }
     return None
 

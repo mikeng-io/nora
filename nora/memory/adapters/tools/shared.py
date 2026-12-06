@@ -52,6 +52,11 @@ _ROLLUP_MORE = (
     "A note cites a row by its kind, subject, from and to."
 )
 
+_ROLLUP_UNAVAILABLE = (
+    "The rows for the stretches in `unavailable_windows` rest on history that is no "
+    "longer available. Say you can't read those stretches; do not guess what they held."
+)
+
 _ROLLUP_UNLABELLED = (
     "An unlabelled place is not a guess about where: say it was somewhere not yet named."
 )
