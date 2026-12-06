@@ -413,6 +413,32 @@ def test_the_unjoined_by_own_sql_set_is_not_hand_maintained() -> None:
     )
 
 
+def _messages_columns(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Attribute) and node.attr == "c"
+            and isinstance(node.value, ast.Name) and node.value.id == "MESSAGES")
+
+
+def _reads_messages(tree: ast.Module) -> bool:
+    """`MESSAGES.c.<column>`, or a column read through a bound alias (`m = MESSAGES.c`)."""
+    aliases = {target.id for node in ast.walk(tree)
+               if isinstance(node, ast.Assign) and _messages_columns(node.value)
+               for target in node.targets if isinstance(target, ast.Name)}
+    return any(
+        isinstance(node, ast.Attribute) and (
+            _messages_columns(node.value)
+            or (isinstance(node.value, ast.Name) and node.value.id in aliases)
+        )
+        for node in ast.walk(tree)
+    )
+
+
+def test_a_messages_alias_counts_only_when_a_column_is_read_through_it() -> None:
+    bound = "m = MESSAGES.c\n"
+    assert not _reads_messages(ast.parse(bound))
+    assert _reads_messages(ast.parse(bound + "stmt = select(m.body)\n"))
+    assert _reads_messages(ast.parse("stmt = select(MESSAGES.c.body)\n"))
+
+
 @pytest.mark.parametrize("rel,reason", sorted(_UNJOINED_BY_OWN_SQL.items()))
 def test_the_unjoined_builders_are_still_unjoined_and_still_say_so(
     rel: str, reason: str,
@@ -442,17 +468,7 @@ def test_the_unjoined_builders_are_still_unjoined_and_still_say_so(
     source = _source(rel)
     tree = ast.parse(source)
 
-    def _messages_columns(node: ast.AST) -> bool:
-        return (isinstance(node, ast.Attribute) and node.attr == "c"
-                and isinstance(node.value, ast.Name) and node.value.id == "MESSAGES")
-
-    # `MESSAGES.c.<column>`, or the column set bound to a name (`m = MESSAGES.c`).
-    reads_messages = any(
-        (isinstance(node, ast.Attribute) and _messages_columns(node.value))
-        or (isinstance(node, ast.Assign) and _messages_columns(node.value))
-        for node in ast.walk(tree)
-    )
-    assert reads_messages, (
+    assert _reads_messages(tree), (
         f"{rel} no longer selects from MESSAGES — delete its "
         f"_UNJOINED_BY_OWN_SQL entry rather than leaving a module the gate "
         f"silently checks nothing about"
