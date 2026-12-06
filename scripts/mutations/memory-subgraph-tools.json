@@ -99,8 +99,8 @@
  },
  {
   "name": "a read rechecks row visibility after an earlier search",
-  "file": "nora/memory/adapters/retrieval_scope.py",
-  "old": "        row.exposure != \"operator\",\n",
+  "file": "nora/memory/adapters/query_engine_session.py",
+  "old": "        if image.get(\"exposure\") == \"operator\" and self._authority != \"operator\":\n            return False\n",
   "new": "",
   "target": "tests/infra/test_graph_read_tools.py::test_read_rechecks_visibility_when_a_previous_search_showed_the_row"
  },

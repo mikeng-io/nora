@@ -9,15 +9,15 @@
   {
     "name": "PR #622 review: message_facts' main select actually excludes a hidden message from the daybook/tie/response rollups",
     "file": "nora/infra/sql/rollups.py",
-    "old": "            .where(\n                self._in_rooms(unit.rooms),\n                MESSAGES.c.id <= mark.message_id,\n                MESSAGES.c.hidden_at.is_(None),\n            )\n",
-    "new": "            .where(\n                self._in_rooms(unit.rooms),\n                MESSAGES.c.id <= mark.message_id,\n            )\n",
+    "old": "            .where(\n                self._in_rooms(unit.rooms),\n                MESSAGES.c.id <= mark.message_id,\n                MESSAGES.c.hidden_at.is_(None),\n                graph_visible(MESSAGES, unit=unit.unit),\n            )\n",
+    "new": "            .where(\n                self._in_rooms(unit.rooms),\n                MESSAGES.c.id <= mark.message_id,\n                graph_visible(MESSAGES, unit=unit.unit),\n            )\n",
     "target": "tests/integration/test_rollup_builds.py::test_a_forgotten_persons_message_is_no_longer_a_reply_target_in_the_tie_rollup"
   },
   {
     "name": "PR #622 review: message_facts' quoted-message join actually excludes a hidden quoted message from the tie rollup's reply count",
     "file": "nora/infra/sql/rollups.py",
-    "old": "                quoted.c.id <= mark.message_id,\n                quoted.c.hidden_at.is_(None),\n            )))",
-    "new": "                quoted.c.id <= mark.message_id,\n            )))",
+    "old": "                quoted.c.id <= mark.message_id,\n                quoted.c.hidden_at.is_(None),\n                graph_visible(quoted, unit=unit.unit),\n            )))",
+    "new": "                quoted.c.id <= mark.message_id,\n                graph_visible(quoted, unit=unit.unit),\n            )))",
     "target": "tests/integration/test_rollup_builds.py::test_a_forgotten_persons_message_is_no_longer_a_reply_target_in_the_tie_rollup"
   },
   {

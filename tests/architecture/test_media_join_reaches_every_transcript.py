@@ -442,12 +442,14 @@ def test_the_unjoined_builders_are_still_unjoined_and_still_say_so(
     source = _source(rel)
     tree = ast.parse(source)
 
+    def _messages_columns(node: ast.AST) -> bool:
+        return (isinstance(node, ast.Attribute) and node.attr == "c"
+                and isinstance(node.value, ast.Name) and node.value.id == "MESSAGES")
+
+    # `MESSAGES.c.<column>`, or the column set bound to a name (`m = MESSAGES.c`).
     reads_messages = any(
-        isinstance(node, ast.Attribute)
-        and isinstance(node.value, ast.Attribute)
-        and isinstance(node.value.value, ast.Name)
-        and node.value.value.id == "MESSAGES"
-        and node.value.attr == "c"
+        (isinstance(node, ast.Attribute) and _messages_columns(node.value))
+        or (isinstance(node, ast.Assign) and _messages_columns(node.value))
         for node in ast.walk(tree)
     )
     assert reads_messages, (

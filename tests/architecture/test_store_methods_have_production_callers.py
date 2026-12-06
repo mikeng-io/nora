@@ -397,6 +397,9 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "current",
         # Registration protocols share resolver names with the implementations.
         "conversation", "person_id", "platform", "rooms", "subject_id_for",
+        # The registration protocol's `unit` shares the name with
+        # `SqlGraphRead.unit` (nora/memory/adapters/query_engine_session.py).
+        "unit",
         # `SqlBrowserTabStore.bind` shares the name with the playback's
         # `Playback.bind` (nora/subject/recorded_services.py).
         "bind",
