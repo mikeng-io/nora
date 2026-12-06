@@ -158,6 +158,14 @@ class _Inventory:
                 "selected": sorted({self._file(item) for item in session.items}),
                 "deselected": sorted(self.deselected),
             }, record)
+        # Tests start pytest themselves; those runs must not load or feed this inventory.
+        os.environ.pop(INVENTORY_ENV, None)
+        plugins = [name for name in os.environ.get("PYTEST_PLUGINS", "").split(",")
+                   if name and name != __name__]
+        if plugins:
+            os.environ["PYTEST_PLUGINS"] = ",".join(plugins)
+        else:
+            os.environ.pop("PYTEST_PLUGINS", None)
 
 
 def pytest_configure(config: pytest.Config) -> None:

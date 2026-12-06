@@ -146,9 +146,14 @@ def test_the_automatic_level_runs_the_affected_level_guards():
 
 
 def test_the_inventory_comes_from_pytests_own_deselection_in_that_run(tmp_path):
+    """Workers record their own deselection; a pytest a test starts inherits none of it."""
     project = tmp_path / "project"
     project.mkdir()
-    (project / "test_kept.py").write_text("def test_kept():\n    pass\n")
+    (project / "test_kept.py").write_text(
+        "import os\n\ndef test_kept():\n"
+        "    assert 'NORA_SHARD_INVENTORY' not in os.environ\n"
+        "    assert 'PYTEST_PLUGINS' not in os.environ\n",
+    )
     (project / "test_marked.py").write_text(
         "import pytest\n\npytestmark = pytest.mark.network\n\ndef test_marked():\n    pass\n",
     )
