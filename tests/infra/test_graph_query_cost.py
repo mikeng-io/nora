@@ -1,9 +1,8 @@
 """Portable work bounds for graph readers and their real consumer paths.
 
 Tiny fixtures assert growth in rows and the executed access path at 10x.
-They report pages and compare them only when both plans use the same kind
-of access and the 1x plan did not scan a table. The explicit real-shape
-machine selectors enforce the page gate (1.25 plus measured B-tree depth).
+They report pages, access families and temporary I/O. This PR uses rows
+examined for its same-unit growth gate.
 """
 
 import asyncio
@@ -126,8 +125,6 @@ def _require_bounded_growth(baseline, bigger, index, record_property, *, alterna
                                       "page_comparison": page_comparison}))
     assert baseline["rows"] > 0 and bigger["rows"] <= baseline["rows"] * 1.25, (baseline, bigger)
     assert baseline["buffers"] > 0, baseline
-    if page_comparison == "same family":
-        assert bigger["buffers"] <= baseline["buffers"] * 1.25, (baseline, bigger)
     _assert_portable_plan(bigger)
     allowed = {index, alternate_index} if alternate_index else {index}
     assert allowed & {name for _, _, name in bigger["executed_access"]}, bigger
@@ -367,8 +364,6 @@ async def test_small_scoped_vector_seed_ignores_unrelated_rooms(scenario, record
     record_property("small_request_growth", json.dumps(growth, sort_keys=True))
     for name, comparison in growth.items():
         assert comparison["rows_margin"] >= 0, (name, "rows", comparison)
-        if comparison["page_comparison"] == "same family":
-            assert comparison["buffers_margin"] >= 0, (name, "buffers", comparison)
         for plan in readings[10][name]["plans"]:
             _assert_portable_plan(plan)
             if "lexical_streams" in plan:

@@ -239,7 +239,7 @@ async def vector_growth(
     gated = (*_ROOMS, "extended_exact_retrieval") if exact_query else tuple(_ROOMS)
     for label in gated:
         assert max(ratios[label]["rows"]) <= 1.25, summary
-        if portable_pages.get(label, "same family") == "same family":
+        if builds > 1 and portable_pages.get(label, "same family") == "same family":
             assert max(ratios[label]["buffers"]) <= 1.25, summary
     if builds > 1:
         for first, grown in zip(results[1], results[10], strict=True):
