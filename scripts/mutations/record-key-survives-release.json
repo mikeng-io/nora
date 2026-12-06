@@ -1,0 +1,58 @@
+[
+  {
+    "name": "the key leaves out the project's own version",
+    "file": "scripts/testmon_record.py",
+    "old": "    scrub_version(name, doc)\n    return hashlib.sha256(b\"toml\\0\" + repr(doc).encode()).digest()",
+    "new": "    return hashlib.sha256(b\"toml\\0\" + repr(doc).encode()).digest()",
+    "target": "tests/unit/test_testmon_record.py::test_a_release_bump_keeps_the_dependency_key"
+  },
+  {
+    "name": "a record made before a release commit is admitted after it",
+    "file": "scripts/testmon_record.py",
+    "old": "    scrub_version(name, doc)\n    return hashlib.sha256(b\"toml\\0\" + repr(doc).encode()).digest()",
+    "new": "    return hashlib.sha256(b\"toml\\0\" + repr(doc).encode()).digest()",
+    "target": "tests/unit/test_testmon_selection.py::test_a_record_made_before_a_release_commit_still_selects_after_it"
+  },
+  {
+    "name": "only the nora package's lock version leaves the key",
+    "file": "scripts/testmon_record.py",
+    "old": "                      if isinstance(package, dict) and package.get(\"name\") == \"nora\"), None)",
+    "new": "                      if isinstance(package, dict)), None)",
+    "target": "tests/unit/test_testmon_record.py::test_any_other_input_change_moves_the_dependency_key[locked-dependency-version]"
+  },
+  {
+    "name": "every pyproject field outside the version stays in the key",
+    "file": "scripts/testmon_record.py",
+    "old": "    return hashlib.sha256(b\"toml\\0\" + repr(doc).encode()).digest()",
+    "new": "    return hashlib.sha256(b\"toml\\0\" + repr(doc.get(\"project\", doc)).encode()).digest()",
+    "target": "tests/unit/test_testmon_record.py::test_any_other_input_change_moves_the_dependency_key[pytest-option]"
+  },
+  {
+    "name": "the lock stays in the key",
+    "file": "scripts/testmon_record.py",
+    "old": "    for name in (\"uv.lock\", \"pyproject.toml\"):\n        digest.update(_input_digest(repo, name))",
+    "new": "    for name in (\"pyproject.toml\",):\n        digest.update(_input_digest(repo, name))",
+    "target": "tests/unit/test_testmon_record.py::test_any_other_input_change_moves_the_dependency_key[locked-dependency-version]"
+  },
+  {
+    "name": "the Python minor version stays in the key",
+    "file": "scripts/testmon_record.py",
+    "old": "    digest.update(_minor(platform.python_version()).encode())",
+    "new": "    digest.update(b\"\")",
+    "target": "tests/unit/test_testmon_record.py::test_another_python_minor_moves_the_dependency_key"
+  },
+  {
+    "name": "an unparseable input is keyed by its bytes",
+    "file": "scripts/testmon_record.py",
+    "old": "        return hashlib.sha256(b\"bytes\\0\" + raw).digest()",
+    "new": "        return hashlib.sha256(b\"bytes\\0\").digest()",
+    "target": "tests/unit/test_testmon_record.py::test_an_unparseable_input_is_keyed_by_its_bytes"
+  },
+  {
+    "name": "the release check finds pyproject's version through the shared code",
+    "file": "scripts/testmon_record.py",
+    "old": "        table = doc.get(\"project\")",
+    "new": "        table = doc.get(\"tool\")",
+    "target": "tests/architecture/test_ci_plan.py::test_a_real_release_diff_is_eligible"
+  }
+]
