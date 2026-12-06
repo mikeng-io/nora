@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION, REGISTRY
 from nora.memory.adapters.query_engine_rows import (
+    ROUTE_UNIT,
     GraphReadError,
     RowRoute,
     live_route_statement,
@@ -58,11 +59,11 @@ async def adjacent_structure(
     ).subquery()
     # Each endpoint has at most one route in this unit. Keep the unique-key
     # probe correlated so a plan cannot substitute a full registry hash join.
-    route = live_route_statement(unit).where(REGISTRY.c.id == wanted.c.key).limit(1).lateral()
+    route = live_route_statement().where(REGISTRY.c.id == wanted.c.key).limit(1).lateral()
     statement = sa.select(*route.c, wanted.c.edge_candidate, wanted.c.key).select_from(
         wanted.join(route, sa.true()),
     )
-    records = (await conn.execute(statement)).all()
+    records = (await conn.execute(statement, {ROUTE_UNIT.key: unit})).all()
     edge_ids = tuple(sorted(row.key for row in records if row.edge_candidate))
     routes, versions = live_route_values(records)
     return edge_ids, routes, versions

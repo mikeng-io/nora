@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import batched, islice
+from itertools import islice
 from typing import Any, cast
 
 import sqlalchemy as sa
@@ -24,6 +24,7 @@ from nora.memory.adapters.query_engine_reuse import Admitted as _Admitted
 from nora.memory.adapters.query_engine_reuse import RetrievalReadReuse
 from nora.memory.adapters.query_engine_review import review_pages
 from nora.memory.adapters.query_engine_rows import (
+    ROUTE_UNIT,
     GraphReadError,
     RowRoute,
     live_route_statement,
@@ -74,6 +75,7 @@ class _Audience:
 
 
 class SqlGraphRead:
+    _lazy_vector_confirmation = True
     def __init__(
         self,
         conn: AsyncConnection,
@@ -369,6 +371,7 @@ class SqlGraphRead:
                     )
                     visible, incomplete = await self._confirm_search(
                         ids, limit=None if exhausted else cap,
+                        stop_at_slots=exhausted and self._lazy_vector_confirmation,
                     )
                     if remaining and not incomplete and len(visible) < cap:
                         later, incomplete = await self._confirm_search(remaining, limit=cap)
@@ -384,7 +387,7 @@ class SqlGraphRead:
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         if operation == "lexical" and exhausted:
-            return GraphReadResult("partial", visible, GraphStop("lexical", "lexical_breadth"))
+            return GraphReadResult("partial", visible, GraphStop("lexical", "breadth"))
         if incomplete:
             return GraphReadResult("partial", visible, GraphStop("revisions", "revision_hops"))
         if operation == "vector" and (not exhausted or len(visible) >= self._budget.rows):
@@ -402,11 +405,15 @@ class SqlGraphRead:
         return GraphReadResult("ok", visible)
 
     async def _confirm_search(
-        self, ids: tuple[str, ...], *, limit: int | None = None,
+        self, ids: tuple[str, ...], *, limit: int | None = None, stop_at_slots: bool = False,
     ) -> tuple[tuple[GraphRow, ...], bool]:
         target = self._budget.rows if limit is None else limit
         confirmed: dict[str, GraphRow] = {}
-        for batch in batched(ids, self._budget.candidates):
+        pending = iter(ids)
+        # Confirm in ranked order until slots fill, skipping denied or duplicate heads.
+        while batch := tuple(islice(
+            pending, target - len(confirmed) if stop_at_slots else self._budget.candidates,
+        )):
             rows = await self._open(batch, "structure")
             roots = {row.graph_id: row for row, _ in rows if not row.deleted_source}
             visible, incomplete = await self._resolve_from(roots, False)
@@ -522,8 +529,9 @@ class SqlGraphRead:
         standing = standing_candidates(self._unit, rooms, cap + 1) if rooms is not None else None
         if standing is not None and self._time.system_at is None:
             targets = selected.union_all(standing)
-            query = live_route_statement(self._unit).where(REGISTRY.c.id.in_(targets))
-            routes, versions = live_route_values(await self._conn.execute(query))
+            query = live_route_statement().where(REGISTRY.c.id.in_(targets))
+            rows = await self._conn.execute(query, {ROUTE_UNIT.key: self._unit})
+            routes, versions = live_route_values(rows)
             ids = tuple(sorted((key for key, route in routes.items() if route.kind == "entity"),
                                reverse=True))
             opened = tuple(sorted(

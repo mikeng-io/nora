@@ -1,5 +1,6 @@
 """Parity for a deterministic audience subgraph from the pre-engine reader."""
 
+import asyncio
 import json
 from dataclasses import replace
 from datetime import timedelta
@@ -8,14 +9,33 @@ from unittest.mock import patch
 
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
 from nora.domain.lineage import ROW, Lineage, message
-from nora.infra.sql.cognitive_graph_schema import CLAIM, FORGET_REQUEST, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import CLAIM, FORGET_REQUEST, GRAPH_SEARCH, REGISTRY
+from nora.memory import wire
+from nora.memory.adapters.query_engine_rows import _KIND_TABLES, ROUTE_UNIT, live_route_statement
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_store import SqlRetrieval, _EngineRetrieval
-from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, GraphStop
+from nora.memory.domain.query_engine import (
+    EXACT_VECTOR_SCOPE_ROWS,
+    GraphReadBudget,
+    GraphReadTime,
+    GraphStop,
+)
+from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
+from nora.policy import Conversation
+from tests.fixtures.graph_query_measurements import _statement_count
 from tests.fixtures.graph_query_provenance import graph_query_provenance as graph_query_provenance
+from tests.fixtures.graph_query_shapes import cluster_foreground_vectors, seed_ann_probe
+from tests.fixtures.graph_query_vector_probe import (
+    _measure_vector_plan,
+    assert_vector_confirmation_equal,
+)
+from tests.infra.test_item_registration import _registration
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
@@ -111,6 +131,141 @@ async def test_graph_query_audience_golden_parity(scenario, record_property):
     assert result == json.loads(_EXPECTED.read_text())
     with patch.object(SqlGraphRead, "reuse_retrieval_work", lambda _: None):
         assert result == await _audience_readings(scenario)
+
+
+def test_cached_live_route_template_compiles_like_fresh_for_all_routes():
+    routes = (*_KIND_TABLES, *ITEM_SOURCES, *AGGREGATE_FAMILIES)
+    cached = live_route_statement()
+    fresh = live_route_statement.__wrapped__()
+    assert cached is live_route_statement() and cached is not fresh
+    assert live_route_statement.cache_info().maxsize == 1
+    assert cached._generate_cache_key().key == fresh._generate_cache_key().key
+    for route in routes:
+        selector = REGISTRY.c.table_name == route
+        first, second = (
+            statement.where(selector).compile(dialect=postgresql.dialect())
+            for statement in (cached, fresh)
+        )
+        for unit in (UNIT, "generated-other-unit"):
+            values = {ROUTE_UNIT.key: unit}
+            assert str(first) == str(second), route
+            assert first.construct_params(values) == second.construct_params(values), route
+    assert routes and len(set(routes)) == len(routes)
+
+
+async def test_shared_live_route_template_keeps_concurrent_units_separate(scenario):
+    other_room, other_unit = "generated-other-room", "generated-other-unit"
+    conversation = Conversation(
+        "signal", frozenset({other_room}), frozenset({PERSON}), primary_id=other_room,
+        unit=other_unit,
+    )
+    scenario.policy = replace(
+        scenario.policy,
+        conversations=(*scenario.policy.conversations, conversation),
+        _by_id={**scenario.policy._by_id, ("signal", other_room): conversation},
+    )
+    key = "generated-shared-graph-key"
+    await scenario.item(key, "Generated first unit evidence")
+    await scenario.graph.create(CLAIM, claim_values(
+        key, unit=other_unit, origin_room=other_room,
+        content={"text": "Generated second unit evidence"},
+    ))
+    reader = scenario.service()._reader
+    assert isinstance(reader, SqlRetrieval)
+
+    async def read_text(room):
+        async with reader.open_retrieval(room, frozenset(), None, BOUNDS, AT) as read:
+            row, = await read.load({key: 0}, frozenset())
+        return str(row.content)
+
+    first, second = "Generated first unit evidence", "Generated second unit evidence"
+    first_warm = await read_text(READ)
+    assert first in first_warm
+    warm_cache = live_route_statement.cache_info()
+    sibling = replace(READ, conversation_id=other_room, expected_unit=other_unit)
+    a, b = await asyncio.gather(read_text(READ), read_text(sibling))
+    assert first in a and second not in a
+    assert second in b and first not in b
+    current_cache = live_route_statement.cache_info()
+    assert current_cache.currsize == 1 and current_cache.hits > warm_cache.hits
+
+
+async def test_warm_live_route_template_honours_a_forget_between_reads(scenario):
+    key = "generated-forgotten-route"
+    await scenario.item(key)
+    reader = scenario.service()._reader
+    assert isinstance(reader, SqlRetrieval)
+    intake = wire.memory_intake(scenario.engine, _registration())
+    args = READ, frozenset(), None, BOUNDS, AT
+    async with reader.open_retrieval(*args) as read:
+        assert (await read.resolve_exact_seeds((key,))).ids == (key,)
+    warmed = live_route_statement.cache_info()
+    await intake.forget(unit=UNIT, author=PERSON, targets=(key,), at=AT)
+    async with reader.open_retrieval(*args) as read:
+        current = await read.resolve_exact_seeds((key,))
+    assert current.ids == () and current.cause is None, current
+    assert live_route_statement.cache_info().hits > warmed.hits
+
+
+async def test_approximate_vector_confirms_ranked_golden_candidates_until_slots_fill(
+    scenario, record_property,
+):
+    await _seed_audience(scenario)
+    vector = [1.0, *([0.0] * 2047)]
+    eligible = [1.0, 0.003, *([0.0] * 2046)]
+    total = EXACT_VECTOR_SCOPE_ROWS + 20
+    async with scenario.engine.begin() as conn:
+        for key, embedding in (("generated-dm", vector), ("generated-message", eligible)):
+            written = await conn.scalar(sa.update(GRAPH_SEARCH).where(
+                GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.graph_id == key,
+            ).values(embedding=embedding, embedding_model="fixture-model").returning(
+                GRAPH_SEARCH.c.graph_id,
+            ))
+            assert written == key
+        await seed_ann_probe(conn, UNIT, PERSON, nearer=0, total=total, embeddings=False)
+        await cluster_foreground_vectors(conn, UNIT, total=total)
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    lineage = LineagePolicy.from_policy(scenario.policy, access=access)
+    graph = wire.graph_query_engine(scenario.engine, access, lineage)
+    budget = GraphReadBudget(20, 128, 4, 20, 1, 12)
+    async with graph.open_audience(READ, frozenset(), GraphReadTime(AT), budget) as read:
+        with (
+            patch.object(read, "_open", wraps=read._open) as confirm,
+            _statement_count(scenario.engine) as statements,
+        ):
+            result = await read.vector(vector, "fixture-model")
+        opened = tuple(key for call in confirm.await_args_list for key in call.args[0])
+        plan = await _measure_vector_plan(read, statements)
+        record_property("golden_vector_confirmation", json.dumps(plan | {"confirmed_ids": opened}))
+        assert "idx_graph_search_embedding_256" in plan["indexes"], plan
+        assert result.status == "ok"
+        assert tuple(row.graph_id for row in result.values) == ("generated-message",)
+        # The closest row passes SQL's shortlist filter but fails full audience
+        # admission. Its denial consumes no slot and no lower row is opened.
+        assert opened == ("generated-dm", "generated-message")
+        await assert_vector_confirmation_equal(read, result, vector, "fixture-model")
+
+
+async def test_graph_lexical_audience_golden_agrees_with_pre_engine_search(scenario):
+    query = "zebra quartz harmonica needle"
+    for index in range(144):
+        await scenario.item(f"golden-lexical-filler:{index}", "ordinary synthetic filler note",
+                            at=AT - timedelta(days=2))
+    await scenario.item("golden-late-lexical", query)
+    # All rows here are public in the same unit. The pre-engine text seed
+    # selects across that scope by pg_trgm similarity, before limiting.
+    async with scenario.engine.connect() as conn:
+        golden = tuple(await conn.scalars(sa.text("""
+            SELECT graph_id FROM graph_search WHERE unit=:unit AND text % :query
+            ORDER BY similarity(text, :query) DESC, graph_id LIMIT 1
+        """), {"unit": UNIT, "query": query}))
+        later = await conn.scalar(sa.text("""
+            SELECT count(*) FROM graph_search WHERE unit=:unit AND occurred_at < :at
+        """), {"unit": UNIT, "at": AT})
+    assert golden == ("golden-late-lexical",) and later > 128
+    service = scenario.service()
+    result = await service.retrieve(READ, RetrievalAnchors(query=query), BOUNDS, now=AT)
+    assert result.status == "ok" and tuple(row.graph_id for row in result.rows) == golden
 
 
 async def test_retention_tombstones_project_only_deleted_source_identity(scenario):

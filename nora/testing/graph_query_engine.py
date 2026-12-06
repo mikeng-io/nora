@@ -372,7 +372,7 @@ class _FakeGraphRead:
             return GraphReadResult("ok", values)
         values = rows[:self._budget.rows]
         if len(candidates) > cap:
-            return GraphReadResult("partial", values, GraphStop("lexical", "lexical_breadth"))
+            return GraphReadResult("partial", values, GraphStop("lexical", "breadth"))
         return GraphReadResult("ok", values)
 
     async def message_keys(self, ids: tuple[int, ...]) -> GraphReadResult[MessageGraphKey]:

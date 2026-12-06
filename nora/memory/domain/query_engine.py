@@ -15,7 +15,7 @@ ReadAuthority = Literal["audience", "subject", "mechanical", "operator"]
 ReadStatus = Literal["ok", "partial", "unavailable"]
 ReadOperation = Literal["open", "revisions", "edges", "lexical", "vector", "range", "page"]
 ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time",
-                    "lexical_breadth"]
+                    "breadth"]
 ReadProjection = Literal["structure", "content"]
 
 EXACT_VECTOR_SCOPE_ROWS = 9100

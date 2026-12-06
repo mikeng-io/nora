@@ -4,7 +4,7 @@ from typing import Any
 
 import sqlalchemy as sa
 from pgvector.sqlalchemy import HALFVEC
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
@@ -86,30 +86,46 @@ async def lexical_ids(
     audience: RetrievalScope | None,
     query: str,
 ) -> tuple[tuple[str, ...], bool]:
-    keys = _lexical_key_count(unit, time, audience).scalar_subquery()
-    count = await conn.scalar(sa.select(keys).where(sa.text("""
+    scope = _lexical_key_count(unit, time, audience)
+    ranked = lexical_candidates(unit, time, audience, query, scope=scope).order_by(None)
+    matches = ranked.subquery("scoped_lexical_candidates")
+    ids = sa.select(sa.func.array_agg(aggregate_order_by(
+        matches.c.graph_id, matches.c.similarity.desc(), matches.c.graph_id,
+    ))).scalar_subquery()
+    result = (await conn.execute(sa.select(scope.c.size, ids).where(sa.text("""
         EXISTS (SELECT 1 FROM pg_index
             WHERE indexrelid = to_regclass('idx_graph_search_lexical_room_time')
               AND indrelid = to_regclass('graph_search')
               AND indisvalid AND indisready AND indislive)
-    """)))
-    if count is None:
+    """)))).one_or_none()
+    if result is None:
         raise GraphReadError("lexical_room_index_unavailable")
+    count, ranked_ids = result
     exceeded = count > LEXICAL_SCOPE_ROWS
     if exceeded and (audience is None or audience.search_rooms is None):
         raise GraphReadError("lexical_all_rooms_index_unavailable")
-    ranked = await conn.scalars(lexical_candidates(unit, time, audience, query, newest=exceeded))
-    return tuple(ranked), exceeded
+    return tuple(ranked_ids or ()), exceeded
 
 
 def _lexical_key_count(
     unit: str, time: GraphReadTime, audience: RetrievalScope | None,
-) -> sa.Select[Any]:
+) -> sa.CTE:
     s = GRAPH_SEARCH.c
-    keys = _lexical_scope_stream(
-        unit, time, audience, (s.graph_id,), limit=LEXICAL_SCOPE_ROWS + 1,
-    )
-    return sa.select(sa.func.count()).select_from(keys.subquery("lexical_scope_count"))
+    limit = LEXICAL_SCOPE_ROWS + 1
+    if audience is not None and audience.search_rooms is not None:
+        stream = _newest_lexical_scope(unit, time, audience, (s.graph_id,), limit=limit)
+    else:
+        event_time = sa.func.coalesce(s.occurred_at, s.asserted_at).label("event_time")
+        stream = _lexical_range(unit, time, (s.graph_id, event_time)).order_by(
+            s.lineage_room, event_time.desc(), s.graph_id,
+        ).limit(limit)
+    keys = stream.subquery("lexical_keys")
+    sample = sa.type_coerce(sa.func.array_agg(aggregate_order_by(
+        keys.c.graph_id, keys.c.event_time.desc(), keys.c.graph_id,
+    )), ARRAY(sa.Text))
+    return sa.select(sa.func.count().label("size"), sample.label("sample_ids")).cte(
+        "lexical_scope_count",
+    ).prefix_with("MATERIALIZED", dialect="postgresql")
 
 
 def lexical_candidates(
@@ -118,22 +134,24 @@ def lexical_candidates(
     audience: RetrievalScope | None,
     query: str,
     *,
-    newest: bool = False,
+    scope: sa.CTE | None = None,
 ) -> sa.Select[Any]:
-    """Rank matching text from the whole scope or its declared newest prefix."""
+    """Rank text after fetching only the keys in the scope's newest prefix."""
     s = GRAPH_SEARCH.c
-    eligibility = _search_scope(unit, time, audience)
-    columns = (s.graph_id, s.text, sa.and_(*eligibility).label("eligible"))
-    if newest:
-        if audience is None:
-            raise GraphReadError("lexical_all_rooms_index_unavailable")
-        sampled = _newest_lexical_scope(unit, time, audience, columns)
-    else:
-        sampled = _lexical_scope_stream(unit, time, audience, columns, limit=LEXICAL_SCOPE_ROWS)
-    scoped = sampled.subquery("scoped_lexical_candidates")
-    return sa.select(scoped.c.graph_id).where(
-        scoped.c.eligible, scoped.c.text.bool_op("%")(query),
-    ).order_by(scoped.c.text.op("<->")(query), scoped.c.graph_id)
+    if scope is None:
+        scope = _lexical_key_count(unit, time, audience)
+    sample = sa.select(scope.c.sample_ids[1:LEXICAL_SCOPE_ROWS])
+    if audience is None or audience.search_rooms is None:
+        sample = sample.where(scope.c.size <= LEXICAL_SCOPE_ROWS)
+    # A single array seek over these keys avoids scanning the heap and sorting
+    # the whole scope to find its prefix, or descending the primary key per row.
+    ids = sa.cast(sample.scalar_subquery(), ARRAY(sa.Text))
+    similarity = sa.func.similarity(s.text, query).label("similarity")
+    return sa.select(s.graph_id, similarity).where(
+        s.unit == unit, s.graph_id == sa.any_(ids),
+        sa.case((sa.and_(*_search_scope(unit, time, audience)), s.text.bool_op("%")(query)),
+                else_=sa.false()),
+    ).order_by(similarity.desc(), s.graph_id)
 
 
 def _lexical_range(unit: str, time: GraphReadTime, columns: tuple[Any, ...]) -> sa.Select[Any]:
@@ -144,23 +162,9 @@ def _lexical_range(unit: str, time: GraphReadTime, columns: tuple[Any, ...]) -> 
     return stream
 
 
-def _lexical_scope_stream(
-    unit: str, time: GraphReadTime, audience: RetrievalScope | None,
-    columns: tuple[Any, ...], *, limit: int,
-) -> sa.Select[Any]:
-    s = GRAPH_SEARCH.c
-    event_time = sa.func.coalesce(s.occurred_at, s.asserted_at)
-    stream = _lexical_range(unit, time, columns)
-    order = (event_time.desc(), s.graph_id)
-    if audience is None or audience.search_rooms is None:
-        return stream.order_by(s.lineage_room, *order).limit(limit)
-    keys = _lineage_room_keys(audience)
-    part = stream.where(s.lineage_room == keys.c.room).order_by(*order).limit(limit).lateral()
-    return sa.select(*part.c).select_from(keys.join(part, sa.true())).limit(limit)
-
-
 def _newest_lexical_scope(
-    unit: str, time: GraphReadTime, audience: RetrievalScope, columns: tuple[Any, ...],
+    unit: str, time: GraphReadTime, audience: RetrievalScope, columns: tuple[Any, ...], *,
+    limit: int = LEXICAL_SCOPE_ROWS,
 ) -> sa.Select[Any]:
     s = GRAPH_SEARCH.c
     event_time = sa.func.coalesce(s.occurred_at, s.asserted_at).label("event_time")
@@ -170,7 +174,7 @@ def _newest_lexical_scope(
     # Merge the ordered room streams lazily. The prefix costs at most its
     # budget, one lookahead per requested key, and one witness row.
     parts = [
-        stream.where(s.lineage_room == key).limit(LEXICAL_SCOPE_ROWS)
+        stream.where(s.lineage_room == key).limit(limit)
         for key in _permitted_room_keys(audience)
     ]
     if len(parts) == 1:
@@ -178,17 +182,11 @@ def _newest_lexical_scope(
     merged = sa.union_all(*parts).subquery("lexical_room_streams")
     return sa.select(*merged.c).order_by(
         merged.c.event_time.desc(), merged.c.graph_id,
-    ).limit(LEXICAL_SCOPE_ROWS)
+    ).limit(limit)
 
 
 def _permitted_room_keys(audience: RetrievalScope) -> tuple[str, ...]:
     return tuple(sorted((audience.search_rooms or frozenset()) | audience.search_dm_rooms | {""}))
-
-
-def _lineage_room_keys(audience: RetrievalScope) -> sa.TableValuedAlias:
-    origins = _permitted_room_keys(audience)
-    keys = sa.bindparam("scope_rooms", origins, type_=ARRAY(sa.Text))
-    return sa.func.unnest(keys).table_valued("room").render_derived(name="scope_rooms")
 
 
 async def vector_ids(
@@ -265,19 +263,22 @@ async def _exact_vector_scope(
 ) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
     s = GRAPH_SEARCH.c
     # Count the whole key stream because even ineligible keys cost work.
-    # An oversized stream skips prefix projection and heap scoring.
-    keys = _ordered_vector_scope(unit, model_rows, audience, (s.graph_id,)).subquery()
-    count = sa.select(sa.func.count().label("size")).select_from(keys).cte(
+    keys = _ordered_vector_keys(unit, model_rows, audience).subquery()
+    count = sa.select(
+        sa.func.count().label("size"), sa.func.array_agg(keys.c.graph_id).label("sample_ids"),
+    ).cte(
         "vector_scope_count",
     ).prefix_with("MATERIALIZED", dialect="postgresql")
     fits = sa.select(count.c.size <= EXACT_VECTOR_SCOPE_ROWS).scalar_subquery()
+    ids = sa.cast(sa.select(count.c.sample_ids).scalar_subquery(), ARRAY(sa.Text))
     distance = s.embedding_prefix.cosine_distance(vector[:EMBEDDING_INDEXED_DIMENSIONS])
-    sample = _ordered_vector_scope(unit, model_rows, audience, (
+    # Fetch prefixes through one primary-key array lookup. The room stream is
+    # read only once, and an oversized stream never fetches its prefixes.
+    scope = sa.select(
         s.graph_id, sa.and_(*eligibility).label("eligible"), distance.label("distance"),
-    )).subquery()
-    scope = sa.select(*sample.c).where(fits).cte("vector_scope_sample").prefix_with(
-        "MATERIALIZED", dialect="postgresql",
-    )
+    ).where(fits, s.unit == unit, s.graph_id == sa.any_(ids)).cte(
+        "vector_scope_sample",
+    ).prefix_with("MATERIALIZED", dialect="postgresql")
     first = sa.select(scope.c.graph_id).where(scope.c.eligible).order_by(
         scope.c.distance, scope.c.graph_id,
     ).limit(candidates)
@@ -307,20 +308,15 @@ async def _exact_vector_scope(
             tuple(row.graph_id for row in rows if row.eligible and not row.ranked))
 
 
-def _ordered_vector_scope(
+def _ordered_vector_keys(
     unit: str, model_rows: tuple[Any, ...], audience: RetrievalScope | None,
-    columns: tuple[Any, ...],
 ) -> sa.Select[Any]:
     s = GRAPH_SEARCH.c
     room = s.lineage_room
-    stream = sa.select(*columns).where(s.unit == unit, *model_rows)
-    limit = EXACT_VECTOR_SCOPE_ROWS + 1
-    if audience is None or audience.search_rooms is None:
-        return stream.order_by(room, s.graph_id).limit(limit)
-    keys = _lineage_room_keys(audience)
-    # Seek each allowed room key and guard the total work across rooms.
-    part = stream.where(room == keys.c.room).order_by(s.graph_id).limit(limit).lateral()
-    return sa.select(*part.c).select_from(keys.join(part, sa.true())).limit(limit)
+    stream = sa.select(s.graph_id).where(s.unit == unit, *model_rows)
+    if audience is not None and audience.search_rooms is not None:
+        stream = stream.where(room.in_(_permitted_room_keys(audience)))
+    return stream.order_by(room, s.graph_id).limit(EXACT_VECTOR_SCOPE_ROWS + 1)
 
 
 async def rerank_vector_ids(

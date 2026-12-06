@@ -1,4 +1,5 @@
 """Bounded lexical seeds agree with an exact admitted-scope oracle."""
+import asyncio
 from datetime import timedelta
 
 import pytest
@@ -7,11 +8,13 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+from nora.infra.sql.migrations_runner import prepare_graph_query_schema
 from nora.memory import GraphReadBudget, GraphReadTime
 from nora.memory.adapters.query_engine_search import _newest_lexical_scope
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS
 from nora.memory.domain.retrieval import RetrievalScope
 from nora.memory.wire import graph_query_engine
+from tests.fixtures.graph_query_measurements import _lexical_read_parts, _request_work
 from tests.infra.test_graph_query_cost import _measure, _sql
 from tests.infra.test_retrieval_scope import AT, READ, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -20,11 +23,12 @@ QUERY = "zebra quartz harmonica needle"
 BUDGET = GraphReadBudget(20, 40, 4, 20, 1, 10)
 
 
-async def _fill(scenario, count):
-    async with scenario.engine.begin() as conn:
-        for first in range(1, count + 1, 300):
+async def _fill(scenario, count, *, varied=False, spaced=False):
+    for first in range(1, count + 1, 300):
+        async with scenario.engine.begin() as conn:
             params = {"unit": UNIT, "room": ROOM, "first": first,
-                      "last": min(first + 299, count), "at": AT - timedelta(days=2)}
+                        "last": min(first + 299, count), "at": AT - timedelta(days=2),
+                        "varied": varied, "spaced": spaced}
             await conn.execute(sa.text("""
                 INSERT INTO registry (id, unit, kind, table_name)
                 SELECT 'unmatched-' || n, :unit, 'item', 'messages'
@@ -35,9 +39,14 @@ async def _fill(scenario, count):
                     platform, sender_id, conversation_id, conversation_type, body,
                     ts, unit, graph_id, origin_room, occurred_at
                 ) SELECT 'signal', 'synthetic-r1-' || n, :room, 'group',
-                         'ordinary synthetic filler note',
+                         CASE WHEN :varied AND n%3=0 THEN
+                             'shared orchard delivery note ' || left(md5(n::text), 5)
+                         WHEN :varied THEN 'ordinary synthetic filler ' || md5(n::text)
+                         ELSE 'ordinary synthetic filler note' END,
                          (extract(epoch FROM CAST(:at AS timestamptz))*1000)::bigint + n,
-                         :unit, 'unmatched-' || n, :room, :at
+                         :unit, 'unmatched-' || n, :room,
+                         CAST(:at AS timestamptz) + CASE WHEN :spaced THEN n ELSE 0 END
+                             * interval '1 second'
                 FROM generate_series(CAST(:first AS int), CAST(:last AS int)) n
             """), params)
 
@@ -92,7 +101,7 @@ async def test_lexical_seed_returns_admitted_oracle(scenario, case, fill, record
                            "searchable": footprint[0]})
     assert (ids, result.status) == (oracle, expected_status)
     if expected_status == "partial":
-        assert result.stop is not None and result.stop.bound == "lexical_breadth"
+        assert result.stop is not None and result.stop.bound == "breadth"
 
 
 async def test_lexical_unscoped_above_budget_is_unavailable(scenario):
@@ -106,6 +115,44 @@ async def test_lexical_unscoped_above_budget_is_unavailable(scenario):
             result = await read.lexical(QUERY)
         assert not result.values and result.status == "unavailable"
         assert result.cause == "lexical_all_rooms_index_unavailable"
+
+
+async def test_lexical_system_time_is_unavailable_without_history_index(scenario):
+    await scenario.item("current-lexical-only", QUERY)
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    engine = graph_query_engine(
+        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+    )
+    past = GraphReadTime(AT, system_at=AT - timedelta(days=1))
+    async with engine.open_audience(READ, frozenset(), past, BUDGET) as read:
+        result = await read.lexical(QUERY)
+    assert result.status == "unavailable" and result.cause == "history_search_index_unavailable"
+    assert not result.values
+
+
+async def test_lexical_exact_scoring_does_not_rescan_for_absent_room_keys(scenario):
+    await _fill(scenario, 7_654, varied=True)
+    await scenario.item("exact-lexical-control", QUERY)
+    await asyncio.to_thread(
+        prepare_graph_query_schema, scenario.engine.url.render_as_string(hide_password=False),
+        reader_indexes=True,
+    )
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    engine = graph_query_engine(
+        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+    )
+
+    async def search():
+        async with engine.open_audience(READ, frozenset(), GraphReadTime(AT), BUDGET) as read:
+            result = await read.lexical(QUERY)
+        assert result.status == "ok"
+        assert [row.graph_id for row in result.values] == ["exact-lexical-control"]
+
+    work = await _request_work(scenario.engine, {"lexical": search})
+    plan, = (plan for plan in work["lexical"]["plans"]
+             if "lexical_scope_count" in plan["statement"])
+    counted, scored = _lexical_read_parts(plan)
+    assert counted <= 7_655 and scored <= 7_655, plan
 
 
 async def test_newest_lexical_sample_merges_room_keys_with_bounded_lookahead(scenario,
