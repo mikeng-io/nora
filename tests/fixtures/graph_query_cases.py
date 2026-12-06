@@ -51,10 +51,14 @@ from tests.infra.test_retrieval_scope import (
 _FOREGROUND_RECIPE = Path(__file__).read_text() + Path(called_path.__file__).read_text()
 
 
-async def request_cases(scenario, called, *, vector_seeded=False, cut=None, real_unit_growth=False):
+async def request_cases(
+    scenario, called, *, vector_seeded=False, cut=None, real_unit_growth=False,
+    check_called_profiles=True,
+):
     seed = cut is None
     cases = await _timed_consumers(
         scenario, called, seed=seed, real_unit_growth=real_unit_growth,
+        check_called_profiles=check_called_profiles,
     )
     cases.update(await _timed_keyed_reads(scenario, cut=cut, real_unit_growth=real_unit_growth))
     cases.update(await _timed_background_passes(scenario, seed=seed))
@@ -108,18 +112,21 @@ async def request_foreground_templates(scenario, size, *, real_unit_growth=False
     return {1: one, 10: ten}
 
 
-async def request_cases_from_template(scenario, foreground):
+async def request_cases_from_template(scenario, foreground, *, check_called_profiles=True):
     setup = await called_path.build_called_context(
         scenario, clock=NOW, stored_row=foreground["called_row"],
     )
     cases = await request_cases(
         scenario, setup, vector_seeded=True, cut=datetime.fromisoformat(foreground["cut"]),
         real_unit_growth=bool(foreground.get("real_unit_growth")),
+        check_called_profiles=check_called_profiles,
     )
     return setup, cases
 
 
-async def _timed_consumers(scenario, called, *, seed, real_unit_growth=False):
+async def _timed_consumers(
+    scenario, called, *, seed, real_unit_growth=False, check_called_profiles=True,
+):
     access, context, native, now = called
     anchor = reader(scenario)
     graph = EngagementGraph(
@@ -148,7 +155,8 @@ async def _timed_consumers(scenario, called, *, seed, real_unit_growth=False):
 
     async def reply():
         _, rendered, shown = await called_path._prompt(graph, context, native, now)
-        assert {"sender-claim", "room-claim"} <= shown, rendered
+        if check_called_profiles:
+            assert {"sender-claim", "room-claim"} <= shown, rendered
 
     async def floor():
         data, assembled = await debrief_path.graph_debrief._input(

@@ -111,7 +111,7 @@ async def axis1_lexical_case(world, ceiling=NOW, *, above_budget=False):
     return lexical, expected
 
 
-async def axis1_search_requests(world, cases, *, above_budget=False):
+async def axis1_search_requests(world, cases, *, above_budget=False, check_linked_evidence=True):
     _, engine = _readers(world)
     lexical, _ = await axis1_lexical_case(world, above_budget=above_budget)
     service = world.service(model="fixture-model")
@@ -135,7 +135,8 @@ async def axis1_search_requests(world, cases, *, above_budget=False):
             replace(BOUNDS, ceiling=NOW), now=NOW,
         )
         assert result.status in ("ok", "partial")
-        assert {"measure-head", "measure-evidence"} <= {row.graph_id for row in result.rows}
+        if check_linked_evidence:
+            assert {"measure-head", "measure-evidence"} <= {row.graph_id for row in result.rows}
         return {"status": result.status, "cause": result.cause, "limits": result.limits}
 
     async def sparse():
@@ -153,7 +154,7 @@ async def axis1_search_requests(world, cases, *, above_budget=False):
         if above_budget:
             assert result.status == "partial" and result.stop == GraphStop("lexical", "breadth")
         assert tuple(row.graph_id for row in result.values) == repeated
-        return {"status": result.status, "stop": asdict(result.stop)}
+        return {"status": result.status, "stop": asdict(result.stop) if result.stop else None}
 
     return cases | {
         "lexical": lexical,
@@ -164,6 +165,13 @@ async def axis1_search_requests(world, cases, *, above_budget=False):
     }
 
 
-async def axis1_requests_from_template(world, foreground, *, above_budget=False):
-    setup, cases = await request_cases_from_template(world, foreground)
-    return setup, await axis1_search_requests(world, cases, above_budget=above_budget)
+async def axis1_requests_from_template(
+    world, foreground, *, above_budget=False, check_called_profiles=True,
+    check_linked_evidence=True,
+):
+    setup, cases = await request_cases_from_template(
+        world, foreground, check_called_profiles=check_called_profiles,
+    )
+    return setup, await axis1_search_requests(
+        world, cases, above_budget=above_budget, check_linked_evidence=check_linked_evidence,
+    )

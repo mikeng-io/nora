@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.infra.sql.migrations_runner import _analyze_graph_query_tables, head_revision
 from nora.memory import GraphReadBudget, GraphReadTime
 from nora.memory.adapters import query_engine_edges, query_engine_rows, query_engine_session
@@ -186,6 +187,7 @@ async def test_distinguishable_dense_recall_at_retrieval_budget(scenario, record
         await grow_distinguishable_recall_scope(conn, UNIT, DENSE_FIXTURE_ROWS)
         await fixture_vector_index_ddl(conn, definition)
     await _analyze_graph_query_tables(scenario.engine, reader_indexes=True)
+    await _dense_window_size(scenario.engine, RECALL_MODEL, DENSE_FIXTURE_ROWS, record_property)
     oracles = await exact_vector_rankings(engine, queries, RECALL_MODEL)
     for oracle in oracles:
         assert len(oracle) == DENSE_FIXTURE_ROWS
@@ -230,6 +232,21 @@ async def _remove_vector_index(conn):
     ))
     await conn.exec_driver_sql("DROP INDEX idx_graph_search_embedding_256")
     return definition
+
+
+async def _dense_window_size(engine, model, expected, record_property):
+    counts = {}
+    s = GRAPH_SEARCH.c
+    event = sa.func.coalesce(s.occurred_at, s.asserted_at)
+    async with engine.connect() as conn:
+        for occasion in ("called", "wake"):
+            window = declaration(occasion).bounds(REVIEW_PROBE_NOW)
+            counts[occasion] = await conn.scalar(sa.select(sa.func.count()).where(
+                s.unit == UNIT, s.embedding_model == model, s.embedding.is_not(None),
+                s.lineage_room == "", event.between(window.since, window.until),
+            ))
+    record_property(f"dense_scope_{expected}_preflight", json.dumps(counts))
+    assert counts == {"called": expected, "wake": expected} and expected > EXACT_VECTOR_SCOPE_ROWS
 
 
 async def _measure_real_recall_set(db, engine, retrieval, queries, oracles):
@@ -377,6 +394,7 @@ async def test_dense_half_precision_tie_uses_the_best_examined_candidate(scenari
             await cluster_foreground_vectors(
                 conn, UNIT, total=min(first + 499, DENSE_FIXTURE_ROWS), wide_tie=True, first=first,
             )
+    await _dense_window_size(scenario.engine, "fixture-model", DENSE_FIXTURE_ROWS, record_property)
     before_analyze = {"storage": await _vector_storage(scenario.engine), "plans": {
         occasion: await measure_retrieval_vector(
             scenario.engine, retrieval, vector, declaration(occasion).bounds(REVIEW_PROBE_NOW),
@@ -465,6 +483,7 @@ async def test_approximate_vector_cost_does_not_follow_scope_size(scenario, reco
         vacuum_seconds[size] = perf_counter() - started
         [oracle] = await exact_vector_rankings(store, [vector], RECALL_MODEL)
         assert len(oracle) == size
+        await _dense_window_size(scenario.engine, RECALL_MODEL, size, record_property)
         oracles[size] = next(iter(oracle))
         reads = []
         for build in range(5):

@@ -3,11 +3,13 @@ import asyncio
 import json
 from datetime import timedelta
 from inspect import getsource
+from itertools import batched
 from time import perf_counter
 
 import psycopg
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
 
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import (
@@ -116,8 +118,8 @@ async def _database_proofs(url):
         await db.dispose()
 
 
-async def populate_in_window_search_cohort(db, scale):
-    """Move only synthetic same-unit filler into the called search window on a clone."""
+async def shift_search_messages(db, keys, at, *, far_from_query=False):
+    """Shift synthetic messages and their search planes on a disposable clone."""
     from tests.fixtures.graph_query_vector_probe import (
         _remove_vector_index,
         fixture_vector_index_ddl,
@@ -126,41 +128,71 @@ async def populate_in_window_search_cohort(db, scale):
     url = db.url.render_as_string(hide_password=False)
     before = await _database_proofs(url)
     definition = await _remove_vector_index(db)
-    at = NOW - timedelta(days=30)
-    for first in range(1, REAL_UNIT_MESSAGES * scale + 1, 2_000):
+    changed = 0
+    for batch in batched(keys, 2_000):
         async with db.begin() as conn:
             await conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
-            last = min(first + 1_999, REAL_UNIT_MESSAGES * scale)
-            await conn.execute(sa.text("""
-                WITH keys AS MATERIALIZED (
-                    SELECT 'unrelated-message:' || n AS id, n
-                    FROM generate_series(CAST(:first AS int), CAST(:last AS int)) n
-                ), changed AS (
+            result = await conn.execute(sa.text("""
+                WITH changed AS (
                     UPDATE messages m SET occurred_at = :at,
-                        ts = CAST(extract(epoch FROM CAST(:at AS timestamptz)) * 1000 AS bigint) + n
-                    FROM keys WHERE m.unit = :unit AND m.graph_id = keys.id
+                        ts = CAST(extract(epoch FROM CAST(:at AS timestamptz)) * 1000 AS bigint)
+                             + (m.ts % 86400000)
+                    WHERE m.unit = :unit AND m.graph_id = ANY(CAST(:keys AS text[]))
                     RETURNING m.graph_id, m.unit, m.occurred_at
                 )
-                UPDATE graph_search s SET occurred_at = changed.occurred_at
+                UPDATE graph_search s SET occurred_at = changed.occurred_at,
+                    embedding = CASE WHEN :far THEN (
+                        ARRAY[-0.8::real,
+                              (0.6 * cos(split_part(s.graph_id, ':', 2)::integer * 0.13))::real,
+                              (0.6 * sin(split_part(s.graph_id, ':', 2)::integer * 0.13))::real]
+                        || array_fill(0::real, ARRAY[2045]))::halfvec(2048)
+                        ELSE s.embedding END
                 FROM changed WHERE (s.unit, s.graph_id) = (changed.unit, changed.graph_id)
-            """), {"unit": UNIT, "first": first, "last": last, "at": at})
+                  AND s.embedding IS NOT NULL AND s.lineage_room = ''
+            """), {"unit": UNIT, "keys": list(batch), "at": at, "far": far_from_query})
+            changed += result.rowcount
     async with db.begin() as conn:
         await fixture_vector_index_ddl(conn, definition)
-        keys = (await conn.execute(sa.text("""
-            SELECT count(*), count(s.embedding), count(DISTINCT s.lineage_room)
-            FROM graph_search s JOIN messages m USING (unit, graph_id)
-            WHERE s.unit = :unit AND s.graph_id LIKE 'unrelated-message:%'
-              AND coalesce(s.occurred_at, s.asserted_at) = :at AND m.occurred_at = :at
-        """), {"unit": UNIT, "at": at})).one()
-    expected = REAL_UNIT_MESSAGES * scale
-    assert tuple(keys) == (expected, expected, 1), keys
-    await asyncio.to_thread(_vacuum_search_room_key, url)
+    assert changed == len(keys), (changed, len(keys))
+    # Large fixture updates can start an autovacuum before explicit
+    # preparation. Let that worker leave the cloned heap before the
+    # production command takes its short lock.
+    waits = await _wait_for_search_autovacuum(db)
+    try:
+        await asyncio.to_thread(_vacuum_search_room_key, url)
+    except OperationalError as exc:
+        if getattr(exc.orig, "sqlstate", None) != "55P03":
+            raise
+        await asyncio.sleep(1)
+        await asyncio.to_thread(_vacuum_search_room_key, url)
     after = await _database_proofs(url)
     for key in ("foreground_rows", "foreground_pages", "foreground_placement", "search_rows"):
         assert before[key] == after[key], (key, before, after)
     assert not after["bad_room_keys"]
     assert after["heap_pages"] == after["all_visible_heap_pages"]
-    return after | {"shifted_messages": expected, "shifted_at": at.isoformat()}
+    return after | {"shifted_messages": changed, "shifted_at": at.isoformat(),
+                    "far_from_query": far_from_query, "autovacuum_wait_seconds": waits}
+
+
+async def _wait_for_search_autovacuum(db):
+    for waited in range(61):
+        async with db.connect() as conn:
+            running = await conn.scalar(sa.text("""
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+                    WHERE l.relation = 'graph_search'::regclass AND l.granted
+                      AND a.datname = current_database() AND a.backend_type = 'autovacuum worker'
+                )
+            """))
+        if not running:
+            return waited
+        await asyncio.sleep(1)
+    raise AssertionError("fixture graph_search autovacuum did not finish within 60 seconds")
+
+
+async def populate_in_window_search_cohort(db, scale):
+    keys = tuple(f"unrelated-message:{n}" for n in range(1, REAL_UNIT_MESSAGES * scale + 1))
+    return await shift_search_messages(db, keys, NOW - timedelta(days=30), far_from_query=True)
 
 
 async def request_growth_templates(scenario, size, *, real_unit_growth=False):

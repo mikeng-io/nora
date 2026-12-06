@@ -21,6 +21,7 @@ from tests.fixtures.graph_query_axis1 import (
     axis1_requests_from_template,
     axis1_vector_requests,
 )
+from tests.fixtures.graph_query_called_oracle import check_seed_walk_budget
 from tests.fixtures.graph_query_cases import request_cases_from_template
 from tests.fixtures.graph_query_exact_scope import exact_scope_requests, exact_scope_templates
 from tests.fixtures.graph_query_growth_pair import (
@@ -45,6 +46,7 @@ from tests.fixtures.graph_query_measurements import (
 )
 from tests.fixtures.graph_query_provenance import graph_query_provenance as graph_query_provenance
 from tests.fixtures.graph_query_real_shape import measure_real_shape
+from tests.fixtures.graph_query_seed_census import seed_census
 from tests.fixtures.graph_query_shapes import REQUEST_SHAPES
 from tests.fixtures.graph_query_vector_probe import (
     _ROOMS,
@@ -70,8 +72,7 @@ _DIRECT_CASES = tuple(
 )
 
 
-@pytest.mark.parametrize("searchable", (7655, LEXICAL_SCOPE_ROWS, LEXICAL_SCOPE_ROWS + 1))
-async def test_graph_real_lexical_scope_budget_p95(scenario, searchable, record_property):
+async def _real_lexical_scope(scenario, searchable, record_property, *, preflight=False):
     await _fill(scenario, searchable - 1, varied=True)
     await scenario.item("real-lexical-hit", QUERY)
     await asyncio.to_thread(
@@ -114,6 +115,13 @@ async def test_graph_real_lexical_scope_budget_p95(scenario, searchable, record_
                 ORDER BY similarity(text, :term) DESC, graph_id LIMIT :limit
             """), {"unit": UNIT, "scope": LEXICAL_SCOPE_ROWS, "term": term, "limit": budget.rows}))
             cases[name] = partial(lexical, term, oracle)
+    census = await seed_census(scenario.engine, cases)
+    record_property("seed_scope_preflight", json.dumps(census, default=str))
+    for row in census.values():
+        [seed] = row["seeds"]
+        assert seed["in_window_keys"] == searchable and not row["failed"], row
+    if preflight:
+        return
     timing = await _request_timing_receipt(cases, WALL_STABILITY_SAMPLES)
     work = await _request_work(scenario.engine, cases)
     record_property("real_lexical", json.dumps({
@@ -127,6 +135,16 @@ async def test_graph_real_lexical_scope_budget_p95(scenario, searchable, record_
         count, score = _lexical_read_parts(plan)
         assert count <= min(searchable, LEXICAL_SCOPE_ROWS) + len(room_keys) + 1, plan
         assert score <= min(searchable, LEXICAL_SCOPE_ROWS), plan
+
+
+@pytest.mark.parametrize("searchable", (7655, LEXICAL_SCOPE_ROWS, LEXICAL_SCOPE_ROWS + 1))
+async def test_graph_real_lexical_scope_preflight(scenario, searchable, record_property):
+    await _real_lexical_scope(scenario, searchable, record_property, preflight=True)
+
+
+@pytest.mark.parametrize("searchable", (7655, LEXICAL_SCOPE_ROWS, LEXICAL_SCOPE_ROWS + 1))
+async def test_graph_real_lexical_scope_budget_p95(scenario, searchable, record_property):
+    await _real_lexical_scope(scenario, searchable, record_property)
 
 
 async def test_build_small_real_unit_growth_pair(scenario, record_property):
@@ -187,16 +205,13 @@ async def test_axis1_unceiled_lexical_uses_newest_sample(scenario, record_proper
 pytestmark = pytest.mark.usefixtures("graph_query_provenance")
 
 
-@pytest.mark.parametrize("cohort", ("ordinary", "above_budget"))
-@pytest.mark.parametrize(
-    ("size", "samples"),
-    [(size, WALL_STABILITY_SAMPLES) for size in REQUEST_SHAPES],
-    ids=tuple(REQUEST_SHAPES),
-)
-async def test_graph_current_request_path_p95(scenario, size, samples, cohort, record_property):
+async def _axis1(
+    scenario, size, samples, cohort, record_property, *, preflight=False, walk_control=False,
+    rows_only=False,
+):
     pair = await request_growth_templates(scenario, size, real_unit_growth=True)
     assert pair, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the growth pair"
-    timing, work, derived = {}, {}, {}
+    timing, work, derived, census, walks = {}, {}, {}, {}, {}
     search = {"lexical", "common_term", "called", "retrieval", "sparse_visibility"}
     above_budget = cohort == "above_budget"
     for scale, template in pair.items():
@@ -208,14 +223,45 @@ async def test_graph_current_request_path_p95(scenario, size, samples, cohort, r
                 derived[scale] = await populate_in_window_search_cohort(db, scale)
             _, cases = await axis1_requests_from_template(
                 world, foreground, above_budget=above_budget,
+                check_called_profiles=not above_budget, check_linked_evidence=not above_budget,
             )
+            if above_budget:
+                _, positive = await axis1_requests_from_template(
+                    world, foreground, above_budget=True,
+                )
+                reads = {"called": "room-claim", "retrieval": "measure-evidence"}
+                walks[scale] = {}
+                for name, linked in reads.items():
+                    result, saturated = await check_seed_walk_budget(
+                        db, cases[name], UNIT, "fixture-model",
+                        linked=linked if walk_control else None,
+                    )
+                    ids = tuple(row.graph_id for row in result.rows)
+                    walks[scale][name] = {
+                        "saturated": saturated, "ids": ids, "status": result.status,
+                        "limits": result.limits, "cause": result.cause,
+                    }
+                    if not saturated:
+                        cases[name] = positive[name]
             vectors = axis1_vector_requests(world)
             cases.update(vectors)
             if above_budget:
                 seeded = search | vectors.keys()
                 cases = {name: case for name, case in cases.items() if name in seeded}
-            timing[scale] = await _request_timing_receipt(cases, samples)
+            census[scale] = await seed_census(db, cases)
+            if preflight:
+                continue
+            assert not {name: row["failed"] for name, row in census[scale].items()
+                        if row["failed"]}, census[scale]
+            if not rows_only:
+                timing[scale] = await _request_timing_receipt(cases, samples)
             work[scale] = await _request_work(db, cases, compare_counter=True)
+    record_property("seed_scope_preflight", json.dumps({
+        "size": size, "cohort": cohort, "census": census, "derived": derived,
+        "templates": {scale: t.receipt() for scale, t in pair.items()}, "walks": walks,
+    }, default=str))
+    if preflight:
+        return
     growth = _request_growth_receipt(work[1], work[10])
     p95 = {scale: {path: info["p95_ms"] for path, info in records.items()}
            for scale, records in timing.items()}
@@ -226,17 +272,6 @@ async def test_graph_current_request_path_p95(scenario, size, samples, cohort, r
                           for scale, template in pair.items()},
         "derived_in_window": derived,
     }))
-    ceilings = REQUEST_CEILINGS_MS | dict.fromkeys(vectors, 200)
-    for name in growth:
-        ceiling = ceilings[name]
-        first, grown = p95[1][name], p95[10][name]
-        assert max(first, grown) <= ceiling, (name, first, grown, ceiling)
-        if above_budget or name not in search | vectors.keys():
-            assert grown <= max(1.25 * first, first + 10), (name, first, grown)
-    for name in vectors:
-        first, grown = growth[name]["buffers"]
-        if above_budget:
-            assert grown <= 1.25 * first, (name, first, grown)
     for metrics in work.values():
         for name, limit in _STATEMENT_CEILINGS.items():
             if name in metrics:
@@ -256,8 +291,47 @@ async def test_graph_current_request_path_p95(scenario, size, samples, cohort, r
                            + count.get("outside_window_keys", {}).get("visits", 0)
                            + count.get("outside_window_witnesses", {}).get("visits", 0)
                        ), count
-    _assert_request_work_growth({name: row for name, row in growth.items()
-                                 if above_budget or name not in search | vectors.keys()})
+    paired = {name: row for name, row in growth.items()
+              if above_budget or name not in search | vectors.keys()}
+    if rows_only:
+        for name, row in paired.items():
+            assert row["rows_margin"] >= 0, (name, row)
+        return
+    ceilings = REQUEST_CEILINGS_MS | dict.fromkeys(vectors, 200)
+    for name in growth:
+        ceiling = ceilings[name]
+        first, grown = p95[1][name], p95[10][name]
+        assert max(first, grown) <= ceiling, (name, first, grown, ceiling)
+        if name in paired:
+            assert grown <= max(1.25 * first, first + 10), (name, first, grown)
+    for name in vectors if above_budget else ():
+        first, grown = growth[name]["buffers"]
+        assert grown <= 1.25 * first, (name, first, grown)
+    _assert_request_work_growth(paired)
+
+
+@pytest.mark.parametrize("cohort", ("ordinary", "above_budget"))
+@pytest.mark.parametrize("size", tuple(REQUEST_SHAPES))
+async def test_graph_request_seed_preflight(scenario, size, cohort, record_property):
+    await _axis1(scenario, size, None, cohort, record_property, preflight=True)
+
+
+@pytest.mark.parametrize("size", tuple(REQUEST_SHAPES))
+async def test_above_budget_seed_cap_keeps_walk_rows_partial(scenario, size, record_property):
+    await _axis1(scenario, size, None, "above_budget", record_property, preflight=True,
+                 walk_control=True)
+
+
+@pytest.mark.parametrize("cohort", ("ordinary", "above_budget"))
+@pytest.mark.parametrize("size", tuple(REQUEST_SHAPES))
+async def test_graph_current_request_path_p95(scenario, size, cohort, record_property):
+    await _axis1(scenario, size, WALL_STABILITY_SAMPLES, cohort, record_property)
+
+
+@pytest.mark.parametrize("cohort", ("ordinary", "above_budget"))
+@pytest.mark.parametrize("size", tuple(REQUEST_SHAPES))
+async def test_graph_seed_window_request_rows(scenario, size, cohort, record_property):
+    await _axis1(scenario, size, None, cohort, record_property, rows_only=True)
 
 
 def _assert_index_only_vector_count(plan, expected_keys):
@@ -281,9 +355,9 @@ def _assert_lexical_work(plan):
     assert score <= LEXICAL_SCOPE_ROWS, plan
 
 
-async def test_graph_exact_search_work_with_fixed_scope(scenario, record_property):
+async def _fixed_scope(scenario, record_property, *, preflight=False):
     pair = await exact_scope_templates(scenario)
-    timing, work, oracles = {}, {}, {}
+    timing, work, oracles, census = {}, {}, {}, {}
     for scale, template in pair.items():
         async with request_database(scenario.engine, template) as db:
             await asyncio.to_thread(
@@ -291,6 +365,9 @@ async def test_graph_exact_search_work_with_fixed_scope(scenario, record_propert
                 reader_indexes=True,
             )
             cases, oracles[scale] = await exact_scope_requests(replace(scenario, engine=db))
+            census[scale] = await seed_census(db, cases)
+            if preflight:
+                continue
             timing[scale] = await _request_timing_receipt(cases, WALL_STABILITY_SAMPLES)
             work[scale] = [await _request_work(db, cases, compare_counter=True)]
             for _ in range(4):
@@ -299,6 +376,17 @@ async def test_graph_exact_search_work_with_fixed_scope(scenario, record_propert
                     await fixture_vector_index_ddl(conn, definition)
                 work[scale].append(await _request_work(db, cases, compare_counter=True))
     assert oracles[1] == oracles[10]
+    record_property("seed_scope_preflight", json.dumps({
+        "scope": census, "templates": {scale: t.receipt() for scale, t in pair.items()},
+    }, default=str))
+    for scale in census.values():
+        for name, row in scale.items():
+            [seed] = row["seeds"]
+            assert not row["failed"] and seed["branch"] == "exact", (name, row)
+            if name in _FIXED_VECTOR_SCOPES:
+                assert seed["in_window_keys"] == _FIXED_VECTOR_SCOPES[name], (name, row)
+    if preflight:
+        return
     growth = [_request_growth_receipt(first, grown)
               for first, grown in zip(work[1], work[10], strict=True)]
     record_property("fixed_scope_growth", json.dumps({
@@ -337,11 +425,51 @@ async def test_graph_exact_search_work_with_fixed_scope(scenario, record_propert
         _assert_request_work_growth(build)
 
 
+async def test_graph_exact_search_fixed_scope_preflight(scenario, record_property):
+    await _fixed_scope(scenario, record_property, preflight=True)
+
+
+async def test_graph_exact_search_work_with_fixed_scope(scenario, record_property):
+    await _fixed_scope(scenario, record_property)
+
+
 @pytest.mark.parametrize("embedded", (7655, 9612))
 async def test_graph_real_shape_ceilings(scenario, embedded, record_property):
     pair = await request_growth_templates(scenario, "large", real_unit_growth=True)
     assert pair, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the growth pair"
     await measure_real_shape(scenario, pair[1], embedded, record_property)
+
+
+@pytest.mark.parametrize("embedded", (7655, 9612))
+async def test_graph_original_window_preflight(scenario, embedded, record_property):
+    pair = await request_growth_templates(scenario, "large", real_unit_growth=True)
+    assert pair, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the growth pair"
+    await measure_real_shape(scenario, pair[1], embedded, record_property, preflight=True)
+
+
+@pytest.mark.parametrize("embedded", (7655, 9612))
+async def test_graph_in_window_real_shape_preflight(scenario, embedded, record_property):
+    pair = await request_growth_templates(scenario, "large", real_unit_growth=True)
+    assert pair, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the growth pair"
+    await measure_real_shape(scenario, pair[1], embedded, record_property,
+                             in_window=True, preflight=True)
+
+
+@pytest.mark.parametrize("embedded", (7655, 9612))
+async def test_graph_in_window_real_shape_ceilings(scenario, embedded, record_property):
+    pair = await request_growth_templates(scenario, "large", real_unit_growth=True)
+    assert pair, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the growth pair"
+    await measure_real_shape(scenario, pair[1], embedded, record_property, in_window=True)
+
+
+@pytest.mark.parametrize("embedded", (7655, 9612))
+async def test_full_in_window_called_seed_budget_leaves_linked_room_claim_out(
+    scenario, embedded, record_property,
+):
+    pair = await request_growth_templates(scenario, "large", real_unit_growth=True)
+    assert pair, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the growth pair"
+    await measure_real_shape(scenario, pair[1], embedded, record_property, in_window=True,
+                             preflight=True, linked_claim_control=True)
 
 
 @pytest.mark.parametrize(("size", "scale", "path"), _DIRECT_CASES)
