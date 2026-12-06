@@ -20,7 +20,7 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from functools import cache
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING or __package__:
@@ -478,7 +478,9 @@ def _static_targets(
     )
     targets: set[str] = set()
     if fixture_state is not None:
-        targets.update(fixture_state.targets(python_paths, dependencies))
+        if python_paths:
+            targets.update(fixture_state.targets(python_paths, dependencies))
+        targets.update(fixture_state.readers(paths + python_paths) & dependencies.tests)
     for path in paths + python_paths:
         migration = path.startswith(_MIGRATIONS) and path in python_paths
         if path.endswith(".py"):
@@ -514,6 +516,17 @@ class _FixtureState:
             raise ValueError("Fixture record is incomplete or its conftest inventory is stale")
         self.stale_tests = {path for path, (sha, _) in usage.tests.items() if digest(path) != sha}
         self.recorded_tests = usage.tests.keys()
+        self.unattributed = bool(usage.unattributed)
+        self.open_readers: dict[str, set[str]] = defaultdict(set)
+        self.list_readers: dict[str, set[str]] = defaultdict(set)
+        self.repo_wide_readers: set[str] = set()
+        for test, reads in usage.reads.items():
+            for path in reads.opened:
+                self.open_readers[path].add(test)
+            for directory in reads.listed:
+                self.list_readers[directory].add(test)
+            if reads.repo_wide:
+                self.repo_wide_readers.add(test)
         self.stale_definitions: set[str] = set()
         self.execution_users: dict[str, set[str]] = defaultdict(set)
         self.definition_users: dict[str, set[str]] = defaultdict(set)
@@ -539,6 +552,14 @@ class _FixtureState:
                 self.execution_users[file].update(consumers)
                 if digest(file) != expected:
                     self.stale_users.update(consumers)
+
+    def readers(self, changed: list[str]) -> set[str]:
+        targets = set(self.repo_wide_readers)
+        for path in changed:
+            targets.update(self.open_readers.get(path, ()))
+            for directory in PurePosixPath(path).parents:
+                targets.update(self.list_readers.get(directory.as_posix(), ()))
+        return targets
 
     def targets(self, changed: list[str], dependencies: TestDependencies) -> set[str]:
         current_tests = dependencies.tests
@@ -616,7 +637,15 @@ def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> li
                 collectible_paths = {rel for rel in scan if collectible(rel)}
                 if collectible_paths and collectible_paths <= recorded:
                     return ALL
-            state = _fixture_state(repo) if python_paths else None
+            state = None
+            if testmon:
+                try:
+                    state = _fixture_state(repo)
+                except FileNotFoundError:
+                    if python_paths:
+                        return ALL
+                if state is not None and state.unattributed:
+                    return ALL
             targets.update(_static_targets(repo, paths, python_paths, scan, state))
         except (OSError, ValueError, SyntaxError, RuntimeError):
             return ALL
@@ -654,12 +683,13 @@ def main(argv: list[str] | None = None) -> int:
             )
         print(f"affected_tests: base={base}; worktree="
               f"{args.include_worktree or args.base is None}", file=sys.stderr)
-        requiring_record = [path for path in changed if needs_record(path)]
-        if requiring_record:
-            needs_testmon = any(not path.startswith("tests/") for path in requiring_record)
-            if needs_testmon and not compatible(args.repo):
-                print(f"affected_tests: dependency record {_fetch_record(args.repo)}",
-                      file=sys.stderr)
+        needs_testmon = any(
+            needs_record(path) and not path.startswith("tests/") for path in changed
+        )
+        if needs_testmon and not compatible(args.repo):
+            print(f"affected_tests: dependency record {_fetch_record(args.repo)}",
+                  file=sys.stderr)
+        if changed and not any(_stays_all(path) for path in changed):
             try:
                 _fixture_state(args.repo)
             except (OSError, ValueError):

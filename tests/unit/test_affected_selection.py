@@ -693,3 +693,81 @@ def test_collective_identity_is_selected_when_a_migration_changes(
     (repo / _MIGRATION).write_text("revision = 'changed'")
     selected = selector.select([_MIGRATION], repo)
     _assert_selected(selected, record_property, path)
+
+
+@pytest.mark.parametrize(("kind", "change", "expected"), [
+    ("listing", "new", True),
+    ("listing", "edit", True),
+    ("listing", "delete", True),
+    ("open", "edit", True),
+    ("process", "other", True),
+    ("temp", "edit", False),
+], ids=["added-child", "edited-child", "deleted-child", "opened-file", "repo-wide", "temp-only"])
+def test_recorded_reads_select_only_affected_tests(tmp_path, monkeypatch, kind, change, expected):
+    from tests.unit.test_fixture_record import run_mini_record
+
+    # Keep the pathname out of source literals so the legacy reader cannot satisfy these cases.
+    body = {
+        "listing": ('assert list((root / "".join(("da", "ta"))).iterdir())' if change == "delete"
+                    else 'assert list((root / folder).rglob("*.py"))'),
+        "open": 'assert (root / folder / filename).read_text()',
+        "process": 'subprocess.run(["git", "ls-files"], cwd=root, check=False)',
+        "temp": 'assert list(tmp_path.rglob("*.py")) == []',
+    }[kind]
+    test_source = f"""
+        import subprocess
+        from pathlib import Path
+
+        def test_reads(tmp_path):
+            root = Path.cwd()
+            folder = "".join(("no", "ra"))
+            filename = "".join(("sou", "rce.py"))
+            {body}
+    """
+    repo = _repo(tmp_path, {
+        "data/deleted.txt": "input",
+        _CONSUMER: test_source,
+        _PEER: (
+            test_source.replace(body, 'assert (root / folder / filename).read_text()')
+            if kind == "temp" else _EMPTY
+        ),
+    })
+    run_mini_record(repo)
+    monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set())
+    if change == "new":
+        changed = "nora/new.py"
+        (repo / changed).touch()
+    elif change == "delete":
+        changed = "data/deleted.txt"
+        (repo / changed).unlink()
+    elif change == "other":
+        changed = "nora/other.py"
+        (repo / changed).touch()
+    else:
+        changed = _SOURCE
+        (repo / changed).write_text("VALUE = 2")
+    selected = selector.select([changed], repo)
+    assert selected != selector.ALL
+    if expected:
+        assert _CONSUMER in selected
+    else:
+        assert selected == [_PEER]
+
+
+def test_unattributed_repo_read_forces_all(tmp_path, monkeypatch):
+    from tests.unit.test_fixture_record import run_mini_record
+
+    repo = _repo(tmp_path, {
+        _CONSUMER: """
+            from pathlib import Path
+            from threading import Thread
+
+            def test_read():
+                worker = Thread(target=(Path("nora") / "source.py").read_text)
+                worker.start()
+                worker.join()
+        """,
+    })
+    run_mini_record(repo)
+    monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set())
+    assert selector.select([_SOURCE], repo) == selector.ALL
