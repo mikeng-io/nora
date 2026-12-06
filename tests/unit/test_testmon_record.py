@@ -317,3 +317,56 @@ def test_shard_merge_folds_the_causes_of_shared_fixtures_and_conftests(tmp_path)
     assert result.fixture_reads[fixture].causes == {walk, process}
     assert result.reads["test_first.py"].causes == {walk, process, imported}
     assert result.reads["test_second.py"].causes == {walk, process, imported, own}
+
+
+_PYPROJECT = (
+    '[project]\nname = "nora"\nversion = "1.0.0"\ndependencies = ["dep>=1"]\n\n'
+    '[tool.pytest.ini_options]\naddopts = "-q"\n'
+)
+_LOCK = (
+    'version = 1\n\n[[package]]\nname = "dep"\nversion = "1.0.0"\n\n'
+    '[[package]]\nname = "nora"\nversion = "1.0.0"\ndependencies = [{ name = "dep" }]\n'
+)
+_EXTRA_PACKAGE = '\n[[package]]\nname = "extra"\nversion = "2.0.0"\n'
+
+
+def _key(root: Path, pyproject: str = _PYPROJECT, lock: str = _LOCK) -> str:
+    root.mkdir()
+    (root / "pyproject.toml").write_text(pyproject)
+    (root / "uv.lock").write_text(lock)
+    return testmon_record.dep_hash(root)
+
+
+def test_a_release_bump_keeps_the_dependency_key(tmp_path):
+    bumped = _key(
+        tmp_path / "release",
+        _PYPROJECT.replace('version = "1.0.0"', 'version = "1.0.1"'),
+        _LOCK.replace('name = "nora"\nversion = "1.0.0"', 'name = "nora"\nversion = "1.0.1"'),
+    )
+    assert bumped == _key(tmp_path / "recorded")
+
+
+@pytest.mark.parametrize(("pyproject", "lock"), [
+    pytest.param(_PYPROJECT, _LOCK.replace('name = "dep"\nversion = "1.0.0"',
+                                           'name = "dep"\nversion = "1.0.1"'),
+                 id="locked-dependency-version"),
+    pytest.param(_PYPROJECT.replace('["dep>=1"]', '["dep>=1", "extra>=2"]'),
+                 _LOCK + _EXTRA_PACKAGE, id="added-dependency"),
+    pytest.param(_PYPROJECT.replace('"-q"', '"-q -x"'), _LOCK, id="pytest-option"),
+])
+def test_any_other_input_change_moves_the_dependency_key(tmp_path, pyproject, lock):
+    assert _key(tmp_path / "changed", pyproject, lock) != _key(tmp_path / "recorded")
+
+
+def test_another_python_minor_moves_the_dependency_key(tmp_path, monkeypatch):
+    recorded = _key(tmp_path / "recorded")
+    monkeypatch.setattr(testmon_record.platform, "python_version", lambda: "3.99.0")
+    assert testmon_record.dep_hash(tmp_path / "recorded") != recorded
+
+
+def test_an_unparseable_input_is_keyed_by_its_bytes(tmp_path):
+    broken = _LOCK + "[[package\n"
+    assert _key(tmp_path / "same", lock=broken) == _key(tmp_path / "copy", lock=broken)
+    assert _key(tmp_path / "other", lock=broken + "x") != _key(tmp_path / "copy2", lock=broken)
+    bumped = broken.replace('name = "nora"\nversion = "1.0.0"', 'name = "nora"\nversion = "1.0.1"')
+    assert _key(tmp_path / "bumped", lock=bumped) != _key(tmp_path / "copy3", lock=broken)
