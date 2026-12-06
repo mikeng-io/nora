@@ -3,7 +3,7 @@
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.infra.sql.migrations_runner import online_preparation_attempts
+from nora.infra.sql.migrations_runner import OnlinePreparationBatch, online_preparation_attempts
 
 ROOM_KEY_GUARD = "ck_graph_search_lineage_room"
 ROOM_KEY_PREDICATE = "lineage_room IS NOT NULL AND lineage_room = nora_graph_lineage_room(lineage)"
@@ -69,7 +69,6 @@ _OLD_INDEXES = {
             WHERE table_name IS NOT NULL
     """,
 }
-_PAGE_ROWS = 256
 
 
 def install_room_key(conn: sa.Connection) -> bool:
@@ -108,10 +107,11 @@ def remove_room_key(conn: sa.Connection) -> None:
 async def backfill_room_key(engine: AsyncEngine) -> None:
     """Fill older prepared databases in bounded, retryable batches."""
     after: tuple[str, str] | None = None
+    batch = OnlinePreparationBatch("search room key")
     while True:
         seek = "" if after is None else "AND (graph_id, unit) > (:graph_id, :unit)"
         params = {} if after is None else {"graph_id": after[0], "unit": after[1]}
-        async for attempt in online_preparation_attempts("search room key"):
+        async for attempt in online_preparation_attempts(batch):
             async with attempt, engine.begin() as conn:
                 await conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
                 await conn.exec_driver_sql("SET LOCAL lock_timeout = '750ms'")
@@ -127,7 +127,7 @@ async def backfill_room_key(engine: AsyncEngine) -> None:
                         RETURNING search.graph_id
                     )
                     SELECT graph_id, unit FROM page ORDER BY graph_id DESC, unit DESC LIMIT 1
-                """), {**params, "size": _PAGE_ROWS})).one_or_none()  # noqa: S608 -- fixed keyset
+                """), {**params, "size": batch.size})).one_or_none()  # noqa: S608 -- fixed keyset
         if last is None:
             return
         after = last.graph_id, last.unit

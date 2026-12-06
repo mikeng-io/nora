@@ -1,6 +1,7 @@
 """Verify graph query migration ordering and retries."""
 
 import asyncio
+from itertools import pairwise
 from time import monotonic
 
 import pytest
@@ -219,6 +220,68 @@ async def test_online_preparation_does_not_retry_a_slow_statement(pg_url):
                     await conn.exec_driver_sql("SET LOCAL statement_timeout = '20ms'")
                     await conn.exec_driver_sql("SELECT pg_sleep(0.1)")
         assert attempts == 1
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("one_row", (False, True), ids=("shrinks", "single-row"))
+async def test_search_plane_backfill_shrinks_only_unfinished_work(
+    pg_url, monkeypatch, one_row, caplog,
+):
+    caplog.set_level("INFO", logger=migrations_runner.__name__)
+    initial_size = 1 if one_row else 8
+    monkeypatch.setattr(migrations_runner, "_ONLINE_PREPARATION_BATCH_ROWS", initial_size,
+                        raising=False)
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            for sequence in range(1, 2 if one_row else 10):
+                await _compatible_insert(conn, sequence)
+        reset = ("UPDATE graph_search SET table_name = NULL",)
+        await _reset_backfill_case(engine, reset)
+        async with engine.begin() as conn:
+            await conn.exec_driver_sql("""
+                SELECT nora_graph_search_refresh(s.unit, s.graph_id, r.table_name)
+                  FROM graph_search s JOIN registry r ON (r.id, r.unit) = (s.graph_id, s.unit)
+            """)
+        query = "SELECT graph_id, table_name FROM graph_search ORDER BY graph_id"
+        expected = await _backfill_output(engine, query)
+        assert len(expected) == (1 if one_row else 9)
+        await _reset_backfill_case(engine, reset)
+        async with engine.begin() as conn:
+            await conn.exec_driver_sql("CREATE TABLE fixture_plane_updates (graph_id text)")
+            await conn.exec_driver_sql("""
+                CREATE FUNCTION fixture_slow_plane() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    PERFORM pg_sleep(TG_ARGV[0]::float);
+                    INSERT INTO fixture_plane_updates VALUES (NEW.graph_id);
+                    RETURN NEW;
+                END
+                $$
+            """)
+            delay = "0.9" if one_row else "0.15"
+            await conn.exec_driver_sql(f"""
+                CREATE TRIGGER fixture_slow_plane BEFORE UPDATE ON graph_search
+                FOR EACH ROW EXECUTE FUNCTION fixture_slow_plane('{delay}')
+            """)
+        count = "SELECT graph_id, count(*) FROM fixture_plane_updates GROUP BY graph_id ORDER BY 1"
+        if one_row:
+            with pytest.raises(RuntimeError, match=r"search planes.*work.*single row"):
+                await backfill_search_planes(engine)
+            assert await _backfill_output(engine, query) == [(expected[0].graph_id, None)]
+            assert not await _backfill_output(engine, count)
+            async with engine.begin() as conn:
+                await conn.exec_driver_sql("DROP TRIGGER fixture_slow_plane ON graph_search")
+        await backfill_search_planes(engine)
+        assert await _backfill_output(engine, query) == expected
+        if not one_row:
+            assert await _backfill_output(engine, count) == [
+                (row.graph_id, 1) for row in expected
+            ]
+            sizes = [r.online_batch_size for r in caplog.records
+                     if getattr(r, "online_batch_step", None) == "search planes"]
+            assert sizes[:2] == [8, 4]
+            assert all(after == before // 2 for before, after in pairwise(sizes))
     finally:
         await engine.dispose()
 

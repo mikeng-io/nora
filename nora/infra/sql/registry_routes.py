@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.infra.sql.history import CAPTURE_SETTING
-from nora.infra.sql.migrations_runner import online_preparation_attempts
+from nora.infra.sql.migrations_runner import OnlinePreparationBatch, online_preparation_attempts
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 _KINDS = ("claim", "edge", "entity", "intention")
@@ -122,12 +122,12 @@ async def _stage(conn: AsyncConnection, *, online: bool = False) -> bool:
 
 
 async def _apply_batch(
-    conn: AsyncConnection, cursor: tuple[str, str] | None,
+    conn: AsyncConnection, cursor: tuple[str, str] | None, *, size: int = _BATCH_SIZE,
 ) -> tuple[tuple[str, str] | None, int]:
     await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
     await conn.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
     seek = "WHERE (id, unit) > (:after_id, :after_unit)" if cursor is not None else ""
-    params: dict[str, str | int] = {"batch_size": _BATCH_SIZE}
+    params: dict[str, str | int] = {"batch_size": size}
     if cursor is not None:
         params.update(after_id=cursor[0], after_unit=cursor[1])
     statement = sa.text(f"""
@@ -167,11 +167,12 @@ async def backfill_routes(engine: AsyncEngine) -> int:
             if not await _stage(conn, online=True):
                 return changed
             cursor = None
+            batch = OnlinePreparationBatch("registry routes")
             while True:
-                async for attempt in online_preparation_attempts("registry routes"):
+                async for attempt in online_preparation_attempts(batch):
                     async with attempt, conn.begin():
                         await conn.execute(sa.text("SET LOCAL statement_timeout = '750ms'"))
-                        next_cursor, count = await _apply_batch(conn, cursor)
+                        next_cursor, count = await _apply_batch(conn, cursor, size=batch.size)
                 cursor = next_cursor
                 changed += count
                 if cursor is None:
@@ -186,9 +187,10 @@ async def backfill_routes(engine: AsyncEngine) -> int:
 async def backfill_search_planes(engine: AsyncEngine) -> int:
     """Refresh only old search entries, committing the revocation fence by batch."""
     changed = 0
+    batch = OnlinePreparationBatch("search planes")
     async with engine.connect() as conn:
         while True:
-            async for attempt in online_preparation_attempts("search planes"):
+            async for attempt in online_preparation_attempts(batch):
                 async with attempt, conn.begin():
                     await conn.execute(sa.text("SET LOCAL lock_timeout = '750ms'"))
                     await conn.execute(sa.text("SET LOCAL statement_timeout = '750ms'"))
@@ -201,7 +203,7 @@ async def backfill_search_planes(engine: AsyncEngine) -> int:
                            WHERE s.table_name IS NULL
                            ORDER BY s.graph_id, s.unit LIMIT :batch_size
                       ) batch
-                """), {"batch_size": _BATCH_SIZE})
+                """), {"batch_size": batch.size})
             if not updated:
                 return changed
             changed += updated

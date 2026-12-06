@@ -39,6 +39,7 @@ import contextlib
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
@@ -62,6 +63,7 @@ _MIGRATIONS = Path(__file__).resolve().parent / "migrations"
 _ONLINE_DDL_RETRY_SECONDS = 120.0
 _ONLINE_DDL_ATTEMPTS = 120
 _ONLINE_DDL_PAUSE_SECONDS = 0.25
+_ONLINE_PREPARATION_BATCH_ROWS = 128
 
 #: Session-level advisory lock key serializing `run_migrations`/`stamp_head`
 #: across concurrent processes racing Alembic against the same database (see
@@ -276,17 +278,47 @@ class OnlinePreparationBusyError(Exception):
     """An online preparation try-lock found a concurrent writer."""
 
 
+@dataclass
+class OnlinePreparationBatch:
+    step: str
+    size: int = field(default_factory=lambda: _ONLINE_PREPARATION_BATCH_ROWS)
+
+    def __post_init__(self) -> None:
+        log.info("Online graph preparation: %s starting batch size %d", self.step, self.size,
+                 extra={"online_batch_step": self.step, "online_batch_size": self.size})
+
+    def halve(self, exc: DBAPIError) -> None:
+        if self.size == 1:
+            raise RuntimeError(
+                f"Online graph preparation stopped at {self.step}: "
+                "work exceeded the 750 ms limit for a single row. "
+                "Preparation can resume from the last committed work."
+            ) from exc
+        self.size //= 2
+        log.warning("Online graph preparation: %s work exceeded 750 ms; batch size is now %d",
+                    self.step, self.size,
+                    extra={"online_batch_step": self.step, "online_batch_size": self.size})
+
+
+def _online_statement_timeout(exc: DBAPIError) -> bool:
+    cause = getattr(exc.orig, "__cause__", None)
+    return (
+        getattr(exc.orig, "sqlstate", None) == "57014"
+        and getattr(cause, "message", "") == "canceling statement due to statement timeout"
+    )
+
+
 def _online_lock_timeout(exc: DBAPIError) -> bool:
     sqlstate = getattr(exc.orig, "sqlstate", None)
     if sqlstate == "55P03":
         return True
-    if sqlstate != "57014":
+    if not _online_statement_timeout(exc):
         return False
     # asyncpg is the cause of SQLAlchemy's adapter error. PostgreSQL adds
     # tuple context while waiting for a concurrent write to a row or index key.
     cause = getattr(exc.orig, "__cause__", None)
     context = getattr(cause, "context", "") or ""
-    return getattr(cause, "message", "") == "canceling statement due to statement timeout" and any(
+    return any(
         line.startswith(("while locking tuple ", "while updating tuple ", "while deleting tuple ",
                          "while inserting index tuple ",
                          'SQL function "nora_graph_visibility_lock" statement 1'))
@@ -323,30 +355,41 @@ def _retry_online_ddl(step: str, action: Callable[[], None]) -> None:
 
 
 async def online_preparation_attempts(
-    step: str,
+    work: str | OnlinePreparationBatch,
 ) -> AsyncIterator[contextlib.AbstractAsyncContextManager[None]]:
     """Retry work after its transaction releases locks and rolls back."""
     import asyncio
 
+    if isinstance(work, OnlinePreparationBatch):
+        batch, step = work, work.step
+    else:
+        batch, step = None, work
     deadline = time.monotonic() + _ONLINE_DDL_RETRY_SECONDS
-    for attempt in range(1, _ONLINE_DDL_ATTEMPTS + 1):
-        retry = False
+    attempt = 1
+    while True:
+        pause: float | None = None
 
         @contextlib.asynccontextmanager
         async def attempt_scope(number: int) -> AsyncIterator[None]:
-            nonlocal retry
+            nonlocal pause
             try:
                 yield
             except (OnlinePreparationBusyError, DBAPIError) as exc:
                 if isinstance(exc, DBAPIError) and not _online_lock_timeout(exc):
-                    raise
+                    if batch is None or not _online_statement_timeout(exc):
+                        raise
+                    batch.halve(exc)
+                    pause = 0.0
+                    return
                 _online_lock_failure(exc, step, number, deadline)
-                retry = True
+                pause = _ONLINE_DDL_PAUSE_SECONDS
 
         yield attempt_scope(attempt)
-        if not retry:
+        if pause is None:
             return
-        await asyncio.sleep(_ONLINE_DDL_PAUSE_SECONDS)
+        if pause:
+            attempt += 1
+            await asyncio.sleep(pause)
 
 
 def _advance_online(url: str, config: Config, target: str) -> None:

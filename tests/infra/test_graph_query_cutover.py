@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 import platform
 from collections import Counter
@@ -178,6 +179,8 @@ class Cutover:
     worst_writer: dict[str, object]
     vector_seed: dict[str, object]
     online_ddl_retries: dict[str, int]
+    batch_sizes: dict[str, list[int]]
+    batch_halvings: dict[str, int]
 
 
 @dataclass
@@ -368,6 +371,10 @@ async def _run_cutover(url, cfg, monkeypatch, history_before, caplog, *, loaded)
     }
     preparation_delta = {name: delta.get(name, 0) - overlaps.get(name, 0)
                          for name in delta.keys() | overlaps.keys()}
+    batches: dict[str, list[int]] = {}
+    for record in caplog.records[first_log:]:
+        if step := getattr(record, "online_batch_step", None):
+            batches.setdefault(step, []).append(record.online_batch_size)
     return Cutover(expand, backfill, indexes, analyze, ready, total, worst,
                    stats.worst.seconds, writes, samples, unknown, delta,
                    {name: count for name, count in preparation_delta.items() if count}, {
@@ -376,7 +383,7 @@ async def _run_cutover(url, cfg, monkeypatch, history_before, caplog, *, loaded)
                    }, vector_seed, dict(Counter(
                        step for record in caplog.records[first_log:]
                        if (step := getattr(record, "online_ddl_step", None)) is not None
-                   )))
+                   )), batches, {step: len(sizes) - 1 for step, sizes in batches.items()})
 
 
 async def _seed_cutover_template(url):
@@ -390,6 +397,7 @@ async def _seed_cutover_template(url):
 
 
 async def test_graph_query_cutover_budget(pg_url, record_property, cfg, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger=migrations_runner.__name__)
     cached = None
     if persistent_fixture_url() is not None:
         cached = await retained_template("cutover-0184") or await populated_template(

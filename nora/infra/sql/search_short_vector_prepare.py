@@ -3,17 +3,16 @@
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.infra.sql.migrations_runner import online_preparation_attempts
-
-_PAGE_SIZE = 256
+from nora.infra.sql.migrations_runner import OnlinePreparationBatch, online_preparation_attempts
 
 
 async def backfill_search_short_vector(engine: AsyncEngine) -> None:
     after: tuple[str, str] | None = None
+    batch = OnlinePreparationBatch("search short vector")
     while True:
         seek = "AND (graph_id, unit) > (:graph_id, :unit)" if after is not None else ""
         params: dict[str, str] = {"graph_id": after[0], "unit": after[1]} if after else {}
-        async for attempt in online_preparation_attempts("search short vector"):
+        async for attempt in online_preparation_attempts(batch):
             async with attempt, engine.begin() as conn:
                 await conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
                 await conn.exec_driver_sql("SET LOCAL lock_timeout = '750ms'")
@@ -31,7 +30,7 @@ async def backfill_search_short_vector(engine: AsyncEngine) -> None:
                         RETURNING s.graph_id
                     )
                     SELECT graph_id, unit FROM page ORDER BY graph_id DESC, unit DESC LIMIT 1
-                """), {**params, "size": _PAGE_SIZE})).one_or_none()  # noqa: S608 -- fixed keyset clause
+                """), {**params, "size": batch.size})).one_or_none()  # noqa: S608 -- fixed keyset clause
         if last is None:
             return
         after = last.graph_id, last.unit
