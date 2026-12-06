@@ -259,7 +259,7 @@ async def test_request_write_failure_prevents_model_dispatch(evidence_root, monk
 
 @pytest.mark.parametrize("authorized", [False, True])
 def test_two_round_private_record_sdk_and_each_public_sink(
-        evidence_root, monkeypatch, capsys, authorized):
+        evidence_root, monkeypatch, capsys, authorized, local_eval_tracer_provider):
     from io import StringIO
 
     from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
@@ -270,8 +270,8 @@ def test_two_round_private_record_sdk_and_each_public_sink(
     sentinel = "GENERATED_PRIVATE_REPLAY_SENTINEL"
     requests = []
     external = StringIO()
-    provider = backbone._prefill_capture()
-    provider = trace.get_tracer_provider()
+    backbone._prefill_capture()
+    provider = local_eval_tracer_provider
     provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter(out=external)))
     log_output = StringIO()
     handler = logging.StreamHandler(log_output)

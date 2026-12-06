@@ -776,7 +776,7 @@ async def test_circle_gif_absence_reaches_existing_registry_boundary():
 
 
 
-def test_circle_public_capture_requires_actual_public_chat_input():
+def test_circle_public_capture_requires_actual_public_chat_input(request):
     import json
 
     from opentelemetry.sdk.trace import TracerProvider
@@ -784,6 +784,7 @@ def test_circle_public_capture_requires_actual_public_chat_input():
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     tracer = provider.get_tracer('generated')
     rendered = '<social_post>generated public question</social_post>'

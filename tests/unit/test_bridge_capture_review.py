@@ -818,7 +818,10 @@ class TestBootstrap:
             spec.loader.exec_module(mod)
             mod._setup_tracing()
             from opentelemetry import trace
-            print("PROVIDER:" + type(trace.get_tracer_provider()).__name__)
+            provider = trace.get_tracer_provider()
+            print("PROVIDER:" + type(provider).__name__)
+            if hasattr(provider, "shutdown"):
+                provider.shutdown()
         """)
         proc = self._run(
             code, str(ROOT / "deploy/signal-bridge/wrapper.py"),
@@ -865,7 +868,10 @@ class TestBootstrap:
             spec.loader.exec_module(mod)
             mod._bootstrap_obs(sys.argv[2])
             from opentelemetry import trace
-            print("PROVIDER:" + type(trace.get_tracer_provider()).__name__)
+            provider = trace.get_tracer_provider()
+            print("PROVIDER:" + type(provider).__name__)
+            if hasattr(provider, "shutdown"):
+                provider.shutdown()
             fmt = logging.getLogger().handlers[0].formatter
             print("FORMATTER:" + type(fmt).__name__)
         """)
@@ -889,7 +895,7 @@ class TestBootstrap:
 
 class TestCollectorOutage:
     async def test_a_dead_collector_never_blocks_the_capture_path(
-            self, tmp_path, monkeypatch):
+            self, tmp_path, monkeypatch, request):
         """Finding 6: exporter errors are inside the SDK boundary — a
         collector that refuses the OTLP POST leaves the capture/journal
         path byte-identical."""
@@ -902,6 +908,7 @@ class TestCollectorOutage:
         from nora.obs import tracing as _tracing
 
         provider = TracerProvider(sampler=_tracing.build_sampler())
+        request.addfinalizer(provider.shutdown)
         provider.add_span_processor(SimpleSpanProcessor(
             # 127.0.0.1:1 refuses instantly — a real network failure, not a
             # faked exporter answer.
@@ -914,7 +921,6 @@ class TestCollectorOutage:
         # The carrier was real — the context was frozen even though every
         # export attempt failed afterwards.
         assert envs[0].trace.get("traceparent")
-        provider.shutdown()
 
 
 async def test_guild_metadata_reaches_only_configured_room_scopes(tmp_path):

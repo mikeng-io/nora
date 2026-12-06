@@ -53,7 +53,7 @@ def test_bridge_producer_scrapes_use_the_effective_api_bearer():
     assert "signoz" in OVERLAY["services"]["bridge-projection"]["networks"]
 
 
-def test_deployed_strands_spans_have_readable_model_agent_and_tool_contents(monkeypatch):
+def test_deployed_strands_spans_have_readable_model_agent_and_tool_contents(monkeypatch, request):
     """Exercise the actual SDK using the deployed environment, not a flag assertion."""
     import json
 
@@ -68,6 +68,7 @@ def test_deployed_strands_spans_have_readable_model_agent_and_tool_contents(monk
     monkeypatch.setenv("OTEL_SEMCONV_STABILITY_OPT_IN",
                        env.get("OTEL_SEMCONV_STABILITY_OPT_IN", ""))
     provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
     exporter = InMemorySpanExporter()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     monkeypatch.setattr(st.trace_api, "get_tracer_provider", lambda: provider)
@@ -107,7 +108,6 @@ def test_deployed_strands_spans_have_readable_model_agent_and_tool_contents(monk
         "value": 4}
     assert "synthetic tool result" in tool_attrs["gen_ai.output.messages"]
     assert spans["chat"].parent.span_id == agent.get_span_context().span_id
-    provider.shutdown()
 
 _FOR = re.compile(r"for (\d+)m")
 def _comparisons_without_bool(query: str) -> list[str]:

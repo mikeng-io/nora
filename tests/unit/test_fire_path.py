@@ -1925,6 +1925,7 @@ def fire_spans():
         yield exporter
     finally:
         trace._TRACER_PROVIDER = previous
+        provider.shutdown()
 
 
 async def test_a_reminder_turn_produces_one_named_root_span(

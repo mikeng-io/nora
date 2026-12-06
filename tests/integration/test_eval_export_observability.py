@@ -26,7 +26,8 @@ from tests.integration.test_spike_visibility import otlp_wire as otlp_wire
 
 
 @pytest.mark.parametrize("export_fails", [False, True])
-async def test_authorized_signoz_sdk_export(evidence_root, monkeypatch, tmp_path, export_fails):
+async def test_authorized_signoz_sdk_export(
+        evidence_root, monkeypatch, tmp_path, export_fails, local_eval_tracer_provider):
     """Real SDK/tool trajectory and a judge-shaped call through the OTLP encoder."""
     from io import StringIO
 
@@ -55,7 +56,7 @@ async def test_authorized_signoz_sdk_export(evidence_root, monkeypatch, tmp_path
         return HTTPResponse(body=b"", status=400 if export_fails else 200)
     monkeypatch.setattr("urllib3.PoolManager.request", urllib_send)
     backbone._prefill_capture()
-    provider = trace.get_tracer_provider()
+    provider = local_eval_tracer_provider
     unauthorized = StringIO()
     provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter(out=unauthorized)))
     export = evaluation_export({"enabled": True, "exporter": "otlp_http",
