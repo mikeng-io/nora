@@ -13,7 +13,7 @@ import httpx
 import pytest
 import tomli_w
 
-from evals import judge_lock, runner_cli, templates_cli
+from evals import judge_lock, runner_cli, template_watchdog, templates_cli
 from evals.__main__ import main as eval_main
 from evals.approvals import append_approval
 from evals.case import Counterfactual
@@ -26,6 +26,7 @@ from evals.runner import Runner, Trial
 from evals.runner_sdk import trial_name
 from nora.agent.replay_capture import WireAttempt, record_served_headers
 from nora.domain.run_budget import RunBudget
+from nora.subject.eval_evidence import read_events
 from nora.subject.obtain import SubjectSpec
 from tests.integration.subject.eval_runner_support import (
     MODEL_UPSTREAM,
@@ -300,6 +301,57 @@ def test_run_and_build_refuse_a_changed_authority(inputs_for, capsys, monkeypatc
     assert "revocation authority changed" in error
     assert AUTHORITY_SENTINEL not in error
     assert not list(inputs.evidence.glob("run-*"))
+
+
+@pytest.mark.parametrize(("options", "enabled", "container"), [
+    ([], True, "nora"),
+    (["--no-production-watch", "--production-container", "generated"], False, "generated"),
+])
+def test_template_build_watch_flags(monkeypatch, tmp_path, options, enabled, container):
+    async def build(args):
+        assert args.production_watch is enabled
+        assert args.production_container == container
+        assert args.parallel == 1
+        assert args.pause_seconds == 600
+        return ()
+
+    monkeypatch.setattr(templates_cli, "build", build)
+    assert templates_cli.templates_main([
+        "build", "--plan", str(tmp_path / "plan.json"), "--source-url", SOURCE, *options,
+    ]) == 0
+
+
+async def test_production_watch_refuses_missing_docker_before_build(monkeypatch, tmp_path):
+    async def missing(*_args, **_kwargs):
+        raise FileNotFoundError
+
+    async def build():
+        pytest.fail("started a build without the Docker CLI")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", missing)
+    with (evidence_run(tmp_path) as evidence,
+          pytest.raises(template_watchdog.ProductionWatchError, match="cannot start the Docker")):
+        await template_watchdog.watch_build("nora", evidence, build)
+
+
+async def test_high_io_wait_delays_next_cut(monkeypatch, tmp_path):
+    samples = iter(((0, 0), (100, 10), (200, 20), (300, 61), (400, 71)))
+    reads = []
+
+    def cpu_ticks():
+        reads.append(next(samples))
+        return reads[-1]
+
+    monkeypatch.setattr(template_watchdog, "_cpu_ticks", cpu_ticks)
+    monkeypatch.setattr(template_watchdog, "_SAMPLE_SECONDS", 0)
+    with evidence_run(tmp_path) as evidence:
+        pacing = template_watchdog.CutPacing(evidence=evidence, pause_seconds=0, watch_io=True)
+        await pacing.before_build()
+        assert reads == [(0, 0), (100, 10)]
+        await pacing.before_build()
+        assert reads[-3:] == [(200, 20), (300, 61), (400, 71)]
+    paused, = [row for row in read_events(evidence.path) if row["kind"] == "watchdog.paused"]
+    assert paused["seconds"] >= 0
 
 
 def test_run_refuses_a_plan_without_an_authority(inputs_for, capsys):

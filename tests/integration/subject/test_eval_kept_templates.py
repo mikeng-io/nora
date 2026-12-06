@@ -2,16 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import re
+from argparse import Namespace
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import event
+from alembic import command
+from sqlalchemy import event, text
 from sqlalchemy.engine import URL, Engine, make_url
 
-from evals.plan import read_source_cut
+from evals import template_watchdog, templates_cli
+from evals.plan import SUBJECT_PINS, Plan, RevocationAuthority, read_source_cut
+from nora.infra.sql import snapshot_at
+from nora.infra.sql.migrations_runner import alembic_config, current_revision
+from nora.subject import sandbox_registration
 from nora.subject.eval_evidence import EvidenceError, read_events
+from nora.subject.obtain import SubjectSpec
 from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_registration import RegisteredTemplates, drop_kept, kept_templates
 from tests.integration.subject.eval_runner_support import CUT_MS, IDENTITY, POLICY, evidence_run
@@ -20,6 +30,14 @@ from tests.integration.subject.test_eval_index_restore import _cut_before_regist
 pytestmark = pytest.mark.fresh_database
 CUT = datetime.fromtimestamp(CUT_MS / 1000, UTC)
 KEPT_NAME = re.compile(r"nora_e6_kept_[0-9a-f]{12}_[0-9a-f]{24}")
+HEAD_NAME = re.compile(r"nora_e6_head_[0-9a-f]{12}_[0-9a-f]{24}")
+BEHIND = "0184_presence_fix_unit"
+
+
+@pytest.fixture
+async def behind_source(clean_pg_url):
+    await asyncio.to_thread(command.downgrade, alembic_config(clean_pg_url), BEHIND)
+    return clean_pg_url
 
 
 def _userinfo(url: str) -> str:
@@ -144,3 +162,182 @@ async def test_templates_refuse_unset_authority_before_connecting(action, monkey
                     await templates.prebuild(str(source), (CUT,), **kwargs)
     finally:
         event.remove(Engine, "do_connect", refuse_connect)
+
+
+async def test_two_cuts_build_one_migrated_source(
+    behind_source, pg_template, tmp_path, monkeypatch,
+):
+    seed = snapshot_at.seed
+    settings = []
+
+    async def check_seed(source, target, *args, **kwargs):
+        async with target.connect() as conn:
+            settings.append([
+                await conn.scalar(text(f"SHOW {key}"))
+                for key in ("synchronous_commit", "maintenance_work_mem",
+                            "max_parallel_maintenance_workers")
+            ])
+        return await seed(source, target, *args, **kwargs)
+
+    monkeypatch.setattr(snapshot_at, "seed", check_seed)
+    with evidence_run(tmp_path) as evidence:
+        async with AsyncExitStack() as stack:
+            templates = RegisteredTemplates(stack, revocation_authority_url=behind_source)
+            for cut in (CUT, CUT + timedelta(hours=1)):
+                await templates.get(behind_source, cut, blank=pg_template, policy=POLICY,
+                                    identity=IDENTITY, channels=None)
+        events = read_events(evidence.path)
+    assert sum(row["kind"] == "source_copy.built" for row in events) == 1
+    assert _registration_kinds(events) == ["registration.restored"] * 2
+    assert settings == [["off", "256MB", "0"]] * 2
+    async with AsyncExitStack() as stack:
+        assert await RegisteredTemplates(stack).sweep(behind_source) == ()
+    assert await kept_templates(behind_source) == ()
+    assert await asyncio.to_thread(current_revision, behind_source) == BEHIND
+
+
+async def test_kept_source_copy_uses_the_whole_key_and_follows_template_cleanup(
+    behind_source, pg_template, tmp_path, monkeypatch, capsys,
+):
+    source_cut = await read_source_cut(behind_source)
+
+    async def build(cut, *, code_sha="a" * 40, source=source_cut):
+        async with AsyncExitStack() as stack:
+            templates = RegisteredTemplates(
+                stack, source_cut=source.model_dump_json(), code_sha=code_sha,
+                keep=True, revocation_authority_url=behind_source,
+            )
+            return await templates.get(behind_source, cut, blank=pg_template, policy=POLICY,
+                                       identity=IDENTITY, channels=None)
+
+    try:
+        with evidence_run(tmp_path) as evidence:
+            first = await build(CUT)
+            second = await build(CUT + timedelta(hours=1))
+            await build(CUT, code_sha="b" * 40)
+            await build(CUT, source=source_cut.model_copy(update={
+                "watermark_ms": source_cut.watermark_ms + 1,
+            }))
+            monkeypatch.setattr(sandbox_registration, "head_revision", lambda: "new-key-head")
+            await build(CUT + timedelta(hours=2))
+            copies = [(row["kind"], row["database"]) for row in read_events(evidence.path)
+                      if row["kind"].startswith("source_copy.")]
+
+        assert [kind for kind, _ in copies] == [
+            "source_copy.built", "source_copy.reused", *["source_copy.built"] * 3,
+        ]
+        names = {name for _, name in copies}
+        assert copies[0][1] == copies[1][1] and len(names) == 4
+        assert all(HEAD_NAME.fullmatch(name) for name in names)
+        async with AsyncExitStack() as stack:
+            orphan = f"{copies[0][1].rsplit('_', 1)[0]}_{'1' * 12}_{'2' * 12}"
+            await stack.enter_async_context(
+                sandbox_database(behind_source, template=pg_template, name=orphan))
+            assert await RegisteredTemplates(stack).sweep(behind_source) == (orphan,)
+        assert await asyncio.to_thread(
+            templates_cli.templates_main, ["list", "--source-url", behind_source]) == 0
+        assert {first, second, *names} <= set(capsys.readouterr().out.splitlines())
+        assert await asyncio.to_thread(
+            templates_cli.templates_main, ["drop", "--source-url", behind_source]) == 0
+        assert await kept_templates(behind_source) == ()
+    finally:
+        await drop_kept(behind_source)
+
+
+@pytest.mark.parametrize(("logger", "level", "message", "trigger"), [
+    ("nora.app.wake", "ERROR", "private log body", "wake_error"),
+    ("nora.app.bridge_queue", "WARNING", "private transient failure", "bridge_transient_failure"),
+    ("nora.app.other", "ERROR", "private transient failure", None),
+], ids=["wake-error", "bridge-transient", "unrelated"])
+async def test_watchdog_stops_in_progress_build(
+    behind_source, pg_template, tmp_path, monkeypatch, logger, level, message, trigger,
+):
+    source_cut = await read_source_cut(behind_source)
+    plan = Plan(
+        schema_version=2, subject_sha="a" * 40, subject_pins=SUBJECT_PINS,
+        lock_hash="b" * 64, source_cut=source_cut,
+        budget={"estimated_requests": 1, "max_requests": 1, "max_output_tokens": 1},
+        corpora=[{"corpus": "generated", "k": 1, "bind": "pass@k", "cases": ["generated"]}],
+        model_gateway=None, restore_check=None,
+        revocation_authority=RevocationAuthority.from_url(behind_source),
+    )
+    path = tmp_path / "plan.json"
+    path.write_bytes(plan.canonical())
+    subject = SubjectSpec(database_url="", workdir=tmp_path, policy=POLICY, identity=IDENTITY)
+    case = SimpleNamespace(anchor=SimpleNamespace(before_ms=CUT_MS))
+    monkeypatch.setattr(templates_cli, "clean_head", lambda _: plan.subject_sha)
+    monkeypatch.setattr(templates_cli.OfflineRun, "_load_trials",
+                        lambda *_: (subject, [("generated", case, 1)]))
+    monkeypatch.delenv("NORA_EVAL_DISCORD_CHANNELS", raising=False)
+    monkeypatch.setattr(template_watchdog, "_SAMPLE_SECONDS", 0)
+    ticks = iter(((10, 0), (20, 0), (30, 0)))
+    monkeypatch.setattr(template_watchdog, "_cpu_ticks", lambda: next(ticks))
+
+    ignored = asyncio.Event()
+
+    class Logs(asyncio.StreamReader):
+        async def readline(self):
+            if self.line_read:
+                ignored.set()
+            line = await super().readline()
+            self.line_read = True
+            return line
+
+        line_read = False
+
+    logs = Logs()
+    async def inspect():
+        return b"true\n", None
+
+    def kill():
+        process.returncode = -9
+        logs.feed_eof()
+
+    async def wait():
+        return process.returncode
+
+    process = SimpleNamespace(stdout=logs, returncode=None, kill=kill, wait=wait)
+
+    async def docker(action, *args):
+        if action == "inspect":
+            return SimpleNamespace(communicate=inspect, returncode=0, stdout=None, wait=wait)
+        assert (action, *args) == ("logs", "-f", "--since", "0s", "--", "nora")
+        return process
+
+    monkeypatch.setattr(template_watchdog, "_docker", docker)
+    register = sandbox_registration._register
+    cancelled = False
+
+    async def in_progress(*args, **kwargs):
+        nonlocal cancelled
+        logs.feed_data(json.dumps({"logger": logger, "level": level, "message": message}).encode()
+                       + b"\n")
+        try:
+            await ignored.wait()
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+        await register(*args, **kwargs)
+
+    monkeypatch.setattr(sandbox_registration, "_register", in_progress)
+    args = Namespace(plan=path, source_url=behind_source, config=None, parallel=1,
+                     revocation_authority_url=behind_source, evidence_root=tmp_path / "evidence",
+                     pause_seconds=0, production_watch=True, production_container="nora")
+    try:
+        if trigger is None:
+            names = await templates_cli.build(args, template=pg_template)
+            assert len(names) == 1 and not cancelled
+            assert len(await kept_templates(behind_source)) == 2
+        else:
+            with pytest.raises(EvidenceError, match=trigger):
+                await templates_cli.build(args, template=pg_template)
+            assert cancelled
+            assert await kept_templates(behind_source) == ()
+            async with AsyncExitStack() as stack:
+                assert await RegisteredTemplates(stack).sweep(behind_source) == ()
+        path, = args.evidence_root.glob("templates-*")
+        stopped = [row for row in read_events(path) if row["kind"] == "watchdog.stopped"]
+        assert [row["trigger"] for row in stopped] == ([] if trigger is None else [trigger])
+        assert all(row["timestamp"] and message not in json.dumps(row) for row in stopped)
+    finally:
+        await drop_kept(behind_source)

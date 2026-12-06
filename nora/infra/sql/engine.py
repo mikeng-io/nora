@@ -7,13 +7,19 @@ by Postgres, not by a URI flag.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 
-def create_sql_engine(url: str) -> AsyncEngine:
+def create_sql_engine(
+    url: str, *, session_settings: Mapping[str, str] | None = None,
+) -> AsyncEngine:
     """The application's read/write engine. `url` is a full
     `postgresql+asyncpg://…` URL (from `DATABASE_URL`, DEC-8)."""
-    return create_async_engine(url)
+    return create_async_engine(
+        url, connect_args={"server_settings": dict(session_settings)} if session_settings else {},
+    )
 
 
 def create_readonly_sql_engine(url: str) -> AsyncEngine:

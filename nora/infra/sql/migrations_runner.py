@@ -38,7 +38,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
@@ -109,7 +109,7 @@ MIGRATION_LOCK_DEADLINE_S = 600.0
 MIGRATION_LOCK_LOG_INTERVAL_S = 30.0
 
 
-def sync_url_for(url: str) -> str:
+def sync_url_for(url: str, *, session_settings: Mapping[str, str] | None = None) -> str:
     """The synchronous (psycopg) URL Alembic uses, derived from the application
     URL (which is asyncpg — see `nora.infra.sql.engine.create_sql_engine`).
 
@@ -117,6 +117,9 @@ def sync_url_for(url: str) -> str:
     driver, or a bare `postgresql://`, is normalised to `postgresql+psycopg`.
     """
     parsed = make_url(url)
+    if session_settings:
+        options = " ".join(f"-c {key}={value}" for key, value in session_settings.items())
+        parsed = parsed.update_query_dict({"options": options})
     return parsed.set(drivername="postgresql+psycopg").render_as_string(
         hide_password=False
     )
@@ -125,7 +128,7 @@ def sync_url_for(url: str) -> str:
 def alembic_config(url: str, *, serial_index_maintenance: bool = False) -> Config:
     cfg = Config()
     cfg.set_main_option("script_location", str(_MIGRATIONS))
-    cfg.set_main_option("sqlalchemy.url", sync_url_for(url))
+    cfg.set_main_option("sqlalchemy.url", sync_url_for(url).replace("%", "%%"))
     if serial_index_maintenance:
         cfg.attributes["serial_index_maintenance"] = True
     return cfg
@@ -264,14 +267,15 @@ def _migration_lock(url: str) -> Iterator[None]:
         engine.dispose()
 
 
-def run_migrations(url: str) -> None:
+def run_migrations(url: str, *, session_settings: Mapping[str, str] | None = None) -> None:
     """`alembic upgrade head` against `url`, serialized against every other
     `run_migrations`/`stamp_head` caller on the same database (module
     docstring). A process that loses the race waits, then finds the database
     already at head — `alembic upgrade head` is idempotent, so this is a
     no-op — and returns exactly as it would have running alone."""
-    with _migration_lock(url):
-        command.upgrade(alembic_config(url), "head")
+    sync_url = sync_url_for(url, session_settings=session_settings)
+    with _migration_lock(sync_url):
+        command.upgrade(alembic_config(sync_url), "head")
 
 
 class OnlinePreparationBusyError(Exception):
@@ -410,6 +414,7 @@ def _advance_online(url: str, config: Config, target: str) -> None:
 
 def prepare_graph_query_schema(
     url: str, *, reader_indexes: bool = False,
+    session_settings: Mapping[str, str] | None = None,
 ) -> tuple[float, float, float, float, int]:
     """Run online expansion before startup. Return phase seconds and updated rows."""
     import asyncio
@@ -422,25 +427,26 @@ def prepare_graph_query_schema(
     from nora.infra.sql.search_short_vector_prepare import backfill_search_short_vector
 
     async def repair(backfill: Callable[[AsyncEngine], Awaitable[_Repair]]) -> _Repair:
-        engine = create_sql_engine(url)
+        engine = create_sql_engine(url, session_settings=session_settings)
         try:
             return await backfill(engine)
         finally:
             await engine.dispose()
 
     def advance(target: str) -> None:
-        _advance_online(url, config, target)
+        _advance_online(sync_url, config, target)
 
     async def check_room_fill(engine: AsyncEngine) -> None:
         async with engine.connect() as conn:
             if await conn.scalar(ROOM_KEY_MISSING):
                 raise RuntimeError("the search-plane refill left room keys unset")
 
-    config = alembic_config(url, serial_index_maintenance=True)
+    sync_url = sync_url_for(url, session_settings=session_settings)
+    config = alembic_config(sync_url, serial_index_maintenance=True)
     directory = ScriptDirectory.from_config(config)
     started = time.monotonic()
     # Either phase that fills the search planes projects their room key in the same fill.
-    from_before_search_planes = _before_search_planes(url, directory)
+    from_before_search_planes = _before_search_planes(sync_url, directory)
     config.attributes["prepare_search_room_key"] = from_before_search_planes
     advance("0185_registry_route")
     expanded = time.monotonic()
@@ -463,7 +469,7 @@ def prepare_graph_query_schema(
     reader_seconds = 0.0
     revocation_seconds = 0.0
     if reader_indexes:
-        prepare_claim_revocations(url)
+        prepare_claim_revocations(url, session_settings=session_settings)
         started_indexes = time.monotonic()
         revocation_seconds = started_indexes - replay_ready
         advance("0195_due_guess_window")
@@ -488,14 +494,15 @@ def prepare_graph_query_schema(
             asyncio.run(repair(backfill_room_key))
         revocation_seconds += time.monotonic() - room_started
         room_indexes_started = time.monotonic()
-        _retry_online_ddl("replace search room indexes", lambda: _replace_search_room_indexes(url))
+        _retry_online_ddl("replace search room indexes",
+                          lambda: _replace_search_room_indexes(sync_url))
         reader_seconds += time.monotonic() - room_indexes_started
     analyze_started = time.monotonic()
     asyncio.run(repair(lambda engine: _analyze_graph_query_tables(
         engine, reader_indexes, analyze_search=not reader_indexes,
     )))
     if reader_indexes:
-        _retry_online_ddl("vacuum graph_search", lambda: _vacuum_search_room_key(url))
+        _retry_online_ddl("vacuum graph_search", lambda: _vacuum_search_room_key(sync_url))
     analyze_seconds = time.monotonic() - analyze_started
     return (
         expanded - started + replay_expanded - search_backfilled,
@@ -558,18 +565,21 @@ async def _analyze_graph_query_tables(
                     await conn.exec_driver_sql(f"ANALYZE {quote(table)}")
 
 
-def prepare_claim_revocations(url: str) -> None:
+def prepare_claim_revocations(
+    url: str, *, session_settings: Mapping[str, str] | None = None,
+) -> None:
     """Expand and backfill the claim guard after graph query storage is ready."""
     import asyncio
 
     from nora.infra.sql.claim_revocation_prepare import backfill_claim_revocations
     from nora.infra.sql.engine import create_sql_engine
 
-    config = alembic_config(url, serial_index_maintenance=True)
-    _advance_online(url, config, "0193_claim_revocations")
+    sync_url = sync_url_for(url, session_settings=session_settings)
+    config = alembic_config(sync_url, serial_index_maintenance=True)
+    _advance_online(sync_url, config, "0193_claim_revocations")
 
     async def repair() -> None:
-        engine = create_sql_engine(url)
+        engine = create_sql_engine(url, session_settings=session_settings)
         try:
             await backfill_claim_revocations(engine)
         finally:

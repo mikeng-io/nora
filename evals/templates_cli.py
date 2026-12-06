@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import math
 import os
 import sys
 from collections.abc import Awaitable, Callable, Sequence
@@ -25,6 +26,7 @@ from evals.plan import (
     source_option,
 )
 from evals.runner_cli import OfflineRun
+from evals.template_watchdog import CutPacing, ProductionWatchError, watch_build
 from nora.subject.bridge_stubs import discord_channels
 from nora.subject.eval_evidence import EvidenceError, RunEvidence
 from nora.subject.obtain import read_eval_credentials, subject_identity_backend
@@ -46,15 +48,6 @@ async def build(
     if clean_head(root) != plan.subject_sha:
         raise ValueError("subject SHA changed")
     authority = plan.verify_revocation_authority(args.revocation_authority_url)
-    if await read_cut(args.source_url) != plan.source_cut:
-        raise ValueError("source cut changed")
-    subject, trials = OfflineRun(root=root)._load_trials(plan, args)
-    require_file_identity(subject_identity_backend(subject))
-    try:
-        channels = discord_channels()
-    except ValueError:
-        raise EvidenceError("cutover registration: invalid Discord channel snapshot") from None
-    cuts = {datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC) for _, case, _ in trials}
     secrets = read_eval_credentials(args.config) if args.config else ()
     with eval_host_lock() as lock_fd:
         _prefill_capture()
@@ -63,15 +56,49 @@ async def build(
                                private_root=args.evidence_root, metadata=metadata,
                                secrets=secrets)
         with evidence.capture(trace.get_tracer_provider()):
-            async with AsyncExitStack() as stack:
-                stack.push_async_callback(close_private_blank_templates)
-                templates = RegisteredTemplates(
-                    stack, source_cut=plan.source_cut.model_dump_json(),
-                    code_sha=plan.subject_sha, keep=True, revocation_authority_url=authority)
-                await templates.sweep(args.source_url)
-                return await templates.prebuild(
-                    args.source_url, cuts, blank=template, policy=subject.policy or "",
-                    identity=subject.identity, channels=channels, parallel=args.parallel)
+            stack = AsyncExitStack()
+            templates = RegisteredTemplates(
+                stack, source_cut=plan.source_cut.model_dump_json(),
+                code_sha=plan.subject_sha, keep=True, revocation_authority_url=authority)
+            pacing = CutPacing(evidence=evidence, pause_seconds=args.pause_seconds,
+                               watch_io=args.production_watch)
+            started = False
+
+            async def prebuild() -> tuple[str, ...]:
+                nonlocal started
+                if await read_cut(args.source_url) != plan.source_cut:
+                    raise ValueError("source cut changed")
+                subject, trials = OfflineRun(root=root)._load_trials(plan, args)
+                require_file_identity(subject_identity_backend(subject))
+                try:
+                    channels = discord_channels()
+                except ValueError:
+                    raise EvidenceError(
+                        "cutover registration: invalid Discord channel snapshot",
+                    ) from None
+                cuts = {datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
+                        for _, case, _ in trials}
+                started = True
+                async with stack:
+                    stack.push_async_callback(close_private_blank_templates)
+                    await templates.sweep(args.source_url)
+                    return await templates.prebuild(
+                        args.source_url, cuts, blank=template, policy=subject.policy or "",
+                        identity=subject.identity, channels=channels, parallel=args.parallel,
+                        before_build=pacing.before_build,
+                    )
+
+            try:
+                if args.production_watch:
+                    return await watch_build(args.production_container, evidence, prebuild)
+                return await prebuild()
+            except ProductionWatchError:
+                if started:
+                    try:
+                        await templates.discard_published(args.source_url)
+                    finally:
+                        await templates.sweep(args.source_url, include_owner=True)
+                raise
 
 
 def templates_main(argv: Sequence[str]) -> int:
@@ -86,11 +113,19 @@ def templates_main(argv: Sequence[str]) -> int:
         os.environ.get("NORA_EVAL_EXCHANGES", str(trusted_path().parent))))
     make.add_argument("--parallel", type=int, default=1,
                       help="registrations at once; restores stay one at a time")
+    make.add_argument("--pause-seconds", type=float, default=600,
+                      help="seconds between builds of new cuts (default: 600)")
+    make.add_argument("--no-production-watch", dest="production_watch", action="store_false",
+                      help="disable production log and host IO wait monitoring")
+    make.add_argument("--production-container", default="nora",
+                      help="production container to watch (default: nora)")
     for action in ("list", "drop"):
-        actions.add_parser(action, help=f"{action} kept registered templates for the source")
+        actions.add_parser(action, help=f"{action} kept templates and migrated source copies")
     for sub in actions.choices.values():
         source_option(sub)
     args = parser.parse_args(argv)
+    if args.action == "build" and (not math.isfinite(args.pause_seconds) or args.pause_seconds < 0):
+        parser.error("--pause-seconds must be finite and non-negative")
     if not args.source_url:
         print("refusing: a source URL is required", file=sys.stderr)
         return 2
@@ -110,7 +145,8 @@ def templates_main(argv: Sequence[str]) -> int:
         kinds = sorted({type(exc).__name__ for exc in group.exceptions})
         print(f"refusing: template build failed ({', '.join(kinds)})", file=sys.stderr)
         return 2
-    print(f"{args.action}: {len(names)} kept template(s)")
+    kind = "template" if args.action == "build" else "database"
+    print(f"{args.action}: {len(names)} kept {kind}(s)")
     for name in names:
         print(name)
     return 0
