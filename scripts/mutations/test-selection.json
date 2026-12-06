@@ -121,8 +121,22 @@
   {
     "name": "a changed helper requires its fixture record",
     "file": "scripts/affected_tests.py",
-    "old": "            state = _fixture_state(repo) if python_paths else None",
-    "new": "            state = None",
+    "old": "                    if python_paths:\n                        return ALL",
+    "new": "                    if python_paths:\n                        pass",
     "target": "tests/unit/test_affected_selection.py::test_a_helper_needs_a_valid_fixture_inventory[missing]"
+  },
+  {
+    "name": "an opened file selects its recorded reader",
+    "file": "scripts/affected_tests.py",
+    "old": "        targets.update(readers & dependencies.tests)",
+    "new": "        targets.update(())",
+    "target": "tests/unit/test_affected_selection.py::test_recorded_reads_select_only_affected_tests[opened-file]"
+  },
+  {
+    "name": "an unattributed repository read forces ALL",
+    "file": "scripts/affected_tests.py",
+    "old": "                if state is not None and state.unattributed:\n                    return ALL",
+    "new": "                if False:\n                    return ALL",
+    "target": "tests/unit/test_affected_selection.py::test_unattributed_repo_read_forces_all"
   }
 ]

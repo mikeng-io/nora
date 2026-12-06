@@ -693,3 +693,100 @@ def test_collective_identity_is_selected_when_a_migration_changes(
     (repo / _MIGRATION).write_text("revision = 'changed'")
     selected = selector.select([_MIGRATION], repo)
     _assert_selected(selected, record_property, path)
+
+
+def test_unattributed_repo_read_forces_all(tmp_path, monkeypatch):
+    from tests.unit.test_fixture_record import run_mini_record
+
+    repo = _repo(tmp_path, {
+        _CONSUMER: _EMPTY,
+        "conftest.py": """
+            from pathlib import Path
+            from threading import Thread
+
+            def pytest_sessionstart():
+                worker = Thread(target=(Path("nora") / "source.py").read_text)
+                worker.start()
+                worker.join()
+        """,
+    })
+    run_mini_record(repo)
+    monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set())
+    assert selector.select([_SOURCE], repo) == selector.ALL
+
+
+@pytest.mark.parametrize(("operation", "path", "reader", "wanted"), [
+    ("add", "nora/a/new.py", "nora/a", _CONSUMER),
+    ("add", "nora/a/new/deep/file.py", "nora/a", _CONSUMER),
+    ("edit", "nora/a/b.py", "nora/a", _CONSUMER),
+    ("edit", "nora/a/b.py", "open", _CONSUMER),
+    ("add", "nora/a/new.py", "process", _CONSUMER),
+    ("edit", "nora/a/b.py", "tmp", _PEER),
+    ("delete", "nora/a/b.py", "nora/a", _CONSUMER),
+    ("remove-tree", "nora/a/deep/file.py", "nora/a", _CONSUMER),
+    ("edit", "nora/a/b.py", "nora", _PEER),
+    ("edit", "nora/a/b.py", ".", _PEER),
+    ("add", "new.data", ".", _CONSUMER),
+    ("delete", "old.data", ".", _CONSUMER),
+    ("edit", "old.data", ".", _CONSUMER),
+    ("rename", "nora/a/deep/file.py", "nora/a", _CONSUMER),
+], ids=["added-child", "new-subpackage", "parent-metadata", "opened-file", "repo-wide",
+        "temp-only", "deleted-module", "removed-subpackage", "no-grandparent",
+        "no-root-for-nested-edit", "root-add", "root-delete", "root-edit", "rename"])
+def test_recorded_reads_select_only_affected_tests(
+    tmp_path, monkeypatch, operation, path, reader, wanted,
+):
+    import subprocess
+
+    from tests.unit.test_fixture_record import run_mini_record
+
+    # Encode the dynamically resolved paths as pieces to bypass the static reader.
+    listing = '''
+        import os
+        import subprocess
+        from pathlib import Path
+        def test_reader(tmp_path):
+            path = Path("".join(map(chr, {codes!r})))
+            {body}
+    '''
+    def source(kind):
+        target, body = {
+            "open": ("nora/a/b.py", "assert path.read_bytes() == b''"),
+            "process": (".", 'subprocess.run(["git", "ls-files"], cwd=Path.cwd(), check=True)'),
+            "tmp": (".", 'assert list(tmp_path.iterdir()) == []'),
+        }.get(kind, (kind, "for entry in os.scandir(path): entry.stat()"))
+        return listing.format(codes=list(map(ord, target)), body=body)
+
+    repo = _repo(tmp_path, {
+        "nora/a/__init__.py": "", "nora/a/b.py": "",
+        "nora/a/deep/file.py": "", "old.data": "original",
+        ".gitignore": ".fixture-usage.json\n__pycache__/\n.pytest_cache/\n",
+        _CONSUMER: source(reader),
+        _PEER: source("nora/a") if wanted == _PEER else _EMPTY,
+    })
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)  # noqa: S603
+
+    git("init", "-q")
+    git("add", ".")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+        "-c", "commit.gpgsign=false", "commit", "-qm", "initial")
+    run_mini_record(repo)
+    target = repo / path
+    if operation == "rename":
+        destination = repo / "nora/renamed"
+        destination.mkdir()
+        (destination / "__init__.py").touch()
+        target.rename(destination / "file.py")
+    elif operation in {"delete", "remove-tree"}:
+        target.unlink()
+    else:
+        for directory in reversed(target.parents):
+            if directory.is_relative_to(repo) and not directory.is_dir():
+                directory.mkdir()
+                (directory / "__init__.py").touch()
+        target.write_text("VALUE = 2")
+    monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set())
+    paths = selector.git_changed_paths(repo, "HEAD", include_worktree=True)
+    assert selector.select(paths, repo) == [wanted]
