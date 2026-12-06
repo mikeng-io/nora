@@ -134,7 +134,8 @@ row inspectable.
 | **intention** | committed | what Nora has committed to | open, then closed by an outcome or dropped |
 
 Registered [identities](../identity/README.md),
-rooms, units and Nora have code-resolved pointers to authored identity and policy;
+rooms, units and Nora have code-resolved pointers to their identity and
+[resource](../identity/resources.md) records;
 no model proposes, merges or retires those canonical records. Each unit has its
 own graph pointer to a canonical identity, preserving that unit's disclosure
 boundary. A sender code cannot resolve stays unresolved on the item. Other

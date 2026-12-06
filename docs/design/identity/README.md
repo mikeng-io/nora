@@ -1,7 +1,7 @@
 ---
 class: design
 subject: identity and access, who Nora recognises, what they may do, and where she speaks with them
-owns: [identity area, the parts and connections of identity, resources, access and rooms]
+owns: [identity area, "the parts and connections of identity, resources, access and rooms"]
 area: identity
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}

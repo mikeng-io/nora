@@ -35,7 +35,8 @@ that arrives (a group upgrade).
   the guards ([boundaries](../cognition/boundaries.md)); a room's transcript is never
   fed into another room.
 - A unit has at most one home room.
-- **A direct message is a room** whose audience is one person
+- **A direct message is a room** whose audience is one person, read and kept within
+  the primary unit but never a registered resource
   ([direct messages](direct-messages.md)). A **voice channel is a surface of a
   room**, not a room ([voice](../voice/README.md)).
 

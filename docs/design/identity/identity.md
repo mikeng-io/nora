@@ -82,7 +82,7 @@ them, while everything downstream trusts the identity completely.
 | account ownership | the validated identity file | Nora's verified binding store |
 | [access statements](access.md) | read from the authored policy file | a scoped grant store with the same model |
 | link consent | operator-maintained bindings | Nora's [bilateral link service](linking.md) |
-| [resources](resources.md) and topology | the registry, declared in Nora configuration | the same registry |
+| [resources](resources.md) and topology | the resource registry, declared in Nora configuration | the same resource registry |
 
 - The file backend suits one person or a small group on any number of platforms.
   Its writes are operator edits; management in a room reports that management is

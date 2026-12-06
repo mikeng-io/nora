@@ -12,9 +12,11 @@ links:
 # Direct messages
 
 A direct message is a conversation between Nora and one person. It is a **room of
-the primary unit**, and what it reads, what it keeps and what may leave it are the
-rules in [boundaries](../cognition/boundaries.md). This file owns only how a DM is
-admitted and kept continuous across a person's accounts.
+the primary unit** for reading and keeping, but not a registered
+[resource](resources.md): no statement on a unit or workspace reaches it. What it
+reads, what it keeps and what may leave it are the rules in
+[boundaries](../cognition/boundaries.md). This file owns only how a DM is admitted
+and kept continuous across a person's accounts.
 
 ## Admission
 

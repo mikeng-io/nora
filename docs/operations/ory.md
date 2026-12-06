@@ -10,7 +10,7 @@ links:
 # Ory pinned surface
 
 The managed identity backend runs against self-hosted Ory Kratos and Ory Keto. What
-each owns, and why, is in the people design; this file holds the pinned versions and
+each owns, and why, is in the identity design; this file holds the pinned versions and
 the API surface the integration uses.
 
 ## Installed release services

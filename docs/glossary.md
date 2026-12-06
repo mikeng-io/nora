@@ -8,11 +8,10 @@
 | a linked post suppresses the redundant cover read | a link points at the item itself, so its cover is not offered as a second, easier read |  | [design/media/presentation.md](design/media/presentation.md) |
 | A-n | an architectural invariant, one row with its design link and its test or NOT ENFORCED |  | [design/decisions.md](design/decisions.md) |
 | accepted risk | a risk the operator has ruled out of scope, so a finding that only restates it is not a defect |  | [design/security/README.md](design/security/README.md) |
-| access and rooms |  |  | [design/identity/README.md](design/identity/README.md) |
+| access action | one of the closed set of things a statement allows or denies: speak, view, direct, manage members, manage grants, delegate |  | [design/identity/access.md](design/identity/access.md) |
 | access model | one set of statements, each allowing or denying a subject an action on a resource, evaluated the same way in both backends |  | [design/identity/access.md](design/identity/access.md) |
 | access statement | a subject, an action, a resource and an effect, allow or deny |  | [design/identity/access.md](design/identity/access.md) |
 | account link |  |  | [design/identity/linking.md](design/identity/linking.md) |
-| action |  |  | [design/identity/access.md](design/identity/access.md) |
 | admission |  |  | [design/identity/access.md](design/identity/access.md) |
 | admission projection | the read-only copy of policy and identity a bridge checks before it captures anything |  | [design/platform/README.md](design/platform/README.md) |
 | agenda |  |  | [design/agenda/README.md](design/agenda/README.md) |
@@ -177,9 +176,8 @@
 | resolve within scope | a lookup resolves only among what its scope may see, so a row outside it reads exactly as one that does not exist, and is never resolved then filtered |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | resolved quote | quoted text shown to the model is the stored parent's text, or nothing |  | [design/conversation/README.md](design/conversation/README.md) |
 | resource | anything Nora can be admitted to or an operator can manage: a workspace, a unit, a space or a room |  | [design/identity/resources.md](design/identity/resources.md) |
-| resource address | a resource's kind and its platform-scoped key, never a name |  | [design/identity/resources.md](design/identity/resources.md) |
+| resource address | a resource's kind and its stable key: an operator-declared key for a workspace or unit, a platform-scoped key for a space or room |  | [design/identity/resources.md](design/identity/resources.md) |
 | resource registry | the one record of every resource's address, kind, parent and settings, the same in both backends |  | [design/identity/resources.md](design/identity/resources.md) |
-| resources |  |  | [design/identity/README.md](design/identity/README.md) |
 | review tier |  |  | [engineering/orchestration.md](engineering/orchestration.md) |
 | revision | an append-only snapshot of a document that names the base it read |  | [design/documents/lifecycle.md](design/documents/lifecycle.md) |
 | room | one conversation on one platform within a unit, with its own transcript and culture, keyed on platform and primary conversation id |  | [design/identity/rooms.md](design/identity/rooms.md) |
@@ -210,6 +208,7 @@
 | stage and desk | the two registers of one system: the cinematic public site, and the quiet portal and docs |  | [design/appearance/README.md](design/appearance/README.md) |
 | stage motifs | slip, thread, lantern, logbook and pavilion, each with one meaning everywhere on the stage, the Cognitive Graph made visible |  | [design/appearance/stage.md](design/appearance/stage.md) |
 | Standing | Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and where the conversation stands, read from intentions and claims |  | [design/cognition/graph.md](design/cognition/graph.md) |
+| statement source | who wrote a statement, the operator, a management operation or one roster, so retiring a source retracts only what it wrote |  | [design/identity/access.md](design/identity/access.md) |
 | stimulus | a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict or a correction; code surfaces it and the model decides what it means |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | sub-agent job | delegated work run by a background agent of Nora's own, with a closed tool surface and no voice |  | [design/subagents/README.md](design/subagents/README.md) |
 | subconscious / conscious | the operator's words for the reflection loop, which runs underneath, and the engagement loop, which speaks |  | [design/cognition/loop.md](design/cognition/loop.md) |
@@ -218,7 +217,7 @@
 | tag | a message that addresses Nora by mention, reply or trigger text and opens one called pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | tension | a lesson refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | terminal verb | a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome |  | [design/agent/tools.md](design/agent/tools.md) |
-| the parts and connections of identity |  |  | [design/identity/README.md](design/identity/README.md) |
+| the parts and connections of identity, resources, access and rooms |  |  | [design/identity/README.md](design/identity/README.md) |
 | the portal asks for no authority of its own | every read is made on behalf of the signed-in person, whose identity the portal alone establishes |  | [design/web/README.md](design/web/README.md) |
 | Thread Rule | copper means something will happen: an action you can take or something Nora will do, never decoration |  | [design/appearance/colour.md](design/appearance/colour.md) |
 | threads surface | Threads as a public summons surface served through its own bridge, with a read-only reader beside it |  | [design/social/threads.md](design/social/threads.md) |
