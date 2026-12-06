@@ -250,5 +250,12 @@
     "old": "        \"tests/architecture/test_affected_workflow.py\",\n",
     "new": "",
     "target": "tests/architecture/test_affected_workflow.py::test_the_automatic_level_runs_the_affected_level_guards"
+  },
+  {
+    "name": "a pytest a test starts inherits no inventory",
+    "file": "scripts/ci_shards.py",
+    "old": "        os.environ.pop(INVENTORY_ENV, None)\n",
+    "new": "        pass\n",
+    "target": "tests/architecture/test_affected_workflow.py::test_the_inventory_comes_from_pytests_own_deselection_in_that_run"
   }
 ]
