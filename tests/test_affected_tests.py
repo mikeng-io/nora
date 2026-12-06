@@ -107,8 +107,8 @@ def test_a_real_test_file_alone_still_selects_narrowly():
 @pytest.mark.parametrize("path", [
     # environment and build files that change every test's world — the
     # "stays ALL" list — plus any conftest.py
-    "pyproject.toml", "uv.lock", "Makefile", "Dockerfile", "docker-compose.yml",
-    "alembic.ini", "conftest.py", ".github/workflows/ci.yml",
+    "pyproject.toml", "uv.lock", "Makefile", "Dockerfile", "docker-compose.yml", "alembic.ini",
+    "conftest.py", ".github/workflows/ci.yml", ".github/actions/setup-python-env/action.yml",
     # non-.py under nora/: opened by loader code at runtime-computed paths,
     # which neither dependency source can see
     "nora/documents/catalog-prompt.md",     # loaded at RUNTIME (nora/documents/__init__.py)

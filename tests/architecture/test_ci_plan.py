@@ -39,6 +39,10 @@ def _explicit_event_environment(monkeypatch):
         ),
         ([".github/codeql/config.yml"], set(ci_plan.JOBS), set()),
         ([".github/workflows/ci.yml"], set(ci_plan.JOBS), set()),
+        pytest.param(
+            [".github/actions/setup-python-env/install.md"], set(ci_plan.JOBS), set(),
+            id="local-action-support-file",
+        ),
         (["unknown.xyz"], set(ci_plan.JOBS), set()),
     ],
 )
