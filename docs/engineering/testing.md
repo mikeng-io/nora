@@ -137,7 +137,8 @@ The affected set is the union of four sources, each used for what it can see:
 - Everything is selected only for:
   - a change to the environment: `uv.lock`, `pyproject.toml`,
     `.python-version`, `Makefile`, a `Dockerfile`, `docker-compose.yml`,
-    `alembic.ini`, the workflows, `.githooks/`, or a `conftest.py`;
+    `alembic.ini`, the workflows and their local actions, `.githooks/`, or a
+    `conftest.py`;
   - a change to a non-Python file under `nora/` (doctrine, skills and prompts
     are opened at a path computed at run time);
   - a deleted or renamed test, or an agent-skill link that is not canonical;
